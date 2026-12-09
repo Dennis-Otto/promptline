@@ -9,11 +9,11 @@ requests when there is none.
 
 ## [1.8.1](https://github.com/Dennis-Otto/promptline/compare/v1.8.0...v1.8.1) (2026-12-09)
 
+### Fixed
 
-### Bug fixes
-
-* **phone:** the close camera isn't stretched on the iPhone after a switch ([#356](https://github.com/Dennis-Otto/promptline/issues/356)) ([5a010f0](https://github.com/Dennis-Otto/promptline/commit/5a010f0f3beaa036b8d86e3bc5e909e76f806d4d))
-* take a photo of grainy material under the drawing, and name Promptline's own errors its own ([#354](https://github.com/Dennis-Otto/promptline/issues/354)) ([39b08b7](https://github.com/Dennis-Otto/promptline/commit/39b08b747930b4224a31ab3250f5c8cfe0e11982))
+- **A photo of grainy material goes under the drawing.** On cork, coarse wood and other material with a grain, the camera took each dark speck for a hole of the piece, hundreds of them, and the zone where objects belong kept 3 mm from each; past 500, Promptline refused the photo with *The bed is wrong*. Specks smaller than 2 mm² are now the material's own, a burn that small too, since the camera can't tell it from a dark speck of cork; burns and holes from 2 mm² up stay. And a photo never has more outlines than the bed keeps: the largest pieces and holes first.
+- **Promptline's own errors are its own.** An error of Promptline while it talked to the X1 or the C1 read *The X1 refused*; it now reads *Promptline couldn't finish this*, and *refused* stays for what the device itself refused.
+- **The close camera isn't stretched on the iPhone any more.** In the tab *Live* on the iPhone, after a switch from *Overview* to *Close-up*, the upright picture of the close camera was stretched to the shape of the far camera's, 9:16 instead of 3:4. Safari keeps the size of the pictures from before a switch, so the phone now starts the close camera's own video anew at a switch, without the far camera's before it. Not yet tested on an iPhone.
 
 ## [1.8.0](https://github.com/Dennis-Otto/promptline/compare/v1.7.0...v1.8.0) (2026-12-09)
 
