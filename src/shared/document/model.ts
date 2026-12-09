@@ -12,6 +12,7 @@ import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import type { InlayPart } from "./inlay-part.ts";
 import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
 import { type Laser, laserProblem } from "./materials.ts";
@@ -181,6 +182,8 @@ export interface Group {
   readonly weeding?: Weeding;
   /** The numbers of a folding box, card or envelope whose outline and folds the group holds. */
   readonly folding?: Folding;
+  /** The pocket or the insert of an inlay that the group holds, whose outline makes up for its kerf. */
+  readonly inlay?: InlayPart;
 }
 
 export interface Rect extends Common {

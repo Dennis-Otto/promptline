@@ -880,6 +880,91 @@ describe("the MCP server of the app", () => {
     }
   });
 
+  it("makes the window's inlay one step with its inserts nested, shown as they nest, and ends where asked", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [options] = fake.served;
+    assert.ok(options);
+    const history = options.history;
+    const layer = history.document.layers[0]?.id as string;
+    // The step of the page: an insert in its group on a new plate.
+    const step = (n: number) => ({
+      label: "Make an inlay of 1 shape(s)",
+      operations: [
+        {
+          type: "add-group",
+          group: {
+            id: `insert-${n}`,
+            name: `Insert ${n}`,
+            inlay: { part: "insert", number: 1, kerf: 0.15, fit: 0 },
+          },
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id: `i${n}`,
+            kind: "rect",
+            name: `Insert ${n}`,
+            transform: [1, 0, 0, 1, 250, 20],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            group: `insert-${n}`,
+            width: 30,
+            height: 20,
+            cornerRadius: 0,
+          },
+        },
+        { type: "set-plates", plates: 2 },
+      ],
+    });
+    const inlay = (request: unknown) =>
+      fake.handlers.get("inlay")?.(
+        ...([{}, request] as never[]),
+      ) as Promise<Record<string, unknown> | null>;
+    const steps = history.steps.length;
+    fake.sent.length = 0;
+    assert.deepEqual(await inlay(step(1)), {
+      nested: { left: 0, plates: 2 },
+      plates: 2,
+    });
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    const looks = fake.sent.filter(([channel]) => channel === "nest-progress");
+    assert.ok(looks.length > 1);
+    assert.ok(
+      looks
+        .slice(0, -1)
+        .every(([, look]) => (look as { window?: boolean }).window === true),
+    );
+    assert.deepEqual(looks.at(-1), ["nest-progress", null]);
+    // Escape keeps the inlay without its nesting.
+    const escaped = inlay(step(2));
+    assert.equal(fake.handlers.get("nest-cancel")?.(), true);
+    assert.deepEqual(await escaped, { nested: "stopped", plates: 2 });
+    assert.equal(history.steps.length, steps + 2);
+    // A step of the drawing meanwhile leaves it out.
+    const changing = inlay(step(3));
+    history.commit({
+      label: "Meanwhile",
+      author: { kind: "user" },
+      operations: [{ type: "set-plates", plates: 3 }],
+    });
+    assert.equal(await changing, null);
+    assert.equal(history.steps.length, steps + 3);
+    // A wrong step, or none, says why.
+    assert.deepEqual(await inlay(undefined), {
+      refused: "An inlay needs a label and a list of operations.",
+    });
+    const wrong = await inlay({
+      label: "Make an inlay of 1 shape(s)",
+      operations: [{ type: "remove-object", id: "nothing" }],
+    });
+    assert.match(String(wrong?.refused), /nothing/);
+  });
+
   it("nests in the worker that the app brings", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-worker-"));
     const worker = path.join(folder, "nest-worker.cjs");

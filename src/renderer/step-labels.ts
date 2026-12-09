@@ -249,6 +249,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Weed (.+) with (.+)$/, (a, b) => `${a} entgittern, ${b}`],
   [/^Make a sticker$/, () => "Sticker erstellen"],
   [/^Make a layered picture of (.+)$/, (a) => `Schichtbild aus ${a} erstellen`],
+  [
+    /^Make an inlay of (\d+) shape\(s\)$/,
+    (a) => `Intarsie aus ${a} Form(en) erstellen`,
+  ],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
   [
     /^Add a (gear|comb|dovetail|tslot|tag|coaster|slot)$/,

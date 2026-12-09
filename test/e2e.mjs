@@ -350,7 +350,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5520,6 +5520,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
   await sketchSteps(page, app);
+  await inlaySteps(page, app);
 }
 
 /**
@@ -8205,4 +8206,321 @@ async function sketchSteps(page, app) {
     );
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * An inlay, as a user makes one in German: a square and a star selected, Intarsie
+ * erstellen … from the menu opens its sheet beside the canvas, which previews the
+ * pockets and the inserts and warns of the star's sharp points, rounded by the switch
+ * it shows; walnut for the inserts brings its kerf, the slider makes the fit a little
+ * loose, and every label fits. Erstellen nests the inserts onto the second plate, each
+ * way shown on the canvas, and all of it is one step that undo takes back. The
+ * inspector opens the sheet as well, and make_inlay makes the same from the chat.
+ */
+async function inlaySteps(page, app) {
+  const started = Date.now();
+  await page.evaluate(() => window.app.setSettings({ language: "de" }));
+  await page.waitForFunction(() => document.documentElement.lang === "de");
+  const star =
+    "M 20 0 L 26 14 L 40 14 L 29 23 L 33 38 L 20 29 L 7 38 L 11 23 L 0 14 L 14 14 Z";
+  const refused = await page.evaluate(async (star) => {
+    const shown = await window.app.document();
+    const layer =
+      shown.layers.find((each) => each.visible && !each.locked) ??
+      shown.layers[0];
+    const style = { fill: null, stroke: "#000000", strokeWidth: 0.1 };
+    return window.app.edit("Inlay shapes", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...(shown.bed ? [{ type: "set-bed", bed: null }] : []),
+      ...(shown.plates ? [{ type: "set-plates", plates: 1 }] : []),
+      {
+        type: "set-material",
+        material: { id: "plywood-3", name: "Birkensperrholz 3 mm" },
+      },
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 0,
+        object: {
+          id: "inlay-square",
+          kind: "rect",
+          name: "Muster",
+          transform: [1, 0, 0, 1, 20, 20],
+          style,
+          process: null,
+          width: 30,
+          height: 30,
+          cornerRadius: 0,
+        },
+      },
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 1,
+        object: {
+          id: "inlay-star",
+          kind: "path",
+          name: "Stern",
+          d: star,
+          transform: [1, 0, 0, 1, 80, 20],
+          style,
+          process: null,
+        },
+      },
+    ]);
+  }, star);
+  expect(!refused, `The shapes of the inlay were refused: ${refused}.`);
+  const stepsBefore = (await page.evaluate(() => window.app.history())).done
+    .length;
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () =>
+      (document.querySelector("#canvas")?.dataset.selected ?? "")
+        .split(" ")
+        .filter(Boolean).length === 2,
+  );
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("menu-command", "inlay"),
+  );
+  await page.waitForSelector("#inlay-sheet[open]");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.previewing === "true",
+    null,
+    { timeout: 10_000 },
+  );
+  const opened = await page.evaluate(async () => {
+    const form = document.querySelector("#inlay-form");
+    const field = (name) => form.querySelector(`[name="${name}"]`);
+    // The view shows the new plate of the inserts whole, left of the sheet: its right
+    // edge from where the names of the plates stand.
+    const { artboard } = await window.app.document();
+    const [one, two] = [
+      ...document.querySelectorAll("#plate-tags .plate-tag"),
+    ].map((tag) => tag.getBoundingClientRect().left);
+    const plateRight =
+      two === undefined
+        ? Number.POSITIVE_INFINITY
+        : two + ((two - one) * artboard.width) / (artboard.width + 20);
+    // Each label of a setting shows whole, without being cut short.
+    const cut = [...form.querySelectorAll(".setting > span:first-child")]
+      .filter((label) => label.scrollWidth > label.clientWidth + 1)
+      .map((label) => label.textContent);
+    const sheet = document.querySelector("#inlay-sheet");
+    return {
+      title: document.querySelector("#inlay-title")?.textContent,
+      base: field("base").value,
+      insert: field("insert").value,
+      kerf: field("baseKerf").value,
+      corners: form.querySelector(".inlay-corners").hidden
+        ? ""
+        : form.querySelector(".inlay-corners").textContent,
+      round: !form.querySelector('[data-part="round"]').hidden,
+      rounded: field("round").checked,
+      numbers: !form.querySelector('[data-part="numbers"]').hidden,
+      summary: form.querySelector(".inlay-summary").textContent,
+      cut,
+      wide: sheet.scrollWidth > sheet.clientWidth + 1,
+      beside: sheet.classList.contains("previews"),
+      plateShown: plateRight <= sheet.getBoundingClientRect().left + 1,
+    };
+  });
+  expect(
+    opened.title === "Intarsie erstellen" &&
+      opened.base === "plywood-3" &&
+      opened.insert !== "plywood-3" &&
+      opened.kerf === "0,15" &&
+      /^Spitze Ecken: 5\./.test(opened.corners) &&
+      opened.round &&
+      opened.rounded &&
+      opened.numbers &&
+      /Taschen in Birkensperrholz 3 mm: 2\. .*Platte 2\./.test(
+        opened.summary,
+      ) &&
+      opened.cut.length === 0 &&
+      !opened.wide &&
+      opened.beside &&
+      opened.plateShown,
+    `The sheet of the inlay opened as ${JSON.stringify(opened)}`,
+  );
+  // Walnut for the inserts brings its kerf; the slider makes the fit a little loose.
+  await page.selectOption('#inlay-form select[name="insert"]', "walnut-3");
+  await page.evaluate(() => {
+    const slider = document.querySelector('#inlay-form input[name="fit"]');
+    slider.value = "0.05";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+    slider.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#inlay-form output[name="fit-value"]')
+        ?.textContent === "0,05 mm locker",
+  );
+  const chosen = await page.evaluate(() => ({
+    kerf: document.querySelector('#inlay-form input[name="insertKerf"]').value,
+    summary: document.querySelector("#inlay-form .inlay-summary").textContent,
+    corners: document.querySelector("#inlay-form .inlay-corners").hidden,
+  }));
+  expect(
+    chosen.kerf === "0,15" &&
+      /Einlagen aus Nussbaumsperrholz 3 mm/.test(chosen.summary) &&
+      chosen.corners,
+    `Another insert and a loose fit showed ${JSON.stringify(chosen)}`,
+  );
+  // The fit takes the star's points back far enough: no warning. Exact again, they
+  // reach too far, and the switch rounds them.
+  await page.evaluate(() => {
+    const slider = document.querySelector('#inlay-form input[name="fit"]');
+    slider.value = "0";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(
+    () => !document.querySelector("#inlay-form .inlay-corners").hidden,
+  );
+  await page.evaluate(() => {
+    globalThis.inlayLooks = [];
+    window.app.onNestProgress((look) =>
+      globalThis.inlayLooks.push(
+        look?.kind === "nesting"
+          ? {
+              tries: look.tries,
+              window: look.window === true,
+              plates: look.document.plates ?? 1,
+            }
+          : null,
+      ),
+    );
+  });
+  await page.click('#inlay-form button[type="submit"]');
+  await page.waitForSelector("#inlay-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    () =>
+      globalThis.inlayLooks.length > 0 && globalThis.inlayLooks.at(-1) === null,
+    null,
+    { timeout: 60_000 },
+  );
+  const made = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const groups = Object.values(shown.groups ?? {}).filter(
+      (group) => group.inlay,
+    );
+    const stride = shown.artboard.width + 20;
+    const inserts = groups.filter((group) => group.inlay.part === "insert");
+    return {
+      looks: globalThis.inlayLooks,
+      plates: shown.plates,
+      layers: shown.layers
+        .filter((layer) => layer.objects.length > 0)
+        .map(
+          (layer) => `${layer.name}:${layer.process}:${layer.objects.length}`,
+        ),
+      pockets: groups.filter((group) => group.inlay.part === "pocket").length,
+      inserts: inserts.length,
+      fit: inserts.every((group) => group.inlay.fit === 0),
+      // Each insert with its number lies on the second plate.
+      onPlate: Object.values(shown.objects)
+        .filter((object) => inserts.some((group) => group.id === object.group))
+        .every((object) => object.transform[4] > stride - 100),
+      gone: !shown.objects["inlay-square"] && !shown.objects["inlay-star"],
+      history: (await window.app.history()).done,
+      previewing: document.querySelector("#canvas")?.dataset.previewing,
+    };
+  });
+  const ways = made.looks.filter((look) => look && look.tries > 0);
+  expect(
+    made.plates === 2 &&
+      made.pockets === 2 &&
+      made.inserts === 2 &&
+      made.fit &&
+      made.onPlate &&
+      made.gone &&
+      made.layers.join("|") ===
+        "Grundplatte:cut:2|Einlage:cut:2|Grundplatte · Nummern:engrave-vector:2|Einlage · Nummern:engrave-vector:2" &&
+      made.history.length === stepsBefore + 1 &&
+      made.history.at(-1)?.label === "Make an inlay of 2 shape(s)" &&
+      made.looks[0]?.plates === 2 &&
+      ways.length > 0 &&
+      made.looks.slice(0, -1).every((look) => look.window) &&
+      made.previewing === undefined,
+    `The inlay made ${JSON.stringify(made)}`,
+  );
+  // One undo takes all of it back.
+  await page.evaluate(() => window.app.undo());
+  const undone = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return {
+      plates: shown.plates ?? 1,
+      back: !!shown.objects["inlay-square"] && !!shown.objects["inlay-star"],
+    };
+  });
+  expect(
+    undone.plates === 1 && undone.back,
+    `Undo left ${JSON.stringify(undone)}`,
+  );
+  // The inspector of the shapes opens the sheet too, from its group Create; Escape
+  // closes it and its preview.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector('#panel-inspector [data-act="inlay"]', {
+    state: "attached",
+  });
+  if (
+    (await page.$(
+      '#panel-inspector details[data-group="make"]:not([open])',
+    )) !== null
+  ) {
+    await page.click('#panel-inspector details[data-group="make"] > summary');
+  }
+  await page.click('#panel-inspector [data-act="inlay"]');
+  await page.waitForSelector("#inlay-sheet[open]");
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#inlay-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.previewing === undefined,
+  );
+  // The chat makes the same with make_inlay.
+  const allowed = await page.evaluate(() => window.app.allowMcpClient("Inlay"));
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url !== null) {
+    const client = new Client({ name: "e2e-inlay", version: "1.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(url), {
+        requestInit: {
+          headers: { authorization: `Bearer ${allowed.token}` },
+        },
+      }),
+    );
+    const called = await client.callTool({
+      name: "make_inlay",
+      arguments: { ids: ["inlay-star"], insert: "walnut-3", nest: false },
+    });
+    await client.close();
+    expect(!called.isError, `make_inlay failed: ${JSON.stringify(called)}`);
+    const result = JSON.parse(called.content[0].text);
+    expect(
+      result.pockets.length === 1 &&
+        result.inserts.length === 1 &&
+        result.plate === 2 &&
+        result.corners.count === 5 &&
+        result.corners.rounded &&
+        result.nested === null,
+      `make_inlay made ${JSON.stringify(result)}`,
+    );
+    await page.evaluate(() => window.app.undo());
+  }
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.waitForFunction(() => document.documentElement.lang === "en");
+  console.log(`Inlay checked in ${Date.now() - started} ms.`);
 }

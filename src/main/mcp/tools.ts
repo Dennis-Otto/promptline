@@ -103,6 +103,16 @@ import {
   pictureSize,
   withinPicture,
 } from "../../shared/document/image.ts";
+import {
+  INLAY_DEFAULTS,
+  type Inlay,
+  type InlayRefusal,
+  inlayCorners,
+  inlayRefusal,
+  inlayShapes,
+  inlaySide,
+  MAX_FIT,
+} from "../../shared/document/inlay.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit, worldParts } from "../../shared/document/join.ts";
 import {
@@ -168,6 +178,7 @@ import {
   type Generated,
   MAX_CENTRE_DISTANCE,
   MAX_GUIDES,
+  MAX_KERF,
   newId,
   type Path,
   PROCESSES,
@@ -333,6 +344,7 @@ import {
 import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { inlayShown } from "../inlay.ts";
 import { fillShown, inProcessThread, Nesting, nestShown } from "../nesting.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
@@ -846,6 +858,17 @@ function chatSvg(workspace: Workspace, file: string): SvgFile {
 function nestingOf(workspace: Workspace): Nesting {
   return workspace.nesting ?? new Nesting(() => inProcessThread(25, 0));
 }
+
+/** Why make_inlay makes no inlay, as the chat says it. */
+const INLAY_REFUSED: Record<InlayRefusal, string> = {
+  shapes:
+    "None of the objects is a shape that an inlay is made of: a rectangle, an ellipse, a path closed all round or a text of a font with outlines, not one that is a pocket or an insert already.",
+  variants:
+    "The drawing has variants, whose drafts lie where the plate of the inserts would: pick one with pick_variant first.",
+  plates:
+    "The drawing takes the most plates already, so the inserts have none.",
+  thin: "Nothing is left of the shapes once their kerf is made up for: they are too thin for a pocket.",
+};
 
 /** The largest picture that an agent places, as the import takes it. */
 export const MAX_PICTURE = 20 * 1024 * 1024;
@@ -5535,6 +5558,147 @@ export const TOOLS: readonly Tool[] = [
             added.map((each) => (after.objects[each] as DrawObject).group),
           ),
         ],
+      };
+    },
+  }),
+  tool({
+    name: "make_inlay",
+    title: "Make an inlay",
+    description:
+      "Makes an inlay (Intarsie) of shapes, named by their ids or names or by groups: each shape becomes a pocket cut out of the base plate where it lay, and an insert of a second material that fills it. The kerf of each material, from the library unless given, is made up for in the outlines themselves: each pocket is cut half the base's kerf inside its shape, each insert half the insert's kerf outside, so that both come out at the size of the shape; the export doesn't make up for it again. fit makes each insert smaller on each side for a loose fit, or larger for a tight one. A laser can't cut a pocket's corner sharper than its beam: where a shape has a tip that its pocket would round off (deeper than 0.05 mm), round, true unless given, rounds that shape by the radius of the beam first, the pocket and the insert alike. Each pocket and its insert are a group, and with two shapes or more, numbers, true unless given, engraves a small number beside each pocket and on its insert. The pockets cut on a layer Base plate with the base's values, the inserts on a layer Insert with the insert's values, on a new plate after the last, as they are of the other material; the numbers on layers that engrave. The shapes go. With nest, true unless given, the inserts nest onto their plate, beside the app, which shows each layout as it tries it; Escape ends the nesting and keeps the inlay. All of it is one step that undo takes back. Not while the drawing has variants. Needs the window. Returns the groups of the pockets and of the inserts, numbered alike, the plate of the inserts counted from 1, how many plates the drawing takes, the kerfs and the fit in mm, the sharp corners (how many, the deepest in mm, and whether they were rounded), the shapes of which nothing was left, and the nesting (how many inserts no plate took), or stopped where Escape ended it.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      insert: z
+        .string()
+        .describe(
+          "The id of the material of the inserts, as list_materials names it",
+        ),
+      base: z
+        .string()
+        .optional()
+        .describe(
+          "The id of the material of the base plate; the drawing's material unless given",
+        ),
+      baseKerf: mm("The kerf of the base plate, in place of its material's")
+        .min(0)
+        .max(MAX_KERF)
+        .optional(),
+      insertKerf: mm("The kerf of the inserts, in place of their material's")
+        .min(0)
+        .max(MAX_KERF)
+        .optional(),
+      fit: mm(
+        "How much smaller each insert is on each side: loose above 0, tight below; 0 unless given",
+      )
+        .min(-MAX_FIT)
+        .max(MAX_FIT)
+        .optional(),
+      round: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether shapes with corners too sharp for their pockets are rounded by the radius of the beam; true unless given",
+        ),
+      numbers: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each pocket and its insert get an engraved number; true unless given",
+        ),
+      nest: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the inserts nest onto their plate; true unless given, false leaves them where their shapes lay",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, input) => {
+      const document = workspace.history.document;
+      const shapes = inlayShapes(document, idsOf(document, input.ids));
+      const refused = inlayRefusal(document, shapes);
+      if (refused) {
+        throw new DocumentError(INLAY_REFUSED[refused]);
+      }
+      const base = materialFor(workspace, input.base);
+      const insert = materialById(workspace, input.insert);
+      for (const material of [base, insert]) {
+        if (!material.laser.cut) {
+          throw new DocumentError(
+            `${material.name.en} isn't cut by the laser, so it makes no inlay: list_materials names those that are.`,
+          );
+        }
+      }
+      const inlay: Inlay = {
+        base: inlaySide(base, "en", input.baseKerf),
+        insert: inlaySide(insert, "en", input.insertKerf),
+        fit: input.fit ?? INLAY_DEFAULTS.fit,
+        round: input.round ?? INLAY_DEFAULTS.round,
+        numbers: input.numbers ?? INLAY_DEFAULTS.numbers,
+      };
+      if (!workspace.geometry) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which computes the geometry.",
+        );
+      }
+      const answer = await workspace.geometry(
+        { kind: "inlay", ids: shapes, inlay },
+        document,
+      );
+      if (answer && "unavailable" in answer) {
+        throw new DocumentError(
+          `The geometry can't be computed: ${answer.unavailable}.`,
+        );
+      }
+      if (!answer) {
+        throw new DocumentError(INLAY_REFUSED.thin);
+      }
+      const outcome = await inlayShown(
+        nestingOf(workspace),
+        workspace.history,
+        answer,
+        (look) => workspace.progress?.(look),
+        (label, operations) => step(workspace, label, operations),
+        input.nest ?? true,
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The inlay ended before its result, as the drawing changed meanwhile, so nothing changed; make it again if the user still wants it.",
+        );
+      }
+      const groups = answer.operations.flatMap((operation) =>
+        operation.type === "add-group" && operation.group.inlay
+          ? [{ id: operation.group.id, part: operation.group.inlay.part }]
+          : [],
+      );
+      const gone = new Set(
+        answer.operations.flatMap((operation) =>
+          operation.type === "remove-object" ? [operation.id] : [],
+        ),
+      );
+      const corners = inlayCorners(document, shapes, inlay);
+      const { nested } = outcome;
+      return {
+        pockets: groups
+          .filter((each) => each.part === "pocket")
+          .map((each) => each.id),
+        inserts: groups
+          .filter((each) => each.part === "insert")
+          .map((each) => each.id),
+        plate: platesOf(document) + 1,
+        plates: platesOf(workspace.history.document),
+        kerf: { base: inlay.base.kerf, insert: inlay.insert.kerf },
+        fit: inlay.fit,
+        corners: {
+          count: corners.count,
+          deepest: corners.deepest,
+          rounded: inlay.round && corners.count > 0,
+        },
+        skipped: shapes.filter((id) => !gone.has(id)),
+        nested:
+          nested === "stopped" || nested === null
+            ? nested
+            : { left: nested.left },
       };
     },
   }),

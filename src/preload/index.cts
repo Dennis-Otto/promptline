@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld("app", {
     nest: (ids: readonly string[], turn: boolean): Promise<unknown> =>
         ipcRenderer.invoke("nest", { ids, turn }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
+    // An inlay that the page made, its inserts nested beside the main process.
+    inlay: (label: string, operations: readonly unknown[]): Promise<unknown> =>
+        ipcRenderer.invoke("inlay", { label, operations }),
     // A message to the agent of the chat, whose events come back one by one, with a
     // picture of a slideshow that the user chose.
     chat: (

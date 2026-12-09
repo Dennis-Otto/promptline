@@ -76,6 +76,7 @@ export const MENU_COMMANDS = [
   "subtract",
   "intersect",
   "exclude",
+  "inlay",
   "zoom-fit",
   "layer-select",
   "layer-duplicate",
@@ -140,6 +141,8 @@ export interface MenuState {
   readonly paths?: boolean;
   /** Whether the selection is one picture, whose plain background can be removed. */
   readonly picture?: boolean;
+  /** Whether the selection has shapes that an inlay can be made of. */
+  readonly inlay?: boolean;
 }
 
 /**
@@ -320,6 +323,10 @@ export function contextMenu(
             { id: "exclude", label: text("menu.exclude") } as const,
             SEPARATOR,
           ]
+        : []),
+      // The shapes as pockets of a base plate and the inserts that fill them.
+      ...(state.inlay
+        ? [{ id: "inlay", label: text("menu.inlay") } as const, SEPARATOR]
         : []),
       ...history,
     ];

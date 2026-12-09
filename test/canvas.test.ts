@@ -1243,6 +1243,7 @@ describe("mount", () => {
     onNestProgress: () => {},
     nest: async () => null,
     nestCancel: async () => false,
+    inlay: async () => null,
     chat: async () => {},
     onChatEvent: () => {},
     edit: async () => null,

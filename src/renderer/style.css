@@ -2046,7 +2046,8 @@ body[data-guide-drag="x"] {
 #grid-sheet,
 #weeding-sheet,
 #folding-sheet,
-#sticker-sheet {
+#sticker-sheet,
+#inlay-sheet {
   width: min(440px, calc(100vw - 48px));
   padding: 0 20px 18px;
   color: inherit;
@@ -2059,7 +2060,8 @@ body[data-guide-drag="x"] {
 #grid-sheet::backdrop,
 #weeding-sheet::backdrop,
 #folding-sheet::backdrop,
-#sticker-sheet::backdrop {
+#sticker-sheet::backdrop,
+#inlay-sheet::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
@@ -2078,6 +2080,7 @@ dialog.previews {
 #weeding-sheet.previews::backdrop,
 #folding-sheet.previews::backdrop,
 #sticker-sheet.previews::backdrop,
+#inlay-sheet.previews::backdrop,
 #order-sheet.previews::backdrop {
   background: rgb(0 0 0 / 4%);
 }
@@ -2089,7 +2092,8 @@ dialog.previews {
 #grid-sheet header,
 #weeding-sheet header,
 #folding-sheet header,
-#sticker-sheet header {
+#sticker-sheet header,
+#inlay-sheet header {
   padding: 16px 0 6px;
 }
 
@@ -2100,7 +2104,8 @@ dialog.previews {
 #grid-sheet h2,
 #weeding-sheet h2,
 #folding-sheet h2,
-#sticker-sheet h2 {
+#sticker-sheet h2,
+#inlay-sheet h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -2110,6 +2115,7 @@ dialog.previews {
 #weeding-sheet .refusal,
 #folding-sheet .refusal,
 #sticker-sheet .refusal,
+#inlay-sheet .refusal,
 #topper-sheet .refusal {
   margin: 10px 0 0;
   color: #e03131;
@@ -2124,6 +2130,7 @@ dialog.previews {
 #weeding-sheet .alert-buttons button,
 #folding-sheet .alert-buttons button,
 #sticker-sheet .alert-buttons button,
+#inlay-sheet .alert-buttons button,
 #setup-sheet .alert-buttons button {
   min-width: 88px;
   height: 28px;
@@ -2138,6 +2145,7 @@ dialog.previews {
 #weeding-sheet .alert-buttons button.default,
 #folding-sheet .alert-buttons button.default,
 #sticker-sheet .alert-buttons button.default,
+#inlay-sheet .alert-buttons button.default,
 #setup-sheet .alert-buttons button.default {
   background: var(--accent);
   color: white;
@@ -5247,6 +5255,57 @@ body.thinking .quick-actions {
   border-radius: 10px;
   background: var(--fill);
   font-size: 13px;
+}
+
+/* The inlay: its note, the fit on a slider from tight to loose with what it says
+   beside it, the warning of sharp corners and what the inlay makes. */
+#inlay-sheet .hint,
+#inlay-sheet .inlay-summary {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#inlay-sheet .inlay-corners {
+  margin: 10px 0 0;
+  color: var(--text);
+}
+
+#inlay-sheet .inlay-summary {
+  margin: 10px 0 0;
+}
+
+#inlay-sheet .setting select {
+  width: 200px;
+}
+
+#inlay-sheet .setting.fit {
+  grid-template-columns: auto minmax(0, 1fr) 7.5em;
+}
+
+#inlay-sheet .fit-slider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#inlay-sheet .fit-slider input[type="range"] {
+  flex: 1;
+  min-width: 60px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--accent);
+}
+
+#inlay-sheet .setting.fit output {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* The material test: a range of two values in one row, and what they make. */

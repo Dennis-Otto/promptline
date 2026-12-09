@@ -315,13 +315,16 @@ function placed(
  * what lies on it; a part that no plate takes stays where it is. The parts are the ids
  * that nest together, as a group does, each a list of its own (nestParts). Each way
  * that the nesting tries comes as it is laid, so that the window can show the search.
- * It lays onto no more than `limit` plates, as the chat may keep to the first.
+ * It lays onto no more than `limit` plates, as the chat may keep to the first, and
+ * from the plate `from` on, counted from 0, as the inserts of an inlay go onto a plate
+ * of their own material after those of the base.
  */
 export function* plateNestSteps<T extends Nested = Nested>(
   document: Document,
   parts: readonly (readonly Id[])[],
   nest: NestSteps<T>,
   limit = MAX_PLATES,
+  from = 0,
 ): Generator<PlatesTry<T>, PlatesNest | null> {
   if (parts.length === 0) {
     return null;
@@ -338,7 +341,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
   let turned = 0;
   let used = 0;
   let last: Nested | null = null;
-  for (let at = 0; remaining.length > 0 && at < most; at += 1) {
+  for (let at = from; remaining.length > 0 && at < most; at += 1) {
     const left = plateLeft(document, at);
     // The plate as an artboard of its own: what lies on it and isn't nested, and the
     // parts still to lay, all of them moved by as much as the plate lies to the right.
