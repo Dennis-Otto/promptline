@@ -5816,19 +5816,47 @@ async function liveSteps(page, app) {
 
   // The menu of a right click switches it off, the command on again.
   await recordMenus(app);
-  const box = await page.locator("#canvas").boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 40, {
-    button: "right",
+  // The canvas fills the window under its bars, so a right click goes where the canvas
+  // itself takes it, not the bar of the live video, the status bar or a panel, which lie
+  // elsewhere with each size of the window; and where it hits no object, whose own menu
+  // has no live video. Spots nearest the bottom middle come first.
+  const spots = await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    const box = canvas.getBoundingClientRect();
+    const found = [];
+    for (let row = 1; row < 12; row += 1) {
+      for (let column = 1; column < 12; column += 1) {
+        const x = box.left + (box.width * column) / 12;
+        const y = box.top + (box.height * row) / 12;
+        if (document.elementFromPoint(x, y) === canvas) {
+          found.push([x, y]);
+        }
+      }
+    }
+    const middle = [box.left + box.width / 2, box.bottom];
+    return found.sort(
+      (a, b) =>
+        Math.hypot(a[0] - middle[0], a[1] - middle[1]) -
+        Math.hypot(b[0] - middle[0], b[1] - middle[1]),
+    );
   });
   let item = null;
-  for (let tries = 0; tries < 50 && !item; tries += 1) {
-    await page.waitForTimeout(100);
-    item = await app.evaluate(() => {
-      const found = (globalThis.recordedMenus.at(-1) ?? []).find((each) =>
-        /Live Video of the X1|Livebild des X1/.test(each.label ?? ""),
-      );
-      return found ? { label: found.label, checked: found.checked } : null;
-    });
+  for (const [x, y] of spots.slice(0, 8)) {
+    await page.mouse.click(x, y, { button: "right" });
+    for (let tries = 0; tries < 10 && !item; tries += 1) {
+      await page.waitForTimeout(100);
+      item = await app.evaluate(() => {
+        const found = (globalThis.recordedMenus.at(-1) ?? []).find((each) =>
+          /Live Video of the X1|Livebild des X1/.test(each.label ?? ""),
+        );
+        return found ? { label: found.label, checked: found.checked } : null;
+      });
+    }
+    if (item) {
+      break;
+    }
+    // The click hit an object, which it chose: choose none again.
+    await page.keyboard.press("Escape");
   }
   expect(
     item?.checked === true,
