@@ -1114,11 +1114,15 @@ body[data-paired="false"] .tabs {
   position: relative;
   display: grid;
   flex: 1;
+  /* One cell as large as the stage, so that a standing picture fits its height too. */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   min-height: 0;
   border-radius: 14px;
   overflow: hidden;
   background: #000000;
+  /* Its edge, which the black of the dark appearance would hide. */
+  box-shadow: 0 0 0 1px var(--line);
 }
 .live-video,
 .live-still {
