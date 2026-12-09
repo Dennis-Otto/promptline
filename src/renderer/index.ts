@@ -57,6 +57,7 @@ import {
 } from "../shared/attachments.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { DepthLook } from "../shared/depth-look.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import {
   alongEdit,
@@ -93,6 +94,11 @@ import {
   smoothed,
   unconstrainEdit,
 } from "../shared/document/constraints.ts";
+import {
+  depthEdit,
+  depthRasterOf,
+  remadeDepthEdit,
+} from "../shared/document/depth.ts";
 import {
   dimensionEdit,
   dimensionsOf,
@@ -158,6 +164,7 @@ import {
 } from "../shared/document/materials.ts";
 import type {
   CutMode,
+  DepthMethod,
   Document,
   DrawObject,
   Process,
@@ -312,6 +319,7 @@ import {
 import {
   clearedPicture,
   croppedPicture,
+  depthMade,
   engravePicture,
   engravePictureBy,
   pictureColors,
@@ -353,6 +361,8 @@ import {
 } from "./chat-models.ts";
 import { checkListHtml, countOf, worstOf } from "./check-list.ts";
 import { type CheckWorker, checker } from "./checker.ts";
+import { type DepthWorker, depthEstimator } from "./depth.ts";
+import { depthLookText } from "./depth-bar.ts";
 import {
   dropIndex,
   type TabList,
@@ -779,6 +789,13 @@ const dither = ditherer(
 // so that a large design edits as fast as a small one.
 const checkSoon = checker(
   () => new Worker("check.js") as unknown as CheckWorker,
+);
+// The depth maps, estimated by a worker off the page with the model that the main
+// process downloads once; the worker gives its memory back a while after the last.
+const estimateDepth = depthEstimator(
+  () => new Worker("depth-worker.js") as unknown as DepthWorker,
+  () => window.app.depthModel(),
+  (why) => console.warn("The worker of depth maps failed:", why),
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -2022,6 +2039,93 @@ function showNestLook(look: NestLook | null, chat = true) {
     detail.textContent = words?.detail ?? "";
   }
 }
+/** How the depth map of an object was made, where it is one. */
+function depthOf(object: DrawObject | undefined): DepthMethod | undefined {
+  return object?.kind === "image" ? object.depth?.method : undefined;
+}
+/**
+ * Makes a depth map of the one picture selected, or the depth map selected again the
+ * other way, through the main process, which tells how it comes along
+ * (onDepthProgress) and selects it once it is there.
+ */
+async function makeDepth(method: DepthMethod) {
+  const only = current ? stillThere(current, selection) : [];
+  if (
+    only.length === 1 &&
+    current?.objects[only[0] as string]?.kind === "image"
+  ) {
+    await window.app.depthMap(only[0] as string, method);
+  }
+}
+/** The depth map whose bar shows now, the timer that hides it, and the one that counts the time. */
+let depthShown: DepthLook | null = null;
+let depthHide = 0;
+let depthTick = 0;
+/**
+ * Shows above the canvas how a depth map comes along: the download of the model with
+ * a bar, the estimate or the picture model at work with a ring, then the map with a
+ * button that makes it the other way, or why there is none, until a while later.
+ */
+function showDepthLook(look: DepthLook | null) {
+  depthShown = look;
+  clearTimeout(depthHide);
+  clearInterval(depthTick);
+  let bar = document.querySelector<HTMLElement>("#depth-look");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "depth-look";
+    bar.setAttribute("role", "status");
+    bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="depth-detail"></span><progress max="1"></progress><button type="button" class="depth-remake"></button><button type="button" class="depth-close" data-tip="${escapeHtml(text("depth.look.close"))}" aria-label="${escapeHtml(text("depth.look.close"))}">${iconSvg(X).replace('width="24" height="24"', 'width="12" height="12"')}</button>`;
+    (bar.querySelector(".depth-remake") as HTMLElement).addEventListener(
+      "click",
+      () => {
+        if (depthShown?.kind === "done") {
+          selection = [depthShown.id];
+          repaint();
+          void makeDepth("picture-model");
+        }
+      },
+    );
+    (bar.querySelector(".depth-close") as HTMLElement).addEventListener(
+      "click",
+      () => showDepthLook(null),
+    );
+    canvas.parentElement?.append(bar);
+  }
+  const words = look ? depthLookText(look, locale, Date.now(), text) : null;
+  bar.hidden = words === null;
+  bar.toggleAttribute("data-busy", words?.busy === true);
+  (bar.querySelector(".ring") as HTMLElement).hidden = !words?.busy;
+  (bar.querySelector(".title") as HTMLElement).textContent = words?.title ?? "";
+  (bar.querySelector(".depth-detail") as HTMLElement).textContent =
+    words?.detail ?? "";
+  const meter = bar.querySelector("progress") as HTMLProgressElement;
+  meter.hidden = words?.share === undefined;
+  meter.value = words?.share ?? 0;
+  const remake = bar.querySelector(".depth-remake") as HTMLElement;
+  remake.hidden = words?.remake === undefined;
+  remake.textContent = words?.remake ?? "";
+  (bar.querySelector(".depth-close") as HTMLElement).hidden =
+    !words || words.busy;
+  if (look?.kind === "drawing") {
+    // The time that the picture model takes, counted on.
+    depthTick = window.setInterval(() => {
+      (bar.querySelector(".depth-detail") as HTMLElement).textContent =
+        depthLookText(look, locale, Date.now(), text).detail;
+    }, 1000);
+  } else if (words && !words.busy) {
+    depthHide = window.setTimeout(() => showDepthLook(null), 10_000);
+  }
+}
+// A depth map comes along: the bar says how, and the map is selected once it is there.
+window.app.onDepthProgress((look) => {
+  if (look.kind === "done" && current?.objects[look.id]) {
+    selection = [look.id];
+    chooseTool("select");
+    repaint();
+  }
+  showDepthLook(look);
+});
 // While a nesting searches, the canvas shows each try and says which; the step that
 // follows takes its place. One of the window's button shows nothing in the chat.
 window.app.onNestProgress((look) => {
@@ -5329,6 +5433,13 @@ async function run(command: MenuCommand) {
       }
       return;
     }
+    case "depth-map":
+    case "depth-map-local":
+      await makeDepth("local");
+      return;
+    case "depth-map-picture-model":
+      await makeDepth("picture-model");
+      return;
     case "remove-background": {
       const only = stillThere(current, selection);
       const made =
@@ -5842,6 +5953,10 @@ function canvasMenuState(
     picture:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "image",
+    depthMap:
+      selection.length === 1
+        ? depthOf(shown.objects[selection[0] as string])
+        : undefined,
     peelable:
       shown.artboard.machine === "c1" &&
       peelable(shown, stillThere(shown, selection)).length > 0,
@@ -6448,6 +6563,10 @@ inspector.addEventListener("click", (event) => {
       }
       selection = made.ids;
       void commit(made);
+    } else if (what === "depth" || what === "depth:local") {
+      void makeDepth("local");
+    } else if (what === "depth:picture-model") {
+      void makeDepth("picture-model");
     } else if (what === "background") {
       // The plain background clear, from the edges inwards; else why not.
       const id = stillThere(current, selection)[0] as string;
@@ -9273,6 +9392,37 @@ window.app.onGeometry(({ id, request, document: asked }) => {
     window.app.answerGeometry(id, answer),
   );
 });
+/**
+ * The step of a depth map that the main process asked for: the depth map of the
+ * picture, by the model in the worker or from the map that the picture model drew,
+ * above it, or in the place of the depth map that it makes again; null where none came.
+ */
+async function depthStep(
+  asked: Document,
+  request: Extract<GeometryRequest, { kind: "depth" }>,
+): Promise<Edit | null> {
+  const from = request.ids[0] as string;
+  const picture = asked.objects[from];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const made = await depthMade(
+    dither,
+    kit,
+    picture,
+    request,
+    estimateDepth,
+    depthRasterOf(asked, request.replace),
+    machineLines(asked),
+  );
+  if (!made) {
+    return null;
+  }
+  return request.replace
+    ? remadeDepthEdit(asked, request.replace, made)
+    : depthEdit(asked, from, made, text("depth.name", { name: picture.name }));
+}
+
 /** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
 async function answerOf(asked: Document, request: GeometryRequest) {
   let edit: Edit | null;
@@ -9319,6 +9469,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = vectorizeStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "layered") {
     edit = layeredStep(asked, request.ids[0] as string, request);
+  } else if (request.kind === "depth") {
+    edit = await depthStep(asked, request);
   } else if (request.kind === "trace") {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];

@@ -527,6 +527,17 @@ export function drawDocument(
       if (object.kind === "image") {
         canvas.save();
         canvas.concat(rows(multiply(toScreen, object.transform)));
+        // A depth map lies on the photo that it came from, which its clear light would
+        // show: on a sheet of its own, it shows the relief alone. Made of its material,
+        // the photo isn't made, so the burn shows on the material there.
+        if (object.depth && !look) {
+          const sheet = paint(kit, colors.artboard, "fill");
+          canvas.drawRect(
+            kit.XYWHRect(0, 0, object.width, object.height),
+            sheet,
+          );
+          sheet.delete();
+        }
         const shown = drawPicture(kit, canvas, object, look !== null);
         canvas.restore();
         if (shown) {

@@ -3,7 +3,7 @@
  * pictures it starts from as files, the new ones become files of the chat, which the
  * tools may place, and the chat shows them as a slideshow to choose from.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pictureMm, pictureSize } from "../shared/document/image.ts";
@@ -140,6 +140,30 @@ export async function keyPictures(
     });
   }
   return made;
+}
+
+/**
+ * A picture file that stands in for the picture model, as the end-to-end test names
+ * one in PROMPTLINE_PICTURE_STAND_IN, so that no test asks a real one, whose pictures
+ * cost the user: a copy of it as the one new picture, shown as the chat shows new ones.
+ */
+export async function standInPictures(
+  host: PictureHost,
+  file: string,
+  prompt: string,
+): Promise<{ files: string[] } | { why: string }> {
+  const folder =
+    host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+  const copy = path.join(folder, path.basename(file));
+  try {
+    copyFileSync(file, copy);
+  } catch {
+    return {
+      why: `The picture ${file} that stands in for the picture model isn't there.`,
+    };
+  }
+  shown(host, [copy], { prompt, provider: "stand-in" });
+  return { files: [copy] };
 }
 
 /**

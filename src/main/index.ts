@@ -242,6 +242,7 @@ startApp(
     recent: path.join(app.getPath("userData"), "recent.json"),
     recipes: path.join(app.getPath("userData"), "recipes.json"),
     templates: path.join(app.getPath("userData"), "templates"),
+    models: path.join(app.getPath("userData"), "models"),
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
     mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
     phones: path.join(app.getPath("userData"), "phones.json"),

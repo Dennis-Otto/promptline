@@ -7,17 +7,31 @@
 
 import { clearedBackground } from "../../shared/document/background.ts";
 import {
+  DEPTH_LONGEST,
+  depthGreys,
+  depthInputSize,
+  type MadeDepth,
+} from "../../shared/document/depth.ts";
+import {
   DOTS_PER_MM,
   engrave,
   engravingSize,
+  greys,
   linesOf,
+  MAX_RASTER_PIXELS,
   type Raster,
 } from "../../shared/document/dither.ts";
+import { pictureSize } from "../../shared/document/image.ts";
 import {
   type LayeredOptions,
   layeredOutlines,
 } from "../../shared/document/layered.ts";
-import type { Document, Id, Picture } from "../../shared/document/model.ts";
+import type {
+  DepthMethod,
+  Document,
+  Id,
+  Picture,
+} from "../../shared/document/model.ts";
 import {
   traceColors,
   traceDrawing,
@@ -33,6 +47,7 @@ import {
   type VectorizeMode,
   vectorized,
 } from "../../shared/document/vectorize.ts";
+import type { DepthPixels, EstimateDepth } from "../depth.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Dither } from "./ditherer.ts";
 import type { Kit } from "./kit.ts";
@@ -206,6 +221,120 @@ export function clearedPicture(
     ? engravedUrl(kit, cleared.rgba, made.width, made.height)
     : null;
   return cleared && src ? { src, share: cleared.share } : null;
+}
+
+/** A size scaled down evenly until it is at most `longest` either way and has at most MAX_RASTER_PIXELS. */
+function within(
+  size: { readonly width: number; readonly height: number },
+  longest: number,
+): { width: number; height: number } {
+  const scale = Math.min(
+    1,
+    longest / Math.max(size.width, size.height),
+    Math.sqrt(MAX_RASTER_PIXELS / (size.width * size.height)),
+  );
+  return {
+    width: Math.max(1, Math.round(size.width * scale)),
+    height: Math.max(1, Math.round(size.height * scale)),
+  };
+}
+
+/** The picture as if it had come as `src`, without its engraving. */
+function cameAs(picture: Picture, src: string): Picture {
+  const { original: _original, raster: _raster, ...rest } = picture;
+  return { ...rest, src };
+}
+
+/** A depth map in grey drawn smoothly at another size, as a data URL of PNG; null where CanvasKit can't. */
+function depthUrl(
+  kit: Kit,
+  map: DepthPixels,
+  size: { readonly width: number; readonly height: number },
+): string | null {
+  const image = kit.MakeImage(
+    infoOf(kit, map.width, map.height),
+    map.rgba,
+    map.width * 4,
+  );
+  const surface = image ? kit.MakeSurface(size.width, size.height) : null;
+  if (!(image && surface)) {
+    image?.delete();
+    return null;
+  }
+  const smooth = new kit.Paint();
+  smooth.setAntiAlias(true);
+  drawSmooth(
+    kit,
+    surface.getCanvas(),
+    image,
+    kit.XYWHRect(0, 0, map.width, map.height),
+    kit.XYWHRect(0, 0, size.width, size.height),
+    smooth,
+  );
+  smooth.delete();
+  image.delete();
+  const snapshot = surface.makeImageSnapshot();
+  const png = snapshot.encodeToBytes();
+  snapshot.delete();
+  surface.delete();
+  return png ? urlOf(png) : null;
+}
+
+/**
+ * The depth map of a picture, made as large as the picture's own pixels and engraved
+ * as the raster says, off the page by `dither`: estimated by the model from the picture at the model's size, or
+ * from the map that the picture model drew where `drawn` gives it, near white unless
+ * `invert`; null where CanvasKit can't read or write it, or the model made none.
+ */
+export async function depthMade(
+  dither: Dither,
+  kit: Kit,
+  picture: Picture,
+  ask: {
+    readonly method: DepthMethod;
+    readonly invert: boolean;
+    readonly drawn?: string | undefined;
+  },
+  estimate: EstimateDepth,
+  raster: Raster,
+  machineLines = DOTS_PER_MM,
+): Promise<MadeDepth | null> {
+  const own = pictureSize(bytesOf(picture.original ?? picture.src));
+  if (!own) {
+    return null;
+  }
+  let map: DepthPixels | null = null;
+  if (ask.drawn) {
+    // The picture model's map, as large as the picture but no larger than needed.
+    const size = within(own, DEPTH_LONGEST);
+    const drawn = picturePixels(kit, cameAs(picture, ask.drawn), size, true);
+    map = drawn && {
+      rgba: depthGreys(
+        greys(drawn, size.width, size.height),
+        size.width,
+        size.height,
+        ask.invert,
+      ),
+      ...size,
+    };
+  } else {
+    const size = depthInputSize(own);
+    const pixels = picturePixels(kit, picture, size, true);
+    map =
+      pixels && (await estimate(pixels, size.width, size.height, ask.invert));
+  }
+  const src = map && depthUrl(kit, map, within(own, Number.POSITIVE_INFINITY));
+  if (!src) {
+    return null;
+  }
+  const engraved = await engravePictureBy(
+    dither,
+    kit,
+    cameAs(picture, src),
+    raster,
+    machineLines,
+  );
+  return { src, engraved, method: ask.method, invert: ask.invert };
 }
 
 /**

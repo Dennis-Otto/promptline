@@ -1,0 +1,77 @@
+/**
+ * The bar above the canvas that shows how a depth map comes along, as the main
+ * process tells it, in the way of the bar of a nesting: the download of the model, the
+ * estimate or the picture model at work, then the map with the button that makes it
+ * the other way, or why there is none.
+ */
+import type { DepthLook } from "../shared/depth-look.ts";
+import {
+  formatNumber,
+  type Locale,
+  type Text,
+  textOf,
+} from "../shared/i18n.ts";
+import { jobTime } from "./page.ts";
+
+/** Megabytes as the bar shows them: whole ones, tenths below ten. */
+function megabytes(bytes: number, locale: Locale): string {
+  const mb = bytes / 1_000_000;
+  return formatNumber(
+    locale,
+    mb < 10 ? (Math.round(mb * 10) / 10).toFixed(1) : String(Math.round(mb)),
+  );
+}
+
+/**
+ * What the bar above the canvas says of a depth map: what happens, how far it came,
+ * the share of a download for its bar, and the button that makes the map the other
+ * way once it is there.
+ */
+export function depthLookText(
+  look: DepthLook,
+  locale: Locale,
+  now: number,
+  text: Text = textOf(locale),
+): {
+  readonly title: string;
+  readonly detail: string;
+  readonly share?: number;
+  readonly busy: boolean;
+  readonly remake?: string;
+} {
+  switch (look.kind) {
+    case "download":
+      return {
+        title: text("depth.look.download"),
+        detail: text("depth.look.megabytes", {
+          received: megabytes(look.received, locale),
+          total: megabytes(look.total, locale),
+        }),
+        share: look.total > 0 ? Math.min(1, look.received / look.total) : 0,
+        busy: true,
+      };
+    case "estimating":
+      return { title: text("depth.look.estimating"), detail: "", busy: true };
+    case "drawing":
+      return {
+        title: text("depth.look.drawing"),
+        detail: jobTime(now - look.started),
+        busy: true,
+      };
+    case "done":
+      return look.method === "local"
+        ? {
+            title: text("depth.look.done"),
+            detail: "",
+            busy: false,
+            remake: text("depth.remakePictureModel"),
+          }
+        : { title: text("depth.look.drawn"), detail: "", busy: false };
+    default:
+      return {
+        title: text("depth.look.failed"),
+        detail: text(`depth.failed.${look.reason}`, { why: look.why ?? "" }),
+        busy: false,
+      };
+  }
+}

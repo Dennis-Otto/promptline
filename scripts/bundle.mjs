@@ -61,6 +61,25 @@ await build({
   target: "chrome140",
   logLevel: "warning",
 });
+// The worker that estimates depth maps off the page with ONNX Runtime Web, a script of
+// its own; the glue of its WebAssembly comes in the bundle, which looks for the
+// WebAssembly itself beside the script, so import.meta.url is the script's address.
+await build({
+  entryPoints: ["src/renderer/depth/index.ts"],
+  outfile: "dist/renderer/depth-worker.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  define: { "import.meta.url": "self.location.href" },
+  minify: true,
+  logLevel: "warning",
+});
+// The WebAssembly of ONNX Runtime Web, on one thread with SIMD, which the worker loads.
+copyFileSync(
+  "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+  "dist/renderer/ort-wasm-simd-threaded.wasm",
+);
 // The worker that nests off the main process, a script of its own, which the main
 // process reads and runs as text (src/main/nesting.ts), from the app's archive too.
 await build({

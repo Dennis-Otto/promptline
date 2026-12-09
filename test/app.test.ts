@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -40,6 +41,7 @@ import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
+import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
@@ -4820,5 +4822,199 @@ describe("the library of materials in the app", () => {
       materials.find("slate").samples?.map(({ source }) => source),
       ["file", "bed"],
     );
+  });
+});
+
+describe("depth maps in the app", () => {
+  const PIXEL =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  /** A drawing with a picture, of which the window makes depth maps. */
+  function withPicture(): History {
+    const history = new History(welcomeDocument());
+    history.commit({
+      label: "Add a picture",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: history.document.layers[0]?.id as string,
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Muster",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 10,
+            src: PIXEL,
+          },
+        },
+      ],
+    });
+    return history;
+  }
+
+  it("makes a depth map of the window's button as a step of the user, and gives its worker the model", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-depth-"));
+    const standIn = path.join(folder, "drawn.png");
+    writeFileSync(
+      standIn,
+      Buffer.from(PIXEL.slice(PIXEL.indexOf(",") + 1), "base64"),
+    );
+    try {
+      const fake = fakeElectron(false);
+      const history = withPicture();
+      startApp(
+        fake.electron,
+        { ...paths, models: path.join(folder, "models") },
+        "linux",
+        history,
+        fake.mcp,
+        {
+          // A model of its own, which the fake network answers with "file".
+          PROMPTLINE_DEPTH_MODEL_URL: "https://example.com/tiny.onnx",
+          PROMPTLINE_DEPTH_MODEL_SHA256: createHash("sha256")
+            .update("file")
+            .digest("hex"),
+          PROMPTLINE_PICTURE_STAND_IN: standIn,
+        },
+      );
+      await fake.becomeReady();
+      const window = fake.windows[0];
+      assert.ok(window);
+      window.loading = false;
+      const call = (request: unknown) =>
+        fake.handlers.get("depth-map")?.(
+          ...([{}, request] as never[]),
+        ) as Promise<unknown>;
+      const asked = () =>
+        fake.sent.filter(([channel]) => channel === "geometry") as [
+          string,
+          {
+            id: number;
+            request: { kind: string; method?: string; invert?: boolean };
+          },
+        ][];
+      /** The window's answer to the last request, a depth map or nothing. */
+      const answer = (made: boolean) => {
+        const last = asked().at(-1)?.[1];
+        assert.ok(last);
+        const edit = made
+          ? depthEdit(
+              history.document,
+              "photo",
+              { src: PIXEL, engraved: null, method: "local", invert: false },
+              "Tiefenkarte von Muster",
+            )
+          : null;
+        fake.ipcListeners.get("geometry-answer")?.(
+          ...([
+            { sender: window.webContents },
+            last.id,
+            edit && { label: edit.label, operations: edit.operations },
+          ] as never[]),
+        );
+      };
+      // The worker of the window gets the model, downloaded from the address once.
+      const bytes = (await fake.handlers.get("depth-model")?.()) as Uint8Array;
+      assert.equal(new TextDecoder().decode(bytes), "file");
+      assert.deepEqual(fake.fetched, ["https://example.com/tiny.onnx"]);
+      // A depth map: the window makes it, and it is one step of the user; the model is
+      // there already, so the window shows no download.
+      const steps = history.steps.length;
+      const made = call({ id: "photo", method: "local" });
+      await until(() => asked().length === 1);
+      assert.deepEqual(asked()[0]?.[1].request, {
+        kind: "depth",
+        ids: ["photo"],
+        method: "local",
+        invert: false,
+      });
+      answer(true);
+      assert.deepEqual(await made, { id: "image-1", method: "local" });
+      assert.equal(history.steps.length, steps + 1);
+      assert.equal(history.steps.at(-1)?.author.kind, "user");
+      assert.deepEqual(
+        fake.sent
+          .filter(([channel]) => channel === "depth-progress")
+          .map(([, look]) => (look as { kind: string }).kind),
+        ["estimating", "done"],
+      );
+      // A way it doesn't know is the local one; a window that made none gives nothing.
+      const unknown = call({ id: "photo", method: "magic", invert: "yes" });
+      await until(() => asked().length === 2);
+      assert.equal(asked()[1]?.[1].request.method, "local");
+      assert.equal(asked()[1]?.[1].request.invert, false);
+      answer(false);
+      assert.equal(await unknown, null);
+      // The picture model in the background, which a picture file stands in for here.
+      assert.deepEqual(
+        await call({ id: "photo", method: "picture-model", invert: true }),
+        {
+          job: "pictures-1",
+          from: "photo",
+        },
+      );
+      await until(() => asked().length === 3);
+      assert.equal(asked()[2]?.[1].request.method, "picture-model");
+      assert.equal(asked()[2]?.[1].request.invert, true);
+      answer(false);
+      await until(() =>
+        fake.sent.some(
+          ([channel, look]) =>
+            channel === "depth-progress" &&
+            (look as { kind: string }).kind === "failed",
+        ),
+      );
+      // A request that names no picture of the drawing makes nothing.
+      assert.equal(await call(null), null);
+      assert.equal(await call({ id: "gone" }), null);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("has no model without its folder or its download, and makes the depth map with the picture model then", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", withPicture(), fake.mcp, {});
+    await fake.becomeReady();
+    assert.equal(await fake.handlers.get("depth-model")?.(), null);
+    assert.equal(
+      await fake.handlers.get("depth-map")?.(
+        ...([{}, { id: "photo" }] as never[]),
+      ),
+      null,
+    );
+    // The real model, which the fake network answers with something else.
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-depth-"));
+    try {
+      const other = fakeElectron(false);
+      startApp(
+        other.electron,
+        { ...paths, models: folder },
+        "linux",
+        withPicture(),
+        other.mcp,
+        { PROMPTLINE_PICTURE_STAND_IN: path.join(folder, "missing.png") },
+      );
+      await other.becomeReady();
+      assert.equal(await other.handlers.get("depth-model")?.(), null);
+      assert.match(
+        other.fetched[0] ?? "",
+        /huggingface\.co\/onnx-community\/depth-anything-v2-small/,
+      );
+      // Without the file that stands in for it, the picture model makes nothing.
+      const made = (await other.served[0]?.generate?.("a fox", 1, [])) as {
+        why: string;
+      };
+      assert.match(
+        made.why,
+        /missing\.png that stands in for the picture model isn't there/,
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

@@ -33,11 +33,14 @@ import {
   thumbOf,
   withSession,
 } from "../shared/chat-log.ts";
+import type { DepthLook } from "../shared/depth-look.ts";
 import { leanDocument } from "../shared/document/check.ts";
 import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import {
+  DEPTH_METHODS,
+  type DepthMethod,
   type Document,
   type Id,
   MAX_PLATES,
@@ -106,6 +109,8 @@ import {
 } from "./chat-pictures.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { confirmBounds, windowConfirms } from "./confirm.ts";
+import { makeDepthMap } from "./depth-maps.ts";
+import { DepthModel, depthModelSpec } from "./depth-model.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import {
   TAB_COMMANDS,
@@ -137,6 +142,7 @@ import {
   type PictureHost,
   pickedPlace,
   pictureUrl,
+  standInPictures,
 } from "./pictures.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
 import {
@@ -233,6 +239,11 @@ export interface AppPaths {
    * it, the main process nests itself, a slice at a time.
    */
   nestWorker?: string;
+  /**
+   * The folder of the models that the app downloads, such as that of depth maps;
+   * without it, the app makes depth maps with the picture model alone.
+   */
+  models?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -1091,6 +1102,89 @@ export function startApp(
     });
     // The user's templates, for the sheet of the library and the agents alike.
     const templates = new TemplateLibrary(paths.templates ?? null);
+    // New pictures from the picture model that the user chose, none where it is off;
+    // the file of a test in its place, so that no test asks a real one.
+    const generate = async (
+      prompt: string,
+      count: number,
+      from: readonly string[],
+    ) => {
+      const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
+      return settings.pictureModel === "off"
+        ? { why: text("pictures.off") }
+        : standIn
+          ? standInPictures(pictureHost, standIn, prompt)
+          : settings.pictureModel === "openai"
+            ? keyPictures(
+                pictureHost,
+                keys.get("openai"),
+                (url, init) => net.fetch(url, init),
+                prompt,
+                count,
+                from,
+              )
+            : chatPictures(pictureHost, prompt, count, from);
+    };
+    // The model of depth maps, downloaded at the first one; each window shows how a
+    // depth map comes along, above its canvas.
+    const modelFolder = paths.models;
+    const depthModel = modelFolder
+      ? new DepthModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => depthModelSpec(environment),
+        )
+      : undefined;
+    const showDepth = (look: DepthLook | null) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("depth-progress", look);
+      }
+    };
+    const depthHost = {
+      history,
+      geometry: askGeometry,
+      depthModel,
+      generate,
+      pictureJobs,
+      attachment: attached.read,
+      pictureModel: () => settings.pictureModel,
+      showDepth,
+    };
+    // A depth map of the window's button, as one step of the user: its id, or the job
+    // of the picture model that draws it; null where none came, as the window shows.
+    ipcMain.handle("depth-map", async (_event, request: unknown) => {
+      const { id, method, invert } = (request ?? {}) as Record<string, unknown>;
+      if (typeof id !== "string" || !(id in history.document.objects)) {
+        return null;
+      }
+      try {
+        return await makeDepthMap(
+          depthHost,
+          {
+            id,
+            method: DEPTH_METHODS.includes(method as DepthMethod)
+              ? (method as DepthMethod)
+              : "local",
+            invert: invert === true ? true : undefined,
+          },
+          (label, operations) =>
+            changed(
+              history.commit({ label, author: { kind: "user" }, operations }),
+            ),
+        );
+      } catch {
+        return null;
+      }
+    });
+    // The bytes of the model for the worker of the window, which estimates the depth;
+    // null where it isn't there and doesn't download.
+    ipcMain.handle("depth-model", async () => {
+      try {
+        return (await depthModel?.bytes()) ?? null;
+      } catch {
+        return null;
+      }
+    });
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -1108,22 +1202,13 @@ export function startApp(
       progress: showLook,
       nesting,
       // No pictures where the chat says so.
-      generate: async (prompt, count, from) =>
-        settings.pictureModel === "off"
-          ? { why: text("pictures.off") }
-          : settings.pictureModel === "openai"
-            ? keyPictures(
-                pictureHost,
-                keys.get("openai"),
-                (url, init) => net.fetch(url, init),
-                prompt,
-                count,
-                from,
-              )
-            : chatPictures(pictureHost, prompt, count, from),
+      generate,
       pictureJobs,
       // The pictures of the chat, small, as the agent sees them.
       preview: (bytes) => shrink(bytes, AGENT_PIXELS),
+      depthModel,
+      pictureModel: depthHost.pictureModel,
+      showDepth,
       fonts,
       rates: () => settings,
       machines: () => settings.machines,

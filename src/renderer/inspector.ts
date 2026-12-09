@@ -14,9 +14,12 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   ChevronDown,
+  Cpu,
   Crosshair,
   type IconNode,
   Link2,
+  Mountain,
+  Sparkles,
   SquaresExclude,
   SquaresIntersect,
   SquaresSubtract,
@@ -255,6 +258,8 @@ export interface Action {
   readonly pressed?: boolean;
   /** The icon that stands for it, its name its tooltip. */
   readonly icon?: IconNode;
+  /** Whether its icon stands before its name, among the buttons with names, rather than alone. */
+  readonly labelled?: boolean;
   /** Whether it is a checkbox that the next action reads, rather than a button. */
   readonly check?: boolean;
   /** What it does, as its tooltip says. */
@@ -292,6 +297,9 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   "trace:colors": "hint.traceColors",
   crop: "hint.crop",
   background: "hint.removeBackground",
+  depth: "hint.depthMap",
+  "depth:picture-model": "hint.depthPictureModel",
+  "depth:local": "hint.depthLocal",
 };
 
 /** The icons of the operations of shapes, for their buttons. */
@@ -1362,6 +1370,27 @@ function inspectPlain(
         { act: "layered", label: text("inspector.layered") },
         // Its plain background clear, here on the computer.
         { act: "background", label: text("inspector.removeBackground") },
+        // A depth map in greys for relief engraving, or one made again the other way.
+        object.depth?.method === "local"
+          ? {
+              act: "depth:picture-model",
+              label: text("depth.remakePictureModel"),
+              icon: Sparkles,
+              labelled: true,
+            }
+          : object.depth?.method === "picture-model"
+            ? {
+                act: "depth:local",
+                label: text("depth.remakeLocal"),
+                icon: Cpu,
+                labelled: true,
+              }
+            : {
+                act: "depth",
+                label: text("menu.depthMap"),
+                icon: Mountain,
+                labelled: true,
+              },
         // Cut to a part, which a drag over the picture frames.
         { act: "crop", label: text("inspector.crop") },
       ],
@@ -1493,12 +1522,14 @@ export function inspectorHtml(
   const actionHtml = (action: Action) =>
     action.check
       ? `<label class="action-check"${hintOf(action)}><input type="checkbox" data-act="${escapeHtml(action.act)}"><span>${escapeHtml(action.label)}</span></label>`
-      : action.icon
+      : action.icon && !action.labelled
         ? `<button type="button" class="icon-action" data-act="${escapeHtml(action.act)}" aria-label="${escapeHtml(action.label)}" title="${escapeHtml(action.label)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${iconSvg(action.icon)}</button>`
-        : `<button type="button" data-act="${escapeHtml(action.act)}"${hintOf(action)}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`;
-  const withIcons = (inspection.actions ?? []).filter((each) => each.icon);
+        : `<button type="button"${action.icon ? ' class="labelled-action"' : ""} data-act="${escapeHtml(action.act)}"${hintOf(action)}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${action.icon ? iconSvg(action.icon).replace('width="24" height="24"', 'width="14" height="14"') : ""}${escapeHtml(action.label)}</button>`;
+  const withIcons = (inspection.actions ?? []).filter(
+    (each) => each.icon && !each.labelled,
+  );
   const plain = (inspection.actions ?? []).filter(
-    (each) => !each.icon && each.act !== "outline-stroke",
+    (each) => (!each.icon || each.labelled) && each.act !== "outline-stroke",
   );
   const outline = (inspection.actions ?? [])
     .filter((each) => each.act === "outline-stroke")

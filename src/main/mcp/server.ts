@@ -78,6 +78,10 @@ export interface McpOptions {
   readonly work?: Workspace["work"];
   /** The user's library of materials, for list_materials, set_material and its presets. */
   readonly materials?: Workspace["materials"];
+  /** The model of depth maps, the picture model chosen and how a depth map comes along, for make_depth_map. */
+  readonly depthModel?: Workspace["depthModel"];
+  readonly pictureModel?: Workspace["pictureModel"];
+  readonly showDepth?: Workspace["showDepth"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -98,6 +102,7 @@ export const INSTRUCTIONS = [
   "Work in few rounds, as each one makes the user wait: put the tool calls that don't depend on each other into one message, such as all the shapes of a design.",
   "After your changes, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, lines on each other and parts too small to cut.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
+  'For a depth map of a picture, for relief engraving, use make_depth_map; with method picture-model only where the user asks for the picture model ("über Claude" or "über Codex") or is unhappy with the local one.',
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates beside the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
@@ -242,6 +247,9 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       templates: options.templates,
       work: options.work,
       materials: options.materials,
+      depthModel: options.depthModel,
+      pictureModel: options.pictureModel,
+      showDepth: options.showDepth,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

@@ -8,7 +8,7 @@ import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
 import type { LayeredMode } from "./document/layered.ts";
 import type { Topper, TopperText } from "./document/letters.ts";
-import type { Document } from "./document/model.ts";
+import type { DepthMethod, Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
 import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
 
@@ -79,6 +79,21 @@ export type GeometryRequest =
       readonly tolerance: number;
       /** How many times larger the picture is made first, 1 to 4. */
       readonly upscale: number;
+    }
+  | {
+      /**
+       * The depth map of the one picture, right above it, or in the place of the depth
+       * map that `replace` names: estimated here on the computer, or made from the
+       * picture that the picture model drew where `drawn` gives it.
+       */
+      readonly kind: "depth";
+      readonly ids: readonly string[];
+      readonly method: DepthMethod;
+      /** Whether near is black and far white. */
+      readonly invert: boolean;
+      /** The depth map of the picture model, as a data URL, near white. */
+      readonly drawn?: string;
+      readonly replace?: string;
     }
   | {
       /** The strokes of the shapes as the areas that they cover. */

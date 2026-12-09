@@ -3,6 +3,7 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -13,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -350,7 +352,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,openIssue,openRecent,openUpdatePage,orderFiles,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5520,6 +5522,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
   await sketchSteps(page, app);
+  await depthSteps(page, app);
 }
 
 /**
@@ -8204,5 +8207,504 @@ async function sketchSteps(page, app) {
       restore,
     );
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** A field of a protocol buffer: a number as a varint, else bytes or text by their length. */
+function protoField(field, value) {
+  const varint = (number) => {
+    const bytes = [];
+    let rest = number;
+    do {
+      bytes.push((rest % 128) + (rest >= 128 ? 128 : 0));
+      rest = Math.floor(rest / 128);
+    } while (rest > 0);
+    return Buffer.from(bytes);
+  };
+  if (typeof value === "number") {
+    return Buffer.concat([varint(field * 8), varint(value)]);
+  }
+  const data = typeof value === "string" ? Buffer.from(value) : value;
+  return Buffer.concat([varint(field * 8 + 2), varint(data.length), data]);
+}
+
+/**
+ * A model of depth maps of a few hundred bytes in ONNX, which stands in for Depth
+ * Anything, so that no test downloads it: the mean of the three colours as it gets
+ * them, which makes the light parts of a picture near. Written here, as the checks
+ * keep binary files out of the repository.
+ */
+function tinyDepthModel() {
+  const message = (...fields) => Buffer.concat(fields);
+  const valueInfo = (name, dims) =>
+    message(
+      protoField(1, name),
+      // A tensor of floats of its dimensions, named where they vary.
+      protoField(
+        2,
+        protoField(
+          1,
+          message(
+            protoField(1, 1),
+            protoField(
+              2,
+              message(
+                ...dims.map((dim) =>
+                  protoField(
+                    1,
+                    typeof dim === "number"
+                      ? protoField(1, dim)
+                      : protoField(2, dim),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  const mean = message(
+    protoField(1, "pixel_values"),
+    protoField(2, "predicted_depth"),
+    protoField(3, "mean"),
+    protoField(4, "ReduceMean"),
+    protoField(
+      5,
+      message(protoField(1, "axes"), protoField(8, 1), protoField(20, 7)),
+    ),
+    protoField(
+      5,
+      message(protoField(1, "keepdims"), protoField(3, 0), protoField(20, 2)),
+    ),
+  );
+  const graph = message(
+    protoField(1, mean),
+    protoField(2, "depth"),
+    protoField(11, valueInfo("pixel_values", ["batch", 3, "height", "width"])),
+    protoField(12, valueInfo("predicted_depth", ["batch", "height", "width"])),
+  );
+  return message(
+    protoField(1, 8),
+    protoField(2, "promptline-e2e"),
+    protoField(7, graph),
+    protoField(8, message(protoField(1, ""), protoField(2, 13))),
+  );
+}
+
+/** A PNG in grey that runs from black on the left to white on the right. */
+function rampPng(width, height) {
+  const row = width * 3 + 1;
+  const raw = Buffer.alloc(row * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      raw.fill(
+        Math.round((255 * x) / (width - 1)),
+        y * row + 1 + x * 3,
+        y * row + 4 + x * 3,
+      );
+    }
+  }
+  const chunk = (type, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(type, 4, "ascii");
+    const tail = Buffer.alloc(4);
+    tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, tail]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(raw)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** The size of a picture and the grey at points given as parts of its width and height. */
+function greysAt(page, src, points) {
+  return page.evaluate(
+    async ({ src, points }) => {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("The picture didn't load."));
+        image.src = src;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return {
+        width: image.width,
+        height: image.height,
+        greys: points.map(
+          ([x, y]) =>
+            context.getImageData(
+              Math.floor(x * image.width),
+              Math.floor(y * image.height),
+              1,
+              1,
+            ).data[0],
+        ),
+      };
+    },
+    { src, points },
+  );
+}
+
+/**
+ * Depth maps, as a user makes them for relief engraving: a photo of a ball in front of
+ * a box selected, the button of the inspector downloads the model once, while the bar
+ * above the canvas says how far it came, here a tiny one of this test from a server
+ * of its own, never the real one; the depth map lies right above the photo, as large,
+ * in grey, engraved and selected, one step that undo takes back. The menu makes
+ * another, make_depth_map makes it again inverted in its place, and the button of the
+ * bar makes it again with the picture model, which a file stands in for here, so that
+ * no test asks a real one. With the picture model off, the tool says so.
+ */
+async function depthSteps(page, app) {
+  const started = Date.now();
+  const model = tinyDepthModel();
+  const server = createServer((request, response) => {
+    if (request.url !== "/depth.onnx") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-length": model.length,
+    });
+    response.end(model);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-depth-"));
+  const drawn = path.join(folder, "drawn.png");
+  writeFileSync(drawn, rampPng(32, 24));
+  const environment = {
+    PROMPTLINE_DEPTH_MODEL_URL: `http://127.0.0.1:${server.address().port}/depth.onnx`,
+    PROMPTLINE_DEPTH_MODEL_SHA256: createHash("sha256")
+      .update(model)
+      .digest("hex"),
+    PROMPTLINE_PICTURE_STAND_IN: drawn,
+  };
+  // The main process reads them at each depth map, so that they count from now on.
+  await app.evaluate((_electron, set) => {
+    Object.assign(process.env, set);
+  }, environment);
+  const { pictureModel } = await page.evaluate(() => window.app.settings());
+  const client = await mcpClient(page, "e2e-depth");
+  try {
+    const src = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 48;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#202020";
+      context.fillRect(0, 0, 64, 48);
+      // A box behind, then a shaded ball in front of it.
+      context.fillStyle = "#808080";
+      context.fillRect(32, 6, 28, 30);
+      const ball = context.createRadialGradient(22, 22, 2, 24, 26, 16);
+      ball.addColorStop(0, "#ffffff");
+      ball.addColorStop(1, "#606060");
+      context.fillStyle = ball;
+      context.beginPath();
+      context.arc(24, 26, 16, 0, 2 * Math.PI);
+      context.fill();
+      return canvas.toDataURL("image/png");
+    });
+    const refused = await page.evaluate(async (src) => {
+      const shown = await window.app.document();
+      const layer =
+        shown.layers.find((each) => each.visible && !each.locked) ??
+        shown.layers[0];
+      return window.app.edit("A photo", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        {
+          type: "add-object",
+          layer: layer.id,
+          index: 0,
+          object: {
+            id: "depth-photo",
+            kind: "image",
+            name: "Muster",
+            transform: [1, 0, 0, 1, 20, 20],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 64,
+            height: 48,
+            src,
+          },
+        },
+      ]);
+    }, src);
+    expect(!refused, `The photo was refused: ${refused}.`);
+    await page.evaluate(() => {
+      globalThis.depthLooks = [];
+      // What the bar shows at each stage, read after the window's own listener.
+      window.app.onDepthProgress((look) => {
+        const bar = document.querySelector("#depth-look");
+        const remake = bar?.querySelector(".depth-remake");
+        globalThis.depthLooks.push({
+          kind: look.kind,
+          id: look.id ?? null,
+          method: look.method ?? null,
+          reason: look.reason ?? null,
+          shown: bar?.hidden === false,
+          title: bar?.querySelector(".title")?.textContent ?? "",
+          detail: bar?.querySelector(".depth-detail")?.textContent ?? "",
+          meter: bar?.querySelector("progress")?.hidden === false,
+          remake: remake && !remake.hidden ? remake.textContent : null,
+        });
+      });
+    });
+    const selectAll = () =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0]?.webContents.send(
+          "menu-command",
+          "select-all",
+        ),
+      );
+    await selectAll();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas")?.dataset.selected === "depth-photo",
+    );
+    await page.click('[data-panel="inspector"]');
+    await page.click('#panel-inspector [data-act="depth"]');
+    /** Once the bar says the depth map is there, made one way, and it is selected; or why not. */
+    const mapMade = async (method) => {
+      await page.waitForFunction(
+        () => {
+          const last = globalThis.depthLooks.at(-1);
+          return (
+            last?.kind === "failed" ||
+            (last?.kind === "done" &&
+              document.querySelector("#canvas")?.dataset.selected === last.id)
+          );
+        },
+        null,
+        { timeout: 60_000 },
+      );
+      const last = await page.evaluate(() => globalThis.depthLooks.at(-1));
+      expect(
+        last.kind === "done" && last.method === method,
+        `No depth map came ${method === "local" ? "here on the computer" : "from the picture model"}: ${JSON.stringify(last)}.`,
+      );
+    };
+    await mapMade("local");
+    const mapOf = () =>
+      page.evaluate(async () => {
+        const shown = await window.app.document();
+        const map = Object.values(shown.objects).find(
+          (each) => each.depth?.from === "depth-photo",
+        );
+        const photo = shown.objects["depth-photo"];
+        const layer = shown.layers.find((each) =>
+          each.objects.includes(map.id),
+        );
+        return {
+          id: map.id,
+          name: map.name,
+          mode: map.raster?.mode,
+          process: map.process,
+          original: map.original,
+          depth: map.depth,
+          inPlace:
+            map.width === photo.width &&
+            map.height === photo.height &&
+            map.transform.join() === photo.transform.join(),
+          above:
+            layer.objects.indexOf(map.id) ===
+            layer.objects.indexOf("depth-photo") + 1,
+          photo: photo.src,
+          objects: Object.keys(shown.objects).length,
+          steps: (await window.app.history()).done
+            .slice(-2)
+            .map((step) => step.label),
+        };
+      });
+    const first = await mapOf();
+    // The middle of the ball, the corner of the background and the box.
+    const points = [
+      [22 / 64, 22 / 48],
+      [0.02, 0.02],
+      [52 / 64, 10 / 48],
+    ];
+    const greys = await greysAt(page, first.original, points);
+    expect(
+      /^(Depth map of|Tiefenkarte von) Muster$/.test(first.name) &&
+        first.mode === "grey" &&
+        first.process === "engrave-raster" &&
+        first.inPlace &&
+        first.above &&
+        first.photo === src &&
+        first.steps.join() === "A photo,Make a depth map of Muster" &&
+        greys.width === 64 &&
+        greys.height === 48 &&
+        greys.greys[0] > 200 &&
+        greys.greys[1] < 40 &&
+        greys.greys[2] > greys.greys[1] &&
+        greys.greys[2] < greys.greys[0],
+      `The depth map came as ${JSON.stringify({ ...first, original: undefined, photo: undefined, greys })}.`,
+    );
+    const looks = await page.evaluate(() => globalThis.depthLooks);
+    const downloads = looks.filter((look) => look.kind === "download");
+    const done = looks.at(-1);
+    expect(
+      downloads.length > 0 &&
+        downloads.every(
+          (look) =>
+            look.shown &&
+            look.meter &&
+            /^(Loading the depth model…|Tiefenmodell wird geladen …)$/.test(
+              look.title,
+            ) &&
+            /^\d+[.,]\d (of|von) \d+[.,]\d MB$/.test(look.detail),
+        ) &&
+        looks.some(
+          (look) =>
+            look.kind === "estimating" &&
+            /^(Computing the depth map…|Tiefenkarte wird berechnet …)$/.test(
+              look.title,
+            ),
+        ) &&
+        done.shown &&
+        /^(Remake with Picture Model|Mit Bildmodell neu erstellen)$/.test(
+          done.remake ?? "",
+        ),
+      `The bar above the canvas showed ${JSON.stringify(looks)}.`,
+    );
+    // One step: undo takes the depth map away, and the photo is as it was.
+    await page.evaluate(() => window.app.undo());
+    const undone = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return Object.values(shown.objects)
+        .map((each) => each.id)
+        .join();
+    });
+    expect(undone === "depth-photo", `Undo left ${undone}.`);
+    // From the menu of the picture, with the model there already.
+    await page.evaluate(() => {
+      globalThis.depthLooks = [];
+    });
+    await selectAll();
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas")?.dataset.selected === "depth-photo",
+    );
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        "menu-command",
+        "depth-map",
+      ),
+    );
+    await mapMade("local");
+    const second = await mapOf();
+    const again = await page.evaluate(() => globalThis.depthLooks);
+    expect(
+      again.every((look) => look.kind !== "download"),
+      `The menu downloaded the model again: ${JSON.stringify(again)}.`,
+    );
+    if (client) {
+      // make_depth_map makes it again, inverted, in its place.
+      const made = await callTool(client, "make_depth_map", {
+        id: second.id,
+        invert: true,
+      });
+      const inverted = await mapOf();
+      const turned = await greysAt(page, inverted.original, points);
+      expect(
+        made.id === second.id &&
+          inverted.objects === second.objects &&
+          inverted.depth.invert === true &&
+          turned.greys[0] < 55 &&
+          turned.greys[1] > 215,
+        `make_depth_map made ${JSON.stringify({ made, depth: inverted.depth, greys: turned.greys })}.`,
+      );
+    }
+    // The button of the bar, with the picture model, which the file stands in for.
+    await page.evaluate(() =>
+      window.app.setSettings({ pictureModel: "chatgpt" }),
+    );
+    await page.evaluate(() => {
+      globalThis.depthLooks = [];
+    });
+    await page.click("#depth-look .depth-remake");
+    await mapMade("picture-model");
+    const remade = await mapOf();
+    const ramp = await greysAt(page, remade.original, [
+      [0.05, 0.5],
+      [0.95, 0.5],
+    ]);
+    const drawing = await page.evaluate(() => globalThis.depthLooks);
+    const offered = await page.$eval(
+      '#panel-inspector [data-act="depth:local"]',
+      (button) => button.textContent,
+    );
+    expect(
+      remade.id === second.id &&
+        remade.depth.method === "picture-model" &&
+        ramp.width === 64 &&
+        ramp.height === 48 &&
+        // Inverted as the depth map was: the light right of the drawing far.
+        ramp.greys[0] > ramp.greys[1] &&
+        drawing.some(
+          (look) =>
+            look.kind === "drawing" &&
+            /^(The picture model draws the depth map…|Das Bildmodell zeichnet die Tiefenkarte …)$/.test(
+              look.title,
+            ),
+        ) &&
+        /^(Remake on This Computer|Lokal neu erstellen)$/.test(offered),
+      `The picture model made ${JSON.stringify({ depth: remade.depth, greys: ramp, drawing, offered })}.`,
+    );
+    if (client) {
+      // The picture model off: the tool says so, and points to the local way.
+      await page.evaluate(() =>
+        window.app.setSettings({ pictureModel: "off" }),
+      );
+      const off = await client.callTool({
+        name: "make_depth_map",
+        arguments: { id: "depth-photo", method: "picture-model" },
+      });
+      const why = off.content.find((each) => each.type === "text")?.text ?? "";
+      expect(
+        off.isError && /picture model is off.*method local/.test(why),
+        `make_depth_map with the picture model off said ${why}.`,
+      );
+    }
+    await page.evaluate(async () => {
+      const shown = await window.app.document();
+      await window.app.edit("Clear the depth maps", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+      ]);
+    });
+    console.log(`Depth maps checked in ${Date.now() - started} ms.`);
+  } finally {
+    await client?.close();
+    await app.evaluate((_electron, names) => {
+      for (const name of names) {
+        delete process.env[name];
+      }
+    }, Object.keys(environment));
+    await page.evaluate(
+      (pictureModel) => window.app.setSettings({ pictureModel }),
+      pictureModel,
+    );
+    server.close();
+    rmSync(folder, { recursive: true, force: true });
   }
 }

@@ -249,6 +249,15 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Weed (.+) with (.+)$/, (a, b) => `${a} entgittern, ${b}`],
   [/^Make a sticker$/, () => "Sticker erstellen"],
   [/^Make a layered picture of (.+)$/, (a) => `Schichtbild aus ${a} erstellen`],
+  [/^Make a depth map of (.+)$/, (a) => `Tiefenkarte von ${a} erstellen`],
+  [
+    /^Remake (.+) with the picture model$/,
+    (a) => `${a} mit dem Bildmodell neu erstellen`,
+  ],
+  [
+    /^Remake (.+) here on the computer$/,
+    (a) => `${a} auf dem Computer neu erstellen`,
+  ],
   [/^Make (\d+) stickers$/, (a) => `${a} Sticker erstellen`],
   [
     /^Add a (gear|comb|dovetail|tslot|tag|coaster|slot)$/,

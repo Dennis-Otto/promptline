@@ -26,10 +26,11 @@ import type {
 } from "../shared/attachments.ts";
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { DepthLook } from "../shared/depth-look.ts";
 import type { HistoryList } from "../shared/document/history.ts";
 import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
-import type { Document } from "../shared/document/model.ts";
+import type { DepthMethod, Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import type { TemplateView } from "../shared/document/templates.ts";
 import type {
@@ -90,6 +91,19 @@ export interface AppApi {
   ): Promise<{ left: number; plates: number } | null>;
   /** Ends the nesting that searches, of the window or of an agent; whether one did. */
   nestCancel(): Promise<boolean>;
+  /** Calls the listener with how a depth map comes along, as the main process makes it. */
+  onDepthProgress(listener: (look: DepthLook) => void): void;
+  /**
+   * Makes a depth map of a picture, or a depth map again, one way, as one step of the
+   * user: its id, or the job of the picture model that draws it; null where none came.
+   */
+  depthMap(
+    id: string,
+    method: DepthMethod,
+    invert?: boolean,
+  ): Promise<{ id: string } | { job: string } | null>;
+  /** The bytes of the model of depth maps, downloaded at the first; null where there is none. */
+  depthModel(): Promise<Uint8Array | null>;
   /** Sends a message to the agent of the chat, with the files that go with it. */
   chat(
     prompt: string,
