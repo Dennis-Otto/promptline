@@ -1055,3 +1055,169 @@ body[data-paired="false"] .tabs {
 .sketch-action:disabled {
   opacity: 0.4;
 }
+
+/* The X1's live video: its tab, short, with the icon of a camera; the camera chosen,
+   for everyone; the picture as large as the phone allows, the close camera's standing,
+   with the live mark and its pictures a second; picture in picture and stop below. */
+.tabs button[data-tab="live"]:not([hidden]) {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+.live-tab-icon {
+  width: 18px;
+  height: 18px;
+}
+/* Three tabs leave no room for the name on a phone: the tabs say where you are. */
+@media (max-width: 440px) {
+  .bar:has([data-tab="live"]:not([hidden])) .name {
+    display: none;
+  }
+}
+.live-panel {
+  gap: 10px;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+}
+.live-cameras {
+  display: flex;
+  align-self: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+.live-cameras button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 15px;
+}
+.live-cameras button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+#live svg {
+  width: 18px;
+  height: 18px;
+}
+.live-stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000000;
+}
+.live-video,
+.live-still {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* A browser that leaves the matrix of the close camera's track aside: turned here. */
+.live-video[data-turn="true"] {
+  rotate: -90deg;
+  width: var(--stage-height, 100%);
+  height: var(--stage-width, 100%);
+}
+.live-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 55%);
+  color: #ffffff;
+  font-size: 13px;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.live-badge b {
+  color: #ff453a;
+  letter-spacing: 0.04em;
+}
+.live-badge b::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #ff453a;
+  vertical-align: 1px;
+}
+.live-message {
+  position: absolute;
+  inset: auto 16px auto 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgb(28 28 30 / 78%);
+  color: #ffffff;
+  text-align: center;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+.live-note {
+  margin: 0;
+  font-size: 15px;
+}
+.live-message button:not([hidden]),
+.live-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  font-weight: 600;
+}
+.live-message button {
+  background: var(--accent);
+  color: #ffffff;
+}
+.live-tools {
+  display: flex;
+  gap: 10px;
+}
+.live-tools button {
+  flex: 1;
+  padding: 0 12px;
+  white-space: nowrap;
+  background: var(--panel);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+.live-tools button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+}
+.live-tools button:disabled {
+  opacity: 0.4;
+}
+.live-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}

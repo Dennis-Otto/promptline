@@ -1,0 +1,739 @@
+// The X1's live video on the phone's page, wired to the server of the app: the Live
+// tab, the camera for everyone, the video as this browser plays it (play.ts chooses),
+// the live mark with its pictures a second, picture-in-picture, stop, and what the view
+// says. The page tells the app every few seconds that it still watches, whether it is
+// in front or in picture-in-picture, and whether it was touched. docs/phone.md
+import type { BedCamera } from "../../../shared/document/bed.ts";
+import type { Text } from "../../../shared/i18n.ts";
+import type { PhoneLiveMode, PhoneLiveState } from "../../../shared/phone.ts";
+import {
+  BoxReader,
+  boxType,
+  chooseMode,
+  codecOfInit,
+  edgeJump,
+  KEEP_BEHIND,
+  liveNoteKey,
+  MODE_KEY,
+  type PipFeatures,
+  pictureOfInit,
+  picturesPerSecond,
+  pipWay,
+  turnsItself,
+} from "./play.ts";
+
+/** What the live view takes of the page. */
+export interface LiveHost {
+  /** The texts in the language of the app now. */
+  text(): Text;
+  toast(message: string): void;
+  post(path: string, body: unknown): Promise<Response>;
+}
+
+/** The live view, as the page drives it. */
+export interface PhoneLiveView {
+  localize(): void;
+  /** How the live video stands, as the app sent it; null where Promptline has none. */
+  take(state: PhoneLiveState | null): void;
+  /** Whether the Live tab is shown. */
+  shown(on: boolean): void;
+}
+
+/** What the app answers to a watch. */
+interface Answer {
+  readonly watcher: string | null;
+  readonly ended: "idle" | "pip" | null;
+}
+
+/** WebKit's own picture-in-picture, as Safari has it. */
+interface WebKitVideo extends HTMLVideoElement {
+  webkitSetPresentationMode?: (mode: string) => void;
+  webkitSupportsPresentationMode?: (mode: string) => boolean;
+  readonly webkitPresentationMode?: string;
+}
+
+/** How often the page tells the app that it still watches, in ms. */
+const BEAT = 4000;
+
+/** How long before the page plays again after the video broke off, in ms. */
+const AGAIN = 1500;
+
+/** How long the HLS of an iPhone waits behind the camera, as the view says, in s. */
+const HLS_BEHIND = 4;
+
+export function phoneLiveView(host: LiveHost): PhoneLiveView {
+  const $ = <T extends Element>(selector: string) =>
+    document.querySelector(selector) as T;
+  const tab = $<HTMLButtonElement>('[data-tab="live"]');
+  const panel = $<HTMLElement>("#live");
+  const stage = $<HTMLElement>(".live-stage");
+  const video = $<WebKitVideo>(".live-video");
+  const still = $<HTMLImageElement>(".live-still");
+  const badge = $<HTMLElement>(".live-badge");
+  const fpsText = $<HTMLElement>(".live-fps");
+  const message = $<HTMLElement>(".live-message");
+  const note = $<HTMLElement>(".live-note");
+  const againButton = $<HTMLButtonElement>(".live-again");
+  const startButton = $<HTMLButtonElement>(".live-start");
+  const pipButton = $<HTMLButtonElement>(".live-pip");
+  const stopButton = $<HTMLButtonElement>(".live-stop");
+  const hint = $<HTMLElement>(".live-hint");
+  const cameraButtons = [
+    ...document.querySelectorAll<HTMLButtonElement>("[data-live-camera]"),
+  ];
+
+  // Safari on the iPhone has none, and plays HLS instead.
+  const MediaSourceOf = window.MediaSource as typeof MediaSource | undefined;
+  let mode: PhoneLiveMode = chooseMode(
+    {
+      mse:
+        MediaSourceOf?.isTypeSupported?.('video/mp4; codecs="avc1.42001f"') ===
+        true,
+      hls: video.canPlayType("application/vnd.apple.mpegurl") !== "",
+      apple: typeof video.webkitSetPresentationMode === "function",
+    },
+    localStorage.getItem(MODE_KEY),
+  );
+
+  let state: PhoneLiveState | null = null;
+  let tabShown = false;
+  /** The user stopped the video, until they start it again. */
+  let stopped = false;
+  let watcher: string | null = null;
+  let ended: Answer["ended"] = null;
+  let pip = false;
+  let touched = false;
+  let failed = false;
+  /** Whether a picture shows, and when the pictures showed, for the pictures a second. */
+  let playing = false;
+  let shownAt: number[] = [];
+  /** The camera that this page asked for, so that only another's choice is told. */
+  let asking: BedCamera | null = null;
+  let camera: BedCamera | null = null;
+  /** Whether the track of the pictures of each size turns them, as the init segments said. */
+  const seen = new Map<string, boolean>();
+  /** The last ask of the chat that the page heard, so that each is done once. */
+  let askedN: number | null = null;
+  let detach: (() => void) | null = null;
+  let beatTimer: number | undefined;
+  let againTimer: number | undefined;
+  /** A watch on its way, so that the page asks for one at a time. */
+  let joining = false;
+
+  const ask = async (body: Record<string, unknown>): Promise<Answer | null> => {
+    try {
+      const answer = await host.post("/api/live", {
+        mode,
+        visible: !document.hidden,
+        pip,
+        ...body,
+      });
+      return answer.ok ? ((await answer.json()) as Answer) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Whether the page watches now: not stopped, not ended, in front on the tab or in picture-in-picture. */
+  const wants = () =>
+    !stopped &&
+    ended === null &&
+    state?.paired === true &&
+    (pip || (tabShown && !document.hidden));
+
+  /** Starts or ends the watch, as the page now wants. */
+  const sync = () => {
+    if (wants() && !watcher && !joining) {
+      joining = true;
+      void ask({
+        on: true,
+        touched: true,
+        ...(asking ? { camera: asking } : {}),
+      }).then((answer) => {
+        joining = false;
+        took(answer);
+        sync();
+      });
+    } else if (!wants() && watcher) {
+      const key = watcher;
+      leave();
+      void ask({ on: false, watcher: key });
+    }
+    show();
+  };
+
+  /** What the app answered: the watch, or why it ended. */
+  const took = (answer: Answer | null) => {
+    if (!answer) {
+      return;
+    }
+    if (answer.ended) {
+      ended = answer.ended;
+      leave();
+      return;
+    }
+    if (answer.watcher && answer.watcher !== watcher) {
+      leave();
+      if (wants()) {
+        watcher = answer.watcher;
+        play(watcher);
+        window.clearInterval(beatTimer);
+        beatTimer = window.setInterval(beat, BEAT);
+      } else {
+        void ask({ on: false, watcher: answer.watcher });
+      }
+    }
+  };
+
+  /** Tells the app that the page still watches, and whether it was touched. */
+  const beat = () => {
+    if (!watcher) {
+      return;
+    }
+    const wasTouched = touched;
+    touched = false;
+    void ask({ on: true, watcher, touched: wasTouched }).then(took);
+  };
+
+  /** Stops playing and forgets the watch. */
+  const leave = () => {
+    window.clearInterval(beatTimer);
+    window.clearTimeout(againTimer);
+    detach?.();
+    detach = null;
+    watcher = null;
+    playing = false;
+    shownAt = [];
+  };
+
+  /** Plays again a moment after the video broke off, with the same watch. */
+  const playAgain = (key: string) => {
+    window.clearTimeout(againTimer);
+    againTimer = window.setTimeout(() => {
+      if (watcher === key) {
+        detach?.();
+        play(key);
+      }
+    }, AGAIN);
+  };
+
+  /** A way of playing failed for good: still pictures instead, or a note where those failed too. */
+  const fail = () => {
+    if (mode === "jpeg") {
+      failed = true;
+      leave();
+      show();
+      return;
+    }
+    mode = "jpeg";
+    const key = watcher;
+    leave();
+    if (key) {
+      void ask({ on: false, watcher: key }).then(sync);
+    }
+  };
+
+  const shown = () => {
+    if (!playing) {
+      playing = true;
+      show();
+    }
+    shownAt.push(performance.now());
+    if (shownAt.length > 60) {
+      shownAt = shownAt.slice(-30);
+    }
+  };
+
+  // The pictures that show, counted where the browser tells each.
+  const countFrames = () => {
+    if (!("requestVideoFrameCallback" in video)) {
+      return;
+    }
+    const each = () => {
+      shown();
+      video.requestVideoFrameCallback(each);
+    };
+    video.requestVideoFrameCallback(each);
+  };
+  countFrames();
+  video.addEventListener("playing", () => shown());
+
+  /** The video by Media Source Extensions: one long answer of fragments, each appended as it comes. */
+  const playMse = (key: string): (() => void) => {
+    const stop = new AbortController();
+    const source = new (MediaSourceOf as typeof MediaSource)();
+    const address = URL.createObjectURL(source);
+    video.src = address;
+    let buffer: SourceBuffer | null = null;
+    let type = "";
+    const queue: Uint8Array[] = [];
+    let head: Uint8Array | null = null;
+    let moof: Uint8Array | null = null;
+    const pump = () => {
+      if (!buffer || buffer.updating || stop.signal.aborted) {
+        return;
+      }
+      const held = buffer.buffered.length
+        ? {
+            start: buffer.buffered.start(0),
+            end: buffer.buffered.end(buffer.buffered.length - 1),
+          }
+        : null;
+      const jump = edgeJump(held, video.currentTime);
+      if (jump !== null) {
+        video.currentTime = jump;
+      }
+      if (held && video.currentTime - held.start > KEEP_BEHIND * 2) {
+        buffer.remove(held.start, video.currentTime - KEEP_BEHIND);
+        return;
+      }
+      const next = queue.shift();
+      if (next) {
+        try {
+          buffer.appendBuffer(next as Uint8Array<ArrayBuffer>);
+        } catch {
+          fail();
+        }
+      }
+      if (video.paused) {
+        void video.play().catch(() => undefined);
+      }
+    };
+    const typed = (init: Uint8Array) => {
+      const codec = codecOfInit(init);
+      const wanted = `video/mp4; codecs="${codec}"`;
+      if (!codec || !MediaSourceOf?.isTypeSupported(wanted)) {
+        fail();
+        return;
+      }
+      if (!buffer && source.readyState === "open") {
+        buffer = source.addSourceBuffer(wanted);
+        buffer.addEventListener("updateend", pump);
+        buffer.addEventListener("error", fail);
+      } else if (buffer && wanted !== type) {
+        buffer.changeType(wanted);
+      }
+      type = wanted;
+    };
+    const take = (box: Uint8Array) => {
+      const kind = boxType(box);
+      if (kind === "ftyp") {
+        head = box;
+      } else if (kind === "moov") {
+        const init = new Uint8Array((head?.length ?? 0) + box.length);
+        init.set(head ?? new Uint8Array(0));
+        init.set(box, head?.length ?? 0);
+        // A new video, as after the other camera: its pictures follow its init segment.
+        const picture = pictureOfInit(box);
+        if (picture) {
+          seen.set(picture.size, picture.turned);
+        }
+        queue.length = 0;
+        queue.push(init);
+        if (source.readyState === "open") {
+          typed(init);
+        }
+      } else if (kind === "moof") {
+        moof = box;
+      } else if (kind === "mdat" && moof) {
+        const picture = new Uint8Array(moof.length + box.length);
+        picture.set(moof);
+        picture.set(box, moof.length);
+        moof = null;
+        queue.push(picture);
+      }
+      pump();
+    };
+    source.addEventListener("sourceopen", () => {
+      const init = queue[0];
+      if (init && boxType(init) === "ftyp") {
+        typed(init);
+      }
+      pump();
+    });
+    const read = async () => {
+      const answer = await fetch(`/api/live/stream?w=${key}`, {
+        signal: stop.signal,
+        cache: "no-store",
+      });
+      if (!answer.ok || !answer.body) {
+        throw new Error(String(answer.status));
+      }
+      const reader = answer.body.getReader();
+      const boxes = new BoxReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        for (const box of boxes.push(value)) {
+          take(box);
+        }
+      }
+    };
+    void read()
+      .catch(() => undefined)
+      .finally(() => {
+        // The answer ended: the app stopped, or the network broke off.
+        if (!stop.signal.aborted) {
+          playAgain(key);
+        }
+      });
+    return () => {
+      stop.abort();
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(address);
+    };
+  };
+
+  /** The video as HLS, which the browser's own player plays, and keeps playing in picture-in-picture. */
+  const playHls = (key: string): (() => void) => {
+    const address = `/api/live/live.m3u8?w=${key}`;
+    let over = false;
+    let timer: number | undefined;
+    const load = async () => {
+      const answer = await fetch(address, { cache: "no-store" }).catch(
+        () => null,
+      );
+      if (over) {
+        return;
+      }
+      if (answer?.ok) {
+        video.src = address;
+        void video.play().catch(() => undefined);
+      } else {
+        timer = window.setTimeout(load, 700);
+      }
+    };
+    const broke = () => {
+      if (!over) {
+        playAgain(key);
+      }
+    };
+    video.addEventListener("error", broke);
+    video.addEventListener("ended", broke);
+    void load();
+    return () => {
+      over = true;
+      window.clearTimeout(timer);
+      video.removeEventListener("error", broke);
+      video.removeEventListener("ended", broke);
+      video.removeAttribute("src");
+      video.load();
+    };
+  };
+
+  /** Still pictures, about ten a second, as server-sent events. */
+  const playJpeg = (key: string): (() => void) => {
+    const events = new EventSource(`/api/live/frames?w=${key}`);
+    events.addEventListener("message", (event) => {
+      still.src = `data:image/jpeg;base64,${(event as MessageEvent<string>).data}`;
+      shown();
+    });
+    events.addEventListener("error", () => {
+      if (events.readyState === EventSource.CLOSED) {
+        playAgain(key);
+      }
+    });
+    return () => {
+      events.close();
+      still.removeAttribute("src");
+    };
+  };
+
+  const play = (key: string) => {
+    playing = false;
+    shownAt = [];
+    failed = false;
+    stage.dataset.mode = mode;
+    detach =
+      mode === "mse"
+        ? playMse(key)
+        : mode === "hls"
+          ? playHls(key)
+          : playJpeg(key);
+    show();
+  };
+
+  /** What the browser has of picture-in-picture. */
+  const pipFeatures = (): PipFeatures => ({
+    standard:
+      typeof video.requestPictureInPicture === "function" &&
+      document.pictureInPictureEnabled === true,
+    webkit: typeof video.webkitSetPresentationMode === "function",
+    webkitAllowed:
+      video.webkitSupportsPresentationMode?.("picture-in-picture") === true,
+    standalone:
+      matchMedia("(display-mode: standalone)").matches ||
+      (navigator as { standalone?: boolean }).standalone === true,
+  });
+
+  /** Whether the video went into picture-in-picture or out of it. */
+  const pipChanged = (on: boolean) => {
+    if (on === pip) {
+      return;
+    }
+    pip = on;
+    touched = true;
+    pipButton.setAttribute("aria-pressed", String(on));
+    beat();
+    sync();
+  };
+  video.addEventListener("enterpictureinpicture", () => pipChanged(true));
+  video.addEventListener("leavepictureinpicture", () => pipChanged(false));
+  video.addEventListener("webkitpresentationmodechanged", () =>
+    pipChanged(video.webkitPresentationMode === "picture-in-picture"),
+  );
+  pipButton.addEventListener("click", () => {
+    const way = pipWay(pipFeatures(), mode);
+    if (way === "webkit") {
+      video.webkitSetPresentationMode?.(pip ? "inline" : "picture-in-picture");
+    } else if (way === "standard") {
+      if (document.pictureInPictureElement) {
+        void document.exitPictureInPicture();
+      } else {
+        void video
+          .requestPictureInPicture()
+          .catch(() => host.toast(host.text()("phone.liveNoPip")));
+      }
+    } else {
+      host.toast(hintText());
+    }
+  });
+  // Where the browser goes into picture-in-picture by itself as the page goes behind,
+  // as Chrome may for a video that plays.
+  try {
+    navigator.mediaSession?.setActionHandler(
+      "enterpictureinpicture" as MediaSessionAction,
+      () => void video.requestPictureInPicture().catch(() => undefined),
+    );
+  } catch {
+    // This browser knows no such action.
+  }
+
+  /** What the view says below the buttons: how this browser shows the video, and why it can't in picture-in-picture. */
+  const hintText = () => {
+    const text = host.text();
+    if (mode === "jpeg") {
+      return text("phone.liveFrames");
+    }
+    const way = pipWay(pipFeatures(), mode);
+    if (way === "app") {
+      return text("phone.liveNoPipApp", { address: location.host });
+    }
+    if (way === "none") {
+      return text("phone.liveNoPip");
+    }
+    return mode === "hls"
+      ? text("phone.liveBehind", { seconds: HLS_BEHIND })
+      : "";
+  };
+
+  /** The close camera, where the browser left the matrix of its track aside: turned here. */
+  const turn = () => {
+    video.dataset.turn = String(
+      turnsItself(
+        seen,
+        video.videoWidth,
+        video.videoHeight,
+        state?.camera === "near",
+      ),
+    );
+  };
+  video.addEventListener("loadedmetadata", turn);
+  video.addEventListener("resize", turn);
+  new ResizeObserver(() => {
+    stage.style.setProperty("--stage-width", `${stage.clientWidth}px`);
+    stage.style.setProperty("--stage-height", `${stage.clientHeight}px`);
+  }).observe(stage);
+
+  /** The view as it stands. */
+  const show = () => {
+    const text = host.text();
+    const live = state;
+    tab.hidden = !live?.paired && !watcher;
+    for (const button of cameraButtons) {
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset.liveCamera === (asking ?? live?.camera ?? "far")),
+      );
+    }
+    const videoState = live?.paired ? live.state : "unavailable";
+    let noteText: string | null = null;
+    let again = false;
+    let start = false;
+    if (!live?.paired) {
+      noteText = text("live.unavailable");
+    } else if (failed) {
+      noteText = text("phone.liveFailed");
+    } else if (ended) {
+      noteText = text(
+        ended === "pip" ? "phone.livePipEnded" : "phone.liveIdle",
+      );
+      start = true;
+    } else if (stopped) {
+      noteText = text("live.off");
+      start = true;
+    } else {
+      const key = liveNoteKey(videoState, playing);
+      noteText = key ? text(key) : null;
+      again = videoState === "elsewhere" || videoState === "unavailable";
+    }
+    stage.dataset.state =
+      noteText === null ? "live" : stopped || ended ? "off" : videoState;
+    message.hidden = noteText === null;
+    note.textContent = noteText ?? "";
+    againButton.hidden = !again;
+    startButton.hidden = !start;
+    video.hidden = mode === "jpeg";
+    still.hidden = mode !== "jpeg" || !playing;
+    badge.hidden = noteText !== null;
+    showFps();
+    const way = pipWay(pipFeatures(), mode);
+    pipButton.disabled = !watcher || way === "none";
+    stopButton.disabled = !watcher;
+    const hintLine = hintText();
+    hint.hidden = hintLine === "";
+    hint.textContent = hintLine;
+  };
+
+  const showFps = () => {
+    fpsText.textContent = host.text()("live.fps", {
+      fps: picturesPerSecond(shownAt, performance.now()),
+    });
+  };
+  window.setInterval(() => {
+    if (playing && !badge.hidden) {
+      showFps();
+    }
+  }, 500);
+
+  for (const button of cameraButtons) {
+    button.addEventListener("click", () => {
+      const chosen = button.dataset.liveCamera as BedCamera;
+      if (chosen === (asking ?? state?.camera)) {
+        return;
+      }
+      asking = chosen;
+      show();
+      if (watcher) {
+        void ask({ on: true, watcher, camera: chosen, touched: true }).then(
+          took,
+        );
+      }
+    });
+  }
+  againButton.addEventListener("click", () => {
+    if (watcher) {
+      void ask({ on: true, watcher, again: true, touched: true }).then(took);
+    } else {
+      sync();
+    }
+  });
+  startButton.addEventListener("click", () => {
+    stopped = false;
+    ended = null;
+    sync();
+  });
+  stopButton.addEventListener("click", () => {
+    stopped = true;
+    if (pip) {
+      if (document.pictureInPictureElement) {
+        void document.exitPictureInPicture();
+      }
+      video.webkitSetPresentationMode?.("inline");
+      pip = false;
+    }
+    sync();
+  });
+  // A touch of the page keeps the video from stopping as one left untouched.
+  for (const name of ["pointerdown", "keydown"] as const) {
+    document.addEventListener(name, () => {
+      touched = true;
+    });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && watcher) {
+      beat();
+    }
+    sync();
+  });
+  // A page that goes away watches no more, unless its video plays on in picture-in-picture.
+  window.addEventListener("pagehide", () => {
+    if (watcher && !pip) {
+      void fetch("/api/live", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ on: false, watcher }),
+        keepalive: true,
+      }).catch(() => undefined);
+    }
+  });
+
+  return {
+    localize() {
+      const text = host.text();
+      $<HTMLElement>(".live-tab-text").textContent = text("phone.liveTab");
+      tab.setAttribute("aria-label", text("phone.liveTitle"));
+      panel.setAttribute("aria-label", text("phone.liveTitle"));
+      $<HTMLElement>(".live-cameras").setAttribute(
+        "aria-label",
+        text("live.camera"),
+      );
+      for (const button of cameraButtons) {
+        const name = button.querySelector("span") as HTMLElement;
+        name.textContent = text(
+          button.dataset.liveCamera === "near" ? "live.near" : "live.far",
+        );
+      }
+      $<HTMLElement>(".live-badge b").textContent = text("live.mark");
+      $<HTMLElement>(".live-again span").textContent = text("live.again");
+      $<HTMLElement>(".live-start span").textContent = text("phone.liveStart");
+      $<HTMLElement>(".live-pip span").textContent = text("phone.livePip");
+      $<HTMLElement>(".live-stop span").textContent = text("phone.liveStop");
+      show();
+    },
+    take(next) {
+      const text = host.text();
+      const was = camera;
+      state = next;
+      camera = next?.camera ?? null;
+      if (asking && camera === asking) {
+        asking = null;
+      } else if (
+        was &&
+        camera &&
+        camera !== was &&
+        !asking &&
+        (watcher || tabShown)
+      ) {
+        // Another chose the other camera, in the window or on another phone.
+        host.toast(
+          text("phone.liveSwitched", {
+            camera: text(camera === "near" ? "live.near" : "live.far"),
+          }),
+        );
+      }
+      // The chat asks the phones to show the live view, or to stop it: each ask once.
+      const asked = next?.asked;
+      if (asked && askedN !== null && asked.n !== askedN) {
+        if (asked.on) {
+          stopped = false;
+          ended = null;
+          tab.hidden = false;
+          tab.click();
+        } else {
+          stopped = true;
+        }
+      }
+      askedN = asked?.n ?? askedN;
+      sync();
+      turn();
+    },
+    shown(on) {
+      tabShown = on;
+      sync();
+    },
+  };
+}

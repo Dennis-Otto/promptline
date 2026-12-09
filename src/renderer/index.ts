@@ -12445,6 +12445,8 @@ let liveWorker: Worker | null = null;
 let livePort = false;
 let liveAsked = "";
 let livePaired = false;
+/** Whether a phone that plays no video wants still pictures, which the worker makes. */
+let liveFrames = false;
 /** Whether the window is shown, not minimised or hidden, which the page itself doesn't hear. */
 let windowShown = true;
 /** When the user last moved the pointer or pressed a key, for the live video to stop after a while. */
@@ -12568,14 +12570,16 @@ function syncLive(again = false) {
     sheet: liveInSheet && laserSheet.open,
     camera: liveCamera,
   });
-  if (camera) {
+  if (camera || liveFrames) {
     liveWorkerOf();
   }
-  // What shows the video, so that the worker draws only there.
+  // What shows the video, so that the worker draws only there, and makes still
+  // pictures for a phone.
   postLive({
     kind: "shows",
     shows: { bed: liveOnCanvas, picture: liveInSheet ? liveCamera : null },
   });
+  postLive({ kind: "frames", on: liveFrames });
   showLiveControls();
   const thickness = liveThickness(
     laserState?.thickness,
@@ -12584,15 +12588,20 @@ function syncLive(again = false) {
           ?.thickness
       : undefined,
   );
-  const asked = camera ? `${camera} ${thickness}` : "";
+  const asked = camera ? `${camera} ${thickness}` : liveFrames ? "frames" : "";
   if (asked === liveAsked && !again) {
     return;
   }
   liveAsked = asked;
-  if (camera) {
+  if (camera || liveFrames) {
+    // Without a camera of its own, the window keeps the port for the phone's pictures.
     const port = !livePort;
     livePort = true;
-    void window.app.laser.live(camera, thickness, { again, port });
+    void window.app.laser.live(camera, thickness, {
+      again,
+      port,
+      frames: liveFrames,
+    });
   } else {
     // The main process closes the port; a later video comes with a new one.
     livePort = false;
@@ -12622,8 +12631,21 @@ window.app.onLiveState((status) => {
   if (moved) {
     postLive({ kind: "place", place: status.place ?? null });
   }
+  // The camera is everyone's: where a phone chose the other one, the window shows it too.
+  if (status.camera && status.camera !== liveCamera) {
+    liveCamera = status.camera;
+    syncLive();
+    if (laserSheet.open && liveInSheet) {
+      showLaser();
+    }
+  }
   showLiveControls();
   liveRedraw();
+});
+// A phone that plays no video asks for still pictures, which the worker makes.
+window.app.onLiveFrames((on) => {
+  liveFrames = on;
+  syncLive();
 });
 // The chat switches the live view of the canvas on or off.
 window.app.onLiveView((request) => {

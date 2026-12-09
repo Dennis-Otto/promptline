@@ -26,6 +26,7 @@ import {
   liveHandlers,
   SHOW_WAIT,
   settledFor,
+  stillOf,
 } from "../src/main/x1/live-ipc.ts";
 import type { History } from "../src/shared/document/history.ts";
 import type { LivePlace, LiveStatus, LiveUnit } from "../src/shared/live.ts";
@@ -507,18 +508,22 @@ function fakeIpc() {
   };
 }
 
-/** The ports of the channels made, what went through them, and their close events. */
+/** The ports of the channels made, what went through them, their close events and what the page sent back. */
 function fakeChannels() {
   const made: {
     sent: unknown[];
     closed: boolean;
+    started: boolean;
     closing: (() => void) | null;
+    message: ((event: { readonly data: unknown }) => void) | null;
   }[] = [];
   const channel = (): LiveChannel => {
     const port = {
       sent: [] as unknown[],
       closed: false,
+      started: false,
       closing: null as (() => void) | null,
+      message: null as ((event: { readonly data: unknown }) => void) | null,
     };
     made.push(port);
     return {
@@ -528,8 +533,15 @@ function fakeChannels() {
           port.closed = true;
           port.closing?.();
         },
-        on: (_event, listener) => {
-          port.closing = listener;
+        on: (event: "close" | "message", listener: never) => {
+          if (event === "close") {
+            port.closing = listener;
+          } else {
+            port.message = listener;
+          }
+        },
+        start: () => {
+          port.started = true;
         },
       },
       port2: `port ${made.length}`,
@@ -600,6 +612,74 @@ describe("the calls of the window and the chat to the live video", () => {
     // A wrong camera is refused.
     const wrong = await call("side", 3);
     assert.deepEqual([wrong.ok, wrong.problem], [false, "input"]);
+  });
+
+  it("keeps the port for a phone's still pictures without a camera, and passes them on", async () => {
+    const { live, links } = video();
+    const ipc = fakeIpc();
+    const { made, channel } = fakeChannels();
+    const stills: number[][] = [];
+    liveHandlers(
+      ipc,
+      live,
+      channel,
+      history(),
+      () => undefined,
+      () => true,
+      new FakeClock(),
+      (jpeg) => stills.push([...jpeg]),
+    );
+    const event = {
+      sender: { send: () => undefined, postMessage: () => undefined },
+    };
+    const call = (...args: unknown[]) =>
+      ipc.handlers.get("laser-live")?.(event, ...args);
+    // The window watches nothing itself, but holds the port, which the units of the
+    // phones' video go through.
+    await call(null, 0, { frames: true, port: true });
+    assert.equal(made.length, 1);
+    assert.equal(made[0]?.started, true);
+    assert.equal(live.status.state, "off");
+    await live.want(far);
+    await settle();
+    (links[0] as FakeLink).unit(unitOf(SPS, PPS, IDR));
+    assert.equal(made[0]?.sent.length, 1);
+    // What the worker sends back: a JPEG as its bytes or a view of them; nothing else.
+    const message = made[0]?.message;
+    message?.({ data: { kind: "jpeg", jpeg: new Uint8Array([1, 2]).buffer } });
+    message?.({
+      data: { kind: "jpeg", jpeg: new Uint8Array([0, 3, 4]).subarray(1) },
+    });
+    message?.({ data: { kind: "jpeg", jpeg: "no" } });
+    message?.({ data: { kind: "other" } });
+    message?.({ data: null });
+    assert.deepEqual(stills, [
+      [1, 2],
+      [3, 4],
+    ]);
+    // No more still pictures: the port closes.
+    await call(null, 0);
+    assert.equal(made[0]?.closed, true);
+    // Where the app takes no still pictures, they go nowhere.
+    const alone = fakeIpc();
+    liveHandlers(
+      alone,
+      live,
+      channel,
+      history(),
+      () => undefined,
+      () => true,
+      new FakeClock(),
+    );
+    await alone.handlers.get("laser-live")?.(event, null, 0, { frames: true });
+    made[1]?.message?.({
+      data: { kind: "jpeg", jpeg: new ArrayBuffer(1) },
+    });
+    assert.equal(
+      stillOf({ kind: "jpeg", jpeg: new ArrayBuffer(1) })?.length,
+      1,
+    );
+    assert.equal(stills.length, 2);
   });
 
   it("waits for the chat's request to settle, or a while", async () => {

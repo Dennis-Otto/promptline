@@ -37,6 +37,7 @@ import {
   phoneName,
   privateAddress,
 } from "./guard.ts";
+import { type PhoneLive, serveLive } from "./live.ts";
 import type { PairedPhones } from "./phones.ts";
 
 /** The files of the page, by the path that the phone asks for. */
@@ -59,10 +60,13 @@ const TYPES: Readonly<Record<string, string>> = {
   svg: "image/svg+xml; charset=utf-8",
   png: "image/png",
 };
-/** The page runs only its own script, and shows nothing of elsewhere. */
+/**
+ * The page runs only its own script, and shows nothing of elsewhere; its live video
+ * plays from the page's own address or, with Media Source Extensions, from a blob.
+ */
 const PAGE_HEADERS = {
   "content-security-policy":
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
 };
@@ -162,6 +166,8 @@ export interface PhoneOptions {
   readonly before: () => PhoneCanvas | null;
   /** The drawing as it looks lasered in its material, as a PNG; null where the window draws none. */
   readonly look: () => Promise<Uint8Array | null>;
+  /** The X1's live video for the phones; none where there is no X1. */
+  readonly live?: PhoneLive | undefined;
   /** Called as a phone pairs, opens the page or closes it, so that the window shows it. */
   readonly changed?: () => void;
   /** How often the server looks for changes while a phone listens, in ms. */
@@ -522,6 +528,14 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     }
     const key = cookieOf(request.headers.cookie, COOKIE);
     const phone = key ? options.phones.phone(key) : undefined;
+    // The live video, whose own player asks for it by the key of a watch.
+    if (/^\/api\/live(\/|$)/.test(url.pathname)) {
+      return options.live
+        ? serveLive(options.live, request, response, url, phone?.id, () =>
+            bodyOf(request, 4096),
+          )
+        : answer(response, 404, { error: "live" });
+    }
     if (!phone) {
       return answer(response, 401, { error: "pair" });
     }
@@ -655,6 +669,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     watching: () =>
       [...listening].some(({ phone }) => shown.get(phone.id) !== false),
     drop: (id) => {
+      options.live?.drop(id);
       for (const listener of listening) {
         if (listener.phone.id === id) {
           listener.response.end();
@@ -663,6 +678,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     },
     close: () =>
       new Promise<void>((done) => {
+        options.live?.close();
         if (timer) {
           clearInterval(timer);
           timer = null;

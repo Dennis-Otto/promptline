@@ -537,11 +537,18 @@ describe("startApp", () => {
     const fake = fakeElectron(false);
     const listeners: ((status: LiveStatus) => void)[] = [];
     const wishes: unknown[] = [];
+    const phones: unknown[][] = [];
     let ended = 0;
+    let message: ((event: { readonly data: unknown }) => void) | null = null;
     const live: LiveHost["live"] = {
       status: { state: "off", camera: null },
+      camera: "far",
       want: async (wish) => {
         wishes.push(wish);
+        return live.status;
+      },
+      phones: async (...args) => {
+        phones.push(args);
         return live.status;
       },
       watch: () => () => undefined,
@@ -559,7 +566,7 @@ describe("startApp", () => {
       "linux",
       undefined,
       fake.mcp,
-      {},
+      { PROMPTLINE_PHONE_HOST: "127.0.0.1", PROMPTLINE_PHONE_PORT: "0" },
       undefined,
       undefined,
       undefined,
@@ -574,55 +581,127 @@ describe("startApp", () => {
           port1: {
             postMessage: () => undefined,
             close: () => undefined,
-            on: () => undefined,
+            on: (event: string, listener: never) => {
+              if (event === "message") {
+                message = listener;
+              }
+            },
+            start: () => undefined,
           },
           port2: "port",
         }),
         clock: new FakeClock(),
+        available: () => true,
       },
     );
     await fake.becomeReady();
     assert.ok(fake.handlers.get("laser-live"));
-    // Every window hears how the video stands.
-    listeners.forEach((listener) => {
-      listener({ state: "live", camera: "far" });
-    });
-    assert.deepEqual(fake.sent.at(-1), [
-      "laser-live-state",
-      { state: "live", camera: "far" },
-    ]);
-    // The chat's request goes to the window of the drawing, off at once.
-    const view = fake.served[0]?.liveView;
-    assert.ok(view);
-    assert.deepEqual(await view({ camera: "far", on: false }), {
-      state: "off",
-      camera: null,
-    });
-    assert.deepEqual(fake.sent.at(-1), [
-      "live-view",
-      { camera: "far", on: false },
-    ]);
-    // Minimised or hidden, the page hears it, which it doesn't by itself, and shown again.
-    const window = fake.windows[0] as unknown as {
-      listeners: Map<string, () => void>;
-    };
-    for (const [event, shown] of [
-      ["minimize", false],
-      ["restore", true],
-      ["hide", false],
-      ["show", true],
-    ] as const) {
-      window.listeners.get(event)?.();
-      assert.deepEqual(fake.sent.at(-1), ["window-shown", shown]);
+    // A paired phone hears of the live video, and asks the window for still pictures
+    // where it plays no video, which the window's worker sends back for it.
+    const phone = await pairedPhone(fake);
+    try {
+      assert.deepEqual((await phone.extras()).live, {
+        paired: true,
+        state: "off",
+        camera: "far",
+        asked: { n: 0, on: false, camera: "far" },
+      });
+      const watch = (await (
+        await phone.ask("POST", "/api/live", { on: true, mode: "jpeg" })
+      ).json()) as { watcher: string };
+      assert.deepEqual(phones.at(-1), [true]);
+      const frameAsks = () =>
+        fake.sent.filter(([channel]) => channel === "live-frames");
+      assert.deepEqual(frameAsks(), [["live-frames", true]]);
+      await fake.handlers.get("laser-live")?.(
+        ...([
+          { sender: { send: () => undefined, postMessage: () => undefined } },
+          null,
+          0,
+          { frames: true },
+        ] as never[]),
+      );
+      const frames = await phone.ask(
+        "GET",
+        `/api/live/frames?w=${watch.watcher}`,
+      );
+      const reader = (frames.body as ReadableStream<Uint8Array>).getReader();
+      (message as ((event: { data: unknown }) => void) | null)?.({
+        data: { kind: "jpeg", jpeg: new Uint8Array([255, 216]).buffer },
+      });
+      assert.equal(
+        new TextDecoder().decode((await reader.read()).value),
+        "data: /9g=\n\n",
+      );
+      await reader.cancel();
+      // The chat asks the phones too: each open page hears it, and the chat how many are open.
+      const asked = fake.served[0]?.liveView;
+      assert.ok(asked);
+      const open = await phone.ask("GET", "/api/events");
+      const shown = asked({ camera: "far", on: true, phone: true });
+      listeners.forEach((listener) => {
+        listener({ state: "live", camera: "far" });
+      });
+      assert.equal((await shown).phones, 1);
+      await open.body?.cancel();
+      assert.deepEqual((await phone.extras()).live.asked, {
+        n: 1,
+        on: true,
+        camera: "far",
+      });
+      await phone.ask("POST", "/api/live", {
+        on: false,
+        watcher: watch.watcher,
+      });
+      assert.deepEqual(frameAsks().at(-1), ["live-frames", false]);
+      listeners.forEach((listener) => {
+        listener({ state: "off", camera: null });
+      });
+      fake.sent.splice(0);
+      // Every window hears how the video stands.
+      listeners.forEach((listener) => {
+        listener({ state: "live", camera: "far" });
+      });
+      assert.deepEqual(fake.sent.at(-1), [
+        "laser-live-state",
+        { state: "live", camera: "far" },
+      ]);
+      // The chat's request goes to the window of the drawing, off at once.
+      const view = fake.served[0]?.liveView;
+      assert.ok(view);
+      assert.deepEqual(await view({ camera: "far", on: false }), {
+        state: "off",
+        camera: null,
+      });
+      assert.deepEqual(fake.sent.at(-1), [
+        "live-view",
+        { camera: "far", on: false },
+      ]);
+      // Minimised or hidden, the page hears it, which it doesn't by itself, and shown again.
+      const window = fake.windows[0] as unknown as {
+        listeners: Map<string, () => void>;
+      };
+      for (const [event, shown] of [
+        ["minimize", false],
+        ["restore", true],
+        ["hide", false],
+        ["show", true],
+      ] as const) {
+        window.listeners.get(event)?.();
+        assert.deepEqual(fake.sent.at(-1), ["window-shown", shown]);
+      }
+      // Without the window of the drawing, the chat hears so, and no still pictures come.
+      fake.windows.splice(0);
+      await assert.rejects(view({ camera: "far", on: false }), /window/);
+      const again = (await (
+        await phone.ask("POST", "/api/live", { on: true, mode: "jpeg" })
+      ).json()) as { watcher: string };
+      assert.ok(again.watcher);
+    } finally {
+      await phone.quit();
     }
-    // Without the window of the drawing, the chat hears so.
-    fake.windows.splice(0);
-    await assert.rejects(view({ camera: "far", on: false }), /window/);
-    fake.appListeners.get("will-quit")?.(
-      ...([{ preventDefault: () => undefined }] as never[]),
-    );
     assert.equal(ended, 1);
-    assert.deepEqual(wishes, []);
+    assert.deepEqual(wishes, [null]);
   });
 
   it("asks before the X1 moves its head in a window of its own, light or dark as the app is", async (t) => {

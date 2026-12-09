@@ -371,7 +371,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5556,7 +5556,261 @@ The folder holds: ${JSON.stringify(saved)}`,
   await commandSteps(page);
   await pointerSteps(page, app);
   await bedSteps(page, app);
+  await phoneLiveSteps(page, app);
   await liveSteps(page, app);
+}
+
+/**
+ * The X1's live video on two phones at once, with a stand-in of the X1 that the main
+ * process plays as it would the laser's, its H.264 made by the page's own encoder: each
+ * phone's Live tab plays it and offers picture-in-picture; a camera chosen on one phone
+ * reaches the other, which says so; a browser with HLS only asks for the playlist and
+ * one with neither shows still pictures from the window's worker; Stop stops it, and
+ * once no phone watches, the video stops. No X1 is reached.
+ */
+async function phoneLiveSteps(page, app) {
+  const supported = await page.evaluate(async () => {
+    if (typeof VideoEncoder === "undefined") {
+      return false;
+    }
+    const encode = await VideoEncoder.isConfigSupported({
+      codec: "avc1.42001f",
+      width: 640,
+      height: 360,
+      avc: { format: "annexb" },
+    });
+    return encode.supported === true;
+  });
+  if (!supported) {
+    console.log(
+      "Phone live: this Chromium doesn't encode H.264; the phone's video isn't walked here.",
+    );
+    return;
+  }
+  const phone = await pairPhone(page, app);
+  if (!phone) {
+    return;
+  }
+  const started = Date.now();
+  const far = await makeVideo(page, {
+    width: 1280,
+    height: 720,
+    frames: 40,
+    label: "Probe",
+    hue: 200,
+  });
+  const near = await makeVideo(page, {
+    width: 640,
+    height: 480,
+    frames: 40,
+    label: "Muster",
+    hue: 200,
+  });
+  const file = path.join(
+    mkdtempSync(path.join(tmpdir(), "promptline-live-")),
+    "stand-in.json",
+  );
+  writeFileSync(
+    file,
+    JSON.stringify({
+      fps: 20,
+      far: {
+        units: far.map((unit) => unit.data),
+        place: fakePlace("far", 0, 0, 400, 225),
+      },
+      near: {
+        units: near.map((unit) => unit.data),
+        place: fakePlace("near", 100, 50, 80, 60),
+      },
+    }),
+  );
+  await app.evaluate((_, file) => {
+    process.env.PROMPTLINE_LIVE_STAND_IN = file;
+  }, file);
+  // How the video stands, as the window hears it.
+  await page.evaluate(() => {
+    window.liveStates = [];
+    window.app.onLiveState((status) => window.liveStates.push(status));
+  });
+  const playing = (who, camera) =>
+    who.waitForFunction(
+      (camera) => {
+        const video = document.querySelector(".live-video");
+        const stage = document.querySelector(".live-stage");
+        // The pictures of the camera itself, not the other's last ones: the close
+        // camera's 640 × 480 stand, by the track's matrix or turned by the page, and
+        // the overview's 1280 × 720 lie as they are.
+        const size = `${video.videoWidth}x${video.videoHeight}`;
+        const turned = video.dataset.turn === "true";
+        const right =
+          camera === "near"
+            ? size === "480x640" || (size === "640x480" && turned)
+            : size === "1280x720" && !turned;
+        return (
+          stage.dataset.state === "live" && video.currentTime > 0.3 && right
+        );
+      },
+      camera,
+      { timeout: 20_000 },
+    );
+  const stage = (who) =>
+    who.evaluate(() => {
+      const video = document.querySelector(".live-video");
+      return {
+        state: document.querySelector(".live-stage").dataset.state,
+        mode: document.querySelector(".live-stage").dataset.mode,
+        time: video.currentTime,
+        width: video.videoWidth,
+        height: video.videoHeight,
+        turn: video.dataset.turn,
+        badge: !document.querySelector(".live-badge").hidden,
+        fps: document.querySelector(".live-fps").textContent,
+        pip: !document.querySelector(".live-pip").disabled,
+        pipEnabled: document.pictureInPictureEnabled === true,
+        hint: document.querySelector(".live-hint").textContent,
+      };
+    });
+  try {
+    // The Live tab shows where the X1's video can be watched, and plays it.
+    await phone.waitForSelector('[data-tab="live"]:not([hidden])', {
+      timeout: 10_000,
+    });
+    await phone.click('[data-tab="live"]');
+    await playing(phone, "far");
+    const first = await stage(phone);
+    expect(
+      first.mode === "mse" && first.badge && /\d/.test(first.fps),
+      `The phone plays the video as ${JSON.stringify(first)}.`,
+    );
+    // Picture-in-picture is offered, where the browser has it.
+    expect(
+      first.pip === first.pipEnabled,
+      `The phone offers picture-in-picture as ${JSON.stringify(first)}.`,
+    );
+    // A second phone, paired on its own, watches the same video at the same time.
+    const status = await page.evaluate(() => window.app.phone.status());
+    const [second] = await Promise.all([
+      app.waitForEvent("window"),
+      app.evaluate(({ BrowserWindow }, address) => {
+        const window = new BrowserWindow({
+          width: 390,
+          height: 844,
+          webPreferences: { partition: "phone-live-second" },
+        });
+        void window.loadURL(address);
+      }, `http://127.0.0.1:${status.port}/#${status.code}`),
+    ]);
+    await second.waitForSelector('.link[data-state="on"]', {
+      timeout: 10_000,
+    });
+    await second.waitForSelector('[data-tab="live"]:not([hidden])', {
+      timeout: 10_000,
+    });
+    await second.click('[data-tab="live"]');
+    await playing(second, "far");
+    await playing(phone, "far");
+    // The close camera, chosen on one phone, reaches the other at once, which says so.
+    await phone.click('[data-live-camera="near"]');
+    await second.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-live-camera="near"]')
+          .getAttribute("aria-pressed") === "true" &&
+        !document.querySelector(".toast").hidden &&
+        /Close-up|Nah/.test(document.querySelector(".toast").textContent),
+      null,
+      { timeout: 10_000 },
+    );
+    await playing(second, "near");
+    await playing(phone, "near");
+    const turned = await stage(second);
+    console.log(
+      `Phone live: the close camera stands ${turned.width} × ${turned.height}, ${turned.turn === "true" ? "turned by the page" : "turned by the player from the track's matrix"}.`,
+    );
+    await phone.click('[data-live-camera="far"]');
+    await playing(second, "far");
+    // A browser with HLS only: the page asks for the playlist, by the key of its watch.
+    await second.evaluate(() =>
+      localStorage.setItem("promptline-live-mode", "hls"),
+    );
+    await second.reload();
+    await second.waitForSelector('.link[data-state="on"]', {
+      timeout: 10_000,
+    });
+    await second.waitForSelector('[data-tab="live"]:not([hidden])');
+    await second.click('[data-tab="live"]');
+    await second.waitForFunction(
+      () =>
+        document.querySelector(".live-stage").dataset.mode === "hls" &&
+        performance
+          .getEntriesByType("resource")
+          .some(
+            (entry) =>
+              entry.name.includes("/api/live/live.m3u8?w=") &&
+              entry.responseStatus === 200,
+          ),
+      null,
+      { timeout: 15_000 },
+    );
+    // Where this Chromium plays HLS by itself, as newer ones do, the video plays too.
+    await second.waitForFunction(
+      () => {
+        const video = document.querySelector(".live-video");
+        return video.canPlayType("application/vnd.apple.mpegurl") === ""
+          ? true
+          : video.currentTime > 0.3 && video.videoWidth > 0;
+      },
+      null,
+      { timeout: 20_000 },
+    );
+    // A browser with neither: still pictures, which the window's worker makes.
+    await second.evaluate(() =>
+      localStorage.setItem("promptline-live-mode", "jpeg"),
+    );
+    await second.reload();
+    await second.waitForSelector('.link[data-state="on"]', {
+      timeout: 10_000,
+    });
+    await second.waitForSelector('[data-tab="live"]:not([hidden])');
+    await second.click('[data-tab="live"]');
+    await second.waitForFunction(
+      () => {
+        const still = document.querySelector(".live-still");
+        return (
+          !still.hidden &&
+          still.src.startsWith("data:image/jpeg") &&
+          still.naturalWidth === 640 &&
+          document.querySelector(".live-pip").disabled
+        );
+      },
+      null,
+      { timeout: 15_000 },
+    );
+    await second.evaluate(() =>
+      localStorage.removeItem("promptline-live-mode"),
+    );
+    // Stop: the phone says it is off and offers to start again.
+    await phone.click(".live-stop");
+    await phone.waitForSelector(".live-start:not([hidden])");
+    expect(
+      (await stage(phone)).state === "off",
+      "The phone's live view is off after Stop.",
+    );
+    await second.close();
+  } finally {
+    await app.evaluate(() => {
+      delete process.env.PROMPTLINE_LIVE_STAND_IN;
+    });
+    rmSync(path.dirname(file), { recursive: true, force: true });
+  }
+  await unpairPhone(page, phone);
+  // Once no phone watches, the video stops.
+  await page.waitForFunction(
+    () => window.liveStates.at(-1)?.state === "off",
+    null,
+    { timeout: 15_000 },
+  );
+  console.log(`Phone live: walked in ${Date.now() - started} ms.`);
 }
 
 /**

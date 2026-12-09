@@ -63,6 +63,7 @@ import {
   lookDpi,
   type NotifyStatus,
   PHONE_PORT,
+  type PhoneLiveAsk,
   type PhoneRun,
   phoneCanvas,
   turnNote,
@@ -154,6 +155,7 @@ import {
 import { askPage } from "./page.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { PhoneControl } from "./phone/control.ts";
+import { PhoneLive, phoneLiveState } from "./phone/live.ts";
 import { homeAssistantOf, pushNote } from "./phone/notify.ts";
 import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
@@ -1191,29 +1193,47 @@ export function startApp(
         window.webContents.send("depth-progress", look);
       }
     };
+    // The live video on the phones: remuxed once for all of them, while one watches; the
+    // window's worker makes still pictures where a phone plays no video.
+    const phoneLive = live
+      ? new PhoneLive(live.live, live.clock, (on) => {
+          const window = BrowserWindow.getAllWindows().find((each) =>
+            each.webContents.getURL().startsWith(START_URL),
+          );
+          window?.webContents.send("live-frames", on);
+        })
+      : null;
     // The live video of the X1's cameras: each window hears how it stands, and the chat
     // switches the live view of the window of the drawing on and off.
-    const liveView = live
-      ? liveHandlers(
-          ipcMain,
-          live.live,
-          live.channel,
-          history,
-          (status) => {
-            for (const window of BrowserWindow.getAllWindows()) {
-              window.webContents.send("laser-live-state", status);
-            }
-          },
-          (request) => {
-            const window = BrowserWindow.getAllWindows().find((each) =>
-              each.webContents.getURL().startsWith(START_URL),
-            );
-            window?.webContents.send("live-view", request);
-            return window !== undefined;
-          },
-          live.clock,
-        )
-      : null;
+    const liveView =
+      live && phoneLive
+        ? liveHandlers(
+            ipcMain,
+            live.live,
+            live.channel,
+            history,
+            (status) => {
+              for (const window of BrowserWindow.getAllWindows()) {
+                window.webContents.send("laser-live-state", status);
+              }
+            },
+            (request) => {
+              const window = BrowserWindow.getAllWindows().find((each) =>
+                each.webContents.getURL().startsWith(START_URL),
+              );
+              window?.webContents.send("live-view", {
+                camera: request.camera,
+                on: request.on,
+              });
+              return window !== undefined;
+            },
+            live.clock,
+            // The still pictures of the window's worker, for a phone that plays no video.
+            (jpeg) => phoneLive.frame(jpeg),
+          )
+        : null;
+    // How often the chat asked the phones to show the live view, and for what.
+    let phoneAsked: PhoneLiveAsk = { n: 0, on: false, camera: "far" };
     const depthHost = {
       history,
       geometry: askGeometry,
@@ -1304,7 +1324,23 @@ export function startApp(
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
-      liveView: liveView ? (request) => liveView.show(request) : undefined,
+      // The chat's live view, on the phones too where it asks: each page of a phone
+      // that is open hears it and shows the live view, or stops it.
+      liveView: liveView
+        ? async (request) => {
+            if (request.phone) {
+              phoneAsked = {
+                n: phoneAsked.n + 1,
+                on: request.on,
+                camera: request.camera,
+              };
+            }
+            const status = await liveView.show(request);
+            return request.phone
+              ? { ...status, phones: phone.status().connected }
+              : status;
+          }
+        : undefined,
       cutter,
       work,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
@@ -2162,9 +2198,11 @@ export function startApp(
         stop: stopTurn,
         undo: () => step("undo"),
         redo: () => step("redo"),
+        live: phoneLive ?? undefined,
         extras: () => ({
           turn: openTurn ? { count: openTurn.count } : null,
           laser: laser?.status().paired ?? false,
+          live: live ? phoneLiveState(live, phoneAsked) : null,
           tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
           shortcuts: shortcuts.get(),
         }),

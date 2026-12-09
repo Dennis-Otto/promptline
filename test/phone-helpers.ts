@@ -24,6 +24,7 @@ import type {
 export const NO_EXTRAS: PhoneExtras = {
   turn: null,
   laser: false,
+  live: null,
   tabs: { active: 1, list: [] },
   shortcuts: [],
 };

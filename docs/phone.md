@@ -32,6 +32,7 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 | --- | --- | --- |
 | Chat | the messages with their pictures, the new pictures that the agent made, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, stop the agent |
 | Canvas | the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it where the drawing takes several | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; see it as lasered; take a photo of the bed; undo and redo a step |
+| Live | the live video of a camera of the X1, where an X1 is paired | switch between the overview and the close-up camera, watch it in picture in picture over other apps, stop it |
 
 A message from the phone goes into the chat of the window as if you typed it there. While the agent works, it steers the agent, as a message typed in the window does. The photos go with the message, at most 2048 pixels on their longer side, and the agent sees them as it sees files you add in the window. The pencil beside the camera opens a pad for a sketch by finger over the whole page, with the drawing faint behind it as it looks lasered or on blank paper; **Add to Chat** adds it to the photos of the message, and the agent learns where on the artboard it lies, as for a sketch of the window ([A sketch for the chat](mcp.md#a-sketch-for-the-chat)). Everything changes on the phone as it changes on the computer, within half a second.
 
@@ -50,6 +51,31 @@ With more than one project open in tabs, a list at the top of the phone chooses 
 The book button beside the field of the chat lists your recipes and your own templates. A tap runs one: a recipe sends its messages one after another, as in the window, and a template lies on the canvas where it was saved. One that asks for something, such as the {Name} of a recipe or the width of a template, shows its fields first, with the values that the template has.
 
 Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
+
+## Live video of the X1
+
+Where an X1 is paired, the tab **Live** shows what a camera of the X1 films, as the window's [live video](xtool-devices.md#x1) does, so you can watch the laser from the sofa. Promptline on the computer is the only one that talks to the X1: it passes the video on to the phone as the X1 sends it, without making it again, so the phone sees the same pictures at the same sharpness.
+
+- **Overview** and **Close-up** at the top switch the camera. There is one camera for everyone: the window and every phone show the same one, and a switch on one phone switches it everywhere at once, which the others say with *Camera switched: Close-up*. The close-up camera stands upright, turned a quarter, as it is mounted.
+- *LIVE* at the top of the picture says how many pictures a second arrive. **Stop** ends the video for this phone, and **Start Live Video** starts it again.
+- **Picture in Picture** puts the video in a small window that stays over the home screen and over other apps, so you can write a message or read while the laser runs. Where the browser can do it, it goes there by itself as you leave the page while the video plays.
+- The video runs while a window or a phone watches it, and stops when the last one goes. A phone watches while its page is in front, or while the video plays in picture in picture; a page behind another app without picture in picture doesn't. The camera stays off while nobody watches.
+- A phone stops after 10 minutes without a touch, as the window does; in picture in picture it stops after 30 minutes, so that a phone in a drawer doesn't keep the camera of the X1 on all night. The page says which ended, and **Start Live Video** starts it again. The window's own 10 minutes don't stop a phone that watches.
+- Where Home Assistant or xTool Studio shows the video, or the X1 is off, the phone says so as the window does, with **Try again**.
+- The chat can open it: ask the agent to show the live video on the phone, and every paired phone switches to the tab **Live**, through `live_view` with `phone` ([the chat's tools](mcp.md)).
+
+Which way the phone plays it, and whether picture in picture works there:
+
+| Phone | How it plays | Picture in picture |
+| --- | --- | --- |
+| iPhone, iPad, Safari | the video as HLS, as Safari plays it: about 4 seconds behind, which the page says | yes, with **Picture in Picture**, and by itself as you go to the home screen while the video fills the screen |
+| iPhone, iPad, the app on the home screen | the same | no: Apple allows it there only in Safari. The page says so and gives the address to open in Safari |
+| Android, Chrome and Edge | the video as it arrives, under a second behind | yes, with **Picture in Picture** |
+| Android, Firefox, and other browsers | the video, or else still pictures, about ten a second | where the browser offers it; with still pictures, no, which the page says |
+
+The still pictures come from the window: the window turns its video into small pictures for the phone, so they come only while Promptline's window is open.
+
+A phone that watches costs the Wi-Fi about what the X1 sends: some 600 kB to 900 kB a second for the overview camera, and some 150 kB a second for the close-up camera. Promptline makes the stream once and sends the same bytes to every phone, so three phones cost the computer hardly more than one.
 
 ## When the agent is done
 
@@ -73,7 +99,8 @@ From then on, Promptline sends the push as the agent is done, asks you something
 - **Paired phones only.** The code in the QR code, or the six digits beside it, pairs one phone and works for 10 minutes; five wrong codes end it, and the sheet shows a new one. The phone gets a key of its own, which only its browser keeps, in a cookie that no page of another site can send. Promptline keeps only a hash of the key.
 - **Taken back at any time.** *Remove* in the list of phones ends the access of that phone at once. Turning the switch off ends all of them.
 - **No secrets travel.** The phone sees the chat and the drawing of the project you work on, and the names of the other tabs, not your settings, keys or files. It loads the pictures of the chat by keys that the chat gives it, never by their paths, and only while it is paired. It talks to Promptline over plain HTTP in your home network, as a printer or a TV does, so use it in a network you trust.
-- **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is.
+- **The laser stays off.** The phone moves nothing on the X1 and never starts a job: it only asks the overview camera for a photo, which leaves the head where it is, and watches the live video, which Promptline asks the X1 for as the window does.
+- **The video for paired phones only.** Its addresses answer only a paired phone, with a key for each watch that ends as the watch ends, so a page of another device in the Wi-Fi gets no picture.
 - **The push goes where you say.** Promptline sends nothing anywhere until you set up the push of Home Assistant. Then it sends the last words of the agent to the address you typed, which may be outside your home network where you typed the address of Home Assistant Cloud.
 
 ## When it doesn't connect
@@ -86,4 +113,6 @@ From then on, Promptline sends the push as the agent is done, asks you something
 | The page asks to scan the QR code | The phone was removed, or its browser forgot its cookie. Scan a new code in the sheet, or type its six digits. |
 | The app on the home screen says the code is wrong | Type the six digits that the sheet shows now: each code pairs one phone, for 10 minutes. |
 | The page says that Promptline can't be reached | Start Promptline on the computer, with the switch in **File > Phone…** on, as it stays from the last time. The page connects by itself; *Try Again* tries at once. |
+| *Picture in Picture* is grey on the iPhone | Open the page in Safari, not from the home screen, as the page says. In *Settings > General > Picture in Picture*, *Start PiP Automatically* should be on. |
+| The live video stays black or says it doesn't play | Tap **Stop**, then **Start Live Video**. Where it still doesn't play, the page shows still pictures instead while the window of Promptline is open. |
 | The sheet says the port is taken | Another program uses port 47323 and the nine after it. Close it, or restart Promptline. |

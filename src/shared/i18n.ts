@@ -1718,6 +1718,21 @@ const EN = {
   "live.again": "Try again",
   "live.stop": "Stop the live video",
   "live.still": "Still · tap for live video",
+  "phone.liveTab": "Live",
+  "phone.liveTitle": "Live video",
+  "phone.livePip": "Picture in Picture",
+  "phone.liveStop": "Stop",
+  "phone.liveStart": "Start Live Video",
+  "phone.liveSwitched": "Camera switched: {camera}",
+  "phone.liveNoPip": "This browser can't show the video in picture in picture.",
+  "phone.liveNoPipApp":
+    "On the iPhone, picture in picture works in Safari only, not in the app on the home screen: open {address} in Safari.",
+  "phone.liveFrames":
+    "This browser doesn't play the video: still pictures, about ten a second.",
+  "phone.liveIdle": "The live video stopped after 10 minutes without a touch.",
+  "phone.livePipEnded": "Picture in picture stopped after 30 minutes.",
+  "phone.liveFailed": "The video doesn't play here.",
+  "phone.liveBehind": "About {seconds} s behind",
   "laser.live": "Live video",
   "laser.liveHelp":
     "Shows what a camera of the X1 sees right now: the overview camera's video on the canvas too, under the drawing, straight where its photo would lie. It pauses for each photo and stops when Promptline is hidden or after 10 minutes without use.",
@@ -4086,6 +4101,21 @@ const DE: Record<MessageKey, string> = {
   "live.again": "Erneut versuchen",
   "live.stop": "Livebild beenden",
   "live.still": "Standbild · tippen für Livebild",
+  "phone.liveTab": "Live",
+  "phone.liveTitle": "Livebild",
+  "phone.livePip": "Bild im Bild",
+  "phone.liveStop": "Beenden",
+  "phone.liveStart": "Livebild starten",
+  "phone.liveSwitched": "Kamera gewechselt: {camera}",
+  "phone.liveNoPip": "Bild im Bild geht in diesem Browser nicht.",
+  "phone.liveNoPipApp":
+    "Bild im Bild geht auf dem iPhone nur in Safari, nicht in der App auf dem Home-Bildschirm: Öffne {address} in Safari.",
+  "phone.liveFrames":
+    "Dieser Browser spielt das Video nicht ab: Einzelbilder, etwa zehn pro Sekunde.",
+  "phone.liveIdle": "Das Livebild endete nach 10 Minuten ohne Berührung.",
+  "phone.livePipEnded": "Bild im Bild endete nach 30 Minuten.",
+  "phone.liveFailed": "Das Video spielt hier nicht ab.",
+  "phone.liveBehind": "Etwa {seconds} s Verzögerung",
   "laser.live": "Livebild",
   "laser.liveHelp":
     "Zeigt, was eine Kamera des X1 gerade sieht: das Video der Übersichtskamera auch auf der Zeichenfläche, unter der Zeichnung, gerade dort, wo ihr Foto läge. Es pausiert für jedes Foto und endet, wenn Promptline verborgen ist oder 10 Minuten lang niemand etwas tut.",
