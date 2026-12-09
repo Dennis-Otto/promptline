@@ -1733,6 +1733,16 @@ const EN = {
   "phone.livePipEnded": "Picture in picture stopped after 30 minutes.",
   "phone.liveFailed": "The video doesn't play here.",
   "phone.liveBehind": "About {seconds} s behind",
+  "phone.liveSafari": "Open in Safari",
+  "phone.liveSafariWhy": "Picture in picture works only in Safari.",
+  "phone.liveSafariOpened": "Opened in Safari",
+  "phone.liveSafariPaste":
+    "Paste it in Safari. The link works for 2 minutes and only once.",
+  "phone.liveSafariLink": "Link for Safari",
+  "phone.liveSafariCopy": "Copy Link",
+  "phone.liveSafariCopied": "Copied",
+  "phone.handoverExpired":
+    "The link has expired. Tap “Open in Safari” in the app again.",
   "laser.live": "Live video",
   "laser.liveHelp":
     "Shows what a camera of the X1 sees right now: the overview camera's video on the canvas too, under the drawing, straight where its photo would lie. It pauses for each photo and stops when Promptline is hidden or after 10 minutes without use.",
@@ -4116,6 +4126,16 @@ const DE: Record<MessageKey, string> = {
   "phone.livePipEnded": "Bild im Bild endete nach 30 Minuten.",
   "phone.liveFailed": "Das Video spielt hier nicht ab.",
   "phone.liveBehind": "Etwa {seconds} s Verzögerung",
+  "phone.liveSafari": "In Safari öffnen",
+  "phone.liveSafariWhy": "Bild im Bild geht nur in Safari.",
+  "phone.liveSafariOpened": "In Safari geöffnet",
+  "phone.liveSafariPaste":
+    "In Safari einfügen. Der Link gilt 2 Minuten und nur einmal.",
+  "phone.liveSafariLink": "Link für Safari",
+  "phone.liveSafariCopy": "Link kopieren",
+  "phone.liveSafariCopied": "Kopiert",
+  "phone.handoverExpired":
+    "Der Link ist abgelaufen. Tippe in der App noch einmal auf „In Safari öffnen“.",
   "laser.live": "Livebild",
   "laser.liveHelp":
     "Zeigt, was eine Kamera des X1 gerade sieht: das Video der Übersichtskamera auch auf der Zeichenfläche, unter der Zeichnung, gerade dort, wo ihr Foto läge. Es pausiert für jedes Foto und endet, wenn Promptline verborgen ist oder 10 Minuten lang niemand etwas tut.",

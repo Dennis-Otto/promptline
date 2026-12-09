@@ -18,6 +18,7 @@ import { padSize, type SketchNote } from "../../shared/sketch.ts";
 import { openPad, type SketchPad } from "../sketch/index.ts";
 import { sketchSheetHtml } from "../sketch-sheet.ts";
 import { phoneLiveView } from "./live/index.ts";
+import { handoverCodeOf } from "./live/safari.ts";
 import {
   type Box,
   canvasSvg,
@@ -64,6 +65,7 @@ const pairSection = $<HTMLElement>("#pair");
 const pairForm = $<HTMLFormElement>("#pair-form");
 const pairInput = $<HTMLInputElement>('#pair-form input[name="code"]');
 const pairWrong = $<HTMLElement>(".pair-wrong");
+const pairExpired = $<HTMLElement>(".pair-expired");
 const install = $<HTMLElement>(".install");
 const bell = $<HTMLButtonElement>(".bell");
 const away = $<HTMLElement>(".away");
@@ -147,6 +149,7 @@ function localize() {
   $<HTMLElement>(".pair-text").textContent = text("phone.pairHint");
   $<HTMLElement>(".pair-button").textContent = text("phone.pairButton");
   pairWrong.textContent = text("phone.pairWrong");
+  pairExpired.textContent = text("phone.handoverExpired");
   showInstall();
   liveView.localize();
 }
@@ -493,6 +496,9 @@ function toast(message: string) {
 function showPaired(paired: boolean) {
   document.body.dataset.paired = String(paired);
   pairSection.hidden = paired;
+  if (paired) {
+    pairExpired.hidden = true;
+  }
   showInstall();
 }
 
@@ -669,6 +675,18 @@ $<HTMLButtonElement>(".away-retry").addEventListener("click", () => {
 });
 
 async function pair() {
+  // A link that the app on the home screen of an iPhone opened in Safari: it pairs this
+  // browser, or it is paired already; either way the page opens on the live video, and
+  // its address loses the code. A link used or run out says so above the pairing.
+  const handover = handoverCodeOf(location.pathname, location.search);
+  if (handover !== null) {
+    history.replaceState(null, "", "/");
+    liveView.open();
+    const answer = await post("/api/handover/take", { code: handover }).catch(
+      () => null,
+    );
+    pairExpired.hidden = answer?.ok === true;
+  }
   const code = pairCodeOf(location.hash);
   if (code) {
     history.replaceState(null, "", "/");
