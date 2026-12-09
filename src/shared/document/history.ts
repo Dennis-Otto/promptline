@@ -48,6 +48,34 @@ export interface Checkpoint {
 /** How many checkpoints a document keeps; a new one beyond them drops the oldest. */
 export const MAX_CHECKPOINTS = 30;
 
+/**
+ * Whether operations leave the document as they found it in a way that shows at a
+ * glance: they add objects, change only those, and remove each of them again, as a
+ * text that was written and then emptied. Anything else, or nothing, may change it.
+ */
+export function leavesNothing(operations: readonly Operation[]): boolean {
+  const added = new Set<string>();
+  const removed = new Set<string>();
+  for (const operation of operations) {
+    const id = operation.type === "add-object" ? operation.object.id : null;
+    if (id !== null && !added.has(id)) {
+      added.add(id);
+    } else if (
+      !(
+        (operation.type === "remove-object" ||
+          operation.type === "update-object") &&
+        added.has(operation.id) &&
+        !removed.has(operation.id)
+      )
+    ) {
+      return false;
+    } else if (operation.type === "remove-object") {
+      removed.add(operation.id);
+    }
+  }
+  return added.size > 0 && removed.size === added.size;
+}
+
 /** All that a history holds, parked while the window works on another document. */
 export interface HistoryState {
   readonly document: Document;
@@ -249,13 +277,17 @@ export class History {
       this.#undone.length === 0
     ) {
       // One step with the newest: its operations then these, undone the other way round.
-      this.#done[this.#done.length - 1] = {
-        transaction: {
-          ...newest.transaction,
-          operations: [...newest.transaction.operations, ...operations],
-        },
-        inverses: [...inverses, ...newest.inverses],
-      };
+      const joined = [...newest.transaction.operations, ...operations];
+      if (leavesNothing(joined)) {
+        // A step that takes away all that it added, as a text written and emptied
+        // again, is no step: undo never takes back what nobody sees.
+        this.#done.pop();
+      } else {
+        this.#done[this.#done.length - 1] = {
+          transaction: { ...newest.transaction, operations: joined },
+          inverses: [...inverses, ...newest.inverses],
+        };
+      }
     } else {
       this.#done.push({
         transaction: { ...transaction, operations },

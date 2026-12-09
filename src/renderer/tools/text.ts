@@ -19,6 +19,7 @@ import {
   layoutProblem,
   type TextLayout,
 } from "../../shared/document/text.ts";
+import { removeEdit } from "./select.ts";
 import type { Edit } from "./shapes.ts";
 
 /**
@@ -158,4 +159,62 @@ export function textEdit(
       },
     ],
   };
+}
+
+/**
+ * The step that gives a text the words typed into its field: as textEdit does, and
+ * where nothing but spaces is left of them, the step that takes the text away, as
+ * xTool Studio does with a text emptied, since an empty text draws nothing.
+ */
+export function wordsEdit(
+  document: Document,
+  id: Id,
+  words: string,
+  outline: Outline,
+  refused: { readonly size: string; readonly empty: string },
+): Edit | string | null {
+  const object = document.objects[id];
+  if (object?.kind === "text" && words.trim() === "") {
+    return removeEdit(document, [id]);
+  }
+  return textEdit(document, id, { text: words }, outline, refused);
+}
+
+/**
+ * What the user typed for a text just written before its field could take it, as
+ * with a large drawing, whose document comes back a moment later: its words, null
+ * while none were typed and the field still has "Text" to type over, and whether
+ * Enter or Escape asked to leave the field once it is there.
+ */
+export interface TypedAhead {
+  readonly words: string | null;
+  readonly leave: boolean;
+}
+
+/**
+ * The words typed ahead after a key, which then types nothing else: a letter adds
+ * itself, Backspace takes the last away, or "Text" where nothing was typed, and Enter
+ * or Escape leave. Null for a key that is no part of the words, such as a shortcut
+ * with Ctrl or ⌘, or any key once they left.
+ */
+export function typeAhead(
+  typed: TypedAhead,
+  key: {
+    readonly key: string;
+    readonly ctrlKey: boolean;
+    readonly metaKey: boolean;
+  },
+): TypedAhead | null {
+  if (key.ctrlKey || key.metaKey || typed.leave) {
+    return null;
+  }
+  if (key.key === "Enter" || key.key === "Escape") {
+    return { ...typed, leave: true };
+  }
+  if (key.key === "Backspace") {
+    return { ...typed, words: [...(typed.words ?? "")].slice(0, -1).join("") };
+  }
+  return [...key.key].length === 1
+    ? { ...typed, words: (typed.words ?? "") + key.key }
+    : null;
 }

@@ -21,6 +21,7 @@ import {
   undone,
   withStroke,
 } from "../../shared/sketch.ts";
+import { sketchCursor } from "../cursors.ts";
 
 /** The pad that a sheet shows. */
 export interface SketchPad {
@@ -83,8 +84,15 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
     paintInk();
     options.changed(sketch.strokes.length === 0);
   };
+  // The pointer shows what the tool draws, as large as it draws on the paper as shown:
+  // anew as it comes onto the paper, and as the tool, the width or the colour changes.
+  const showPointer = () => {
+    const shown = ink.getBoundingClientRect().width / width;
+    ink.style.cursor = sketchCursor(tool, color, lineWidth, shown);
+  };
   paintBack();
   changed();
+  showPointer();
 
   /** The point of the pad under the pointer, in pixels of the picture. */
   const pointOf = (event: PointerEvent) => {
@@ -161,6 +169,7 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
       sketch = cleared(sketch);
       changed();
     }
+    showPointer();
   };
   // While the pad is open, the keys are its own: Ctrl+Z or ⌘Z undoes a stroke, and no
   // shortcut of the page behind changes the drawing. Their own effects stay, such as
@@ -173,6 +182,7 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
       changed();
     }
   };
+  ink.addEventListener("pointerenter", showPointer);
   ink.addEventListener("pointerdown", down);
   ink.addEventListener("pointermove", move);
   ink.addEventListener("pointerup", up);
@@ -215,6 +225,7 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
       }
     },
     close() {
+      ink.removeEventListener("pointerenter", showPointer);
       ink.removeEventListener("pointerdown", down);
       ink.removeEventListener("pointermove", move);
       ink.removeEventListener("pointerup", up);

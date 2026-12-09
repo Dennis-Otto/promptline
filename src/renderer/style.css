@@ -24,6 +24,17 @@
   --ruler-background: rgb(250 250 252 / 92%);
   --ruler-text: rgb(60 60 67 / 70%);
   --gap: 12px;
+  /* The pointers that Promptline draws itself, as src/renderer/cursors.ts makes them:
+     dark lines with a white halo, which show on the white paper and the dark canvas
+     alike, where the system's own crosshair may be white. */
+  --cursor-cross:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' viewBox='0 0 25 25'%3E%3Cpath d='M12.5 2v7.5M12.5 15.5v7.5M2 12.5h7.5M15.5 12.5h7.5' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M12.5 2v7.5M12.5 15.5v7.5M2 12.5h7.5M15.5 12.5h7.5' fill='none' stroke='%231d1d1f' stroke-width='1'/%3E%3C/svg%3E")
+    12 12,
+    crosshair;
+  --cursor-text:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='25' viewBox='0 0 15 25'%3E%3Cpath d='M4.5 3.5h6M4.5 21.5h6M7.5 3.5v18' fill='none' stroke='%23ffffff' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M4.5 3.5h6M4.5 21.5h6M7.5 3.5v18' fill='none' stroke='%231d1d1f' stroke-width='1'/%3E%3C/svg%3E")
+    7 12,
+    text;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1126,22 +1137,31 @@ body.thinking .working {
   }
 }
 
-/* The pointer says what a drag on the canvas does. */
+/* The pointer says what a drag on the canvas does: a shape, a path, a measure or the
+   part of a picture to keep starts where the crosshair is, a text where the I-beam is. */
 #canvas:is(
   [data-active-tool="rectangle"],
   [data-active-tool="ellipse"],
-  [data-active-tool="pen"]
+  [data-active-tool="pen"],
+  [data-active-tool="measure"],
+  [data-cropping]
 ) {
-  cursor: crosshair;
+  cursor: var(--cursor-cross);
 }
 
-#canvas[data-active-tool="hand"] {
+#canvas[data-active-tool="text"] {
+  cursor: var(--cursor-text);
+}
+
+/* The hand, and Space held over the canvas with any tool, move the view. */
+#canvas[data-active-tool="hand"],
+#canvas[data-space] {
   cursor: grab;
 }
 
 /* While the user chooses where the red dot of the X1 measures. */
 #canvas[data-measuring] {
-  cursor: crosshair;
+  cursor: var(--cursor-cross);
 }
 
 #canvas[data-active-tool="hand"]:active,
@@ -4562,7 +4582,7 @@ body.resizing-sidebar {
 #sketch-sheet .sketch-ink {
   position: relative;
   height: auto;
-  cursor: crosshair;
+  cursor: var(--cursor-cross);
   touch-action: none;
 }
 
