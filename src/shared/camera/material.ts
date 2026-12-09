@@ -22,6 +22,12 @@ export const MATERIAL_SCALE = 2;
 export const MATERIAL_MARGIN = 3;
 /** The smallest piece of material, in mm², below which a patch is a pin or a speck. */
 export const MIN_PIECE = 400;
+/**
+ * The smallest hole or burn in a piece, in mm²: a smaller gap is the grain of the
+ * material, which cork and coarse wood show in specks as dark as burns, and the
+ * piece's own.
+ */
+export const MIN_HOLE = 2;
 
 /** How far around a pixel the grey is measured, in pixels: a window of 5.5 mm. */
 const REACH = 5;
@@ -1113,6 +1119,30 @@ function grownPiece(
 }
 
 /**
+ * The pixels of a patch with the specks of its grain filled, the gaps in it smaller
+ * than MIN_HOLE; in order.
+ */
+function withoutSpecks(
+  pixels: readonly number[],
+  width: number,
+  height: number,
+): number[] {
+  const part = partAround(pixels, width, height, 1);
+  const filled = [...pixels];
+  const gaps = piecesOf({
+    cells: holesOf(part),
+    width: part.width,
+    height: part.height,
+  });
+  for (const gap of gaps) {
+    if (gap.length < MIN_HOLE * MATERIAL_SCALE * MATERIAL_SCALE) {
+      filled.push(...gap.map((at) => inWhole(part, width, at)));
+    }
+  }
+  return filled.sort((one, two) => one - two);
+}
+
+/**
  * The material on a straight photo at a scale of pixels per mm, where the photo shows
  * it and, if given, within an area: each piece by itself, two coasters as two, and on
  * a photo of the bed without its frame, and with the holders found apart.
@@ -1208,6 +1238,11 @@ export function materialOf(
     );
     ({ pieces: kept, holders } = holdersAmong(kept, patches, width, height));
   }
+  // The specks of the grain are the material's, no holes of it.
+  kept = kept.map((each) => ({
+    ...each,
+    pixels: withoutSpecks(each.pixels, width, height),
+  }));
   const mask = new Uint8Array(width * height);
   for (const { pixels } of kept) {
     for (const at of pixels) {

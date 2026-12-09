@@ -240,7 +240,8 @@ function bed(material: boolean): Rgba {
       if (material) {
         if (within(mm, 10, 10, 100, 70) && !within(mm, 82, 45, 14, 14)) {
           grey = 170;
-          // Burns: a speck, a mark and a patch as large as a sheet of its own.
+          // Burns: a speck, smaller than MIN_HOLE and so the wood's own as the specks
+          // of a grain are, a mark and a patch as large as a sheet of its own.
           if (
             within(mm, 90, 22, 0.5, 0.5) ||
             within(mm, 24, 24, 8, 8) ||
@@ -275,7 +276,8 @@ describe("the material on the bed", () => {
       (typeof found.pieces)[number],
       (typeof found.pieces)[number],
     ];
-    assert.equal(wood.loops.length, 5);
+    // Its outline, the hole, the mark and the patch.
+    assert.equal(wood.loops.length, 4);
     near(wood.area, 100 * 70 - 14 * 14 - 26 * 26 - 8 * 8, 200);
     near(wood.box.x, 10, 1);
     near(wood.box.y, 10, 1);
@@ -294,14 +296,14 @@ describe("the material on the bed", () => {
     near(acrylic.grey, 30, 3);
     // The zone keeps the margin from each edge, the hole and each burn.
     const zone = zoneOf(found.mask);
-    assert.equal(zone.length, 6);
+    assert.equal(zone.length, 5);
     for (const [point, inside] of [
       [[20, 60], true],
       [[10 + MATERIAL_MARGIN / 2, 40], false],
       [[89, 52], false],
       [[55, 53], false],
       [[28, 28], false],
-      [[90.25, 22.25], false],
+      [[90.25, 22.25], true],
       [[155, 45], true],
       [[132, 97], false],
       [[115, 100], false],

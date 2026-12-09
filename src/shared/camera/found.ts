@@ -9,6 +9,9 @@ import {
   type BedOutlines,
   type BedPhoto,
   type BedShape,
+  MAX_BED_SHAPES,
+  MAX_ZONE_LOOPS,
+  MAX_ZONE_POINTS,
   type Point,
   readingOrder,
 } from "../document/bed.ts";
@@ -72,6 +75,72 @@ const shapeOf = (piece: Piece, [x0, y0]: Point): BedShape =>
     loop.map(([x, y]): Point => [round(x + x0), round(y + y0)]),
   );
 
+/** The area of a loop in mm², whichever way it runs. */
+function areaOf(loop: readonly Point[]): number {
+  let twice = 0;
+  loop.forEach(([x, y], at) => {
+    const [nextX, nextY] = loop[(at + 1) % loop.length] as Point;
+    twice += x * nextY - nextX * y;
+  });
+  return Math.abs(twice) / 2;
+}
+
+/**
+ * The loops of a zone that a bed keeps: of 3 points or more, and of more than
+ * MAX_ZONE_LOOPS loops or MAX_ZONE_POINTS points, the largest; in their order.
+ */
+export function boundedZone(zone: readonly (readonly Point[])[]): Point[][] {
+  const loops = zone.filter((loop) => loop.length >= 3);
+  let points = MAX_ZONE_POINTS;
+  const kept = new Set<readonly Point[]>();
+  for (const loop of [...loops].sort((one, two) => areaOf(two) - areaOf(one))) {
+    if (kept.size < MAX_ZONE_LOOPS && loop.length <= points) {
+      kept.add(loop);
+      points -= loop.length;
+    }
+  }
+  return loops.filter((loop) => kept.has(loop)).map((loop) => [...loop]);
+}
+
+/**
+ * The pieces or holders that a bed keeps, largest first as found: at most
+ * MAX_BED_SHAPES, each its outline, its largest loop, and of its holes and burns at
+ * most as many as a zone has loops, all of them at most MAX_ZONE_POINTS points; the
+ * largest outlines first, then the largest holes. Loops of fewer than 3 points none.
+ */
+export function boundedPieces(pieces: readonly Piece[]): Piece[] {
+  let points = MAX_ZONE_POINTS;
+  const outlines = new Map<Piece, readonly Point[]>();
+  for (const piece of pieces.slice(0, MAX_BED_SHAPES)) {
+    const [outline] = piece.loops
+      .filter((loop) => loop.length >= 3)
+      .sort((one, two) => areaOf(two) - areaOf(one));
+    if (outline && outline.length <= points) {
+      outlines.set(piece, outline);
+      points -= outline.length;
+    }
+  }
+  const holes = [...outlines].flatMap(([piece, outline]) =>
+    piece.loops
+      .filter((loop) => loop !== outline && loop.length >= 3)
+      .map((loop) => ({ piece, loop, area: areaOf(loop) })),
+  );
+  const kept = new Set<readonly Point[]>(outlines.values());
+  const count = new Map<Piece, number>();
+  for (const { piece, loop } of holes.sort((one, two) => two.area - one.area)) {
+    const loops = (count.get(piece) ?? 1) + 1;
+    if (loops <= MAX_ZONE_LOOPS && loop.length <= points) {
+      kept.add(loop);
+      count.set(piece, loops);
+      points -= loop.length;
+    }
+  }
+  return [...outlines.keys()].map((piece) => ({
+    ...piece,
+    loops: piece.loops.filter((loop) => kept.has(loop)),
+  }));
+}
+
 /**
  * What a straight photo at a scale of pixels per mm shows, whose corner lies at a point
  * of the artboard: the material within an area from its corner, if given, its zone,
@@ -85,11 +154,13 @@ export function onBed(
   options: MaterialOptions = {},
 ): OnBed {
   const found = materialOf(photo, scale, inside, options);
-  const zone = zoneOf(found.mask, MATERIAL_MARGIN, inside).map((loop) =>
-    loop.map(([x, y]): Point => [round(x + corner[0]), round(y + corner[1])]),
+  // No more than a bed keeps, so that a photo of any material goes under the drawing.
+  const zone = boundedZone(zoneOf(found.mask, MATERIAL_MARGIN, inside)).map(
+    (loop) =>
+      loop.map(([x, y]): Point => [round(x + corner[0]), round(y + corner[1])]),
   );
-  const pieces = readingOrder(found.pieces, ({ box }) => box);
-  const holders = readingOrder(found.holders, ({ box }) => box);
+  const pieces = readingOrder(boundedPieces(found.pieces), ({ box }) => box);
+  const holders = readingOrder(boundedPieces(found.holders), ({ box }) => box);
   return {
     zone,
     pieces: summary(pieces, corner),

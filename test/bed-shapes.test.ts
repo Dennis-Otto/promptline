@@ -9,14 +9,21 @@ import {
 } from "../src/renderer/laser-sheet.ts";
 import { contextMenu, MENU_COMMANDS } from "../src/renderer/menu.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
-import { foundAgain, onBed } from "../src/shared/camera/found.ts";
+import {
+  boundedPieces,
+  boundedZone,
+  foundAgain,
+  onBed,
+} from "../src/shared/camera/found.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
+import type { Piece } from "../src/shared/camera/material.ts";
 import {
   type Bed,
   type BedPhoto,
   bedProblem,
   inZone,
   MAX_BED_SHAPES,
+  MAX_ZONE_LOOPS,
   MAX_ZONE_POINTS,
   type Point,
   photographedBed,
@@ -277,6 +284,126 @@ describe("the pieces and holders of the bed", () => {
       x1,
     );
     assert.equal(covered?.pieces.length, 1);
+  });
+});
+
+describe("what a bed keeps of a photo of any material", () => {
+  /** A square loop from its corner, its side in mm, with as many points as asked. */
+  const square = (x: number, y: number, side: number, points = 4): Point[] =>
+    Array.from({ length: points }, (_, at): Point => {
+      const along = (at / points) * 4;
+      const [edge, part] = [Math.floor(along), along % 1];
+      const corners: Point[] = [
+        [x, y],
+        [x + side, y],
+        [x + side, y + side],
+        [x, y + side],
+      ];
+      const [from, to] = [corners[edge], corners[(edge + 1) % 4]] as [
+        Point,
+        Point,
+      ];
+      return [
+        from[0] + (to[0] - from[0]) * part,
+        from[1] + (to[1] - from[1]) * part,
+      ];
+    });
+  const pieceOf = (loops: Point[][], area = 100): Piece => ({
+    loops,
+    area,
+    box: { x: 0, y: 0, width: 10, height: 10 },
+    grey: 200,
+  });
+
+  it("keeps the largest loops of a zone, in their order, and none of fewer than 3 points", () => {
+    const many = Array.from({ length: MAX_ZONE_LOOPS + 100 }, (_, at) =>
+      square(at, 0, 1 + at / 1000),
+    );
+    const kept = boundedZone([
+      [
+        [0, 0],
+        [1, 1],
+      ],
+      ...many,
+    ]);
+    assert.equal(kept.length, MAX_ZONE_LOOPS);
+    // The 100 smallest, the first ones, are left out; the rest keep their order.
+    assert.deepEqual(kept[0], many[100]);
+    assert.deepEqual(kept.at(-1), many.at(-1));
+    // Of loops too many points for one zone, the largest that still fit.
+    const large = square(0, 0, 100, 30_000);
+    const larger = square(0, 0, 200, 30_000);
+    const small = square(0, 0, 1, 10_000);
+    assert.deepEqual(boundedZone([large, small, larger]), [small, larger]);
+  });
+
+  it("keeps of each piece its outline and its largest holes, the largest pieces first", () => {
+    const outline = square(0, 0, 500, 40);
+    const holes = Array.from({ length: MAX_ZONE_LOOPS + 200 }, (_, at) =>
+      square(1 + (at % 400), 1 + Math.floor(at / 400) * 2, 0.5 + at / 10_000),
+    );
+    const [cheese] = boundedPieces([
+      pieceOf([...holes.slice(0, 50), outline, ...holes.slice(50)]),
+    ]);
+    assert.equal(cheese?.loops.length, MAX_ZONE_LOOPS);
+    assert.ok(cheese?.loops.includes(outline));
+    // The 201 smallest holes go, the first ones.
+    assert.ok(!cheese?.loops.includes(holes[200] as Point[]));
+    assert.ok(cheese?.loops.includes(holes[201] as Point[]));
+    // A piece without a loop of 3 points is none; of more pieces than a bed keeps, the first.
+    const pieces = Array.from({ length: MAX_BED_SHAPES + 5 }, (_, at) =>
+      pieceOf([square(at * 20, 0, 10)]),
+    );
+    const kept = boundedPieces([
+      pieceOf([
+        [
+          [0, 0],
+          [1, 1],
+        ],
+      ]),
+      ...pieces,
+    ]);
+    assert.equal(kept.length, MAX_BED_SHAPES - 1);
+    assert.deepEqual(kept[0], pieces[0]);
+    // Of more points than a bed keeps: the outlines that fit, then the holes that do.
+    const huge = pieceOf([square(0, 0, 900, 45_000)]);
+    const wide = pieceOf([square(0, 0, 800, 10_000)]);
+    const holed = pieceOf([
+      square(0, 0, 50, 3_000),
+      square(1, 1, 5, 3_000),
+      square(2, 2, 1, 1_000),
+      [
+        [3, 3],
+        [4, 4],
+      ],
+    ]);
+    assert.deepEqual(
+      boundedPieces([huge, wide, holed]).map((piece) => piece.loops.length),
+      [1, 2],
+    );
+  });
+
+  it("takes a photo of a material of any grain under the drawing", () => {
+    const cheese = pieceOf([
+      square(0, 0, 500, 40),
+      ...Array.from({ length: 900 }, (_, at) =>
+        square(1 + (at % 300), 1 + Math.floor(at / 300) * 2, 0.5),
+      ),
+    ]);
+    const [kept] = boundedPieces([cheese]);
+    const outlines = { pieces: [kept?.loops ?? []], holders: [] };
+    assert.equal(
+      bedProblem(
+        photographedBed(
+          undefined,
+          clampedPhoto(0, 0),
+          boundedZone(cheese.loops),
+          [],
+          outlines,
+        ),
+      ),
+      null,
+    );
   });
 });
 

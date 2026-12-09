@@ -1029,6 +1029,11 @@ describe("the sheet of the X1", () => {
       laserProblemText({ ok: false, problem: "refused", message: "busy" }),
       "The X1 refused: busy",
     );
+    // An error of Promptline's own is no refusal of the X1.
+    assert.equal(
+      laserProblemText({ ok: false, problem: "failed", message: "odd" }, "de"),
+      "Promptline konnte das nicht abschließen: odd",
+    );
     assert.match(
       laserProblemText(
         { ok: false, problem: "pairing-timeout", message: "" },

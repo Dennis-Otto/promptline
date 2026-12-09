@@ -9,6 +9,7 @@ import {
   MATERIAL_SCALE,
   materialOf,
   type Piece,
+  zoneOf,
 } from "../src/shared/camera/material.ts";
 import {
   bedPhoto,
@@ -176,6 +177,38 @@ describe("several pieces on a photo of the bed", () => {
       found.pieces.some((piece) => near(boxOf(piece), [0, 0, 300, 16])),
     );
     assert.deepEqual(found.holders, []);
+  });
+});
+
+describe("the grain of the material", () => {
+  it("takes the specks of cork and coarse wood for the material's own, and keeps its burns", () => {
+    // A board of cork: each speck of its grain was a hole of its own, 393 of them,
+    // and the zone around them as many; a few more, and the bed refused the photo.
+    const cork = materialOf(
+      bedPhoto(300, 220, [
+        {
+          shape: rectangle(40, 30, 200, 150),
+          colour: [170, 130, 90],
+          texture: 30,
+          mottle: 20,
+        },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.equal(cork.pieces.length, 1);
+    assert.ok((cork.pieces[0]?.loops.length ?? 0) <= 3);
+    assert.ok(zoneOf(cork.mask).length <= 3);
+    // A burn of 6 mm stays a hole of the board; a speck of 1 mm is the board's.
+    const loopsWith = (radius: number) =>
+      materialOf(
+        bedPhoto(300, 220, [
+          { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+          { shape: disc(120, 100, radius), colour: [40, 30, 20] },
+        ]),
+        PHOTO_SCALE,
+      ).pieces[0]?.loops.length;
+    assert.equal(loopsWith(3), 2);
+    assert.equal(loopsWith(0.5), 1);
   });
 });
 
