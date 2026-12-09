@@ -81,6 +81,8 @@ export const SHORTCUTS: readonly {
       { press: "CmdOrCtrl+-", what: "window.zoomOut" },
       { press: "CmdOrCtrl+Wheel", what: "shortcuts.zoom" },
       { press: "Middle", what: "shortcuts.pan" },
+      { press: "SpaceDrag", what: "shortcuts.pan" },
+      { press: "CmdOrCtrl+K", what: "palette.searchLabel" },
       { press: "F1", what: "shortcuts.title" },
     ],
   },
@@ -106,6 +108,7 @@ export function keysOf(
     UpDown: "↑ ↓",
     Wheel: text("shortcuts.wheel"),
     Middle: text("shortcuts.middle"),
+    SpaceDrag: text("shortcuts.spaceDrag"),
   };
   const parts = keys.split("+").map((part) => words[part] ?? part);
   if (platform === "darwin") {

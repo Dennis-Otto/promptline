@@ -13,6 +13,7 @@
  */
 
 import { CROSSES, crossNear, fitted } from "../../shared/camera/cross.ts";
+import { type FoundPiece, onBed } from "../../shared/camera/found.ts";
 import {
   type Camera,
   cameraCentre,
@@ -23,13 +24,7 @@ import {
   turnedLeft,
 } from "../../shared/camera/lens.ts";
 import { brighter, exposure, tooBright } from "../../shared/camera/light.ts";
-import {
-  innermostPoint,
-  MATERIAL_MARGIN,
-  materialOf,
-  type Piece,
-  zoneOf,
-} from "../../shared/camera/material.ts";
+import { innermostPoint, type Piece } from "../../shared/camera/material.ts";
 import {
   type Area,
   emptyMosaic,
@@ -44,6 +39,7 @@ import {
 } from "../../shared/camera/recognise.ts";
 import {
   type BedCamera,
+  type BedOutlines,
   type BedPhoto,
   MAX_HEIGHTS,
   type Point,
@@ -324,23 +320,22 @@ export interface LaserStatus {
   readonly busy: boolean;
 }
 
-/** A piece of material found, as the window and the assistant hear of it. */
-export interface FoundPiece {
-  readonly box: { x: number; y: number; width: number; height: number };
-  readonly area: number;
-  readonly grey: number;
-  readonly holes: number;
-}
+export type { FoundPiece } from "../../shared/camera/found.ts";
+export { summary } from "../../shared/camera/found.ts";
 
 /**
  * A photo of the bed, straight, with the material found on it, the zone where objects
  * belong, and what the largest piece looks like it is made of, as a suggestion: null
- * where it looks like nothing known, none from a scanner, whose light is another.
+ * where it looks like nothing known, none from a scanner, whose light is another. The
+ * pieces, and the holders that hold them down, in the order that a reader goes, with
+ * their outlines; a scan finds no holders.
  */
 export interface Capture {
   readonly photo: BedPhoto;
   readonly zone: Point[][];
   readonly pieces: readonly FoundPiece[];
+  readonly holders?: readonly FoundPiece[] | undefined;
+  readonly outlines?: BedOutlines | undefined;
   readonly material?: MaterialGuess | null;
 }
 
@@ -441,23 +436,6 @@ function measured(record: LaserRecord | null): LaserRecord | null {
     bedZ: record.bedZ === GUESSED.bedZ ? BED_Z : record.bedZ,
   };
 }
-
-/** The pieces found, in mm from the corner of the bed, as the window and the agent get them. */
-export const summary = (
-  pieces: readonly Piece[],
-  [x0, y0]: Point,
-): FoundPiece[] =>
-  pieces.map((piece) => ({
-    box: {
-      x: round(piece.box.x + x0, 1),
-      y: round(piece.box.y + y0, 1),
-      width: round(piece.box.width, 1),
-      height: round(piece.box.height, 1),
-    },
-    area: Math.round(piece.area),
-    grey: piece.grey,
-    holes: piece.loops.length - 1,
-  }));
 
 export class Laser {
   #busy = false;
@@ -896,9 +874,11 @@ export class Laser {
       width: WORK.width,
       height: WORK.height,
     };
-    const found = materialOf(image, scale, reach);
-    const zone = zoneOf(found.mask, MATERIAL_MARGIN, reach).map((loop) =>
-      loop.map(([x, y]): Point => [round(x + corner[0]), round(y + corner[1])]),
+    const { zone, pieces, holders, outlines, found } = onBed(
+      image,
+      scale,
+      corner,
+      reach,
     );
     // The largest piece suggests its material by its colour and texture.
     const largest = found.pieces[0];
@@ -916,7 +896,9 @@ export class Laser {
           thickness,
         },
         zone,
-        pieces: summary(found.pieces, corner),
+        pieces,
+        holders,
+        outlines,
         material: largest
           ? pieceMaterial(
               image,

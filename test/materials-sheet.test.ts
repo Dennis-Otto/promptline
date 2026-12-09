@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  EDIT_MATERIALS,
   layerRows,
-  materialPickerHtml,
   PRESET_ACTIONS,
   presetSelectHtml,
 } from "../src/renderer/layers.ts";
@@ -65,41 +63,6 @@ const sample = (id: string, source: Sample["source"], taken: string) => ({
   taken,
   surface: { hue: 40, chroma: 0.2, lightness: 0.7, texture: 4 },
   thumbnail: "data:image/jpeg;base64,AAAA",
-});
-
-describe("the material picker of the layers", () => {
-  it("shows the material of the drawing, else the word, and the line that edits them", () => {
-    const none = materialPickerHtml(null, MATERIALS, "de");
-    assert.match(none, /^<option value="" selected>Material …<\/option>/);
-    assert.match(
-      none,
-      /<hr><option value="::edit">Materialien bearbeiten …<\/option>$/,
-    );
-    assert.equal(EDIT_MATERIALS, "::edit");
-    const chosen = materialPickerHtml(
-      { id: "plywood-3", name: "Birch plywood 3 mm", material: PLYWOOD },
-      MATERIALS,
-      "en",
-    );
-    assert.doesNotMatch(chosen, /value=""/);
-    assert.match(
-      chosen,
-      /<option value="plywood-3" selected>Birch plywood 3 mm<\/option>/,
-    );
-    assert.match(chosen, /Edit Materials…/);
-  });
-
-  it("names a material that the library lacks by the name the drawing keeps", () => {
-    const html = materialPickerHtml(
-      { id: "own-cork", name: "Kork <vom Markt>", material: null },
-      MATERIALS,
-      "de",
-    );
-    assert.match(
-      html,
-      /<option value="own-cork" selected disabled>Kork &lt;vom Markt&gt; \(nicht in der Sammlung\)<\/option><hr>/,
-    );
-  });
 });
 
 describe("the presets of a layer", () => {

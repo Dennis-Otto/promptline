@@ -319,7 +319,7 @@ describe("the free sheet on the scan under the drawing", () => {
     const html = laserSheetHtml(state, scanned().bed, "de");
     assert.match(
       html,
-      /data-laser="free" class="laser-step-button">Freie Fläche finden</,
+      /data-laser="free" class="laser-action-button" title="Finden, was von einem benutzten Bogen noch frei ist">[\s\S]*?<span class="laser-action-label">Freie Fläche finden</,
     );
     assert.doesNotMatch(
       laserSheetHtml(state, scanned({ camera: "far" }).bed),

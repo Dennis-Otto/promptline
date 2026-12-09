@@ -442,6 +442,7 @@ export type FileCommand =
   | "export"
   | "import"
   | "open-in-xtool"
+  | "save-xtool"
   | "sample"
   | "new-tab"
   | "close-tab"
@@ -1109,6 +1110,43 @@ export function zoomForKey(event: {
     Digit2: "zoom-selection",
   } as const;
   return zooms[event.code as keyof typeof zooms] ?? null;
+}
+
+/** The kinds of input that hold no text to type, whose keys therefore have no undo of their own. */
+const UNTYPED_INPUTS = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+/**
+ * Whether the target of a key is a field that the user types text into, which keeps
+ * Ctrl+Z (⌘Z) for its own undo of what was typed: a field of text, a box of several
+ * lines or editable text. A box to tick, a slider, a list to choose from or a button
+ * holds no typed text, so the keys of the history undo the drawing there.
+ */
+export function typesText(target: unknown): boolean {
+  const element = target as {
+    readonly tagName?: unknown;
+    readonly type?: unknown;
+    readonly isContentEditable?: unknown;
+  } | null;
+  if (typeof element?.tagName !== "string") {
+    return false;
+  }
+  const tag = element.tagName.toLowerCase();
+  return (
+    tag === "textarea" ||
+    (tag === "input" && !UNTYPED_INPUTS.has(String(element.type))) ||
+    element.isContentEditable === true
+  );
 }
 
 /**

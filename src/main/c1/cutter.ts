@@ -8,12 +8,8 @@
  * pairing pins. The token of the pairing is kept sealed where the store keeps it. Jobs
  * stay in xTool Studio.
  */
+import { onBed } from "../../shared/camera/found.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
-import {
-  MATERIAL_MARGIN,
-  materialOf,
-  zoneOf,
-} from "../../shared/camera/material.ts";
 import {
   C1_MAT,
   CALIBRATED_DPI,
@@ -25,9 +21,8 @@ import {
   matScan,
   withoutMat,
 } from "../../shared/camera/scan.ts";
-import type { Point } from "../../shared/document/bed.ts";
 import type { FoundLaser, Udp } from "../x1/discovery.ts";
-import { type Capture, type LaserStatus, summary } from "../x1/laser.ts";
+import type { Capture, LaserStatus } from "../x1/laser.ts";
 import { type Clock, LaserError } from "../x1/link.ts";
 import { C1_CODE, findC1s } from "./mdns.ts";
 import { UcpClient, type UcpSession, type UcpTransport } from "./ucp.ts";
@@ -284,17 +279,13 @@ export class Cutter {
         );
         // The bare mat is no material; where the grid shows nowhere, a sheet covers it.
         const colour = matColour(image, MAT_SCALE);
-        const found = materialOf(
+        // A scan shows no frame of a bed, and nothing holds the sheets down on the mat.
+        const { zone, pieces, outlines } = onBed(
           colour ? withoutMat(image, colour) : image,
           MAT_SCALE,
-        );
-        const zone = zoneOf(found.mask, MATERIAL_MARGIN).map((loop) =>
-          loop.map(
-            ([x, y]): Point => [
-              Math.round(x * 100) / 100,
-              Math.round(y * 100) / 100,
-            ],
-          ),
+          [0, 0],
+          undefined,
+          { bed: false },
         );
         const jpeg = this.deps.codec.jpeg(image);
         return {
@@ -309,7 +300,8 @@ export class Cutter {
             thickness: 0,
           },
           zone,
-          pieces: summary(found.pieces, [0, 0]),
+          pieces,
+          outlines,
         };
       }),
     );

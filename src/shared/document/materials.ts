@@ -248,34 +248,51 @@ export function materialEdit(
   material: Material,
   locale: "en" | "de" = "en",
 ): { label: string; operations: Operation[] } {
-  const operations: Operation[] = document.layers.flatMap((layer) => {
-    const laser = material.laser[layer.process];
-    const kerf =
-      layer.process === "cut" && material.kerf ? { kerf: material.kerf } : {};
-    return laser
-      ? [
-          {
-            type: "update-layer" as const,
-            id: layer.id,
-            patch: { laser, ...kerf },
-          },
-        ]
-      : [];
-  });
-  if (operations.length === 0) {
+  const made = chooseMaterialEdit(document, material, locale);
+  if (made.layers.length === 0) {
     throw new DocumentError(
       `${material.name[locale]} has no values for the processes of the layers.`,
     );
   }
+  return { label: made.label, operations: made.operations };
+}
+
+/**
+ * The step that makes a material the drawing's, as every picker of the window and the
+ * chat's set_material choose it: the laser and the kerf of each layer whose process it
+ * has values for, as materialEdit sets them, and the material that the drawing keeps.
+ * Where no layer has such a process, the material alone, so that the drawing still
+ * names what lies on the bed and every picker shows it. Also the layers that it sets.
+ */
+export function chooseMaterialEdit(
+  document: Document,
+  material: Material,
+  locale: "en" | "de" = "en",
+): { label: string; operations: Operation[]; layers: string[] } {
+  const layers = document.layers.filter(
+    (layer) => material.laser[layer.process] !== undefined,
+  );
   return {
     label: `Set the material ${material.name.en}`,
     operations: [
-      ...operations,
+      ...layers.map(
+        (layer): Operation => ({
+          type: "update-layer",
+          id: layer.id,
+          patch: {
+            laser: material.laser[layer.process] as Laser,
+            ...(layer.process === "cut" && material.kerf
+              ? { kerf: material.kerf }
+              : {}),
+          },
+        }),
+      ),
       {
         type: "set-material",
         material: { id: material.id, name: material.name[locale] },
       },
     ],
+    layers: layers.map((layer) => layer.id),
   };
 }
 

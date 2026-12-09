@@ -32,6 +32,8 @@ The button in the title bar names the device that the drawing is set up for, *xT
 - **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 or the 304.8 mm mat of the C1, and a picture of the bed from the other device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
 - **Pairing.** *Pair a device* searches the network for both kinds at once, the X1 by its broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 there first, then an X1. The device then waits for its button, and once paired, the drawing uses it.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
+- **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
+- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)* and *Align the camera* with *Add test cross*; on the C1 *Fetch last scan*, *Cut around print* and, under a scan, *Find free area*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real X1 yet has a small *Experimental* tag.
 
 ## X1
 
@@ -40,9 +42,9 @@ The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which
 After a photo, the largest piece of material suggests its preset, such as *Looks like poplar plywood · Use*.
 
 - **How.** Its mean hue, chroma and lightness and its texture, how much its grey changes half a millimetre on, lie nearest the look of light wood (poplar or birch), walnut, MDF, cardboard, card, white or black acrylic, leather or slate, or of an example photo that you keep of a material.
-- **Your materials.** *Materials…* in the File menu, and *Edit Materials…* at the end of the material menu of the layers panel, open the library: Promptline's materials and your own, each with its thickness, kerf, the values of each process and its presets. Add and delete materials there, and *Restore Defaults* brings Promptline's back as they came, your own staying. Under *Example Photos*, *From Bed Photo* keeps how the material looks in the selection, else in the zone found, else on the whole photo; *From Picture…* takes the middle of a PNG or JPEG. From then on a piece that looks like an example photo suggests that material, before one of Promptline's that looks alike.
+- **Your materials.** *Materials…* in the File menu, and *Edit Materials…* at the end of every material menu, open the library: Promptline's materials and your own, each with its thickness, kerf, the values of each process and its presets. Add and delete materials there, and *Restore Defaults* brings Promptline's back as they came, your own staying. Under *Example Photos*, *From Bed Photo* keeps how the material looks in the selection, else in the zone found, else on the whole photo; *From Picture…* takes the middle of a PNG or JPEG. From then on a piece that looks like an example photo suggests that material, before one of Promptline's that looks alike.
 - **Presets.** Once a material is chosen, each layer has a menu of presets under its name: *Standard*, the values of the material, and yours, such as *Dark* and *Light*. *Save as Preset…* keeps the power, speed and passes of the layer under a name, for every layer of its process; choosing one sets them as one step that undo takes back. Values changed by hand show *Custom values*. A project names its material, so on a computer whose library lacks it, it opens with its values, and the menu says the material by its name.
-- **Use.** The button chooses the preset and sets the laser of each layer for it, as one step; the thickness stays, as does the height that the photo lies at.
+- **Use.** The button makes the material the drawing's and sets the laser of each layer for it, as one step, as the material menu does; the thickness stays, as does the height that the photo lies at.
 - **A guess.** The sheet says *perhaps* where two looks lie close, and suggests nothing where none does; it never switches by itself. Walnut and leather, or white card and white acrylic, look alike, and clear acrylic isn't found at all. The looks are first guesses from the colours of the materials, not yet measured on photos of an X1.
 - **The chat.** `capture_bed` tells the agent the same suggestion with its certainty, and the agent can look at the photo itself.
 
@@ -54,6 +56,17 @@ A series can go onto the pieces found, such as wooden tags or slices of a branch
 - **In the middle of each piece.** Each copy sits in the middle of its piece, turned as the piece lies, a quarter more where its long side then runs along that of the piece, and upright on a round slice. It is smaller where the piece is smaller, 2 mm from its edge; never larger.
 - **One step.** Undo takes it back. Names left over are said, and pieces left over stay empty; specks smaller than a square centimetre don't count as pieces.
 - **After a photo.** The option is greyed out until a photo of the bed has found the material.
+
+A photo of the bed finds every piece of material by itself, with its outline, and what holds it down.
+
+- **Several pieces.** Two coasters on the bed are two pieces, also where they touch, and coarse material such as slate counts as well as smooth plywood. The pieces are numbered as a reader goes, rows from the top, each from the left, alike in the series, the chat and the canvas.
+- **Never the frame.** The frame around the honeycomb and the edges of the honeycomb are never a piece: bands along the border of the photo, thin strips and small bits along it are left out.
+- **Holders.** Small things of another colour at the edge of a piece or on it, such as white clamps, weights or magnets, are holders, no material: the piece goes around them, and the canvas outlines them in orange. Inside a piece, only what is lighter than it is a holder; a darker mark there is a burn or a knot of the material.
+- **Keep holders free.** The sheet says how many holders the photo found, with *Keep holders free*; a right click on the canvas has *Keep Holders Free* too. Each holder gets an [area kept free](check-and-chat.md#areas-kept-free), a rectangle turned with it and 2 mm larger, named *Holder* and its number, which the check and the nesting keep the parts off. One step: undo takes them all back. Promptline offers it and never does it by itself, so that the photo stays one step of its own.
+- **Outline as Path.** A right click on a piece of the photo has *Outline as Path*, which draws the edge of that piece as a path on the top layer, its holes in it, curved where the edge goes on smoothly; *All Outlines as Paths* draws every piece. The path is selected, to cut a coaster's shape again or to lay a design within it.
+- **The chat.** `capture_bed` and `read_bed` list every piece and every holder with its number, box, area and outline; `reserve_area` with `holders` keeps them free, `outline_pieces` draws the outlines, and `set_material_zone` with `find` finds all again on the photo under the drawing.
+- **Out to the edge.** A piece reaches out to its edge, a dark one of slate too: on made-up photos the outline of a round coaster lies within half a millimetre of its edge, where it used to lie up to 3 mm inside it; only sharp corners lose a millimetre or two.
+- **Not yet tested** on photos of a real X1: the recognition was tuned on made-up photos of a honeycomb with boards, slate coasters, white clamps and the frame.
 
 The height comes from the red dot, as in xTool Studio: the height above the dot's zero, as xTool Studio shows it, such as 49.3 mm for 3 mm plywood on the honeycomb ([decision 0253](decisions/0253-promptline-moves-the-x1-to-measure-where-the-user-clicks.md), [decision 0306](decisions/0306-the-red-dot-gives-the-height-as-xtool-studio-shows-it-and-asks-in-a-window-of-its-own.md)). It depends on what lies under the material, so it isn't the thickness; the thickness field stays the material's, and names its preset.
 
@@ -111,7 +124,7 @@ What Promptline draws for the C1 goes to xTool Studio as its project, where the 
 
 ### Weeding vinyl
 
-*Weeding…* in the inspector, under *Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
+*Weeding…* in the inspector, under *More… → Make*, or `add_weeding` in the chat, weeds a design of vinyl: a frame around the selection at a margin, 3 mm unless set, and lines through the empty space between its parts, across, down or both. Each line lies halfway between two parts that lie one above the other, or side by side, and runs from the frame to the frame, but stops the margin before any part in its way, so that no line touches or crosses a part and the waste peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else on the first layer that cuts, else on a new one; the check of the machine leaves their open lines alone.
 
 ### The rest of a sheet
 
@@ -146,7 +159,7 @@ The export writes it into the settings of the layer in the project of xTool Stud
 
 ### Sticker sheets
 
-Select a sticker, its print and its contour, or only the print of a sticker that *Sticker* made, and choose *Sticker sheet…* in the inspector, under *Make*. The sheet asks for:
+Select a sticker, its print and its contour, or only the print of a sticker that *Sticker* made, and choose *Sticker sheet…* in the inspector, under *More… → Make*. The sheet asks for:
 
 - the size: A4, A5, the mat of the C1, or a custom size;
 - the gap between the cuts of two stickers, 3 mm unless set;
@@ -167,7 +180,7 @@ A die-cut sticker peels more easily with a help:
 
 ### Folding boxes, cards and envelopes
 
-The *+* of the tools adds, under *Paper and board*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
+The *+* of the tools adds, under *Cards & paper*, a *Folding Box…*, a *Greeting Card…* and an *Envelope…*, each from a sheet of its few numbers; `add_folding` does the same in the chat.
 
 - **Folding box:** a carton with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap. The back carries the lid and its tuck, the front the bottom and its tuck, the sides a dust flap at each end. The tucks and the dust flaps stay the thickness of the board inside their panels, and the lid and the bottom are that much deeper, so that they close over the walls.
 - **Greeting card:** by its size folded, folded at its side as a book opens, or at its top.
@@ -177,9 +190,11 @@ The outline goes on the first layer that cuts and the folds on the first layer t
 
 ## Material tests
 
+Every place that chooses a material offers the same menu: the layers panel, the sheet of the xTool devices, the material test, the kerf test, the inlay and the stamp. Your own materials come first, then Promptline's, each in its group, and *Edit Materials…* last. A label says the thickness once: *Birch plywood 3 mm*, but *Slate · 5 mm*, where the name doesn't say it. A test or an inlay may use another material than the drawing's on purpose, and keeps its own choice.
+
 Promptline never fires the laser: it lays out a test, xTool Studio lasers it, and what the test shows goes back into your library of materials.
 
-- **Material test.** *Material Test…* in the + menu, under *Workshop*, opens a sheet: the material of your library, the drawing's to start with, and what the laser does, *Engrave*, *Score* or *Cut*. The powers and the speeds go from half to one and a half times the material's values of that process, in 5 steps each, and its passes; change them, up to 10 rows and 10 columns as in xTool Studio, and the size of a cell. While the sheet is open, the canvas shows the grid; *Add the test* lays it out as one step, selected, with the material's name above it, the powers down the side and the speeds along the top, lightly engraved. An engraving fills its squares, a score draws them, a cut cuts circles that fall out where the laser cut through.
+- **Material test.** *Material Test…* in the + menu, under *Tests*, opens a sheet: the material of your library, the drawing's to start with, and what the laser does, *Engrave*, *Score* or *Cut*. The powers and the speeds go from half to one and a half times the material's values of that process, in 5 steps each, and its passes; change them, up to 10 rows and 10 columns as in xTool Studio, and the size of a cell. While the sheet is open, the canvas shows the grid; *Add the test* lays it out as one step, selected, with the material's name above it, the powers down the side and the speeds along the top, lightly engraved. An engraving fills its squares, a score draws them, a cut cuts circles that fall out where the laser cut through.
 - **Each cell keeps its values.** A cell lies on a layer of its own with its power, speed and passes, so that the project of xTool Studio gives each cell its own values and opens again in Promptline the same, and the SVG names them on each layer's group. A grid of 10 × 10 cells makes 101 layers.
 - **The best cell becomes a preset.** After lasering, click the cell that looks best, inside it even where it is only an outline: the inspector shows its values. *Save as Preset…* in the inspector, or first in the menu of a right click on the cell, asks for a name, such as *Dark*, and keeps the values as a preset of that process of the material that the grid tests. The material's layers then offer it in their menu of presets.
 - **Kerf test.** *Kerf Test…* in the + menu lays out a comb with a row of slots and a tab, both cut with the material's values and without a kerf. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless the sheet says otherwise: the cut tab comes out narrower by the kerf, and each slot wider. Push the tab into the slots: the narrowest one it still goes into, tight, tells the kerf. Select the test, and the inspector offers each number as a button; the material's kerf now is pressed, and a click keeps another as the kerf of the material, which its layers to cut take once the material is chosen for a drawing.
@@ -202,6 +217,7 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 9. **Where it lies.** Draw a 20 mm square on the plywood in the photo, *Open in xTool Studio*: the square should lie on the same spot of the plywood there.
 10. **Test cross.** *Add test cross*, score it in xTool Studio on card under all five crosses, *Align the camera*: the sheet says it found five of five.
 11. **Place on Material.** A 40 × 20 mm design on an empty artboard, a smaller offcut and a larger one on the bed, *Place on Material*: one window, then the design lies in the middle of the larger offcut, turned with it, and xTool Studio opens with it on the same spot.
+12. **Clamps and coasters.** Two slate coasters and a board held by two white clamps, *Take photo*: the sheet should say three pieces and two holders, the frame of the bed outlined nowhere; *Keep holders free* puts a purple area on each clamp, and *Outline as Path* on a coaster draws its edge within half a millimetre.
 
 ### C1, with a printed sheet on the 12-inch mat
 

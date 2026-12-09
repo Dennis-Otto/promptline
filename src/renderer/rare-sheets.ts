@@ -77,7 +77,12 @@ export {
   sheetTable,
   widthHint,
 } from "./series-sheet.ts";
-export { readStampSheet, stampSheetHtml } from "./stamp-sheet.ts";
+export {
+  readStampSheet,
+  stampMaterial,
+  stampRubber,
+  stampSheetHtml,
+} from "./stamp-sheet.ts";
 export {
   readStickerSheet,
   rememberedSheet,

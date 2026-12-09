@@ -89,6 +89,24 @@ export function materialName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, MAX_MATERIAL_NAME).trim();
 }
 
+/**
+ * The name of a material as every picker shows it, in a language: its name, and its
+ * thickness after it, as in "Slate · 5 mm", only where the name doesn't say it already,
+ * so that "Birch plywood 3 mm" never reads "Birch plywood 3 mm · 3 mm".
+ */
+export function materialLabel(material: Material, locale: "en" | "de"): string {
+  const name = material.name[locale];
+  const says = [...name.matchAll(/(\d+(?:[.,]\d+)?)\s*mm\b/gi)].some(
+    (match) =>
+      Number((match[1] as string).replace(",", ".")) === material.thickness,
+  );
+  if (says) {
+    return name;
+  }
+  const thickness = String(material.thickness);
+  return `${name} · ${locale === "de" ? thickness.replace(".", ",") : thickness} mm`;
+}
+
 /** The name of a preset as the user types it: its spaces tidied, at most so long; "" for none. */
 export function presetName(name: string): string {
   return name.trim().replace(/\s+/g, " ").slice(0, MAX_PRESET_NAME).trim();

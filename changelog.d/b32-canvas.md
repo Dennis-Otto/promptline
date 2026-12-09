@@ -1,0 +1,3 @@
+### Changed
+
+- **Smooth zoom, pan and moves in large drawings.** With thousands of paths on the canvas, zooming with Ctrl and the wheel or a pinch, panning with the wheel or the middle button, and the glide of *Zoom to Fit* follow the pointer at the full rate of the screen: the canvas shows the picture of its last drawing, scaled and moved, and draws it sharp again a moment after the view rests. Dragging, scaling or turning a few objects draws only those over the picture of the rest, and a drag of all of them follows the pointer too, where it took seconds a step before. Select All and the arrow keys show their result on the canvas within a tenth of a second; the inspector follows a few times a second while a large selection is dragged.

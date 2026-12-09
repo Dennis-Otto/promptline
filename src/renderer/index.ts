@@ -31,6 +31,7 @@ import {
   Redo2,
   Ruler,
   Scan,
+  Search,
   Send,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -73,6 +74,13 @@ import {
 } from "../shared/document/along.ts";
 import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import { MAX_HEIGHTS, shownArea } from "../shared/document/bed.ts";
+import {
+  type BedShapeNames,
+  freeHolders,
+  keepHoldersFreeEdit,
+  pieceAt,
+  pieceOutlinesEdit,
+} from "../shared/document/bed-shapes.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding, Place } from "../shared/document/check.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
@@ -174,10 +182,10 @@ import {
   withPreset,
 } from "../shared/document/material-library.ts";
 import {
+  chooseMaterialEdit,
   laserProblem,
   MATERIALS,
   type Material,
-  materialEdit,
   materialOf,
 } from "../shared/document/materials.ts";
 import type {
@@ -240,7 +248,6 @@ import { smoothEdit } from "../shared/document/smooth-path.ts";
 import { spreadEdit } from "../shared/document/spread.ts";
 import {
   DEFAULT_STAMP,
-  rubberIn,
   STAMP_RUBBER,
   type Stamp,
   type StampNames,
@@ -312,13 +319,15 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
-import { addMenuHtml } from "./add-menu.ts";
+import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
 import {
   DISTANCE_COLOR,
+  type Drawn,
+  type DrawPart,
   drawDocument,
   drawFindingMark,
   drawGuides,
@@ -362,6 +371,14 @@ import {
   zoomPercent,
 } from "./canvas/grid.ts";
 import { rasterize, rasterizeView } from "./canvas/raster.ts";
+import {
+  drawScene,
+  PANELS_GAP,
+  panelsDue,
+  REST,
+  Scenes,
+  sameView,
+} from "./canvas/scene.ts";
 import { surfaces } from "./canvas/surface.ts";
 import {
   fitBox,
@@ -389,6 +406,13 @@ import {
 } from "./check-list.ts";
 import { type CheckWorker, checker } from "./checker.ts";
 import type { CodeValues } from "./code-sheet.ts";
+import {
+  type CommandId,
+  type FileCommand,
+  type Offered,
+  recentOf,
+  usedNow,
+} from "./commands.ts";
 import type { TilePlace, TileView } from "./compare-sheet.ts";
 import { type DepthWorker, depthEstimator } from "./depth.ts";
 import { depthLookText } from "./depth-bar.ts";
@@ -447,16 +471,19 @@ import {
 import {
   alignedText,
   bedToggled,
+  chosenText,
   cutText,
   DEVICE_NAMES,
   type DeviceStatuses,
   deviceButtonText,
   deviceEdit,
   deviceOf,
+  followedMaterial,
   forgottenHeights,
   foundDevices,
   freedText,
   heightMarks,
+  helpToggled,
   type LaserSheetState,
   laserProblemText,
   laserSheetHtml,
@@ -468,7 +495,6 @@ import {
   mosaicRequest,
   mosaicText,
   openingDevice,
-  presetThickness,
   readThickness,
   type SheetDevice,
   scannedText,
@@ -481,11 +507,9 @@ import { later } from "./later.ts";
 import {
   addLayerEdit,
   duplicateLayerEdit,
-  EDIT_MATERIALS,
   iconSvg,
   layerObjects,
   layerPatchEdit,
-  materialPickerHtml,
   mergeDownEdit,
   moveLayerEdit,
   PRESET_ACTIONS,
@@ -498,6 +522,11 @@ import {
   followMarks,
   pickMark,
 } from "./marks.ts";
+import {
+  EDIT_MATERIALS,
+  materialOptionsHtml,
+  pickerChoiceOf,
+} from "./material-picker.ts";
 import { testMaterial, testView, withTestView } from "./material-test-view.ts";
 import {
   materialDetailHtml,
@@ -551,6 +580,7 @@ import {
   thoughtHtml,
   toolForKey,
   toolRowHtml,
+  typesText,
   userMessageHtml,
   writingHtml,
   zoomForKey,
@@ -684,6 +714,7 @@ import {
   toPathData,
   toWorld,
 } from "./tools/points.ts";
+import { changedObjects, draggedTo } from "./tools/preview.ts";
 import {
   boundsOf,
   moveEdit,
@@ -703,7 +734,13 @@ import {
   shapeOfTool,
 } from "./tools/shapes.ts";
 import { documentPoints, nearestPoint } from "./tools/snap-points.ts";
-import { newTextEdit, textEdit } from "./tools/text.ts";
+import {
+  newTextEdit,
+  type TypedAhead,
+  textEdit,
+  typeAhead,
+  wordsEdit,
+} from "./tools/text.ts";
 import {
   cursorOf,
   dragAngle,
@@ -768,6 +805,8 @@ let {
   sheetTable,
   widthHint,
   readStampSheet,
+  stampMaterial,
+  stampRubber,
   stampSheetHtml,
   stampEdit,
   cornersText,
@@ -850,6 +889,8 @@ const sheetsLoaded = later(
       sheetTable,
       widthHint,
       readStampSheet,
+      stampMaterial,
+      stampRubber,
       stampSheetHtml,
       stampEdit,
       cornersText,
@@ -934,6 +975,7 @@ createIcons({
     Redo2,
     Ruler,
     Scan,
+    Search,
     SlidersHorizontal,
     Sparkles,
     Square,
@@ -999,6 +1041,8 @@ const drawing = surfaces(kit, () => {
   return layer;
 });
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
+// The picture of the last drawing of a large document, which a moving view shows.
+const scenes = new Scenes();
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 // The picture of each tab with a large drawing, taken after each drawing, which shows
@@ -1105,6 +1149,7 @@ let autoView: View | undefined;
 // The system may take the context of WebGL away, such as when its GPU resets, and
 // may never give it back: the canvas draws on in software at once.
 canvas.addEventListener("webglcontextlost", () => {
+  scenes.forget();
   drawing.lost();
   repaint();
 });
@@ -1126,6 +1171,11 @@ let library: LibraryView = {
 };
 /** The selection that the inspector showed last; a new one fades in. */
 let lastInspected = "";
+/** How often the list of the layers was written, and the selection marked in it last. */
+let treeWritten = 0;
+let treeMarked = { written: -1, selected: "" };
+/** The drag on the canvas that goes on, which the first drawing already asks for. */
+let gesture: Gesture | null = null;
 /** The number of the glide of the view; a newer one, or a view set by hand, ends it. */
 let gliding = 0;
 /** How many steps the list of the history showed last, so that a new one comes in; -1 before the first. */
@@ -1211,6 +1261,16 @@ let constrainDistance = "10";
 let font: OutlineFont | null = null;
 /** A text just written, which the inspector gives its words once the document has it. */
 let pendingText: string | null = null;
+/**
+ * The text that the text tool wrote last, with the key of its step: its first words
+ * join that step, so that undo takes the text back as one, and a text emptied before
+ * anything else happened leaves no step behind.
+ */
+let freshText: { readonly id: string; readonly joins: string } | null = null;
+/** What the user typed for a text just written before its field could take it. */
+let typedAhead: TypedAhead | null = null;
+/** Whether Space is held over the canvas, so that a drag moves the view with any tool. */
+let spaceHeld = false;
 /** The groups that the tree of the objects shows folded. */
 const collapsedGroups = new Set<string>();
 /** The marker of the gradient in the inspector that the user selected, if any. */
@@ -1604,8 +1664,20 @@ function drawRulers(shown: View) {
   drawRuler(rulerY, "y", shown);
 }
 
+/**
+ * How the canvas draws: "whole" draws the document anew with the inspector and the
+ * panels that follow the document and the selection; "view", for a view that moves,
+ * draws the canvas alone, a large document as the picture of its last drawing; and
+ * "sharp" draws the canvas alone anew, once a moving view rests.
+ */
+type Frame = "whole" | "view" | "sharp";
+/** How long the last drawing of the canvas took to reach the screen, in ms. */
+let lastFlush = 0;
+/** Whether the canvas shows the picture of a drawing, scaled, until it draws it sharp. */
+let blurred = false;
+
 /** Draws a document, the current one or a preview of a step, and marks the canvas. */
-function draw(shown: Document) {
+function draw(shown: Document, frame: Frame = "whole") {
   const ratio = window.devicePixelRatio;
   // One surface for every drawing at this size, as surface.ts keeps it.
   const surface = drawing.surface(
@@ -1620,20 +1692,85 @@ function draw(shown: Document) {
   }
   // The grid follows the zoom in pixels of the screen, not of the canvas.
   const spacing = gridSpacing(gridSetting, view.scale / ratio);
-  const drawn = drawDocument(
-    kit,
-    surface.getCanvas(),
+  const colors = canvasColors(dark.matches);
+  const plates = Math.max(platesOf(shown), looking ? orderShown : 1);
+  // What a picture of the drawing shows, which a moving view takes only for the same.
+  const shows = [
     shown,
-    view,
-    canvasColors(dark.matches),
-    gridShown && !materialView
-      ? { spacing, strength: minorStrength(spacing, view.scale / ratio) }
-      : null,
+    colors,
+    gridShown,
+    gridSetting,
     outlineView,
-    materialView ? lookOf(documentMaterial(shown)) : null,
-    true,
-    Math.max(platesOf(shown), looking ? orderShown : 1),
-  );
+    materialView,
+    plates,
+  ];
+  // The picture of the last drawing, where it shows the same: scaled for a moving view,
+  // as it was where only what lies over it changes, such as the selection.
+  const scene = scenes.usable(surface, shows, frame === "view" ? null : view);
+  const drawOf = (document: Document, part: DrawPart | null = null) =>
+    drawDocument(
+      kit,
+      surface.getCanvas(),
+      document,
+      view as View,
+      colors,
+      gridShown && !materialView
+        ? {
+            spacing,
+            strength: minorStrength(spacing, (view as View).scale / ratio),
+          }
+        : null,
+      outlineView,
+      materialView ? lookOf(documentMaterial(document)) : null,
+      true,
+      plates,
+      part,
+    );
+  // A frame of a drag of a slow drawing: the objects it moves over the picture of the
+  // others, which the first frame takes.
+  const moved =
+    !scene && gesture && current && scenes.slow()
+      ? changedObjects(current, shown)
+      : null;
+  let drawn: Drawn;
+  if (scene) {
+    drawScene(kit, surface.getCanvas(), scene, view, colors.background);
+    drawn = scene.drawn;
+  } else if (moved && current) {
+    const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
+    let under = scenes.under(surface, rest);
+    if (under) {
+      drawScene(kit, surface.getCanvas(), under, view, colors.background);
+    } else {
+      under = scenes.drewUnder(
+        surface,
+        view,
+        drawOf(shown, { skip: moved }),
+        rest,
+      );
+    }
+    const over = drawOf(shown, { only: moved });
+    drawn = {
+      objects: under.drawn.objects + over.objects,
+      skipped: under.drawn.skipped + over.skipped,
+    };
+  } else {
+    const started = performance.now();
+    drawn = drawOf(shown);
+    // Before the guides and the selection come over it, the picture of a slow drawing.
+    scenes.drew(
+      surface,
+      view,
+      drawn,
+      shows,
+      performance.now() - started + lastFlush,
+    );
+  }
+  blurred = scene !== null && !sameView(scene.view, view);
+  // Which picture the canvas shows: of the last drawing, scaled or as it was; of all
+  // but what a drag moves, under it; or none, drawn anew.
+  const picture = scene ? "kept" : moved ? "under" : "";
+  canvas.dataset.picture = blurred ? "scaled" : picture;
   canvas.dataset.look = materialView
     ? lookOf(documentMaterial(shown)).material
     : "";
@@ -1730,7 +1867,9 @@ function draw(shown: Document) {
       .map((value) => value / ratio)
       .join(",");
   }
-  markTree(selected);
+  if (frame === "whole") {
+    markTree(selected);
+  }
   // The points being edited: how many, and where the first is in pixels of the page.
   const editing = pointsOverlay();
   if (editing && view) {
@@ -1743,16 +1882,43 @@ function draw(shown: Document) {
   }
   // While a marker of a gradient moves, its bar stays as it is under the pointer.
   // The inspector stays while a marker of a gradient or the slider of a bend or of an
-  // adjustment moves.
-  if (!(draggedStop || bending || adjusting)) {
-    showInspector(shown, selected);
-    showQuickActions(shown, selected);
-    showStartPage(shown);
+  // adjustment moves, and while the view alone moves, which changes nothing it shows.
+  if (frame === "whole" && !(draggedStop || bending || adjusting)) {
+    showPanels(shown, selected);
   }
+  const flushed = performance.now();
   surface.flush();
+  lastFlush = scene || moved ? lastFlush : performance.now() - flushed;
   canvas.dataset.objects = String(drawn.objects);
   canvas.dataset.skipped = String(drawn.skipped);
   return drawn;
+}
+
+/** When the panels beside the canvas followed last, and how long that took, in ms. */
+let panelsAt = 0;
+let panelsTook = 0;
+/** The panels of a frame of a drag that they skipped, which follow a moment later. */
+let panelsLater: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Shows the inspector, the quick actions and the start page for a drawing. While a drag
+ * goes on, panels that take long follow it a few times a second, and the frame they
+ * skipped a moment later, so that the canvas keeps up with the pointer.
+ */
+function showPanels(shown: Document, selected: readonly string[]) {
+  const now = performance.now();
+  clearTimeout(panelsLater);
+  if (gesture && !panelsDue(now, panelsAt, panelsTook)) {
+    panelsLater = setTimeout(
+      () => showPanels(shown, selected),
+      PANELS_GAP - (now - panelsAt),
+    );
+    return;
+  }
+  showInspector(shown, selected);
+  showQuickActions(shown, selected);
+  showStartPage(shown);
+  panelsAt = now;
+  panelsTook = performance.now() - now;
 }
 
 function paint(shown: Document) {
@@ -1880,13 +2046,26 @@ function showInspector(shown: Document, selected: readonly string[]) {
     }
     again.focus();
   }
-  // A text just written: its words, selected to type over.
+  // A text just written: its words, selected to type over. What was typed before the
+  // field came goes in as though typed there, and Enter or Escape then leave it.
   if (pendingText && shown.objects[pendingText]) {
     pendingText = null;
+    const ahead = typedAhead;
+    typedAhead = null;
     const words =
       inspector.querySelector<HTMLInputElement>('input[name="text"]');
     words?.focus();
     words?.select();
+    if (words && ahead?.words != null) {
+      document.execCommand(
+        ahead.words === "" ? "delete" : "insertText",
+        false,
+        ahead.words,
+      );
+    }
+    if (ahead?.leave) {
+      words?.blur();
+    }
   }
 }
 
@@ -1963,10 +2142,13 @@ function startFitting(start: Document, part: string[], key: string) {
   })();
 }
 
-/** Commits a step by hand; a step that the document refuses leaves it as it was. */
-async function commit(edit: Edit | null) {
+/**
+ * Commits a step by hand; a step that the document refuses leaves it as it was.
+ * Whether the document took it.
+ */
+async function commit(edit: Edit | null): Promise<boolean> {
   if (!edit) {
-    return;
+    return false;
   }
   const refused = await window.app.edit(
     edit.label,
@@ -1977,6 +2159,7 @@ async function commit(edit: Edit | null) {
     console.warn(`The document refused "${edit.label}":`, refused);
     repaint();
   }
+  return !refused;
 }
 
 function repaint(next?: View) {
@@ -1987,6 +2170,39 @@ function repaint(next?: View) {
     }
     view = next ?? view;
     paint(current);
+  }
+}
+
+/** The wait until the canvas draws sharp what a moving view showed as a picture. */
+let rest: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Draws a frame of a view that moves, as a zoom, a pan or a glide does: the canvas
+ * alone, a large document as the picture of its last drawing, which the canvas draws
+ * sharp again once the view rests a moment.
+ */
+function viewFrame() {
+  const shown = looking ?? current;
+  if (!shown) {
+    return;
+  }
+  draw(shown, "view");
+  clearTimeout(rest);
+  if (blurred) {
+    rest = setTimeout(() => {
+      const still = looking ?? current;
+      if (blurred && still) {
+        draw(still, "sharp");
+      }
+    }, REST);
+  }
+}
+
+/** Moves the view by hand, as the wheel or the hand does, which ends a glide. */
+function moveView(next: View) {
+  if (current) {
+    gliding += 1;
+    view = next;
+    viewFrame();
   }
 }
 
@@ -2018,9 +2234,13 @@ function glide(target: View) {
       offsetX: from.offsetX + (target.offsetX - from.offsetX) * eased,
       offsetY: from.offsetY + (target.offsetY - from.offsetY) * eased,
     };
-    paint(current);
+    // The frames on the way show the canvas alone; the last draws all anew, sharp.
     if (t < 1) {
+      viewFrame();
       requestAnimationFrame(step);
+    } else {
+      clearTimeout(rest);
+      paint(current);
     }
   };
   requestAnimationFrame(step);
@@ -2052,6 +2272,12 @@ function localizePage() {
     ?.setAttribute(
       "title",
       text("window.redoKeys", { keys: mac ? "⇧⌘Z" : "Ctrl+Y" }),
+    );
+  document
+    .querySelector<HTMLElement>("[data-command=search]")
+    ?.setAttribute(
+      "title",
+      text("palette.search", { keys: mac ? "⌘K" : "Ctrl+K" }),
     );
 }
 localizePage();
@@ -2455,7 +2681,7 @@ const documents = new DocumentStream(
       enterTab(message.tab as number, changed);
     }
     // The lists first, so that they show the document whether the canvas can draw or not.
-    showLayers(changed);
+    showLayers(changed, true);
     void showHistory();
     showFeatures(changed);
     // A large drawing of a tab chosen again shows as its picture at once, and is drawn
@@ -2757,12 +2983,39 @@ function openAddMenu(button: HTMLElement) {
   addPanel.innerHTML = addMenuHtml(locale);
   const box = button.getBoundingClientRect();
   addPanel.style.left = `${box.right + 10}px`;
+  addPanel.style.width = "";
   addPanel.hidden = false;
+  // As wide as all of it, also while the search leaves fewer tiles.
+  addPanel.style.width = `${addPanel.offsetWidth}px`;
   // Beside the button, as high as it fits into the window above its bottom.
   addPanel.style.top = `${Math.max(8, Math.min(box.top - 8, innerHeight - addPanel.offsetHeight - 16))}px`;
   button.setAttribute("aria-expanded", "true");
-  addPanel.querySelector<HTMLElement>("[data-add]")?.focus();
+  addPanel.querySelector<HTMLInputElement>('input[name="add-search"]')?.focus();
 }
+// What is typed into the field of the menu leaves the tiles that fit it, the groups
+// without one hidden, and says so where none fits.
+function filterAddMenu(query: string): MenuCommand[] {
+  const fits = addMatches(query, locale);
+  for (const tile of addPanel.querySelectorAll<HTMLElement>("[data-add]")) {
+    tile.hidden = !fits.includes(tile.dataset.add as MenuCommand);
+  }
+  for (const group of addPanel.querySelectorAll<HTMLElement>(".add-group")) {
+    group.hidden = !group.querySelector("[data-add]:not([hidden])");
+  }
+  const none = addPanel.querySelector<HTMLElement>(".add-none");
+  if (none) {
+    none.hidden = fits.length > 0;
+    none.textContent =
+      fits.length > 0 ? "" : text("add.none", { query: query.trim() });
+  }
+  return fits;
+}
+addPanel.addEventListener("input", (event) => {
+  const field = event.target as HTMLInputElement;
+  if (field.name === "add-search") {
+    filterAddMenu(field.value);
+  }
+});
 document.querySelector("#tools")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     '[data-command="add"]',
@@ -2794,8 +3047,21 @@ for (const kind of ["pointerover", "focusin"] as const) {
   });
 }
 addPanel.addEventListener("keydown", (event) => {
-  const entries = [...addPanel.querySelectorAll<HTMLElement>("[data-add]")];
+  const entries = [
+    ...addPanel.querySelectorAll<HTMLElement>("[data-add]:not([hidden])"),
+  ];
   const at = entries.indexOf(document.activeElement as HTMLElement);
+  const field = event.target as HTMLInputElement;
+  // Enter in the field adds what fits best.
+  if (field.name === "add-search" && event.key === "Enter") {
+    event.preventDefault();
+    const best = filterAddMenu(field.value)[0];
+    if (best) {
+      closeAddMenu();
+      void run(best);
+    }
+    return;
+  }
   if (event.key === "ArrowDown" || event.key === "ArrowUp") {
     event.preventDefault();
     const step = event.key === "ArrowDown" ? 1 : -1;
@@ -2822,6 +3088,8 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   switch (button?.dataset.command) {
     case "settings":
       return openSettings();
+    case "search":
+      return openPalette();
     case "file": {
       const box = button.getBoundingClientRect();
       return void window.app.fileMenu(box.left, box.bottom + 4);
@@ -3029,6 +3297,24 @@ addEventListener("keydown", (event) => {
   if (settingsSheet.open || shortcutsSheet.open) {
     return;
   }
+  // Space held over the canvas makes a drag move the view, whatever the tool, as in
+  // every program of drawing, rather than move what lies under the pointer; meanwhile
+  // it presses no button that has the focus.
+  if (
+    event.code === "Space" &&
+    pointer &&
+    !keys.inField &&
+    !(event.ctrlKey || event.metaKey || event.altKey) &&
+    !document.querySelector("dialog:modal")
+  ) {
+    event.preventDefault();
+    if (!spaceHeld) {
+      spaceHeld = true;
+      canvas.dataset.space = "true";
+      canvas.style.cursor = "";
+    }
+    return;
+  }
   // F1, or ? outside a field, shows the shortcuts.
   if (event.key === "F1" || (event.key === "?" && !keys.inField)) {
     event.preventDefault();
@@ -3046,13 +3332,16 @@ addEventListener("keydown", (event) => {
     openSettings();
     return;
   }
-  // Escape in a field of the inspector puts its value back and leaves it.
+  // Escape in a field of the inspector puts its value back and leaves it; the words of
+  // a text keep what was typed, as in xTool Studio, and leaving takes them.
   if (
     event.key === "Escape" &&
     event.target instanceof HTMLInputElement &&
     inspector.contains(event.target)
   ) {
-    event.target.value = event.target.defaultValue;
+    if (event.target.name !== "text") {
+      event.target.value = event.target.defaultValue;
+    }
     event.target.blur();
     return;
   }
@@ -3081,7 +3370,12 @@ addEventListener("keydown", (event) => {
     void window.app.project(tabCommand);
     return;
   }
-  const step = historyForKey(keys, appearance.platform);
+  // Undo and redo undo the drawing unless a field of typed text has the keys: a box
+  // to tick, a slider or a list chosen from last has no undo of its own.
+  const step = historyForKey(
+    { ...keys, inField: typesText(event.target) },
+    appearance.platform,
+  );
   if (step) {
     event.preventDefault();
     void window.app[step]();
@@ -3166,6 +3460,11 @@ addEventListener("keydown", (event) => {
       event.preventDefault();
       nudging = nudgeRun(nudging, selection, performance.now());
       const moved = moveEdit(current, selection, ...nudge);
+      // The canvas shows the nudge at once, as a drag does; the step and the panels
+      // follow once the history has it, which takes a moment for thousands of objects.
+      if (moved) {
+        draw(draggedTo(current, moved.operations), "sharp");
+      }
       void commit(moved && { ...moved, joins: nudging.key });
       return;
     }
@@ -3248,7 +3547,6 @@ type Gesture =
     }
   | { kind: "points"; ref: PointRef; edit: Edit | null }
   | { kind: "crop"; from: [number, number]; to: [number, number] };
-let gesture: Gesture | null = null;
 const pointIn = (event: PointerEvent, shown: View) =>
   toDocument(
     shown,
@@ -3426,8 +3724,45 @@ addEventListener("pointerup", (event) => {
   }
 });
 
-// The middle button pans with every tool, as in the programs of drawing and of CAD;
-// the cursor grabs while it does.
+/** Space let go: a drag does what the tool does again. */
+function letGoOfSpace() {
+  spaceHeld = false;
+  delete canvas.dataset.space;
+}
+addEventListener("keyup", (event) => {
+  if (event.code === "Space" && spaceHeld) {
+    event.preventDefault();
+    letGoOfSpace();
+  }
+});
+addEventListener("blur", letGoOfSpace);
+// A press on the canvas takes what a field of the inspector holds first, as Tab would,
+// before the press changes the selection that the field belongs to: a width typed for
+// one object never goes to the next one clicked.
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    const field = document.activeElement;
+    if (
+      event.target === canvas &&
+      field instanceof HTMLInputElement &&
+      inspector.contains(field)
+    ) {
+      field.blur();
+    }
+  },
+  true,
+);
+/** Gives the words of a text to the inspector, selected to type over. */
+function editWords(id: string) {
+  selection = [id];
+  pendingText = id;
+  chooseTool("select");
+  showPanel("inspector");
+  repaint();
+}
+// The middle button pans with every tool, as in the programs of drawing and of CAD,
+// and so does the left one while Space is held; the cursor grabs while it does.
 canvas.addEventListener("mousedown", (event) => {
   if (event.button === 1) {
     // Without it, Windows shows its autoscroll instead.
@@ -3435,7 +3770,7 @@ canvas.addEventListener("mousedown", (event) => {
   }
 });
 canvas.addEventListener("pointerdown", (event) => {
-  if (view && event.button === 1) {
+  if (view && (event.button === 1 || (event.button === 0 && spaceHeld))) {
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
     canvas.dataset.panning = "true";
     canvas.setPointerCapture(event.pointerId);
@@ -3457,6 +3792,18 @@ canvas.addEventListener("pointerdown", (event) => {
     return;
   }
   if (tool === "text") {
+    // On a text the tool edits its words, as in xTool Studio; elsewhere it writes one.
+    // Its field takes the focus once the press has given it to the canvas.
+    const hit = objectAt(
+      current,
+      pointIn(event, view),
+      (4 * window.devicePixelRatio) / view.scale,
+      measure,
+    );
+    if (hit && current.objects[hit]?.kind === "text") {
+      setTimeout(() => editWords(hit));
+      return;
+    }
     void placeText(snappedIn(event, view));
     return;
   }
@@ -3610,8 +3957,12 @@ canvas.addEventListener("pointermove", (event) => {
     penMove(event);
     return;
   }
-  // Over a handle of the frame, the cursor says what a drag does.
-  if (!gesture && view && canvas.dataset.activeTool === "select") {
+  // Over a handle of the frame, the cursor says what a drag does; with Space held, it grabs.
+  if (
+    !(gesture || spaceHeld) &&
+    view &&
+    canvas.dataset.activeTool === "select"
+  ) {
     const frame = selectionFrame();
     const handle = frame && handleOf(frame, pointIn(event, view), view);
     canvas.style.cursor = handle ? cursorOf(handle) : "";
@@ -3654,9 +4005,7 @@ canvas.addEventListener("pointermove", (event) => {
         gesture.ref.what === "at" ? "Move a point" : "Move a handle",
       );
       draw(
-        gesture.edit
-          ? applyAll(current, gesture.edit.operations).document
-          : current,
+        gesture.edit ? draggedTo(current, gesture.edit.operations) : current,
       );
     }
     return;
@@ -3672,7 +4021,7 @@ canvas.addEventListener("pointermove", (event) => {
       transformPath,
     );
     const scaled = gesture.edit
-      ? applyAll(current, gesture.edit.operations).document
+      ? draggedTo(current, gesture.edit.operations)
       : current;
     const frame = frameIn(scaled);
     showSizeTag(event, frame && sizeText(frame, locale));
@@ -3694,11 +4043,7 @@ canvas.addEventListener("pointermove", (event) => {
       transformPath,
     );
     canvas.style.cursor = "grabbing";
-    draw(
-      gesture.edit
-        ? applyAll(current, gesture.edit.operations).document
-        : current,
-    );
+    draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
     return;
   }
   if (!(gesture && view && current)) {
@@ -3712,7 +4057,7 @@ canvas.addEventListener("pointermove", (event) => {
       (event.clientY - gesture.y) * ratio,
     );
     gesture = { kind: "pan", x: event.clientX, y: event.clientY };
-    repaint(moved);
+    moveView(moved);
     return;
   }
   if (gesture.kind === "crop") {
@@ -3796,11 +4141,7 @@ canvas.addEventListener("pointermove", (event) => {
         : [];
     gesture.edit = moveEdit(current, selection, dx, dy, guides.length > 0);
     showSizeTag(event, gesture.edit && offsetText(dx, dy, locale));
-    draw(
-      gesture.edit
-        ? applyAll(current, gesture.edit.operations).document
-        : current,
-    );
+    draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
     return;
   }
   if (gesture.kind !== "shape") {
@@ -3820,11 +4161,7 @@ canvas.addEventListener("pointermove", (event) => {
       ? shapeEdit(current, kind, box, freeName(current, text(`kind.${kind}`)))
       : null;
   showSizeTag(event, box ? sizeText(box, locale) : null);
-  draw(
-    gesture.edit
-      ? applyAll(current, gesture.edit.operations).document
-      : current,
-  );
+  draw(gesture.edit ? draggedTo(current, gesture.edit.operations) : current);
 });
 /**
  * The move of a drag at the distance typed, along the direction dragged, as CAD does:
@@ -3845,7 +4182,7 @@ function moveTyped(move: Extract<Gesture, { kind: "move" }>) {
       ? offsetText(dx, dy, locale)
       : typedText(move.typed, locale),
   );
-  draw(move.edit ? applyAll(current, move.edit.operations).document : current);
+  draw(move.edit ? draggedTo(current, move.edit.operations) : current);
 }
 const finish = async (event: PointerEvent) => {
   const done = gesture;
@@ -3905,7 +4242,7 @@ canvas.addEventListener(
     }
     const ratio = window.devicePixelRatio;
     // Pinch and Ctrl with the wheel zoom about the pointer; the wheel alone pans.
-    repaint(
+    moveView(
       event.ctrlKey
         ? zoom(
             view,
@@ -5124,8 +5461,10 @@ startPage.addEventListener("click", (event) => {
   }
 });
 
-// The palette, which Ctrl+K or ⌘K opens anywhere: what is typed goes to the chat, or
-// to a command, a recipe or a panel that it names.
+// The search of commands, which Ctrl+K or ⌘K or the button of the title bar opens
+// anywhere: it finds every command that runs on the selection now, from the menus, the
+// "+", the inspector and the context menu, those used last first, and Enter runs it;
+// what names no command goes to the chat.
 const palette = document.querySelector("#palette") as HTMLDialogElement;
 const paletteInput = document.querySelector(
   "#palette-input",
@@ -5133,14 +5472,85 @@ const paletteInput = document.querySelector(
 const paletteList = document.querySelector("#palette-list") as HTMLElement;
 let paletteShown: PaletteEntry[] = [];
 let paletteActive = 0;
-function paletteEntriesNow(): PaletteEntry[] {
-  return paletteEntries(
-    current
-      ? [addMenu(locale), contextMenu(canvasMenuState(current), locale)]
-      : [addMenu(locale)],
-    recipes,
-    locale,
+// The commands used last, also after a restart: a convenience of this computer.
+const RECENT_KEY = "promptline.commands.recent";
+function recentCommands(): string[] {
+  try {
+    return recentOf(JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"));
+  } catch {
+    return [];
+  }
+}
+// The layer of the selection, which the commands of a layer act on from the search.
+function selectedLayer(shown: Document): string | null {
+  const first = stillThere(shown, selection)[0];
+  return (
+    shown.layers.find((layer) => first && layer.objects.includes(first))?.id ??
+    null
   );
+}
+// What runs now: the menus as they are for the selection, and the buttons of the
+// inspector for it, which shows its selection whichever panel is in front.
+function offeredNow(): Offered {
+  if (!current) {
+    return { menus: [addMenu(locale)], acts: [] };
+  }
+  const layer = selectedLayer(current);
+  const index = current.layers.findIndex((each) => each.id === layer);
+  return {
+    menus: [
+      addMenu(locale),
+      contextMenu(canvasMenuState(current), locale),
+      ...(layer ? [layerMenu(index > 0, locale)] : []),
+    ],
+    acts: [
+      ...inspector.querySelectorAll<HTMLElement>(
+        "[data-act]:not([disabled]):not(.action-check input)",
+      ),
+    ].map((each) => each.dataset.act as string),
+  };
+}
+function paletteEntriesNow(): PaletteEntry[] {
+  return paletteEntries(offeredNow(), recipes, recentCommands(), locale);
+}
+// A command of the search runs as its menu entry, its button or its key would.
+function runCommand(id: CommandId) {
+  try {
+    localStorage.setItem(
+      RECENT_KEY,
+      JSON.stringify(usedNow(recentCommands(), id)),
+    );
+  } catch {
+    // Without the storage, the search finds the commands in their order.
+  }
+  if (id === "settings") {
+    openSettings();
+  } else if (id.startsWith("panel:")) {
+    showPanel(id.slice("panel:".length) as Panel);
+  } else if (id.startsWith("tool:")) {
+    chooseTool(id.slice("tool:".length) as Tool);
+  } else if (id.startsWith("file:")) {
+    void window.app.project(id.slice("file:".length) as FileCommand);
+  } else if (id.startsWith("act:")) {
+    // A button of the inspector, also one in "More …": clicked as the user would; a
+    // way of engraving chosen in its pop-up button.
+    const name = id.slice("act:".length);
+    const control = [
+      ...inspector.querySelectorAll<HTMLElement>("[data-act]"),
+    ].find((each) => each.dataset.act === name);
+    if (control instanceof HTMLOptionElement) {
+      const choice = control.parentElement as HTMLSelectElement;
+      choice.value = control.value;
+      choice.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      control?.click();
+    }
+  } else {
+    if (id.startsWith("layer-") && current) {
+      menuLayer = selectedLayer(current);
+    }
+    void run(id as MenuCommand);
+  }
 }
 function showPalette() {
   paletteShown = searchPalette(paletteEntriesNow(), paletteInput.value, locale);
@@ -5177,13 +5587,10 @@ function choosePalette(entry: PaletteEntry | undefined) {
       void send(entry.prompt, selectionItems());
       return;
     case "command":
-      void run(entry.command);
+      runCommand(entry.id);
       return;
     case "recipe":
       runRecipe(entry.id);
-      return;
-    case "panel":
-      showPanel(entry.panel);
       return;
   }
 }
@@ -5243,6 +5650,11 @@ addEventListener(
 inspector.addEventListener("change", (event) => {
   const input = event.target as HTMLInputElement;
   if (!current) {
+    return;
+  }
+  // The way of engraving a picture, chosen in its pop-up button.
+  if (input.name === "raster-mode") {
+    engraveMode(current, input.value);
     return;
   }
   // The expression of a parameter, which every field that names it follows.
@@ -5474,9 +5886,29 @@ inspector.addEventListener("change", (event) => {
     void commit(edit);
     return;
   }
-  // The words and the size of a text, whose outline the font of the page gives.
+  // The words of a text, whose outline the font of the page gives: those of a text
+  // just written join the step that wrote it, and an emptied text goes.
+  if (input.name === "text") {
+    const id = stillThere(current, selection)[0];
+    const fresh = freshText?.id === id ? freshText : null;
+    freshText = null;
+    const edit = id
+      ? wordsEdit(current, id, input.value, outline, {
+          size: text("refused.size"),
+          empty: text("refused.text"),
+        })
+      : null;
+    if (typeof edit === "string") {
+      input.setAttribute("aria-invalid", "true");
+      input.title = edit;
+      return;
+    }
+    input.removeAttribute("aria-invalid");
+    void commit(edit && fresh ? { ...edit, joins: fresh.joins } : edit);
+    return;
+  }
+  // The size and the layout of a text.
   if (
-    input.name === "text" ||
     input.name === "fontSize" ||
     input.name === "capHeight" ||
     input.name === "letterSpacing" ||
@@ -5489,11 +5921,9 @@ inspector.addEventListener("change", (event) => {
       ? textEdit(
           current,
           id,
-          input.name === "text"
-            ? { text: input.value }
-            : input.name === "capHeight"
-              ? { fontSize: sizeOfCaps(current.objects[id], number) }
-              : { [input.name]: number },
+          input.name === "capHeight"
+            ? { fontSize: sizeOfCaps(current.objects[id], number) }
+            : { [input.name]: number },
           outline,
           {
             size: text("refused.size"),
@@ -6066,9 +6496,57 @@ async function run(command: MenuCommand) {
     case "save-preview":
       savePreview();
       return;
+    case "keep-holders":
+      await keepHolders();
+      return;
+    case "outline-piece":
+    case "outline-pieces": {
+      // The piece of the right click, or every piece, as paths selected after.
+      const number =
+        command === "outline-piece" && menuPoint
+          ? pieceAt(current.bed, menuPoint)
+          : null;
+      if (command === "outline-piece" && number === null) {
+        return;
+      }
+      const made = pieceOutlinesEdit(
+        current,
+        number === null ? undefined : [number],
+        undefined,
+        bedShapeNames(),
+      );
+      selection = made.ids;
+      await commit(made);
+      return;
+    }
   }
 }
 window.app.onMenuCommand((command) => void run(command));
+
+/** The names of the areas and paths of the photo of the bed, in the language of the window. */
+function bedShapeNames(): BedShapeNames {
+  return { holder: text("bed.holderName"), outline: text("bed.outlineName") };
+}
+
+/**
+ * Keeps the holders that the photo of the bed found free, those that no area keeps
+ * free yet, as one step that undo takes back; how many areas it added.
+ */
+async function keepHolders(): Promise<number> {
+  if (!current?.bed?.holders?.length) {
+    return 0;
+  }
+  const made = keepHoldersFreeEdit(
+    current,
+    undefined,
+    undefined,
+    bedShapeNames(),
+  );
+  if (made.ids.length > 0) {
+    await commit(made);
+  }
+  return made.ids.length;
+}
 
 // A right click on a layer opens its menu: select its objects, duplicate it, merge it down.
 let menuLayer: string | null = null;
@@ -6392,6 +6870,9 @@ function canvasMenuState(
         shown.objects[selection[0] as string]?.kind ?? "",
       ),
     testCell: at !== null && testCellOf(shown, pickedCell) !== null,
+    pieceHere: at !== null && pieceAt(shown.bed, at) !== null,
+    pieces: (shown.bed?.pieces?.length ?? 0) > 0,
+    holders: freeHolders(shown).length > 0,
   };
 }
 
@@ -6464,28 +6945,54 @@ function openGroups(): ReadonlySet<string> {
     return new Set();
   }
 }
-// A disclosure that opens or closes keeps that; its toggle doesn't bubble.
-inspector.addEventListener(
-  "toggle",
-  (event) => {
-    const group = event.target;
-    if (!(group instanceof HTMLDetailsElement && group.dataset.group)) {
-      return;
-    }
-    const open = new Set(openGroups());
-    if (group.open) {
-      open.add(group.dataset.group);
-    } else {
-      open.delete(group.dataset.group);
-    }
-    try {
-      localStorage.setItem(GROUPS_KEY, JSON.stringify([...open]));
-    } catch {
-      // Without the storage, the group stays as it is until the next selection.
-    }
-  },
-  true,
-);
+// A picture engraved by the page, which has CanvasKit, or as it came; a new mode keeps
+// the adjustments, Invert swaps light and dark, and Reset takes the adjustments back.
+function engraveMode(shown: Document, mode: string) {
+  const id = stillThere(shown, selection)[0] as string;
+  const picture = shown.objects[id];
+  const before = picture?.kind === "image" ? picture.raster : undefined;
+  const raster =
+    mode === "reset"
+      ? before
+        ? unadjusted(before)
+        : null
+      : mode === "none"
+        ? null
+        : mode === "optimize"
+          ? // What suits a laser, on a dark material where it was inverted, at
+            // the lines that it had.
+            {
+              ...engravingRaster(before?.invert ? "dark" : "light"),
+              ...(before?.linesPerMm ? { linesPerMm: before.linesPerMm } : {}),
+            }
+          : mode === "invert" || mode === "levels"
+            ? before
+              ? { ...before, [mode]: !before[mode] }
+              : null
+            : ({ ...before, mode } as Raster);
+  void engraveAs(id, raster);
+}
+
+// "More …" opens or closes below the buttons, and stays so for the next selection.
+function toggleMore(button: HTMLElement) {
+  const opened = button.getAttribute("aria-expanded") !== "true";
+  button.setAttribute("aria-expanded", String(opened));
+  const area = inspector.querySelector<HTMLElement>("#more-actions");
+  if (area) {
+    area.hidden = !opened;
+  }
+  const open = new Set(openGroups());
+  if (opened) {
+    open.add("more");
+  } else {
+    open.delete("more");
+  }
+  try {
+    localStorage.setItem(GROUPS_KEY, JSON.stringify([...open]));
+  } catch {
+    // Without the storage, "More …" stays as it is until the next selection.
+  }
+}
 
 // The parameters under a field that takes a formula, as "=" begins one or a name in it
 // is typed: those whose names fit, the first marked, which a click, Enter or Tab puts
@@ -6606,6 +7113,11 @@ inspector.addEventListener("focusout", (event) => {
 });
 inspector.addEventListener("click", (event) => {
   const target = event.target as Element;
+  const more = target.closest<HTMLElement>("button[data-more]");
+  if (more) {
+    toggleMore(more);
+    return;
+  }
   // The chain in the width: a typed width or height keeps the proportions, or not.
   if (target.closest("button[data-ratio]")) {
     event.preventDefault();
@@ -7069,35 +7581,10 @@ inspector.addEventListener("click", (event) => {
       // Each method side by side, as it engraves; a click on one takes it.
       openCompare(stillThere(current, selection)[0] as string);
     } else if (what.startsWith("raster:")) {
-      // A picture engraved by the page, which has CanvasKit, or as it came; a new mode
-      // keeps the adjustments, Invert swaps light and dark, and Reset takes the
-      // adjustments back.
-      const mode = what.slice("raster:".length);
-      const id = stillThere(current, selection)[0] as string;
-      const picture = current.objects[id];
-      const before = picture?.kind === "image" ? picture.raster : undefined;
-      const raster =
-        mode === "reset"
-          ? before
-            ? unadjusted(before)
-            : null
-          : mode === "none"
-            ? null
-            : mode === "optimize"
-              ? // What suits a laser, on a dark material where it was inverted, at
-                // the lines that it had.
-                {
-                  ...engravingRaster(before?.invert ? "dark" : "light"),
-                  ...(before?.linesPerMm
-                    ? { linesPerMm: before.linesPerMm }
-                    : {}),
-                }
-              : mode === "invert" || mode === "levels"
-                ? before
-                  ? { ...before, [mode]: !before[mode] }
-                  : null
-                : ({ ...before, mode } as Raster);
-      void engraveAs(id, raster);
+      engraveMode(current, what.slice("raster:".length));
+    } else if (what.startsWith("menu:")) {
+      // A command of the menus that the inspector offers too, such as Group.
+      void run(what.slice("menu:".length) as MenuCommand);
     } else if (what.startsWith("textAlign:")) {
       const id = stillThere(current, selection)[0] as string;
       const edit = textEdit(
@@ -7747,47 +8234,76 @@ let treesWaiting = false;
 /**
  * Lists the layers again, with the presets of the material, unless the user is
  * renaming one, which keeps its field; and the material of the drawing above them.
+ * After a step of the document, a list that comes out the same stays as it is.
  */
-function showLayers(shown: Document) {
-  materialSelect.innerHTML = materialPickerHtml(
-    chosenMaterial(shown, library.materials, locale),
-    library.materials,
-    locale,
-  );
+function showLayers(shown: Document, stepped = false) {
+  const chosen = chosenMaterial(shown, library.materials, locale);
+  const picker = materialOptionsHtml(library.materials, locale, {
+    chosen: chosen?.id ?? null,
+    ...(chosen && !chosen.material ? { missing: chosen.name } : {}),
+    none: text("layers.material"),
+  });
+  // After a step, each list is written again only where it changed: a move of
+  // thousands of objects leaves their rows as they are, which the page would otherwise
+  // build anew. Otherwise always, as after a field of a name that replaced a row.
+  if (!stepped || picker !== shownPicker) {
+    shownPicker = picker;
+    materialSelect.innerHTML = picker;
+  }
+  materialSelect.dataset.chosen = chosen?.id ?? "";
   // A panel that doesn't show lists its layers without their objects, which may be
   // thousands, and lists them once it shows.
   const shows = !layersPanel.hidden;
   treesWaiting = !shows;
   if (!layerList.querySelector("input.rename")) {
-    layerList.innerHTML = layerRows(
+    // After a step, the rows without the selection, which the drawing that follows marks
+    // in them: so a step of a large selection, such as a nudge, finds the rows the same.
+    const rows = layerRows(
       shown,
       text,
-      { selection, collapsed: collapsedGroups },
+      { selection: stepped ? [] : selection, collapsed: collapsedGroups },
       library.materials,
       shows,
     );
+    if (!stepped || rows !== shownRows) {
+      shownRows = rows;
+      layerList.innerHTML = rows;
+      treeWritten += 1;
+    }
   }
 }
+/** What the material picker and the list of the layers show, as written last. */
+let shownPicker = "";
+let shownRows = "";
 /** Marks the selection in the tree of the objects, without drawing it again. */
 function markTree(selected: readonly string[]) {
+  // The same selection in the same rows is marked already.
+  const marked = { written: treeWritten, selected: selected.join(" ") };
+  if (
+    marked.written === treeMarked.written &&
+    marked.selected === treeMarked.selected
+  ) {
+    return;
+  }
+  treeMarked = marked;
   // The first drawing comes before the panel's constant, so it asks the page.
   const tree = document.querySelector("#layers") as HTMLElement;
+  // A set, as a tree of thousands of objects asks for each whether it is selected.
+  const chosen = new Set(selected);
+  // Only a mark that changes is set, so that the rows of a large tree stay as they are.
+  const mark = (node: HTMLElement, on: boolean) => {
+    if (node.getAttribute("aria-selected") !== String(on)) {
+      node.setAttribute("aria-selected", String(on));
+    }
+  };
   for (const node of tree.querySelectorAll<HTMLElement>(".node[data-object]")) {
-    node.setAttribute(
-      "aria-selected",
-      String(selected.includes(node.dataset.object as string)),
-    );
+    mark(node, chosen.has(node.dataset.object as string));
   }
   for (const node of tree.querySelectorAll<HTMLElement>(".node[data-group]")) {
     const members = current
       ? membersOf(current, node.dataset.group as string)
       : [];
-    node.setAttribute(
-      "aria-selected",
-      String(
-        members.length > 0 && members.every((id) => selected.includes(id)),
-      ),
-    );
+    mark(node, members.length > 0 && members.every((id) => chosen.has(id)));
   }
 }
 function layerIdOf(target: EventTarget | null): string | null {
@@ -8434,30 +8950,81 @@ orderForm.addEventListener("submit", (event) => {
 orderForm.addEventListener("input", () => {
   orderSaved.hidden = true;
 });
-// The material: what the laser does on each layer by its process, as one step, and
-// the material that the drawing keeps; the last line opens the sheet of the materials.
+/**
+ * Makes a material of the library the drawing's, as both pickers of the drawing's
+ * material do, the layers panel and the sheet of the xTool devices: what the laser does
+ * on each layer by its process and the material that the drawing keeps, as one step,
+ * which both pickers then show. A material that no layer has values for is the
+ * drawing's all the same, which its tooltip says. Returns what it did, in a line.
+ */
+function chooseMaterial(id: string): string | null {
+  const material = materialOf(id, library.materials);
+  if (!(current && material)) {
+    return null;
+  }
+  const made = chooseMaterialEdit(current, material, locale);
+  const said = chosenText(material, made.layers.length, locale);
+  materialSelect.title =
+    made.layers.length > 0 ? text("layers.materialHint") : said;
+  void commit(made);
+  return said;
+}
+// The material of the layers panel; its last line opens the sheet of the materials.
 materialSelect.addEventListener("change", () => {
-  const chosen = materialSelect.value;
-  const material = materialOf(chosen, library.materials);
+  chooseMaterial(materialSelect.value);
   if (current) {
     showLayers(current);
   }
-  if (chosen === EDIT_MATERIALS) {
+});
+// "Edit Materials…", the last line of every material picker, opens the sheet of the
+// materials over the sheet that has the picker; the picker keeps what it showed, and
+// the sheet that owns it hears nothing of the line. Each other choice is kept, so that
+// the picker can go back to it.
+document.addEventListener(
+  "change",
+  (event) => {
+    const picker = event.target;
+    if (
+      !(
+        picker instanceof HTMLSelectElement &&
+        (picker === materialSelect || picker.dataset.picker !== undefined)
+      )
+    ) {
+      return;
+    }
+    if (picker.value !== EDIT_MATERIALS) {
+      picker.dataset.chosen = picker.value;
+      return;
+    }
+    event.stopImmediatePropagation();
+    picker.value = picker.dataset.chosen ?? "";
     openMaterialsSheet();
-    return;
-  }
-  if (current && material) {
-    // One whose processes none of the layers have says so on the menu.
-    try {
-      void commit(materialEdit(current, material, locale));
-      materialSelect.removeAttribute("aria-invalid");
-      materialSelect.title = text("layers.materialHint");
-    } catch (error) {
-      materialSelect.setAttribute("aria-invalid", "true");
-      materialSelect.title = `${text("refused.material")}: ${(error as Error).message}`;
+  },
+  true,
+);
+/**
+ * Draws the material pickers of the open sheets again for the library as it is now,
+ * each keeping its choice; one whose material went tells its sheet, as a choice does.
+ * The sheet of the xTool devices draws itself.
+ */
+function showMaterialPickers() {
+  for (const picker of document.querySelectorAll<HTMLSelectElement>(
+    "dialog[open] select[data-picker]:not(#laser-form select)",
+  )) {
+    const before = picker.value;
+    picker.innerHTML = materialOptionsHtml(
+      library.materials,
+      locale,
+      pickerChoiceOf(picker.dataset, before, [STAMP_RUBBER]),
+    );
+    if (picker.value !== before) {
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
     }
   }
-});
+  if (laserSheet.open) {
+    showLaser(laserFields());
+  }
+}
 /** Takes the library that main says, and shows it where it shows. */
 function showLibrary(view: LibraryView) {
   library = view;
@@ -8467,6 +9034,7 @@ function showLibrary(view: LibraryView) {
   if (materialsSheet.open) {
     showMaterialsSheet();
   }
+  showMaterialPickers();
 }
 void window.app.materials().then(showLibrary);
 window.app.onMaterials(showLibrary);
@@ -9997,6 +10565,11 @@ canvas.addEventListener("dblclick", (event) => {
   );
   const kind = hit ? current.objects[hit]?.kind : undefined;
   const hitObject = hit ? current.objects[hit] : undefined;
+  // A text gives its words to the inspector, as in xTool Studio.
+  if (hit && kind === "text") {
+    editWords(hit);
+    return;
+  }
   // A code opens its sheet again, as its points are its modules.
   if (
     hit &&
@@ -10811,11 +11384,35 @@ async function placeText(at: [number, number]) {
   if (!(edit && added?.type === "add-object")) {
     return;
   }
-  pendingText = added.object.id;
+  const id = added.object.id;
+  pendingText = id;
+  freshText = { id, joins: `text:${id}:${performance.now()}` };
+  typedAhead = { words: null, leave: false };
   chooseTool("select");
   showPanel("inspector");
-  await commit(edit);
+  if (!(await commit({ ...edit, joins: freshText.joins }))) {
+    pendingText = null;
+    freshText = null;
+    typedAhead = null;
+  }
 }
+// The keys typed for a text just written before its field could take them wait for it,
+// rather than choose tools: with a large drawing, the field comes a moment later.
+addEventListener(
+  "keydown",
+  (event) => {
+    if (!(typedAhead && pendingText) || typesText(event.target)) {
+      return;
+    }
+    const next = typeAhead(typedAhead, event);
+    if (next) {
+      typedAhead = next;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  },
+  true,
+);
 
 // The parameters below the artboard: a value or a formula for each, one that is new,
 // and one that goes; each change computes every field that names it, in one step.
@@ -11577,10 +12174,20 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
   if (!laserState) {
     return;
   }
-  laserState = { ...laserState, ...changes };
+  // The picker shows the drawing's material, as the layers panel does, and the
+  // thickness follows it where it changed.
+  const chosen = current
+    ? chosenMaterial(current, library.materials, locale)
+    : null;
+  laserState = followedMaterial(
+    { ...laserState, ...changes },
+    chosen?.id ?? null,
+    library.materials,
+  );
   const plates = current ? platesOf(current) : 1;
   laserForm.innerHTML = laserSheetHtml(
-    laserState,
+    // The holders that no area keeps free yet, whose button keeps them free.
+    { ...laserState, openHolders: current ? freeHolders(current).length : 0 },
     current?.bed,
     locale,
     documentMachine(),
@@ -11595,6 +12202,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
         }
       : undefined,
     library.materials,
+    chosen,
   );
 }
 async function openLaserSheet() {
@@ -11736,11 +12344,14 @@ window.app.onMosaicProgress((done, of) => {
 laserForm.addEventListener("change", (event) => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (field.name === "material") {
-    const thickness = presetThickness(field.value, library.materials);
-    const input =
-      laserForm.querySelector<HTMLInputElement>('[name="thickness"]');
-    if (thickness !== null && input) {
-      input.value = thickness;
+    // The material chosen is the drawing's, as in the layers panel, as one step; the
+    // sheet draws itself again once the document changed, the thickness following.
+    // A choice that changes nothing goes back to the drawing's material.
+    const said = chooseMaterial(field.value);
+    if (said && laserState) {
+      laserState = { ...laserState, message: said, failed: false };
+    } else {
+      showLaser(laserFields());
     }
     return;
   }
@@ -11765,6 +12376,13 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action.startsWith("help:")) {
+    // The "?" of an action shows its explanation under it, or hides it again.
+    laserState = helpToggled(
+      { ...laserState, ...laserFields() },
+      action.slice(5),
+    );
+    showLaser();
   } else if (action === "cancel-mosaic") {
     // The photo of the moment ends first, then the head goes home.
     void window.app.laser.cancelMosaic();
@@ -11858,6 +12476,14 @@ laserForm.addEventListener("click", (event) => {
     measurePoints = action === "measure-points" ? [] : null;
     canvas.dataset.measuring = "true";
     showMeasureHint();
+  } else if (action === "keep-holders") {
+    // The holders of the photo kept free, as one step that undo takes back.
+    void keepHolders().then((count) =>
+      showLaser({
+        message: text("laser.holdersDone", { count }),
+        failed: false,
+      }),
+    );
   } else if (action === "forget-height") {
     // The photos lie for the thickness again, as one step that undo takes back.
     if (current?.bed?.heights) {
@@ -12344,9 +12970,15 @@ const stampSheet = document.querySelector("#stamp-sheet") as HTMLDialogElement;
 const stampForm = document.querySelector("#stamp-form") as HTMLFormElement;
 /** The values of the last stamp, which the sheet starts from the next time. */
 let lastStamp: Stamp = DEFAULT_STAMP;
-/** The rubber of the library, or the one that the stamp adds to it. */
-function stampRubber(): Material {
-  return rubberIn(library.materials) ?? STAMP_RUBBER;
+/** The material of the last stamp, which the sheet starts from the next time; the rubber at first. */
+let lastStampMaterial: string | null = null;
+/** The material that the picker of the stamp sheet chose, else the rubber. */
+function stampChosen(): Material {
+  return stampMaterial(
+    stampForm.querySelector<HTMLSelectElement>('select[name="material"]')
+      ?.value,
+    library.materials,
+  );
 }
 async function openStampSheet() {
   await sheetsLoaded();
@@ -12354,9 +12986,10 @@ async function openStampSheet() {
     return;
   }
   stampForm.innerHTML = stampSheetHtml(
-    stampRubber().name[locale],
+    library.materials,
     locale,
     lastStamp,
+    lastStampMaterial ?? stampRubber(library.materials).id,
   );
   stampSheet.showModal();
   stampForm.querySelector<HTMLInputElement>('input[name="margin"]')?.focus();
@@ -12402,7 +13035,7 @@ function stampMade(): ReturnType<typeof stampEdit> | string | null {
       stamp,
       geometry,
       stampNames(),
-      stampRubber(),
+      stampChosen(),
       locale,
     ) ?? text("stamp.nothing")
   );
@@ -12420,8 +13053,13 @@ stampForm.addEventListener("submit", (event) => {
     return;
   }
   lastStamp = stampValues() as Stamp;
+  const material = stampChosen();
+  lastStampMaterial = material.id;
   // The drawing names the rubber now, which the library keeps where it has none.
-  if (!rubberIn(library.materials)) {
+  if (
+    material.id === STAMP_RUBBER.id &&
+    !library.materials.some((each) => each.id === STAMP_RUBBER.id)
+  ) {
     void keepMaterial(window.app.saveMaterial(STAMP_RUBBER));
   }
 });

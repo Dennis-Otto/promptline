@@ -18,6 +18,7 @@ import {
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
+  HOLDER_COLOR,
   KEPT_PATHS,
   LIGHT,
   PICTURES,
@@ -592,7 +593,7 @@ describe("drawDocument", () => {
     drawDocument(
       bare.kit,
       bare.canvas,
-      { ...document, bed: { shown: true, kept: false, zone } },
+      { ...document, bed: { shown: true, kept: false, zone, holders: [zone] } },
       view,
       LIGHT,
       null,
@@ -602,6 +603,10 @@ describe("drawDocument", () => {
     );
     assert.ok(!bare.calls.some((call) => call.startsWith("image")));
     assert.ok(bare.calls.some((call) => call.includes(ZONE_COLOR)));
+    // The holders, such as clamps, in their own colour.
+    assert.ok(
+      bare.calls.some((call) => call.endsWith(`stroke:${HOLDER_COLOR}:0.75`)),
+    );
     const unread = fakeKit(false);
     drawDocument(
       unread.kit,
@@ -956,6 +961,62 @@ describe("drawDocument", () => {
     // The artboard's fill and edge, the frame's stroke, the star's fill, the circle's
     // fill and stroke, and the stroke of the title, which no shape draws.
     assert.equal(fake.deleted(), 2 + 1 + 1 + 2 + 1);
+  });
+
+  it("draws all but the objects that a drag moves, or only those over the rest", () => {
+    const whole = fakeKit();
+    drawDocument(whole.kit, whole.canvas, welcomeDocument(), view);
+    const under = fakeKit();
+    assert.deepEqual(
+      drawDocument(
+        under.kit,
+        under.canvas,
+        welcomeDocument(),
+        view,
+        undefined,
+        null,
+        false,
+        null,
+        false,
+        1,
+        { skip: new Set(["star", "title"]) },
+      ),
+      { objects: 2, skipped: 0 },
+    );
+    const over = fakeKit();
+    assert.deepEqual(
+      drawDocument(
+        over.kit,
+        over.canvas,
+        welcomeDocument(),
+        view,
+        undefined,
+        null,
+        false,
+        null,
+        false,
+        1,
+        { only: new Set(["star", "title"]) },
+      ),
+      { objects: 2, skipped: 0 },
+    );
+    // The objects over the picture come without the canvas and the artboard under them.
+    assert.equal(under.calls[0]?.startsWith("clear "), true);
+    assert.equal(
+      over.calls.some((call) => call.startsWith("clear ")),
+      false,
+    );
+    assert.equal(
+      over.calls.some((call) => call.startsWith("rect ")),
+      false,
+    );
+    // Together they draw every path that the whole drawing draws.
+    const paths = (calls: string[]) =>
+      calls.filter((call) => call.startsWith("path ")).sort();
+    assert.deepEqual(
+      paths([...under.calls, ...over.calls]),
+      paths(whole.calls),
+    );
   });
 
   it("leaves out a hidden layer and an object whose path doesn't parse", () => {

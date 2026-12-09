@@ -80,7 +80,8 @@ export interface FreeSheet {
 export function freeSheet(photo: Rgba, scale: number): FreeSheet {
   const mat = matColour(photo, scale);
   const seen = mat ? withoutMat(photo, mat) : photo;
-  const found = materialOf(seen, scale);
+  // A scan shows no frame of a bed, and nothing holds the sheets down on the mat.
+  const found = materialOf(seen, scale, undefined, { bed: false });
   const { width, height } = found.mask;
   const colours = coloursOf(seen, scale, width, height);
   // Each sheet with what lies inside its outline, used or not: its own colour is

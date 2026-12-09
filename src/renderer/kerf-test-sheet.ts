@@ -19,10 +19,7 @@ import type { Material } from "../shared/document/materials.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
-import { materialChoice } from "./test-grid-sheet.ts";
-
-/** Whether the laser cuts a material, so that it has a kerf to test. */
-export const cuts = (material: Material): boolean => !!material.laser.cut;
+import { cuts, materialPickerHtml } from "./material-picker.ts";
 
 const field = (name: string, value: string, width = "") =>
   `<input name="${name}" value="${escapeHtml(value)}" inputmode="decimal" autocomplete="off"${width ? ` class="${width}"` : ""}>`;
@@ -41,7 +38,7 @@ export function kerfTestSheetHtml(
   return (
     `<p class="hint">${escapeHtml(text("kerf.hint"))}</p>` +
     `<div class="settings-group">` +
-    `<label class="setting"><span>${escapeHtml(text("grid.material"))}</span>${materialChoice(materials, material?.id ?? null, locale, cuts)}</label>` +
+    `<label class="setting"><span>${escapeHtml(text("grid.material"))}</span>${materialPickerHtml("material", materials, locale, { chosen: material?.id ?? null, none: text("grid.noMaterial"), noneAlways: true, cutsOnly: true })}</label>` +
     `<label class="setting"><span title="${escapeHtml(text("kerf.rangeHint"))}">${escapeHtml(text("kerf.range"))}</span><span class="range">${field("from", mm(KERF_RANGE.from), "short")}<span class="dash">–</span>${field("to", mm(KERF_RANGE.to), "short")}<span class="unit">mm</span></span></label>` +
     `<label class="setting"><span>${escapeHtml(text("kerf.step"))}</span>${withUnit("step", KERF_RANGE.step)}</label>` +
     `<label class="setting"><span>${escapeHtml(text("kerf.tab"))}</span>${withUnit("tab", KERF_TAB)}</label>` +

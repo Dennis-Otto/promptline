@@ -34,7 +34,7 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 - Each chat runs **Claude Code** or **Codex**, chosen per chat with its model, through the command-line tool that you installed and signed in to with your own plan. Promptline stores no key of an AI service.
 - The agent draws and changes the document through the tools of Promptline: it creates and edits shapes, paths, text and layers, sets the operation of a layer, traces an image, generates one, checks the design for the machine and exports it.
 - It sees the canvas when it asks to: the tool `render_preview` gives it a picture of the canvas or of a part of it.
-- **A sketch by hand:** *Sketch* beside the paperclip opens a pad over the canvas, faint, or on blank paper, with a pen, lines, rectangles, ellipses and an eraser. The sketch goes with the message, and the agent reads it as a rough sketch: it draws cleanly what it means, where it lies in mm, rather than tracing it ([A sketch for the chat](mcp.md#a-sketch-for-the-chat)).
+- **A sketch by hand:** *Sketch* beside the paperclip opens a pad over the canvas, faint, or on blank paper, with a pen, lines, rectangles, ellipses and an eraser; over the pad the pointer is a dot of the colour and width of the pen, or a ring as large as the eraser. The sketch goes with the message, and the agent reads it as a rough sketch: it draws cleanly what it means, where it lies in mm, rather than tracing it ([A sketch for the chat](mcp.md#a-sketch-for-the-chat)).
 - **Live or proposed:** by default the agent changes the canvas live, and every change can be undone like one by hand. In the proposal mode it shows the change before and after, and you take it or leave it.
 - **Variants side by side:** asked for variants, the agent lays two or three drafts side by side, A on the artboard and B and C each on a sheet like it to its right, and the view shows them all. A button above each, *Take Variant B*, keeps that one on the artboard and removes the others, in one step that undo takes back; "take B" in the chat does the same. Until then the export, the check and the price go by A alone.
 - The chats are saved in the project file, so the agent knows the history of a design when you open it again.
@@ -42,6 +42,8 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 ### Working by hand
 
 Selection, moving, scaling and rotating with exact values, the pen tool for paths, rectangles, ellipses, polygons and stars, text, boolean operations, offsets, alignment, layers and groups, guides and snapping, undo and redo of every step.
+
+The tools that draw show a crosshair of their own, dark with a white halo, which stays visible on the white artboard and on the photo of the bed. The text tool writes as in xTool Studio: a click places a text, the words go where you type, and Escape, Enter or a click elsewhere keeps them; an emptied text goes again. Text and words are one step for undo. A double click on a text, or the text tool on it, gives its words to type over. Space held over the canvas moves the view with a drag, whatever tool is chosen, as the middle button and the hand do.
 
 The library of the "+" holds the icons of Lucide, free under the ISC licence: a word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover, a filled outline to cut or engrave.
 
@@ -98,6 +100,7 @@ Promptline runs an **MCP server** while it is open. Claude Desktop, Cursor or Cl
 Professional, calm and technical, like an editor of the Mac with the precision of a program of CAD, and the same on Windows, macOS and Linux, as [decision 0028](decisions/0028-the-window-follows-apples-human-interface-guidelines.md) decides after Apple's Human Interface Guidelines:
 
 - The canvas is a technical drawing: a grid in mm that follows the zoom, rulers in mm that count from the corner of the artboard, a status bar with the position of the pointer, the zoom, the grid and its snapping.
+- The canvas stays smooth with thousands of paths. A zoom or a pan shows the picture of the last drawing, scaled and moved, and draws it sharp again once the view rests; a change of the selection alone shows that picture as it was; a drag draws only the objects it moves, over the picture of the others. The picture is never what the machine gets: the drawing anew, which the canvas shows at rest, is the one that the test compares with the SVG.
 - The canvas fills the window. The toolbar, the tools and the sidebar float above it, of a translucent material that lets the drawing show through, and each can hide.
 - Light and dark appearances, the accent colour of the system, and its settings of contrast, transparency and motion.
 - The icons of Lucide, the same on every system, and the font of the interface of each system.

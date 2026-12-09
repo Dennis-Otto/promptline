@@ -168,34 +168,51 @@ export function insideDistance(mask: Mask): Float32Array {
   const { cells, width, height } = mask;
   const far = 1e9;
   const distance = new Float32Array(width * height);
-  const at = (x: number, y: number) =>
-    x < 0 || y < 0 || x >= width || y >= height
-      ? far
-      : (distance[y * width + x] as number);
+  // Down and to the right, from the neighbours before; beyond the border, none is
+  // nearer than far, as the mask goes on there.
   for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      distance[y * width + x] = cells[y * width + x]
-        ? Math.min(
-            far,
-            at(x - 1, y) + 2,
-            at(x, y - 1) + 2,
-            at(x - 1, y - 1) + 3,
-            at(x + 1, y - 1) + 3,
-          )
-        : 0;
+    for (let x = 0, at = y * width; x < width; x += 1, at += 1) {
+      if (!cells[at]) {
+        continue;
+      }
+      let best = far;
+      if (x > 0) {
+        best = Math.min(best, (distance[at - 1] as number) + 2);
+      }
+      if (y > 0) {
+        const above = at - width;
+        best = Math.min(best, (distance[above] as number) + 2);
+        if (x > 0) {
+          best = Math.min(best, (distance[above - 1] as number) + 3);
+        }
+        if (x < width - 1) {
+          best = Math.min(best, (distance[above + 1] as number) + 3);
+        }
+      }
+      distance[at] = best;
     }
   }
+  // Up and to the left, from the neighbours after.
   for (let y = height - 1; y >= 0; y -= 1) {
-    for (let x = width - 1; x >= 0; x -= 1) {
-      if (cells[y * width + x]) {
-        distance[y * width + x] = Math.min(
-          distance[y * width + x] as number,
-          at(x + 1, y) + 2,
-          at(x, y + 1) + 2,
-          at(x + 1, y + 1) + 3,
-          at(x - 1, y + 1) + 3,
-        );
+    for (let x = width - 1, at = y * width + x; x >= 0; x -= 1, at -= 1) {
+      if (!cells[at]) {
+        continue;
       }
+      let best = distance[at] as number;
+      if (x < width - 1) {
+        best = Math.min(best, (distance[at + 1] as number) + 2);
+      }
+      if (y < height - 1) {
+        const below = at + width;
+        best = Math.min(best, (distance[below] as number) + 2);
+        if (x < width - 1) {
+          best = Math.min(best, (distance[below + 1] as number) + 3);
+        }
+        if (x > 0) {
+          best = Math.min(best, (distance[below - 1] as number) + 3);
+        }
+      }
+      distance[at] = best;
     }
   }
   for (let index = 0; index < distance.length; index += 1) {
@@ -207,58 +224,99 @@ export function insideDistance(mask: Mask): Float32Array {
 /** The mask shrunk by a distance in pixels. */
 export function shrunk(mask: Mask, by: number): Mask {
   const distance = insideDistance(mask);
-  return {
-    ...mask,
-    cells: Uint8Array.from(distance, (inside) => (inside > by ? 1 : 0)),
-  };
+  const cells = new Uint8Array(distance.length);
+  for (let at = 0; at < cells.length; at += 1) {
+    cells[at] = (distance[at] as number) > by ? 1 : 0;
+  }
+  return { ...mask, cells };
+}
+
+/**
+ * The mask grown by a square of a reach in pixels: each pixel that a square window of
+ * that reach round it finds a pixel of the mask in, which gives back what the window
+ * of the measure took from a piece, along its corners too.
+ */
+export function squareGrown(mask: Mask, by: number): Mask {
+  const { cells, width, height } = mask;
+  const across = new Uint8Array(cells.length);
+  const sums = new Int32Array(Math.max(width, height) + 1);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      sums[x + 1] = (sums[x] as number) + (cells[y * width + x] as number);
+    }
+    for (let x = 0; x < width; x += 1) {
+      across[y * width + x] = Number(
+        (sums[Math.min(width, x + by + 1)] as number) >
+          (sums[Math.max(0, x - by)] as number),
+      );
+    }
+  }
+  const grown = new Uint8Array(cells.length);
+  for (let x = 0; x < width; x += 1) {
+    for (let y = 0; y < height; y += 1) {
+      sums[y + 1] = (sums[y] as number) + (across[y * width + x] as number);
+    }
+    for (let y = 0; y < height; y += 1) {
+      grown[y * width + x] = Number(
+        (sums[Math.min(height, y + by + 1)] as number) >
+          (sums[Math.max(0, y - by)] as number),
+      );
+    }
+  }
+  return { cells: grown, width, height };
 }
 
 /** The mask grown by a distance in pixels. */
 export function grownMask(mask: Mask, by: number): Mask {
-  const outside = insideDistance({
-    ...mask,
-    cells: Uint8Array.from(mask.cells, (on) => 1 - on),
-  });
-  return {
-    ...mask,
-    cells: Uint8Array.from(outside, (away) => (away <= by ? 1 : 0)),
-  };
+  const outside = new Uint8Array(mask.cells.length);
+  for (let at = 0; at < outside.length; at += 1) {
+    outside[at] = 1 - (mask.cells[at] as number);
+  }
+  const away = insideDistance({ ...mask, cells: outside });
+  const cells = new Uint8Array(away.length);
+  for (let at = 0; at < cells.length; at += 1) {
+    cells[at] = (away[at] as number) <= by ? 1 : 0;
+  }
+  return { ...mask, cells };
 }
 
 /** The pieces of a mask that touch along a side, each as the list of its pixels. */
 export function piecesOf(mask: Mask): number[][] {
-  const { cells, width, height } = mask;
+  const { cells, width } = mask;
   const seen = new Uint8Array(cells.length);
+  // Each pixel goes onto the stack once, as it is seen when it does.
+  const stack = new Int32Array(cells.length);
   const pieces: number[][] = [];
   for (let start = 0; start < cells.length; start += 1) {
     if (!cells[start] || seen[start]) {
       continue;
     }
     const piece: number[] = [];
-    const stack = [start];
-    seen[start] = 1;
-    while (stack.length > 0) {
-      const at = stack.pop() as number;
+    let top = 0;
+    const visit = (next: number) => {
+      if (cells[next] && !seen[next]) {
+        seen[next] = 1;
+        stack[top] = next;
+        top += 1;
+      }
+    };
+    visit(start);
+    while (top > 0) {
+      top -= 1;
+      const at = stack[top] as number;
       piece.push(at);
-      const [x, y] = [at % width, Math.floor(at / width)];
-      for (const [nx, ny] of [
-        [x - 1, y],
-        [x + 1, y],
-        [x, y - 1],
-        [x, y + 1],
-      ] as const) {
-        const next = ny * width + nx;
-        if (
-          nx >= 0 &&
-          ny >= 0 &&
-          nx < width &&
-          ny < height &&
-          cells[next] &&
-          !seen[next]
-        ) {
-          seen[next] = 1;
-          stack.push(next);
-        }
+      const x = at % width;
+      if (x > 0) {
+        visit(at - 1);
+      }
+      if (x < width - 1) {
+        visit(at + 1);
+      }
+      if (at >= width) {
+        visit(at - width);
+      }
+      if (at + width < cells.length) {
+        visit(at + width);
       }
     }
     pieces.push(piece);
@@ -270,183 +328,901 @@ export function piecesOf(mask: Mask): number[][] {
 export function holesOf(mask: Mask): Uint8Array {
   const { cells, width, height } = mask;
   const outside = new Uint8Array(cells.length);
-  const stack: number[] = [];
-  const reach = (x: number, y: number) => {
-    const at = y * width + x;
-    if (
-      x >= 0 &&
-      y >= 0 &&
-      x < width &&
-      y < height &&
-      !cells[at] &&
-      !outside[at]
-    ) {
+  const stack = new Int32Array(cells.length);
+  let top = 0;
+  const reach = (at: number) => {
+    if (!cells[at] && !outside[at]) {
       outside[at] = 1;
-      stack.push(at);
+      stack[top] = at;
+      top += 1;
     }
   };
   for (let x = 0; x < width; x += 1) {
-    reach(x, 0);
-    reach(x, height - 1);
+    reach(x);
+    reach((height - 1) * width + x);
   }
   for (let y = 0; y < height; y += 1) {
-    reach(0, y);
-    reach(width - 1, y);
+    reach(y * width);
+    reach(y * width + width - 1);
   }
-  while (stack.length > 0) {
-    const at = stack.pop() as number;
-    const [x, y] = [at % width, Math.floor(at / width)];
-    reach(x - 1, y);
-    reach(x + 1, y);
-    reach(x, y - 1);
-    reach(x, y + 1);
+  while (top > 0) {
+    top -= 1;
+    const at = stack[top] as number;
+    const x = at % width;
+    if (x > 0) {
+      reach(at - 1);
+    }
+    if (x < width - 1) {
+      reach(at + 1);
+    }
+    if (at >= width) {
+      reach(at - width);
+    }
+    if (at + width < cells.length) {
+      reach(at + width);
+    }
   }
-  return Uint8Array.from(cells, (on, at) => (on || outside[at] ? 0 : 1));
+  const holes = new Uint8Array(cells.length);
+  for (let at = 0; at < holes.length; at += 1) {
+    holes[at] = cells[at] || outside[at] ? 0 : 1;
+  }
+  return holes;
 }
 
-/** The loops of a mask in mm from its corner, made straight within a quarter mm. */
-export function loopsInMm(mask: Mask): Point[][] {
+/**
+ * The loops of a mask in mm from its corner, made straight within a quarter mm; of a
+ * part of a larger mask, from the corner of that one, the part's corner given in pixels.
+ */
+export function loopsInMm(mask: Mask, left = 0, top = 0): Point[][] {
   return loopsOf(mask.cells, mask.width, mask.height).map((loop) => {
     const closed = [...loop, loop[0] as Point];
     return simplified(closed, MATERIAL_SCALE / 4)
       .slice(0, -1)
-      .map(([x, y]): Point => [x / MATERIAL_SCALE, y / MATERIAL_SCALE]);
-  });
-}
-
-/** What was found on the bed: the material as a mask at MATERIAL_SCALE, and its pieces. */
-export interface Found {
-  readonly mask: Mask;
-  readonly pieces: readonly Piece[];
-}
-
-/** The pixels at MATERIAL_SCALE whose middles lie in an area, or all without one. */
-function areaCells(width: number, height: number, inside?: Area): Uint8Array {
-  return Uint8Array.from({ length: width * height }, (_, at) => {
-    if (!inside) {
-      return 1;
-    }
-    const x = ((at % width) + 0.5) / MATERIAL_SCALE;
-    const y = (Math.floor(at / width) + 0.5) / MATERIAL_SCALE;
-    return x >= inside.x &&
-      y >= inside.y &&
-      x <= inside.x + inside.width &&
-      y <= inside.y + inside.height
-      ? 1
-      : 0;
+      .map(
+        ([x, y]): Point => [
+          (x + left) / MATERIAL_SCALE,
+          (y + top) / MATERIAL_SCALE,
+        ],
+      );
   });
 }
 
 /**
- * The material on a straight photo of the bed at a scale of pixels per mm, where the
- * photo shows it and, if given, within an area.
+ * What was found on the bed: the material as a mask at MATERIAL_SCALE, its pieces, and
+ * what holds them down.
  */
-export function materialOf(photo: Rgba, scale: number, inside?: Area): Found {
-  const { grey, seen, width, height } = greyOf(photo, scale);
-  const within = areaCells(width, height, inside);
-  const allowed = Uint8Array.from(
-    seen,
-    (on, at) => on & (within[at] as number),
+export interface Found {
+  readonly mask: Mask;
+  readonly pieces: readonly Piece[];
+  /**
+   * What holds the material down on a photo of the bed, such as clamps, weights or
+   * magnets: small things of another colour at the edge of a piece or on it, each with
+   * its outline, which is no material; none on a scan.
+   */
+  readonly holders: readonly Piece[];
+}
+
+/** What a photo shows, which tells what on it is material. */
+export interface MaterialOptions {
+  /**
+   * Whether it is a photo of the bed of the X1, whose frame is never material and whose
+   * pieces clamps, weights or magnets may hold: true, unless it is a scan of the C1.
+   */
+  readonly bed?: boolean;
+}
+
+/** The pixels at MATERIAL_SCALE whose middles lie in an area, or all without one. */
+function areaCells(width: number, height: number, inside?: Area): Uint8Array {
+  const cells = new Uint8Array(width * height).fill(1);
+  if (!inside) {
+    return cells;
+  }
+  for (let at = 0; at < cells.length; at += 1) {
+    const x = ((at % width) + 0.5) / MATERIAL_SCALE;
+    const y = (Math.floor(at / width) + 0.5) / MATERIAL_SCALE;
+    cells[at] =
+      x >= inside.x &&
+      y >= inside.y &&
+      x <= inside.x + inside.width &&
+      y <= inside.y + inside.height
+        ? 1
+        : 0;
+  }
+  return cells;
+}
+
+/** A part of a mask, and where its corner lies in the whole one, in pixels. */
+interface Part extends Mask {
+  readonly left: number;
+  readonly top: number;
+}
+
+/** The box of pixels of a mask of a width: left, top, right and bottom, the last two past them. */
+function boxOfPixels(
+  pixels: readonly number[],
+  width: number,
+): [number, number, number, number] {
+  let [left, top, right, bottom] = [width, Number.MAX_SAFE_INTEGER, 0, 0];
+  for (const at of pixels) {
+    const [x, y] = [at % width, Math.floor(at / width)];
+    [left, top] = [Math.min(left, x), Math.min(top, y)];
+    [right, bottom] = [Math.max(right, x + 1), Math.max(bottom, y + 1)];
+  }
+  return [left, top, right, bottom];
+}
+
+/**
+ * The part of a mask of a width and a height around some of its pixels, as far beyond
+ * them as a margin of pixels on each side reaches within it, with only those pixels on.
+ */
+function partAround(
+  pixels: readonly number[],
+  width: number,
+  height: number,
+  margin: number,
+): Part {
+  const [left, top, right, bottom] = boxOfPixels(pixels, width);
+  const from = [Math.max(0, left - margin), Math.max(0, top - margin)] as const;
+  const across = Math.min(width, right + margin) - from[0];
+  const down = Math.min(height, bottom + margin) - from[1];
+  const cells = new Uint8Array(across * down);
+  for (const at of pixels) {
+    cells[
+      (Math.floor(at / width) - from[1]) * across + (at % width) - from[0]
+    ] = 1;
+  }
+  return { cells, width: across, height: down, left: from[0], top: from[1] };
+}
+
+/** The place in the whole mask of a width of each pixel of a part, by its place in the part. */
+function inWhole(part: Part, width: number, at: number): number {
+  return (
+    (Math.floor(at / part.width) + part.top) * width +
+    (at % part.width) +
+    part.left
   );
-  const spread = spreadOf(grey, width, height, REACH);
-  const even: Mask = {
-    cells: Uint8Array.from(spread, (value, at) =>
-      value < EVEN && allowed[at] ? 1 : 0,
-    ),
+}
+
+/**
+ * Of the pixels that may be material, the share that spreads less than the honeycomb:
+ * where most of the photo shows the honeycomb, the spread at this share is its own.
+ */
+const BUSY = 0.75;
+/** A patch that spreads less than this share of the honeycomb's spread is calm, as coarse slate is. */
+const CALM_SHARE = 0.25;
+/** The most spread that counts as calm, however busy the honeycomb is. */
+const CALM = 20;
+/** A calm patch whose middle spreads this much or more is coarse, and counts whole. */
+const COARSE = 7;
+
+/**
+ * The spread below which a patch is calm: that of an even sheet, or more where the
+ * honeycomb of the photo is busier, a share of its spread up to CALM, so that a coarse
+ * material such as slate counts as well.
+ */
+export function calmLimit(spread: Float32Array, allowed: Uint8Array): number {
+  const counts = new Uint32Array(257);
+  let total = 0;
+  for (let at = 0; at < spread.length; at += 1) {
+    if (allowed[at]) {
+      const bin = Math.min(256, Math.floor(spread[at] as number));
+      counts[bin] = (counts[bin] as number) + 1;
+      total += 1;
+    }
+  }
+  let [level, below] = [0, counts[0] as number];
+  // The last bin holds the rest, so the share is reached by it at the latest.
+  while (below < BUSY * total) {
+    level += 1;
+    below += counts[level] as number;
+  }
+  return Math.max(EVEN, Math.min(CALM, CALM_SHARE * level));
+}
+
+/** The middle of the values of some pixels, the larger of the two middle ones for an even count. */
+function middleOf(values: Float32Array, pixels: readonly number[]): number {
+  const taken = new Float32Array(pixels.length);
+  for (let index = 0; index < taken.length; index += 1) {
+    taken[index] = values[pixels[index] as number] as number;
+  }
+  taken.sort();
+  return taken[Math.floor(taken.length / 2)] as number;
+}
+
+/**
+ * The pieces of a mask, each what grows from one patch of seeds within it: a pixel goes
+ * to the seed nearest to it along the mask, so that two pieces that touch at a neck
+ * narrower than their seeds, as two round coasters do, stay two. A pixel that no seed
+ * reaches belongs to none.
+ */
+export function grownFrom(mask: Mask, seeds: Uint8Array): number[][] {
+  const { cells, width } = mask;
+  const owner = new Int32Array(cells.length).fill(-1);
+  const queue = new Int32Array(cells.length);
+  let end = 0;
+  const patches = piecesOf({ ...mask, cells: seeds });
+  patches.forEach((patch, index) => {
+    for (const at of patch) {
+      owner[at] = index;
+      queue[end] = at;
+      end += 1;
+    }
+  });
+  const reach = (next: number, own: number) => {
+    if (cells[next] && (owner[next] as number) < 0) {
+      owner[next] = own;
+      queue[end] = next;
+      end += 1;
+    }
+  };
+  for (let head = 0; head < end; head += 1) {
+    const at = queue[head] as number;
+    const [own, x] = [owner[at] as number, at % width];
+    if (x > 0) {
+      reach(at - 1, own);
+    }
+    if (x < width - 1) {
+      reach(at + 1, own);
+    }
+    if (at >= width) {
+      reach(at - width, own);
+    }
+    if (at + width < cells.length) {
+      reach(at + width, own);
+    }
+  }
+  const pieces = patches.map((): number[] => []);
+  for (let at = 0; at < owner.length; at += 1) {
+    const own = owner[at] as number;
+    if (own >= 0) {
+      (pieces[own] as number[]).push(at);
+    }
+  }
+  return pieces;
+}
+
+/**
+ * The calm pixels of a photo, below a limit of spread, and the pieces that they make:
+ * the calm patches without what is thinner than the margin, grown back as far where
+ * the grey is calm enough to be their edge, each piece what grew from one patch.
+ */
+function calmPieces(
+  spread: Float32Array,
+  allowed: Uint8Array,
+  width: number,
+  height: number,
+  limit: number,
+  edge: number,
+): { readonly calm: Uint8Array; readonly pieces: number[][] } {
+  const calm = new Uint8Array(spread.length);
+  for (let at = 0; at < calm.length; at += 1) {
+    calm[at] = (spread[at] as number) < limit && allowed[at] ? 1 : 0;
+  }
+  const core = shrunk(
+    { cells: calm, width, height },
+    MATERIAL_MARGIN * MATERIAL_SCALE,
+  );
+  const back = grownMask(core, MATERIAL_MARGIN * MATERIAL_SCALE);
+  const cells = back.cells;
+  for (let at = 0; at < cells.length; at += 1) {
+    cells[at] =
+      cells[at] && allowed[at] && (spread[at] as number) < edge ? 1 : 0;
+  }
+  return { calm, pieces: grownFrom({ cells, width, height }, core.cells) };
+}
+
+/**
+ * The pieces of the even patches and of the coarse ones together: each coarse one
+ * whole, as the even measure finds only bits of it, and each even one that lies mostly
+ * outside them, without what of it they took.
+ */
+function joined(
+  coarse: readonly number[][],
+  even: readonly number[][],
+  size: number,
+): number[][] {
+  const taken = new Uint8Array(size);
+  for (const piece of coarse) {
+    for (const at of piece) {
+      taken[at] = 1;
+    }
+  }
+  return [
+    ...coarse,
+    ...even.flatMap((piece) => {
+      const left = piece.filter((at) => !taken[at]);
+      return left.length * 2 > piece.length ? [left] : [];
+    }),
+  ];
+}
+
+/**
+ * How far each pixel of a mask lies inside it, in pixels, to the nearest pixel outside
+ * it or to its border: where a photo ends, what it shows ends too.
+ */
+export function edgeDistance(mask: Mask): Float32Array {
+  const { cells, width, height } = mask;
+  const wide = width + 2;
+  const padded = new Uint8Array(wide * (height + 2));
+  for (let y = 0; y < height; y += 1) {
+    padded.set(cells.subarray(y * width, (y + 1) * width), (y + 1) * wide + 1);
+  }
+  const distance = insideDistance({
+    cells: padded,
+    width: wide,
+    height: height + 2,
+  });
+  const inside = new Float32Array(cells.length);
+  for (let y = 0; y < height; y += 1) {
+    inside.set(
+      distance.subarray((y + 1) * wide + 1, (y + 1) * wide + 1 + width),
+      y * width,
+    );
+  }
+  return inside;
+}
+
+/** A band of the frame of the bed is at most this wide in mm… */
+const FRAME_WIDTH = 30;
+/** …at least this many times as long as it is wide… */
+const FRAME_LENGTH = 3;
+/** …and this share of it lies this near the border of what the photo shows, in mm. */
+const FRAME_SHARE = 0.6;
+const FRAME_NEAR = 25;
+/** A strip this thin in mm and this many times as long is an edge of the honeycomb, wherever it lies. */
+const STRIP_WIDTH = 12;
+const STRIP_LENGTH = 10;
+/** A bit of the frame is smaller than this in mm², and lies nearly all this near the border in mm. */
+const FRAME_BIT = 1500;
+const FRAME_BIT_SHARE = 0.8;
+const FRAME_BIT_NEAR = 12;
+
+/**
+ * Whether a piece found is the frame of the bed or an edge of its honeycomb rather than
+ * material: a band no wider than FRAME_WIDTH and a few times as long, that lies mostly
+ * along the border of what the photo shows, where the frame is; a thin long strip
+ * anywhere; or a small bit that lies nearly all along that border. `border` is how far
+ * each pixel lies from that border, in pixels.
+ */
+export function isFrame(
+  pixels: readonly number[],
+  width: number,
+  border: Float32Array,
+): boolean {
+  const part = partAround(pixels, width, Number.MAX_SAFE_INTEGER, 0);
+  const inside = edgeDistance(part);
+  let deepest = 0;
+  for (const value of inside) {
+    deepest = Math.max(deepest, value);
+  }
+  const thickness = (2 * deepest) / MATERIAL_SCALE;
+  const area = pixels.length / (MATERIAL_SCALE * MATERIAL_SCALE);
+  const length = area / thickness;
+  const near = (mm: number) =>
+    pixels.filter((at) => (border[at] as number) <= mm * MATERIAL_SCALE)
+      .length / pixels.length;
+  return (
+    (thickness <= FRAME_WIDTH &&
+      length >= FRAME_LENGTH * thickness &&
+      near(FRAME_NEAR) >= FRAME_SHARE) ||
+    (thickness <= STRIP_WIDTH && length >= STRIP_LENGTH * thickness) ||
+    (area <= FRAME_BIT && near(FRAME_BIT_NEAR) >= FRAME_BIT_SHARE)
+  );
+}
+
+/**
+ * How near the patches of a list come to each other, in pixels along the sides, up to
+ * a reach from each: the gap between each two that come nearer, as the number of
+ * pixels between them, keyed "a b" by their places in the list, the smaller first.
+ */
+export function gapsOf(
+  patches: readonly (readonly number[])[],
+  width: number,
+  height: number,
+  reach: number,
+): Map<string, number> {
+  const owner = new Int32Array(width * height).fill(-1);
+  const away = new Int32Array(width * height);
+  const queue = new Int32Array(width * height);
+  let end = 0;
+  const gaps = new Map<string, number>();
+  const meet = (one: number, two: number, gap: number) => {
+    const key = one < two ? `${one} ${two}` : `${two} ${one}`;
+    gaps.set(key, Math.min(gap, gaps.get(key) ?? gap));
+  };
+  patches.forEach((patch, index) => {
+    for (const at of patch) {
+      const other = owner[at] as number;
+      if (other >= 0) {
+        meet(other, index, 0);
+      } else {
+        owner[at] = index;
+        queue[end] = at;
+        end += 1;
+      }
+    }
+  });
+  const step = (next: number, own: number, steps: number) => {
+    const other = owner[next] as number;
+    if (other < 0 && steps < reach) {
+      owner[next] = own;
+      away[next] = steps + 1;
+      queue[end] = next;
+      end += 1;
+    } else if (other >= 0 && other !== own) {
+      meet(own, other, steps + (away[next] as number));
+    }
+  };
+  for (let head = 0; head < end; head += 1) {
+    const at = queue[head] as number;
+    const [own, steps, x] = [
+      owner[at] as number,
+      away[at] as number,
+      at % width,
+    ];
+    if (x > 0) {
+      step(at - 1, own, steps);
+    }
+    if (x < width - 1) {
+      step(at + 1, own, steps);
+    }
+    if (at >= width) {
+      step(at - width, own, steps);
+    }
+    if (at + width < owner.length) {
+      step(at + width, own, steps);
+    }
+  }
+  return gaps;
+}
+
+/** The mean colour of pixels at MATERIAL_SCALE on a photo of a scale, from some of them. */
+function colourOf(
+  photo: Rgba,
+  scale: number,
+  pixels: readonly number[],
+  width: number,
+): [number, number, number] {
+  const step = scale / MATERIAL_SCALE;
+  const every = Math.max(1, Math.ceil(pixels.length / 4000));
+  const sums = [0, 0, 0];
+  let count = 0;
+  for (let index = 0; index < pixels.length; index += every) {
+    const at = pixels[index] as number;
+    const x = Math.min(
+      photo.width - 1,
+      Math.floor(((at % width) + 0.5) * step),
+    );
+    const y = Math.min(
+      photo.height - 1,
+      Math.floor((Math.floor(at / width) + 0.5) * step),
+    );
+    const from = (y * photo.width + x) * 4;
+    for (let channel = 0; channel < 3; channel += 1) {
+      sums[channel] =
+        (sums[channel] as number) + (photo.data[from + channel] as number);
+    }
+    count += 1;
+  }
+  return sums.map((sum) => sum / count) as [number, number, number];
+}
+
+/** The smallest holder in mm², below which a patch is a speck. */
+const MIN_HOLDER = 12;
+/** The largest holder in mm²… */
+const MAX_HOLDER = 2500;
+/** …and the largest share of the area of the piece that it holds. */
+const HOLDER_SHARE = 1 / 3;
+/**
+ * How far from the piece that it holds a holder may lie, in mm: the edge that the
+ * window of the measure takes from both counted, it touches the piece or lies on it.
+ */
+const HOLDER_NEAR = 8;
+/** How far apart in RGB the colours of a holder and of its piece lie at least. */
+const HOLDER_COLOUR = 40;
+
+/** A patch found on the photo: its pixels, their grey and colour, and what of its holes lies where. */
+interface Patch {
+  readonly pixels: readonly number[];
+  readonly median: number;
+  readonly colour: readonly [number, number, number];
+  /** Whether it reaches out to its edges already, as a piece found does. */
+  readonly whole?: boolean;
+}
+
+/** Whether a pixel of a mask of a width and a height lies in a hole of a patch of it. */
+function inHole(
+  patch: Patch,
+  at: number,
+  width: number,
+  height: number,
+): boolean {
+  const part = partAround(patch.pixels, width, height, 1);
+  const [x, y] = [(at % width) - part.left, Math.floor(at / width) - part.top];
+  return (
+    x >= 0 &&
+    y >= 0 &&
+    x < part.width &&
+    y < part.height &&
+    holesOf(part)[y * part.width + x] === 1
+  );
+}
+
+/**
+ * The holders among the pieces found and the calm patches beside them: small things of
+ * another colour that touch a piece or lie on it, such as white clamps, weights or
+ * magnets, a third of its area at most. Inside a piece, only what is lighter than it
+ * lies on it: a darker mark there is one of the material, such as a burn or a knot.
+ * The pieces without the holders, and the holders.
+ */
+function holdersAmong(
+  pieces: readonly Patch[],
+  patches: readonly Patch[],
+  width: number,
+  height: number,
+): { readonly pieces: Patch[]; readonly holders: Patch[] } {
+  const all = [...pieces, ...patches];
+  const gaps = gapsOf(
+    all.map(({ pixels }) => pixels),
     width,
     height,
-  };
-  // The even patches without what is thinner than the margin, grown back as far,
-  // where the grey is calm.
-  const core = shrunk(even, MATERIAL_MARGIN * MATERIAL_SCALE);
-  const back = grownMask(core, MATERIAL_MARGIN * MATERIAL_SCALE);
-  const cells = Uint8Array.from(back.cells, (on, at) =>
-    on && allowed[at] && (spread[at] as number) < EDGE ? 1 : 0,
+    HOLDER_NEAR * MATERIAL_SCALE,
   );
-  const found: { own: Uint8Array; median: number }[] = [];
-  for (const piece of piecesOf({ cells, width, height })) {
-    const area = piece.length / (MATERIAL_SCALE * MATERIAL_SCALE);
-    if (area < MIN_PIECE) {
-      continue;
+  const near = (one: number, two: number) =>
+    (gaps.get(`${Math.min(one, two)} ${Math.max(one, two)}`) ??
+      Number.POSITIVE_INFINITY) <=
+    HOLDER_NEAR * MATERIAL_SCALE;
+  const holds = (patch: Patch, index: number) =>
+    patch.pixels.length <= MAX_HOLDER * MATERIAL_SCALE * MATERIAL_SCALE &&
+    pieces.some(
+      (piece, at) =>
+        at !== index &&
+        patch.pixels.length <= HOLDER_SHARE * piece.pixels.length &&
+        near(at, index) &&
+        Math.hypot(
+          patch.colour[0] - piece.colour[0],
+          patch.colour[1] - piece.colour[1],
+          patch.colour[2] - piece.colour[2],
+        ) >= HOLDER_COLOUR &&
+        (patch.median > piece.median ||
+          !inHole(piece, patch.pixels[0] as number, width, height)),
+    );
+  const holders = all.filter((patch, index) => holds(patch, index));
+  return {
+    pieces: pieces.filter((piece) => !holders.includes(piece)),
+    holders,
+  };
+}
+
+/**
+ * A patch of a mask as a piece: its loops and box in mm from the photo's corner, its
+ * area and grey; with `solid`, out to its edges, which the window of the measure took
+ * from a calm patch, and without holes, as a holder is, whose outline is all that it
+ * covers.
+ */
+function pieceOf(
+  patch: Patch,
+  width: number,
+  height: number,
+  solid = false,
+): Piece {
+  let part = partAround(patch.pixels, width, height, solid ? REACH + 1 : 1);
+  if (solid) {
+    const grown = patch.whole ? part : squareGrown(part, REACH);
+    const holes = holesOf(grown);
+    for (let at = 0; at < holes.length; at += 1) {
+      grown.cells[at] = (grown.cells[at] as number) | (holes[at] as number);
     }
-    const greys = piece
-      .map((at) => grey[at] as number)
-      .sort((one, two) => one - two);
-    const median = greys[Math.floor(greys.length / 2)] as number;
+    part = { ...part, cells: grown.cells };
+  }
+  const pixels: number[] = [];
+  part.cells.forEach((on, at) => {
+    if (on) {
+      pixels.push(inWhole(part, width, at));
+    }
+  });
+  const [left, top, right, bottom] = boxOfPixels(pixels, width);
+  return {
+    loops: loopsInMm(part, part.left, part.top),
+    area: pixels.length / (MATERIAL_SCALE * MATERIAL_SCALE),
+    box: {
+      x: left / MATERIAL_SCALE,
+      y: top / MATERIAL_SCALE,
+      width: (right - left) / MATERIAL_SCALE,
+      height: (bottom - top) / MATERIAL_SCALE,
+    },
+    grey: Math.round(patch.median),
+  };
+}
+
+/**
+ * The grey of the honeycomb around the material: the middle grey of what may be
+ * material but is busy, as the honeycomb is, or none where nothing is.
+ */
+function groundOf(
+  grey: Float32Array,
+  spread: Float32Array,
+  allowed: Uint8Array,
+): number | null {
+  const counts = new Uint32Array(256);
+  let total = 0;
+  for (let at = 0; at < grey.length; at += 1) {
+    if (allowed[at] && (spread[at] as number) >= EDGE) {
+      const value = Math.round(grey[at] as number);
+      counts[value] = (counts[value] as number) + 1;
+      total += 1;
+    }
+  }
+  if (total === 0) {
+    return null;
+  }
+  let value = 0;
+  let seen = counts[0] as number;
+  while (seen * 2 <= total) {
+    value += 1;
+    seen += counts[value] as number;
+  }
+  return value;
+}
+
+/** The middle grey of a pixel and the eight around it, as far as the photo goes. */
+function middleAround(
+  grey: Float32Array,
+  at: number,
+  width: number,
+  height: number,
+): number {
+  const [x, y] = [at % width, Math.floor(at / width)];
+  const values: number[] = [];
+  for (
+    let row = Math.max(0, y - 1);
+    row <= Math.min(height - 1, y + 1);
+    row += 1
+  ) {
+    for (
+      let column = Math.max(0, x - 1);
+      column <= Math.min(width - 1, x + 1);
+      column += 1
+    ) {
+      values.push(grey[row * width + column] as number);
+    }
+  }
+  values.sort((one, two) => one - two);
+  return values[values.length >> 1] as number;
+}
+
+const STEPS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+
+/**
+ * A dark piece out to its edge, which the window of the measure took from it: what
+ * goes on from it, pixel by pixel, whose grey, the middle of it and the eight around
+ * it so that the grain of slate stops it nowhere, lies nearer its own than half the
+ * way to the grey of the honeycomb, as the dark cells of the honeycomb don't. A gap
+ * that the grain left in the edge is the piece's; its own holes stay.
+ */
+function darkGrown(
+  part: Part,
+  near: Mask,
+  median: number,
+  ground: number,
+  grey: Float32Array,
+  allowed: Uint8Array,
+  width: number,
+  height: number,
+): number[] {
+  const alike = Math.min(0.2 * median + 12, Math.abs(median - ground) / 2);
+  const taken = part.cells.slice();
+  const queue = new Int32Array(taken.length);
+  let end = 0;
+  taken.forEach((on, at) => {
+    if (on) {
+      queue[end] = at;
+      end += 1;
+    }
+  });
+  for (let next = 0; next < end; next += 1) {
+    const at = queue[next] as number;
+    const [x, y] = [at % part.width, Math.floor(at / part.width)];
+    for (const [across, down] of STEPS) {
+      const [column, row] = [x + across, y + down];
+      if (column < 0 || row < 0 || column >= part.width || row >= part.height) {
+        continue;
+      }
+      const there = row * part.width + column;
+      const whole = inWhole(part, width, there);
+      if (
+        !taken[there] &&
+        near.cells[there] &&
+        allowed[whole] &&
+        Math.abs(middleAround(grey, whole, width, height) - median) < alike
+      ) {
+        taken[there] = 1;
+        queue[end] = there;
+        end += 1;
+      }
+    }
+  }
+  const gaps = holesOf({
+    cells: taken,
+    width: part.width,
+    height: part.height,
+  });
+  const own = holesOf(part);
+  const pixels: number[] = [];
+  taken.forEach((on, at) => {
+    if (on || (gaps[at] && !own[at])) {
+      pixels.push(inWhole(part, width, at));
+    }
+  });
+  return pixels;
+}
+
+/**
+ * A piece of material found, out to its edges, which the window of the measure took
+ * from it: a light one as far as the grey near it is its own, then without its burns,
+ * much darker marks; a dark one as far as its edge goes on from it, as long as the
+ * honeycomb around it tells its grey apart.
+ */
+function grownPiece(
+  piece: readonly number[],
+  median: number,
+  ground: number | null,
+  grey: Float32Array,
+  allowed: Uint8Array,
+  width: number,
+  height: number,
+): number[] {
+  if (median <= LIGHT && ground === null) {
+    return [...piece].sort((one, two) => one - two);
+  }
+  // As far as the square window of the measure took from it, which is farther along
+  // its corners: from an edge that runs aslant.
+  const part = partAround(piece, width, height, REACH + 1);
+  const near = squareGrown(part, REACH);
+  if (median <= LIGHT) {
+    return darkGrown(
+      part,
+      near,
+      median,
+      ground as number,
+      grey,
+      allowed,
+      width,
+      height,
+    );
+  }
+  const alike = 0.2 * median + 12;
+  const pixels: number[] = [];
+  near.cells.forEach((on, at) => {
+    const whole = inWhole(part, width, at);
+    const value = grey[whole] as number;
+    if (
+      (part.cells[at] ||
+        (on && allowed[whole] && Math.abs(value - median) < alike)) &&
+      value >= BURN * median
+    ) {
+      pixels.push(whole);
+    }
+  });
+  return pixels;
+}
+
+/**
+ * The material on a straight photo at a scale of pixels per mm, where the photo shows
+ * it and, if given, within an area: each piece by itself, two coasters as two, and on
+ * a photo of the bed without its frame, and with the holders found apart.
+ */
+export function materialOf(
+  photo: Rgba,
+  scale: number,
+  inside?: Area,
+  options: MaterialOptions = {},
+): Found {
+  const { grey, seen, width, height } = greyOf(photo, scale);
+  const allowed = areaCells(width, height, inside);
+  for (let at = 0; at < allowed.length; at += 1) {
+    allowed[at] = (allowed[at] as number) & (seen[at] as number);
+  }
+  const spread = spreadOf(grey, width, height, REACH);
+  const even = calmPieces(spread, allowed, width, height, EVEN, EDGE);
+  // Where the honeycomb is busy, calmer patches are material too, however coarse, as
+  // slate is: one whose middle is coarse counts whole, else its even parts do.
+  const limit = calmLimit(spread, allowed);
+  const coarse =
+    limit > EVEN
+      ? calmPieces(
+          spread,
+          allowed,
+          width,
+          height,
+          limit,
+          limit + EDGE - EVEN,
+        ).pieces.filter((piece) => middleOf(spread, piece) >= COARSE)
+      : [];
+  const ground = groundOf(grey, spread, allowed);
+  const found: Patch[] = [];
+  for (const piece of joined(coarse, even.pieces, grey.length)) {
+    const area = piece.length / (MATERIAL_SCALE * MATERIAL_SCALE);
+    const median = area < MIN_PIECE ? 0 : middleOf(grey, piece);
+    // Smaller than a coin, or too dark to tell, it is none.
     if (median < DARK) {
       continue;
     }
-    const own = new Uint8Array(width * height);
-    for (const at of piece) {
-      own[at] = 1;
-    }
-    if (median > LIGHT) {
-      // A light material out to its edges, which the window of the measure took from
-      // it, as far as the grey is its own; a dark one would run into the dark cells
-      // of the honeycomb. Then without its burns, much darker marks.
-      const near = grownMask({ cells: own, width, height }, REACH);
-      const alike = 0.2 * median + 12;
-      near.cells.forEach((on, at) => {
-        if (
-          on &&
-          allowed[at] &&
-          Math.abs((grey[at] as number) - median) < alike
-        ) {
-          own[at] = 1;
-        }
-      });
-      own.forEach((on, at) => {
-        if (on && (grey[at] as number) < BURN * median) {
-          own[at] = 0;
-        }
-      });
-    }
-    found.push({ own, median });
+    const pixels = grownPiece(
+      piece,
+      median,
+      ground,
+      grey,
+      allowed,
+      width,
+      height,
+    );
+    found.push({
+      pixels,
+      median,
+      colour: colourOf(photo, scale, pixels, width),
+      whole: true,
+    });
   }
   // A dark patch that a light piece surrounds is a burn of an earlier job, however
   // large, and no material of its own.
-  const burns = new Set<(typeof found)[number]>();
+  const burns = new Set<Patch>();
   for (const light of found.filter(({ median }) => median > LIGHT)) {
-    const holes = holesOf({ cells: light.own, width, height });
     for (const other of found) {
-      const first = other.own.indexOf(1);
-      if (other.median < BURN * light.median && holes[first]) {
+      if (
+        other.median < BURN * light.median &&
+        inHole(light, other.pixels[0] as number, width, height)
+      ) {
         burns.add(other);
       }
     }
   }
-  const pieces: Piece[] = [];
-  const mask = new Uint8Array(width * height);
-  for (const { own, median } of found.filter((each) => !burns.has(each))) {
-    const kept: number[] = [];
-    own.forEach((on, at) => {
-      if (on) {
-        kept.push(at);
-        mask[at] = 1;
+  let kept = found.filter((each) => !burns.has(each));
+  let holders: Patch[] = [];
+  if (options.bed !== false) {
+    // On the bed of the X1: its frame and the edges of its honeycomb are no material,
+    // nor are the clamps, weights and magnets that hold the material down.
+    const border = edgeDistance({ cells: allowed, width, height });
+    const frame = kept.filter((each) => isFrame(each.pixels, width, border));
+    kept = kept.filter((each) => !frame.includes(each));
+    const free = even.calm;
+    for (const each of [...kept, ...frame]) {
+      for (const at of each.pixels) {
+        free[at] = 0;
       }
-    });
-    const loops = loopsInMm({ cells: own, width, height });
-    let [left, top, right, bottom] = [width, height, 0, 0];
-    for (const at of kept) {
-      const [x, y] = [at % width, Math.floor(at / width)];
-      [left, top] = [Math.min(left, x), Math.min(top, y)];
-      [right, bottom] = [Math.max(right, x + 1), Math.max(bottom, y + 1)];
     }
-    pieces.push({
-      loops,
-      area: kept.length / (MATERIAL_SCALE * MATERIAL_SCALE),
-      box: {
-        x: left / MATERIAL_SCALE,
-        y: top / MATERIAL_SCALE,
-        width: (right - left) / MATERIAL_SCALE,
-        height: (bottom - top) / MATERIAL_SCALE,
+    const patches = piecesOf({ cells: free, width, height }).flatMap(
+      (pixels): Patch[] => {
+        const area = pixels.length / (MATERIAL_SCALE * MATERIAL_SCALE);
+        const median = area < MIN_HOLDER ? 0 : middleOf(grey, pixels);
+        // A speck, or too dark to tell, is none.
+        return median < DARK
+          ? []
+          : [{ pixels, median, colour: colourOf(photo, scale, pixels, width) }];
       },
-      grey: Math.round(median),
-    });
+    );
+    ({ pieces: kept, holders } = holdersAmong(kept, patches, width, height));
   }
+  const mask = new Uint8Array(width * height);
+  for (const { pixels } of kept) {
+    for (const at of pixels) {
+      mask[at] = 1;
+    }
+  }
+  const largestFirst = (one: Piece, two: Piece) => two.area - one.area;
   return {
     mask: { cells: mask, width, height },
-    pieces: pieces.sort((one, two) => two.area - one.area),
+    pieces: kept
+      .map((piece) => pieceOf(piece, width, height))
+      .sort(largestFirst),
+    holders: holders
+      .map((holder) => pieceOf(holder, width, height, true))
+      .sort(largestFirst),
   };
 }
 
