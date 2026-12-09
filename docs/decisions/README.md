@@ -33,4 +33,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0339](0339-plates-lie-side-by-side-and-the-file-keeps-only-how-many-there-are.md) | Plates lie side by side beside the artboard, and the file keeps only how many there are | accepted |
 | [0342](0342-long-work-runs-beside-the-window-and-the-user-watches-it-happen.md) | Long work runs beside the window, and the user watches it happen | accepted |
 | [0345](0345-large-drawings-stay-smooth-every-command-is-one-search-away-and-the-x1-shows-its-live-video.md) | Large drawings stay smooth, every command is one search away, and the X1 shows its live video | accepted |
-| [0347](0347-the-phone-shows-the-x1s-live-video-made-once-for-every-phone.md) | The phone shows the X1's live video, made once for every phone | accepted |
+| [0348](0348-the-phone-shows-the-x1s-live-video-made-once-for-every-phone.md) | The phone shows the X1's live video, made once for every phone | accepted |
