@@ -1,42 +1,102 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
-import { keepRecovery, recoveryFile } from "../src/main/recovery.ts";
+import { recoveryFile, recoveryKeeper } from "../src/main/recovery.ts";
+
+const made = (bytes: number[]) => async () => new Uint8Array(bytes);
 
 describe("the copy for after a crash", () => {
-  it("is kept in a file, read back, and dropped", () => {
+  it("is kept in a file, read back, and dropped", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
     const file = path.join(folder, "recovery.promptline");
     const store = recoveryFile(file);
     assert.equal(store.load(), null);
-    store.save(new Uint8Array([1, 2, 3]));
+    await store.save(made([1, 2, 3]));
     assert.deepEqual([...(store.load() ?? [])], [1, 2, 3]);
+    // Written beside it first, and nothing of that is left.
+    assert.equal(existsSync(`${file}.part`), false);
     store.clear();
     assert.throws(() => readFileSync(file), /ENOENT/);
     store.clear();
     // A folder that is gone keeps no copy, and nothing breaks.
     const lost = recoveryFile(path.join(folder, "gone", "recovery.promptline"));
-    lost.save(new Uint8Array([1]));
+    await lost.save(made([1]));
+    assert.equal(lost.load(), null);
+    // Nor does a copy that couldn't be packed.
+    await lost.save(async () => {
+      throw new Error("The project couldn't be packed.");
+    });
     assert.equal(lost.load(), null);
   });
 
-  it("is kept while there are changes, and dropped once there are none", () => {
+  it("isn't written once the window dropped it, while it was packed or written", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
     const file = path.join(folder, "recovery.promptline");
     const store = recoveryFile(file);
-    keepRecovery({ dirty: true, packed: () => new Uint8Array([9]) }, store);
+    // Dropped while it was packed: nothing is written.
+    await store.save(async () => {
+      store.clear();
+      return new Uint8Array([4]);
+    });
+    assert.equal(existsSync(file), false);
+    // Dropped while it was written, which takes the disk longer than a few turns of
+    // the promises: what was written goes again.
+    await store.save(async () => {
+      void (async () => {
+        for (let turn = 0; turn < 10; turn += 1) {
+          await null;
+        }
+        store.clear();
+      })();
+      return new Uint8Array([5]);
+    });
+    assert.equal(existsSync(file), false);
+    assert.equal(existsSync(`${file}.part`), false);
+  });
+
+  it("is kept while there are changes, and dropped once there are none", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const file = path.join(folder, "recovery.promptline");
+    const keep = recoveryKeeper(recoveryFile(file));
+    await keep({ dirty: true, packed: made([9]) });
     assert.deepEqual([...readFileSync(file)], [9]);
-    keepRecovery(
-      {
-        dirty: false,
-        packed: () => {
-          throw new Error("A project without changes isn't packed.");
-        },
+    await keep({
+      dirty: false,
+      packed: () => {
+        throw new Error("A project without changes isn't packed.");
       },
-      store,
-    );
+    });
     assert.throws(() => readFileSync(file), /ENOENT/);
+  });
+
+  it("lets a copy go that is due while the one before is still being kept", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const file = path.join(folder, "recovery.promptline");
+    const keep = recoveryKeeper(recoveryFile(file));
+    let packs = 0;
+    let finish: (bytes: Uint8Array) => void = () => {};
+    const slow = {
+      dirty: true,
+      packed: () => {
+        packs += 1;
+        return new Promise<Uint8Array>((resolve) => {
+          finish = resolve;
+        });
+      },
+    };
+    const first = keep(slow);
+    await keep(slow);
+    assert.equal(packs, 1);
+    finish(new Uint8Array([7]));
+    await first;
+    assert.deepEqual([...readFileSync(file)], [7]);
+    // Once it is kept, the next one is kept again.
+    const second = keep(slow);
+    assert.equal(packs, 2);
+    finish(new Uint8Array([8]));
+    await second;
+    assert.deepEqual([...readFileSync(file)], [8]);
   });
 });

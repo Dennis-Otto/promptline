@@ -4,9 +4,13 @@
  * and styles, measured in mm from the size of the file and its viewBox. Without a
  * parser of XML of its own, as it takes only the tags and attributes of shapes; what
  * it can't draw yet, such as text and images, it counts, so that the user learns of
- * it. As plain functions, so that the tests run them without a file.
+ * it. A path filled by the rule of even and odd, from its attribute, its style or the
+ * rule of its class, has its parts turned so that the canvas, which fills by the
+ * winding, leaves its holes open as the file means them. As plain functions, so that
+ * the tests run them without a file.
  */
 import type { Matrix, Style } from "./model.ts";
+import { evenOdd } from "./winding.ts";
 
 /** A shape of the file, in mm, before the document gives it an id. */
 export type ImportedShape =
@@ -260,6 +264,8 @@ interface Paint {
   /** The width of the stroke in units of the file. */
   readonly strokeWidth: number;
   readonly hidden: boolean;
+  /** Whether it fills by the rule of even and odd rather than by the winding, as fill-rule says. */
+  readonly evenOdd: boolean;
 }
 
 const INHERITED: Paint = {
@@ -267,6 +273,7 @@ const INHERITED: Paint = {
   stroke: null,
   strokeWidth: 1,
   hidden: false,
+  evenOdd: false,
 };
 
 /** The properties of declarations of CSS, such as `fill: none; stroke: #000`. */
@@ -330,6 +337,7 @@ function paintOf(
     const parsed = parseColor(value);
     return parsed === undefined ? parent[key] : parsed;
   };
+  const rule = declared["fill-rule"]?.trim().toLowerCase();
   const width = declared["stroke-width"];
   const strokeWidth =
     width === undefined
@@ -339,6 +347,9 @@ function paintOf(
     fill: colour("fill"),
     stroke: colour("stroke"),
     strokeWidth: Math.max(0, strokeWidth),
+    // The rule is inherited, as SVG has it; one it doesn't know leaves that of its parent.
+    evenOdd:
+      rule === "evenodd" ? true : rule === "nonzero" ? false : parent.evenOdd,
     hidden:
       parent.hidden ||
       declared.display === "none" ||
@@ -648,10 +659,11 @@ function shapeOf(
             ? `M${n("x1")} ${n("y1")} L${n("x2")} ${n("y2")}`
             : points(a.points);
       const closed = tag.name === "polygon" && raw ? `${raw} Z` : raw;
-      const d = closed === null ? null : scalePathData(closed, unit);
-      if (!d) {
+      const scaled = closed === null ? null : scalePathData(closed, unit);
+      if (!scaled) {
         return null;
       }
+      const d = paint.evenOdd ? evenOdd(scaled) : scaled;
       return {
         kind: "path",
         name: nameOf(tag, tag.name === "path" ? "Path" : "Line"),

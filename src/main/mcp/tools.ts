@@ -17,9 +17,13 @@ import {
   scanLoops,
 } from "../../shared/camera/scan-cut.ts";
 import {
+  acknowledgeEdit,
+  restoreEdit,
+  withSource,
+} from "../../shared/document/acknowledge.ts";
+import {
   ALIGNMENTS,
   alignEdit,
-  type Box,
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
 import {
@@ -27,6 +31,10 @@ import {
   straightLayout,
   takenArc,
 } from "../../shared/document/along.ts";
+import {
+  BACKGROUND_LIMITS,
+  BACKGROUND_TOLERANCE,
+} from "../../shared/document/background.ts";
 import {
   BED_CAMERAS,
   type Bed,
@@ -42,7 +50,41 @@ import {
 } from "../../shared/document/bed.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
-import { boxOf, checkDocument } from "../../shared/document/check.ts";
+import {
+  boxOf,
+  checkReport,
+  FINDINGS,
+  leanDocument,
+} from "../../shared/document/check.ts";
+import {
+  CODE_TYPES,
+  CONTACT_FIELDS,
+  type Code,
+  type CodeContent,
+  type CodeType,
+  codeProblem,
+  DEFAULT_QUIET,
+  DEFAULT_SIZE,
+  MAX_CODE_TEXT,
+  MAX_CONTACT_FIELD,
+  MAX_QUIET,
+  MAX_SSID,
+  MAX_WIFI_PASSWORD,
+  QR_LEVELS,
+  SQUARE_CODES,
+  WIFI_SECURITIES,
+} from "../../shared/document/code-spec.ts";
+import {
+  codeDrawing,
+  codeEdit,
+  refusalText,
+} from "../../shared/document/codes.ts";
+import {
+  COMPARE_MODES,
+  COMPARE_VIEWS,
+  PREVIEW_SIZE,
+  PREVIEW_SIZES,
+} from "../../shared/document/compare.ts";
 import {
   CONSTRAINT_KINDS,
   constrainEdit,
@@ -56,7 +98,12 @@ import {
   DIMENSION_LAYERS,
   dimensionEdit,
 } from "../../shared/document/dimension.ts";
-import { engravingRaster, RASTER_MODES } from "../../shared/document/dither.ts";
+import {
+  engravingRaster,
+  RASTER_MODES,
+  type Raster,
+  unadjusted,
+} from "../../shared/document/dither.ts";
 import { featureTree } from "../../shared/document/features.ts";
 import {
   FIT_MARGIN,
@@ -84,7 +131,11 @@ import {
 } from "../../shared/document/generator.ts";
 import type { Gradient } from "../../shared/document/gradient.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
-import type { History } from "../../shared/document/history.ts";
+import {
+  type History,
+  historyList,
+  type Transaction,
+} from "../../shared/document/history.ts";
 import {
   ICON_SIZE,
   type Icon,
@@ -96,14 +147,33 @@ import {
   pictureSize,
   withinPicture,
 } from "../../shared/document/image.ts";
-import { cutOrderEdit, jobTime } from "../../shared/document/job.ts";
-import { joinEdit } from "../../shared/document/join.ts";
+import {
+  INLAY_DEFAULTS,
+  type Inlay,
+  type InlayRefusal,
+  inlayCorners,
+  inlayRefusal,
+  inlayShapes,
+  inlaySide,
+  MAX_FIT,
+} from "../../shared/document/inlay.ts";
+import { cutOrderEdit } from "../../shared/document/job.ts";
+import { joinEdit, worldParts } from "../../shared/document/join.ts";
+import {
+  kerfTestEdit,
+  materialKerfTest,
+} from "../../shared/document/kerf-test.ts";
+import {
+  agentLayers,
+  deleteLayerEdit,
+  emptiedLayers,
+  mergeLayerEdit,
+} from "../../shared/document/layer-removal.ts";
 import {
   LAYERED_DEFAULTS,
   LAYERED_LIMITS,
   LAYERED_MODES,
 } from "../../shared/document/layered.ts";
-import { processLengths } from "../../shared/document/length.ts";
 import {
   MAX_PIECES,
   MAX_TOPPER_TEXT,
@@ -120,28 +190,60 @@ import {
   machineOf,
 } from "../../shared/document/machines.ts";
 import {
+  builtIn,
+  chosenMaterial,
+  MATERIAL_PROCESSES,
+  MAX_MATERIAL_NAME,
+  MAX_PRESET_NAME,
+  MAX_THICKNESS,
+  type MaterialProcess,
+  matchingPreset,
+  presetEdit,
+  presetNamed,
+  presetsOf,
+  renamedPreset,
+  withoutPreset,
+  withPreset,
+} from "../../shared/document/material-library.ts";
+import {
+  type Laser,
   MATERIALS,
   type Material,
   materialEdit,
   materialOf,
 } from "../../shared/document/materials.ts";
 import {
+  boxOfIds,
+  boxReport,
+  measureReport,
+} from "../../shared/document/measure.ts";
+import {
   CUT_MODES,
   DEFAULT_STYLE,
+  DEPTH_METHODS,
   type Document,
   DocumentError,
   type DrawObject,
   type Generated,
+  type Layer,
   MAX_CENTRE_DISTANCE,
+  MAX_CHECK_MARKS,
   MAX_GUIDES,
+  MAX_KERF,
   newId,
   type Path,
   PROCESSES,
+  type Process,
+  plateAt,
+  plateLeft,
+  type Style,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
   withoutHelpers,
 } from "../../shared/document/model.ts";
+import type { NestAsk, NestResult } from "../../shared/document/nest-job.ts";
+import { normalizeEdit, pathTrouble } from "../../shared/document/normalize.ts";
 import {
   apply,
   applyAll,
@@ -168,12 +270,20 @@ import {
   TAB_DEPTHS,
   TAB_WIDTHS,
 } from "../../shared/document/peel.ts";
+import {
+  columnHints,
+  NAME_COLUMN,
+  nameTable,
+  type PersonalFit,
+  personalRequest,
+  planProblems,
+  SHRUNK,
+  shapesAround,
+} from "../../shared/document/personalize.ts";
 import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
   addPlateEdit,
   nestParts,
-  type PlatesNest,
-  plateNestSteps,
   plateObjects,
   plateOf,
   plateSummaries,
@@ -183,7 +293,6 @@ import {
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
-  priceOf,
   type Rates,
 } from "../../shared/document/price.ts";
 import {
@@ -198,21 +307,28 @@ import {
   puzzleEdit,
 } from "../../shared/document/puzzle.ts";
 import {
-  MAX_QR_TEXT,
-  QR_LEVELS,
-  qrModules,
-  qrPathData,
-} from "../../shared/document/qr.ts";
-import { outlinesOf } from "../../shared/document/region.ts";
+  emptiedGroups,
+  memberIds,
+  membersOf,
+  namedOf,
+} from "../../shared/document/refs.ts";
+import { type Bounds, outlinesOf } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
+  ANCHORS,
+  placeEdit,
+  reshapeEdit,
+  reshapeReport,
+} from "../../shared/document/scale.ts";
+import {
   filled,
+  MAX_SERIES,
   placeholders,
+  type SeriesRow,
   seriesEdit,
   seriesRows,
 } from "../../shared/document/series.ts";
-import { shapeNestSteps } from "../../shared/document/shape-nest.ts";
 import {
   isSingleLine,
   paintFor,
@@ -220,8 +336,19 @@ import {
   SINGLE_LINE_STROKE,
   singleLineFont,
 } from "../../shared/document/single-line.ts";
+import {
+  SMOOTH_LIMITS,
+  smoothEdit,
+  staircaseOf,
+} from "../../shared/document/smooth-path.ts";
 import { sharedSolver } from "../../shared/document/solver.ts";
 import { MAX_ALONG, spreadEdit } from "../../shared/document/spread.ts";
+import {
+  DEFAULT_STAMP,
+  MAX_STAMP_MARGIN,
+  rubberIn,
+  STAMP_RUBBER,
+} from "../../shared/document/stamp.ts";
 import {
   DEFAULT_STICKER_SHEET,
   MAX_GAP,
@@ -232,14 +359,14 @@ import {
   stickerOf,
   stickerSheetEdit,
 } from "../../shared/document/sticker-sheet.ts";
-import { documentSvg } from "../../shared/document/svg.ts";
 import {
-  type Filled,
-  fillEdit,
-  largestSize,
-  type SvgFile,
-  svgFilesEdit,
-} from "../../shared/document/svg-files.ts";
+  fillHolesEdit,
+  missedParts,
+  partAreas,
+  removeSubpathsEdit,
+} from "../../shared/document/subpaths.ts";
+import { documentSvg } from "../../shared/document/svg.ts";
+import { type SvgFile, svgFilesEdit } from "../../shared/document/svg-files.ts";
 import {
   insertTemplateEdit,
   MAX_TEMPLATE_NAME,
@@ -247,7 +374,11 @@ import {
   templateOf,
 } from "../../shared/document/templates.ts";
 import {
-  defaultTestGrid,
+  MAX_TEST_SIDE,
+  materialGrid,
+  TEST_PROCESSES,
+  type TestCell,
+  testCellOf,
   testGridEdit,
 } from "../../shared/document/test-grid.ts";
 import {
@@ -263,6 +394,7 @@ import {
   MAX_TRACE_COLORS,
   MIN_TRACE_COLORS,
 } from "../../shared/document/trace.ts";
+import { MOST_UPSCALE } from "../../shared/document/upscale.ts";
 import {
   pickVariantEdit,
   putInVariantEdit,
@@ -276,10 +408,33 @@ import {
   WEEDING_LINES,
   weedingEdit,
 } from "../../shared/document/weeding.ts";
+import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
+import { textOf } from "../../shared/i18n.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
+import { inlayShown } from "../inlay.ts";
+import {
+  fillShown,
+  inProcessThread,
+  Nesting,
+  nestShown,
+  personalShown,
+} from "../nesting.ts";
+import { personalFonts, planOf } from "../personalize.ts";
 import type { Made, PictureJobs } from "../picture-jobs.ts";
 import type { TemplateLibrary } from "../templates.ts";
+import { inlineWork, type Work } from "../work/jobs.ts";
+import {
+  DETAIL_PAGE,
+  LONGEST_DATA,
+  MAX_PAGE,
+  objectBox,
+  PAGE,
+  readDocument,
+  SUMMARY_OBJECTS,
+} from "./reading.ts";
+import { KEPT_ITEMS, MAX_CALLS, MAX_RESULT, runTools } from "./run-tools.ts";
 
 /** The layout of a text, which add_text and update_object take. */
 const textLayout = {
@@ -315,7 +470,8 @@ import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
-import type { AskGeometry, AskPicture } from "../geometry.ts";
+import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
+import type { MaterialStore } from "../material-store.ts";
 import type {
   Alignment,
   Capture,
@@ -329,19 +485,6 @@ import type {
 const solverOf = sharedSolver;
 
 /** The document that the tools work on, and who calls them. */
-
-/** How long the laser runs a document, in whole seconds, as the tools say it. */
-function timeOf(document: Document) {
-  const time = jobTime(document);
-  return {
-    seconds: Math.round(time.seconds),
-    processes: time.processes.map(({ process, seconds }) => ({
-      process,
-      seconds: Math.round(seconds),
-    })),
-    travelMm: Math.round(time.travel),
-  };
-}
 
 export interface Workspace {
   readonly history: History;
@@ -368,6 +511,12 @@ export interface Workspace {
   readonly client: string;
   /** Called after each step, so that the window draws the document again. */
   changed(document: Document): void;
+  /**
+   * Resolves once the window has had a moment to draw the newest step, so that
+   * run_tools shows each of its changes as it happens rather than only the last;
+   * without it, the next change follows at once.
+   */
+  readonly drawn?: (() => Promise<void>) | undefined;
   /** The geometry of the window, which combines shapes and draws contours. */
   readonly geometry?: AskGeometry | undefined;
   /** The fonts of this computer, for texts in another font than Inter. */
@@ -375,12 +524,22 @@ export interface Workspace {
   /** A picture of the artboard as the window draws it, for the agent to look at. */
   readonly picture?: AskPicture | undefined;
   /**
+   * A picture engraved in each raster method by the window, which shows them in its
+   * sheet Compare as they come, for the agent to look at too.
+   */
+  readonly compare?: AskCompare | undefined;
+  /**
    * The bytes of a file that was sent with a message of the chat, by its path; a
    * DocumentError for any other file. Without it, the client can place no picture.
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** What a picture of the chat was generated from; undefined for one that the user sent. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
+  /**
+   * A picture made small for the agent to see, a JPEG at most AGENT_PIXELS on its
+   * longer side; null for one that can't be read. Without it, the tools show none.
+   */
+  readonly preview?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   /**
    * New pictures from Codex: what they show, how many, and the pictures, as data URLs,
    * that they start from; their files, which the chat shows to choose from, or why
@@ -413,12 +572,212 @@ export interface Workspace {
    * lays it; null when it ends. Without it, the search shows nothing.
    */
   readonly progress?: ((look: NestLook | null) => void) | undefined;
+  /**
+   * The nestings of the app, in a worker beside the main process, so that the app
+   * stays responsive while nest_objects and import_svg with fill search; Escape in the
+   * window and each step of the drawing end the one that runs. Without it, the tools
+   * nest in their own process, a slice at a time.
+   */
+  readonly nesting?: Nesting | undefined;
   /** The icons of the library, read once they are first asked for; without them, the client finds none. */
   readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
   readonly templates?:
     | Pick<TemplateLibrary, "list" | "find" | "save">
     | undefined;
+  /** Who does the long work, such as a check, off the main process; the main process itself without it. */
+  readonly work?: Work | undefined;
+  /**
+   * The user's library of materials; without it, the client knows Promptline's alone
+   * and changes none.
+   */
+  readonly materials?: MaterialLibrary | undefined;
+  /**
+   * The model of depth maps, which make_depth_map downloads at its first call; without
+   * it, the client makes depth maps with the picture model alone.
+   */
+  readonly depthModel?: DepthHost["depthModel"];
+  /** The picture model that the user chose, off where none; without it, any. */
+  readonly pictureModel?: DepthHost["pictureModel"];
+  /** Shows the window how a depth map comes along; without it, nothing shows. */
+  readonly showDepth?: DepthHost["showDepth"];
+}
+
+/** What the tools take of the user's library of materials. */
+export type MaterialLibrary = Pick<
+  MaterialStore,
+  | "list"
+  | "find"
+  | "save"
+  | "add"
+  | "remove"
+  | "restore"
+  | "sampleFromBed"
+  | "sampleFromFile"
+>;
+
+/** The materials of the workspace: those of the user's library, else Promptline's. */
+function libraryOf(workspace: Workspace): readonly Material[] {
+  return workspace.materials?.list() ?? MATERIALS;
+}
+
+/** The user's library of materials to change; a DocumentError where the client has none. */
+function changingLibrary(workspace: Workspace): MaterialLibrary {
+  if (!workspace.materials) {
+    throw new DocumentError(
+      "This client has no library of materials: only Promptline keeps one.",
+    );
+  }
+  return workspace.materials;
+}
+
+/** A material of the library by its id; a DocumentError where it has none. */
+function materialById(workspace: Workspace, id: string): Material {
+  const material = materialOf(id, libraryOf(workspace));
+  if (!material) {
+    throw new DocumentError(
+      `The library has no material ${id}: list_materials names those it has.`,
+    );
+  }
+  return material;
+}
+
+/**
+ * The material that a call names, else the one of the document; a DocumentError where
+ * there is none, or the library lacks it.
+ */
+function materialFor(workspace: Workspace, id: string | undefined): Material {
+  if (id) {
+    return materialById(workspace, id);
+  }
+  const chosen = chosenMaterial(
+    workspace.history.document,
+    libraryOf(workspace),
+  );
+  if (!chosen) {
+    throw new DocumentError(
+      "The drawing has no material yet: name one, or set it with set_material first.",
+    );
+  }
+  if (!chosen.material) {
+    throw new DocumentError(
+      `The material of the drawing, ${chosen.name}, isn't in the user's library on this computer.`,
+    );
+  }
+  return chosen.material;
+}
+
+/**
+ * The material that a test is of: the one that a call names, else the drawing's where
+ * the library has it, else none, for a test of no material.
+ */
+function testMaterial(
+  workspace: Workspace,
+  id: string | undefined,
+): Material | null {
+  return id
+    ? materialById(workspace, id)
+    : (chosenMaterial(workspace.history.document, libraryOf(workspace))
+        ?.material ?? null);
+}
+
+/** The language of the user's words on what a tool makes, such as the labels of a test. */
+const language = z.enum(["en", "de"]).optional();
+
+/** A range of values that a test tries: from one to another in so many steps. */
+const testRange = (low: number, high: number, what: string) =>
+  z
+    .object({
+      from: z.number().min(low).max(high),
+      to: z.number().min(low).max(high),
+      steps: z.number().int().min(1).max(MAX_TEST_SIDE),
+    })
+    .describe(
+      `${what}: from one value to another, ${low} to ${high}, in 1 to ${MAX_TEST_SIDE} steps`,
+    );
+
+/** A layer of the document by its id or its name; a DocumentError where it has none. */
+function layerNamed(document: Document, ref: string) {
+  const layer =
+    document.layers.find((each) => each.id === ref) ??
+    document.layers.find(
+      (each) => each.name.toLowerCase() === ref.trim().toLowerCase(),
+    );
+  if (!layer) {
+    throw new DocumentError(`The document has no layer ${ref}.`);
+  }
+  return layer;
+}
+
+/** A material as the agent hears of it: its values, its presets and how many example photos it has. */
+function materialEntry(material: Material) {
+  return {
+    id: material.id,
+    name: material.name,
+    own: !builtIn(material.id),
+    thickness: material.thickness,
+    ...(material.kerf ? { kerf: material.kerf } : {}),
+    processes: Object.fromEntries(
+      MATERIAL_PROCESSES.flatMap((process) => {
+        const presets = presetsOf(material, process);
+        return presets.length === 0
+          ? []
+          : [
+              [
+                process,
+                presets.map(({ id, name, laser, kerf }) => ({
+                  preset: name ?? "standard",
+                  id,
+                  ...laser,
+                  ...(kerf ? { kerf } : {}),
+                })),
+              ],
+            ];
+      }),
+    ),
+    samples: material.samples?.length ?? 0,
+  };
+}
+
+/** The values of the laser of a process, as a call gives them. */
+const laserInput = z.object({
+  power: z.number().min(1).max(100).describe("The power in %"),
+  speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
+  passes: z.number().int().min(1).max(50),
+});
+
+/** The standard values of the processes of a material, as a call gives them; null takes a process away. */
+const processValues = z
+  .object(
+    Object.fromEntries(
+      MATERIAL_PROCESSES.map((each) => [
+        each,
+        laserInput.nullable().optional(),
+      ]),
+    ) as Record<
+      MaterialProcess,
+      z.ZodOptional<z.ZodNullable<typeof laserInput>>
+    >,
+  )
+  .describe(
+    "The standard values of each process: cut, score, engrave-vector and engrave-raster, each power, speed and passes; null takes a process away",
+  );
+
+/** The standard values of a material with those of a call in their place, null taking a process away. */
+function patchedLaser(
+  laser: Material["laser"],
+  given: Partial<Record<MaterialProcess, Laser | null | undefined>> = {},
+): Material["laser"] {
+  const next: Partial<Record<Process, Laser>> = { ...laser };
+  for (const process of MATERIAL_PROCESSES) {
+    const value = given[process];
+    if (value === null) {
+      delete next[process];
+    } else if (value) {
+      next[process] = value;
+    }
+  }
+  return next;
 }
 
 /** The library of templates of the workspace; a DocumentError where there is none. */
@@ -474,7 +833,10 @@ function suggestionText(guess: MaterialGuess | null | undefined): string {
     return "Its material looks like none that Promptline tells apart by colour.";
   }
   const { hue, chroma, lightness, texture } = guess.surface;
-  return `The largest piece looks like ${guess.kind} (preset ${guess.material}, certainty ${guess.certainty}; hue ${hue}°, chroma ${chroma}, lightness ${lightness}, texture ${texture}): a guess from its colour, which the user confirms before set_material.`;
+  const like = guess.name
+    ? `the user's material ${guess.name.en}, by its example photos`
+    : guess.kind;
+  return `The largest piece looks like ${like} (material ${guess.material}, certainty ${guess.certainty}; hue ${hue}°, chroma ${chroma}, lightness ${lightness}, texture ${texture}): a guess from its colour, which the user confirms before set_material.`;
 }
 
 /** What became of the measurement of a photo with its thickness, in a sentence for the agent. */
@@ -491,13 +853,15 @@ function measuredText(measured: MeasuredCapture["measured"]): string {
   }
 }
 
-/** The thickness given, or that of a material preset; a DocumentError without either. */
+/** The thickness given, or that of a material of the library; a DocumentError without either. */
 function thicknessOf(
   thickness: number | undefined,
   material: string | undefined,
+  library: readonly Material[] = MATERIALS,
 ): number {
   const made =
-    thickness ?? (material ? materialOf(material)?.thickness : undefined);
+    thickness ??
+    (material ? materialOf(material, library)?.thickness : undefined);
   if (made === undefined) {
     throw new DocumentError(
       "Give the thickness of the material in mm, or a material preset that has one.",
@@ -509,6 +873,35 @@ function thicknessOf(
 /** The bytes of a picture's data URL. */
 const dataBytes = (src: string) =>
   Buffer.from(src.slice(src.indexOf(",") + 1), "base64");
+
+/** How many steps of the pixels a drawing traced from a picture may keep before the chat hears of them. */
+const STAIRS_WARNING = 3;
+
+/**
+ * A warning where the drawings traced from a picture still have the steps of its
+ * pixels, as short bends back and forth of up to one and a half of its pixels, with
+ * what helps; none where they are smooth.
+ */
+function stairsWarning(
+  workspace: Workspace,
+  picture: DrawObject & { kind: "image" },
+  ids: readonly string[],
+): string | undefined {
+  const own = pictureSize(dataBytes(picture.original ?? picture.src));
+  // A pixel of the picture in mm; a picture that can't be read, as fine as a drawing.
+  const pixel = own
+    ? Math.max(picture.width / own.width, picture.height / own.height)
+    : 0.1;
+  const document = workspace.history.document;
+  const parts = ids.flatMap((id) => {
+    const drawing = document.objects[id];
+    return drawing?.kind === "path" ? worldParts(drawing) : [];
+  });
+  const { steps } = staircaseOf(parts, 1.5 * pixel);
+  return steps >= STAIRS_WARNING
+    ? `The drawing still has ${steps} steps of the pixels of ${picture.name}, a pixel being ${Math.round(pixel * 100) / 100} mm: smooth_path on it smooths them, or a picture with more pixels traces finer.`
+    : undefined;
+}
 
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
@@ -588,11 +981,21 @@ function chatSvg(workspace: Workspace, file: string): SvgFile {
   return { name, markup: Buffer.from(bytes).toString("utf8") };
 }
 
-/** Lets the app answer between the steps of a long search. */
-const breathe = () =>
-  new Promise<void>((resolve) => {
-    setImmediate(resolve);
-  });
+/** The nestings of the workspace, or of the tool alone, which shows each way that it tries. */
+function nestingOf(workspace: Workspace): Nesting {
+  return workspace.nesting ?? new Nesting(() => inProcessThread(25, 0));
+}
+
+/** Why make_inlay makes no inlay, as the chat says it. */
+const INLAY_REFUSED: Record<InlayRefusal, string> = {
+  shapes:
+    "None of the objects is a shape that an inlay is made of: a rectangle, an ellipse, a path closed all round or a text of a font with outlines, not one that is a pocket or an insert already.",
+  variants:
+    "The drawing has variants, whose drafts lie where the plate of the inserts would: pick one with pick_variant first.",
+  plates:
+    "The drawing takes the most plates already, so the inserts have none.",
+  thin: "Nothing is left of the shapes once their kerf is made up for: they are too thin for a pocket.",
+};
 
 /** The largest picture that an agent places, as the import takes it. */
 export const MAX_PICTURE = 20 * 1024 * 1024;
@@ -603,6 +1006,11 @@ export interface ToolImage {
   readonly text: string;
   /** Its type, a PNG unless it says. */
   readonly type?: "image/png" | "image/jpeg";
+  /** More pictures after it, such as the others of a job of generate_pictures. */
+  readonly more?: readonly {
+    readonly image: Uint8Array;
+    readonly type?: "image/png" | "image/jpeg";
+  }[];
 }
 
 /** The user's X1, as the tools use it: its photos of the bed, and the test cross. */
@@ -640,6 +1048,41 @@ export interface BedCutter {
   picture(src: string): Rgba | null;
 }
 
+/** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
+export const AGENT_PIXELS = 384;
+
+/**
+ * Pictures of the chat, small, after the answer of a tool, so that the agent sees them
+ * without reading their files, which may lie outside its folder; the answer alone
+ * where the client makes no previews or none of the files can be read.
+ */
+function previewed(
+  workspace: Workspace,
+  files: readonly string[],
+  said: object,
+): ToolImage | object {
+  const { attachment, preview } = workspace;
+  const images =
+    attachment && preview
+      ? files.flatMap((file) => {
+          try {
+            const small = preview(attachment(file));
+            return small ? [{ image: small, type: "image/jpeg" as const }] : [];
+          } catch {
+            return [];
+          }
+        })
+      : [];
+  const [first, ...more] = images;
+  return first
+    ? {
+        ...first,
+        ...(more.length > 0 ? { more } : {}),
+        text: JSON.stringify(said),
+      }
+    : said;
+}
+
 /** Whether a result of a tool is a picture. */
 export function isToolImage(result: unknown): result is ToolImage {
   return (
@@ -651,6 +1094,47 @@ export function isToolImage(result: unknown): result is ToolImage {
 
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
 export const PREVIEW_PIXELS = 768;
+
+/** The most pixels on the longer side of a preview that the agent may ask for. */
+export const MAX_PREVIEW_PIXELS = 1600;
+
+/** The highest density of a preview, 100 pixels per mm, which shows a tenth of a mm. */
+export const MAX_PREVIEW_DPI = 2540;
+
+/** How a preview shows the drawing. */
+export const PREVIEW_MODES = [
+  "drawing",
+  "outline",
+  "material",
+  "as-lasered",
+] as const;
+
+/**
+ * The box of what a document draws on the artboard, with a margin of a twentieth of its
+ * longer side and at least 2 mm, or null where it draws nothing.
+ */
+export function contentBox(
+  document: Document,
+): { x: number; y: number; width: number; height: number } | null {
+  const boxes = Object.values(document.objects).flatMap((object) => {
+    const box = boxOf(object);
+    return box ? [box] : [];
+  });
+  if (boxes.length === 0) {
+    return null;
+  }
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  const margin = Math.max(2, Math.max(right - left, bottom - top) / 20);
+  return {
+    x: left - margin,
+    y: top - margin,
+    width: right - left + 2 * margin,
+    height: bottom - top + 2 * margin,
+  };
+}
 
 /** Where the fonts of this computer come from: their families, and the bytes of one. */
 export interface FontSource {
@@ -808,46 +1292,76 @@ async function outlinesAround(
 }
 
 /**
- * The id of an object that a call names by its id or by its name, which is an alias:
- * a DocumentError where no object, or more than one, has it.
+ * The id of an object that a call names by its id or by its name, which is an alias, or
+ * by a group that holds that one object alone: a DocumentError where none or more than
+ * one has it, which lists what there is, or where the group holds several.
  */
 export function objectId(document: Document, ref: string): string {
-  if (document.objects[ref]) {
-    return ref;
+  const named = namedOf(document, ref);
+  if (named.ids.length !== 1) {
+    throw new DocumentError(
+      `${named.name} is a group of ${named.ids.length} objects, and this takes one: name one of ${named.ids.join(", ")}.`,
+    );
   }
-  const named = Object.values(document.objects).filter(
-    (object) => object.name === ref,
-  );
-  if (named.length === 1) {
-    return (named[0] as DrawObject).id;
-  }
-  throw new DocumentError(
-    named.length === 0
-      ? `The document has no object with the id or the name ${ref}.`
-      : `${named.length} objects have the name ${ref}: ${named.map((object) => object.id).join(", ")}; name one by its id.`,
+  return named.ids[0] as string;
+}
+
+/**
+ * The objects that a call names by their ids or names, each once: a group stands for
+ * all its objects, and where the call takes them, a layer for all of its objects.
+ */
+function idsOf(
+  document: Document,
+  refs: readonly string[],
+  layers = false,
+): string[] {
+  return memberIds(document, refs, { layers });
+}
+
+/** The group that a call names by its id or its name, where no object has it. */
+function groupNamed(document: Document, ref: string) {
+  return document.objects[ref] === undefined
+    ? (document.groups?.[ref] ??
+        Object.values(document.groups ?? {}).find((each) => each.name === ref))
+    : undefined;
+}
+
+/** How a list of ids describes itself, for the tools that take groups. */
+const GROUPED =
+  "Ids or names of objects, or of groups, which stand for all their objects";
+
+/** Whether a key names a kind of finding and objects or groups of the document. */
+function knownKey(document: Document, key: string): boolean {
+  const colon = key.indexOf(":");
+  const kind = key.slice(0, colon);
+  return (
+    colon > 0 &&
+    (FINDINGS as readonly string[]).includes(kind) &&
+    key
+      .slice(colon + 1)
+      .split("+")
+      .every(
+        (id) =>
+          document.objects[id] !== undefined ||
+          document.groups?.[id] !== undefined,
+      )
   );
 }
 
-/** The objects of a part, named by their ids or names, or by the id or the name of their group. */
-function partIds(document: Document, refs: readonly string[]): string[] {
-  return [
-    ...new Set(
-      refs.flatMap((ref) => {
-        const group =
-          document.objects[ref] === undefined
-            ? (document.groups?.[ref] ??
-              Object.values(document.groups ?? {}).find(
-                (each) => each.name === ref,
-              ))
-            : undefined;
-        return group
-          ? Object.values(document.objects)
-              .filter((object) => object.group === group.id)
-              .map((object) => object.id)
-          : [objectId(document, ref)];
-      }),
-    ),
-  ];
+/**
+ * The ids that findings about objects or groups, named by their ids or names, may name:
+ * those of the objects and their groups, and those of the groups and their objects.
+ */
+function partsAbout(document: Document, refs: readonly string[]): Set<string> {
+  const about = new Set<string>();
+  for (const id of idsOf(document, refs)) {
+    const { group } = document.objects[id] as DrawObject;
+    about.add(id);
+    if (group) {
+      about.add(group);
+    }
+  }
+  return about;
 }
 
 /** Refuses a name that another object or group has, as names are aliases. */
@@ -864,6 +1378,55 @@ function checkFreeName(document: Document, name: string, id: string): void {
       `The name ${name} belongs to another object or group; names are aliases, one each.`,
     );
   }
+}
+
+/** The most names that personalize_picture takes at once. */
+export const MAX_NAMES = 30;
+
+/** What the picture model is asked for each name of personalize_picture. */
+export function designPrompt(name: string, more?: string): string {
+  return `The same design as this picture, in its style, its line weights and its layout, but with the words "${name}" in place of its own words, written the way the picture writes them.${more ? ` ${more}` : ""} Black shapes on white, crisp and clean, for a laser.`;
+}
+
+/**
+ * The picture that personalize_picture starts from, as a data URL: a picture of the
+ * drawing as it is, other objects or a group as the window draws them, or a picture
+ * of the chat.
+ */
+async function templatePicture(
+  workspace: Workspace,
+  ref: string,
+): Promise<string> {
+  const document = workspace.history.document;
+  let parts: string[];
+  try {
+    parts = idsOf(document, [ref]);
+  } catch {
+    return chatPicture(workspace, ref).url;
+  }
+  const only = document.objects[parts[0] as string] as DrawObject;
+  if (parts.length === 1 && only.kind === "image") {
+    return only.src;
+  }
+  if (!workspace.picture) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which draws the template as a picture.",
+    );
+  }
+  const shown = withOnly(document, parts);
+  const region = contentBox(shown) ?? { x: 0, y: 0, ...shown.artboard };
+  const picture = await workspace.picture(
+    shown,
+    (PREVIEW_PIXELS * 25.4) / Math.max(region.width, region.height),
+    false,
+    { region },
+  );
+  if (!(picture instanceof Uint8Array)) {
+    throw new DocumentError(
+      `The window drew no picture of the template: ${picture.unavailable}.`,
+    );
+  }
+  return `data:image/png;base64,${Buffer.from(picture).toString("base64")}`;
 }
 
 /** A light grey square that holds the place of a picture that is still being made. */
@@ -1002,13 +1565,93 @@ function step(
   label: string,
   operations: Operation[],
 ): Document {
-  const document = workspace.history.commit({
+  const transaction: Transaction = {
     label,
     author: { kind: "agent", client: workspace.client },
     operations,
+  };
+  const document = workspace.history.commit({
+    ...transaction,
+    operations: [
+      ...operations,
+      ...emptiedByStep(workspace.history, transaction),
+    ],
   });
   workspace.changed(document);
   return document;
+}
+
+/**
+ * The layers that an agent made, in this step or before, and that the step leaves
+ * empty, as a layer of a picture that was vectorized: they go with the step, which
+ * undo brings back with them. Only a step that takes objects away or moves them can.
+ */
+function emptiedByStep(
+  history: History,
+  transaction: Transaction,
+): Operation[] {
+  const { operations } = transaction;
+  if (
+    !operations.some(
+      (operation) =>
+        operation.type === "remove-object" || operation.type === "move-object",
+    )
+  ) {
+    return [];
+  }
+  const made = agentLayers([...history.steps, transaction]);
+  if (made.size === 0) {
+    return [];
+  }
+  const before = history.document;
+  // A step that doesn't apply changes nothing here: the commit says why.
+  let after: Document;
+  try {
+    after = applyAll(before, operations).document;
+  } catch {
+    return [];
+  }
+  return emptiedLayers(before, after, made).map((id) => ({
+    type: "remove-layer",
+    id,
+  }));
+}
+
+/** The id of a layer that a call names by its id or its name. */
+function layerId(document: Document, ref: string): string {
+  if (document.layers.some((layer) => layer.id === ref)) {
+    return ref;
+  }
+  const named = document.layers.filter((layer) => layer.name === ref);
+  if (named.length === 1) {
+    return (named[0] as Document["layers"][number]).id;
+  }
+  throw new DocumentError(
+    named.length === 0
+      ? `The document has no layer with the id or the name ${ref}.`
+      : `${named.length} layers have the name ${ref}: ${named.map((layer) => layer.id).join(", ")}; name one by its id.`,
+  );
+}
+
+/**
+ * Commits a step that puts in a file of the user's, with the findings of the check that
+ * its shapes bring as they come marked as in the template: the chat gives the agent
+ * none of them back, and the check panel says where they came from.
+ */
+function sourceStep(
+  workspace: Workspace,
+  label: string,
+  operations: readonly Operation[],
+): Document {
+  return step(
+    workspace,
+    label,
+    withSource(
+      workspace.history.document,
+      operations,
+      workspace.machines?.() ?? [],
+    ),
+  );
 }
 
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
@@ -1071,21 +1714,57 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description:
-      "The artboard and the layers of the open document, from the top, with the id, kind and name of each object. With detail, every property of every object, in mm.",
+    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
     input: {
       detail: z
         .boolean()
         .optional()
-        .describe("Also every property of every object"),
+        .describe("Also every property of the objects given"),
+      summary: z
+        .boolean()
+        .optional()
+        .describe(
+          `true for the summary of the layers and groups, the default from ${SUMMARY_OBJECTS} objects; false for every object at once, however many`,
+        ),
+      layer: z
+        .string()
+        .optional()
+        .describe("Lists the objects of this layer, by its id or name"),
+      group: z
+        .string()
+        .optional()
+        .describe("Lists the objects of this group, by its id or name"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe("Lists these objects, by ids or names, or those of groups"),
+      offset: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe("Where the page of objects starts, from 0"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_PAGE)
+        .optional()
+        .describe(
+          `How many objects a page lists: ${PAGE} unless given, ${DETAIL_PAGE} with detail`,
+        ),
+      fields: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Only these properties of each object listed, such as transform, style, d, width, process; also layer, group, plate and box (on the artboard, in mm)",
+        ),
     },
     readOnly: true,
-    run: (workspace, { detail }) => {
-      const document = workspace.history.document;
-      return detail
-        ? { ...summary(document), objects: document.objects }
-        : summary(document);
-    },
+    run: (workspace, request) =>
+      readDocument(workspace.history.document, request, summary, idsOf),
   }),
   tool({
     name: "get_feature_tree",
@@ -1100,22 +1779,193 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong: objects beyond the artboard or beyond the working area of the machine that the artboard names, and processes that the machine doesn't offer (errors); open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export (warnings); layers without a process or hidden ones (notes). Each finding names the ids of its objects, and the layer where it is about one. Fix them with the other tools, then check again. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
-    input: {},
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+    input: {
+      gap: mm(
+        "The least gap between parts and from areas kept free, 1 unless given",
+      )
+        .min(0)
+        .max(50)
+        .optional(),
+      accepted: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to list the findings that the user or an agent let stand as well, apart from the others; else only their count",
+        ),
+    },
     readOnly: true,
-    run: (workspace) => ({
-      findings: checkDocument(
-        workspace.history.document,
+    // Off the main process: in a large design the check takes long.
+    run: (workspace, { gap, accepted }) =>
+      (workspace.work ?? inlineWork).run("check", {
+        document: leanDocument(workspace.history.document),
+        machines: workspace.machines?.() ?? [],
+        gap,
+        accepted,
+      }),
+  }),
+  tool({
+    name: "acknowledge_findings",
+    title: "Let findings of the check stand",
+    description:
+      "Lets findings of check_document stand that are meant so, such as a test shape that reaches beyond the artboard on purpose or what the user's own file had: the check lists them no more and the chat doesn't give them back. Names them by their keys, as check_document and the message of the check give them, or by a kind and the objects, groups or names that they are about; with restore: true, shows them again, or every one let stand without keys, kind or ids. One step, which an undo takes back. Returns the keys.",
+    input: {
+      keys: z
+        .array(z.string().min(1).max(400))
+        .max(MAX_CHECK_MARKS)
+        .optional()
+        .describe("The keys of the places, such as overlap:path-1+path-2"),
+      kind: z
+        .enum(FINDINGS)
+        .optional()
+        .describe(
+          "The kind of the findings, where the call names them by kind",
+        ),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The ids or names of the objects or groups whose findings these are",
+        ),
+      gap: mm("The gap that check_document was called with, 1 unless given")
+        .min(0)
+        .max(50)
+        .optional(),
+      restore: z
+        .boolean()
+        .optional()
+        .describe("Whether to show findings that were let stand again"),
+    },
+    readOnly: false,
+    run: (workspace, { keys, kind, ids, gap, restore }) => {
+      const document = workspace.history.document;
+      for (const key of keys ?? []) {
+        if (!knownKey(document, key)) {
+          throw new DocumentError(
+            `${key} is no key of a finding of this document; check_document gives them.`,
+          );
+        }
+      }
+      const report = checkReport(
+        document,
         workspace.machines?.() ?? [],
-      ),
-      lengths: processLengths(workspace.history.document).map(
-        ({ process, length }) => ({
-          process,
-          mm: Math.round(length * 10) / 10,
-        }),
-      ),
-      time: timeOf(workspace.history.document),
-    }),
+        gap === undefined ? {} : { gap },
+      );
+      const about = ids === undefined ? null : partsAbout(document, ids);
+      const chosen =
+        kind === undefined && about === null
+          ? [...(keys ?? [])]
+          : [
+              ...(keys ?? []),
+              ...(restore ? report.accepted : report.findings)
+                .filter(
+                  (finding) => kind === undefined || finding.kind === kind,
+                )
+                .flatMap((finding) => finding.places)
+                .filter(
+                  (place) =>
+                    about === null || place.ids.some((id) => about.has(id)),
+                )
+                .map((place) => place.key),
+            ];
+      if (restore) {
+        const edit = restoreEdit(
+          document,
+          keys === undefined && kind === undefined && ids === undefined
+            ? undefined
+            : chosen,
+        );
+        if (edit) {
+          step(workspace, edit.label, edit.operations);
+        }
+        return { restored: edit !== null, keys: chosen };
+      }
+      if (chosen.length === 0) {
+        throw new DocumentError(
+          "No finding of the check has these keys, this kind or these objects; check_document lists them.",
+        );
+      }
+      const edit = acknowledgeEdit(document, chosen);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      return { accepted: chosen.length, keys: chosen };
+    },
+  }),
+  tool({
+    name: "reserve_area",
+    title: "Keep an area free",
+    description:
+      "Keeps an area of the material free, such as where a clamp holds it, a hole or a flaw of the board, or the place of a part still to come: a rectangle at x, y (its top left corner) of width and height, or the objects of ids, which become such areas. An area kept free is a helper: it shows on the canvas in purple and is never lasered, but the check reports any part on it or nearer than the gap, and nest_objects lays no part there. update_object with reserved: false makes it a plain helper again. Returns the ids.",
+    input: {
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      width: mm("The width").positive().optional(),
+      height: mm("The height").positive().optional(),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "The ids or names of objects or groups to keep free instead of a rectangle",
+        ),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { x, y, width, height, ids, name, layer }) => {
+      const document = workspace.history.document;
+      if (ids) {
+        const parts = idsOf(document, ids);
+        step(
+          workspace,
+          parts.length === 1 ? "Keep an area free" : "Keep areas free",
+          parts.map((id) => ({
+            type: "update-object" as const,
+            id,
+            patch: { helper: true, reserved: true },
+          })),
+        );
+        return { ids: parts };
+      }
+      if (
+        x === undefined ||
+        y === undefined ||
+        width === undefined ||
+        height === undefined
+      ) {
+        throw new DocumentError(
+          "An area to keep free needs x, y, width and height, or the ids of objects.",
+        );
+      }
+      const id = newId(document, "reserved");
+      if (name !== undefined) {
+        checkFreeName(document, name, id);
+      }
+      const target = targetLayer(document, layer);
+      step(workspace, "Keep an area free", [
+        {
+          type: "add-object",
+          layer: target,
+          index: (document.layers.find((each) => each.id === target) as Layer)
+            .objects.length,
+          object: {
+            id,
+            name: name ?? id,
+            kind: "rect",
+            transform: [1, 0, 0, 1, x, y],
+            width,
+            height,
+            cornerRadius: 0,
+            style: DEFAULT_STYLE,
+            process: null,
+            helper: true,
+            reserved: true,
+          },
+        },
+      ]);
+      return { ids: [id] };
+    },
   }),
   tool({
     name: "order_cuts",
@@ -1124,14 +1974,17 @@ export const TOOLS: readonly Tool[] = [
       "Puts the objects of each layer that cuts in the order the laser cuts best: the holes and inner parts of a part before the part, which would fall and move once cut free, and from each to the nearest next, which keeps the moves short. Returns whether the order changed, and the time of the job after it.",
     input: {},
     readOnly: false,
-    run: (workspace) => {
+    run: async (workspace) => {
       const edit = cutOrderEdit(workspace.history.document);
       if (edit) {
         step(workspace, edit.label, edit.operations);
       }
       return {
         changed: edit !== null,
-        time: timeOf(workspace.history.document),
+        time: await (workspace.work ?? inlineWork).run("time", {
+          document: leanDocument(workspace.history.document),
+          machines: workspace.machines?.() ?? [],
+        }),
       };
     },
   }),
@@ -1173,7 +2026,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_shape",
     title: "Add a shape",
     description:
-      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id.",
+      "Adds a rectangle (from its top left corner at x, y), an ellipse (around its centre at x, y), a path (SVG path data in mm, moved by x, y), or a parametric polygon (sides, radius) or star (points, outer, inner), centred at x, y, which keeps its numbers, to a layer, by default the top one that isn't locked. Returns its id, its layer and the box of what it draws: x, y, width and height in mm.",
     input: {
       kind: z.enum(["rect", "ellipse", "path", "polygon", "star", "hinge"]),
       slit: mm("How long a slit of a hinge is").positive().optional(),
@@ -1309,23 +2162,47 @@ export const TOOLS: readonly Tool[] = [
       const layer = targetLayer(document, args.layer);
       const index =
         document.layers.find((each) => each.id === layer)?.objects.length ?? 0;
-      step(workspace, `Add ${object.name}`, [
+      const after = step(workspace, `Add ${object.name}`, [
         { type: "add-object", object, layer, index },
       ]);
-      return { id, layer };
+      return { id, layer, ...boxAfter(after, [id]) };
     },
   }),
   tool({
     name: "update_object",
     title: "Change an object",
     description:
-      "Changes the position (x, y of its transform), the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. A picture given a width or a height alone keeps its proportions; rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer.",
+      "Changes the place, the size, the turn, the path, the style (fill, stroke, gradient), the name or the process of an object, which the call names by its id or its name. left and top place the box of what it draws; x and y move the origin of its transform instead, which is the top left corner of a rectangle or a picture, the middle of an ellipse and the origin of the points of a path or a text. width and height size the box of what it draws, for every kind: a rectangle changes that side alone, any other object given one alone keeps its proportions, and a path, an ellipse or a text is scaled from the top left corner of its box; transform_objects scales by a factor or a diameter, mirrors and turns. rotation turns any object to an angle about the middle of its box. A name is an alias that no other object or group has. A process of null takes that of its layer. With ids, or an id of a group or a layer, the change goes to all their objects as one step: left, top, width and height to the box of them all, which scales as one; the style, the process, whether locked or a helper and the tabs to each, the corner radius to each rectangle and the radii to each ellipse, which the answer names as skipped for the others; a name renames a group; a locked object keeps all but its lock, unless the call unlocks it, and the answer names it. Returns what changed and the box after it.",
     input: {
-      id: z.string(),
-      x: mm("The horizontal position").optional(),
-      y: mm("The vertical position").optional(),
-      width: mm("The width of a rectangle or a picture").positive().optional(),
-      height: mm("The height of a rectangle or a picture")
+      id: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the object; of a group or a layer, all its objects change",
+        ),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Ids or names of objects, groups or layers, all of whose objects change as one step, in place of id",
+        ),
+      x: mm(
+        "Where the origin of its transform goes across: the left edge of a rectangle or a picture, the middle of an ellipse, the origin of a path or a text",
+      ).optional(),
+      y: mm("Where the origin of its transform goes down, as x").optional(),
+      left: mm(
+        "Where the left edge of the box of what it draws goes",
+      ).optional(),
+      top: mm("Where the top edge of the box of what it draws goes").optional(),
+      width: mm(
+        "The width of the box of what it draws; a rectangle's own width",
+      )
+        .positive()
+        .optional(),
+      height: mm(
+        "The height of the box of what it draws; a rectangle's own height",
+      )
         .positive()
         .optional(),
       rotation: z
@@ -1366,6 +2243,12 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether the object only helps to draw, such as a line to measure from: it stays in the project, but no export, length of the cuts or check takes it",
         ),
+      reserved: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the object keeps an area of the material free, such as a clamp, a hole of the board or a place for a later part: it becomes a helper that is never lasered, and the check and the nesting treat what it covers as taken; false makes it a plain helper",
+        ),
       tabs: z
         .object({
           count: z.number().int().min(1).max(100),
@@ -1380,23 +2263,54 @@ export const TOOLS: readonly Tool[] = [
       ...shapeStyle,
     },
     readOnly: false,
-    run: (
-      workspace,
-      {
-        id,
+    run: (workspace, args) => {
+      const document = workspace.history.document;
+      if ((args.id === undefined) === (args.ids === undefined)) {
+        throw new DocumentError("Give id for one object, or ids for several.");
+      }
+      const named =
+        args.id === undefined
+          ? null
+          : namedOf(document, args.id, { layers: true });
+      // Several objects, a group or a layer change as one step.
+      if (named === null || named.kind !== "object") {
+        return updateMany(workspace, args.ids ?? [args.id as string], args);
+      }
+      const {
         x,
         y,
+        left,
+        top,
         rotation,
         fill,
         stroke,
         strokeWidth,
         gradient: shade,
         capHeight: caps,
+        reserved,
+        id: _id,
+        ids: _ids,
         ...rest
-      },
-    ) => {
-      const document = workspace.history.document;
-      const object = document.objects[objectId(document, id)] as DrawObject;
+      } = args;
+      const object = document.objects[named.id] as DrawObject;
+      // An area kept free is a helper; an object that is no helper keeps nothing free.
+      if (reserved === true) {
+        if (rest.helper === false) {
+          throw new DocumentError(
+            "An area kept free is a helper: it can't be reserved and no helper at once.",
+          );
+        }
+        rest.helper = true;
+      }
+      // A path, an ellipse or a text is scaled by the box of what it draws.
+      const scaled =
+        object.kind === "rect" || object.kind === "image"
+          ? null
+          : { width: rest.width, height: rest.height };
+      if (scaled) {
+        rest.width = undefined;
+        rest.height = undefined;
+      }
       if (caps !== undefined && object.kind !== "text") {
         throw new DocumentError(
           `${object.name} is no text: only a text has capitals.`,
@@ -1423,6 +2337,14 @@ export const TOOLS: readonly Tool[] = [
       // Tabs of null are none.
       if (rest.tabs === null) {
         patch.tabs = undefined;
+      }
+      if (reserved === true) {
+        patch.reserved = true;
+      } else if (
+        object.reserved !== undefined &&
+        (reserved === false || rest.helper === false)
+      ) {
+        patch.reserved = undefined;
       }
       // The rest of the change, once a text has its outline.
       const finish = () => {
@@ -1460,29 +2382,14 @@ export const TOOLS: readonly Tool[] = [
             ].map((value) => Math.round(value * 1e9) / 1e9 + 0);
           }
         }
-        if (
-          fill !== undefined ||
-          stroke !== undefined ||
-          strokeWidth !== undefined ||
-          shade !== undefined
-        ) {
-          // A fill colour takes the place of a gradient, unless the call gives one.
-          const next =
-            shade === undefined
-              ? fill === undefined
-                ? object.style.gradient
-                : null
-              : gradientOf(shade);
-          patch.style = {
-            fill: next
-              ? (next.stops[0]?.color as string)
-              : fill === undefined
-                ? object.style.fill
-                : fill,
-            stroke: stroke === undefined ? object.style.stroke : stroke,
-            strokeWidth: strokeWidth ?? object.style.strokeWidth,
-            ...(next === undefined ? {} : { gradient: next }),
-          };
+        const style = restyled(object.style, {
+          fill,
+          stroke,
+          strokeWidth,
+          shade,
+        });
+        if (style) {
+          patch.style = style;
         }
         const { formulas, ...plain } = patch as Record<string, unknown> & {
           formulas?: Record<FormulaKey, string | null>;
@@ -1500,6 +2407,25 @@ export const TOOLS: readonly Tool[] = [
             patch: plain as ObjectPatch,
           });
         }
+        const changed = Object.keys(patch);
+        if (scaled && (scaled.width ?? scaled.height) !== undefined) {
+          reshapeEdit(running, [object.id], {
+            ...scaled,
+            about: "top-left",
+          }).operations.forEach(run);
+          changed.push(
+            ...(["width", "height"] as const).filter(
+              (key) => scaled[key] !== undefined,
+            ),
+          );
+        }
+        if (left !== undefined || top !== undefined) {
+          placeEdit(running, [object.id], left, top).forEach(run);
+          changed.push(
+            ...(left === undefined ? [] : ["left"]),
+            ...(top === undefined ? [] : ["top"]),
+          );
+        }
         for (const [key, formula] of Object.entries(formulas ?? {})) {
           const edit = formulaEdit(
             running,
@@ -1512,8 +2438,13 @@ export const TOOLS: readonly Tool[] = [
           }
           edit.operations.forEach(run);
         }
-        step(workspace, `Change ${object.name}`, operations);
-        return { id: object.id, changed: Object.keys(patch) };
+        const after = step(workspace, `Change ${object.name}`, operations);
+        const box = boxOfIds(after, [object.id]);
+        return {
+          id: object.id,
+          changed,
+          ...(box ? { box: boxReport(box) } : {}),
+        };
       };
       // Other words, size, layout or font give a text its outline anew, in its font.
       if (
@@ -1556,44 +2487,429 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "transform_objects",
+    title: "Scale, mirror or turn objects",
+    description:
+      "Scales, mirrors or turns objects, groups or the objects of layers, any kind, as one step, about the middle of the box of what they draw unless said. The size: by a factor (scale), or to a width or a height of that box (one alone keeps the proportions, both stretch), or to the diameter of their round part (the circle that fits their largest outline, such as the outer diameter of a bauble without its hanger, as measure finds it). mirror flips them side to side (horizontal), upside down (vertical) or both; rotate turns them by degrees, clockwise on the screen. about keeps a corner or an edge of the box where it is, point a place on the artboard; with each, each object or group changes on its own about its own box, such as several baubles each to 80 mm. A locked object stays as it is. Returns the box of each after it, in mm, and its factors.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe(
+          "Ids or names of objects, of groups or of layers, which stand for all their objects",
+        ),
+      scale: z
+        .number()
+        .positive()
+        .optional()
+        .describe("The factor of the size, such as 2 for twice as large"),
+      width: mm("The width of the box of what they draw after it")
+        .positive()
+        .optional(),
+      height: mm("The height of the box of what they draw after it")
+        .positive()
+        .optional(),
+      diameter: mm("The diameter of their round part after it")
+        .positive()
+        .optional(),
+      about: z
+        .enum(ANCHORS)
+        .optional()
+        .describe(
+          "The point of the box that stays where it is, centre unless given",
+        ),
+      point: z
+        .object({ x: mm("Across"), y: mm("Down") })
+        .optional()
+        .describe("A place on the artboard that stays where it is, for all"),
+      mirror: z
+        .enum(["horizontal", "vertical", "both"])
+        .optional()
+        .describe("Side to side (horizontal), upside down (vertical) or both"),
+      rotate: z
+        .number()
+        .min(-360)
+        .max(360)
+        .optional()
+        .describe("The degrees to turn by, clockwise on the screen"),
+      each: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each object or group changes on its own, about its own box; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, point, ...reshape }) => {
+      const document = workspace.history.document;
+      const done = reshapeEdit(document, idsOf(document, ids, true), {
+        ...reshape,
+        point: point && [point.x, point.y],
+      });
+      return reshapeReport(
+        step(workspace, done.label, [...done.operations]),
+        done,
+      );
+    },
+  }),
+  tool({
     name: "remove_objects",
     title: "Remove objects",
     description:
-      "Removes the objects with the ids, as one step that undo takes back.",
-    input: { ids: z.array(z.string()).min(1).describe("Ids or names") },
+      "Removes the objects with the ids or names, and groups with all their objects, as one step that undo takes back.",
+    input: { ids: z.array(z.string()).min(1).describe(GROUPED) },
     readOnly: false,
     run: (workspace, { ids }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
-      step(
-        workspace,
-        `Remove ${found.length} object(s)`,
-        found.map((id) => ({ type: "remove-object", id })),
-      );
+      const found = idsOf(document, ids);
+      step(workspace, `Remove ${found.length} object(s)`, [
+        ...found.map((id): Operation => ({ type: "remove-object", id })),
+        // A group that holds nothing then goes as well.
+        ...emptiedGroups(document, found).map(
+          (id): Operation => ({ type: "remove-group", id }),
+        ),
+      ]);
       return { removed: found };
+    },
+  }),
+  tool({
+    name: "list_materials",
+    title: "List the materials",
+    description:
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const library = libraryOf(workspace);
+      const document = workspace.history.document;
+      const chosen = chosenMaterial(document, library);
+      const own = chosen?.material;
+      return {
+        materials: library.map(materialEntry),
+        drawing: chosen
+          ? {
+              id: chosen.id,
+              name: chosen.name,
+              inLibrary: !!own,
+              // The preset that each layer's values are, or null for values of its own.
+              layers: own
+                ? document.layers.map((layer) => {
+                    const preset = matchingPreset(own, layer);
+                    return {
+                      id: layer.id,
+                      process: layer.process,
+                      preset: preset ? (preset.name ?? "standard") : null,
+                    };
+                  })
+                : [],
+            }
+          : null,
+      };
     },
   }),
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets what the laser does on each layer for a material, by the process of the layer: the power, the speed and the passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. The materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}. They are starting values: a test grid of the material tells the best. Returns the layers set.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Returns the layers set.`,
     input: {
-      material: z.enum(
-        MATERIALS.map((each) => each.id) as [string, ...string[]],
-      ),
+      material: z
+        .string()
+        .describe("The id of a material, as list_materials names it"),
     },
     readOnly: false,
     run: (workspace, { material }) => {
       const made = materialEdit(
         workspace.history.document,
-        materialOf(material) as Material,
+        materialById(workspace, material),
       );
       step(workspace, made.label, made.operations);
       return {
-        layers: made.operations.map(
-          (operation) => (operation as { id: string }).id,
+        layers: made.operations.flatMap((operation) =>
+          operation.type === "update-layer" ? [operation.id] : [],
         ),
       };
+    },
+  }),
+  tool({
+    name: "add_material",
+    title: "Add a material",
+    description:
+      "Adds a material of the user's own to the library, which holds for every project: its name, its thickness, its kerf where it is cut, and the standard values of its processes; from takes those of another material first, which the values given then change. Returns its id, such as own-oak-4-mm.",
+    input: {
+      name: z.string().min(1).max(MAX_MATERIAL_NAME),
+      thickness: mm("The thickness").positive().max(MAX_THICKNESS),
+      kerf: mm("The width that a cut burns away, 0 for none")
+        .min(0)
+        .max(2)
+        .optional(),
+      laser: processValues.optional(),
+      from: z
+        .string()
+        .optional()
+        .describe("The id of a material whose values it starts from"),
+    },
+    readOnly: false,
+    run: (workspace, { name, thickness, kerf, laser, from }) => {
+      const library = changingLibrary(workspace);
+      const base = from ? materialById(workspace, from) : null;
+      const values = patchedLaser(base?.laser ?? {}, laser);
+      if (Object.keys(values).length === 0) {
+        throw new DocumentError(
+          "A new material needs the values of one process at least, or a material to start from.",
+        );
+      }
+      const given = kerf ?? base?.kerf;
+      const made = library.add(name, {
+        thickness,
+        laser: values,
+        ...(given ? { kerf: given } : {}),
+      });
+      return { id: made.id, name: made.name.en };
+    },
+  }),
+  tool({
+    name: "update_material",
+    title: "Change a material",
+    description:
+      "Changes a material of the library: its name, its thickness, its kerf, or the standard values of its processes, null taking a process away. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+    input: {
+      id: z.string(),
+      name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
+      thickness: mm("The thickness").positive().max(MAX_THICKNESS).optional(),
+      kerf: mm("The width that a cut burns away, 0 for none")
+        .min(0)
+        .max(2)
+        .optional(),
+      laser: processValues.optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, name, thickness, kerf, laser }) => {
+      const library = changingLibrary(workspace);
+      const { kerf: before, ...material } = materialById(workspace, id);
+      const next = kerf === undefined ? before : kerf || undefined;
+      library.save({
+        ...material,
+        ...(name === undefined ? {} : { name: { en: name, de: name } }),
+        ...(thickness === undefined ? {} : { thickness }),
+        ...(next === undefined ? {} : { kerf: next }),
+        laser: patchedLaser(material.laser, laser),
+      });
+      return { id };
+    },
+  }),
+  tool({
+    name: "remove_material",
+    title: "Delete a material",
+    description:
+      "Deletes a material from the user's library: one of the user's own goes for good, with its presets and example photos; one of Promptline's is hidden until restore_materials. A drawing that names it keeps its values and its name.",
+    input: { id: z.string() },
+    readOnly: false,
+    run: (workspace, { id }) => {
+      changingLibrary(workspace).remove(id);
+      return { removed: id };
+    },
+  }),
+  tool({
+    name: "restore_materials",
+    title: "Restore Promptline's materials",
+    description:
+      "Brings Promptline's materials back as they came: those deleted, and those changed, presets and example photos of them included. The user's own materials stay.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      changingLibrary(workspace).restore();
+      return { materials: libraryOf(workspace).length };
+    },
+  }),
+  tool({
+    name: "save_preset",
+    title: "Save a layer's values as a preset",
+    description:
+      "Keeps what the laser does on a layer, or on a cell of a material test, its power, speed and passes, and for a cut its kerf, as a preset of the process under a name, such as Dark, in place of a preset of the same name: of the material named, else the one that the cell's test tests, else the drawing's. The layers panel then offers it for every layer of that process.",
+    input: {
+      layer: z
+        .string()
+        .optional()
+        .describe("The id or the name of the layer, where no cell is named"),
+      cell: z
+        .string()
+        .optional()
+        .describe(
+          "The id of a cell of a material test, as make_material_test returns them",
+        ),
+      name: z.string().min(1).max(MAX_PRESET_NAME),
+      material: z
+        .string()
+        .optional()
+        .describe("The id of the material, else the test's or the drawing's"),
+    },
+    readOnly: false,
+    run: (workspace, { layer: ref, cell, name, material: id }) => {
+      const library = changingLibrary(workspace);
+      const document = workspace.history.document;
+      const found = cell ? testCellOf(document, cell) : null;
+      if (cell && !found) {
+        throw new DocumentError(
+          `${cell} is no cell of a material test: name a square or a circle of a grid that make_material_test made.`,
+        );
+      }
+      if (!(found || ref)) {
+        throw new DocumentError(
+          "Name the layer whose values to keep, or the cell of a material test.",
+        );
+      }
+      const material = materialFor(workspace, id ?? found?.material?.id);
+      const layer = found ? found.layer : layerNamed(document, ref as string);
+      if (!(MATERIAL_PROCESSES as readonly Process[]).includes(layer.process)) {
+        throw new DocumentError(
+          `The layer ${layer.name} has no process of the laser; a preset is of cut, score, engrave-vector or engrave-raster.`,
+        );
+      }
+      if (!layer.laser) {
+        throw new DocumentError(
+          `The layer ${layer.name} has no values of the laser to keep: set them first.`,
+        );
+      }
+      const made = withPreset(
+        material,
+        layer.process,
+        name,
+        layer.laser,
+        layer.kerf,
+      );
+      library.save(made.material);
+      return {
+        material: material.id,
+        process: layer.process,
+        preset: { id: made.preset.id, name: made.preset.name },
+      };
+    },
+  }),
+  tool({
+    name: "apply_preset",
+    title: "Apply a preset to layers",
+    description:
+      "Sets layers to a preset of their process, by its name, such as Dark, or standard for the material's own values, of the drawing's material unless another is named: their power, speed and passes, and for a cut the kerf where the preset has one; as one step.",
+    input: {
+      layers: z
+        .array(z.string())
+        .min(1)
+        .describe("The ids or the names of the layers"),
+      preset: z.string().min(1),
+      material: z
+        .string()
+        .optional()
+        .describe("The id of the material, else the drawing's"),
+    },
+    readOnly: false,
+    run: (workspace, { layers, preset: name, material: id }) => {
+      const material = materialFor(workspace, id);
+      const document = workspace.history.document;
+      const operations = layers.flatMap((ref) => {
+        const layer = layerNamed(document, ref);
+        const preset = presetNamed(material, layer.process, name);
+        if (!preset) {
+          throw new DocumentError(
+            `${material.name.en} has no preset ${name} for ${layer.process}, the process of ${layer.name}: list_materials names its presets.`,
+          );
+        }
+        return presetEdit(document, layer.id, material, preset.id).operations;
+      });
+      step(
+        workspace,
+        `Apply the preset ${name} of ${material.name.en}`,
+        operations,
+      );
+      return { layers: operations.length };
+    },
+  }),
+  tool({
+    name: "rename_preset",
+    title: "Rename a preset",
+    description:
+      "Gives a preset of the user's another name, which no other preset of its process has, or with remove deletes it; of the drawing's material unless another is named.",
+    input: {
+      process: z.enum(MATERIAL_PROCESSES),
+      preset: z.string().min(1).describe("Its name or id"),
+      name: z
+        .string()
+        .min(1)
+        .max(MAX_PRESET_NAME)
+        .optional()
+        .describe("The new name"),
+      remove: z.boolean().optional().describe("Deletes the preset"),
+      material: z
+        .string()
+        .optional()
+        .describe("The id of the material, else the drawing's"),
+    },
+    readOnly: false,
+    run: (
+      workspace,
+      { process: chosen, preset: ref, name, remove, material: id },
+    ) => {
+      const library = changingLibrary(workspace);
+      const material = materialFor(workspace, id);
+      const preset = presetNamed(material, chosen, ref);
+      if (!preset?.name) {
+        throw new DocumentError(
+          `${material.name.en} has no preset ${ref} of the user's for ${chosen}.`,
+        );
+      }
+      if (remove) {
+        library.save(withoutPreset(material, chosen, preset.id));
+        return { removed: preset.name };
+      }
+      if (name === undefined) {
+        throw new DocumentError("Give the new name, or remove: true.");
+      }
+      library.save(renamedPreset(material, chosen, preset.id, name));
+      return { renamed: preset.name, name };
+    },
+  }),
+  tool({
+    name: "add_material_sample",
+    title: "Keep an example photo of a material",
+    description:
+      "Keeps an example photo of a material of the library, which the recognition of a photo of the bed compares with from then on, so that it suggests the user's own material: from the photo of the bed under the drawing, the rectangle given in mm on the artboard, else the zone where material was found, else the whole photo; or from a picture file that the user sent with a message of the chat, its middle. A photo of the bed under the fill light is the better example. Returns how many the material has.",
+    input: {
+      material: z.string().describe("The id of the material"),
+      file: z
+        .string()
+        .optional()
+        .describe("The path of a PNG or JPEG sent with the chat"),
+      x: mm("The left edge of the part of the bed photo").optional(),
+      y: mm("The top edge").optional(),
+      width: mm("The width").positive().optional(),
+      height: mm("The height").positive().optional(),
+    },
+    readOnly: false,
+    run: (workspace, { material, file, x, y, width, height }) => {
+      const library = changingLibrary(workspace);
+      let made: Material;
+      if (file) {
+        if (!workspace.attachment) {
+          throw new DocumentError(
+            "This client has no files of the chat: only Promptline's chat sends them.",
+          );
+        }
+        made = library.sampleFromFile(material, workspace.attachment(file));
+      } else {
+        const marked =
+          x !== undefined &&
+          y !== undefined &&
+          width !== undefined &&
+          height !== undefined
+            ? { x, y, width, height }
+            : null;
+        made = library.sampleFromBed(
+          material,
+          workspace.history.document.bed,
+          marked,
+        );
+      }
+      // The material has the example photo just kept, at least.
+      return { material, samples: (made.samples as readonly unknown[]).length };
     },
   }),
   tool({
@@ -1700,17 +3016,16 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the objects, else all of them"),
+        .describe(
+          "Ids or names of the objects or their groups, else all of them",
+        ),
     },
     readOnly: false,
     run: (workspace, { name, ids }) => {
       const document = workspace.history.document;
       const saved = templatesOf(workspace).save(
         name,
-        templateOf(
-          document,
-          (ids ?? []).map((each) => objectId(document, each)),
-        ),
+        templateOf(document, idsOf(document, ids ?? [])),
       );
       return { name: saved.name, ...templateFields(saved.document) };
     },
@@ -1725,14 +3040,16 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the design, else all objects"),
+        .describe(
+          "Ids or names of the objects of the design or their groups, else all objects",
+        ),
     },
     readOnly: false,
     run: (workspace, { count, ids }) => {
       const document = workspace.history.document;
       const made = startVariantsEdit(
         document,
-        (ids ?? []).map((ref) => objectId(document, ref)),
+        idsOf(document, ids ?? []),
         count as 2 | 3,
       );
       if (typeof made === "string") {
@@ -1751,12 +3068,12 @@ export const TOOLS: readonly Tool[] = [
       "Puts objects into a variant as one step, each moved across by as far as the place of the variant lies from where it is: objects drawn on the artboard into the place of B or C beside it, or from one variant into another. Returns their ids.",
     input: {
       variant: z.enum(VARIANTS),
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { variant, ids }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const made = putInVariantEdit(document, found, variant);
       step(workspace, made.label, made.operations);
       return { ids: found };
@@ -1787,7 +3104,7 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the design"),
+        .describe("Ids or names of the objects of the design, or of its group"),
       lines: z.string().optional().describe("The names, or a table of orders"),
       file: z
         .string()
@@ -1805,9 +3122,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, lines, file, onPieces }) => {
       const document = workspace.history.document;
-      const design = (ids ?? Object.keys(document.objects)).map((each) =>
-        objectId(document, each),
-      );
+      const design = idsOf(document, ids ?? Object.keys(document.objects));
       if (file !== undefined && !workspace.attachment) {
         throw new DocumentError("Only the chat of Promptline sends files.");
       }
@@ -1853,6 +3168,205 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "personalize_design",
+    title: "Personalise a design for a list of names",
+    description: `Makes the same design once for each name of a list, such as a Christmas bauble with another name on each: use it, rather than copies and booleans by hand, wherever the name is a text of the design. The template (a group, or the objects of the design) takes the first name, a copy each other, each a group named after its name. The name takes the place of the words of the text named by text (the only text of the design, or the one whose words are the name of a column, unless given), in their font and in the middle of where they were: as large as they were, smaller where it is longer, so that it never runs over their width (fit box; width gives a wider room in mm), or over a closed shape of the design (fit shape, in its middle; the smallest shape around the text unless shape names one); fit none keeps their size whatever the length. A text along a curve or bent by a radius stays on it. rows fill several texts, a column each: a text whose words are the name of a column, or that says {Column}, takes it by itself, and columns gives the others; file reads the names, or a table with a first line of columns, from a file of the chat, such as a CSV. The copies are nested by their shapes onto the plates beside the app, which shows each copy and each way as it comes; all of it is one step that undo takes back. With nest false they go in rows at once; with plates false onto the first plate only; with onPieces onto the pieces that the camera of the X1 found on the bed. With preview, nothing changes: it only says what would become of the names. Returns how many names; those that kept less than ${SHRUNK * 100} % of the size, in percent; those with characters that the font lacks, which would draw as empty boxes (tell the user, or take another font); those that didn't fit into their shape and took the width of the words instead; and, once made, each copy with its group, how many no plate took, and how many plates the drawing takes.`,
+    input: {
+      template: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the objects of the design, or of its group"),
+      text: z
+        .string()
+        .optional()
+        .describe("Id or name of the text of the design that takes the names"),
+      names: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(MAX_SERIES)
+        .optional()
+        .describe("The names, a copy for each"),
+      rows: z
+        .array(z.record(z.string(), z.string()))
+        .min(1)
+        .max(MAX_SERIES)
+        .optional()
+        .describe(
+          'Rows of a table, a copy for each, each with the value of each column, such as {"Name": "Anna", "Datum": "24.12."}',
+        ),
+      file: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a file of the chat with the names, one per line, or a table, such as a CSV",
+        ),
+      columns: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe(
+          "The column of the rows that each text takes, by the id or the name of the text",
+        ),
+      fit: z
+        .enum(["box", "shape", "none"])
+        .optional()
+        .describe(
+          "Into the width of the words (box, unless given), into a closed shape (shape), or at their size (none)",
+        ),
+      width: mm(
+        "The width that the names fit into, that of the words of the text unless given",
+      )
+        .positive()
+        .optional(),
+      shape: z
+        .string()
+        .optional()
+        .describe(
+          "Id or name of the closed shape that the names fit into with fit shape",
+        ),
+      margin: mm("The space from the edge of the shape, 2 unless given")
+        .nonnegative()
+        .optional(),
+      nest: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the copies are nested by their shapes, true unless given; false lays them in rows at once",
+        ),
+      plates: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether what doesn't fit goes onto further plates, true unless given",
+        ),
+      onPieces: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each name goes onto a piece of its own that the camera of the X1 found on the bed, false unless given",
+        ),
+      preview: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether only to say what would become of the names, false unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (
+      workspace,
+      {
+        template,
+        text,
+        names,
+        rows,
+        file,
+        columns,
+        fit,
+        width,
+        shape,
+        margin,
+        nest,
+        plates,
+        onPieces,
+        preview,
+      },
+    ) => {
+      const document = workspace.history.document;
+      const design = idsOf(document, template);
+      const objectOf = (ref: string) =>
+        namedOf(document, ref, { groups: false }).id;
+      const main = text === undefined ? undefined : objectOf(text);
+      if (file !== undefined && !workspace.attachment) {
+        throw new DocumentError("Only the chat of Promptline sends files.");
+      }
+      // A plain list fills the first placeholder of the text, else the column Name.
+      const column =
+        placeholders(document, main ? [main] : design)[0] ?? NAME_COLUMN;
+      const table: readonly SeriesRow[] =
+        file !== undefined
+          ? nameTable(
+              new TextDecoder().decode(
+                (workspace.attachment as (file: string) => Uint8Array)(file),
+              ),
+              columnHints(document, design),
+              [NAME_COLUMN, ...placeholders(document, design)],
+            ).rows
+          : (rows ?? (names ?? []).map((name) => ({ [column]: name })));
+      const ask = {
+        design,
+        text: main,
+        rows: table,
+        texts: columns
+          ? Object.fromEntries(
+              Object.entries(columns).map(([ref, each]) => [
+                objectOf(ref),
+                each,
+              ]),
+            )
+          : undefined,
+        fit: (fit === "none"
+          ? { kind: "none" }
+          : { kind: "box", width }) as PersonalFit,
+      };
+      let request = personalRequest(document, ask);
+      if (fit === "shape") {
+        const around =
+          shape === undefined
+            ? shapesAround(document, request.design, request.text)[0]
+            : objectOf(shape);
+        if (around === undefined) {
+          throw new DocumentError(
+            `${document.objects[request.text]?.name} lies in no closed shape of the design: name one with shape, or fit the names into the width of its words.`,
+          );
+        }
+        request = personalRequest(document, {
+          ...ask,
+          text: request.text,
+          fit: { kind: "shape", shape: around, margin },
+        });
+      }
+      const system = workspace.fonts
+        ? (family: string) => (workspace.fonts as FontSource).bytes(family)
+        : undefined;
+      if (preview) {
+        return planProblems(
+          await planOf(workspace.work ?? inlineWork, document, request, system),
+        );
+      }
+      const outcome = await personalShown(
+        nestingOf(workspace),
+        workspace.history,
+        {
+          request,
+          fonts: await personalFonts(document, request, system),
+          layout: onPieces ? "pieces" : nest === false ? "rows" : "nest",
+          limit: plates === false ? 1 : undefined,
+        },
+        (look) => workspace.progress?.(look),
+        (made) => step(workspace, made.label, made.operations),
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The series ended before its result, as the user pressed Escape or the drawing changed meanwhile, so nothing changed; make it again if the user still wants it.",
+        );
+      }
+      const made = outcome.result;
+      return {
+        ...planProblems(made.lines),
+        copies: made.copies,
+        left: made.left,
+        plates: made.plates,
+        ...(made.unplaced
+          ? {
+              unplaced: made.unplaced,
+              empty: made.empty,
+              smaller: made.smaller,
+            }
+          : {}),
+      };
+    },
+  }),
+  tool({
     name: "add_registration_marks",
     title: "Add registration marks",
     description:
@@ -1881,7 +3395,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
         .positive()
         .optional(),
@@ -1889,7 +3403,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, distance }) => {
       const document = workspace.history.document;
-      const own = ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, ids);
       if (!workspace.geometry) {
         throw new DocumentError(
           "This takes the window of Promptline, which computes the geometry.",
@@ -1922,7 +3436,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Weeds a design of vinyl, named by ids or names: a frame around it at the margin, and lines through the empty space between its parts, across, down or both, halfway between two parts that lie one above the other or side by side, which run from the frame to the frame but stop the margin before any part, so that the waste around the design peels off in pieces. The frame and the lines come as a group on the layer that cuts the design, else the first layer that cuts, else a new one. Returns the group, the frame and the lines.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       margin: mm(
         "How far the frame and the lines keep from the parts, 3 unless given",
       )
@@ -1939,14 +3453,10 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, margin, lines }) => {
       const document = workspace.history.document;
-      const made = weedingEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        {
-          margin: margin ?? DEFAULT_WEEDING.margin,
-          lines: lines ?? DEFAULT_WEEDING.lines,
-        },
-      );
+      const made = weedingEdit(document, idsOf(document, ids), {
+        margin: margin ?? DEFAULT_WEEDING.margin,
+        lines: lines ?? DEFAULT_WEEDING.lines,
+      });
       step(workspace, made.label, made.operations);
       const [frame, path] = made.ids;
       return { group: made.group, frame, lines: path ?? null };
@@ -1958,7 +3468,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Fills a sheet at the top left of the artboard with copies of a sticker, named by ids or names: its print and its closed contour that cuts, the smallest one around the print where none is named. As many as fit within the edges at the gap, in rows shifted against each other and turned a quarter where that fits more; the sticker gives way to its copies, each a group. cut through cuts each sticker out through its backing, a loose piece, with a peel tab, a peel border or none; cut kiss kiss cuts them on the sheet and cuts its border through around them. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. Registration marks at the corners of the sheet where the sticker is printed. Returns how many stickers, whether they turned, and the ids added.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       size: z
         .enum(SHEET_SIZES)
         .optional()
@@ -2003,7 +3513,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, input) => {
       const document = workspace.history.document;
-      const own = input.ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, input.ids);
       if (
         input.size === "custom" &&
         (input.width === undefined || input.height === undefined)
@@ -2043,7 +3553,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Helps closed shapes, named by ids or names, peel as die-cut stickers that the C1 cuts through their backing. kind tab: the outline cut through gets a small round tab at its sharpest corner under 120°, else at its point farthest to the lower right, and a kiss cut across the tab's base closes the shape's own contour; a tab keeps 1 mm from the other outlines that cut, or takes the next spot; a shape where none fits stays. kind border: the shape becomes the kiss cut, and its outline at the distance is cut through. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. One step. Returns the ids added or moved, and the names of the shapes without a tab.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       kind: z
         .enum(["tab", "border"])
         .optional()
@@ -2064,7 +3574,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (workspace, { ids, kind, width, depth, border }) => {
       const document = workspace.history.document;
-      const own = ids.map((ref) => objectId(document, ref));
+      const own = idsOf(document, ids);
       const help: PeelHelp =
         kind === "border"
           ? { kind, border: border ?? DEFAULT_BORDER }
@@ -2109,7 +3619,7 @@ export const TOOLS: readonly Tool[] = [
       margin: z.number().min(0).optional().describe("The markup in percent"),
     },
     readOnly: true,
-    run: (workspace, { quantity, ...given }) => {
+    run: async (workspace, { quantity, ...given }) => {
       const base = workspace.rates?.() ?? DEFAULT_RATES;
       const rates: Rates = {
         hourlyRate: given.hourlyRate ?? base.hourlyRate,
@@ -2117,7 +3627,12 @@ export const TOOLS: readonly Tool[] = [
         materialPrice: given.materialPrice ?? base.materialPrice,
         margin: given.margin ?? base.margin,
       };
-      const price = priceOf(workspace.history.document, rates, quantity ?? 1);
+      // Off the main process: the time of the job of a large design takes long.
+      const price = await (workspace.work ?? inlineWork).run("price", {
+        document: leanDocument(workspace.history.document),
+        rates,
+        quantity: quantity ?? 1,
+      });
       if (!price) {
         throw new DocumentError(
           "The design has no part that the machine makes.",
@@ -2321,9 +3836,12 @@ export const TOOLS: readonly Tool[] = [
     name: "add_dimensions",
     title: "Add dimension lines",
     description:
-      "Adds dimension lines to objects, as in a workshop drawing: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. Returns the group of the dimension lines.",
+      "Adds dimension lines to objects, as in a workshop drawing for the user to see: their width above them and their height to their left, each with its length in mm, as helpers on a layer of their own that no export takes, grouped. To read a size yourself, measure does it without adding anything. Returns the group of the dimension lines and the box that they measure: x, y, width and height in mm.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names of the objects"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of the objects, or of their groups"),
       offset: z
         .number()
         .min(2)
@@ -2339,93 +3857,210 @@ export const TOOLS: readonly Tool[] = [
           const document = workspace.history.document;
           const made = dimensionEdit(
             document,
-            ids.map((each) => objectId(document, each)),
+            idsOf(document, ids),
             (words, size) => outlineOf(font, words, size, {}),
             (mm) => `${Math.round(mm * 10) / 10} mm`,
             DIMENSION_LAYERS[0],
             offset,
           );
           step(workspace, made.label, made.operations);
-          return { group: made.group };
+          // The numbers that the lines show, for the agent to read.
+          const hundredth = (value: number) => Math.round(value * 100) / 100;
+          return {
+            group: made.group,
+            x: hundredth(made.box.x),
+            y: hundredth(made.box.y),
+            width: hundredth(made.box.width),
+            height: hundredth(made.box.height),
+          };
         },
       ),
   }),
   tool({
-    name: "add_test_grid",
-    title: "Add a test grid of a material",
+    name: "measure",
+    title: "Measure objects",
     description:
-      "Adds a test grid for a new material: a square of each power with each speed, each on a layer of its own whose laser has those values, labelled with the powers down the side and the speeds along the top. Engraved or cut once, it shows which values suit the material; the layer of the best square has them. Without powers and speeds it takes those that a process starts with. Returns the group.",
+      "Measures what is drawn, without adding anything to the drawing. For each object, group or layer named: its box on the artboard in mm (x of its left edge, y of its top edge, width, height), by its outline, not by the handles of its curves. With diameter, also the diameter of its round part: the circle that fits its largest closed outline best, such as the outer diameter of a bauble without its hanger, with its middle and how round it is (1 for a circle; below 0.6 it isn't round). Several also as one box (together); two also how far apart they are (apart): outline to outline, which is the gap that nesting keeps and 0 where they cross, middle to middle, and whether they overlap. With free, the largest empty upright rectangle of a plate, clear of every object and on the first plate within the material zone, to about a 400th of the plate: whether the rest of the material grew.",
     input: {
-      process: process.describe("What the squares test, cut, score or engrave"),
-      powers: z.array(z.number().min(1).max(100)).min(1).max(10).optional(),
-      speeds: z.array(z.number().min(0.1).max(1000)).min(1).max(10).optional(),
-      x: mm("The left edge").optional(),
-      y: mm("The top edge").optional(),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Ids or names of objects, groups or layers, each measured on its own",
+        ),
+      diameter: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to also fit the diameter of the round part of each, false unless given",
+        ),
+      free: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "A plate, counted from 1, whose largest empty rectangle to find",
+        ),
+    },
+    readOnly: true,
+    run: (workspace, { ids, diameter, free }) => {
+      const document = workspace.history.document;
+      if (!ids?.length && free === undefined) {
+        throw new DocumentError(
+          "Name the objects, groups or layers to measure, or the plate whose free rectangle to find.",
+        );
+      }
+      if (free !== undefined && free > platesOf(document)) {
+        throw new DocumentError(
+          `The drawing takes ${platesOf(document)} plate(s), so there is no plate ${free}.`,
+        );
+      }
+      return measureReport(document, ids ?? [], {
+        diameter,
+        free: free === undefined ? undefined : free - 1,
+      });
+    },
+  }),
+  tool({
+    name: "make_material_test",
+    title: "Make a material test",
+    description:
+      "Lays out a material test as one step, as xTool Studio's material test array does: a cell of each power with each speed, each on a layer of its own whose laser has those values, so that the export to xTool Studio and the SVG keep them; the powers down the side and the speeds along the top as engraved labels, under the material's name. An engraving fills squares, a score draws them, a cut cuts circles. Unless given, the ranges go from half to one and a half times the standard values of the material, the drawing's unless named, in 5 steps each; without a material, wide ranges. Promptline never lasers it: the user does in xTool Studio and names the best cell, whose values save_preset keeps by its cell id. Returns the group and each cell with its id, power, speed and passes.",
+    input: {
+      process: z
+        .enum(TEST_PROCESSES)
+        .describe("What the cells test: engrave-vector, score or cut"),
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "The id of a material of the library, as list_materials names it, else the drawing's",
+        ),
+      power: testRange(1, 100, "The power in %").optional(),
+      speed: testRange(0.1, 1000, "The speed in mm/s").optional(),
       passes: z
         .number()
         .int()
         .min(1)
         .max(50)
         .optional()
-        .describe("How often the laser runs over each square, 1 unless given"),
+        .describe(
+          "How often the laser runs over each cell, as the material's standard unless given",
+        ),
+      cell: mm("The side of a cell, 10 unless given")
+        .min(2)
+        .max(100)
+        .optional(),
+      gap: mm("The space between the cells, 4 unless given")
+        .min(0)
+        .max(50)
+        .optional(),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
       title: z
         .string()
         .max(60)
         .optional()
-        .describe(
-          "A title over the grid, such as the material, to tell several apart",
-        ),
-      powerLabel: z
-        .string()
-        .max(40)
-        .optional()
-        .describe(
-          'The words beside the powers in the language of the user, "Power (%)" unless given',
-        ),
-      speedLabel: z
-        .string()
-        .max(40)
-        .optional()
-        .describe(
-          'The words over the speeds in the language of the user, "Speed (mm/s)" unless given',
-        ),
+        .describe("A title over the grid, the material's name unless given"),
+      language: language.describe(
+        "The language of the user, for the labels and their decimal mark; en unless given",
+      ),
     },
     readOnly: false,
     run: (
       workspace,
-      {
-        process: chosen,
-        powers,
-        speeds,
-        x,
-        y,
-        passes,
-        title,
-        powerLabel,
-        speedLabel,
-      },
+      { process: chosen, material: id, language: locale = "en", ...rest },
     ) =>
       then(
         fontFor(workspace, workspace.history.document, FONT_FAMILY),
         (font) => {
-          const start = defaultTestGrid(chosen);
+          const text = textOf(locale);
           const made = testGridEdit(
             workspace.history.document,
-            {
-              ...start,
-              ...(powers ? { powers } : {}),
-              ...(speeds ? { speeds } : {}),
-              ...(x === undefined ? {} : { x }),
-              ...(y === undefined ? {} : { y }),
-              ...(passes === undefined ? {} : { passes }),
-              ...(title === undefined ? {} : { title }),
-              ...(powerLabel === undefined ? {} : { powerLabel }),
-              ...(speedLabel === undefined ? {} : { speedLabel }),
-            },
+            materialGrid({
+              ...rest,
+              process: chosen,
+              material: testMaterial(workspace, id),
+              locale,
+              powerLabel: text("grid.axisPower"),
+              speedLabel: text("grid.axisSpeed"),
+              decimal: locale === "de" ? "," : ".",
+            }),
             (words, size) => outlineOf(font, words, size, {}),
           );
           step(workspace, made.label, made.operations);
-          return { group: made.group };
+          const document = workspace.history.document;
+          return {
+            group: made.group,
+            cells: made.cells.map((id) => {
+              const { laser } = testCellOf(document, id) as TestCell;
+              return { id, ...laser };
+            }),
+          };
+        },
+      ),
+  }),
+  tool({
+    name: "make_kerf_test",
+    title: "Make a kerf test",
+    description:
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
+    input: {
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "The id of a material of the library to cut, as list_materials names it, else the drawing's",
+        ),
+      from: mm("The kerf of the widest slot").min(0).max(2).optional(),
+      to: mm("The kerf of the narrowest slot").min(0).max(2).optional(),
+      step: mm("The step from one slot's kerf to the next")
+        .positive()
+        .max(1)
+        .optional(),
+      tab: mm("The width of the tab, 6 unless given")
+        .positive()
+        .max(50)
+        .optional(),
+      depth: mm("How deep the slots go, 10 unless given")
+        .min(3)
+        .max(50)
+        .optional(),
+      x: mm("The left edge").optional(),
+      y: mm("The top edge").optional(),
+      language: language.describe(
+        "The language of the user, for the words on the comb and the decimal mark; en unless given",
+      ),
+    },
+    readOnly: false,
+    run: (workspace, { material: id, language: locale = "en", ...rest }) =>
+      then(
+        fontFor(workspace, workspace.history.document, FONT_FAMILY),
+        (font) => {
+          const test = materialKerfTest({
+            ...rest,
+            material: testMaterial(workspace, id),
+            locale,
+            unit: textOf(locale)("kerf.unit"),
+            decimal: locale === "de" ? "," : ".",
+          });
+          if (typeof test === "string") {
+            throw new DocumentError(test);
+          }
+          const made = kerfTestEdit(
+            workspace.history.document,
+            test,
+            (words, size) => outlineOf(font, words, size, {}),
+          );
+          step(workspace, made.label, made.operations);
+          return {
+            group: made.group,
+            comb: made.comb,
+            tab: made.tab,
+            kerfs: test.kerfs,
+            ...(test.material ? { material: test.material.id } : {}),
+          };
         },
       ),
   }),
@@ -2535,12 +4170,76 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "remove_layer",
+    title: "Remove a layer",
+    description:
+      "Removes a layer, named by its id or its name. An empty one simply goes. One that holds objects needs to say what happens to them: objects delete deletes them with it; objects move moves them, in their order, onto the top of the layer to (its id or name), the layer below it unless given (above it for the bottom layer), each object without a process of its own keeping that of its old layer. A document keeps one layer at least. One step, which undo takes back. Layers that an agent made and its tools leave empty go by themselves.",
+    input: {
+      id: z.string().describe("The id or the name of the layer"),
+      objects: z
+        .enum(["delete", "move"])
+        .optional()
+        .describe(
+          "What happens to its objects: deleted with it, or moved onto another layer",
+        ),
+      to: z
+        .string()
+        .optional()
+        .describe(
+          "The id or the name of the layer that takes its objects, with objects move",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { id: ref, objects, to }) => {
+      const document = workspace.history.document;
+      const id = layerId(document, ref);
+      const index = document.layers.findIndex((layer) => layer.id === id);
+      const layer = document.layers[index] as Document["layers"][number];
+      if (document.layers.length === 1) {
+        throw new DocumentError(
+          `${layer.name} is the only layer, which a document keeps: add another first, or remove its objects.`,
+        );
+      }
+      const count = layer.objects.length;
+      const how = to === undefined ? objects : "move";
+      if (count > 0 && how === undefined) {
+        throw new DocumentError(
+          `${layer.name} holds ${count} object(s): say whether they go with it (objects delete) or onto another layer (objects move, to).`,
+        );
+      }
+      if (count === 0 || how === "delete") {
+        const edit = deleteLayerEdit(document, id) as {
+          label: string;
+          operations: Operation[];
+        };
+        step(workspace, edit.label, edit.operations);
+        return { removed: id, deleted: count };
+      }
+      const into =
+        to === undefined
+          ? (
+              document.layers[
+                index > 0 ? index - 1 : index + 1
+              ] as Document["layers"][number]
+            ).id
+          : layerId(document, to);
+      const edit = mergeLayerEdit(document, id, into);
+      if (!edit) {
+        throw new DocumentError(
+          "The layer that takes the objects is the layer that goes: name another.",
+        );
+      }
+      step(workspace, edit.label, edit.operations);
+      return { removed: id, moved: count, to: into };
+    },
+  }),
+  tool({
     name: "align_objects",
     title: "Align or distribute objects",
     description:
-      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved.",
+      "Lines objects up on the left, centre or right, or the top, middle or bottom of the box around them all, or spaces three or more evenly between the outer two (horizontal, vertical); with a gap, two or more go side by side or one under another that far apart, the first staying. A group moves as one; a single object lines up on the artboard. Returns the ids that moved and the box of them all after it, in mm.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       how: z.enum([...ALIGNMENTS, ...DISTRIBUTIONS]),
       gap: mm(
         "For horizontal or vertical: the space between the objects, instead of spreading them between the outer two",
@@ -2551,17 +4250,18 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, how, gap }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const made = alignEdit(document, found, how, boxOf, gap);
       if (!made) {
         return { moved: [] };
       }
-      step(workspace, made.label, made.operations);
+      const after = step(workspace, made.label, made.operations);
       return {
         // Each of its operations moves one object.
         moved: made.operations.map(
           (operation) => (operation as { id: string }).id,
         ),
+        ...boxAfter(after, found),
       };
     },
   }),
@@ -2569,9 +4269,9 @@ export const TOOLS: readonly Tool[] = [
     name: "repeat_objects",
     title: "Repeat objects",
     description:
-      "Copies objects in a grid of columns and rows with a gap between the copies, or as a count around a circle whose centre lies the radius below their middle, the copies turned with it. The objects count as the first; a group is copied as a group of its own. Returns the ids of the copies.",
+      "Copies objects in a grid of columns and rows with a gap between the copies, or as a count around a circle whose centre lies the radius below their middle, the copies turned with it. The objects count as the first; a group is copied as a group of its own. Returns the ids of the copies and the box of the objects and all the copies in mm.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       columns: z.number().int().min(1).optional(),
       rows: z.number().int().min(1).optional(),
       gap: mm("The space between the copies of a grid").optional(),
@@ -2586,7 +4286,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, columns, rows, gap, count, radius }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
+      const found = idsOf(document, ids);
       const repeat: Repeat =
         count === undefined
           ? {
@@ -2600,17 +4300,20 @@ export const TOOLS: readonly Tool[] = [
       if (typeof made === "string") {
         throw new DocumentError(made);
       }
-      step(workspace, made.label, made.operations);
-      return { copies: made.ids };
+      const after = step(workspace, made.label, made.operations);
+      return { copies: made.ids, ...boxAfter(after, [...found, ...made.ids]) };
     },
   }),
   tool({
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes: the points of a star reach into the gaps of the next, with the gap between them, packed into the top left corner so that as little material as possible is left over, clear of what lies there already. It tries several orders and widths and keeps the tightest. A part may lie half round, which keeps the grain of wood; with turn, in any step of 15°. A group moves as one, as a sign with its holes and text, unless it is the only one; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser; with plates false, it stays where it is. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. Returns the ids that moved, how many parts no plate took, how many turned and how many plates the drawing takes.",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser; with plates false, it stays where it is. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of objects, or of groups to move as one"),
       gap: mm("The space between the parts").nonnegative().optional(),
       margin: mm("The space from the edges of the artboard, 3 mm unless given")
         .nonnegative()
@@ -2619,7 +4322,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a part may turn in steps of 15° rather than only half round, false unless given",
+          "Whether a part may turn by the degree rather than only half round, false unless given",
         ),
       plates: z
         .boolean()
@@ -2629,67 +4332,69 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: (workspace, { ids, gap, margin, turn, plates }) => {
+    run: async (workspace, { ids, gap, margin, turn, plates }) => {
       const document = workspace.history.document;
-      const found = ids.map((ref) => objectId(document, ref));
-      const show = workspace.progress;
-      let tries = 0;
-      const steps = plateNestSteps(
-        document,
-        nestParts(document, found),
-        (view, laid, at, around) =>
-          shapeNestSteps(
-            view,
-            laid,
-            boxOf,
-            gap,
-            turn,
-            at === 0 ? view.bed?.zone : null,
-            margin,
-            false,
-            around
-              .map((id) => boxOf(view.objects[id] as DrawObject))
-              .filter((box): box is Box => box !== null),
-          ),
-        plates === false ? 1 : undefined,
+      const found = idsOf(document, ids);
+      if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
+        throw new DocumentError("None of the objects has a size to nest.");
+      }
+      const whole = new Set(
+        ids.flatMap((ref) => {
+          const group = groupNamed(document, ref);
+          return group ? [group.id] : [];
+        }),
       );
-      let made: PlatesNest | null = null;
-      try {
-        if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
-          throw new DocumentError("None of the objects has a size to nest.");
-        }
-        for (;;) {
-          const next = steps.next();
-          if (next.done) {
-            made = next.value;
-            break;
-          }
-          tries += 1;
-          show?.({
-            kind: "nesting",
-            document: applyAll(document, next.value.operations).document,
-            tries,
-          });
-        }
-        if (made && made.operations.length > 0) {
+      const ask: NestAsk = {
+        parts: nestParts(document, found, whole),
+        gap,
+        margin,
+        turn,
+        limit: plates === false ? 1 : undefined,
+      };
+      const commit = (made: NestResult) => {
+        if (made.operations.length > 0) {
           step(workspace, made.label, made.operations);
         }
-      } finally {
-        show?.(null);
+      };
+      const outcome = await nestShown(
+        nestingOf(workspace),
+        workspace.history,
+        ask,
+        (look) => workspace.progress?.(look),
+        commit,
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The nesting ended before its result, as the user pressed Escape or the drawing changed meanwhile, so nothing moved; nest again if the user still wants it.",
+        );
       }
       // There are parts to nest, as each id names an object.
-      const nested = made as unknown as PlatesNest;
+      const made = outcome.result as NestResult;
+      const after = workspace.history.document;
+      const rest = made.rest;
+      const restPlate = rest ? plateAt(after, rest.x + rest.width / 2) : 0;
       return {
         moved: [
           ...new Set(
-            nested.operations.flatMap((operation) =>
+            made.operations.flatMap((operation) =>
               operation.type === "update-object" ? [operation.id] : [],
             ),
           ),
         ],
-        left: nested.left,
-        turned: nested.turned,
-        plates: platesOf(workspace.history.document),
+        left: made.left,
+        turned: made.turned,
+        plates: platesOf(after),
+        parts: made.placed.map((part) => ({ ...part, plate: part.plate + 1 })),
+        remnant: rest
+          ? {
+              plate: restPlate + 1,
+              x: Math.round((rest.x - plateLeft(after, restPlate)) * 100) / 100,
+              y: rest.y,
+              width: rest.width,
+              height: rest.height,
+              percent: Math.round((made.remnant as number) * 1000) / 10,
+            }
+          : null,
       };
     },
   }),
@@ -2816,7 +4521,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a copy may turn in steps of 15° rather than only half round, false unless given",
+          "Whether a copy may turn by the degree rather than only half round, false unless given",
         ),
       place: z
         .boolean()
@@ -2828,7 +4533,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, gap, margin, turn, place }) => {
       const document = workspace.history.document;
-      const found = partIds(document, ids);
+      const found = idsOf(document, ids);
       const show = workspace.progress;
       let made: Fits | null;
       try {
@@ -2918,7 +4623,7 @@ export const TOOLS: readonly Tool[] = [
       ids: z
         .array(z.string())
         .min(1)
-        .describe("Ids or names of the texts and paths"),
+        .describe("Ids or names of the texts and paths, or of their groups"),
       width: mm("The width of the bridges").positive().optional(),
     },
     readOnly: false,
@@ -3077,7 +4782,10 @@ export const TOOLS: readonly Tool[] = [
       const before = workspace.history.document.bed?.heights;
       const height = meanHeight(before) ?? undefined;
       const given =
-        thickness ?? (material ? materialOf(material)?.thickness : undefined);
+        thickness ??
+        (material
+          ? materialOf(material, libraryOf(workspace))?.thickness
+          : undefined);
       // With the height measured, the one measured before, else the thickness given,
       // else 3 mm, counts only where nothing is measured.
       const measured = measure
@@ -3095,7 +4803,7 @@ export const TOOLS: readonly Tool[] = [
           camera ?? "far",
           // With a height measured, the thickness only names the material.
           height === undefined
-            ? thicknessOf(thickness, material)
+            ? thicknessOf(thickness, material, libraryOf(workspace))
             : (given ?? 3),
           height,
         ));
@@ -3172,7 +4880,7 @@ export const TOOLS: readonly Tool[] = [
           : ({ x, y, width, height } as Area);
       const made = await laser.captureMosaic(
         area,
-        thicknessOf(thickness, material),
+        thicknessOf(thickness, material, libraryOf(workspace)),
         (plan) =>
           workspace.confirmMove?.({
             kind: "mosaic",
@@ -3570,7 +5278,9 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { thickness, material }) =>
-      pairedLaser(workspace).alignCamera(thicknessOf(thickness, material)),
+      pairedLaser(workspace).alignCamera(
+        thicknessOf(thickness, material, libraryOf(workspace)),
+      ),
   }),
   tool({
     name: "move_objects",
@@ -3578,13 +5288,13 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Moves objects onto a layer, above its other objects, in the order of the ids; the objects keep their place on the artboard and take the process of that layer unless they have their own.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       layer: z.string().describe("The id of the layer to move them to"),
     },
     readOnly: false,
     run: (workspace, { ids: refs, layer }) => {
       let document = workspace.history.document;
-      const ids = refs.map((ref) => objectId(document, ref));
+      const ids = idsOf(document, refs);
       const operations: Operation[] = [];
       for (const id of ids) {
         const target = document.layers.find((each) => each.id === layer);
@@ -3606,15 +5316,15 @@ export const TOOLS: readonly Tool[] = [
     name: "group_objects",
     title: "Group objects",
     description:
-      "Groups objects, named by ids or names, under a name that no other object or group has: each keeps its layer and so its process, as the outline to cut and the text to engrave of a sign do, and the canvas, moving and nesting take them as one. Returns the id of the group.",
+      "Groups objects, named by ids or names, under a name that no other object or group has: each keeps its layer and so its process, as the outline to cut and the text to engrave of a sign do, and the canvas, moving and nesting take them as one. Returns the id of the group, its members and its box in mm.",
     input: {
-      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      ids: z.array(z.string()).min(2).describe(GROUPED),
       name: z.string().min(1),
     },
     readOnly: false,
     run: (workspace, { ids: refs, name }) => {
       let document = workspace.history.document;
-      const ids = refs.map((ref) => objectId(document, ref));
+      const ids = idsOf(document, refs);
       checkFreeName(document, name, "");
       const order = document.layers.flatMap((layer) =>
         layer.objects.filter((id) => ids.includes(id)),
@@ -3643,8 +5353,12 @@ export const TOOLS: readonly Tool[] = [
           run({ type: "remove-group", id: group });
         }
       }
-      step(workspace, `Group ${order.length} objects as ${name}`, operations);
-      return { id, members: order };
+      const after = step(
+        workspace,
+        `Group ${order.length} objects as ${name}`,
+        operations,
+      );
+      return { id, members: order, ...boxAfter(after, order) };
     },
   }),
   tool({
@@ -3679,56 +5393,158 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
-    name: "add_qr_code",
-    title: "Add a QR code",
-    description:
-      "Adds a QR code of a text, such as a web address, as a filled path of its dark modules, square, from its top left corner at x, y, in a size in mm (30 unless given), black, so that a laser engraves it; leave a margin of four modules around it free. The level says how much of the code may be lost and still read: L 7 %, M 15 % (unless given), Q 25 %, H 30 %. Returns its id.",
+    name: "add_code",
+    title: "Add a QR code or a barcode",
+    description: `Adds a code as one filled black path that a laser engraves, its dark modules merged into few closed outlines, from the top left corner of its first module at x, y: a QR code (type qr, unless given) of a text or a web address, of a Wi-Fi network that a phone joins (wifi), or of a contact card (contact); a DataMatrix of a text; a Code 128 of a text of plain ASCII; or an EAN-13 of 12 digits, which gets its check digit, or 13. A QR code or a DataMatrix is a square of size mm (${DEFAULT_SIZE.qr.width} and ${DEFAULT_SIZE.datamatrix.width} unless given); a barcode is width mm from its first bar to its last and its bars height mm high, with its text under them unless label is false. The level of a QR code says how much may be lost and still read: L 7 %, M 15 % (unless given), Q 25 %, H 30 %. quiet is the margin around it that must stay free, in modules (${CODE_TYPES.map((type) => `${type} ${DEFAULT_QUIET[type]}`).join(", ")} unless given); invert engraves the light modules and the quiet zone instead, for slate or anodised aluminium, which the laser makes lighter. The path keeps the code, so that the user opens it again by a double click; with id, the call changes that code instead, and what it leaves out stays. One step. Returns its id, its modules across and its box.`,
     input: {
-      text: z.string().min(1).max(MAX_QR_TEXT),
-      x: mm("The horizontal position"),
-      y: mm("The vertical position"),
-      size: mm("The width and the height of the code").positive().optional(),
+      type: z.enum(CODE_TYPES).optional().describe("qr unless given"),
+      text: z
+        .string()
+        .min(1)
+        .max(MAX_CODE_TEXT)
+        .optional()
+        .describe(
+          "What the code says: a text or a web address; the digits of an EAN-13",
+        ),
+      wifi: z
+        .object({
+          ssid: z.string().min(1).max(MAX_SSID).describe("The network's name"),
+          password: z.string().max(MAX_WIFI_PASSWORD).optional(),
+          security: z
+            .enum(WIFI_SECURITIES)
+            .optional()
+            .describe("WPA (WPA2 and WPA3 too) with a password, else nopass"),
+          hidden: z.boolean().optional(),
+        })
+        .optional()
+        .describe("A Wi-Fi network that a phone joins by the QR code"),
+      contact: z
+        .object({
+          name: z.string().min(1).max(MAX_CONTACT_FIELD),
+          ...(Object.fromEntries(
+            CONTACT_FIELDS.map((field) => [
+              field,
+              z.string().max(MAX_CONTACT_FIELD).optional(),
+            ]),
+          ) as Record<
+            (typeof CONTACT_FIELDS)[number],
+            z.ZodOptional<z.ZodString>
+          >),
+        })
+        .optional()
+        .describe(
+          "A contact card (vCard) that a phone saves by the QR code: the name, and optionally its organization, phone, email, url and address",
+        ),
+      x: mm("The horizontal position of a new code").optional(),
+      y: mm("The vertical position of a new code").optional(),
+      size: mm("The width and the height of a QR code or a DataMatrix")
+        .positive()
+        .optional(),
+      width: mm("The width of a barcode, from its first bar to its last")
+        .positive()
+        .optional(),
+      height: mm("The height of the bars of a barcode").positive().optional(),
       level: z.enum(QR_LEVELS).optional(),
+      quiet: z.number().int().min(0).max(MAX_QUIET).optional(),
+      label: z.boolean().optional(),
+      invert: z.boolean().optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id of the layer"),
+      id: z
+        .string()
+        .optional()
+        .describe("The id or the name of a code to change instead"),
     },
     readOnly: false,
-    run: (workspace, { text, x, y, size, level, name, layer: wanted }) => {
+    run: (workspace, input) => {
       const document = workspace.history.document;
-      const modules = qrModules(text, level);
-      if (!modules) {
+      const changed = input.id ? objectId(document, input.id) : undefined;
+      const before = changed ? document.objects[changed] : undefined;
+      if (changed && !(before?.kind === "path" && before.code)) {
         throw new DocumentError(
-          "The text is too long for a QR code at this level; take a lower level or a shorter text.",
+          `${before?.name} is no code: add_code without an id makes one.`,
         );
       }
-      const id = newId(document, "path");
-      if (name !== undefined) {
-        checkFreeName(document, name, id);
+      const code = codeFrom(
+        input,
+        before?.kind === "path" ? before.code : undefined,
+      );
+      const drawing = codeDrawing(code, mainFont());
+      if ("why" in drawing) {
+        throw new DocumentError(refusalText(drawing.why, drawing.check));
       }
-      const layer = targetLayer(document, wanted);
-      // The layer is there: targetLayer names one of the document.
-      const index = (
-        document.layers.find(
-          (each) => each.id === layer,
-        ) as Document["layers"][number]
-      ).objects.length;
-      step(workspace, `Add the QR code of ${text.slice(0, 40)}`, [
+      let made: ReturnType<typeof codeEdit>;
+      if (changed) {
+        made = codeEdit(document, code, drawing, { id: changed });
+      } else {
+        if (input.x === undefined || input.y === undefined) {
+          throw new DocumentError("A new code needs its place, x and y.");
+        }
+        const id = newId(document, "path");
+        if (input.name !== undefined) {
+          checkFreeName(document, input.name, id);
+        }
+        made = codeEdit(document, code, drawing, {
+          layer: targetLayer(document, input.layer),
+          x: input.x,
+          y: input.y,
+          name: input.name ?? CODE_NAMES[code.type],
+        });
+      }
+      const after = step(workspace, made.label, made.operations);
+      const id = made.ids[0] as string;
+      return {
+        id,
+        modules: drawing.modules,
+        box: objectBox(after.objects[id] as DrawObject),
+      };
+    },
+  }),
+  tool({
+    name: "make_stamp",
+    title: "Make a stamp",
+    description: `Makes a rubber stamp of a design, named by ids or names: its fills and strokes, united and mirrored across so that the stamp prints them the right way round, stand raised; everything around them inside a frame margin mm away (${DEFAULT_STAMP.margin} unless given) is engraved away, on the top layer that engraves vectors, and the frame is cut, on the top layer that cuts, with a small notch in the middle of its top edge that shows which way up it goes onto its handle, unless handle is false. The design gives way to the stamp, a group, and the drawing takes the rubber of the library as its material, with its values on those layers; a library without one gets ${STAMP_RUBBER.name.en} (${STAMP_RUBBER.name.de}). Pictures and helpers raise nothing and stay. One step. Returns the ids of the group, of the engraving and of the outline, and the name of the material.`,
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      margin: mm("How far the frame lies from the design")
+        .positive()
+        .max(MAX_STAMP_MARGIN)
+        .optional(),
+      handle: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the frame has the notch of the handle, true unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, margin, handle }) => {
+      const there = rubberIn(libraryOf(workspace));
+      const material = there ?? STAMP_RUBBER;
+      const { added } = await geometryStep(
+        workspace,
         {
-          type: "add-object",
-          layer,
-          index,
-          object: {
-            id,
-            kind: "path",
-            name: name ?? "QR code",
-            transform: [1, 0, 0, 1, x, y],
-            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
-            process: null,
-            d: qrPathData(modules, size ?? 30),
+          kind: "stamp",
+          ids,
+          stamp: {
+            margin: margin ?? DEFAULT_STAMP.margin,
+            handle: handle ?? DEFAULT_STAMP.handle,
           },
+          material,
         },
-      ]);
-      return { id, layer, modules: modules.length };
+        "None of these has anything that a stamp raises: a shape with a fill or a stroke, or a text.",
+      );
+      const engraving = workspace.history.document.objects[
+        added[0] as string
+      ] as DrawObject;
+      return {
+        group: engraving.group,
+        ids: added,
+        material: material.name.en,
+        ...(there || !workspace.materials
+          ? {}
+          : { library: keptRubber(workspace.materials) }),
+      };
     },
   }),
   tool({
@@ -3889,15 +5705,43 @@ export const TOOLS: readonly Tool[] = [
     name: "render_preview",
     title: "Look at the canvas",
     description:
-      "A picture of the artboard as the window draws it, at most 768 pixels on its longer side, for checking what was drawn: the whole document, or only the objects named by ids or names, where they lie. Returns the picture and its size.",
+      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters. Returns the picture and what it shows.",
     input: {
       ids: z
         .array(z.string())
         .optional()
-        .describe("Ids or names of the objects to show alone"),
+        .describe(
+          "Ids or names of the objects to show alone, or of their groups or layers",
+        ),
+      zoom: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the picture shows only the box of what it shows, at its full size",
+        ),
+      region: z
+        .object({
+          x: mm("The left edge"),
+          y: mm("The top edge"),
+          width: mm("The width").positive(),
+          height: mm("The height").positive(),
+        })
+        .optional()
+        .describe("The part of the artboard to show, in mm"),
+      mode: z
+        .enum(PREVIEW_MODES)
+        .optional()
+        .describe("How the picture shows the drawing, drawing unless given"),
+      pixels: z
+        .number()
+        .int()
+        .min(128)
+        .max(MAX_PREVIEW_PIXELS)
+        .optional()
+        .describe("The pixels of the longer side, 768 unless given"),
     },
     readOnly: true,
-    run: async (workspace, { ids }) => {
+    run: async (workspace, { ids, zoom, region, mode, pixels }) => {
       if (!workspace.picture) {
         throw new DocumentError(
           "This takes the window of Promptline, which draws the canvas.",
@@ -3905,23 +5749,45 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const shown = ids
-        ? withOnly(
-            document,
-            ids.map((ref) => objectId(document, ref)),
-          )
+        ? withOnly(document, idsOf(document, ids, true))
         : document;
       const { width, height } = shown.artboard;
-      // The density that fits the longer side into the pixels of a preview.
-      const dpi = (PREVIEW_PIXELS * 25.4) / Math.max(width, height);
-      const picture = await workspace.picture(shown, dpi);
+      const area = region ?? (zoom ? contentBox(shown) : null);
+      const side = area
+        ? Math.max(area.width, area.height)
+        : Math.max(width, height);
+      // The density that fits the longer side into the pixels of the picture.
+      const dpi = Math.min(
+        MAX_PREVIEW_DPI,
+        ((pixels ?? PREVIEW_PIXELS) * 25.4) / side,
+      );
+      const bed = mode === "material";
+      const picture = await workspace.picture(
+        shown,
+        dpi,
+        mode === "as-lasered",
+        {
+          ...(area ? { region: area } : {}),
+          ...(mode === "outline" ? { outline: true } : {}),
+          ...(bed ? { bed } : {}),
+        },
+      );
       if (!(picture instanceof Uint8Array)) {
         throw new DocumentError(
           `The window drew no picture: ${picture.unavailable}.`,
         );
       }
+      const round = (value: number) => Math.round(value * 10) / 10;
+      const what = area
+        ? `The region from ${round(area.x)}, ${round(area.y)} mm of ${round(area.width)} × ${round(area.height)} mm`
+        : `The artboard of ${width} × ${height} mm`;
+      const how =
+        mode && mode !== "drawing"
+          ? `, as ${mode}${bed && !document.bed?.photo ? " without a photo of the bed, which capture_bed takes" : ""}`
+          : "";
       return {
         image: picture,
-        text: `The artboard of ${width} × ${height} mm at ${Math.round(dpi)} dpi${ids ? `, only ${ids.join(", ")}` : ""}.`,
+        text: `${what} at ${Math.round(dpi)} dpi, ${round(dpi / 25.4)} pixels per mm${ids ? `, only ${ids.join(", ")}` : ""}${how}.`,
       } satisfies ToolImage;
     },
   }),
@@ -4222,7 +6088,7 @@ export const TOOLS: readonly Tool[] = [
     description:
       "Joins the paths named by ids or names whose ends meet, either way round, into one path, and closes a path whose end meets its start, such as the single lines and arcs of a DXF drawing, so that the laser cuts one outline and a fill or a contour takes it. Ends within the tolerance count as one point. Returns the id of the path.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       tolerance: mm(
         "How near two ends lie that they count as one, 0.05 unless given",
       )
@@ -4232,11 +6098,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, tolerance }) => {
       const document = workspace.history.document;
-      const made = joinEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        tolerance,
-      );
+      const made = joinEdit(document, idsOf(document, ids), tolerance);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: no ends of these paths meet, or none is a path.",
@@ -4247,22 +6109,117 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "smooth_path",
+    title: "Smooth paths",
+    description:
+      "Makes paths smooth for the laser, named by ids or names or by their groups, such as a trace of a picture of few pixels: the steps of the pixels and jagged lines of few points become smooth curves, true arcs and circles within a tolerance in mm, while real corners stay corners. A part whose smooth line would stray farther than the tolerance anywhere, or that is smaller than four tolerances, stays as it is, so that no pattern is lost, and no part goes. Without a tolerance, it takes three quarters of the length of the steps it finds, at most 1 mm, else 0.1 mm. One step. Returns the tolerance, how many parts it made smooth and kept as they were, the points before and after, and the steps of stairs before and after, 0 when none is left.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe("Ids or names of paths or of their groups"),
+      tolerance: mm(
+        "How far the smooth line may stray from the path at most; from its steps unless given",
+      )
+        .min(SMOOTH_LIMITS[0])
+        .max(SMOOTH_LIMITS[1])
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { ids, tolerance }) => {
+      const document = workspace.history.document;
+      const made = smoothEdit(document, idsOf(document, ids), tolerance);
+      if (!made) {
+        throw new DocumentError(
+          `None of ${ids.join(", ")} is a path; only paths are smoothed.`,
+        );
+      }
+      if (made.operations.length > 0) {
+        step(workspace, made.label, made.operations);
+      }
+      return {
+        changed: made.operations.length > 0,
+        tolerance: made.tolerance,
+        ...made.done,
+      };
+    },
+  }),
+  tool({
+    name: "normalize_paths",
+    title: "Clean up paths",
+    description:
+      "Cleans up paths for the laser, such as those of an imported SVG or DXF, named by ids or names or by their groups, else all paths of the drawing: turns the parts of each path so that a part inside another is a hole, as the rule of even and odd fills it (for a drawing that shows black where it has holes); joins open parts whose ends meet; and takes away lines that lie on other lines, which the laser would cut twice: a part that others cover along its whole length, such as an outline drawn twice or a short line on a long one, and the stretches of an open line that run along another. Lines that only cross or touch stay. A path left without a line goes. With check, it changes nothing and says what it would do. Returns how many parts it turned and joined, how many duplicate lines and overlapping stretches it took away, the ids of the paths that went, and left: how many lines still lie on others after it, which is 0 when it is done (with check, how many lie on others now).",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "Ids or names of paths or of their groups; all paths unless given",
+        ),
+      tolerance: mm(
+        "How near two lines lie that they count as one, 0.05 unless given",
+      )
+        .positive()
+        .max(5)
+        .optional(),
+      check: z
+        .boolean()
+        .optional()
+        .describe("Whether it only says what it would do, false unless given"),
+    },
+    readOnly: false,
+    run: (workspace, { ids, tolerance, check }) => {
+      const document = workspace.history.document;
+      const named = ids && idsOf(document, ids);
+      if (check) {
+        const found = pathTrouble(document, named, tolerance);
+        return {
+          changed: false,
+          ...found,
+          left: found.duplicates + found.overlaps,
+        };
+      }
+      const made = normalizeEdit(document, named, tolerance);
+      if (!made) {
+        return {
+          changed: false,
+          turned: 0,
+          joined: 0,
+          duplicates: 0,
+          overlaps: 0,
+          removed: [],
+          left: 0,
+        };
+      }
+      step(workspace, made.label, made.operations);
+      // Looked at again right after, so that the chat knows no line lies on another.
+      const after = workspace.history.document;
+      const left = pathTrouble(
+        after,
+        named?.filter((id) => after.objects[id]),
+        tolerance,
+      );
+      return {
+        changed: true,
+        ...made.done,
+        removed: made.removed,
+        left: left.duplicates + left.overlaps,
+      };
+    },
+  }),
+  tool({
     name: "round_corners",
     title: "Round corners",
     description:
       "Rounds the sharp corners of the paths named by ids or names, where two straight sides meet, by a radius in mm, as arcs; a radius that the sides can't hold shrinks to fit, and corners at curves and the ends of open paths stay. A polygon or a star becomes a plain path. Returns the ids that changed.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       radius: mm("The radius of the corners").positive(),
     },
     readOnly: false,
     run: (workspace, { ids, radius }) => {
       const document = workspace.history.document;
-      const made = roundEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-        radius,
-      );
+      const made = roundEdit(document, idsOf(document, ids), radius);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: none of these is a path with a sharp corner.",
@@ -4280,17 +6237,20 @@ export const TOOLS: readonly Tool[] = [
     name: "break_apart",
     title: "Break apart",
     description:
-      "Breaks each path or text named by ids or names that has several parts into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it. Returns the ids of the pieces.",
+      "Breaks each path or text named by ids or names that has several parts (subpaths, as a compound path has them) into one path for each part, in its place, such as the letters of a text or the pieces of a traced picture; a part inside another, as the hole of an O, stays with it, unless holes is true, which makes each hole a path of its own too. Returns the ids of the pieces.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      holes: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each hole becomes a path of its own too, rather than staying with the part around it",
+        ),
     },
     readOnly: false,
-    run: (workspace, { ids }) => {
+    run: (workspace, { ids, holes }) => {
       const document = workspace.history.document;
-      const made = breakApartEdit(
-        document,
-        ids.map((ref) => objectId(document, ref)),
-      );
+      const made = breakApartEdit(document, idsOf(document, ids), holes);
       if (!made) {
         throw new DocumentError(
           "Nothing would change: none of these has several parts.",
@@ -4301,12 +6261,89 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "fill_holes",
+    title: "Fill holes",
+    description:
+      "Fills the holes of paths and texts named by ids or names, or by a group: takes away the parts that lie inside another part, such as the inside of an outlined star, the opening of a ring or the counter of an O, so that the shape is solid there; what lies inside a hole goes with it. All holes, or only the hole around each point of at, or those smaller than an area in mm² (below). A text becomes a path. Returns the ids of the paths and how many holes were filled.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      at: z
+        .array(z.object({ x: mm("Across"), y: mm("Down") }))
+        .min(1)
+        .optional()
+        .describe(
+          "Points on the artboard in mm: fills the smallest hole around each",
+        ),
+      below: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "An area in mm² on the artboard: fills the holes that enclose less",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, at, below }) => {
+      const document = workspace.history.document;
+      const parts = idsOf(document, ids);
+      const pick = { at: at?.map(({ x, y }) => [x, y] as const), below };
+      const made = fillHolesEdit(document, parts, pick);
+      if (!made) {
+        throw new DocumentError(
+          missedParts(partAreas(document, parts, true), true, pick),
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { ids: made.ids, filled: made.parts };
+    },
+  }),
+  tool({
+    name: "remove_subpaths",
+    title: "Remove parts of paths",
+    description:
+      "Removes parts (subpaths) of paths and texts named by ids or names, or by a group: the part at each point of at (the smallest closed part around it, else an open line within 1 mm), and the closed parts smaller than an area in mm² (below), holes or not, such as the specks that a traced picture leaves; what lies inside a part goes with it. A path of which nothing is left goes; a text becomes a path. Returns the ids of the paths left and how many parts went.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      at: z
+        .array(z.object({ x: mm("Across"), y: mm("Down") }))
+        .min(1)
+        .optional()
+        .describe("Points on the artboard in mm: removes the part at each"),
+      below: z
+        .number()
+        .positive()
+        .optional()
+        .describe(
+          "An area in mm² on the artboard: removes the closed parts that enclose less",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, at, below }) => {
+      if (at === undefined && below === undefined) {
+        throw new DocumentError(
+          "Say which parts go: points (at), an area (below), or both.",
+        );
+      }
+      const document = workspace.history.document;
+      const parts = idsOf(document, ids);
+      const pick = { at: at?.map(({ x, y }) => [x, y] as const), below };
+      const made = removeSubpathsEdit(document, parts, pick);
+      if (!made) {
+        throw new DocumentError(
+          missedParts(partAreas(document, parts), false, pick),
+        );
+      }
+      step(workspace, made.edit.label, made.edit.operations);
+      return { ids: made.ids, removed: made.parts };
+    },
+  }),
+  tool({
     name: "combine_shapes",
     title: "Combine shapes",
     description:
-      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id.",
+      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id and its box in mm.",
     input: {
-      ids: z.array(z.string()).min(2).describe("Ids or names"),
+      ids: z.array(z.string()).min(2).describe(GROUPED),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
     },
     readOnly: false,
@@ -4317,9 +6354,9 @@ export const TOOLS: readonly Tool[] = [
     name: "add_contour",
     title: "Add a contour at a distance",
     description:
-      "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours.",
+      "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours and the box of them all in mm.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: z
         .number()
         .describe(
@@ -4376,7 +6413,11 @@ export const TOOLS: readonly Tool[] = [
           ? `Nothing in ${picture.name} shows but white paper to trace.`
           : `Nothing in ${picture.name} is dark enough to trace; try a higher threshold.`,
       );
-      return colors ? { id: added[0], ids: added } : { id: added[0] };
+      const warning = stairsWarning(workspace, picture, added);
+      return {
+        ...(colors ? { id: added[0], ids: added } : { id: added[0] }),
+        ...(warning ? { warning } : {}),
+      };
     },
   }),
   tool({
@@ -4436,6 +6477,147 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "make_inlay",
+    title: "Make an inlay",
+    description:
+      "Makes an inlay (Intarsie) of shapes, named by their ids or names or by groups: each shape becomes a pocket cut out of the base plate where it lay, and an insert of a second material that fills it. The kerf of each material, from the library unless given, is made up for in the outlines themselves: each pocket is cut half the base's kerf inside its shape, each insert half the insert's kerf outside, so that both come out at the size of the shape; the export doesn't make up for it again. fit makes each insert smaller on each side for a loose fit, or larger for a tight one. A laser can't cut a pocket's corner sharper than its beam: where a shape has a tip that its pocket would round off (deeper than 0.05 mm), round, true unless given, rounds that shape by the radius of the beam first, the pocket and the insert alike. Each pocket and its insert are a group, and with two shapes or more, numbers, true unless given, engraves a small number beside each pocket and on its insert. The pockets cut on a layer Base plate with the base's values, the inserts on a layer Insert with the insert's values, on a new plate after the last, as they are of the other material; the numbers on layers that engrave. The shapes go. With nest, true unless given, the inserts nest onto their plate, beside the app, which shows each layout as it tries it; Escape ends the nesting and keeps the inlay. All of it is one step that undo takes back. Not while the drawing has variants. Needs the window. Returns the groups of the pockets and of the inserts, numbered alike, the plate of the inserts counted from 1, how many plates the drawing takes, the kerfs and the fit in mm, the sharp corners (how many, the deepest in mm, and whether they were rounded), the shapes of which nothing was left, and the nesting (how many inserts no plate took), or stopped where Escape ended it.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      insert: z
+        .string()
+        .describe(
+          "The id of the material of the inserts, as list_materials names it",
+        ),
+      base: z
+        .string()
+        .optional()
+        .describe(
+          "The id of the material of the base plate; the drawing's material unless given",
+        ),
+      baseKerf: mm("The kerf of the base plate, in place of its material's")
+        .min(0)
+        .max(MAX_KERF)
+        .optional(),
+      insertKerf: mm("The kerf of the inserts, in place of their material's")
+        .min(0)
+        .max(MAX_KERF)
+        .optional(),
+      fit: mm(
+        "How much smaller each insert is on each side: loose above 0, tight below; 0 unless given",
+      )
+        .min(-MAX_FIT)
+        .max(MAX_FIT)
+        .optional(),
+      round: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether shapes with corners too sharp for their pockets are rounded by the radius of the beam; true unless given",
+        ),
+      numbers: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each pocket and its insert get an engraved number; true unless given",
+        ),
+      nest: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the inserts nest onto their plate; true unless given, false leaves them where their shapes lay",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, input) => {
+      const document = workspace.history.document;
+      const shapes = inlayShapes(document, idsOf(document, input.ids));
+      const refused = inlayRefusal(document, shapes);
+      if (refused) {
+        throw new DocumentError(INLAY_REFUSED[refused]);
+      }
+      const base = materialFor(workspace, input.base);
+      const insert = materialById(workspace, input.insert);
+      for (const material of [base, insert]) {
+        if (!material.laser.cut) {
+          throw new DocumentError(
+            `${material.name.en} isn't cut by the laser, so it makes no inlay: list_materials names those that are.`,
+          );
+        }
+      }
+      const inlay: Inlay = {
+        base: inlaySide(base, "en", input.baseKerf),
+        insert: inlaySide(insert, "en", input.insertKerf),
+        fit: input.fit ?? INLAY_DEFAULTS.fit,
+        round: input.round ?? INLAY_DEFAULTS.round,
+        numbers: input.numbers ?? INLAY_DEFAULTS.numbers,
+      };
+      if (!workspace.geometry) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which computes the geometry.",
+        );
+      }
+      const answer = await workspace.geometry(
+        { kind: "inlay", ids: shapes, inlay },
+        document,
+      );
+      if (answer && "unavailable" in answer) {
+        throw new DocumentError(
+          `The geometry can't be computed: ${answer.unavailable}.`,
+        );
+      }
+      if (!answer) {
+        throw new DocumentError(INLAY_REFUSED.thin);
+      }
+      const outcome = await inlayShown(
+        nestingOf(workspace),
+        workspace.history,
+        answer,
+        (look) => workspace.progress?.(look),
+        (label, operations) => step(workspace, label, operations),
+        input.nest ?? true,
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The inlay ended before its result, as the drawing changed meanwhile, so nothing changed; make it again if the user still wants it.",
+        );
+      }
+      const groups = answer.operations.flatMap((operation) =>
+        operation.type === "add-group" && operation.group.inlay
+          ? [{ id: operation.group.id, part: operation.group.inlay.part }]
+          : [],
+      );
+      const gone = new Set(
+        answer.operations.flatMap((operation) =>
+          operation.type === "remove-object" ? [operation.id] : [],
+        ),
+      );
+      const corners = inlayCorners(document, shapes, inlay);
+      const { nested } = outcome;
+      return {
+        pockets: groups
+          .filter((each) => each.part === "pocket")
+          .map((each) => each.id),
+        inserts: groups
+          .filter((each) => each.part === "insert")
+          .map((each) => each.id),
+        plate: platesOf(document) + 1,
+        plates: platesOf(workspace.history.document),
+        kerf: { base: inlay.base.kerf, insert: inlay.insert.kerf },
+        fit: inlay.fit,
+        corners: {
+          count: corners.count,
+          deepest: corners.deepest,
+          rounded: inlay.round && corners.count > 0,
+        },
+        skipped: shapes.filter((id) => !gone.has(id)),
+        nested:
+          nested === "stopped" || nested === null
+            ? nested
+            : { left: nested.left },
+      };
+    },
+  }),
+  tool({
     name: "crop_picture",
     title: "Crop a picture",
     description:
@@ -4471,10 +6653,87 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "remove_background",
+    title: "Remove a background",
+    description:
+      "Makes the plain background of a picture, named by its id or name, clear, here on the computer and at once, without the picture model: the colour that most of its edge shares, white, near-uniform or any other, and everything of that colour within a tolerance that the edge reaches, from the edges inwards, so that the inside of a letter of that colour stays; the pixels along the line between them partly clear, so that the edge stays smooth. upscale makes a picture of few pixels up to four times larger first, smoothly. An engraved picture is engraved again. One step. A picture whose edge shows no one colour, such as a photo, has no plain background: generate_pictures removes it with the picture model. Returns the id.",
+    input: {
+      id: z.string(),
+      tolerance: z
+        .number()
+        .min(BACKGROUND_LIMITS[0])
+        .max(BACKGROUND_LIMITS[1])
+        .optional()
+        .describe(
+          `How far a colour may lie from that of the background, as a share of the whole range; ${BACKGROUND_TOLERANCE} unless given`,
+        ),
+      upscale: z
+        .number()
+        .int()
+        .min(1)
+        .max(MOST_UPSCALE)
+        .optional()
+        .describe(
+          "How many times larger the picture is made first; 1 unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { id, tolerance, upscale }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture has a background to remove.`,
+        );
+      }
+      await geometryStep(
+        workspace,
+        {
+          kind: "background",
+          ids: [picture.id],
+          tolerance: tolerance ?? BACKGROUND_TOLERANCE,
+          upscale: upscale ?? 1,
+        },
+        `${picture.name} has no plain background to remove: its edge shows no one colour, or it is clear already.`,
+      );
+      return { id: picture.id };
+    },
+  }),
+  tool({
+    name: "make_depth_map",
+    title: "Make a depth map",
+    description:
+      'Makes a depth map of a picture, named by its id or name, for relief engraving in greys: a new picture in grey of how near each point is, near white and far black, so that the laser burns the far parts deepest; as large as the picture and in its place, right above it, engraved in grey and selected; the picture stays, no longer engraved. One step. method local, the default, estimates it here on the computer with Depth Anything V2 Small, which downloads once (27 MB) at the first depth map, then takes seconds. method picture-model has the picture model draw it instead, the one that generate_pictures uses ("über Claude" or "über Codex" means this): only where the user asks for it or is unhappy with the local one; it runs in the background for a minute or two and answers with a job at once (wait_for_pictures waits for it), then the depth map follows. Named a depth map, the call makes it again from its picture, in its place, such as with the picture model after a local one. invert makes near black and far white. Contrast, gamma and the lines per mm come from engrave_picture afterwards. Returns the id of the depth map, or the job.',
+    input: {
+      id: z.string(),
+      method: z
+        .enum(DEPTH_METHODS)
+        .optional()
+        .describe(
+          "local here on the computer, the default; picture-model with the picture model of the chat, where the user asks for it",
+        ),
+      invert: z
+        .boolean()
+        .optional()
+        .describe(
+          "Near black and far white; false unless given, or as the depth map named was",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { id, method, invert }) =>
+      makeDepthMap(
+        workspace,
+        { id: objectId(workspace.history.document, id), method, invert },
+        (label, operations) => {
+          step(workspace, label, operations);
+        },
+      ),
+  }),
+  tool({
     name: "generate_pictures",
     title: "Generate pictures",
     description:
-      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one. To use them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. Of several, never choose one yourself unless the user told you to. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
     input: {
       prompt: z
         .string()
@@ -4557,14 +6816,14 @@ export const TOOLS: readonly Tool[] = [
       if ("why" in made) {
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
-      return { files: made.files, ...held };
+      return previewed(workspace, made.files, { files: made.files, ...held });
     },
   }),
   tool({
     name: "wait_for_pictures",
     title: "Wait for pictures",
     description:
-      "Waits until the pictures of a job of generate_pictures are made, for at most five minutes, where they are needed in this turn, such as to place one. Returns the paths of the new pictures, or that the job still runs.",
+      "Waits until the pictures of a job of generate_pictures are made, for at most five minutes, where they are needed in this turn, such as to place one. Returns the paths of the new pictures and the pictures themselves, small, in the same order, or that the job still runs. The user chooses among several in the slideshow of the chat.",
     input: {
       job: z.string().describe("The job that generate_pictures answered with"),
     },
@@ -4585,14 +6844,108 @@ export const TOOLS: readonly Tool[] = [
       if ("why" in made) {
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
-      return { files: made.files };
+      return previewed(workspace, made.files, { files: made.files });
+    },
+  }),
+  tool({
+    name: "show_pictures",
+    title: "Show pictures of the chat",
+    description: `Shows you pictures of the chat by their paths, small, at most ${AGENT_PIXELS} pixels on their longer side: new ones that generate_pictures made, the one that the user chose of a slideshow, and pictures that the user sent, such as a sketch drawn in the chat. Use it to look at them rather than reading their files, which may lie outside your folder, or placing them on the drawing. Returns the pictures in the order of the paths.`,
+    input: {
+      files: z
+        .array(z.string())
+        .min(1)
+        .max(8)
+        .describe("The paths of the pictures, as the chat named them"),
+    },
+    readOnly: true,
+    run: (workspace, { files }) => {
+      if (!workspace.attachment || !workspace.preview) {
+        throw new DocumentError(
+          "This client shows no pictures of the chat: only the chat of Promptline has them.",
+        );
+      }
+      const attachment = workspace.attachment;
+      for (const file of files) {
+        attachment(file);
+      }
+      const shown = previewed(workspace, files, { files });
+      if (!isToolImage(shown) || (shown.more?.length ?? 0) + 1 < files.length) {
+        throw new DocumentError(
+          "Only a PNG, a JPEG, a GIF or a WebP can be shown.",
+        );
+      }
+      return shown;
+    },
+  }),
+  tool({
+    name: "personalize_picture",
+    title: "Make a design anew for other names",
+    description:
+      "Makes the same design with other names or words, for a design that is organic or traced, such as a drawn or generated picture with a name in it, which combine_shapes can't rebuild cleanly: the picture model draws the template anew for each name, in its style and layout, count pictures each (2 unless given). The template is a picture, an object or a group of the drawing by its id or name, which Promptline draws as a picture first, or a picture of the chat by its path. Unless all, it makes only the first name, as a sample for the user to judge before the rest; with all, every name. Each name is a job of the background, as generate_pictures makes them, which the chat shows as a slideshow in the order of the names, where the user chooses one each. Then vectorize each choice, bring it to the size of the template, put it on a layer that cuts, and nest them. Returns the jobs by name, and the names not yet made.",
+    input: {
+      template: z
+        .string()
+        .min(1)
+        .describe(
+          "The id or the name of a picture, an object or a group, or the path of a picture of the chat",
+        ),
+      names: z
+        .array(z.string().min(1).max(80))
+        .min(1)
+        .max(MAX_NAMES)
+        .describe("The names or words, one design each"),
+      prompt: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe(
+          "What else the new designs keep or change, such as the font or the paw prints",
+        ),
+      count: z.number().int().min(1).max(4).optional(),
+      all: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to make every name now, after the user liked the sample; else the first alone",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { template, names, prompt, count, all }) => {
+      const generate = workspace.generate;
+      if (!generate) {
+        throw new DocumentError(
+          "This client generates no pictures: only the chat of Promptline does, through Codex.",
+        );
+      }
+      const source = await templatePicture(workspace, template);
+      const chosen = all ? names : names.slice(0, 1);
+      const made: { name: string; job?: string; files?: string[] }[] = [];
+      for (const name of chosen) {
+        const make = () =>
+          generate(designPrompt(name, prompt), count ?? 2, [source]);
+        if (workspace.pictureJobs) {
+          made.push({
+            name,
+            job: workspace.pictureJobs.start(count ?? 2, make),
+          });
+        } else {
+          // Without the jobs of the app, the tool waits for the pictures of each.
+          const pictures = await make();
+          if ("why" in pictures) {
+            throw new DocumentError(`Codex made no picture: ${pictures.why}`);
+          }
+          made.push({ name, files: pictures.files });
+        }
+      }
+      return { made, left: names.slice(chosen.length) };
     },
   }),
   tool({
     name: "vectorize_picture",
     title: "Vectorize a picture for the laser",
     description:
-      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing.",
+      "Makes a picture (PNG or JPEG), by its id or name, into a drawing for the laser: with mode outline, the dark shapes as smooth Bézier curves with their holes, filled, on the first layer that engraves vectors (a new one where there is none), to engrave or, on a layer that cuts, to cut; with mode centerline, the middle lines of its dark strokes as single lines on a layer that scores, for line art. With prepare, the picture model first turns the picture into a clean black line drawing (line-art) or a solid black silhouette on white, in place of the picture, which suits photos. The picture goes unless keepPicture. With width, height or diameter, the drawing takes that size from its top left corner, by its outline, the diameter that of its round part, such as the outer diameter of a bauble without its hanger; else that of the picture. With saveSvg, the user chooses where the drawing is saved as an SVG file too. Returns the id of the drawing, and its box in mm where it took a size.",
     input: {
       id: z.string().describe("The id or the name of the picture"),
       mode: z
@@ -4624,6 +6977,11 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe("Whether the picture stays, false unless given"),
+      width: mm("The width of the drawing").positive().optional(),
+      height: mm("The height of the drawing").positive().optional(),
+      diameter: mm("The diameter of the round part of the drawing")
+        .positive()
+        .optional(),
       saveSvg: z
         .boolean()
         .optional()
@@ -4632,13 +6990,30 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: async (
       workspace,
-      { id, mode, prepare, threshold, smoothness, keepPicture, saveSvg },
+      {
+        id,
+        mode,
+        prepare,
+        threshold,
+        smoothness,
+        keepPicture,
+        saveSvg,
+        width,
+        height,
+        diameter,
+      },
     ) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
         throw new DocumentError(
           `${picture.name} is no picture; only a picture is vectorized.`,
+        );
+      }
+      const sized = width ?? height ?? diameter;
+      if (diameter !== undefined && (width ?? height) !== undefined) {
+        throw new DocumentError(
+          "Give a width or a height (or both), or a diameter.",
         );
       }
       if (prepare && prepare !== "none") {
@@ -4676,15 +7051,32 @@ export const TOOLS: readonly Tool[] = [
           keepPicture: keepPicture ?? false,
         },
         `Nothing in ${picture.name} is dark enough to vectorize; try a higher threshold.`,
+        // The size asked for, in the same step, from the top left corner.
+        sized === undefined
+          ? undefined
+          : (after, made) =>
+              reshapeEdit(after, made, {
+                width,
+                height,
+                diameter,
+                about: "top-left",
+              }).operations,
       );
       const drawing = added[0] as string;
       const saved =
         saveSvg && workspace.saveSvg
           ? await workspace.saveSvg([drawing])
           : undefined;
+      const box =
+        sized === undefined
+          ? null
+          : boxOfIds(workspace.history.document, [drawing]);
+      const warning = stairsWarning(workspace, picture, added);
       return {
         id: drawing,
+        ...(warning ? { warning } : {}),
         ...(prepare && prepare !== "none" ? { prepared: prepare } : {}),
+        ...(box ? { box: boxReport(box) } : {}),
         ...(saved === undefined ? {} : { svgSaved: saved }),
       };
     },
@@ -4856,7 +7248,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_svg",
     title: "Place SVG files",
     description:
-      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws, without the empty margin of its file. With fill, that size is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, and what was left out.",
+      "Places the drawings of SVG files that the user sent with a message of the chat, by the paths that the message names; don't read an SVG file yourself, as this tool reads it. Each becomes a group named after its file, which moves and nests as one, of the shapes that it draws: paths, lines, rectangles and circles, with their strokes and fills; text and pictures in a file are left out and named. All take one size: the longer side of what each draws by its outline, without the empty margin of its file, or with width, height or diameter instead, that side or the diameter of its round part, such as the outer diameter of a bauble without its hanger. With fill, the longer side is the largest at which they all fit onto the material, or the artboard less its margin, and they are nested there as nest_objects does, which takes some seconds; with a size instead, they lie in rows from x, y. They go onto the layer given, else the top layer that cuts, else a new one. Returns the ids of the groups, the size, how many turned while nested, what was left out, and the box of each drawing in mm.",
     input: {
       files: z
         .array(z.string().min(1))
@@ -4872,6 +7264,17 @@ export const TOOLS: readonly Tool[] = [
           "Whether they take the largest size at which all fit onto the material, nested; true unless a size is given",
         ),
       size: mm("The longer side of each drawing").positive().optional(),
+      width: mm("The width of each drawing, in place of size")
+        .positive()
+        .optional(),
+      height: mm("The height of each drawing, in place of size")
+        .positive()
+        .optional(),
+      diameter: mm(
+        "The diameter of the round part of each drawing, in place of size",
+      )
+        .positive()
+        .optional(),
       x: mm("The left edge of the first, without fill").optional(),
       y: mm("The top edge of the first, without fill").optional(),
       layer: z.string().optional().describe("The id or name of the layer"),
@@ -4883,13 +7286,22 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether a drawing may turn in steps of 15° while it is nested rather than only half round, false unless given",
+          "Whether a drawing may turn by the degree while it is nested rather than only half round, false unless given",
         ),
     },
     readOnly: false,
     run: async (workspace, args) => {
-      const fill = args.fill ?? args.size === undefined;
-      if (fill === (args.size !== undefined)) {
+      const sizes = (["size", "width", "height", "diameter"] as const).filter(
+        (key) => args[key] !== undefined,
+      );
+      if (sizes.length > 1) {
+        throw new DocumentError(
+          "Give one of size, width, height and diameter.",
+        );
+      }
+      const by = sizes[0];
+      const fill = args.fill ?? by === undefined;
+      if (fill === (by !== undefined)) {
         throw new DocumentError(
           fill ? "Give a size or fill, not both." : "Give a size, or fill.",
         );
@@ -4902,47 +7314,45 @@ export const TOOLS: readonly Tool[] = [
         turn: args.turn,
       };
       if (!fill) {
-        const size = args.size as number;
+        const size = args[by as (typeof sizes)[number]] as number;
         const made = svgFilesEdit(workspace.history.document, files, size, {
           layer: args.layer,
           x: args.x,
           y: args.y,
           gap: args.gap,
+          by: by === "size" ? "longer" : by,
         });
-        step(workspace, made.label, [...made.operations]);
-        return { groups: made.groups, size, turned: 0, skipped: made.skipped };
-      }
-      const show = workspace.progress;
-      let made: Filled;
-      try {
-        // The search pauses after each try, which the window shows; the drawings go
-        // into the drawing as it is then, which the user may have changed meanwhile.
-        const size = await largestSize(
-          workspace.history.document,
-          files,
-          options,
-          async (look) => {
-            show?.(look);
-            await breathe();
-          },
-        );
-        made = fillEdit(
-          workspace.history.document,
-          files,
+        const after = sourceStep(workspace, made.label, made.operations);
+        return {
+          groups: made.groups,
           size,
-          options,
-          show && ((document) => show({ kind: "placing", document, size })),
-        );
-        step(workspace, made.label, [...made.operations]);
-      } finally {
-        // After the step, so that the window goes from the last try to the drawing.
-        show?.(null);
+          turned: 0,
+          skipped: made.skipped,
+          boxes: drawnBoxes(after, made.groups),
+        };
       }
+      // The search runs beside the app, which shows each size that it tries; the step
+      // comes before the window shows the drawing again.
+      const outcome = await fillShown(
+        nestingOf(workspace),
+        workspace.history,
+        files,
+        options,
+        (look) => workspace.progress?.(look),
+        (filled) => sourceStep(workspace, filled.label, filled.operations),
+      );
+      if (outcome.kind === "cancelled") {
+        throw new DocumentError(
+          "The search for the size ended before its result, as the user pressed Escape or the drawing changed meanwhile, so nothing came in; import again if the user still wants it.",
+        );
+      }
+      const made = outcome.result;
       return {
         groups: made.groups,
         size: made.size,
         turned: made.turned,
         skipped: made.skipped,
+        boxes: drawnBoxes(workspace.history.document, made.groups),
       };
     },
   }),
@@ -4984,7 +7394,7 @@ export const TOOLS: readonly Tool[] = [
         read.document,
         name.replace(/\.xs$/i, ""),
       );
-      step(workspace, edit.label, edit.operations);
+      sourceStep(workspace, edit.label, edit.operations);
       return { layers: edit.layers, objects, skipped: read.skipped };
     },
   }),
@@ -4992,7 +7402,7 @@ export const TOOLS: readonly Tool[] = [
     name: "engrave_picture",
     title: "Engrave a picture in raster",
     description:
-      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg; atkinson, which keeps light parts light; jarvis and stucki, calmer in even greys), by an ordered pattern or at a threshold, at linesPerMm lines per mm (1 to 50), else those of the machine of the artboard (list_machines), else 10. optimize sets what suits most pictures for a laser at once — the dots of Floyd and Steinberg, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows.",
+      "Prepares a picture (PNG or JPEG), named by its id or name, for raster engraving: in grey, or in dots of black and white by error diffusion (floyd-steinberg; atkinson, which keeps light parts light; jarvis and stucki, calmer in even greys), by an ordered pattern, in round dots of a halftone whose spacing cell (0.2 to 5 mm, 0.6 unless given) sets, or at a threshold, at linesPerMm lines per mm (1 to 50), else those of the machine of the artboard (list_machines), else 10. The adjustments stay on the picture, which keeps itself as it came: the numbers given change those it has, a new mode keeps them, reset takes brightness, contrast, gamma and sharpen back to neutral first. optimize sets what suits most pictures for a laser at once — the dots of Floyd and Steinberg, the greys stretched to their whole range, sharpened, a little harder and lighter in the middle, swapped for a dark material — which the numbers given then change: levels stretches the greys, sharpen (0 to 3) brings out edges and details, contrast and brightness (-100 to 100), gamma (0.1 to 10, above 1 lighter middle greys), invert for a dark material. compare_engraving shows the methods side by side first. The picture then shows what the laser burns, and the SVG takes it so. none puts the picture back as it came. For the cut line around a sticker, add_contour traces what the picture shows. Returns the raster it has now.",
     input: {
       id: z.string(),
       mode: z.enum([...RASTER_MODES, "none"]).optional(),
@@ -5000,6 +7410,12 @@ export const TOOLS: readonly Tool[] = [
         .enum(["light", "dark"])
         .optional()
         .describe("Sets what suits a laser on a light or a dark material"),
+      reset: z
+        .boolean()
+        .optional()
+        .describe(
+          "Takes brightness, contrast, gamma and sharpen back to neutral before the numbers given",
+        ),
       levels: z.boolean().optional(),
       sharpen: z.number().min(0).max(3).optional(),
       contrast: z.number().min(-100).max(100).optional(),
@@ -5014,6 +7430,14 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "For the mode threshold: the grey from 0 (black) to 255 (white) under which a dot is black",
         ),
+      cell: z
+        .number()
+        .min(0.2)
+        .max(5)
+        .optional()
+        .describe(
+          "For the mode halftone: how far apart its round dots are, in mm",
+        ),
       linesPerMm: z
         .number()
         .min(1)
@@ -5024,7 +7448,7 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: false,
-    run: async (workspace, { id, mode, optimize, ...numbers }) => {
+    run: async (workspace, { id, mode, optimize, reset, ...numbers }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -5032,40 +7456,114 @@ export const TOOLS: readonly Tool[] = [
           `${picture.name} is no picture; only a picture is engraved in raster.`,
         );
       }
+      // What it has, which optimize sets anew at the lines it had, and reset takes back.
+      const before = picture.raster;
+      const kept: Partial<Raster> = optimize
+        ? {
+            ...engravingRaster(optimize),
+            ...(before?.linesPerMm ? { linesPerMm: before.linesPerMm } : {}),
+          }
+        : (before ?? {});
+      const raster: Raster | null =
+        mode === "none"
+          ? null
+          : {
+              ...(reset && kept.mode ? unadjusted(kept as Raster) : kept),
+              ...Object.fromEntries(
+                Object.entries(numbers).filter(
+                  ([, value]) => value !== undefined,
+                ),
+              ),
+              mode: mode ?? kept.mode ?? "floyd-steinberg",
+            };
       await geometryStep(
         workspace,
-        {
-          kind: "engrave",
-          ids: [picture.id],
-          raster:
-            mode === "none"
-              ? null
-              : {
-                  ...(optimize ? engravingRaster(optimize) : {}),
-                  ...(mode ? { mode } : {}),
-                  ...Object.fromEntries(
-                    Object.entries(numbers).filter(
-                      ([, value]) => value !== undefined,
-                    ),
-                  ),
-                  mode: mode ?? "floyd-steinberg",
-                },
-        },
+        { kind: "engrave", ids: [picture.id], raster },
         `Nothing would change: ${picture.name} shows its picture as it came already.`,
       );
       return {
         id: picture.id,
-        mode: mode ?? "floyd-steinberg",
+        mode: raster?.mode ?? "none",
+        ...(raster ? { raster } : {}),
       };
+    },
+  }),
+  tool({
+    name: "compare_engraving",
+    title: "Compare the raster methods",
+    description:
+      "Shows how a picture, named by its id or name, engraves in each raster method, as small previews side by side in the colours of the drawing's material: grey, floyd-steinberg, jarvis, stucki, atkinson, threshold, halftone and ordered, or the modes given, at the lines per mm it is engraved at, with the adjustments it has, else those that optimize sets. view whole (the default) shows all of it as it looks from a step back; detail its middle at the real dots, one pixel each. size is the longer side of each preview in pixels, 64 to 512, 256 unless given. The window shows them in its sheet Compare as they come, where the user picks one with a click: show them and let the user pick unless they told you to choose; engrave_picture with that mode applies it and keeps the adjustments. Changes nothing.",
+    input: {
+      id: z.string(),
+      modes: z
+        .array(z.enum(RASTER_MODES))
+        .min(1)
+        .max(RASTER_MODES.length)
+        .optional(),
+      view: z.enum(COMPARE_VIEWS).optional(),
+      size: z
+        .number()
+        .int()
+        .min(PREVIEW_SIZES[0])
+        .max(PREVIEW_SIZES[1])
+        .optional(),
+    },
+    readOnly: true,
+    run: async (workspace, { id, modes, view, size }) => {
+      const document = workspace.history.document;
+      const picture = document.objects[objectId(document, id)] as DrawObject;
+      if (picture.kind !== "image") {
+        throw new DocumentError(
+          `${picture.name} is no picture; only a picture is engraved in raster.`,
+        );
+      }
+      if (!workspace.compare) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which engraves the picture.",
+        );
+      }
+      const asked = [...new Set(modes ?? COMPARE_MODES)];
+      const answer = await workspace.compare(
+        {
+          id: picture.id,
+          modes: asked,
+          view: view ?? "whole",
+          size: size ?? PREVIEW_SIZE,
+        },
+        document,
+      );
+      if ("unavailable" in answer) {
+        throw new DocumentError(
+          `The methods can't be compared: ${answer.unavailable}.`,
+        );
+      }
+      const [first, ...rest] = answer.previews;
+      if (!first) {
+        throw new DocumentError(
+          "The methods can't be compared: the window stopped before the first, as another comparison began.",
+        );
+      }
+      const mm = (value: number) => Math.round(value * 10) / 10;
+      const { mode: _mode, ...adjustments } = answer.raster;
+      return {
+        image: first.png,
+        more: rest.map((each) => ({ image: each.png })),
+        text:
+          `${picture.name} engraved at ${answer.lines} lines per mm, ${view === "detail" ? "its middle at the real dots" : "whole"}, in this order: ${answer.previews.map((each, at) => `${at + 1} ${each.mode}`).join(", ")}; ${Object.keys(adjustments).length > 0 ? `with ${JSON.stringify(adjustments)}` : "as it came"}` +
+          (answer.whole
+            ? "."
+            : `, of its middle ${mm(answer.area.width)} × ${mm(answer.area.height)} mm, as it is large.`) +
+          " The window shows them in its sheet Compare, where the user picks one; engrave_picture with that mode applies it.",
+      } satisfies ToolImage;
     },
   }),
   tool({
     name: "outline_stroke",
     title: "Outline the stroke",
     description:
-      "Turns the stroke of each shape, named by ids or names, into the area that it covers: a filled path in the colour of the stroke, without one, in the place of the shape, as a laser cuts or engraves a line of a width. Returns the ids of the new paths.",
+      "Turns the stroke of each shape, named by ids or names, into the area that it covers: a filled path in the colour of the stroke, without one, in the place of the shape, as a laser cuts or engraves a line of a width. Returns the ids of the new paths and the box of them all in mm.",
     input: {
-      ids: z.array(z.string()).min(1).describe("Ids or names"),
+      ids: z.array(z.string()).min(1).describe(GROUPED),
     },
     readOnly: false,
     run: (workspace, { ids }) =>
@@ -5099,7 +7597,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id and the name of the icon.",
+      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id, the name of the icon and its box in mm.",
     input: {
       name: z.string().min(1).describe("The name of the icon, or a word"),
       x: mm("The horizontal position").optional(),
@@ -5125,7 +7623,7 @@ export const TOOLS: readonly Tool[] = [
         throw new DocumentError(`The document has no layer ${layer}.`);
       }
       const size = args.size ?? ICON_SIZE;
-      const { added } = await geometryStep(workspace, {
+      const { added, ...box } = await geometryStep(workspace, {
         kind: "icon",
         ids: [],
         icon: { name: icon.name, nodes: icon.nodes },
@@ -5136,7 +7634,7 @@ export const TOOLS: readonly Tool[] = [
           layer,
         },
       });
-      return { id: added[0], icon: icon.name };
+      return { id: added[0], icon: icon.name, ...box };
     },
   }),
   tool({
@@ -5159,7 +7657,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_text",
     title: "Write a text",
     description:
-      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id.",
+      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id, its layer and the box of its letters: x, y, width and height in mm.",
     input: {
       text: z.string().min(1).describe("The words; a new line starts a line"),
       x: mm("The horizontal position"),
@@ -5231,7 +7729,7 @@ export const TOOLS: readonly Tool[] = [
           const index =
             document.layers.find((each) => each.id === layer)?.objects.length ??
             0;
-          step(workspace, `Write ${object.name}`, [
+          const after = step(workspace, `Write ${object.name}`, [
             ...(single && !args.layer && !scoring
               ? [
                   {
@@ -5254,6 +7752,7 @@ export const TOOLS: readonly Tool[] = [
             id,
             layer,
             ...(args.capHeight === undefined ? {} : { fontSize }),
+            ...boxAfter(after, [id]),
           };
         },
       );
@@ -5565,19 +8064,249 @@ export const TOOLS: readonly Tool[] = [
       return { redone: label };
     },
   }),
+  tool({
+    name: "checkpoint",
+    title: "Keep a checkpoint",
+    description:
+      "Keeps the document as it is now under a name, a safe point to come back to with restore_checkpoint in one step, instead of a long row of undo: take one before a risky change, such as combining many shapes or nesting. A checkpoint of the same name is replaced. It isn't a step of the history; the history panel shows it, and the user can go back to it there too. Kept with the open document while Promptline runs, not in the project file; the last 30.",
+    input: {
+      name: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .describe("A short name, such as before nesting"),
+    },
+    readOnly: false,
+    run: (workspace, { name }) => {
+      const history = workspace.history;
+      const replaced = history.checkpoints.some((each) => each.name === name);
+      history.checkpoint(name);
+      // The history panel shows it, as a change of the history.
+      workspace.changed(history.document);
+      return {
+        name,
+        replaced,
+        steps: history.steps.length,
+        checkpoints: history.checkpoints.length,
+      };
+    },
+  }),
+  tool({
+    name: "restore_checkpoint",
+    title: "Go back to a checkpoint",
+    description:
+      "Brings back the document as a checkpoint kept it, as one step, which undo takes back like any other: whatever was done since, by the agent or the user. Returns whether anything changed.",
+    input: {
+      name: z.string().min(1).describe("The name of the checkpoint"),
+    },
+    readOnly: false,
+    run: (workspace, { name }) => {
+      const history = workspace.history;
+      const before = history.document;
+      const restored = history.restore(name, {
+        kind: "agent",
+        client: workspace.client,
+      });
+      if (!restored) {
+        const names = history.checkpoints.map((each) => each.name);
+        throw new DocumentError(
+          names.length === 0
+            ? `There is no checkpoint ${name}: none was kept; checkpoint keeps one.`
+            : `There is no checkpoint ${name}; there are ${names.join(", ")}.`,
+        );
+      }
+      workspace.changed(restored);
+      return { restored: name, changed: restored !== before };
+    },
+  }),
+  tool({
+    name: "list_checkpoints",
+    title: "List the checkpoints",
+    description:
+      "The checkpoints of the open document, the oldest first: each with its name, when it was kept, how many steps of the history were done then (null where the history since went another way), and how many objects it holds.",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const history = workspace.history;
+      const positions = historyList(history).checkpoints ?? [];
+      return {
+        checkpoints: history.checkpoints.map((each, at) => ({
+          name: each.name,
+          kept: new Date(each.at).toISOString(),
+          steps: positions[at]?.position ?? null,
+          objects: Object.keys(each.document.objects).length,
+        })),
+      };
+    },
+  }),
+  tool({
+    name: "run_tools",
+    title: "Run several tools in one call",
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    input: {
+      label: z
+        .string()
+        .trim()
+        .min(1)
+        .max(80)
+        .describe(
+          'What the calls do together, as the history lists the step, in the language of the user, such as "Namen eintragen"',
+        ),
+      calls: z
+        .array(
+          z.object({
+            tool: z
+              .string()
+              .min(1)
+              .describe("The name of a tool, such as update_object"),
+            args: z
+              .record(z.string(), z.unknown())
+              .optional()
+              .describe("Its arguments, as the tool takes them alone"),
+          }),
+        )
+        .min(1)
+        .max(MAX_CALLS)
+        .describe("The calls, in the order they run"),
+    },
+    readOnly: false,
+    run: (workspace, request) =>
+      runTools(workspace, request, TOOLS, isToolImage),
+  }),
 ];
 
 /**
  * A step of geometry that the window computes, as the main process has no CanvasKit:
- * the shapes named by ids or names, the step committed as one of the agent.
+ * the shapes named by ids or names, the step committed as one of the agent. Where
+ * nothing would change, the error says why: the message given, or for shapes combined
+ * or a contour what the document shows, such as shapes that don't overlap.
  */
+/** The English name of a new code of each kind. */
+const CODE_NAMES: Readonly<Record<CodeType, string>> = {
+  qr: "QR code",
+  datamatrix: "DataMatrix",
+  code128: "Barcode",
+  ean13: "EAN-13",
+};
+
+/** What a call of add_code gives of a code. */
+interface CodeInput {
+  readonly type?: CodeType | undefined;
+  readonly text?: string | undefined;
+  readonly wifi?:
+    | {
+        readonly ssid: string;
+        readonly password?: string | undefined;
+        readonly security?: (typeof WIFI_SECURITIES)[number] | undefined;
+        readonly hidden?: boolean | undefined;
+      }
+    | undefined;
+  readonly contact?:
+    | ({ readonly name: string } & {
+        readonly [field in (typeof CONTACT_FIELDS)[number]]?:
+          | string
+          | undefined;
+      })
+    | undefined;
+  readonly size?: number | undefined;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+  readonly level?: (typeof QR_LEVELS)[number] | undefined;
+  readonly quiet?: number | undefined;
+  readonly label?: boolean | undefined;
+  readonly invert?: boolean | undefined;
+}
+
+/** What a code says, of the values given, without those left out. */
+function given(values: Record<string, unknown>): CodeContent {
+  return Object.fromEntries(
+    Object.entries(values).filter(([, value]) => value !== undefined),
+  ) as unknown as CodeContent;
+}
+
+/**
+ * The code that a call of add_code asks for: what it gives, and for what it leaves out,
+ * the code it changes or else the defaults of its kind; a DocumentError says what is
+ * wrong.
+ */
+function codeFrom(input: CodeInput, before: Code | undefined): Code {
+  const type = input.type ?? before?.type ?? "qr";
+  const said = [input.text, input.wifi, input.contact].filter(
+    (each) => each !== undefined,
+  ).length;
+  if (said > 1) {
+    throw new DocumentError(
+      "A code says one thing: a text, a wifi network or a contact.",
+    );
+  }
+  const content: CodeContent | undefined =
+    input.text !== undefined
+      ? { kind: "text", text: input.text }
+      : input.wifi
+        ? given({
+            kind: "wifi",
+            ...input.wifi,
+            security:
+              input.wifi.security ?? (input.wifi.password ? "WPA" : "nopass"),
+          })
+        : input.contact
+          ? given({ kind: "contact", ...input.contact })
+          : before?.content;
+  if (!content) {
+    throw new DocumentError(
+      "A code needs what it says: a text, a wifi network or a contact.",
+    );
+  }
+  const square = SQUARE_CODES.includes(type);
+  const kept = before && SQUARE_CODES.includes(before.type) === square;
+  const side = input.size ?? input.width;
+  const width =
+    (square ? side : input.width) ??
+    (kept ? before.width : DEFAULT_SIZE[type].width);
+  const height = square
+    ? width
+    : (input.height ?? (kept ? before.height : DEFAULT_SIZE[type].height));
+  const level = input.level ?? before?.level;
+  const invert = input.invert ?? before?.invert;
+  const label = input.label ?? before?.label ?? true;
+  const code: Code = {
+    type,
+    content,
+    ...(type === "qr" && level ? { level } : {}),
+    quiet:
+      input.quiet ??
+      (before?.type === type ? before.quiet : DEFAULT_QUIET[type]),
+    ...(invert ? { invert } : {}),
+    ...(square ? {} : { label }),
+    width,
+    height,
+  };
+  const problem = codeProblem(code);
+  if (problem) {
+    throw new DocumentError(`That code makes none: ${problem}.`);
+  }
+  return code;
+}
+
+/** Keeps the rubber of a stamp in the library, which had none, and says so, or why not. */
+function keptRubber(library: MaterialLibrary): string {
+  try {
+    library.save(STAMP_RUBBER);
+    return `${STAMP_RUBBER.name.en} is a material of the library now.`;
+  } catch (error) {
+    return `${(error as Error).message} The drawing keeps the values of ${STAMP_RUBBER.name.en} all the same.`;
+  }
+}
+
 async function geometryStep(
   workspace: Workspace,
   request: GeometryRequest,
-  nothing = "Nothing would change: nothing is left of the shapes, or none has an outline.",
-): Promise<{ added: string[] }> {
+  nothing?: string,
+  more?: (after: Document, added: string[]) => readonly Operation[],
+): Promise<{ added: string[]; box?: BoxReport }> {
   const document = workspace.history.document;
-  const ids = request.ids.map((ref) => objectId(document, ref));
+  const ids = idsOf(document, request.ids);
   if (!workspace.geometry) {
     throw new DocumentError(
       "This takes the window of Promptline, which computes the geometry.",
@@ -5590,14 +8319,248 @@ async function geometryStep(
     );
   }
   if (!answer) {
-    throw new DocumentError(nothing);
+    throw new DocumentError(
+      nothing ??
+        (request.kind === "combine" || request.kind === "contour"
+          ? whyNothing(document, { ...request, ids })
+          : "Nothing would change: nothing is left of the shapes, or none has an outline."),
+    );
   }
-  step(workspace, answer.label, [...answer.operations]);
+  const added = answer.operations.flatMap((operation) =>
+    operation.type === "add-object" ? [operation.object.id] : [],
+  );
+  // What the call adds to the window's answer, in the same step.
+  const extra = more
+    ? more(
+        applyAll(workspace.history.document, [...answer.operations]).document,
+        added,
+      )
+    : [];
+  const after = step(workspace, answer.label, [...answer.operations, ...extra]);
+  return { added, ...boxAfter(after, added) };
+}
+
+/** The paint that update_object gives. */
+interface Paint {
+  readonly fill: string | null | undefined;
+  readonly stroke: string | null | undefined;
+  readonly strokeWidth: number | undefined;
+  readonly shade: Parameters<typeof gradientOf>[0] | undefined;
+}
+
+/** A style with the paint given; undefined where the call gives none. */
+function restyled(style: Style, paint: Paint): Style | undefined {
+  const { fill, stroke, strokeWidth, shade } = paint;
+  if (
+    fill === undefined &&
+    stroke === undefined &&
+    strokeWidth === undefined &&
+    shade === undefined
+  ) {
+    return undefined;
+  }
+  // A fill colour takes the place of a gradient, unless the call gives one.
+  const next =
+    shade === undefined
+      ? fill === undefined
+        ? style.gradient
+        : null
+      : gradientOf(shade);
   return {
-    added: answer.operations.flatMap((operation) =>
-      operation.type === "add-object" ? [operation.object.id] : [],
-    ),
+    fill: next
+      ? (next.stops[0]?.color as string)
+      : fill === undefined
+        ? style.fill
+        : fill,
+    stroke: stroke === undefined ? style.stroke : stroke,
+    strokeWidth: strokeWidth ?? style.strokeWidth,
+    ...(next === undefined ? {} : { gradient: next }),
   };
+}
+
+/** The fields of update_object that change one object at a time, which a change of several refuses. */
+const ONE_AT_A_TIME = [
+  "x",
+  "y",
+  "rotation",
+  "d",
+  "formulas",
+  "text",
+  "fontSize",
+  "capHeight",
+  "fontFamily",
+  "letterSpacing",
+  "lineHeight",
+  "align",
+  "arc",
+  // reserve_area keeps several objects free at once.
+  "reserved",
+] as const;
+
+/** The fields of update_object that only some kinds of object have, and those kinds. */
+const KIND_FIELDS = {
+  cornerRadius: ["rect"],
+  radiusX: ["ellipse"],
+  radiusY: ["ellipse"],
+  tabs: ["rect", "ellipse", "path", "text"],
+} as const satisfies Record<string, readonly DrawObject["kind"][]>;
+
+/**
+ * update_object for several objects, a group or a layer, as one step: the box of them
+ * all placed and sized as one, the rest of the change to each that has it; a locked
+ * object keeps all but its lock.
+ */
+function updateMany(
+  workspace: Workspace,
+  refs: readonly string[],
+  args: Record<string, unknown> & {
+    readonly left?: number | undefined;
+    readonly top?: number | undefined;
+    readonly width?: number | undefined;
+    readonly height?: number | undefined;
+    readonly name?: string | undefined;
+    readonly locked?: boolean | undefined;
+  },
+) {
+  const document = workspace.history.document;
+  const named = refs.map((ref) => namedOf(document, ref, { layers: true }));
+  const members = [...new Set(named.flatMap((each) => each.ids))];
+  const one = ONE_AT_A_TIME.filter((key) => args[key] !== undefined);
+  if (one.length > 0) {
+    throw new DocumentError(
+      `${one.join(", ")} change one object at a time: give the id of each in a call of its own.`,
+    );
+  }
+  const group =
+    named.length === 1 && named.every((each) => each.kind === "group")
+      ? (named[0] as (typeof named)[number])
+      : null;
+  if (args.name !== undefined && !group) {
+    throw new DocumentError(
+      "A name belongs to one object or one group: name a group alone to rename it, or an object by its id; update_layer renames a layer.",
+    );
+  }
+  if (members.length === 0) {
+    throw new DocumentError(
+      `${named.map((each) => each.name).join(", ")} has no objects.`,
+    );
+  }
+  // What was locked keeps all but its lock, unless the call unlocks it.
+  const { locked } = args;
+  const kept = (id: string) =>
+    locked !== false && (document.objects[id] as DrawObject).locked === true;
+  const open = members.filter((id) => !kept(id));
+  let running = document;
+  const operations: Operation[] = [];
+  const run = (operation: Operation) => {
+    running = apply(running, operation).document;
+    operations.push(operation);
+  };
+  if (group && args.name !== undefined) {
+    checkFreeName(document, args.name, group.id);
+    run({ type: "update-group", id: group.id, patch: { name: args.name } });
+  }
+  const skipped: Record<string, string[]> = {};
+  for (const id of members) {
+    const object = document.objects[id] as DrawObject;
+    const patch: Record<string, unknown> = {};
+    if (locked !== undefined) {
+      patch.locked = locked;
+    }
+    if (!kept(id)) {
+      for (const key of ["process", "helper"] as const) {
+        if (args[key] !== undefined) {
+          patch[key] = args[key];
+        }
+      }
+      for (const [key, kinds] of Object.entries(KIND_FIELDS)) {
+        if (args[key] === undefined) {
+          continue;
+        }
+        if ((kinds as readonly string[]).includes(object.kind)) {
+          // Tabs of null are none.
+          patch[key] = args[key] ?? undefined;
+        } else {
+          skipped[key] = [...(skipped[key] ?? []), id];
+        }
+      }
+      const style = restyled(object.style, {
+        fill: args.fill as Paint["fill"],
+        stroke: args.stroke as Paint["stroke"],
+        strokeWidth: args.strokeWidth as Paint["strokeWidth"],
+        shade: args.gradient as Paint["shade"],
+      });
+      if (style) {
+        patch.style = style;
+      }
+    }
+    if (Object.keys(patch).length > 0) {
+      run({ type: "update-object", id, patch: patch as ObjectPatch });
+    }
+  }
+  const { left, top, width, height } = args;
+  const placing = left !== undefined || top !== undefined;
+  const sizing = width !== undefined || height !== undefined;
+  if ((placing || sizing) && open.length === 0) {
+    throw new DocumentError(
+      "Each of them is locked, so they keep their size and their place; unlock them first.",
+    );
+  }
+  if (sizing) {
+    reshapeEdit(running, open, {
+      width,
+      height,
+      about: "top-left",
+    }).operations.forEach(run);
+  }
+  if (placing) {
+    placeEdit(running, open, left, top).forEach(run);
+  }
+  if (operations.length === 0) {
+    throw new DocumentError(
+      "Nothing would change: the fields given fit none of the objects that aren't locked.",
+    );
+  }
+  const label =
+    named.length === 1
+      ? (named[0] as { name: string }).name
+      : `${members.length} objects`;
+  const after = step(workspace, `Change ${label}`, operations);
+  const box = boxOfIds(after, members);
+  const others = members.filter(kept);
+  return {
+    ids: members,
+    changed: Object.keys(args).filter(
+      (key) => key !== "id" && key !== "ids" && args[key] !== undefined,
+    ),
+    ...(Object.keys(skipped).length > 0 ? { skipped } : {}),
+    ...(others.length > 0 ? { locked: others } : {}),
+    ...(box ? { box: boxReport(box) } : {}),
+  };
+}
+
+/** A box as the chat reads it, in mm to a hundredth. */
+type BoxReport = ReturnType<typeof boxReport>;
+
+/**
+ * The box of what objects draw together after a step, in mm, as the answer of a tool
+ * that adds or moves them gives it, so that the agent places the next object without
+ * measuring first; nothing where none of them draws.
+ */
+function boxAfter(
+  document: Document,
+  ids: readonly string[],
+): { box?: BoxReport } {
+  const box = boxOfIds(document, ids);
+  return box ? { box: boxReport(box) } : {};
+}
+
+/** The box of what each group draws, in mm, as the chat reads it. */
+function drawnBoxes(document: Document, groups: readonly string[]) {
+  return groups.map((group) => ({
+    group,
+    ...boxReport(boxOfIds(document, membersOf(document, group)) as Bounds),
+  }));
 }
 
 /** The fields of an object that are given, without those left out. */

@@ -1,0 +1,359 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { Worker } from "node:worker_threads";
+import { unzipSync } from "fflate";
+import { mainFont, mainFontBytes } from "../src/main/font.ts";
+import {
+  checkReport,
+  inlineWork,
+  JOBS,
+  packTabs,
+} from "../src/main/work/jobs.ts";
+import {
+  answer,
+  THREAD_FAILURES,
+  transferOf,
+  type WorkerLike,
+  type WorkReply,
+  type WorkRequest,
+  WorkThread,
+} from "../src/main/work/thread.ts";
+import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
+import { checkDocument } from "../src/shared/document/check.ts";
+import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
+import {
+  type Document,
+  DocumentError,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { personalRequest } from "../src/shared/document/personalize.ts";
+import { DEFAULT_RATES, priceOf } from "../src/shared/document/price.ts";
+import { startDocument } from "../src/shared/document/start.ts";
+import { textOutline } from "../src/shared/document/text.ts";
+
+const CHAT: ChatLog = {
+  session: "s-1",
+  entries: [{ type: "user", prompt: "Draw a frame", chips: [] }],
+};
+
+/** The start document with a square, beyond the artboard where x says so. */
+function drawing(x = 20): Document {
+  const start = startDocument("en");
+  const layer = start.layers[0] as Document["layers"][number];
+  const square = {
+    id: "sq",
+    name: "Square",
+    kind: "rect",
+    width: 10,
+    height: 10,
+    cornerRadius: 0,
+    transform: [1, 0, 0, 1, x, 10],
+    style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+    process: null,
+  } as DrawObject;
+  return {
+    ...start,
+    objects: { ...start.objects, sq: square },
+    layers: [
+      { ...layer, objects: [...layer.objects, "sq"] },
+      ...start.layers.slice(1),
+    ],
+  };
+}
+
+/** A thread that answers when the test says so, as node:worker_threads would. */
+class FakeThread implements WorkerLike {
+  readonly posted: WorkRequest[] = [];
+  readonly listeners: Record<string, ((value: never) => void)[]> = {
+    message: [],
+    error: [],
+    exit: [],
+  };
+  unrefed = false;
+  terminated = 0;
+  postMessage(request: WorkRequest): void {
+    this.posted.push(request);
+  }
+  on(event: string, listener: (value: never) => void): this {
+    this.listeners[event]?.push(listener);
+    return this;
+  }
+  unref(): void {
+    this.unrefed = true;
+  }
+  async terminate(): Promise<number> {
+    this.terminated += 1;
+    return 0;
+  }
+  /** Answers a job that was posted, as the thread does. */
+  reply(at: number): void {
+    this.send(answer(this.posted[at] as WorkRequest));
+  }
+  send(reply: WorkReply): void {
+    for (const listener of this.listeners.message ?? []) {
+      listener(reply as never);
+    }
+  }
+  emit(event: "error" | "exit"): void {
+    for (const listener of this.listeners[event] ?? []) {
+      listener((event === "error" ? new Error("gone") : 1) as never);
+    }
+  }
+}
+
+describe("the long work of the main process", () => {
+  it("packs a project and reads it back, its chat with it", () => {
+    const bytes = JOBS.pack({ document: drawing(), chat: CHAT, app: "0.1.0" });
+    assert.deepEqual(unpackProjectFile(bytes), {
+      document: drawing(),
+      chat: CHAT,
+    });
+    assert.deepEqual(JOBS.unpack(bytes), {
+      document: drawing(),
+      chat: CHAT,
+    });
+    assert.throws(() => JOBS.unpack(new Uint8Array([1, 2, 3])), DocumentError);
+  });
+
+  it("packs the tabs with changes: one as its file, several stored in an archive", () => {
+    const one = packTabs([{ document: drawing(), chat: CHAT }], "0.1.0");
+    assert.deepEqual(unpackProjectFile(one).chat, CHAT);
+    const both = JOBS.packTabs({
+      tabs: [
+        { document: drawing(), chat: CHAT },
+        { document: drawing(30), chat: EMPTY_CHAT },
+      ],
+      app: "0.1.0",
+    });
+    const files = unzipSync(both);
+    assert.deepEqual(Object.keys(files).sort(), [
+      "tab-1.promptline",
+      "tab-2.promptline",
+      "tabs.json",
+    ]);
+    // Stored, not packed again: each file is in the archive as it was made.
+    const second = packProject(drawing(30), "0.1.0");
+    assert.ok(Buffer.from(both).includes(Buffer.from(second)));
+    assert.equal(
+      (
+        unpackProjectFile(files["tab-2.promptline"] as Uint8Array).document
+          .objects.sq as DrawObject
+      ).transform[4],
+      30,
+    );
+  });
+
+  it("checks a design as check_document tells it, and finds the problems of a turn", async () => {
+    const report = checkReport(drawing(900), []);
+    assert.deepEqual(report.findings, checkDocument(drawing(900), []));
+    assert.ok(report.findings.some((finding) => finding.kind === "outside"));
+    assert.ok(report.lengths.every(({ mm }) => Number.isFinite(mm)));
+    assert.equal(typeof report.time.seconds, "number");
+    assert.deepEqual(
+      await inlineWork.run("check", { document: drawing(900), machines: [] }),
+      report,
+    );
+    const problems = JOBS.newProblems({
+      before: drawing(),
+      after: drawing(900),
+      machines: [],
+      told: [],
+    });
+    assert.deepEqual(
+      problems.map((problem) => [problem.kind, problem.ids]),
+      [["outside", ["sq"]]],
+    );
+    // What the agent was told of in this chat, it isn't told again.
+    assert.deepEqual(
+      JOBS.newProblems({
+        before: drawing(),
+        after: drawing(900),
+        machines: [],
+        told: problems.flatMap((problem) =>
+          problem.places.map((place) => place.key),
+        ),
+      }),
+      [],
+    );
+  });
+
+  it("times and prices a design as estimate_price and order_cuts tell it", async () => {
+    const time = JOBS.time({ document: drawing(), machines: [] });
+    assert.deepEqual(time, checkReport(drawing(), []).time);
+    assert.deepEqual(
+      await inlineWork.run("time", { document: drawing(), machines: [] }),
+      time,
+    );
+    const price = JOBS.price({
+      document: drawing(),
+      rates: DEFAULT_RATES,
+      quantity: 2,
+    });
+    assert.deepEqual(price, priceOf(drawing(), DEFAULT_RATES, 2));
+    assert.equal(price?.quantity, 2);
+  });
+
+  it("says what becomes of the names of a series, in the fonts that come with it", () => {
+    const start = drawing();
+    const layer = start.layers[0] as Document["layers"][number];
+    const document = applyAll(start, [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 0,
+        object: {
+          id: "name",
+          name: "Name",
+          kind: "text",
+          transform: [1, 0, 0, 1, 10, 10],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "Anna",
+          fontFamily: "Inter",
+          fontSize: 10,
+          d: textOutline(mainFont(), "Anna", 10) as string,
+        },
+      },
+    ]).document;
+    const request = personalRequest(document, {
+      design: ["name"],
+      rows: [{ Name: "Ben" }, { Name: "Maximiliane-Sophie" }],
+    });
+    const fonts = { Inter: mainFontBytes() };
+    const lines = JOBS.personalPlan({ document, request, fonts });
+    assert.deepEqual(
+      lines.map((line) => line.name),
+      ["Ben", "Maximiliane-Sophie"],
+    );
+    assert.equal(lines[0]?.scale, 1);
+    assert.ok((lines[1]?.scale ?? 1) < 0.7);
+    // The font is read once, however often the sheet asks.
+    assert.deepEqual(JOBS.personalPlan({ document, request, fonts }), lines);
+  });
+
+  it("answers each job in the thread by its number, with its bytes moved, or with why it failed", () => {
+    const packed = answer({
+      id: 4,
+      job: "pack",
+      input: { document: drawing(), chat: EMPTY_CHAT, app: "0.1.0" },
+    });
+    assert.equal(packed.id, 4);
+    assert.ok("output" in packed && packed.output instanceof Uint8Array);
+    assert.deepEqual(transferOf(packed), [
+      (packed as { output: Uint8Array }).output.buffer,
+    ]);
+    const failed = answer({ id: 5, job: "unpack", input: new Uint8Array(1) });
+    assert.ok("error" in failed);
+    assert.equal(failed.error.name, "DocumentError");
+    assert.deepEqual(transferOf(failed), []);
+    assert.deepEqual(transferOf({ id: 6, output: { findings: [] } }), []);
+  });
+
+  it("runs the jobs in a thread that starts at the first, and gives back what it answers", async () => {
+    const threads: FakeThread[] = [];
+    const work = new WorkThread(() => {
+      const thread = new FakeThread();
+      threads.push(thread);
+      return thread;
+    });
+    const bytes = packProject(drawing(), "0.1.0", CHAT);
+    const opened = work.run("unpack", bytes);
+    const broken = work.run("unpack", new Uint8Array([1]));
+    const thread = threads[0] as FakeThread;
+    assert.equal(threads.length, 1);
+    assert.equal(thread.unrefed, true);
+    assert.deepEqual(
+      thread.posted.map((request) => [request.id, request.job]),
+      [
+        [1, "unpack"],
+        [2, "unpack"],
+      ],
+    );
+    // An answer to no job of its own, as after a restart, counts for nothing.
+    thread.send({ id: 99, output: null });
+    thread.reply(1);
+    thread.reply(0);
+    assert.deepEqual(await opened, { document: drawing(), chat: CHAT });
+    // What the document refuses comes back as such, so that the window says why.
+    await assert.rejects(broken, DocumentError);
+    // Any other error keeps its name.
+    const other = work.run("pack", null as never);
+    thread.reply(2);
+    await assert.rejects(other, (error: Error) => error.name === "TypeError");
+  });
+
+  it("does the jobs of a thread that failed itself, starts another for the next, and gives up after a few", async () => {
+    const threads: FakeThread[] = [];
+    const work = new WorkThread(() => {
+      const thread = new FakeThread();
+      threads.push(thread);
+      return thread;
+    });
+    for (let failure = 1; failure <= THREAD_FAILURES; failure += 1) {
+      const job = work.run("check", { document: drawing(900), machines: [] });
+      const thread = threads.at(-1) as FakeThread;
+      thread.emit("error");
+      // Its end after the error counts once.
+      thread.emit("exit");
+      assert.equal(thread.terminated, 1);
+      assert.deepEqual(await job, checkReport(drawing(900), []));
+      assert.equal(threads.length, failure);
+    }
+    // Then the main process does the jobs itself.
+    assert.deepEqual(
+      await work.run("check", { document: drawing(), machines: [] }),
+      checkReport(drawing(), []),
+    );
+    assert.equal(threads.length, THREAD_FAILURES);
+  });
+
+  it("does the jobs itself where no thread starts, and those left when the thread is closed", async () => {
+    let starts = 0;
+    const none = new WorkThread(() => {
+      starts += 1;
+      throw new Error("No threads here.");
+    });
+    const bytes = await none.run("pack", {
+      document: drawing(),
+      chat: EMPTY_CHAT,
+      app: "0.1.0",
+    });
+    assert.deepEqual(unpackProjectFile(bytes).document, drawing());
+    await none.run("check", { document: drawing(), machines: [] });
+    assert.equal(starts, 1);
+    await none.close();
+    const thread = new FakeThread();
+    const work = new WorkThread(() => thread);
+    const left = work.run("check", { document: drawing(900), machines: [] });
+    await work.close();
+    assert.equal(thread.terminated, 1);
+    assert.deepEqual(await left, checkReport(drawing(900), []));
+    // Its end, after it was closed, leaves the next thread be.
+    thread.emit("exit");
+  });
+
+  it("runs in a thread of node:worker_threads, as the app starts it", async () => {
+    const work = new WorkThread(
+      () => new Worker(new URL("../src/main/work/index.ts", import.meta.url)),
+    );
+    try {
+      const bytes = await work.run("pack", {
+        document: drawing(),
+        chat: CHAT,
+        app: "0.1.0",
+      });
+      assert.ok(bytes instanceof Uint8Array);
+      assert.deepEqual(await work.run("unpack", bytes), {
+        document: drawing(),
+        chat: CHAT,
+      });
+      await assert.rejects(
+        work.run("unpack", new Uint8Array([1])),
+        DocumentError,
+      );
+    } finally {
+      await work.close();
+    }
+  });
+});

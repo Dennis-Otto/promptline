@@ -22,7 +22,7 @@ import {
 } from "../../shared/document/bed.ts";
 import type { History } from "../../shared/document/history.ts";
 import { documentMaterial } from "../../shared/document/look.ts";
-import { MATERIALS } from "../../shared/document/materials.ts";
+import { MATERIALS, type Material } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { FoundLaser } from "./discovery.ts";
 import type {
@@ -291,6 +291,8 @@ export function laserHandlers(
   // Whether the user lets the head move, for a measurement or a detail photo; without
   // an alert, never.
   confirm: (move: HeadMove) => Promise<boolean> = async () => false,
+  // The user's library of materials, whose thickness a photo of the phone takes.
+  library: () => readonly Material[] = () => MATERIALS,
 ): PhoneLaser {
   const measuring = () => confirm({ kind: "measure" });
   ipcMain.handle("laser-status", () => laser.status());
@@ -468,7 +470,7 @@ export function laserHandlers(
       answered(() =>
         capture(
           "far",
-          MATERIALS.find(({ id }) => id === documentMaterial(history.document))
+          library().find(({ id }) => id === documentMaterial(history.document))
             ?.thickness ??
             lastThickness ??
             DEFAULT_THICKNESS,

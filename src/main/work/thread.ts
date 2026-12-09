@@ -1,0 +1,164 @@
+/**
+ * The jobs of jobs.ts in a thread of their own, so that the main process, which keeps
+ * the window answering, never waits for them: Windows calls a window that doesn't
+ * answer for a few seconds frozen. The main process posts a job with a number, the
+ * thread answers with that number, and a thread that fails leaves its jobs to the
+ * main process, as before.
+ */
+import { DocumentError } from "../../shared/document/model.ts";
+import {
+  inlineWork,
+  JOBS,
+  type JobInput,
+  type JobName,
+  type JobOutput,
+  type Work,
+} from "./jobs.ts";
+
+/** A job as the main process posts it to the thread. */
+export interface WorkRequest {
+  readonly id: number;
+  readonly job: JobName;
+  readonly input: unknown;
+}
+
+/** The thread's answer to a job: what it gave, or why it failed. */
+export type WorkReply =
+  | { readonly id: number; readonly output: unknown }
+  | {
+      readonly id: number;
+      readonly error: { readonly name: string; readonly message: string };
+    };
+
+/** Runs a job in the thread, and answers with its output or its error. */
+export function answer(request: WorkRequest): WorkReply {
+  try {
+    const run = JOBS[request.job] as (input: unknown) => unknown;
+    return { id: request.id, output: run(request.input) };
+  } catch (error) {
+    const { name, message } = error as Error;
+    return { id: request.id, error: { name, message } };
+  }
+}
+
+/** The bytes of an answer that move to the main process rather than being copied. */
+export function transferOf(reply: WorkReply): ArrayBuffer[] {
+  return "output" in reply && reply.output instanceof Uint8Array
+    ? [reply.output.buffer as ArrayBuffer]
+    : [];
+}
+
+/** The error of a job that failed in the thread, as the job would have thrown it here. */
+function errorOf(failed: { name: string; message: string }): Error {
+  return failed.name === "DocumentError"
+    ? new DocumentError(failed.message)
+    : Object.assign(new Error(failed.message), { name: failed.name });
+}
+
+/** What the main process needs of a thread, as node:worker_threads gives it. */
+export interface WorkerLike {
+  postMessage(message: WorkRequest): void;
+  on(event: "message", listener: (reply: WorkReply) => void): unknown;
+  on(event: "error", listener: (error: Error) => void): unknown;
+  on(event: "exit", listener: (code: number) => void): unknown;
+  /** Lets the app end while the thread waits for work. */
+  unref(): void;
+  terminate(): Promise<number>;
+}
+
+/** How often a thread may fail before the main process does the jobs itself. */
+export const THREAD_FAILURES = 3;
+
+interface Waiting {
+  readonly request: WorkRequest;
+  resolve(output: unknown): void;
+  reject(error: Error): void;
+}
+
+/** The jobs in a thread that starts at the first job and waits for the next. */
+export class WorkThread implements Work {
+  readonly #start: () => WorkerLike;
+  #worker: WorkerLike | null = null;
+  #failures = 0;
+  #next = 0;
+  readonly #waiting = new Map<number, Waiting>();
+
+  /** @param start starts a thread that runs work/index.ts. */
+  constructor(start: () => WorkerLike) {
+    this.#start = start;
+  }
+
+  run<Name extends JobName>(
+    job: Name,
+    input: JobInput<Name>,
+  ): Promise<JobOutput<Name>> {
+    const worker = this.#started();
+    if (!worker) {
+      return inlineWork.run(job, input);
+    }
+    this.#next += 1;
+    const request: WorkRequest = { id: this.#next, job, input };
+    return new Promise((resolve, reject) => {
+      this.#waiting.set(request.id, {
+        request,
+        resolve: resolve as (output: unknown) => void,
+        reject,
+      });
+      worker.postMessage(request);
+    });
+  }
+
+  /** The thread, started where it isn't yet; null once it failed too often or can't start. */
+  #started(): WorkerLike | null {
+    if (this.#worker || this.#failures >= THREAD_FAILURES) {
+      return this.#worker;
+    }
+    let worker: WorkerLike;
+    try {
+      worker = this.#start();
+    } catch {
+      this.#failures = THREAD_FAILURES;
+      return null;
+    }
+    worker.unref();
+    worker.on("message", (reply) => this.#answered(reply));
+    worker.on("error", () => this.#failed(worker));
+    worker.on("exit", () => this.#failed(worker));
+    this.#worker = worker;
+    return worker;
+  }
+
+  #answered(reply: WorkReply): void {
+    const waiting = this.#waiting.get(reply.id);
+    if (!waiting) {
+      return;
+    }
+    this.#waiting.delete(reply.id);
+    if ("error" in reply) {
+      waiting.reject(errorOf(reply.error));
+    } else {
+      waiting.resolve(reply.output);
+    }
+  }
+
+  /** A thread that failed or ended: the main process does what it left, and the next job starts another. */
+  #failed(worker: WorkerLike): void {
+    if (this.#worker !== worker) {
+      return;
+    }
+    this.#failures += 1;
+    void this.close();
+  }
+
+  /** Ends the thread, and does the jobs that it left here; jobs after it start another. */
+  async close(): Promise<void> {
+    const worker = this.#worker;
+    this.#worker = null;
+    const left = [...this.#waiting.values()];
+    this.#waiting.clear();
+    for (const { request, resolve, reject } of left) {
+      inlineWork.run(request.job, request.input as never).then(resolve, reject);
+    }
+    await worker?.terminate();
+  }
+}

@@ -8,6 +8,7 @@
  */
 import type { DrawObject } from "./document/model.ts";
 import type { Text } from "./i18n.ts";
+import { type SketchNote, sketchNoteOf } from "./sketch.ts";
 
 /**
  * The endings of the files that go with a message: what the Read tool of Claude Code
@@ -41,6 +42,8 @@ export interface Attachment {
   readonly data: Uint8Array;
   /** A preview of a picture as a PNG in a data URL, which the chat shows in its chip. */
   readonly thumb?: string | undefined;
+  /** For a sketch drawn in the chat, the part of the artboard that it lies over. */
+  readonly sketch?: SketchNote | undefined;
 }
 
 /** The ending of a name, in small letters, without its dot; "" for none. */
@@ -56,8 +59,8 @@ export function attachable(name: string): boolean {
 
 /**
  * The files that the page sent with a message, or why they can't go with it: too
- * many, one that is no file, of a kind that the agent can't read, or too large.
- * Nothing sent is no files.
+ * many, one that is no file or has a note of a sketch that is none, of a kind that
+ * the agent can't read, or too large. Nothing sent is no files.
  */
 export function attachmentsOf(raw: unknown, text: Text): Attachment[] | string {
   if (raw === undefined || raw === null) {
@@ -76,6 +79,9 @@ export function attachmentsOf(raw: unknown, text: Text): Attachment[] | string {
     }
     if (file.data.length > MAX_ATTACHMENT_BYTES) {
       return text("chat.fileTooLarge", { name: file.name, size: 20 });
+    }
+    if (file.sketch !== undefined && sketchNoteOf(file.sketch) === null) {
+      return text("chat.noFile");
     }
   }
   return raw as Attachment[];

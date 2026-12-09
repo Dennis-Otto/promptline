@@ -4,6 +4,7 @@
  * sends back the command that the user chose.
  */
 
+import type { DepthMethod } from "../shared/document/model.ts";
 import { type Locale, textOf } from "../shared/i18n.ts";
 
 export const MENU_COMMANDS = [
@@ -30,7 +31,17 @@ export const MENU_COMMANDS = [
   "flip-vertical",
   "edit-points",
   "break-apart",
+  "fill-holes",
+  "fill-hole-here",
+  "remove-subpath-here",
   "join",
+  "normalize-paths",
+  "smooth-paths",
+  "remove-background",
+  "depth-map",
+  "depth-map-picture-model",
+  "depth-map-local",
+  "compare-engraving",
   "peel-tabs",
   "finger-box",
   "folding-box",
@@ -38,15 +49,21 @@ export const MENU_COMMANDS = [
   "envelope",
   "cake-topper",
   "test-grid",
+  "kerf-test",
+  "save-cell-preset",
   "registration",
   "qr-code",
+  "barcode",
+  "stamp",
   "icon",
   "template",
   "import",
   "shortcuts",
   "devices",
+  "materials",
   "report-problem",
   "prepare-order",
+  "series",
   "phone",
   "tab-close",
   "tab-close-others",
@@ -57,7 +74,6 @@ export const MENU_COMMANDS = [
   "hinge",
   "puzzle",
   "gear",
-  "comb",
   "dovetail",
   "tslot",
   "tag",
@@ -69,6 +85,7 @@ export const MENU_COMMANDS = [
   "subtract",
   "intersect",
   "exclude",
+  "inlay",
   "zoom-fit",
   "layer-select",
   "layer-duplicate",
@@ -119,10 +136,28 @@ export interface MenuState {
   readonly materialView?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
+  /** Whether the selection has a path or a text with holes, which it can fill. */
+  readonly holes?: boolean;
+  /** Whether the right click was in a hole of the selection, which it can fill alone. */
+  readonly holeHere?: boolean;
+  /** Whether the right click was on a part of a path of several, which it can remove alone. */
+  readonly partHere?: boolean;
   /** Whether the selection has open paths whose ends meet, which it can join. */
   readonly joinable?: boolean;
   /** Whether the selection has closed shapes on the artboard of the C1, which peel tabs help peel. */
   readonly peelable?: boolean;
+  /** Whether the selection has paths, which can be cleaned up. */
+  readonly paths?: boolean;
+  /** Whether the selection is one picture, whose plain background can be removed. */
+  readonly picture?: boolean;
+  /** How the one picture selected was made where it is a depth map, which the menu makes the other way. */
+  readonly depthMap?: DepthMethod | undefined;
+  /** Whether the right click was on a cell of a material test, whose values can become a preset. */
+  readonly testCell?: boolean;
+  /** Whether the selection has shapes that an inlay can be made of. */
+  readonly inlay?: boolean;
+  /** Whether the selection holds a text, which a series of names can fill. */
+  readonly texts?: boolean;
 }
 
 /**
@@ -153,6 +188,16 @@ export function contextMenu(
   };
   if (state.selected > 0) {
     return [
+      // The cell of a material test under the pointer, its values kept as a preset.
+      ...(state.testCell
+        ? [
+            {
+              id: "save-cell-preset",
+              label: text("menu.savePreset"),
+            } as const,
+            SEPARATOR,
+          ]
+        : []),
       { id: "cut", label: text("menu.cut"), accelerator: "CmdOrCtrl+X" },
       { id: "copy", label: text("menu.copy"), accelerator: "CmdOrCtrl+C" },
       paste,
@@ -205,8 +250,45 @@ export function contextMenu(
       SEPARATOR,
       { id: "flip-horizontal", label: text("menu.flipHorizontal") },
       { id: "flip-vertical", label: text("menu.flipVertical") },
+      // The selection as a rubber stamp: mirrored, the rest engraved away, and cut out.
+      { id: "stamp", label: text("menu.stamp") },
       SEPARATOR,
-      ...(state.editable || state.breakable || state.joinable || state.peelable
+      ...(state.picture
+        ? [
+            {
+              id: "remove-background",
+              label: text("menu.removeBackground"),
+            } as const,
+            // A depth map of it, or a depth map made again the other way.
+            state.depthMap === "local"
+              ? ({
+                  id: "depth-map-picture-model",
+                  label: text("depth.remakePictureModel"),
+                } as const)
+              : state.depthMap === "picture-model"
+                ? ({
+                    id: "depth-map-local",
+                    label: text("depth.remakeLocal"),
+                  } as const)
+                : ({ id: "depth-map", label: text("menu.depthMap") } as const),
+            {
+              id: "compare-engraving",
+              label: text("menu.compareEngraving"),
+            } as const,
+            SEPARATOR,
+          ]
+        : []),
+      // The design once for each name of a list, its text taking the names.
+      ...(state.texts
+        ? [{ id: "series", label: text("menu.series") } as const, SEPARATOR]
+        : []),
+      ...(state.editable ||
+      state.breakable ||
+      state.holes ||
+      state.partHere ||
+      state.joinable ||
+      state.peelable ||
+      state.paths
         ? [
             ...(state.editable
               ? [{ id: "edit-points", label: text("menu.editPoints") } as const]
@@ -214,12 +296,44 @@ export function contextMenu(
             ...(state.breakable
               ? [{ id: "break-apart", label: text("menu.breakApart") } as const]
               : []),
+            // The parts of a path: its holes filled, or the one under the pointer.
+            ...(state.holeHere
+              ? [
+                  {
+                    id: "fill-hole-here",
+                    label: text("menu.fillHoleHere"),
+                  } as const,
+                ]
+              : []),
+            ...(state.holes
+              ? [{ id: "fill-holes", label: text("menu.fillHoles") } as const]
+              : []),
+            ...(state.partHere
+              ? [
+                  {
+                    id: "remove-subpath-here",
+                    label: text("menu.removeSubpathHere"),
+                  } as const,
+                ]
+              : []),
             ...(state.joinable
               ? [
                   {
                     id: "join",
                     label: text("menu.join"),
                     accelerator: "CmdOrCtrl+J",
+                  } as const,
+                ]
+              : []),
+            ...(state.paths
+              ? [
+                  {
+                    id: "normalize-paths",
+                    label: text("menu.normalizePaths"),
+                  } as const,
+                  {
+                    id: "smooth-paths",
+                    label: text("menu.smoothPaths"),
                   } as const,
                 ]
               : []),
@@ -256,6 +370,10 @@ export function contextMenu(
             { id: "exclude", label: text("menu.exclude") } as const,
             SEPARATOR,
           ]
+        : []),
+      // The shapes as pockets of a base plate and the inserts that fill them.
+      ...(state.inlay
+        ? [{ id: "inlay", label: text("menu.inlay") } as const, SEPARATOR]
         : []),
       ...history,
     ];
@@ -376,7 +494,6 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "hinge", label: text("menu.hinge") },
     { id: "puzzle", label: text("menu.puzzle") },
     { id: "gear", label: text("menu.gear") },
-    { id: "comb", label: text("menu.comb") },
     { id: "dovetail", label: text("menu.dovetail") },
     { id: "tslot", label: text("menu.tslot") },
     { id: "tag", label: text("menu.tag") },
@@ -388,7 +505,9 @@ export function addMenu(locale: Locale = "en"): MenuItem[] {
     { id: "envelope", label: text("menu.envelope") },
     { id: "cake-topper", label: text("menu.cakeTopper") },
     { id: "qr-code", label: text("menu.qrCode") },
+    { id: "barcode", label: text("menu.barcode") },
     { id: "test-grid", label: text("menu.testGrid") },
+    { id: "kerf-test", label: text("menu.kerfTest") },
     { id: "registration", label: text("menu.registration") },
     { id: "icon", label: text("menu.icon") },
     { id: "template", label: text("menu.template") },

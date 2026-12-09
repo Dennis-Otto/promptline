@@ -14,6 +14,24 @@ export interface OutlineFont {
   readonly tables?: { readonly os2?: { readonly sCapHeight?: number } };
   charToGlyph(character: string): OutlineGlyph;
   getKerningValue(left: OutlineGlyph, right: OutlineGlyph): number;
+  /** Whether the font draws a character, rather than the box of one it lacks; all where it doesn't say. */
+  hasChar?(character: string): boolean;
+}
+
+/**
+ * The characters of words that a font lacks, each once in the order they come, such as
+ * the ł of a Polish name in a font of Western letters: it would draw an empty box in
+ * their place. Spaces and breaks of lines draw nothing in any font, so they count as there.
+ */
+export function missingCharacters(font: OutlineFont, words: string): string[] {
+  return [
+    ...new Set(
+      [...words].filter(
+        (character) =>
+          !/\s/u.test(character) && font.hasChar?.(character) === false,
+      ),
+    ),
+  ];
 }
 
 export interface OutlineGlyph {

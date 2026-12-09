@@ -12,11 +12,12 @@ import { nestEdit } from "../src/shared/document/nest.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import {
-  ALL_TURNS,
   KEPT_TURNS,
   type NestEdit,
+  type NestTry,
   shapeNestEdit,
   shapeNestSteps,
+  turnsOf,
 } from "../src/shared/document/shape-nest.ts";
 
 /** A five-pointed star of a size, its box from 0, 0. */
@@ -158,10 +159,27 @@ describe("nesting by shape", () => {
     }
   });
 
-  it("turns in steps of 15° where asked, where that fits what the grain doesn't", () => {
+  it("turns by the degree where asked, where that fits what the grain doesn't", () => {
     assert.deepEqual([...KEPT_TURNS], [0, 180]);
-    assert.equal(ALL_TURNS.length, 24);
-    assert.ok(ALL_TURNS.every((degrees) => degrees % 15 === 0));
+    const tilted: Point[][] = [
+      [
+        [0, 0],
+        [Math.cos(0.4), Math.sin(0.4)],
+        [Math.cos(0.4) - 2 * Math.sin(0.4), Math.sin(0.4) + 2 * Math.cos(0.4)],
+        [-2 * Math.sin(0.4), 2 * Math.cos(0.4)],
+        [0, 0],
+      ],
+    ];
+    // The grain keeps a part as it lies, or half round.
+    assert.deepEqual(turnsOf(tilted, false), [0, 180]);
+    // Turning, whole degrees, the quarter turns among them, and those that lay the
+    // sides of the part, drawn at about 23°, along the edges.
+    const turns = turnsOf(tilted, true);
+    assert.ok(turns.every((degrees) => Number.isInteger(degrees)));
+    assert.ok(turns.every((degrees) => degrees >= 0 && degrees < 360));
+    for (const degrees of [0, 90, 180, 270, 337, 67]) {
+      assert.ok(turns.includes(degrees), `${degrees} of ${turns}`);
+    }
     // A bar too long for the strip fits only upright.
     const bars = sheet(60, 120, [{ d: "M0 0 L100 0 L100 10 L0 10 Z" }]);
     assert.equal(shapeNestEdit(bars, ["p0"], boxOf, 2)?.left, 1);
@@ -180,7 +198,7 @@ describe("nesting by shape", () => {
   it("gives each way that it tries as it lays it, and the best last", () => {
     const squares = sheet(100, 100, [{}, {}, {}]);
     const ids = ["p0", "p1", "p2"];
-    const tried: NestEdit[] = [];
+    const tried: NestTry[] = [];
     const made = shapeNestEdit(
       squares,
       ids,
@@ -192,9 +210,21 @@ describe("nesting by shape", () => {
       false,
       (edit) => tried.push(edit),
     );
-    // Four orders by four widths at most, then the turns of 15° by two widths.
-    assert.ok(tried.length > 2 && tried.length <= 18, `${tried.length} ways`);
-    assert.ok(made && tried.includes(made));
+    // As many ways as it plans at most, each counted, and the best so far with each.
+    const planned = tried[0]?.planned ?? 0;
+    assert.ok(
+      tried.length > 2 && tried.length <= planned,
+      `${tried.length} ways`,
+    );
+    assert.deepEqual(
+      tried.map((edit) => edit.tried),
+      tried.map((_, at) => at + 1),
+    );
+    assert.ok(tried.every((edit) => edit.planned === planned));
+    assert.equal(tried.at(-1)?.best, made?.remnant);
+    assert.ok(
+      made && tried.some((edit) => edit.operations === made.operations),
+    );
     // Step by step, the same ways and the same best.
     const steps = shapeNestSteps(squares, ids, boxOf, 2, true, undefined, 3);
     const each: NestEdit[] = [];
@@ -338,8 +368,17 @@ describe("nesting by shape", () => {
     }
     // At least the margin, on cells of half a millimetre.
     assert.ok(Math.min(...boxes.map((box) => box.x)) <= 5);
-    // The panels left their row, still in the group of the box; the sign kept its text.
-    assert.ok(new Set(boxes.slice(0, 3).map((box) => box.y)).size > 1);
+    // The panels moved each on its own, out of their row, still in the group of the
+    // box; the sign kept its text.
+    assert.ok(
+      new Set(
+        boxes
+          .slice(0, 3)
+          .map(
+            (box, at) => `${Math.round(box.x - at * 70)} ${Math.round(box.y)}`,
+          ),
+      ).size > 1,
+    );
     assert.ok(
       ["p0", "p1", "p2"].every((id) => done.objects[id]?.group === "box"),
     );

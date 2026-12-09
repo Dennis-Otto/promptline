@@ -24,6 +24,11 @@ import {
   POPULAR_ICONS,
   searchIcons,
 } from "../src/shared/document/icons.ts";
+import {
+  type Bounds,
+  boxOfIds,
+  boxReport,
+} from "../src/shared/document/measure.ts";
 import { DocumentError } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import {
@@ -502,6 +507,7 @@ describe("the icons in the chat", () => {
     assert.deepEqual(await call("add_icon", { name: "Herz" }), {
       id: "path-1",
       icon: "heart",
+      box: boxReport(boxOfIds(history.document, ["path-1"]) as Bounds),
     });
     assert.deepEqual(asked[0]?.kind === "icon" && asked[0].place, {
       x: 135,

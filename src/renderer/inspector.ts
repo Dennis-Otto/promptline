@@ -14,9 +14,12 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   ChevronDown,
+  Cpu,
   Crosshair,
   type IconNode,
   Link2,
+  Mountain,
+  Sparkles,
   SquaresExclude,
   SquaresIntersect,
   SquaresSubtract,
@@ -40,7 +43,11 @@ import {
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
-import { linesOf, RASTER_MODES } from "../shared/document/dither.ts";
+import {
+  HALFTONE_CELL,
+  linesOf,
+  RASTER_MODES,
+} from "../shared/document/dither.ts";
 import { fitPair } from "../shared/document/fit-text.ts";
 import {
   CARD_FOLDS,
@@ -58,6 +65,7 @@ import {
   type Part,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { inlayShapes } from "../shared/document/inlay.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { processLengths } from "../shared/document/length.ts";
 import {
@@ -75,13 +83,15 @@ import {
   machineOf,
   newOwnMachine,
 } from "../shared/document/machines.ts";
-import type {
-  Document,
-  DrawObject,
-  Generated,
-  Group,
-  Id,
-  Style,
+import { partsApart, roundSelected } from "../shared/document/measure.ts";
+import {
+  type Document,
+  type DrawObject,
+  type Generated,
+  type Group,
+  type Id,
+  isReserved,
+  type Style,
 } from "../shared/document/model.ts";
 import {
   applyAll,
@@ -95,8 +105,9 @@ import {
   valuesOf,
 } from "../shared/document/parametric.ts";
 import type { Price } from "../shared/document/price.ts";
+import { partsOf } from "../shared/document/refs.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
-import { placeholders } from "../shared/document/series.ts";
+import { nameOf } from "../shared/document/scale.ts";
 import {
   isSingleLine,
   SINGLE_LINE_FAMILIES,
@@ -107,6 +118,7 @@ import {
   LINE_HEIGHT,
   TEXT_ALIGNS,
 } from "../shared/document/text.ts";
+import { scaleAbout } from "../shared/document/transform.ts";
 import {
   formatNumber,
   type Locale,
@@ -114,6 +126,7 @@ import {
   type Text,
   textOf,
 } from "../shared/i18n.ts";
+import { type Adjust, adjustHtml, adjustOf } from "./adjust.ts";
 import { type BendDirection, bendOf, MAX_BEND } from "./bend.ts";
 import { type FitsState, fitsHtml } from "./fits-view.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
@@ -133,6 +146,7 @@ import {
   resizeEdit,
   rotateEdit,
   type TransformPath,
+  transformEdit,
 } from "./tools/transform.ts";
 
 export type FieldKey =
@@ -140,6 +154,7 @@ export type FieldKey =
   | "y"
   | "width"
   | "height"
+  | "roundDiameter"
   | "cornerRadius"
   | "fill"
   | "stroke"
@@ -161,6 +176,7 @@ export type FieldKey =
   | "gamma"
   | "sharpen"
   | "linesPerMm"
+  | "cell"
   | "sides"
   | "points"
   | "radius"
@@ -249,6 +265,8 @@ export interface Action {
   readonly pressed?: boolean;
   /** The icon that stands for it, its name its tooltip. */
   readonly icon?: IconNode;
+  /** Whether its icon stands before its name, among the buttons with names, rather than alone. */
+  readonly labelled?: boolean;
   /** Whether it is a checkbox that the next action reads, rather than a button. */
   readonly check?: boolean;
   /** What it does, as its tooltip says. */
@@ -267,6 +285,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   "letters:bar": "hint.lettersBar",
   "topper:bar": "hint.topperBar",
   "outline-stroke": "hint.outlineStroke",
+  code: "hint.code",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
   "raster:none": "hint.rasterNone",
@@ -277,6 +296,8 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   "raster:jarvis": "hint.rasterJarvis",
   "raster:stucki": "hint.rasterStucki",
   "raster:ordered": "hint.rasterOrdered",
+  "raster:halftone": "hint.rasterHalftone",
+  "raster:compare": "hint.rasterCompare",
   "raster:invert": "hint.rasterInvert",
   "raster:levels": "hint.rasterLevels",
   "raster:optimize": "hint.rasterOptimize",
@@ -285,6 +306,10 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   layered: "hint.layered",
   "trace:colors": "hint.traceColors",
   crop: "hint.crop",
+  background: "hint.removeBackground",
+  depth: "hint.depthMap",
+  "depth:picture-model": "hint.depthPictureModel",
+  "depth:local": "hint.depthLocal",
 };
 
 /** The icons of the operations of shapes, for their buttons. */
@@ -305,6 +330,8 @@ const TEXT_ALIGN_ICONS: Record<string, IconNode> = {
 export interface Inspection {
   /** Whether every selected object only helps to draw, as its button shows it. */
   readonly helper?: boolean;
+  /** Whether every selected object keeps an area of the material free. */
+  readonly reserved?: boolean;
   /** How the one selected text bends, with the radius of its arc as its field shows it. */
   readonly bend?: {
     readonly direction: BendDirection;
@@ -346,8 +373,8 @@ export interface Inspection {
   readonly align?: readonly Alignment[];
   /** What the buttons that align line up on, as their title says. */
   readonly alignTitle?: string;
-  /** The placeholders of the texts of the selection, such as Name, which a series fills. */
-  readonly series?: readonly string[];
+  /** Whether the selection holds a text, which a series of names fills. */
+  readonly series?: boolean;
   /** How many more of the selected part fit onto the free material, as counted so far. */
   readonly fits?: FitsState;
   /** The gradient of one shape, or null for its plain fill; absent for text and several. */
@@ -361,6 +388,8 @@ export interface Inspection {
   readonly cutOrder?: boolean;
   /** Whether the artboard is the C1's, whose contour section fills a sticker sheet and adds peel tabs. */
   readonly cutter?: boolean;
+  /** Whether the selection has shapes that an inlay can be made of, which its button makes. */
+  readonly inlay?: boolean;
   /** Whether the selection has a size, which dimension lines can show. */
   readonly dimension?: boolean;
   /** Whether dimension lines show its size already, which the button takes away. */
@@ -378,6 +407,8 @@ export interface Inspection {
     /** What the one object keeps its centre on, as the inspector says it. */
     readonly centre?: string;
   };
+  /** The sliders of the adjustments of one engraved picture, with Reset. */
+  readonly adjust?: Adjust;
   /** The constraints of one path, each as the list says it, with what removes it. */
   readonly constraints?: readonly {
     readonly from: number;
@@ -462,6 +493,7 @@ const LABELS: Record<FieldKey, string> = {
   y: "Y",
   width: "W",
   height: "H",
+  roundDiameter: "Diameter",
   cornerRadius: "Corners",
   fill: "Fill",
   stroke: "Stroke",
@@ -483,6 +515,7 @@ const LABELS: Record<FieldKey, string> = {
   gamma: "Gamma",
   sharpen: "Sharpen",
   linesPerMm: "Lines per mm",
+  cell: "Dot spacing",
   sides: "Corners",
   points: "Points",
   radius: "Radius",
@@ -634,6 +667,27 @@ function boxOf(
   );
 }
 
+/**
+ * The size of several selected, and where they are two parts, such as two objects or
+ * a group and an object, how far apart their outlines are or that they overlap.
+ */
+function severalDetail(
+  document: Document,
+  ids: readonly Id[],
+  box: Box,
+  text: Text,
+  mm: (value: number) => string,
+): string {
+  const size = { width: mm(box.width), height: mm(box.height) };
+  const between = partsApart(document, ids);
+  if (!between) {
+    return text("inspector.size", size);
+  }
+  return between.overlap
+    ? text("inspector.sizeOverlap", size)
+    : text("inspector.sizeApart", { ...size, gap: mm(between.outline) });
+}
+
 function field(
   key: FieldKey,
   value: string,
@@ -760,7 +814,7 @@ export function inspect(
   }));
   // Of the whole document, how long the laser runs it, and whether its cuts may go in a better order.
   const whole = ids.length === 0;
-  const seconds = whole ? jobTime(document).seconds : 0;
+  const seconds = whole ? jobTime(document, own).seconds : 0;
   const rows =
     seconds > 0
       ? [
@@ -776,14 +830,19 @@ export function inspect(
     document.artboard.machine === "c1" && inspection.contour !== undefined
       ? { ...ordered, cutter: true }
       : ordered;
+  // Shapes that make the pockets of a base plate and the inserts that fill them.
+  const inlaid =
+    inspection.contour !== undefined && inlayShapes(document, ids).length > 0
+      ? { ...cutting, inlay: true }
+      : cutting;
   const sized =
     ids.length > 0 && boxAround(document, ids)
       ? {
-          ...cutting,
+          ...inlaid,
           dimension: true,
           dimensioned: dimensionsOf(document, ids).length > 0,
         }
-      : cutting;
+      : inlaid;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
@@ -791,6 +850,9 @@ export function inspect(
       ? {
           ...listedLengths,
           helper: ids.every((id) => document.objects[id]?.helper === true),
+          reserved: ids.every((id) =>
+            isReserved(document.objects[id] as DrawObject),
+          ),
         }
       : listedLengths;
   // One text bends up or down, by the angle that it spans on its circle.
@@ -883,8 +945,8 @@ export function inspect(
           ),
           repeat,
           ...(ids.length >= 2 ? { spacing } : {}),
-          ...(placeholders(document, ids).length > 0
-            ? { series: placeholders(document, ids) }
+          ...(ids.some((id) => document.objects[id]?.kind === "text")
+            ? { series: true }
             : {}),
         };
   // The constraints of one path, each to remove from the list.
@@ -1008,6 +1070,12 @@ function inspectPlain(
         field("height", mm(box.height), "mm", text),
       ]
     : [];
+  // One part that is round, such as a bauble with its hanger: the diameter of its round part.
+  const round =
+    partsOf(document, ids).length === 1 ? roundSelected(document, ids) : null;
+  const diameter = round
+    ? [field("roundDiameter", mm(round.diameter), "mm", text)]
+    : [];
   // Every panel of a box: the numbers it is drawn from, and where it is.
   const boxGroup = selectedBox(document, ids);
   if (boxGroup) {
@@ -1121,13 +1189,8 @@ function inspectPlain(
       : [];
     return {
       title: text("inspector.objects", { count: ids.length }),
-      detail: box
-        ? text("inspector.size", {
-            width: mm(box.width),
-            height: mm(box.height),
-          })
-        : "",
-      fields: [...position, ...boxSize],
+      detail: box ? severalDetail(document, ids, box, text, mm) : "",
+      fields: [...position, ...boxSize, ...diameter],
       iconsTitle: text("boolean.title"),
       actions: [
         ...BOOLEAN_OPS.map((op) => ({
@@ -1163,7 +1226,7 @@ function inspectPlain(
               field("height", mm(2 * object.radiusY), "mm", text),
             ]
           : object.kind === "path"
-            ? boxSize
+            ? [...boxSize, ...diameter]
             : [];
   const rotation = box
     ? [
@@ -1263,24 +1326,14 @@ function inspectPlain(
     // How it is engraved: as it came, in grey, or in dots of black and white.
     const raster = object.raster;
     const chosen = raster?.mode ?? "none";
-    // Engraved, its greys can be adjusted before the dots are made.
+    // Engraved, its greys are adjusted by the sliders before the dots are made; the
+    // spacing of the dots of a halftone and the lines are typed.
     const number = (value: number) => formatNumber(locale, formatMm(value));
-    const adjustments = raster
+    const engraving = raster
       ? [
-          ...(raster.mode === "threshold"
-            ? [
-                field(
-                  "threshold",
-                  number(raster.threshold ?? 128),
-                  "text",
-                  text,
-                ),
-              ]
+          ...(raster.mode === "halftone"
+            ? [field("cell", number(raster.cell ?? HALFTONE_CELL), "mm", text)]
             : []),
-          field("brightness", number(raster.brightness ?? 0), "text", text),
-          field("contrast", number(raster.contrast ?? 0), "text", text),
-          field("gamma", number(raster.gamma ?? 1), "text", text),
-          field("sharpen", number(raster.sharpen ?? 0), "text", text),
           // The lines of the machine of the artboard, unless the picture has its own.
           field(
             "linesPerMm",
@@ -1293,7 +1346,8 @@ function inspectPlain(
     return {
       title: object.name,
       detail: text("kind.image"),
-      fields: [...position, ...size, ...rotation, ...adjustments],
+      fields: [...position, ...size, ...rotation, ...engraving],
+      ...(raster ? { adjust: adjustOf(raster) } : {}),
       // Its contour follows what it shows: a sticker's, to print and cut.
       contour,
       // A generated picture says what it was asked for, and by which provider.
@@ -1322,6 +1376,8 @@ function inspectPlain(
           : []),
         // What suits most pictures for a laser, at once.
         { act: "raster:optimize", label: text("raster.optimize") },
+        // Each method side by side as it engraves, a click taking one.
+        { act: "raster:compare", label: text("raster.compare") },
         // Traced into a drawing of its dark shapes, as paths to cut or engrave.
         { act: "trace", label: text("inspector.trace") },
         // Traced in colours, one drawing of each, for a color cutter.
@@ -1330,6 +1386,29 @@ function inspectPlain(
         { act: "vectorize", label: text("inspector.vectorize") },
         // Sheets of plywood to cut and stack, the dark parts deep.
         { act: "layered", label: text("inspector.layered") },
+        // Its plain background clear, here on the computer.
+        { act: "background", label: text("inspector.removeBackground") },
+        // A depth map in greys for relief engraving, or one made again the other way.
+        object.depth?.method === "local"
+          ? {
+              act: "depth:picture-model",
+              label: text("depth.remakePictureModel"),
+              icon: Sparkles,
+              labelled: true,
+            }
+          : object.depth?.method === "picture-model"
+            ? {
+                act: "depth:local",
+                label: text("depth.remakeLocal"),
+                icon: Cpu,
+                labelled: true,
+              }
+            : {
+                act: "depth",
+                label: text("menu.depthMap"),
+                icon: Mountain,
+                labelled: true,
+              },
         // Cut to a part, which a drag over the picture frames.
         { act: "crop", label: text("inspector.crop") },
       ],
@@ -1362,10 +1441,13 @@ function inspectPlain(
             },
           }
         : {})(lettersOf(object)),
-    // The buttons of a text, and that of a shape with a stroke, which can become
-    // the area that its stroke covers.
+    // The buttons of a text, that of a code, which opens its sheet again, and that of
+    // a shape with a stroke, which can become the area that its stroke covers.
     ...((list) => (list.length > 0 ? { actions: list } : {}))([
       ...("actions" in sides ? sides.actions : []),
+      ...(object.kind === "path" && object.code
+        ? [{ act: "code", label: text("code.edit") }]
+        : []),
       ...(object.style.stroke && object.style.strokeWidth > 0
         ? [{ act: "outline-stroke", label: text("inspector.outlineStroke") }]
         : []),
@@ -1461,12 +1543,14 @@ export function inspectorHtml(
   const actionHtml = (action: Action) =>
     action.check
       ? `<label class="action-check"${hintOf(action)}><input type="checkbox" data-act="${escapeHtml(action.act)}"><span>${escapeHtml(action.label)}</span></label>`
-      : action.icon
+      : action.icon && !action.labelled
         ? `<button type="button" class="icon-action" data-act="${escapeHtml(action.act)}" aria-label="${escapeHtml(action.label)}" title="${escapeHtml(action.label)}"${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${iconSvg(action.icon)}</button>`
-        : `<button type="button" data-act="${escapeHtml(action.act)}"${hintOf(action)}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${escapeHtml(action.label)}</button>`;
-  const withIcons = (inspection.actions ?? []).filter((each) => each.icon);
+        : `<button type="button"${action.icon ? ' class="labelled-action"' : ""} data-act="${escapeHtml(action.act)}"${hintOf(action)}${action.pressed === undefined ? "" : ` aria-pressed="${action.pressed}"`}>${action.icon ? iconSvg(action.icon).replace('width="24" height="24"', 'width="14" height="14"') : ""}${escapeHtml(action.label)}</button>`;
+  const withIcons = (inspection.actions ?? []).filter(
+    (each) => each.icon && !each.labelled,
+  );
   const plain = (inspection.actions ?? []).filter(
-    (each) => !each.icon && each.act !== "outline-stroke",
+    (each) => (!each.icon || each.labelled) && each.act !== "outline-stroke",
   );
   const outline = (inspection.actions ?? [])
     .filter((each) => each.act === "outline-stroke")
@@ -1483,10 +1567,10 @@ export function inspectorHtml(
       ? `<div class="actions">${plain.map(actionHtml).join("")}</div>`
       : "");
   // The buttons that align or distribute, as icons with their names as tooltips.
-  // A series of the design, where its texts have placeholders such as {Name}.
+  // A series of names of the design, where it holds a text that takes them.
   const series =
     (inspection.series
-      ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint", { fields: inspection.series.map((each) => `{${each}}`).join(", ") }))}">${escapeHtml(text("series.make"))}</button></div>`
+      ? `<div class="actions series"><button type="button" data-act="series" title="${escapeHtml(text("series.hint"))}">${escapeHtml(text("menu.series"))}</button></div>`
       : "") +
     // Dimension lines of the selection, as helpers that no export takes.
     (inspection.dimension
@@ -1548,6 +1632,10 @@ export function inspectorHtml(
         `<button type="button" data-act="sticker" title="${escapeHtml(text("inspector.stickerHint"))}">${escapeHtml(text("inspector.sticker"))}</button></div>` +
         // Vinyl: a frame and lines between the parts, so that the waste peels off.
         `<div class="actions"><button type="button" data-act="weeding" title="${escapeHtml(text("inspector.weedingHint"))}">${escapeHtml(text("inspector.weeding"))}</button>` +
+        // Wood: pockets of a base plate and the inserts of another material.
+        (inspection.inlay
+          ? `<button type="button" data-act="inlay" title="${escapeHtml(text("hint.inlay"))}">${escapeHtml(text("inspector.inlay"))}</button>`
+          : "") +
         // The C1: a sheet full of the sticker, and peel tabs for die-cut stickers.
         (inspection.cutter
           ? `<button type="button" data-act="sticker-sheet" title="${escapeHtml(text("inspector.stickerSheetHint"))}">${escapeHtml(text("inspector.stickerSheet"))}</button>` +
@@ -1603,6 +1691,7 @@ export function inspectorHtml(
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
+    (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +
@@ -1645,6 +1734,7 @@ export function inspectorHtml(
           text("group.laser"),
           text("group.hint.laser"),
           `<label class="helper-row" title="${escapeHtml(text("helper.hint"))}"><input type="checkbox" data-act="helper"${inspection.helper ? " checked" : ""}><span>${escapeHtml(text("helper.toggle"))}</span></label>` +
+            `<label class="helper-row" title="${escapeHtml(text("reserve.hint"))}"><input type="checkbox" data-act="reserved"${inspection.reserved ? " checked" : ""}><span>${escapeHtml(text("reserve.toggle"))}</span></label>` +
             (laserFields.length > 0
               ? `<form class="fields">${laserFields.map(fieldHtml).join("")}</form>`
               : "") +
@@ -2320,7 +2410,8 @@ export function fieldEdit(
     key === "contrast" ||
     key === "gamma" ||
     key === "sharpen" ||
-    key === "linesPerMm"
+    key === "linesPerMm" ||
+    key === "cell"
   ) {
     return null;
   }
@@ -2375,6 +2466,24 @@ export function fieldEdit(
     return value < 0
       ? text("refused.stroke")
       : styleEdit(document, ids, key, Math.round(value * 100) / 100);
+  }
+  if (key === "roundDiameter") {
+    const round = roundSelected(document, ids);
+    if (value <= 0) {
+      return text("refused.size");
+    }
+    if (!round) {
+      return null;
+    }
+    // Scaled about the middle of the round part, which stays where it is.
+    const factor = value / round.diameter;
+    return transformEdit(
+      document,
+      ids,
+      scaleAbout(factor, factor, round.centre),
+      `Scale ${nameOf(document, ids)}`,
+      transformPath,
+    );
   }
   const single = document.objects[ids[0] as Id] as DrawObject;
   if (

@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -30,17 +33,21 @@ import {
   TITLE_BAR,
   windowChrome,
 } from "../src/main/app.ts";
+import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import { languageNote } from "../src/main/language.ts";
+import { MaterialStore } from "../src/main/material-store.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
+import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
-import type { ChatLog } from "../src/shared/chat-log.ts";
+import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
+import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
-import { lookDpi, type PhoneStatus } from "../src/shared/phone.ts";
+import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 
@@ -786,6 +793,375 @@ describe("the MCP server of the app", () => {
     );
   });
 
+  it("nests the window's selection beside it, shows each way, and ends where asked", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [options] = fake.served;
+    assert.ok(options);
+    const history = options.history;
+    const layer = history.document.layers[0]?.id as string;
+    history.commit({
+      label: "Squares",
+      author: { kind: "user" },
+      operations: [0, 1, 2].map((at) => ({
+        type: "add-object",
+        layer,
+        index: at,
+        object: {
+          id: `n${at}`,
+          kind: "rect",
+          name: `Sample ${at}`,
+          transform: [1, 0, 0, 1, 900 + at * 50, 900],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 30,
+          height: 20,
+          cornerRadius: 0,
+        },
+      })) as never,
+    });
+    const steps = history.steps.length;
+    const nest = (ids: unknown, turn: unknown) =>
+      fake.handlers.get("nest")?.(
+        ...([{}, { ids, turn }] as never[]),
+      ) as Promise<{
+        left: number;
+        plates: number;
+      } | null>;
+    fake.sent.length = 0;
+    const made = await nest(["n0", "n1", "n2", "gone", 3], false);
+    assert.deepEqual(made, { left: 0, plates: 1 });
+    // One step of the user, and each way shown in the window, not in the chat.
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    const looks = fake.sent.filter(([channel]) => channel === "nest-progress");
+    assert.ok(looks.length > 1);
+    assert.ok(
+      looks
+        .slice(0, -1)
+        .every(([, look]) => (look as { window?: boolean }).window === true),
+    );
+    assert.deepEqual(looks.at(-1), ["nest-progress", null]);
+    // Nothing to nest makes no step, nor does a call without a request.
+    assert.equal(await nest("all", true), null);
+    assert.equal(
+      await (fake.handlers.get("nest")?.(
+        ...([{}] as never[]),
+      ) as Promise<null>),
+      null,
+    );
+    // A step of the drawing ends the nesting, as Escape does, and nothing moves.
+    const ended = nest(["n0", "n1", "n2"], true);
+    options.changed({ ...history.document });
+    assert.equal(await ended, null);
+    const escaped = nest(["n0", "n1", "n2"], true);
+    assert.equal(fake.handlers.get("nest-cancel")?.(), true);
+    assert.equal(await escaped, null);
+    assert.equal(fake.handlers.get("nest-cancel")?.(), false);
+    assert.equal(history.steps.length, steps + 1);
+    // The phone shows the drawing as the way that a nesting tries now lays it.
+    const phone = await pairedPhone(fake);
+    try {
+      const tried = {
+        ...history.document,
+        artboard: { width: 123, height: 45 },
+      };
+      options.progress?.({ kind: "nesting", document: tried, tries: 2 });
+      const events = await phone.ask("GET", "/api/events");
+      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+      const first = new TextDecoder().decode((await reader.read()).value);
+      await reader.cancel();
+      assert.deepEqual(
+        JSON.parse(first.slice(6)).canvas,
+        JSON.parse(JSON.stringify(phoneCanvas(tried))),
+      );
+      options.progress?.(null);
+    } finally {
+      await phone.quit();
+    }
+  });
+
+  it("makes the window's inlay one step with its inserts nested, shown as they nest, and ends where asked", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [options] = fake.served;
+    assert.ok(options);
+    const history = options.history;
+    const layer = history.document.layers[0]?.id as string;
+    // The step of the page: an insert in its group on a new plate.
+    const step = (n: number) => ({
+      label: "Make an inlay of 1 shape(s)",
+      operations: [
+        {
+          type: "add-group",
+          group: {
+            id: `insert-${n}`,
+            name: `Insert ${n}`,
+            inlay: { part: "insert", number: 1, kerf: 0.15, fit: 0 },
+          },
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id: `i${n}`,
+            kind: "rect",
+            name: `Insert ${n}`,
+            transform: [1, 0, 0, 1, 250, 20],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            group: `insert-${n}`,
+            width: 30,
+            height: 20,
+            cornerRadius: 0,
+          },
+        },
+        { type: "set-plates", plates: 2 },
+      ],
+    });
+    const inlay = (request: unknown) =>
+      fake.handlers.get("inlay")?.(
+        ...([{}, request] as never[]),
+      ) as Promise<Record<string, unknown> | null>;
+    const steps = history.steps.length;
+    fake.sent.length = 0;
+    assert.deepEqual(await inlay(step(1)), {
+      nested: { left: 0, plates: 2 },
+      plates: 2,
+    });
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    const looks = fake.sent.filter(([channel]) => channel === "nest-progress");
+    assert.ok(looks.length > 1);
+    assert.ok(
+      looks
+        .slice(0, -1)
+        .every(([, look]) => (look as { window?: boolean }).window === true),
+    );
+    assert.deepEqual(looks.at(-1), ["nest-progress", null]);
+    // Escape keeps the inlay without its nesting.
+    const escaped = inlay(step(2));
+    assert.equal(fake.handlers.get("nest-cancel")?.(), true);
+    assert.deepEqual(await escaped, { nested: "stopped", plates: 2 });
+    assert.equal(history.steps.length, steps + 2);
+    // A step of the drawing meanwhile leaves it out.
+    const changing = inlay(step(3));
+    history.commit({
+      label: "Meanwhile",
+      author: { kind: "user" },
+      operations: [{ type: "set-plates", plates: 3 }],
+    });
+    assert.equal(await changing, null);
+    assert.equal(history.steps.length, steps + 3);
+    // A wrong step, or none, says why.
+    assert.deepEqual(await inlay(undefined), {
+      refused: "An inlay needs a label and a list of operations.",
+    });
+    const wrong = await inlay({
+      label: "Make an inlay of 1 shape(s)",
+      operations: [{ type: "remove-object", id: "nothing" }],
+    });
+    assert.match(String(wrong?.refused), /nothing/);
+  });
+
+  it("makes a series of names of the window's sheet, its plan first, as one step of the user", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {});
+    await fake.becomeReady();
+    const [options] = fake.served;
+    assert.ok(options);
+    const history = options.history;
+    const layer = history.document.layers[0]?.id as string;
+    const name = (id: string, family: string, group: string) => ({
+      id,
+      kind: "text",
+      name: id,
+      transform: [1, 0, 0, 1, 2000, 2000],
+      style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+      process: null,
+      text: "Anna",
+      fontFamily: family,
+      fontSize: 5,
+      d: "M 0 0 L 10 0 L 10 5 Z",
+      group,
+    });
+    history.commit({
+      label: "Tags",
+      author: { kind: "user" },
+      operations: [
+        { type: "add-group", group: { id: "g", name: "Muster" } },
+        { type: "add-group", group: { id: "h", name: "Other" } },
+        {
+          type: "add-object",
+          layer,
+          index: 0,
+          object: {
+            id: "tag",
+            kind: "rect",
+            name: "Tag",
+            transform: [1, 0, 0, 1, 1995, 1995],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 40,
+            height: 15,
+            cornerRadius: 0,
+            group: "g",
+          },
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 1,
+          object: name("name", "Inter", "g"),
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 2,
+          object: name("strange", "Probe Unknown Sans", "h"),
+        },
+        {
+          type: "set-bed",
+          bed: {
+            shown: false,
+            kept: false,
+            zone: [
+              [
+                [100, 100],
+                [180, 100],
+                [180, 140],
+                [100, 140],
+              ],
+            ],
+          },
+        },
+      ] as never,
+    });
+    const steps = history.steps.length;
+    const ask = (channel: string, raw?: unknown) =>
+      fake.handlers.get(channel)?.(...([{}, raw] as never[])) as Promise<Record<
+        string,
+        unknown
+      > | null>;
+    // What becomes of each name, before anything is made.
+    assert.deepEqual(
+      await ask("personalize-plan", {
+        design: ["name"],
+        rows: [{ Name: "Ben" }],
+      }),
+      { lines: [{ name: "Ben", scale: 1, missing: [], fits: true }] },
+    );
+    assert.deepEqual(await ask("personalize-plan"), {
+      error: "That is no series of names.",
+    });
+    assert.match(
+      String(
+        (await ask("personalize-plan", { design: ["tag"], rows: [] }))?.error,
+      ),
+      /That is no series/,
+    );
+    assert.match(
+      String(
+        (
+          await ask("personalize-plan", {
+            design: ["strange"],
+            rows: [{ Name: "Ben" }],
+          })
+        )?.error,
+      ),
+      /There is no font Probe Unknown Sans/,
+    );
+    // The series itself, one step of the user, each look the window's own.
+    fake.sent.length = 0;
+    assert.deepEqual(
+      await ask("personalize", {
+        design: ["name"],
+        rows: [{ Name: "Ben" }, { Name: "Carla" }],
+        layout: "rows",
+      }),
+      { copies: 2, left: 0, plates: 1, unplaced: [] },
+    );
+    assert.equal(history.steps.length, steps + 1);
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
+    assert.equal(history.steps.at(-1)?.label, "Make a series of 2 names");
+    const looks = fake.sent.filter(([channel]) => channel === "nest-progress");
+    assert.ok(
+      looks
+        .slice(0, -1)
+        .every(([, look]) => (look as { window?: boolean }).window === true),
+    );
+    assert.deepEqual(looks.at(-1), ["nest-progress", null]);
+    // Onto the pieces on the bed, the names left over said.
+    assert.deepEqual(
+      await ask("personalize", {
+        design: ["name"],
+        rows: [{ Name: "Dora" }, { Name: "Emil" }],
+        layout: "pieces",
+      }),
+      { copies: 1, left: 1, plates: 1, unplaced: ["Emil"] },
+    );
+    assert.deepEqual(await ask("personalize", { design: [] }), {
+      error: "That is no series of names.",
+    });
+    assert.match(
+      String(
+        (
+          await ask("personalize", {
+            design: ["strange"],
+            rows: [{ Name: "B" }],
+          })
+        )?.error,
+      ),
+      /There is no font Probe Unknown Sans/,
+    );
+    // Escape ends it, and nothing changes.
+    const before = history.steps.length;
+    fake.sent.length = 0;
+    const ended = ask("personalize", {
+      design: ["name"],
+      rows: Array.from({ length: 30 }, (_, at) => ({ Name: `Probe ${at}` })),
+    });
+    while (!fake.sent.some(([channel]) => channel === "nest-progress")) {
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    assert.equal(fake.handlers.get("nest-cancel")?.(), true);
+    assert.equal(await ended, null);
+    assert.equal(history.steps.length, before);
+  });
+
+  it("nests in the worker that the app brings", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-worker-"));
+    const worker = path.join(folder, "nest-worker.cjs");
+    // A worker that has nothing to lay, as the real one for no parts.
+    writeFileSync(
+      worker,
+      'const { parentPort } = require("node:worker_threads"); parentPort.once("message", () => parentPort.postMessage({ type: "done", result: null }));',
+    );
+    try {
+      const fake = fakeElectron(false);
+      startApp(
+        fake.electron,
+        { ...paths, nestWorker: worker },
+        "linux",
+        undefined,
+        fake.mcp,
+        {},
+      );
+      await fake.becomeReady();
+      assert.equal(
+        await fake.handlers.get("nest")?.(
+          ...([{}, { ids: [], turn: false }] as never[]),
+        ),
+        null,
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it("takes another port and the token of a developer from the environment", async () => {
     const fake = fakeElectron(false);
     // A token of 16 characters, made here so that no scan of secrets takes it for one.
@@ -1009,6 +1385,16 @@ describe("the chat of the app", () => {
       log.entries.find((entry) => entry.type === "text"),
       said,
     );
+    // A click on one of them stays with the default of Claude Code, which a new
+    // process would take, and goes to the fast model from a model the chat chose.
+    await fake.handlers.get("chat")?.(...([event, "Red"] as never[]));
+    assert.ok(!runs[1]?.args.includes("--model"));
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { claudeModel: "opus" }] as never[]),
+    );
+    await fake.handlers.get("chat")?.(...([event, "Blue"] as never[]));
+    const quick = runs[2]?.args ?? [];
+    assert.equal(quick[quick.indexOf("--model") + 1], "haiku");
   });
 
   it("tells the phone through Home Assistant as the turn ends while the user is away", async () => {
@@ -1164,9 +1550,13 @@ describe("the chat of the app", () => {
   });
 
   it("chats with Codex where the chat chose it, and hands over what it missed", async () => {
+    // Codex offers to open the drawing in xTool Studio, as a button.
     const codexRecording = readFileSync(
       "test/fixtures/codex-add-rect.jsonl",
       "utf8",
+    ).replace(
+      "lies in the middle.",
+      "lies in the middle.\\n<replies>\\nOpen it in xTool Studio\\n</replies>",
     );
     const catalog = JSON.stringify({
       models: [
@@ -1286,6 +1676,10 @@ describe("the chat of the app", () => {
       runs.at(-1)?.prompt,
       `And another${languageNote("en")}${REPLIES_NOTE}`,
     );
+    // A click on the answer that it offered goes at low effort, at once.
+    await chat?.(...([event, "Open it in xTool Studio"] as never[]));
+    const quick = runs.at(-1)?.args ?? [];
+    assert.ok(quick.includes("model_reasoning_effort=low"));
     // A picture that goes with a message goes to Codex as a picture.
     await chat?.(
       ...([
@@ -1551,6 +1945,109 @@ describe("the chat of the app", () => {
     );
   });
 
+  it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const run = path.join(home, "generated_images", "t-7");
+    mkdirSync(run, { recursive: true });
+    const picture = path.join(run, "a.png");
+    const bytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    writeFileSync(picture, bytes);
+    const fake = fakeElectron(false);
+    // A codec that reads the picture, then no more.
+    let readable = true;
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      createFromBuffer: () => ({
+        isEmpty: () => !readable,
+        getSize: () => ({ width: 20, height: 10 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
+      }),
+    };
+    const { agents } = host(
+      `${JSON.stringify({ type: "thread.started", thread_id: "t-7" })}
+`,
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      agents,
+    );
+    await fake.becomeReady();
+    const options = fake.served[0];
+    await options?.generate?.("a fox", 1, []);
+    const chatLog = () => fake.handlers.get("chat-log")?.() as ChatLog;
+    const [slide] =
+      (chatLog().entries.at(-1) as Extract<ChatEntry, { type: "pictures" }>)
+        .pictures ?? [];
+    assert.deepEqual(slide, {
+      path: picture,
+      key: fileKey(bytes),
+      thumb: "data:image/jpeg;base64,/9gB",
+    });
+    // The window gets the picture whole beside it.
+    const shown = (
+      fake.sent.at(-1) as [string, { pictures: { url: string }[] }]
+    )[1].pictures[0];
+    assert.equal(shown?.url, pictureUrl(bytes));
+    // Where the codec can't read a picture, the chat keeps it without a preview.
+    readable = false;
+    await options?.generate?.("a fox", 1, []);
+    assert.equal(
+      (chatLog().entries.at(-1) as Extract<ChatEntry, { type: "pictures" }>)
+        .pictures[0]?.thumb,
+      undefined,
+    );
+    // A picture sent with a message goes with its key; another file without.
+    const event = { sender: { send: () => {} } };
+    await fake.handlers.get("chat")?.(
+      ...([
+        event,
+        "Like these",
+        [
+          { name: "fox.png", data: new Uint8Array([1]) },
+          { name: "plan.pdf", data: new Uint8Array([2]) },
+        ],
+      ] as never[]),
+    );
+    const sent = chatLog().entries.findLast((entry) => entry.type === "user");
+    assert.deepEqual(
+      sent?.type === "user" && sent.chips.map((chip) => chip.key ?? null),
+      [fileKey(new Uint8Array([1])), null],
+    );
+    // The phone gets the newest of the two small, as the codec makes it once more.
+    readable = true;
+    const phone = await pairedPhone(fake);
+    try {
+      const small = await phone.ask(
+        "GET",
+        `/api/picture?key=${slide?.key}&size=thumb`,
+      );
+      assert.deepEqual(
+        new Uint8Array(await small.arrayBuffer()),
+        new Uint8Array([0xff, 0xd8, 1]),
+      );
+      const whole = await phone.ask("GET", `/api/picture?key=${slide?.key}`);
+      assert.deepEqual(new Uint8Array(await whole.arrayBuffer()), bytes);
+      // The file of a picture sent, which the app no longer has, is none.
+      assert.equal(
+        (
+          await phone.ask(
+            "GET",
+            `/api/picture?key=${fileKey(new Uint8Array([1]))}`,
+          )
+        ).status,
+        404,
+      );
+    } finally {
+      await phone.quit();
+    }
+  });
+
   it("loads the addresses of a message for the agent: a picture as a file, a page as its text", async () => {
     const fake = fakeElectron(false);
     const { agents, runs, saved } = host(recording);
@@ -1575,6 +2072,59 @@ describe("the chat of the app", () => {
         "- https://x.test/plan, its text:\n<<<\nfile\n>>>" +
         languageNote("en") +
         REPLIES_NOTE,
+    );
+  });
+
+  it("tells the agent of a sketch drawn in the chat, where it lies in mm, and that it is rough", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const chat = fake.handlers.get("chat");
+    const event = { sender: { send: () => undefined } };
+    // A PNG of 600 × 400 pixels, its header alone.
+    const png = new Uint8Array(24);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    new DataView(png.buffer).setUint32(16, 600);
+    new DataView(png.buffer).setUint32(20, 400);
+    const frame = { x: 10, y: 20, width: 300, height: 200 };
+    await chat?.(
+      ...([
+        event,
+        "A lid like this",
+        [
+          { name: "Sketch.png", data: png, sketch: { frame } },
+          { name: "Sketch.png", data: png, sketch: { frame: null } },
+          { name: "photo.png", data: png },
+        ],
+      ] as never[]),
+    );
+    const prompt = runs[0]?.prompt ?? "";
+    assert.ok(
+      prompt.startsWith(
+        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n\nThe user drew these sketches by hand",
+      ),
+      prompt,
+    );
+    assert.match(
+      prompt,
+      /left edge lies at x = 10 mm and its right edge at x = 310 mm, its top at y = 20 mm and its bottom at y = 220 mm of the artboard\. One pixel of it is 0\.5 mm\./,
+    );
+    assert.match(prompt, /on blank paper, so an idea alone/);
+    assert.doesNotMatch(prompt, /photo\.png: /);
+    // A note that is no note refuses the message.
+    const sent: unknown[][] = [];
+    await chat?.(
+      ...([
+        { sender: { send: (...args: unknown[]) => sent.push(args) } },
+        "Look",
+        [{ name: "Sketch.png", data: png, sketch: { frame: "x" } }],
+      ] as never[]),
+    );
+    assert.equal(runs.length, 1);
+    assert.equal(
+      (sent.at(-1)?.[1] as { type?: string } | undefined)?.type,
+      "error",
     );
   });
 
@@ -1620,6 +2170,196 @@ describe("the chat of the app", () => {
     assert.ok(!runs[2]?.args.includes("mcp__promptline,Read"));
   });
 
+  it("goes on with the picture that the user chose of a slideshow, in the window, while the agent works and from the phone", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const run = path.join(home, "generated_images", "t-8");
+    mkdirSync(run, { recursive: true });
+    const [first, second] = [0, 1].map((at) => {
+      const file = path.join(run, `${at + 1}.png`);
+      writeFileSync(
+        file,
+        new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, at]),
+      );
+      return file;
+    }) as [string, string];
+    const fake = fakeElectron(false);
+    let readable = true;
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      createFromBuffer: () => ({
+        isEmpty: () => !readable,
+        getSize: () => ({ width: 20, height: 10 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
+      }),
+    };
+    const { agents, runs, saved } = host(
+      `${JSON.stringify({ type: "thread.started", thread_id: "t-8" })}\n`,
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      agents,
+    );
+    await fake.becomeReady();
+    const options = fake.served[0];
+    // The agent sees the pictures of the chat small, as the codec makes them.
+    assert.deepEqual(
+      options?.preview?.(new Uint8Array([1])),
+      new Uint8Array([0xff, 0xd8, 1]),
+    );
+    await options?.generate?.("Two badges", 2, []);
+    const chatLog = () => fake.handlers.get("chat-log")?.() as ChatLog;
+    const chat = fake.handlers.get("chat");
+    const chip = "data:image/png;base64,iVBORw0KGgo=";
+    const [firstKey, secondKey] = [0, 1].map((at) =>
+      fileKey(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, at])),
+    );
+    const lastUser = () =>
+      chatLog().entries.findLast((entry) => entry.type === "user");
+    // Use This One in the window: the agent hears which, with its file.
+    const event = { sender: { send: () => {} } };
+    await chat?.(
+      ...([
+        event,
+        "Take draft 2.",
+        [],
+        [],
+        { path: second, thumb: chip },
+      ] as never[]),
+    );
+    assert.ok(
+      runs
+        .at(-1)
+        ?.prompt.startsWith(
+          `Take draft 2.\n\nThe user chose picture 2 of the 2 of the slideshow in the chat: ${second}\n`,
+        ),
+    );
+    assert.deepEqual(lastUser(), {
+      type: "user",
+      agent: "claude",
+      prompt: "Take draft 2.",
+      chips: [{ name: "Draft 2", thumb: chip, key: secondKey }],
+    });
+    assert.equal(
+      (
+        chatLog().entries.findLast((entry) => entry.type === "pictures") as {
+          chosen?: number;
+        }
+      ).chosen,
+      1,
+    );
+    // A file that no slideshow shows goes nowhere.
+    await chat?.(
+      ...([
+        event,
+        "Take this.",
+        [],
+        [],
+        { path: "/elsewhere/x.png" },
+      ] as never[]),
+    );
+    assert.doesNotMatch(runs.at(-1)?.prompt ?? "", /The user chose/);
+    assert.deepEqual(lastUser()?.type === "user" && lastUser()?.chips, []);
+    // Chosen while the agent works, the choice steers it.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean;
+    let steered = false;
+    const working = {
+      sender: {
+        send: () => {
+          if (!steered) {
+            steered = steer({}, "s1", "Take draft 2.", [], {
+              path: second,
+              thumb: chip,
+            });
+          }
+        },
+      },
+    };
+    await chat?.(...([working, "Show them"] as never[]));
+    assert.ok(steered);
+    assert.ok(
+      runs.some(
+        (each) =>
+          each.prompt.includes("The user wrote this while you were working") &&
+          each.prompt.includes(
+            `Take draft 2.\n\nThe user chose picture 2 of the 2 of the slideshow in the chat: ${second}\n`,
+          ),
+      ),
+    );
+    assert.deepEqual(
+      chatLog().entries.findLast(
+        (entry) => entry.type === "user" && entry.steered,
+      ),
+      {
+        type: "user",
+        agent: "claude",
+        prompt: "Take draft 2.",
+        chips: [{ name: "Draft 2", thumb: chip, key: secondKey }],
+        steered: true,
+      },
+    );
+    // Chosen on the phone, the window sends the choice as if it was clicked there.
+    const phone = await pairedPhone(fake);
+    try {
+      assert.deepEqual(
+        await (
+          await phone.ask("POST", "/api/act", {
+            type: "choose",
+            key: secondKey,
+          })
+        ).json(),
+        { ok: true },
+      );
+      assert.deepEqual(
+        fake.sent.findLast(([channel]) => channel === "phone-prompt"),
+        [
+          "phone-prompt",
+          { prompt: "", files: [], objects: [], choice: second },
+        ],
+      );
+      assert.deepEqual(
+        await (
+          await phone.ask("POST", "/api/act", { type: "choose", key: "other" })
+        ).json(),
+        { ok: false },
+      );
+    } finally {
+      await phone.quit();
+    }
+    // Once the app no longer has the file, the agent gets the preview of the chat.
+    unlinkSync(first);
+    await chat?.(
+      ...([event, "Take draft 1.", [], [], { path: first }] as never[]),
+    );
+    assert.deepEqual(saved.at(-1), ["picture-1.jpeg"]);
+    assert.match(
+      runs.at(-1)?.prompt ?? "",
+      /in the chat: \/agent\/attachments\/1\/picture-1\.jpeg\n/,
+    );
+    assert.deepEqual(lastUser()?.type === "user" && lastUser()?.chips, [
+      { name: "Draft 1", key: firstKey },
+    ]);
+    // Without a preview either, the agent gets the file as the chat named it.
+    readable = false;
+    await options?.generate?.("A badge", 1, []);
+    unlinkSync(second);
+    await chat?.(
+      ...([event, "Take this picture.", [], [], { path: second }] as never[]),
+    );
+    assert.ok(
+      runs
+        .at(-1)
+        ?.prompt.includes(
+          `The user chose the new picture of the slideshow in the chat: ${second}\n`,
+        ),
+    );
+  });
+
   it("keeps the chat of the project: each message with its chips and each event, which a new project replaces", async () => {
     const fake = fakeElectron(false);
     const { agents } = host(recording);
@@ -1645,7 +2385,10 @@ describe("the chat of the app", () => {
     assert.deepEqual(kept.entries[0], {
       type: "user",
       prompt: "Round this",
-      chips: [{ name: "Frame", kind: "rect" }, { name: "sketch.png" }],
+      chips: [
+        { name: "Frame", kind: "rect" },
+        { name: "sketch.png", key: fileKey(new Uint8Array([1])) },
+      ],
       agent: "claude",
     });
     assert.deepEqual(kept.entries.at(-1), {
@@ -1723,6 +2466,105 @@ describe("the chat of the app", () => {
     // A stopped turn keeps its session for the next message.
     const log = fake.handlers.get("chat-log") as () => ChatLog;
     assert.equal(log().session, "s-9");
+  });
+
+  it("tries a turn that hangs again when the page asks, and says that it waits", async () => {
+    const fake = fakeElectron(false);
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const written: string[] = [];
+    let spawned = 0;
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      spawn: () => {
+        spawned += 1;
+        const hangs = spawned < 3;
+        // The second try changes the drawing before it hangs.
+        if (spawned === 2) {
+          fake.served[0]?.history.commit({
+            label: "Name the layer",
+            author: { kind: "agent", client: "Claude Code" },
+            operations: [
+              { type: "update-layer", id: "layer-1", patch: { name: "Probe" } },
+            ],
+          });
+        }
+        let finish: () => void = () => {};
+        const closed = new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return {
+          stdin: {
+            write: (text: string) => {
+              written.push(text);
+              return true;
+            },
+            end: () => {},
+          },
+          stdout: (async function* () {
+            yield line({ type: "system", subtype: "init", session_id: "s-4" });
+            if (!hangs) {
+              yield line({ type: "result", subtype: "success", result: "ok" });
+            }
+            await closed;
+          })(),
+          stderr: chunks(""),
+          on: (name: string, listener: (code: number) => void) => {
+            if (name === "close") void closed.then(() => listener(143));
+          },
+          kill: () => finish(),
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_STALL_MS: "20" },
+      agents,
+    );
+    await fake.becomeReady();
+    const retry = fake.handlers.get("chat-retry");
+    // Nothing to try again while no turn runs.
+    retry?.();
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const turn = fake.handlers.get("chat")?.(...([event, "Go"] as never[]));
+    const said = (type: string) =>
+      sent.filter(
+        ([channel, chat]) =>
+          channel === "chat-event" && (chat as { type: string }).type === type,
+      );
+    while (said("stalled").length === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.deepEqual(said("stalled")[0]?.[1], { type: "stalled", seconds: 0 });
+    retry?.();
+    while (spawned < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    retry?.();
+    await turn;
+    assert.equal(spawned, 3);
+    const prompts = written.map(
+      (text) => JSON.parse(text).message.content[0].text as string,
+    );
+    // The same message where nothing changed; where the try changed the drawing, one
+    // that goes on from it.
+    assert.match(prompts[0] as string, /^Go/);
+    assert.match(prompts[1] as string, /^Go/);
+    assert.match(
+      prompts[2] as string,
+      /^Your answer to the message below stopped while you worked[^\n]+\nGo/,
+    );
+    // What an ended try says as it ends never goes to the window.
+    assert.deepEqual(
+      said("done").map(([, chat]) => chat),
+      [{ type: "done", ok: true, text: "ok" }],
+    );
   });
 
   it("gives the agent what the user writes while it works, and shows it where the agent read it", async () => {
@@ -2450,6 +3292,37 @@ describe("the steps by hand", () => {
     assert.equal(fake.sent.length, 12);
     call("history-go", 1);
     assert.ok(history.document.objects["rect-9"]);
+    // A checkpoint that the user keeps stands in the list; going back to it is a step
+    // of the user, which each window draws; a request of another shape does nothing.
+    for (const request of [
+      undefined,
+      { keep: " " },
+      { keep: 5 },
+      { keep: "x".repeat(81) },
+      { restore: "Nowhere" },
+    ]) {
+      call("history-checkpoint", request);
+    }
+    assert.equal(history.checkpoints.length, 0);
+    assert.deepEqual(
+      call("history-checkpoint", { keep: " With the rectangle " }),
+      {
+        done: [{ label: "Draw a rectangle", agent: null }],
+        undone: [],
+        checkpoints: [{ name: "With the rectangle", position: 1 }],
+      },
+    );
+    call("history-go", 0);
+    const sent = fake.sent.length;
+    call("history-checkpoint", { restore: "With the rectangle" });
+    assert.ok(history.document.objects["rect-9"]);
+    assert.equal(history.steps.at(-1)?.label, "Back to With the rectangle");
+    assert.deepEqual(history.steps.at(-1)?.author, { kind: "user" });
+    assert.ok(fake.sent.length > sent);
+    // Where the drawing is as the checkpoint kept it, nothing goes to the windows.
+    const again = fake.sent.length;
+    call("history-checkpoint", { restore: "With the rectangle" });
+    assert.equal(fake.sent.length, again);
   });
 
   it("says why it refuses a step, and changes nothing", async () => {
@@ -2675,6 +3548,11 @@ describe("the project of the app", () => {
       ?.find((item) => item.label === "Phone…")
       ?.click?.();
     assert.deepEqual(mac.sent.at(-1), ["menu-command", "phone"]);
+    // Materials… opens the sheet of the materials.
+    bar.template[1]?.submenu
+      ?.find((item) => item.label === "Materials…")
+      ?.click?.();
+    assert.deepEqual(mac.sent.at(-1), ["menu-command", "materials"]);
     const linux = fakeElectron(false);
     startApp(linux.electron, paths, "linux", undefined, linux.mcp, {});
     await linux.becomeReady();
@@ -2702,6 +3580,7 @@ describe("the project of the app", () => {
         "Save xTool Files…",
         "Prepare an Order…",
         "xTool Devices…",
+        "Materials…",
         "Phone…",
         undefined,
         "New Tab",
@@ -2737,6 +3616,12 @@ describe("the project of the app", () => {
       linux.sent.some(
         ([channel, command]) =>
           channel === "menu-command" && command === "phone",
+      ),
+    );
+    assert.ok(
+      linux.sent.some(
+        ([channel, command]) =>
+          channel === "menu-command" && command === "materials",
       ),
     );
     assert.deepEqual(linux.sent.slice(-4), [
@@ -3106,8 +3991,9 @@ describe("the project of the app", () => {
       "Untitled — Edited",
     );
     assert.throws(() => readFileSync(file), /ENOENT/);
-    // Every two minutes the changes are kept.
+    // Every two minutes the changes are kept, packed and written beside the window's work.
     ticks[0]?.();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     assert.ok(readFileSync(file).length > 0);
     // Closed without saving, as the user wants: no copy.
     fake.answer(1);
@@ -4141,5 +5027,361 @@ describe("the files of an order", () => {
     ).map((item) => item.label);
     assert.ok(!plain.includes("Report a Problem…"));
     assert.ok(!plain.includes("Prepare an Order…"));
+  });
+});
+
+describe("the library of materials in the app", () => {
+  /** A picture of green felt, its grey changing a little from pixel to pixel. */
+  const felt = () => {
+    const [width, height] = [120, 80];
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let at = 0; at < width * height; at += 1) {
+      const change = ((at * 7919) % 13) - 6;
+      data.set([60 + change, 140 + change, 80 + change, 255], at * 4);
+    }
+    return { data, width, height };
+  };
+  const codec = {
+    decode: (bytes: Uint8Array) => (bytes[0] === 0 ? null : felt()),
+    jpeg: () => new Uint8Array([1, 2, 3]),
+  };
+
+  it("lists, adds, saves, deletes and brings back materials, and tells every window", async () => {
+    const fake = fakeElectron(false);
+    const materials = new MaterialStore(null, codec);
+    const history = new History(welcomeDocument());
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      materials,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[])) as {
+        materials: { id: string; thickness: number; origin: string }[];
+        restorable: boolean;
+        added?: string;
+        refused?: string;
+      };
+    assert.equal(fake.served[0]?.materials, materials);
+    assert.equal(call("materials").restorable, false);
+    // A new material takes the values of the one shown.
+    const copied = call("material-add", "Probe", "slate");
+    assert.equal(copied.added, "own-probe");
+    assert.equal(
+      copied.materials.find(({ id }) => id === "own-probe")?.thickness,
+      5,
+    );
+    // Without one, it starts at 3 mm and no values.
+    assert.equal(
+      call("material-add", "Muster", "own-nothing").added,
+      "own-muster",
+    );
+    assert.equal(materials.find("own-muster").thickness, 3);
+    assert.match(
+      String(call("material-add", " ", null).refused),
+      /needs a name/,
+    );
+    const saved = call("material-save", {
+      ...materials.find("own-muster"),
+      thickness: 4,
+    });
+    assert.equal(
+      saved.materials.find(({ id }) => id === "own-muster")?.thickness,
+      4,
+    );
+    assert.match(
+      String(call("material-save", { id: "x" }).refused),
+      /needs an id/,
+    );
+    assert.equal(
+      call("material-delete", "own-muster").materials.some(
+        ({ id }) => id === "own-muster",
+      ),
+      false,
+    );
+    assert.equal(call("material-delete", "slate").restorable, true);
+    assert.equal(
+      call("materials-restore").materials.some(({ id }) => id === "slate"),
+      true,
+    );
+    // Each window heard of each change.
+    assert.equal(
+      fake.sent.filter(([channel]) => channel === "materials").length,
+      6,
+    );
+  });
+
+  it("keeps example photos from a picture file and from the photo of the bed", async () => {
+    const fake = fakeElectron(false);
+    const materials = new MaterialStore(null, codec);
+    const history = new History(welcomeDocument());
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      materials,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[])) as {
+        refused?: string;
+      };
+    call("material-sample", "slate", { bytes: new Uint8Array([7, 7]) });
+    assert.equal(materials.find("slate").samples?.[0]?.source, "file");
+    // Without a photo of the bed there is nothing to take one from.
+    assert.match(
+      String(call("material-sample", "slate", { box: null }).refused),
+      /no photo of the bed/,
+    );
+    assert.match(
+      String(call("material-sample", "slate").refused),
+      /no photo of the bed/,
+    );
+    history.commit({
+      label: "Photo",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: true,
+            photo: {
+              src: "data:image/jpeg;base64,AQID",
+              x: 0,
+              y: 0,
+              width: 60,
+              height: 40,
+              taken: "2026-12-08T09:00:00.000Z",
+              camera: "near",
+              thickness: 3,
+            },
+          },
+        },
+      ],
+    });
+    call("material-sample", "slate", {
+      box: { x: 10, y: 10, width: 30, height: 20 },
+    });
+    assert.deepEqual(
+      materials.find("slate").samples?.map(({ source }) => source),
+      ["file", "bed"],
+    );
+  });
+});
+
+describe("depth maps in the app", () => {
+  const PIXEL =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  /** A drawing with a picture, of which the window makes depth maps. */
+  function withPicture(): History {
+    const history = new History(welcomeDocument());
+    history.commit({
+      label: "Add a picture",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: history.document.layers[0]?.id as string,
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Muster",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 10,
+            src: PIXEL,
+          },
+        },
+      ],
+    });
+    return history;
+  }
+
+  it("makes a depth map of the window's button as a step of the user, and gives its worker the model", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-depth-"));
+    const standIn = path.join(folder, "drawn.png");
+    writeFileSync(
+      standIn,
+      Buffer.from(PIXEL.slice(PIXEL.indexOf(",") + 1), "base64"),
+    );
+    try {
+      const fake = fakeElectron(false);
+      const history = withPicture();
+      startApp(
+        fake.electron,
+        { ...paths, models: path.join(folder, "models") },
+        "linux",
+        history,
+        fake.mcp,
+        {
+          // A model of its own, which the fake network answers with "file".
+          PROMPTLINE_DEPTH_MODEL_URL: "https://example.com/tiny.onnx",
+          PROMPTLINE_DEPTH_MODEL_SHA256: createHash("sha256")
+            .update("file")
+            .digest("hex"),
+          PROMPTLINE_PICTURE_STAND_IN: standIn,
+        },
+      );
+      await fake.becomeReady();
+      const window = fake.windows[0];
+      assert.ok(window);
+      window.loading = false;
+      const call = (request: unknown) =>
+        fake.handlers.get("depth-map")?.(
+          ...([{}, request] as never[]),
+        ) as Promise<unknown>;
+      const asked = () =>
+        fake.sent.filter(([channel]) => channel === "geometry") as [
+          string,
+          {
+            id: number;
+            request: { kind: string; method?: string; invert?: boolean };
+          },
+        ][];
+      /** The window's answer to the last request, a depth map or nothing. */
+      const answer = (made: boolean) => {
+        const last = asked().at(-1)?.[1];
+        assert.ok(last);
+        const edit = made
+          ? depthEdit(
+              history.document,
+              "photo",
+              { src: PIXEL, engraved: null, method: "local", invert: false },
+              "Tiefenkarte von Muster",
+            )
+          : null;
+        fake.ipcListeners.get("geometry-answer")?.(
+          ...([
+            { sender: window.webContents },
+            last.id,
+            edit && { label: edit.label, operations: edit.operations },
+          ] as never[]),
+        );
+      };
+      // The worker of the window gets the model, downloaded from the address once.
+      const bytes = (await fake.handlers.get("depth-model")?.()) as Uint8Array;
+      assert.equal(new TextDecoder().decode(bytes), "file");
+      assert.deepEqual(fake.fetched, ["https://example.com/tiny.onnx"]);
+      // A depth map: the window makes it, and it is one step of the user; the model is
+      // there already, so the window shows no download.
+      const steps = history.steps.length;
+      const made = call({ id: "photo", method: "local" });
+      await until(() => asked().length === 1);
+      assert.deepEqual(asked()[0]?.[1].request, {
+        kind: "depth",
+        ids: ["photo"],
+        method: "local",
+        invert: false,
+      });
+      answer(true);
+      assert.deepEqual(await made, { id: "image-1", method: "local" });
+      assert.equal(history.steps.length, steps + 1);
+      assert.equal(history.steps.at(-1)?.author.kind, "user");
+      assert.deepEqual(
+        fake.sent
+          .filter(([channel]) => channel === "depth-progress")
+          .map(([, look]) => (look as { kind: string }).kind),
+        ["estimating", "done"],
+      );
+      // A way it doesn't know is the local one; a window that made none gives nothing.
+      const unknown = call({ id: "photo", method: "magic", invert: "yes" });
+      await until(() => asked().length === 2);
+      assert.equal(asked()[1]?.[1].request.method, "local");
+      assert.equal(asked()[1]?.[1].request.invert, false);
+      answer(false);
+      assert.equal(await unknown, null);
+      // The picture model in the background, which a picture file stands in for here.
+      assert.deepEqual(
+        await call({ id: "photo", method: "picture-model", invert: true }),
+        {
+          job: "pictures-1",
+          from: "photo",
+        },
+      );
+      await until(() => asked().length === 3);
+      assert.equal(asked()[2]?.[1].request.method, "picture-model");
+      assert.equal(asked()[2]?.[1].request.invert, true);
+      answer(false);
+      await until(() =>
+        fake.sent.some(
+          ([channel, look]) =>
+            channel === "depth-progress" &&
+            (look as { kind: string }).kind === "failed",
+        ),
+      );
+      // A request that names no picture of the drawing makes nothing.
+      assert.equal(await call(null), null);
+      assert.equal(await call({ id: "gone" }), null);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("has no model without its folder or its download, and makes the depth map with the picture model then", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", withPicture(), fake.mcp, {});
+    await fake.becomeReady();
+    assert.equal(await fake.handlers.get("depth-model")?.(), null);
+    assert.equal(
+      await fake.handlers.get("depth-map")?.(
+        ...([{}, { id: "photo" }] as never[]),
+      ),
+      null,
+    );
+    // The real model, which the fake network answers with something else.
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-depth-"));
+    try {
+      const other = fakeElectron(false);
+      startApp(
+        other.electron,
+        { ...paths, models: folder },
+        "linux",
+        withPicture(),
+        other.mcp,
+        { PROMPTLINE_PICTURE_STAND_IN: path.join(folder, "missing.png") },
+      );
+      await other.becomeReady();
+      assert.equal(await other.handlers.get("depth-model")?.(), null);
+      assert.match(
+        other.fetched[0] ?? "",
+        /huggingface\.co\/onnx-community\/depth-anything-v2-small/,
+      );
+      // Without the file that stands in for it, the picture model makes nothing.
+      const made = (await other.served[0]?.generate?.("a fox", 1, [])) as {
+        why: string;
+      };
+      assert.match(
+        made.why,
+        /missing\.png that stands in for the picture model isn't there/,
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

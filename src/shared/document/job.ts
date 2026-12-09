@@ -1,13 +1,16 @@
 /**
  * The job of the laser: how long it runs, and in which order it cuts. The time is
  * an estimate from the laser of each layer: lines at their speed as often as they
- * run, an engraved area line by line every tenth of a mm, and the moves between the
- * objects at the speed the head travels without burning. A cut goes inside out, the
- * holes of a part before the part, which would fall and move once cut free; and from
- * each part to the nearest next, which keeps the moves short.
+ * run, an engraved area line by line at the lines per mm of its picture or of the
+ * machine, and the moves between the objects at the speed the head travels without
+ * burning. A cut goes inside out, the holes of a part before the part, which would
+ * fall and move once cut free; and from each part to the nearest next, which keeps
+ * the moves short.
  */
 import { boxOf } from "./check.ts";
+import { DOTS_PER_MM, linesOf } from "./dither.ts";
 import { outlineLength } from "./length.ts";
+import { type Machine, machineOf } from "./machines.ts";
 import type { Laser } from "./materials.ts";
 import {
   type Document,
@@ -21,8 +24,8 @@ import type { Operation } from "./operations.ts";
 /** How fast the head moves without burning, in mm/s. */
 export const TRAVEL_SPEED = 400;
 
-/** The space between the lines of an engraved area, in mm. */
-export const LINE_SPACING = 0.1;
+/** The space between the lines of an engraved area, in mm, where nothing names the lines per mm. */
+export const LINE_SPACING = 1 / DOTS_PER_MM;
 
 /** The laser of a process where its layer has none, as a material starts. */
 const START: Record<Process, Laser> = {
@@ -48,24 +51,37 @@ const middle = (box: { x: number; y: number; width: number; height: number }) =>
   [box.x + box.width / 2, box.y + box.height / 2] as const;
 
 /** The times and the orders found, by document, which never changes once made. */
-const times = new WeakMap<Document, JobTime>();
+const times = new WeakMap<
+  Document,
+  { readonly own: readonly Machine[]; readonly time: JobTime }
+>();
+/** No machines of the user's own, one list for all, so that the times found are kept. */
+const NONE: readonly Machine[] = [];
 const orders = new WeakMap<
   Document,
   { label: string; operations: Operation[] } | null
 >();
 
-/** How long the laser runs the document, by the laser of each layer. */
-export function jobTime(document: Document): JobTime {
+/**
+ * How long the laser runs the document, by the laser of each layer: an engraved area
+ * at the lines per mm of its picture, else at those of the machine of the artboard,
+ * one of xTool's or of the user's own.
+ */
+export function jobTime(
+  document: Document,
+  own: readonly Machine[] = NONE,
+): JobTime {
   const known = times.get(document);
-  if (known) {
-    return known;
+  if (known?.own === own) {
+    return known.time;
   }
-  const time = timeOf(document);
-  times.set(document, time);
+  const time = timeOf(document, own);
+  times.set(document, { own, time });
   return time;
 }
 
-function timeOf(document: Document): JobTime {
+function timeOf(document: Document, own: readonly Machine[]): JobTime {
+  const machine = machineOf(document.artboard, own);
   const shown = withoutHelpers(document);
   const byProcess = new Map<Process, number>();
   let travel = 0;
@@ -83,8 +99,13 @@ function timeOf(document: Document): JobTime {
       const area =
         process === "engrave-raster" ||
         (process === "engrave-vector" && object.style.fill !== null);
+      // A picture at its own lines, as it is engraved; a filled shape at the machine's.
+      const lines =
+        object.kind === "image" && object.raster
+          ? linesOf(object.raster, machine)
+          : (machine?.linesPerMm ?? DOTS_PER_MM);
       const length = area
-        ? (box.width + 2) * Math.ceil(box.height / LINE_SPACING)
+        ? (box.width + 2) * Math.ceil(box.height * lines - 1e-9)
         : (outlineLength(object) ?? 0);
       const seconds = (length / laser.speed) * laser.passes;
       byProcess.set(process, (byProcess.get(process) ?? 0) + seconds);

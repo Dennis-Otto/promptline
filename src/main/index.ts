@@ -4,6 +4,7 @@ import { execFile, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import {
   app,
   BrowserWindow,
@@ -12,6 +13,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   net,
   protocol,
@@ -27,9 +29,11 @@ import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { MaterialStore } from "./material-store.ts";
 import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
+import { WorkThread } from "./work/thread.ts";
 import { codec, x1Laser } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -202,6 +206,13 @@ process.on("unhandledRejection", (reason) => {
   console.error(reason);
 });
 
+// The user's library of materials, whose example photos the photos of the X1 are
+// compared with.
+const materials = new MaterialStore(
+  path.join(app.getPath("userData"), "materials.json"),
+  codec,
+);
+
 startApp(
   {
     app,
@@ -209,6 +220,7 @@ startApp(
     dialog,
     ipcMain,
     Menu,
+    nativeImage,
     nativeTheme,
     net,
     screen,
@@ -230,9 +242,11 @@ startApp(
     recent: path.join(app.getPath("userData"), "recent.json"),
     recipes: path.join(app.getPath("userData"), "recipes.json"),
     templates: path.join(app.getPath("userData"), "templates"),
+    models: path.join(app.getPath("userData"), "models"),
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
     mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
     phones: path.join(app.getPath("userData"), "phones.json"),
+    nestWorker: path.join(here, "nest-worker.cjs"),
   },
   undefined,
   undefined,
@@ -240,7 +254,7 @@ startApp(
   undefined,
   { spawn: spawnClaude, configFile, attachments },
   undefined,
-  x1Laser(app.getPath("userData")),
+  x1Laser(app.getPath("userData"), () => materials.list()),
   new ProviderKeys(
     path.join(app.getPath("userData"), "provider-keys.json"),
     safeStorage,
@@ -257,4 +271,8 @@ startApp(
         : "",
   }),
   problems,
+  // The long work, such as packing a large project, in a thread of its own, which
+  // loads from the app's archive as the main process does.
+  new WorkThread(() => new Worker(new URL("./work/index.js", import.meta.url))),
+  materials,
 );

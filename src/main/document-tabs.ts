@@ -4,12 +4,12 @@
  * use. The others are parked, with their steps, their file and their chat, and a tab
  * that is chosen takes their place, so that nothing else needs to know of tabs.
  */
-import { strToU8, unzipSync, zipSync } from "fflate";
+import { unzipSync } from "fflate";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
-import { packProject } from "../shared/document/file.ts";
 import type { History, HistoryState } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { ChatHolder, Project, ProjectState } from "./project.ts";
+import { inlineWork, type Work } from "./work/jobs.ts";
 
 /** What the tabs do, from the menus, the keys and the tab bar. */
 export const TAB_COMMANDS = [
@@ -110,13 +110,18 @@ export class Tabs {
     });
   }
 
+  /**
+   * Works on a parked tab, and has the windows draw it: its document first, then its
+   * chat, whose long list takes the page longer to lay out than the canvas to draw.
+   */
   #take(id: number): void {
     const parked = this.#parked.get(id) as Parked;
     this.#parked.delete(id);
     this.#history.resume(parked.history);
     this.#project.resume(parked.project);
-    this.#chat.set(parked.chat);
     this.#active = id;
+    this.#changed();
+    this.#chat.set(parked.chat);
   }
 
   /** Works on another tab; false for one that isn't there, or while an agent works. */
@@ -126,7 +131,6 @@ export class Tabs {
     }
     this.#park();
     this.#take(id);
-    this.#changed();
     return true;
   }
 
@@ -157,7 +161,6 @@ export class Tabs {
     this.#ids.splice(this.#ids.indexOf(this.#active) + 1, 0, id);
     this.#parked.set(id, parked);
     this.#take(id);
-    this.#changed();
     return id;
   }
 
@@ -273,13 +276,12 @@ export class Tabs {
         named: null,
         saved: this.#history.revision,
       });
-      this.#chat.set(EMPTY_CHAT);
       this.#changed();
+      this.#chat.set(EMPTY_CHAT);
       return;
     }
     this.#ids.splice(at, 1);
     this.#take(this.#ids[Math.min(at, this.#ids.length - 1)] as number);
-    this.#changed();
   }
 
   /** Runs what the menus, the keys and the tab bar ask of the tabs. */
@@ -316,31 +318,24 @@ export class Tabs {
   }
 
   /**
-   * The projects with changes, for the copy after a crash: one is its project file,
-   * several are files of an archive of their own, which restore takes apart.
+   * The projects with changes, for the copy after a crash, packed by the work given:
+   * one is its project file, several are files of an archive of their own, which
+   * restore takes apart.
    */
-  packed(app: string): Uint8Array {
-    const files = this.#ids.flatMap((id) => {
+  packed(app: string, work: Work = inlineWork): Promise<Uint8Array> {
+    const tabs = this.#ids.flatMap((id) => {
       const parked = this.#parked.get(id);
       if (!parked) {
-        return this.#project.dirty ? [this.#project.packed()] : [];
+        return this.#project.dirty
+          ? [{ document: this.#history.document, chat: this.#chat.get() }]
+          : [];
       }
       return this.#project.describe(parked.project, parked.history.revision)
         .dirty
-        ? [packProject(parked.history.document, app, parked.chat)]
+        ? [{ document: parked.history.document, chat: parked.chat }]
         : [];
     });
-    return files.length === 1
-      ? (files[0] as Uint8Array)
-      : zipSync(
-          Object.fromEntries([
-            ["tabs.json", strToU8(`${files.length}\n`)],
-            ...files.map((file, index) => [
-              `tab-${index + 1}.promptline`,
-              file,
-            ]),
-          ]),
-        );
+    return work.run("packTabs", { tabs, app });
   }
 }
 

@@ -9,6 +9,9 @@ import {
   codexHome,
   codexProgram,
   generatePictures,
+  keptProgram,
+  namedFirst,
+  outputOf,
   picturePrompt,
   picturesIn,
   windowsCodexPackage,
@@ -92,61 +95,114 @@ const said = (text: string) =>
   });
 
 describe("the pictures of Codex", () => {
-  it("finds Codex where it is named, in its app on Windows or macOS", () => {
+  it("finds Codex where it is named, in its app on Windows or macOS", async () => {
     const exists = (file: string) => file.includes("codex");
+    const none = async () => null;
     assert.equal(
-      codexProgram(
+      await codexProgram(
         "linux",
         { PROMPTLINE_CODEX: "/opt/codex" },
         exists,
-        () => null,
+        none,
       ),
       "/opt/codex",
     );
     assert.equal(
-      codexProgram("win32", {}, exists, () => "C:\\Apps\\OpenAI.Codex_1"),
+      await codexProgram(
+        "win32",
+        {},
+        exists,
+        async () => "C:\\Apps\\OpenAI.Codex_1",
+      ),
       "C:\\Apps\\OpenAI.Codex_1\\app\\resources\\codex.exe",
     );
+    assert.equal(await codexProgram("win32", {}, exists, none), null);
     assert.equal(
-      codexProgram("win32", {}, exists, () => null),
-      null,
-    );
-    assert.equal(
-      codexProgram("darwin", { PROMPTLINE_CODEX: "/gone" }, exists, () => null),
+      await codexProgram("darwin", { PROMPTLINE_CODEX: "/gone" }, exists, none),
       "/Applications/Codex.app/Contents/Resources/codex",
     );
-    assert.equal(
-      codexProgram("linux", {}, exists, () => null),
-      null,
-    );
-    assert.equal(
-      codexProgram(
-        "darwin",
-        {},
-        () => false,
-        () => null,
-      ),
-      null,
-    );
+    assert.equal(await codexProgram("linux", {}, exists, none), null);
+    assert.equal(await codexProgram("darwin", {}, () => false, none), null);
   });
 
-  it("asks Windows for the folder of the app, and lives without it", () => {
+  it("asks Windows for the folder of the app, and lives without it", async () => {
     assert.equal(
-      windowsCodexPackage(() => "C:\\Apps\\Codex\r\n"),
+      await windowsCodexPackage(async () => "C:\\Apps\\Codex\r\n"),
       "C:\\Apps\\Codex",
     );
+    assert.equal(await windowsCodexPackage(async () => "  "), null);
     assert.equal(
-      windowsCodexPackage(() => "  "),
-      null,
-    );
-    assert.equal(
-      windowsCodexPackage(() => {
+      await windowsCodexPackage(async () => {
         throw new Error("no powershell");
       }),
       null,
     );
+    // What a program writes, on every system.
+    assert.equal(
+      await outputOf(process.execPath, ["-e", "process.stdout.write('codex')"]),
+      "codex",
+    );
     assert.equal(codexHome({ CODEX_HOME: "/data/codex" }), "/data/codex");
     assert.equal(codexHome({}, "/home/me"), path.join("/home/me", ".codex"));
+  });
+
+  it("keeps the program found, and looks again once it is gone or wasn't there", async () => {
+    const there = new Set(["C:\\Codex_1\\codex.exe"]);
+    const answers: (string | null)[] = [
+      null,
+      "C:\\Codex_1\\codex.exe",
+      "C:\\Codex_2\\codex.exe",
+    ];
+    let asked = 0;
+    const program = keptProgram(
+      async () => {
+        asked += 1;
+        return answers.shift() ?? null;
+      },
+      (file) => there.has(file),
+    );
+    // Not installed yet: asked again the next time.
+    assert.equal(await program(), null);
+    // Those who ask at once wait for the same lookup.
+    const [first, second] = await Promise.all([program(), program()]);
+    assert.equal(first, "C:\\Codex_1\\codex.exe");
+    assert.equal(second, first);
+    assert.equal(asked, 2);
+    // Kept while it is there.
+    assert.equal(await program(), "C:\\Codex_1\\codex.exe");
+    assert.equal(asked, 2);
+    // An update moved it: looked up again.
+    there.clear();
+    there.add("C:\\Codex_2\\codex.exe");
+    assert.equal(await program(), "C:\\Codex_2\\codex.exe");
+    assert.equal(asked, 3);
+  });
+
+  it("takes the program that PROMPTLINE_CODEX names at once, even one named later", async () => {
+    const there = new Set([
+      "C:\\Codex_1\\codex.exe",
+      "C:\\Stand-in\\codex.cmd",
+    ]);
+    let asked = 0;
+    const env: NodeJS.ProcessEnv = {};
+    const program = namedFirst(
+      env,
+      (file) => there.has(file),
+      async () => {
+        asked += 1;
+        return "C:\\Codex_1\\codex.exe";
+      },
+    );
+    // None named: the kept one.
+    assert.equal(await program(), "C:\\Codex_1\\codex.exe");
+    // Named while the app runs: that one, without a lookup.
+    env.PROMPTLINE_CODEX = "C:\\Stand-in\\codex.cmd";
+    assert.equal(await program(), "C:\\Stand-in\\codex.cmd");
+    assert.equal(asked, 1);
+    // Named but gone: the kept one again.
+    env.PROMPTLINE_CODEX = "C:\\Gone\\codex.cmd";
+    assert.equal(await program(), "C:\\Codex_1\\codex.exe");
+    assert.equal(asked, 2);
   });
 
   it("runs Codex with the pictures to start from, and tells it to make only pictures", () => {
@@ -262,7 +318,7 @@ describe("the pictures of Codex", () => {
     const shown: { path: string; url: string }[][] = [];
     const made = codex([started]);
     const host = {
-      program: () => "codex",
+      program: async () => "codex",
       spawn: (args: readonly string[]) => made.spawn(args),
       home,
       attached: {
@@ -289,7 +345,12 @@ describe("the pictures of Codex", () => {
     // Without Codex, or a way to start it, the chat says so.
     assert.match(
       (
-        (await chatPictures({ ...host, program: () => null }, "x", 1, [])) as {
+        (await chatPictures(
+          { ...host, program: async () => null },
+          "x",
+          1,
+          [],
+        )) as {
           why: string;
         }
       ).why,

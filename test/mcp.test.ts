@@ -6,6 +6,11 @@ import { type RunningMcp, startMcp } from "../src/main/mcp/server.ts";
 import { type summary, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  type Bounds,
+  boxOfIds,
+  boxReport,
+} from "../src/shared/document/measure.ts";
+import {
   createDocument,
   type Document,
   DocumentError,
@@ -30,7 +35,7 @@ function workspace(document: Document = welcomeDocument()) {
 }
 
 describe("the tools", () => {
-  it("read the document, the top layer first, with every object on request", () => {
+  it("read the document, the top layer first, with every object on request", async () => {
     const { call } = workspace();
     const short = call("get_document") as ReturnType<typeof summary>;
     assert.deepEqual(
@@ -41,7 +46,7 @@ describe("the tools", () => {
       { id: "frame", kind: "rect", name: "Frame" },
     ]);
     assert.ok("objects" in call("get_document", { detail: true }));
-    const checked = call("check_document") as {
+    const checked = (await call("check_document")) as {
       findings: { kind: string; ids: string[] }[];
     };
     assert.deepEqual(checked.findings, []);
@@ -64,6 +69,7 @@ describe("the tools", () => {
       {
         id: "rect-1",
         layer: "engrave",
+        box: { x: 10, y: 20, width: 30, height: 40 },
       },
     );
     const rect = space.history.document.objects["rect-1"] as Rect;
@@ -156,6 +162,7 @@ describe("the tools", () => {
       {
         id: "frame",
         changed: ["width", "process", "transform", "style"],
+        box: { x: 5, y: 20, width: 100, height: 160 },
       },
     );
     const frame = space.history.document.objects.frame as Rect;
@@ -179,7 +186,7 @@ describe("the tools", () => {
     assert.equal(space.history.document.objects.frame?.name, "Edge");
     assert.throws(
       () => call("update_object", { id: "nope", x: 1 }),
-      /no object with the id or the name nope/,
+      /no object, group or layer with the id or the name nope/,
     );
   });
 
@@ -205,7 +212,7 @@ describe("the tools", () => {
     assert.deepEqual(fresh.call("redo"), { redone: null });
   });
 
-  it("set the artboard to the working area of a machine, and list the machines", () => {
+  it("set the artboard to the working area of a machine, and list the machines", async () => {
     const { space, call } = workspace();
     assert.deepEqual(call("list_machines").artboard, null);
     assert.deepEqual(call("set_artboard", { machine: "x1" }), {
@@ -253,7 +260,7 @@ describe("the tools", () => {
     // The welcome engraves, which the user's own machine here doesn't offer.
     assert.deepEqual(
       (
-        call("check_document") as {
+        (await call("check_document")) as {
           findings: { kind: string; machine: string; process: string }[];
         }
       ).findings.map(({ kind, machine, process }) => [kind, machine, process]),
@@ -365,7 +372,11 @@ describe("the tools", () => {
     call("update_object", { id: "circle", name: "Disc" });
     assert.deepEqual(
       call("group_objects", { ids: ["Star", "Disc"], name: "Shapes" }),
-      { id: "group-1", members: ["star", "circle"] },
+      {
+        id: "group-1",
+        members: ["star", "circle"],
+        box: boxReport(boxOfIds(document(), ["star", "circle"]) as Bounds),
+      },
     );
     assert.throws(
       () => call("group_objects", { ids: ["Frame", "Star"], name: "Disc" }),
@@ -475,7 +486,11 @@ describe("the MCP server", () => {
     });
     assert.deepEqual(
       JSON.parse((added.content as { text: string }[])[0]?.text ?? ""),
-      { id: "rect-1", layer: "engrave" },
+      {
+        id: "rect-1",
+        layer: "engrave",
+        box: { x: 1, y: 2, width: 3, height: 4 },
+      },
     );
     assert.deepEqual(history.steps.at(-1)?.author, {
       kind: "agent",
@@ -500,7 +515,7 @@ describe("the MCP server", () => {
     assert.equal(refused.isError, true);
     assert.match(
       (refused.content as { text: string }[])[0]?.text ?? "",
-      /no object with the id or the name nope/,
+      /no object, group or layer with the id or the name nope/,
     );
     await client.close();
   });

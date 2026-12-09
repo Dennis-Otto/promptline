@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  compareEngravings,
   engravePicture,
   engravePictureBy,
+  KEPT_PIXELS,
+  pngOf,
   rasterEdit,
 } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
-import { inspect } from "../src/renderer/inspector.ts";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
+import type { Pixels, Tint } from "../src/shared/document/compare.ts";
 import {
   adjust,
   engrave,
@@ -137,7 +141,7 @@ describe("raster engraving", () => {
   it("refuses modes and thresholds it doesn't know, and sizes the picture by the dots per mm", () => {
     assert.equal(rasterProblem({ mode: "atkinson" }), null);
     assert.equal(rasterProblem({ mode: "threshold", threshold: 0 }), null);
-    assert.match(String(rasterProblem({ mode: "halftone" })), /one of grey/);
+    assert.match(String(rasterProblem({ mode: "sketch" })), /one of grey/);
     assert.match(String(rasterProblem(null)), /one of grey/);
     assert.match(
       String(rasterProblem({ mode: "threshold", threshold: 256 })),
@@ -226,20 +230,57 @@ describe("raster engraving", () => {
         .map((action) => [action.act, action.label]),
       [["raster:atkinson", "Atkinson"]],
     );
-    // Engraved, it shows the adjustments, the lines per mm of the machine or its
-    // own, and the threshold where that is the mode.
+    // Engraved, it shows the lines per mm of the machine or its own, the sliders of
+    // its adjustments, and the threshold among them where that is the mode.
+    const inspected = inspect(after, ["photo"], bounds);
     assert.deepEqual(
-      inspect(after, ["photo"], bounds)
-        .fields.slice(-5)
-        .map((each) => [each.key, each.value]),
+      inspected.fields.slice(-2).map((each) => [each.key, each.value]),
       [
-        ["brightness", "0"],
-        ["contrast", "0"],
-        ["gamma", "1"],
-        ["sharpen", "0"],
+        ["rotation", "0"],
         ["linesPerMm", "10"],
       ],
     );
+    assert.deepEqual(inspected.adjust, {
+      values: { brightness: 0, contrast: 0, gamma: 1, sharpen: 0 },
+      reset: false,
+    });
+    assert.equal(inspect(document, ["photo"], bounds).adjust, undefined);
+    // The sliders come below the fields, and a picture as it came has none.
+    const html = inspectorHtml(inspected, "de");
+    assert.ok(
+      html.indexOf('<div class="adjust">') >
+        html.indexOf('<form class="fields">'),
+    );
+    assert.match(html, /name="adjust-brightness"/);
+    assert.doesNotMatch(
+      inspectorHtml(inspect(document, ["photo"], bounds), "de"),
+      /class="adjust"/,
+    );
+    // Compare sits beside Optimise, and a halftone shows how far apart its dots are.
+    const acts = inspected.actions?.map((action) => action.act) ?? [];
+    assert.equal(acts[acts.indexOf("raster:optimize") + 1], "raster:compare");
+    assert.ok(acts.includes("raster:halftone"));
+    const halftone = (raster: Picture["raster"]) =>
+      inspect(
+        applyAll(after, [
+          { type: "update-object", id: "photo", patch: { raster } },
+        ]).document,
+        ["photo"],
+        bounds,
+        "de",
+      ).fields.slice(-2);
+    assert.deepEqual(
+      halftone({ mode: "halftone" }).map((each) => [
+        each.key,
+        each.value,
+        each.kind,
+      ]),
+      [
+        ["cell", "0,6", "mm"],
+        ["linesPerMm", "10", "text"],
+      ],
+    );
+    assert.equal(halftone({ mode: "halftone", cell: 1.5 })[0]?.value, "1,5");
     const onC1 = applyAll(after, [
       {
         type: "set-artboard",
@@ -290,7 +331,7 @@ describe("raster engraving", () => {
       },
     ]).document;
     const shown = inspect(thresholded, ["photo"], bounds);
-    assert.equal(shown.fields.at(-6)?.key, "threshold");
+    assert.equal(shown.adjust?.values.threshold, 128);
     assert.equal(
       shown.actions?.find((action) => action.act === "raster:invert")?.pressed,
       true,
@@ -309,7 +350,7 @@ describe("raster engraving", () => {
       apply(document, { type: "update-object", id: "photo", patch });
     assert.throws(() => update({ original: "data:text/plain,hi" }), /data URL/);
     assert.throws(
-      () => update({ raster: { mode: "halftone" as RasterMode } }),
+      () => update({ raster: { mode: "sketch" as RasterMode } }),
       /engraving of the object photo is wrong/,
     );
     const rect = applyAll(createDocument(), [
@@ -442,7 +483,8 @@ describe("the engraving in the window", () => {
       { mode: "jarvis" },
     );
     assert.equal(url, "data:image/png;base64,AQID");
-    assert.deepEqual(asked, [[200 * 100 * 4, 200, 100, 0]]);
+    // The halftone spaces its dots by the lines that the pixels were read at.
+    assert.deepEqual(asked, [[200 * 100 * 4, 200, 100, 10]]);
     assert.equal(off.calls.at(-2), `make ${200 * 100 * 4}`);
     assert.equal(
       await engravePictureBy(
@@ -470,6 +512,161 @@ describe("the engraving in the window", () => {
         fail,
       );
     }
+  });
+});
+
+describe("the methods compared in the window", () => {
+  /** A fake of CanvasKit that draws and reads pixels, and the rectangles that it drew from and to. */
+  function drawingKit(decodes = true) {
+    const drawn: number[][] = [];
+    const kit = {
+      Paint: class {
+        setAntiAlias() {}
+        delete() {}
+      },
+      parseColorString: (color: string) => color,
+      XYWHRect: (x: number, y: number, w: number, h: number) => [x, y, w, h],
+      ColorType: { RGBA_8888: "rgba" },
+      AlphaType: { Unpremul: "unpremul" },
+      ColorSpace: { SRGB: "srgb" },
+      MakeImageFromEncoded: () =>
+        decodes
+          ? { width: () => 200, height: () => 100, delete: () => {} }
+          : null,
+      MakeSurface: (width: number, height: number) => ({
+        getCanvas: () => ({
+          clear: () => {},
+          drawImageRect: (_image: unknown, from: number[], to: number[]) =>
+            drawn.push([...from, ...to]),
+        }),
+        makeImageSnapshot: () => ({
+          readPixels: () => flat(30, width, height),
+          delete: () => {},
+        }),
+        delete: () => {},
+      }),
+      MakeImage: () => ({
+        encodeToBytes: () => new Uint8Array([1, 2, 3]),
+        delete: () => {},
+      }),
+    } as unknown as Kit;
+    return { kit, drawn };
+  }
+  const picture = withPicture().objects.photo as Picture;
+  const tint: Tint = { sheet: "#d8b98a", engrave: "#3a2a1a" };
+
+  it("engraves the picture once in each method, in the colours of the material, each shown as it is ready", async () => {
+    const { kit, drawn } = drawingKit();
+    const asked: unknown[] = [];
+    const shown: [string, number, number][] = [];
+    const compared = await compareEngravings(
+      async (pixels, width, height, raster, given) => {
+        asked.push([pixels.length, width, height, raster, given]);
+        return new Uint8Array(width * height * 4);
+      },
+      kit,
+      picture,
+      { mode: "atkinson", brightness: 20 },
+      ["grey", "halftone"],
+      tint,
+      (mode, pixels: Pixels) => shown.push([mode, pixels.width, pixels.height]),
+      5,
+    );
+    // At the lines of the machine, the whole picture read once.
+    assert.deepEqual(compared, {
+      lines: 5,
+      area: { x: 0, y: 0, width: 20, height: 10 },
+      whole: true,
+    });
+    assert.deepEqual(drawn, [[0, 0, 200, 100, 0, 0, 100, 50]]);
+    assert.deepEqual(asked, [
+      [
+        100 * 50 * 4,
+        100,
+        50,
+        { mode: "grey", brightness: 20, linesPerMm: 5 },
+        tint,
+      ],
+      [
+        100 * 50 * 4,
+        100,
+        50,
+        { mode: "halftone", brightness: 20, linesPerMm: 5 },
+        tint,
+      ],
+    ]);
+    assert.deepEqual(shown, [
+      ["grey", 100, 50],
+      ["halftone", 100, 50],
+    ]);
+  });
+
+  it("compares the middle of a large picture, stops where told, and gives nothing where it can't read it", async () => {
+    const { kit, drawn } = drawingKit();
+    const large = { ...picture, width: 400, height: 200 };
+    const shown: string[] = [];
+    const compared = await compareEngravings(
+      async (_pixels, width, height) => new Uint8Array(width * height * 4),
+      kit,
+      large,
+      { mode: "grey", linesPerMm: 10 },
+      ["grey", "jarvis", "stucki"],
+      tint,
+      (mode) => shown.push(mode),
+      5,
+      () => shown.length > 0,
+    );
+    assert.equal(compared?.lines, 10);
+    assert.equal(compared?.whole, false);
+    assert.ok(compared && compared.area.x > 0 && compared.area.width < 400);
+    // Drawn from the middle of the picture's own pixels, half a pixel each mm.
+    const [from] = drawn;
+    assert.ok(
+      from && Math.abs((from[0] as number) - compared.area.x / 2) < 1e-9,
+    );
+    assert.deepEqual(shown, ["grey"]);
+    assert.equal(
+      await compareEngravings(
+        async () => new Uint8Array(0),
+        drawingKit(false).kit,
+        picture,
+        { mode: "grey" },
+        ["grey"],
+        tint,
+        () => assert.fail("nothing is shown"),
+      ),
+      null,
+    );
+  });
+
+  it("encodes pixels as PNG, or gives nothing where CanvasKit can't", () => {
+    const { kit } = drawingKit();
+    assert.deepEqual(
+      pngOf(kit, flat(0, 1, 1), 1, 1),
+      new Uint8Array([1, 2, 3]),
+    );
+    const failing = {
+      ...kit,
+      MakeImage: () => null,
+    } as unknown as Kit;
+    assert.equal(pngOf(failing, flat(0, 1, 1), 1, 1), null);
+  });
+
+  it("reads a picture once while its sliders engrave it again and again, unless it is very large", async () => {
+    const { kit, drawn } = drawingKit();
+    const dither = async (_pixels: Uint8Array, width: number, height: number) =>
+      new Uint8Array(width * height * 4);
+    await engravePictureBy(dither, kit, picture, { mode: "grey" });
+    await engravePictureBy(dither, kit, picture, { mode: "grey", gamma: 2 });
+    assert.equal(drawn.length, 1);
+    // At other dots it reads it again.
+    await engravePictureBy(dither, kit, picture, { mode: "grey" }, 10, 5000);
+    assert.equal(drawn.length, 2);
+    const huge = { ...picture, width: 201, height: 200 };
+    assert.ok(201 * 200 * 100 > KEPT_PIXELS);
+    await engravePictureBy(dither, kit, huge, { mode: "grey" });
+    await engravePictureBy(dither, kit, huge, { mode: "grey" });
+    assert.equal(drawn.length, 4);
   });
 });
 

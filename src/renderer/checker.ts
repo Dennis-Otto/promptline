@@ -6,9 +6,14 @@
  * fails, the page checks itself, as before.
  */
 
-import { checkDocument, type Finding } from "../shared/document/check.ts";
+import { keysOf } from "../shared/document/acknowledge.ts";
+import {
+  checkReport,
+  type Finding,
+  leanDocument,
+} from "../shared/document/check.ts";
 import type { Machine } from "../shared/document/machines.ts";
-import type { Document, DrawObject } from "../shared/document/model.ts";
+import type { Document } from "../shared/document/model.ts";
 
 /** A job for the worker: a document to check, and the user's own machines. */
 export interface CheckJob {
@@ -17,10 +22,14 @@ export interface CheckJob {
   readonly machines: readonly Machine[];
 }
 
-/** The answer of the worker to a job: its findings, by the id of the job. */
+/**
+ * The answer of the worker to a job, by the id of the job: its findings, and how many
+ * places the user or an agent let stand.
+ */
 export interface CheckAnswer {
   readonly id: number;
   readonly findings: Finding[];
+  readonly accepted: number;
 }
 
 /** What the page needs of a worker: posting a job, and hearing its answers and its failure. */
@@ -33,37 +42,22 @@ export interface CheckWorker {
 
 /** The worker's answer to a job, which it computes. */
 export function answerCheck(job: CheckJob): CheckAnswer {
-  return { id: job.id, findings: checkDocument(job.document, job.machines) };
-}
-
-/**
- * The document as the check reads it: without the pixels of its pictures, its photo
- * of the bed and its fonts, which the check never looks at and which would only be
- * copied to the worker.
- */
-export function leanDocument(document: Document): Document {
-  const objects: Record<string, DrawObject> = {};
-  for (const [id, object] of Object.entries(document.objects)) {
-    if (object.kind === "image") {
-      const { original: _original, ...picture } = object;
-      objects[id] = { ...picture, src: "" };
-    } else {
-      objects[id] = object;
-    }
-  }
-  const { fonts: _fonts, ...rest } = document;
+  const report = checkReport(job.document, job.machines);
   return {
-    ...rest,
-    objects,
-    ...(document.bed ? { bed: { ...document.bed, photo: undefined } } : {}),
+    id: job.id,
+    findings: report.findings,
+    accepted: keysOf(report.accepted).length,
   };
 }
 
-/** Checks a document a moment later, and calls back with its findings, unless a newer one came. */
+/**
+ * Checks a document a moment later, and calls back with its findings and how many
+ * places stand, unless a newer one came.
+ */
 export type Check = (
   document: Document,
   machines: readonly Machine[],
-  done: (findings: Finding[]) => void,
+  done: (findings: Finding[], accepted: number) => void,
 ) => void;
 
 /** How long the check waits after a change for the next one, in ms. */
@@ -85,13 +79,13 @@ export function checker(
   let timer: unknown = null;
   let waiting: {
     readonly job: CheckJob;
-    readonly done: (findings: Finding[]) => void;
+    readonly done: (findings: Finding[], accepted: number) => void;
   } | null = null;
   const answered = (answer: CheckAnswer) => {
     if (waiting && answer.id === waiting.job.id) {
       const { done } = waiting;
       waiting = null;
-      done(answer.findings);
+      done(answer.findings, answer.accepted);
     }
   };
   const begin = (): CheckWorker | null => {

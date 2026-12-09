@@ -6,6 +6,7 @@ import {
   BED_VEIL,
   DARK,
   drawDocument,
+  drawFindingMark,
   drawGuides,
   drawHighlight,
   drawMarquee,
@@ -13,13 +14,16 @@ import {
   drawPoints,
   drawSelection,
   drawSnapMark,
+  FINDING_COLOR,
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
   KEPT_PATHS,
   LIGHT,
   PICTURES,
+  PROCESS_LINES,
   pathBounds,
+  RESERVED_TINT,
   ROTATE_GAP,
   ZONE_COLOR,
   zonePath,
@@ -28,6 +32,7 @@ import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
   MAX_PIXELS,
   rasterize,
+  rasterizeView,
   rasterSize,
 } from "../src/renderer/canvas/raster.ts";
 import {
@@ -47,12 +52,14 @@ import {
   accentOf,
   canvasColors,
   chatEventHtml,
+  chatLogHtml,
   escapeHtml,
   fileForKey,
   historyForKey,
   layerRows,
   markdownHtml,
   mount,
+  offeredReplies,
   PANELS,
   TOOLS,
   toolForKey,
@@ -60,6 +67,7 @@ import {
   zoomForKey,
 } from "../src/renderer/page.ts";
 import { measurement, measurementText } from "../src/renderer/tools/measure.ts";
+import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { LOOKS } from "../src/shared/document/look.ts";
 import {
   createDocument,
@@ -75,6 +83,7 @@ import {
 } from "../src/shared/document/operations.ts";
 import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
 
 describe("the view", () => {
@@ -306,6 +315,58 @@ describe("the picture of the artboard", () => {
     ]);
   });
 
+  it("draws a region of the artboard at full size, its outlines by process, over the bed", () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const welcome = welcomeDocument();
+    const fake = rasterKit(true, png);
+    assert.equal(
+      rasterize(fake.kit, welcome, 254, null, {
+        region: { x: 10, y: 20, width: 30, height: 15 },
+        outline: true,
+      }),
+      png,
+    );
+    // 10 pixels per mm, from the corner of the region.
+    assert.deepEqual(fake.sizes, [[300, 150]]);
+    assert.ok(
+      fake.calls.some((call) => call.startsWith("concat [10,0,-100,0,10,-200")),
+    );
+    // Each outline in the colour of its process, nothing filled.
+    const lines = fake.calls.filter((call) =>
+      /stroke:#[0-9a-f]+:0$/.test(call),
+    );
+    assert.ok(
+      lines.some((call) => call.endsWith(`stroke:${PROCESS_LINES.cut}:0`)),
+    );
+    assert.ok(
+      lines.some((call) =>
+        call.endsWith(`stroke:${PROCESS_LINES["engrave-vector"]}:0`),
+      ),
+    );
+    assert.ok(!fake.calls.some((call) => / fill:#(?!ffffff)/.test(call)));
+    // The photo of the bed under the drawing, whether the window shows it or not.
+    const bed = {
+      shown: false,
+      kept: false,
+      photo: {
+        src: "data:image/jpeg;base64,AAAAAA==",
+        x: 0,
+        y: 0,
+        width: 300,
+        height: 200,
+        taken: "2026-12-05T10:00:00.000Z",
+        camera: "far" as const,
+        thickness: 3,
+      },
+    };
+    const photographed = rasterKit(true, png);
+    rasterize(photographed.kit, { ...welcome, bed }, 25.4, null, { bed: true });
+    assert.ok(photographed.calls.includes("image [0,0,2,1] [0,0,300,200]"));
+    const without = rasterKit(true, png);
+    rasterize(without.kit, welcome, 25.4, null, { bed: true });
+    assert.ok(!without.calls.some((call) => call.startsWith("image ")));
+  });
+
   it("says why where the picture is too large, has no surface or no encoding", () => {
     assert.match(
       String(rasterize(rasterKit(true, null).kit, document, 100_000)),
@@ -319,6 +380,26 @@ describe("the picture of the artboard", () => {
     assert.match(
       String(rasterize(rasterKit(true, null).kit, document)),
       /couldn't encode/,
+    );
+  });
+
+  it("draws the part that a view shows as the light canvas does, for the sketch of the chat", () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const fake = rasterKit(true, png);
+    const view = { scale: 2, offsetX: 10, offsetY: 20 };
+    assert.equal(rasterizeView(fake.kit, document, view, 320, 240), png);
+    assert.deepEqual(fake.sizes, [[320, 240]]);
+    // The grey around the artboard and its edge show where the artboard ends.
+    assert.equal(fake.calls[0], `clear "${LIGHT.background}"`);
+    assert.ok(
+      fake.calls.some((call) => call.includes(`stroke:${LIGHT.edge}`)),
+      fake.calls.join("\n"),
+    );
+    assert.match(
+      String(
+        rasterizeView(rasterKit(false, null).kit, document, view, 1, 1, 2),
+      ),
+      /no surface/,
     );
   });
 });
@@ -634,6 +715,24 @@ describe("drawDocument", () => {
     );
   });
 
+  it("tints an area kept free in purple under its hairline", () => {
+    const kept = applyAll(welcomeDocument(), [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { helper: true, reserved: true },
+      },
+    ]).document;
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, kept, view);
+    assert.deepEqual(
+      fake.calls
+        .filter((call) => call.includes("#af52de"))
+        .map((call) => call.replace(/^oval .* (fill|stroke)/, "$1")),
+      [`fill:#af52de@${RESERVED_TINT}:0`, "stroke:#af52de:0"],
+    );
+  });
+
   it("draws the place of each variant beside the artboard as a sheet like it, with its edge", () => {
     const document = applyAll(
       welcomeDocument(),
@@ -788,6 +887,17 @@ describe("drawDocument", () => {
       drawDocument(broken.kit, broken.canvas, document, view, LIGHT, null, true)
         .skipped > 0,
     );
+  });
+
+  it("rings the place of a finding of the check, its size in pixels at every zoom", () => {
+    const fake = fakeKit();
+    drawFindingMark(fake.kit, fake.canvas, [10, 5], view, 2);
+    assert.deepEqual(fake.calls, [
+      `oval [${10 * view.scale + view.offsetX - 24},${5 * view.scale + view.offsetY - 24},48,48] stroke:${FINDING_COLOR}:4`,
+    ]);
+    assert.equal(fake.deleted(), 1);
+    drawFindingMark(fake.kit, fake.canvas, [0, 0], view);
+    assert.match(fake.calls[1] as string, / stroke:#ff3b30:2$/);
   });
 
   it("marks the point that the pointer snapped to with a small square", () => {
@@ -1015,6 +1125,53 @@ describe("pictures on the canvas", () => {
     drawDocument(fake.kit, fake.canvas, many, view);
     assert.ok(fake.calls.includes("image.delete"));
   });
+
+  it("draws a depth map on a sheet of the artboard, so the photo under it doesn't show through", () => {
+    const photo = picture("photo", "four");
+    const map = picture("map", "depth", 0);
+    const document = applyAll(createDocument(), [
+      { ...photo, object: { ...photo.object, process: "none" as const } },
+      {
+        ...map,
+        index: 1,
+        object: {
+          ...map.object,
+          process: "engrave-raster" as const,
+          depth: { from: "photo", method: "local" as const },
+        },
+      },
+    ]).document;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    const sheet = "rect [0,0,20,10] fill:#ffffff:0";
+    const fake = fakeKit();
+    drawDocument(fake.kit, fake.canvas, document, view);
+    const pictures = fake.calls.filter(
+      (call) => call === sheet || call.startsWith("image ["),
+    );
+    assert.deepEqual(pictures, [
+      "image [0,0,2,1] [0,0,20,10]",
+      sheet,
+      "image [0,0,2,1] [0,0,20,10]",
+    ]);
+    // Made of its material, the photo isn't made, and the map burns into the sheet.
+    const looked = fakeKit();
+    drawDocument(
+      looked.kit,
+      looked.canvas,
+      document,
+      view,
+      undefined,
+      null,
+      false,
+      Object.values(LOOKS)[0] ?? null,
+    );
+    assert.deepEqual(
+      looked.calls.filter(
+        (call) => call === sheet || call.startsWith("image ["),
+      ),
+      ["image [0,0,2,1] [0,0,20,10]"],
+    );
+  });
 });
 
 describe("gradients on the canvas", () => {
@@ -1216,6 +1373,14 @@ describe("mount", () => {
     appearance: async () => ({ accent: null, platform: "linux" }),
     onDocumentChanged: () => {},
     onNestProgress: () => {},
+    nest: async () => null,
+    nestCancel: async () => false,
+    onDepthProgress: () => {},
+    depthMap: async () => null,
+    depthModel: async () => null,
+    inlay: async () => null,
+    personalizePlan: async () => ({ lines: [] }),
+    personalize: async () => null,
     chat: async () => {},
     onChatEvent: () => {},
     edit: async () => null,
@@ -1224,6 +1389,7 @@ describe("mount", () => {
     exportSelection: async () => false,
     history: async () => ({ done: [], undone: [] }),
     goToStep: async () => ({ done: [], undone: [] }),
+    checkpoint: async () => ({ done: [], undone: [] }),
     project: async () => "Untitled",
     onProjectChanged: () => {},
     tabs: async () => ({
@@ -1263,6 +1429,13 @@ describe("mount", () => {
     saveTemplate: async () => [],
     renameTemplate: async () => [],
     deleteTemplate: async () => [],
+    materials: async () => ({ materials: [], restorable: false }),
+    saveMaterial: async () => ({ materials: [], restorable: false }),
+    addMaterial: async () => ({ materials: [], restorable: false, added: "" }),
+    deleteMaterial: async () => ({ materials: [], restorable: false }),
+    restoreMaterials: async () => ({ materials: [], restorable: false }),
+    addMaterialSample: async () => ({ materials: [], restorable: false }),
+    onMaterials: () => {},
     recipes: async () => [],
     saveRecipe: async () => [],
     deleteRecipe: async () => [],
@@ -1281,6 +1454,8 @@ describe("mount", () => {
     answerGeometry: () => {},
     onPicture: () => {},
     answerPicture: () => {},
+    onCompare: () => {},
+    answerCompare: () => {},
     laser: {
       status: async () => ({
         paired: false,
@@ -1405,6 +1580,7 @@ describe("mount", () => {
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
     stopChat: async () => {},
+    retryChat: async () => {},
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => 0,
@@ -1661,6 +1837,62 @@ describe("the chat", () => {
       chatEventHtml({ type: "tool-result", id: "t1", ok: true, text: "" }),
       null,
     );
+  });
+
+  it("shows the whole chat of a project in one piece, each tool once with how it ended", () => {
+    const entries: ChatEntry[] = [
+      { type: "user", prompt: "Draw a <frame>", chips: [] },
+      { type: "tool", id: "t1", name: "add_shape", input: {} },
+      { type: "tool", id: "t1", name: "add_shape", input: {} },
+      { type: "tool-result", id: "t1", ok: true },
+      { type: "tool", id: "t2", name: "add_shape", input: {} },
+      { type: "tool-result", id: "t2", ok: true },
+      { type: "tool-result", id: "t2", ok: false },
+      { type: "tool", id: "t3", name: "add_shape", input: {} },
+      { type: "text", text: "Done" },
+      { type: "done", ok: true, text: "" },
+      { type: "user", prompt: "Faster", chips: [], steered: true },
+    ];
+    const html = chatLogHtml(entries);
+    assert.equal(
+      html,
+      userMessageHtml("Draw a <frame>", [], textOf("en")) +
+        '<li class="tool" data-call="t1" data-ok="true"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t2" data-ok="false"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        '<li class="tool" data-call="t3"><span class="state" aria-label="Working"></span>Add a shape</li>' +
+        chatEventHtml({ type: "text", text: "Done" }) +
+        userMessageHtml("Faster", [], textOf("en"), true),
+    );
+    assert.match(chatLogHtml(entries, textOf("de")), /Form hinzufügen/);
+    assert.equal(chatLogHtml([]), "");
+  });
+
+  it("offers the answers of the agent's last message until the user writes or the turn fails", () => {
+    const offered = ["Yes", "No"];
+    assert.deepEqual(
+      offeredReplies({ type: "text", text: "Go on?", replies: offered }, []),
+      offered,
+    );
+    assert.deepEqual(
+      offeredReplies({ type: "text", text: "Done" }, offered),
+      [],
+    );
+    assert.equal(
+      offeredReplies({ type: "tool", id: "t", name: "x", input: {} }, offered),
+      offered,
+    );
+    assert.equal(
+      offeredReplies({ type: "done", ok: true, text: "" }, offered),
+      offered,
+    );
+    for (const entry of [
+      { type: "user", prompt: "Hi", chips: [] },
+      { type: "steered", id: "s", prompt: "Hi", chips: [] },
+      { type: "error", message: "Gone" },
+      { type: "done", ok: false, text: "" },
+    ] as const) {
+      assert.deepEqual(offeredReplies(entry, offered), []);
+    }
   });
 
   it("shows the Markdown of the agent as paragraphs, lists, bold and code, and no markup of its own", () => {

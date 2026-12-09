@@ -7,6 +7,7 @@
  * plate onto the next. Plain functions, so that the window, the chat and the phone
  * count the plates alike.
  */
+import type { Box } from "./align.ts";
 import { boxOf } from "./check.ts";
 import { jobTime } from "./job.ts";
 import {
@@ -52,6 +53,25 @@ export function plateObjects(document: Document, at: number): Id[] {
       const variant = document.objects[id]?.variant;
       return (!variant || variant === "A") && plateOf(document, id) === at;
     }),
+  );
+}
+
+/**
+ * Whether an object stays in the way of a nesting that doesn't lay it: what the laser
+ * makes on the plate, and what keeps a place of the material free. That is each object
+ * on a layer that shows, and a helper on any layer, as a reserved area marks the
+ * material that no part may take; not the drafts B and C of variants, which are
+ * choices, not parts to make. The window, the chat and the count of what fits ask this
+ * one function, so that they keep clear of the same objects.
+ */
+export function blocksNesting(document: Document, id: Id): boolean {
+  const object = document.objects[id];
+  if (!object || (object.variant && object.variant !== "A")) {
+    return false;
+  }
+  return (
+    object.helper === true ||
+    document.layers.some((layer) => layer.visible && layer.objects.includes(id))
   );
 }
 
@@ -182,11 +202,17 @@ export function removePlateEdit(
   };
 }
 
-/** What a nesting lays: its steps, and how many parts didn't fit and how many turned. */
+/**
+ * What a nesting lays: its steps, how many parts didn't fit and how many turned, and the
+ * largest rectangle of material that it leaves free, as a share of the room for parts
+ * and in mm on its artboard, where the nesting measures it.
+ */
 export interface Nested {
   readonly operations: Operation[];
   readonly left: number;
   readonly turned: number;
+  readonly remnant?: number;
+  readonly rest?: Box | null;
 }
 
 /**
@@ -203,12 +229,12 @@ export type Nest = (
 ) => Nested | null;
 
 /** A nesting as it searches: each way that it tries as it lays it, and the best at the end. */
-export type NestSteps = (
+export type NestSteps<T extends Nested = Nested> = (
   document: Document,
   ids: readonly Id[],
   at: number,
   around: readonly Id[],
-) => Generator<Nested, Nested | null>;
+) => Generator<T, Nested | null>;
 
 /** A nesting onto the plates. */
 export interface PlatesNest extends PlatesEdit {
@@ -217,21 +243,37 @@ export interface PlatesNest extends PlatesEdit {
   /** How many parts no plate takes, as they are larger than the artboard or past MAX_PLATES. */
   readonly left: number;
   readonly turned: number;
+  /**
+   * The largest rectangle of material that the last plate it laid leaves free, as a
+   * share of its room for parts, and in mm on the drawing; null where it measured none.
+   */
+  readonly remnant: number | null;
+  readonly rest: Box | null;
 }
 
-/** A way that the nesting onto the plates tries: the steps of all that it laid so far, on the drawing. */
-export interface PlatesTry {
+/**
+ * A way that the nesting onto the plates tries: the steps of all that it laid so far,
+ * on the drawing, and the way of the plate that it lays now, as the nesting tells it.
+ */
+export interface PlatesTry<T extends Nested = Nested> {
   /** The plate that it lays now, counted from 0. */
   readonly at: number;
   readonly operations: Operation[];
+  /** The way of laying the plate, as the nesting of the plate tells it. */
+  readonly nested: T;
 }
 
 /**
  * The parts that a nesting lays, each the ids that move together, as the nesting
  * groups them: a group as one, the panels of a box each alone, and where all is one
- * group, its members each alone.
+ * group, its members each alone, unless the group is named in `whole`, as the chat
+ * names a group to move as one.
  */
-export function nestParts(document: Document, ids: readonly Id[]): Id[][] {
+export function nestParts(
+  document: Document,
+  ids: readonly Id[],
+  whole: ReadonlySet<Id> = new Set(),
+): Id[][] {
   const groups = new Map<Id, Id[]>();
   for (const id of ids) {
     const object = document.objects[id];
@@ -244,7 +286,10 @@ export function nestParts(document: Document, ids: readonly Id[]): Id[][] {
     }
   }
   const all = [...groups.values()];
-  return all.length === 1 && (all[0] as Id[]).length > 1
+  const [only] = [...groups.keys()];
+  return all.length === 1 &&
+    (all[0] as Id[]).length > 1 &&
+    !whole.has(only as Id)
     ? (all[0] as Id[]).map((id) => [id])
     : all;
 }
@@ -270,14 +315,17 @@ function placed(
  * what lies on it; a part that no plate takes stays where it is. The parts are the ids
  * that nest together, as a group does, each a list of its own (nestParts). Each way
  * that the nesting tries comes as it is laid, so that the window can show the search.
- * It lays onto no more than `limit` plates, as the chat may keep to the first.
+ * It lays onto no more than `limit` plates, as the chat may keep to the first, and
+ * from the plate `from` on, counted from 0, as the inserts of an inlay go onto a plate
+ * of their own material after those of the base.
  */
-export function* plateNestSteps(
+export function* plateNestSteps<T extends Nested = Nested>(
   document: Document,
   parts: readonly (readonly Id[])[],
-  nest: NestSteps,
+  nest: NestSteps<T>,
   limit = MAX_PLATES,
-): Generator<PlatesTry, PlatesNest | null> {
+  from = 0,
+): Generator<PlatesTry<T>, PlatesNest | null> {
   if (parts.length === 0) {
     return null;
   }
@@ -292,13 +340,16 @@ export function* plateNestSteps(
   const operations: Operation[] = [];
   let turned = 0;
   let used = 0;
-  for (let at = 0; remaining.length > 0 && at < most; at += 1) {
+  let last: Nested | null = null;
+  for (let at = from; remaining.length > 0 && at < most; at += 1) {
     const left = plateLeft(document, at);
     // The plate as an artboard of its own: what lies on it and isn't nested, and the
     // parts still to lay, all of them moved by as much as the plate lies to the right.
     const staying =
       at < platesOf(working)
-        ? plateObjects(working, at).filter((id) => !nesting.has(id))
+        ? plateObjects(working, at).filter(
+            (id) => !nesting.has(id) && blocksNesting(working, id),
+          )
         : [];
     const ids = remaining.flat();
     const view = applyAll(
@@ -310,6 +361,7 @@ export function* plateNestSteps(
     while (!next.done) {
       yield {
         at,
+        nested: next.value,
         operations: [
           ...operations,
           ...placed(view, next.value, left).step,
@@ -340,6 +392,7 @@ export function* plateNestSteps(
     working = applyAll(working, step).document;
     turned += (nested as Nested).turned;
     used = at + 1;
+    last = { ...(nested as Nested), rest: moveRest(nested as Nested, left) };
     remaining = remaining.filter((part) => !onPlate.includes(part));
   }
   const plates = Math.max(platesOf(document), used);
@@ -355,7 +408,17 @@ export function* plateNestSteps(
     plates,
     left: remaining.length,
     turned,
+    remnant: last?.remnant ?? null,
+    rest: last?.rest ?? null,
   };
+}
+
+/** The free rectangle of a nesting of a plate's view, moved onto the plate. */
+function moveRest(nested: Nested, left: number): Box | null {
+  const rest = nested.rest;
+  return rest
+    ? { ...rest, x: Math.round((rest.x + left) * 1000) / 1000 }
+    : null;
 }
 
 /** The nesting of plateNestSteps at once, with a nesting that lays each plate at once. */

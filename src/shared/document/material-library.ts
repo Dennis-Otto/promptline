@@ -1,0 +1,749 @@
+/**
+ * The user's library of materials: those that Promptline brings, as the user edited or
+ * deleted them, and the user's own, each with its standard values, its presets of each
+ * process, such as "Light" and "Dark" for an engraving, and its example photos for the
+ * recognition of a photo of the bed. The main process keeps it in a file of the user's
+ * data, which holds for every project; what the file says is taken leniently, so that a
+ * wrong material, or a wrong part of one, goes and the rest stays. Plain functions, so
+ * that the window, the main process and the tests share them.
+ */
+import type { Surface } from "../camera/recognise.ts";
+import { documentMaterial } from "./look.ts";
+import {
+  type Laser,
+  laserProblem,
+  MATERIALS,
+  type Material,
+  type Preset,
+  type Sample,
+} from "./materials.ts";
+import {
+  type Document,
+  DocumentError,
+  type Layer,
+  MAX_KERF,
+  type Process,
+} from "./model.ts";
+import type { Operation } from "./operations.ts";
+
+/** The processes that a material has values for: those of the laser. */
+export const MATERIAL_PROCESSES = [
+  "cut",
+  "score",
+  "engrave-vector",
+  "engrave-raster",
+] as const satisfies readonly Process[];
+export type MaterialProcess = (typeof MATERIAL_PROCESSES)[number];
+
+/** The most materials of the user's own that the library keeps. */
+export const MAX_OWN_MATERIALS = 200;
+/** The most presets of a process of a material. */
+export const MAX_PRESETS = 20;
+/** The most example photos of a material. */
+export const MAX_SAMPLES = 12;
+/** The longest name of a material and of a preset. */
+export const MAX_MATERIAL_NAME = 60;
+export const MAX_PRESET_NAME = 40;
+/** The thickest material, in mm. */
+export const MAX_THICKNESS = 60;
+/** The longest small picture of an example photo, as a data URL. */
+export const MAX_THUMBNAIL = 60_000;
+/** The id of the standard values of a process, which a list of presets shows first. */
+export const STANDARD = "standard";
+
+/** What the file of the library keeps: the materials that differ from Promptline's, and those deleted. */
+export interface StoredLibrary {
+  /** The user's own materials, and those of Promptline that the user edited, by their ids. */
+  readonly materials: readonly Material[];
+  /** The ids of the materials of Promptline that the user deleted. */
+  readonly hidden: readonly string[];
+}
+
+/** A library as Promptline brings it. */
+export const EMPTY_LIBRARY: StoredLibrary = { materials: [], hidden: [] };
+
+/** Where a material of the library comes from: Promptline, Promptline as the user edited it, or the user. */
+export type MaterialOrigin = "built-in" | "edited" | "own";
+
+/** A material as the window lists it, with where it comes from. */
+export type ListedMaterial = Material & { readonly origin: MaterialOrigin };
+
+/** The library as the window shows it: its materials, and whether Promptline's can come back as they were. */
+export interface LibraryView {
+  readonly materials: readonly ListedMaterial[];
+  readonly restorable: boolean;
+}
+
+/** What an id of a material or a preset looks like: lower case letters, digits and dashes. */
+const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A small picture of an example photo: a data URL of JPEG or PNG. */
+const THUMBNAIL = /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+=*$/;
+
+/** Whether a material is one that Promptline brings. */
+export function builtIn(id: string): boolean {
+  return MATERIALS.some((each) => each.id === id);
+}
+
+/** The name of a material as the user types it: its spaces tidied, at most so long; "" for none. */
+export function materialName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").slice(0, MAX_MATERIAL_NAME).trim();
+}
+
+/** The name of a preset as the user types it: its spaces tidied, at most so long; "" for none. */
+export function presetName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").slice(0, MAX_PRESET_NAME).trim();
+}
+
+function nameFrom(raw: unknown): Material["name"] | null {
+  if (typeof raw === "string") {
+    const name = materialName(raw);
+    return name ? { en: name, de: name } : null;
+  }
+  const names = (raw ?? {}) as Record<string, unknown>;
+  const en = typeof names.en === "string" ? materialName(names.en) : "";
+  const de = typeof names.de === "string" ? materialName(names.de) : "";
+  return en && de ? { en, de } : null;
+}
+
+/** The values of a laser, or null where they are wrong. */
+function laserFrom(raw: unknown): Laser | null {
+  if (laserProblem(raw)) {
+    return null;
+  }
+  const { power, speed, passes } = raw as Laser;
+  return { power, speed, passes };
+}
+
+/** Whether a kerf is one that a layer takes. */
+function kerfOk(kerf: unknown): kerf is number {
+  return typeof kerf === "number" && kerf > 0 && kerf <= MAX_KERF;
+}
+
+function presetFrom(raw: unknown): Preset | null {
+  const preset = (raw ?? {}) as Record<string, unknown>;
+  const laser = laserFrom(preset.laser);
+  const name = typeof preset.name === "string" ? presetName(preset.name) : "";
+  if (
+    typeof preset.id !== "string" ||
+    !ID.test(preset.id) ||
+    preset.id === STANDARD ||
+    !name ||
+    !laser
+  ) {
+    return null;
+  }
+  return {
+    id: preset.id,
+    name,
+    laser,
+    ...(kerfOk(preset.kerf) ? { kerf: preset.kerf } : {}),
+  };
+}
+
+const within = (value: unknown, low: number, high: number): value is number =>
+  typeof value === "number" &&
+  Number.isFinite(value) &&
+  value >= low &&
+  value <= high;
+
+/** How a material looks on a photo, as the recognition measures it, or null where it is wrong. */
+export function surfaceFrom(raw: unknown): Surface | null {
+  const surface = (raw ?? {}) as Record<string, unknown>;
+  return within(surface.hue, 0, 360) &&
+    within(surface.chroma, 0, 1) &&
+    within(surface.lightness, 0, 1) &&
+    within(surface.texture, 0, 255)
+    ? {
+        hue: surface.hue,
+        chroma: surface.chroma,
+        lightness: surface.lightness,
+        texture: surface.texture,
+      }
+    : null;
+}
+
+function sampleFrom(raw: unknown): Sample | null {
+  const sample = (raw ?? {}) as Record<string, unknown>;
+  const surface = surfaceFrom(sample.surface);
+  if (
+    typeof sample.id !== "string" ||
+    !ID.test(sample.id) ||
+    !surface ||
+    (sample.source !== "bed" && sample.source !== "file") ||
+    typeof sample.thumbnail !== "string" ||
+    sample.thumbnail.length > MAX_THUMBNAIL ||
+    !THUMBNAIL.test(sample.thumbnail) ||
+    typeof sample.taken !== "string" ||
+    sample.taken.length > 40
+  ) {
+    return null;
+  }
+  return {
+    id: sample.id,
+    surface,
+    source: sample.source,
+    thumbnail: sample.thumbnail,
+    taken: sample.taken,
+  };
+}
+
+/** The items of a list that are right, each id and each name once, at most so many. */
+function distinct<T extends { readonly id: string }>(
+  raw: unknown,
+  from: (each: unknown) => T | null,
+  most: number,
+  name: (each: T) => string = (each) => each.id,
+): T[] {
+  const seen = new Set<string>();
+  return (Array.isArray(raw) ? raw : [])
+    .flatMap((each) => {
+      const item = from(each);
+      if (!item || seen.has(item.id) || seen.has(name(item).toLowerCase())) {
+        return [];
+      }
+      seen.add(item.id);
+      seen.add(name(item).toLowerCase());
+      return [item];
+    })
+    .slice(0, most);
+}
+
+/**
+ * A material as a file or a call gives it, its wrong parts left out: a laser, a preset
+ * or an example photo that is wrong goes; null where its id, its name or its thickness
+ * is wrong. A name may be one for both languages.
+ */
+export function materialFrom(raw: unknown): Material | null {
+  const material = (raw ?? {}) as Record<string, unknown>;
+  const name = nameFrom(material.name);
+  const { id, thickness, kerf } = material;
+  if (
+    typeof id !== "string" ||
+    !ID.test(id) ||
+    !name ||
+    !(
+      typeof thickness === "number" &&
+      thickness > 0 &&
+      thickness <= MAX_THICKNESS
+    )
+  ) {
+    return null;
+  }
+  const lasers = (material.laser ?? {}) as Record<string, unknown>;
+  const given = (material.presets ?? {}) as Record<string, unknown>;
+  const laser: Partial<Record<Process, Laser>> = {};
+  const presets: Partial<Record<Process, readonly Preset[]>> = {};
+  for (const process of MATERIAL_PROCESSES) {
+    const standard = laserFrom(lasers[process]);
+    if (standard) {
+      laser[process] = standard;
+    }
+    const own = distinct(
+      given[process],
+      presetFrom,
+      MAX_PRESETS,
+      (preset) => preset.name,
+    ).map((preset) =>
+      // Only a cut has a kerf.
+      process === "cut" || preset.kerf === undefined
+        ? preset
+        : { id: preset.id, name: preset.name, laser: preset.laser },
+    );
+    if (own.length > 0) {
+      presets[process] = own;
+    }
+  }
+  const samples = distinct(material.samples, sampleFrom, MAX_SAMPLES);
+  return {
+    id,
+    name,
+    thickness,
+    laser,
+    ...(kerfOk(kerf) ? { kerf } : {}),
+    ...(Object.keys(presets).length > 0 ? { presets } : {}),
+    ...(samples.length > 0 ? { samples } : {}),
+  };
+}
+
+/**
+ * The library as its file says, leniently: each material that is right, once, at most
+ * so many of the user's own; the deleted ones of Promptline's that it names. A material
+ * both edited and deleted stays deleted.
+ */
+export function libraryFrom(raw: unknown): StoredLibrary {
+  const stored = (raw ?? {}) as Record<string, unknown>;
+  const hidden = [
+    ...new Set(
+      (Array.isArray(stored.hidden) ? stored.hidden : []).filter(
+        (id): id is string => typeof id === "string" && builtIn(id),
+      ),
+    ),
+  ];
+  const all = distinct(stored.materials, materialFrom, Number.MAX_SAFE_INTEGER);
+  const own = all
+    .filter((material) => !builtIn(material.id))
+    .slice(0, MAX_OWN_MATERIALS);
+  return {
+    materials: all.filter(
+      (material) =>
+        own.includes(material) ||
+        (builtIn(material.id) && !hidden.includes(material.id)),
+    ),
+    hidden,
+  };
+}
+
+/** The materials of the library: Promptline's that weren't deleted, as the user edited them, then the user's own. */
+export function libraryMaterials(stored: StoredLibrary): Material[] {
+  const edited = new Map(stored.materials.map((each) => [each.id, each]));
+  return [
+    ...MATERIALS.filter((each) => !stored.hidden.includes(each.id)).map(
+      (each) => edited.get(each.id) ?? each,
+    ),
+    ...stored.materials.filter((each) => !builtIn(each.id)),
+  ];
+}
+
+/** The library as the window shows it. */
+export function libraryView(stored: StoredLibrary): LibraryView {
+  const edited = new Set(stored.materials.map((each) => each.id));
+  return {
+    materials: libraryMaterials(stored).map((material) => ({
+      ...material,
+      origin: !builtIn(material.id)
+        ? "own"
+        : edited.has(material.id)
+          ? "edited"
+          : "built-in",
+    })),
+    restorable:
+      stored.hidden.length > 0 ||
+      stored.materials.some((each) => builtIn(each.id)),
+  };
+}
+
+/**
+ * The library with a material in place of the one of its id, or with it added; one of
+ * Promptline's is kept as the user's edit of it, and comes back where it was deleted.
+ */
+export function withMaterial(
+  stored: StoredLibrary,
+  material: Material,
+): StoredLibrary {
+  const there = stored.materials.some((each) => each.id === material.id);
+  const own = stored.materials.filter((each) => !builtIn(each.id)).length;
+  if (!(there || builtIn(material.id)) && own >= MAX_OWN_MATERIALS) {
+    throw new DocumentError(
+      `The library keeps at most ${MAX_OWN_MATERIALS} materials of the user's own.`,
+    );
+  }
+  return {
+    materials: there
+      ? stored.materials.map((each) =>
+          each.id === material.id ? material : each,
+        )
+      : [...stored.materials, material],
+    hidden: stored.hidden.filter((id) => id !== material.id),
+  };
+}
+
+/** The library without a material: one of the user's own goes, one of Promptline's is hidden. */
+export function withoutMaterial(
+  stored: StoredLibrary,
+  id: string,
+): StoredLibrary {
+  return {
+    materials: stored.materials.filter((each) => each.id !== id),
+    hidden:
+      builtIn(id) && !stored.hidden.includes(id)
+        ? [...stored.hidden, id]
+        : stored.hidden,
+  };
+}
+
+/** The library with Promptline's materials back as they came; the user's own stay. */
+export function restoredLibrary(stored: StoredLibrary): StoredLibrary {
+  return {
+    materials: stored.materials.filter((each) => !builtIn(each.id)),
+    hidden: [],
+  };
+}
+
+/**
+ * An id for a new material of the user's from its name: own-, then its words in lower
+ * case, with a number where that is taken, such as own-oak-4-mm.
+ */
+export function newMaterialId(name: string, taken: readonly string[]): string {
+  const words = name
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, "");
+  const base = `own-${words || "material"}`;
+  let [id, number] = [base, 2];
+  while (taken.includes(id)) {
+    id = `${base}-${number}`;
+    number += 1;
+  }
+  return id;
+}
+
+/**
+ * A new material of the user's under a name, with the values given, such as those of
+ * the material it starts from: its thickness, its standard values and its kerf.
+ */
+export function newMaterial(
+  name: string,
+  values: Pick<Material, "thickness" | "laser" | "kerf">,
+  taken: readonly string[],
+): Material {
+  const tidy = materialName(name);
+  if (!tidy) {
+    throw new DocumentError("A material needs a name.");
+  }
+  return {
+    id: newMaterialId(tidy, taken),
+    name: { en: tidy, de: tidy },
+    thickness: values.thickness,
+    laser: values.laser,
+    ...(values.kerf ? { kerf: values.kerf } : {}),
+  };
+}
+
+/** A name for a new material that no other has: the name, then the name with a number. */
+export function freeName(name: string, materials: readonly Material[]): string {
+  const names = new Set(
+    materials.flatMap((each) => [
+      each.name.en.toLowerCase(),
+      each.name.de.toLowerCase(),
+    ]),
+  );
+  let [free, number] = [name, 2];
+  while (names.has(free.toLowerCase())) {
+    free = `${name} ${number}`;
+    number += 1;
+  }
+  return free;
+}
+
+/** A preset as a list of presets shows it: the standard values, whose name is null, or one of the user's. */
+export interface ProcessPreset {
+  readonly id: string;
+  readonly name: string | null;
+  readonly laser: Laser;
+  readonly kerf?: number;
+}
+
+/**
+ * The presets of a material for a process: first its standard values, with its kerf for
+ * a cut, where it has values for the process, then the user's own.
+ */
+export function presetsOf(
+  material: Material,
+  process: Process,
+): ProcessPreset[] {
+  const standard = material.laser[process];
+  return [
+    ...(standard
+      ? [
+          {
+            id: STANDARD,
+            name: null,
+            laser: standard,
+            ...(process === "cut" && material.kerf
+              ? { kerf: material.kerf }
+              : {}),
+          },
+        ]
+      : []),
+    ...(material.presets?.[process] ?? []),
+  ];
+}
+
+/**
+ * The preset of a material whose values a layer has, by the layer's process: the same
+ * power, speed and passes, and the same kerf where the preset has one; null for none,
+ * the user's own values.
+ */
+export function matchingPreset(
+  material: Material,
+  layer: Pick<Layer, "process" | "laser" | "kerf">,
+): ProcessPreset | null {
+  const { laser } = layer;
+  if (!laser) {
+    return null;
+  }
+  return (
+    presetsOf(material, layer.process).find(
+      (preset) =>
+        preset.laser.power === laser.power &&
+        preset.laser.speed === laser.speed &&
+        preset.laser.passes === laser.passes &&
+        (preset.kerf === undefined || preset.kerf === layer.kerf),
+    ) ?? null
+  );
+}
+
+/**
+ * The preset of a process by its id or its name, in any case; "standard" names the
+ * standard values. Undefined for none.
+ */
+export function presetNamed(
+  material: Material,
+  process: Process,
+  name: string,
+): ProcessPreset | undefined {
+  const wanted = name.trim().toLowerCase();
+  return presetsOf(material, process).find(
+    (preset) =>
+      preset.id === wanted ||
+      (preset.name ?? STANDARD).toLowerCase() === wanted,
+  );
+}
+
+/** The step that sets a layer to a preset of a material: its laser, and its kerf where it has one. */
+export function presetEdit(
+  document: Document,
+  layerId: string,
+  material: Material,
+  presetId: string,
+): { label: string; operations: Operation[] } {
+  const layer = document.layers.find((each) => each.id === layerId);
+  if (!layer) {
+    throw new DocumentError(`The document has no layer ${layerId}.`);
+  }
+  const preset = presetsOf(material, layer.process).find(
+    (each) => each.id === presetId,
+  );
+  if (!preset) {
+    throw new DocumentError(
+      `${material.name.en} has no preset ${presetId} for ${layer.process}, the process of ${layer.name}.`,
+    );
+  }
+  return {
+    label: `Set ${layer.name} to ${preset.name ?? "the standard values"} of ${material.name.en}`,
+    operations: [
+      {
+        type: "update-layer",
+        id: layer.id,
+        patch: {
+          laser: preset.laser,
+          ...(preset.kerf === undefined ? {} : { kerf: preset.kerf }),
+        },
+      },
+    ],
+  };
+}
+
+/** Why a preset can't take a name: none, the word of the standard values, or another's; null where it can. */
+function presetNameProblem(
+  material: Material,
+  process: Process,
+  name: string,
+  self: string | null,
+): string | null {
+  if (!name) {
+    return "A preset needs a name.";
+  }
+  if (name.toLowerCase() === STANDARD) {
+    return "Standard names the values of the material itself; give the preset another name.";
+  }
+  const other = (material.presets?.[process] ?? []).find(
+    (each) =>
+      each.id !== self && each.name.toLowerCase() === name.toLowerCase(),
+  );
+  return other
+    ? `${material.name.en} has a preset ${other.name} for ${process} already.`
+    : null;
+}
+
+/**
+ * The material with values kept as a preset of a process under a name, in place of one
+ * of the same name; the kerf only for a cut. A DocumentError says why not.
+ */
+export function withPreset(
+  material: Material,
+  process: Process,
+  name: string,
+  laser: Laser,
+  kerf?: number,
+): { material: Material; preset: Preset } {
+  const tidy = presetName(name);
+  const presets = material.presets?.[process] ?? [];
+  const same = presets.find(
+    (each) => each.name.toLowerCase() === tidy.toLowerCase(),
+  );
+  const problem = presetNameProblem(material, process, tidy, same?.id ?? null);
+  if (problem) {
+    throw new DocumentError(problem);
+  }
+  const wrong = laserProblem(laser);
+  if (wrong) {
+    throw new DocumentError(`The values of the preset are wrong: ${wrong}.`);
+  }
+  if (!same && presets.length >= MAX_PRESETS) {
+    throw new DocumentError(
+      `A process of a material keeps at most ${MAX_PRESETS} presets.`,
+    );
+  }
+  const preset: Preset = {
+    id: same?.id ?? newPresetId(material),
+    name: tidy,
+    laser: { power: laser.power, speed: laser.speed, passes: laser.passes },
+    ...(process === "cut" && kerfOk(kerf) ? { kerf } : {}),
+  };
+  return {
+    material: {
+      ...material,
+      presets: {
+        ...material.presets,
+        [process]: same
+          ? presets.map((each) => (each === same ? preset : each))
+          : [...presets, preset],
+      },
+    },
+    preset,
+  };
+}
+
+/**
+ * An id for a new preset of a material, which none of its presets of any process has:
+ * preset-1, preset-2 and so on.
+ */
+export function newPresetId(material: Material): string {
+  const taken = new Set(
+    MATERIAL_PROCESSES.flatMap(
+      (process) => material.presets?.[process] ?? [],
+    ).map((preset) => preset.id),
+  );
+  let number = 1;
+  while (taken.has(`preset-${number}`)) {
+    number += 1;
+  }
+  return `preset-${number}`;
+}
+
+/**
+ * The preset of a process of the user's by its id, with the presets of the process; a
+ * DocumentError where there is none.
+ */
+function ownPreset(
+  material: Material,
+  process: Process,
+  id: string,
+): { preset: Preset; presets: readonly Preset[] } {
+  const presets = material.presets?.[process] ?? [];
+  const preset = presets.find((each) => each.id === id);
+  if (!preset) {
+    throw new DocumentError(
+      `${material.name.en} has no preset ${id} of the user's for ${process}.`,
+    );
+  }
+  return { preset, presets };
+}
+
+/** The material with a preset of the user's under another name, which no other has. */
+export function renamedPreset(
+  material: Material,
+  process: Process,
+  id: string,
+  name: string,
+): Material {
+  const { preset, presets } = ownPreset(material, process, id);
+  const tidy = presetName(name);
+  const problem = presetNameProblem(material, process, tidy, id);
+  if (problem) {
+    throw new DocumentError(problem);
+  }
+  return withPresets(
+    material,
+    process,
+    presets.map((each) => (each === preset ? { ...preset, name: tidy } : each)),
+  );
+}
+
+/** The material without a preset of the user's. */
+export function withoutPreset(
+  material: Material,
+  process: Process,
+  id: string,
+): Material {
+  const { preset, presets } = ownPreset(material, process, id);
+  return withPresets(
+    material,
+    process,
+    presets.filter((each) => each !== preset),
+  );
+}
+
+/**
+ * The material, which has presets of the process, with these presets of it instead,
+ * and none of it where there are none.
+ */
+function withPresets(
+  material: Material,
+  process: Process,
+  presets: readonly Preset[],
+): Material {
+  const { presets: had, ...rest } = material;
+  const others = Object.fromEntries(
+    Object.entries(had as object).filter(([key]) => key !== process),
+  );
+  const all = presets.length > 0 ? { ...others, [process]: presets } : others;
+  return Object.keys(all).length > 0 ? { ...rest, presets: all } : rest;
+}
+
+/** The material with one more example photo; a DocumentError where it has as many as it keeps. */
+export function withSample(material: Material, sample: Sample): Material {
+  const samples = material.samples ?? [];
+  if (samples.length >= MAX_SAMPLES) {
+    throw new DocumentError(
+      `${material.name.en} keeps at most ${MAX_SAMPLES} example photos: delete one first.`,
+    );
+  }
+  return { ...material, samples: [...samples, sample] };
+}
+
+/** The material without an example photo. */
+export function withoutSample(material: Material, id: string): Material {
+  const { samples: _samples, ...rest } = material;
+  const left = (material.samples ?? []).filter((each) => each.id !== id);
+  return left.length > 0 ? { ...rest, samples: left } : rest;
+}
+
+/** The material of a document: its id, its name as the document keeps it, and the material of the library of that id, or null. */
+export interface ChosenMaterial {
+  readonly id: string;
+  readonly name: string;
+  readonly material: Material | null;
+}
+
+/**
+ * The material that a document names, or that its layers say for a document of an
+ * older Promptline, found in the library; null where it names none. On a computer
+ * whose library lacks it, it still has its name.
+ */
+export function chosenMaterial(
+  document: Document,
+  library: readonly Material[],
+  locale: "en" | "de" = "en",
+): ChosenMaterial | null {
+  const id = documentMaterial(document);
+  if (id === null) {
+    return null;
+  }
+  const material = library.find((each) => each.id === id) ?? null;
+  const known =
+    material ?? (MATERIALS.find((each) => each.id === id) as Material);
+  return {
+    id,
+    name: document.material?.name ?? known.name[locale],
+    material,
+  };
+}

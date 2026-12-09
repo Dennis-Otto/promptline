@@ -116,7 +116,7 @@ describe("how many more fit", () => {
     assert.equal(countFits(after, ["sq"], boxOf)?.count, 0);
   });
 
-  it("leaves the room of what lies on the artboard, but not of helpers or hidden layers", () => {
+  it("leaves the room of what lies on the artboard and of helpers, but not of hidden layers", () => {
     const blocked = board([
       square("sq", 50, 3, 3),
       square("big", 100, 100, 50),
@@ -127,7 +127,8 @@ describe("how many more fit", () => {
       square("sq", 50, 3, 3),
       { ...square("big", 100, 100, 50), helper: true },
     ]);
-    assert.equal(countFits(helped, ["sq"], boxOf)?.count, 14);
+    // A helper keeps the place it covers free, as a reserved area does.
+    assert.equal(countFits(helped, ["sq"], boxOf)?.count, fewer);
     const hidden = applyAll(board([square("sq", 50, 3, 3)]), [
       {
         type: "add-layer",

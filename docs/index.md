@@ -30,7 +30,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    The working area of the X1 or the C1, a process for each layer, materials with their power, speed, passes and kerf, and a project of xTool Studio at one click, which opens in Promptline as well.
+    The working area of the X1 or the C1, a process for each layer, materials with their power, speed, passes and kerf, your own among them, with presets such as Dark for each process, and a project of xTool Studio at one click, which opens in Promptline as well.
 
 - :material-chat-processing-outline:{ .lg .middle } **The chat draws, you decide**
 
@@ -54,13 +54,13 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    Series from a list of names or a table of orders, nesting by real shapes onto as many plates as the parts need, the time of the laser and the price per piece.
+    Series from a list of names or a table of orders, each name fitted into the design where its text was and checked before anything is made, nesting by real shapes onto as many plates as the parts need, the time of the laser and the price per piece.
 
 - :material-image-filter-black-white:{ .lg .middle } **Pictures that engrave well**
 
     ---
 
-    Raster engraving at the lines per mm of the machine, vectorizing for the laser, pictures from ChatGPT, and stickers with registration marks for the C1.
+    Raster engraving at the lines per mm of the machine, with every method side by side before you choose, vectorizing for the laser, pictures from ChatGPT, and stickers with registration marks for the C1.
 
 - :material-cellphone:{ .lg .middle } **On your phone**
 
@@ -124,7 +124,7 @@ The box keeps its sizes, its thickness and its kerf: one change of the thickness
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/material-test.dark.png">
-  <img src="images/screenshots/material-test.png" alt="The sheet Material test from the + menu: the process, the powers and the speeds from one value to another in so many rows and columns, the passes, the size of a square and the space between, and how many squares and how large the grid will be." width="1280">
+  <img src="images/screenshots/material-test.png" alt="The sheet Material test from the + menu: the material of the library and the process, the powers and the speeds from one value to another in so many rows and columns around the material's values, the passes, the size of a cell and the space between, and how many cells and how large the grid will be." width="1280">
 </picture>
 
 ### Everything at hand

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   type BooleanOp,
   booleanEdit,
+  combined,
   type Geometry,
   offsetEdit,
   stacked,
@@ -83,6 +84,34 @@ describe("shapes made of shapes", () => {
       assert.deepEqual(calls, [`${op}(star, circle)`]);
       assert.equal(after(edit).objects["path-1"]?.name, "Star");
     }
+  });
+
+  it("combine many shapes in pairs, then the pairs, and subtract the others united from the bottom one", () => {
+    const calls: string[] = [];
+    const geometry: Geometry = {
+      ...fakeGeometry().geometry,
+      combine: (a, b, op) => {
+        calls.push(`${op}(${a}, ${b})`);
+        return op === "exclude" && a === b ? null : `(${a}${b})`;
+      },
+    };
+    assert.equal(
+      combined(["a", "b", "c", "d", "e"], "union", geometry),
+      "(((ab)(cd))e)",
+    );
+    assert.deepEqual(calls, [
+      "union(a, b)",
+      "union(c, d)",
+      "union((ab), (cd))",
+      "union(((ab)(cd)), e)",
+    ]);
+    assert.equal(combined(["a", "b", "c"], "subtract", geometry), "(a(bc))");
+    assert.equal(calls.at(-1), "subtract(a, (bc))");
+    // An exclusion of a shape with itself leaves nothing, and the next shape stays.
+    assert.equal(combined(["a", "a", "b"], "exclude", geometry), "b");
+    assert.equal(combined([], "union", geometry), null);
+    assert.equal(combined([], "subtract", geometry), null);
+    assert.equal(combined(["a"], "subtract", geometry), "a");
   });
 
   it("change nothing with fewer than two shapes, or where nothing is left", () => {

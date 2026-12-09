@@ -4,7 +4,8 @@
  * to type where no camera scans it, and the phones paired, each to take off the list.
  * A plain function, so that the tests run it without a page.
  */
-import { qrModules, qrPathData } from "../shared/document/qr.ts";
+import { gridOutline } from "../shared/document/module-outline.ts";
+import { qrModules } from "../shared/document/qr.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import {
   type NotifyStatus,
@@ -27,7 +28,7 @@ export function pictureType(name: string): string {
 export function qrSvg(text: string): string {
   const modules = qrModules(text, "M") as boolean[][];
   const size = modules.length;
-  return `<svg class="phone-qr" viewBox="-4 -4 ${size + 8} ${size + 8}" role="img" aria-label="QR"><rect x="-4" y="-4" width="${size + 8}" height="${size + 8}" fill="#ffffff"/><path fill="#000000" d="${qrPathData(modules, size)}"/></svg>`;
+  return `<svg class="phone-qr" viewBox="-4 -4 ${size + 8} ${size + 8}" role="img" aria-label="QR"><rect x="-4" y="-4" width="${size + 8}" height="${size + 8}" fill="#ffffff"/><path fill="#000000" d="${gridOutline(modules, 1)}"/></svg>`;
 }
 
 /** The sheet of the phone, as the status of the main process says it, at a time in ms. */

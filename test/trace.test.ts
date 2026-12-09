@@ -137,7 +137,8 @@ describe("the outline of what a picture shows", () => {
 });
 
 describe("the sticker contour of a picture", () => {
-  function fakeKit(readable = true, grey = 255) {
+  /** A kit whose picture has a size of its own in pixels, 40 × 20 unless given: 20 per mm across the picture of 2 × 1 mm. */
+  function fakeKit(readable = true, grey = 255, own = [40, 20]) {
     const calls: string[] = [];
     class Paint {
       setAntiAlias() {}
@@ -153,7 +154,9 @@ describe("the sticker contour of a picture", () => {
       AlphaType: { Unpremul: "unpremul" },
       ColorSpace: { SRGB: "srgb" },
       MakeImageFromEncoded: () =>
-        readable ? { width: () => 1, height: () => 1, delete: () => {} } : null,
+        readable
+          ? { width: () => own[0], height: () => own[1], delete: () => {} }
+          : null,
       MakeSurface: (width: number, height: number) => {
         calls.push(`surface ${width} ${height}`);
         return {
@@ -210,13 +213,39 @@ describe("the sticker contour of a picture", () => {
       /^M.* Z$/,
     );
     assert.equal(pictureVectorized(fakeKit(false).kit, picture, options), null);
-    const large = fakeKit();
+    const large = fakeKit(true, 255, [20_000, 20_000]);
     pictureVectorized(
       large.kit,
       { ...picture, width: 1000, height: 1000 },
       options,
     );
     assert.deepEqual(large.calls[0], "surface 2000 2000");
+  });
+
+  it("traces a coarse picture at its own pixels, made larger", () => {
+    // 10 × 5 pixels over 2 × 1 mm: 5 per mm, read as they are, then made twice as large.
+    const coarse = fakeKit(true, 0, [10, 5]);
+    const d = pictureVectorized(coarse.kit, picture, {
+      mode: "outline",
+      threshold: 128,
+      smoothness: "medium",
+    });
+    assert.deepEqual(coarse.calls, ["surface 10 5", "clear #ffffff"]);
+    // Its four sides, straight, their corners within the middles of the pixels.
+    assert.equal(d, "M6.95 5 L7 5.95 L5.05 6 L5 5.05 L6.95 5 Z");
+    assert.equal(
+      pictureDrawing(fakeKit(true, 0, [10, 5]).kit, picture),
+      "M5 5 L7 5 L7 6 L5 6 Z",
+    );
+    assert.deepEqual(
+      pictureColors(fakeKit(true, 128, [10, 5]).kit, picture, 4),
+      [{ color: "#808080", d: "M5 5 L7 5 L7 6 L5 6 Z" }],
+    );
+    // A picture of a single pixel is no speck: it shows that pixel, all over.
+    assert.equal(
+      pictureDrawing(fakeKit(true, 0, [1, 1]).kit, picture),
+      "M5 5 L7 5 L7 6 L5 6 Z",
+    );
   });
 
   it("makes the sheets of a layered picture at 10 dots per mm, or at the density asked", () => {
@@ -259,7 +288,7 @@ describe("the sticker contour of a picture", () => {
     assert.ok(pictureDrawing(fakeKit(true, 100).kit, picture));
     assert.equal(pictureDrawing(fakeKit(true, 100).kit, picture, 50), null);
     assert.equal(pictureDrawing(fakeKit(false).kit, picture), null);
-    const large = fakeKit();
+    const large = fakeKit(true, 255, [20_000, 20_000]);
     pictureDrawing(large.kit, { ...picture, width: 1000, height: 1000 });
     assert.deepEqual(large.calls[0], "surface 2000 2000");
   });
@@ -274,7 +303,7 @@ describe("the sticker contour of a picture", () => {
     // White is the paper, and nothing else shows.
     assert.deepEqual(pictureColors(fakeKit().kit, picture, 4), []);
     assert.deepEqual(pictureColors(fakeKit(false).kit, picture, 4), []);
-    const large = fakeKit(true, 128);
+    const large = fakeKit(true, 128, [20_000, 20_000]);
     pictureColors(large.kit, { ...picture, width: 1000, height: 1000 }, 2);
     assert.deepEqual(large.calls[0], "surface 2000 2000");
   });

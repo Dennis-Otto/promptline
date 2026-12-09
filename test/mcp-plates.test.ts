@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  Nesting,
+  type NestJob,
+  type NestMessage,
+  type NestThread,
+} from "../src/main/nesting.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { DrawObject, Id } from "../src/shared/document/model.ts";
+import type {
+  NestRequest,
+  NestResult,
+} from "../src/shared/document/nest-job.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { plateObjects, platesOf } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -164,9 +174,120 @@ describe("plates from the chat", () => {
         },
       ],
     });
-    assert.throws(
-      () => huge.call("nest_objects", { ids: ["words"] }),
+    await assert.rejects(
+      async () => huge.call("nest_objects", { ids: ["words"] }),
       /None of the objects has a size to nest/,
+    );
+  });
+
+  it("says where each part went and the largest rest, and moves a group named as one", async () => {
+    const { space, call } = workspace(3);
+    space.history.commit({
+      label: "Group",
+      author: { kind: "user" },
+      operations: [
+        { type: "add-group", group: { id: "g", name: "Pair" } },
+        { type: "update-object", id: "s0", patch: { group: "g" } },
+        { type: "update-object", id: "s1", patch: { group: "g" } },
+      ],
+    });
+    const made = (await call("nest_objects", {
+      ids: ["Pair"],
+      gap: 2,
+      margin: 0,
+    })) as {
+      moved: string[];
+      parts: {
+        id: string;
+        plate: number;
+        x: number;
+        y: number;
+        degrees: number;
+      }[];
+      remnant: {
+        plate: number;
+        width: number;
+        height: number;
+        percent: number;
+      } | null;
+    };
+    // The pair, 95 mm across, moves as one into the corner of the first plate.
+    assert.deepEqual([...made.moved].sort(), ["s0", "s1"]);
+    assert.deepEqual(made.parts, [
+      { id: "g", plate: 1, x: 0, y: 0, degrees: 0 },
+    ]);
+    // Its objects named one by one nest each alone, as all are of one group.
+    const each = (await call("nest_objects", {
+      ids: ["s0", "s1"],
+      gap: 2,
+      margin: 0,
+    })) as typeof made;
+    assert.deepEqual(
+      each.parts.map((part) => [part.id, part.plate, part.degrees]),
+      [
+        ["s0", 1, 0],
+        ["s1", 1, 0],
+      ],
+    );
+    assert.equal(each.remnant?.plate, 1);
+    assert.equal(each.remnant?.width, 100);
+    assert.ok((each.remnant?.percent ?? 0) > 50);
+  });
+
+  it("nests in the nestings of the app where it has them, and moves nothing where the user ended it", async () => {
+    const asked: NestJob[] = [];
+    const result: NestResult = {
+      label: "Nest 2 part(s)",
+      operations: [],
+      plates: 1,
+      left: 2,
+      turned: 0,
+      remnant: null,
+      rest: null,
+      placed: [],
+    };
+    const nesting: Nesting = new Nesting(() => {
+      const listeners: ((message: NestMessage) => void)[] = [];
+      return {
+        postMessage: (job: NestJob) => {
+          asked.push(job);
+          setImmediate(() => {
+            if (asked.length > 1) {
+              // The user pressed Escape.
+              nesting.cancel();
+            } else {
+              for (const listener of listeners) {
+                listener({ type: "done", result });
+              }
+            }
+          });
+        },
+        on: (event: string, listener: (message: NestMessage) => void) => {
+          if (event === "message") {
+            listeners.push(listener);
+          }
+        },
+        terminate: () => {},
+      } as NestThread;
+    });
+    const { space, call } = workspace(2, { nesting });
+    const steps = space.history.steps.length;
+    const made = (await call("nest_objects", {
+      ids: ["s0", "s1"],
+      turn: true,
+      plates: false,
+    })) as { left: number; remnant: unknown };
+    assert.equal(made.left, 2);
+    assert.equal(made.remnant, null);
+    assert.equal(space.history.steps.length, steps);
+    const [job] = asked as [NestRequest];
+    assert.deepEqual(
+      [job.parts, job.turn, job.limit, job.document],
+      [[["s0"], ["s1"]], true, 1, space.history.document],
+    );
+    await assert.rejects(
+      async () => call("nest_objects", { ids: ["s0"] }),
+      /pressed Escape or the drawing changed/,
     );
   });
 

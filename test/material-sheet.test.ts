@@ -5,13 +5,15 @@ import { ADD_GROUPS, addMenuHtml } from "../src/renderer/add-menu.ts";
 import { addMenu } from "../src/renderer/menu.ts";
 import {
   gridSize,
+  materialChoice,
   readTestGridSheet,
-  spread,
   testGridSheetHtml,
   testGridSummary,
 } from "../src/renderer/test-grid-sheet.ts";
 import { History } from "../src/shared/document/history.ts";
+import { MATERIALS } from "../src/shared/document/materials.ts";
 import { startDocument } from "../src/shared/document/start.ts";
+import { evenValues } from "../src/shared/document/test-grid.ts";
 
 /** The values that the sheet starts with, for the engraving of a vector. */
 const START = {
@@ -29,10 +31,10 @@ const START = {
 
 describe("the sheet of a material test", () => {
   it("spreads values evenly, rounded as the laser takes them", () => {
-    assert.deepEqual(spread(10, 50, 5), [10, 20, 30, 40, 50]);
-    assert.deepEqual(spread(1, 2, 3), [1, 1.5, 2]);
-    assert.deepEqual(spread(100, 300, 3), [100, 200, 300]);
-    assert.deepEqual(spread(7, 99, 1), [7]);
+    assert.deepEqual(evenValues(10, 50, 5), [10, 20, 30, 40, 50]);
+    assert.deepEqual(evenValues(1, 2, 3), [1, 1.5, 2]);
+    assert.deepEqual(evenValues(100, 300, 3), [100, 200, 300]);
+    assert.deepEqual(evenValues(7, 99, 1), [7]);
     assert.deepEqual(
       gridSize({ process: "cut", powers: [1, 2], speeds: [3] }),
       {
@@ -46,14 +48,47 @@ describe("the sheet of a material test", () => {
     const html = testGridSheetHtml("cut", "de");
     assert.match(html, /<option value="cut" selected>/);
     assert.match(html, /<option value="score">/);
-    assert.match(html, /name="powerFrom" value="\d+"/);
+    assert.match(html, /name="powerFrom" value="40"/);
     assert.match(html, /name="passes" value="1"/);
     assert.match(html, /title="Von der niedrigsten bis zur höchsten Leistung/);
     assert.match(html, /data-grid="cancel"/);
+    // Without a material, none is chosen, and the title suggests one.
+    assert.match(
+      html,
+      /<select name="material"><option value="" selected>Kein Material<\/option><\/select>/,
+    );
+    assert.match(html, /placeholder="z\. B\. Birke Sperrholz 3 mm"/);
     assert.match(
       testGridSheetHtml(),
       /<option value="engrave-vector" selected>/,
     );
+  });
+
+  it("starts around the standard values of the material chosen, under its name", () => {
+    const html = testGridSheetHtml("cut", "de", MATERIALS, "plywood-3");
+    // Half to one and a half times 60 % at 12 mm/s, as birch plywood cuts.
+    assert.match(html, /name="powerFrom" value="30"/);
+    assert.match(html, /name="powerTo" value="90"/);
+    assert.match(html, /name="speedFrom" value="6"/);
+    assert.match(html, /name="speedTo" value="18"/);
+    assert.match(html, /name="powerSteps" value="5"/);
+    assert.match(
+      html,
+      /<option value="plywood-3" selected>Birkensperrholz 3 mm<\/option>/,
+    );
+    assert.match(html, /<option value="">Kein Material/);
+    assert.match(html, /placeholder="Birkensperrholz 3 mm"/);
+    // A material that doesn't score starts with the wide ranges.
+    assert.match(
+      testGridSheetHtml("score", "en", MATERIALS, "slate"),
+      /name="powerFrom" value="5"/,
+    );
+    // The choice offers only the materials that it can.
+    const cutting = materialChoice(MATERIALS, null, "en", (each) =>
+      Boolean(each.laser.cut),
+    );
+    assert.doesNotMatch(cutting, /slate/);
+    assert.match(cutting, /<option value="plywood-3">Birch plywood 3 mm/);
   });
 
   it("makes the grid of its values, and says how large it is", () => {
@@ -76,8 +111,27 @@ describe("the sheet of a material test", () => {
       passes: 2,
       cell: 10,
       gap: 4,
+      decimal: ".",
     });
     assert.equal(testGridSummary(grid, "de"), "10 Felder, etwa 40 × 86 mm");
+    // Of a material, its name is the title, and its engraving writes the labels.
+    const birch = readTestGridSheet(
+      { ...START, material: "plywood-3", title: "" },
+      "de",
+      MATERIALS,
+    );
+    assert.ok(typeof birch !== "string");
+    assert.equal(birch.title, "Birkensperrholz 3 mm");
+    assert.deepEqual(birch.material, {
+      id: "plywood-3",
+      name: "Birkensperrholz 3 mm",
+    });
+    assert.deepEqual(birch.labelLaser, { power: 20, speed: 300, passes: 1 });
+    assert.equal(birch.decimal, ",");
+    assert.equal(testGridSummary(birch), "25 cells, about 82 × 86 mm");
+    // A material that the library lacks makes a test of no material.
+    const lost = readTestGridSheet({ ...START, material: "own-lost" });
+    assert.ok(typeof lost !== "string" && lost.material === undefined);
     // Without a title, the words at the axes in the language of the window.
     const german = readTestGridSheet({ ...START, title: " " }, "de");
     assert.ok(typeof german !== "string" && german.title === undefined);
@@ -109,34 +163,37 @@ describe("the sheet of a material test", () => {
     assert.equal(refused({ passes: "0" }), "The passes are 1 to 50.");
     assert.equal(refused({ passes: "1.5" }), "The passes are 1 to 50.");
     assert.equal(refused({ passes: "" }), "The passes are 1 to 50.");
-    assert.match(refused({ cell: "1" }) as string, /A square is/);
-    assert.match(refused({ gap: "60" }) as string, /A square is/);
+    assert.match(refused({ cell: "1" }) as string, /A cell is/);
+    assert.match(refused({ gap: "60" }) as string, /A cell is/);
     assert.equal(testGridSummary("The passes are 1 to 50."), "");
   });
 
-  it("runs each square as often as the agent asks", async () => {
+  it("runs each cell as often as the agent asks, labelled in the user's language", async () => {
     const space: Workspace = {
       history: new History(startDocument()),
       client: "Claude Code",
       changed: () => {},
     };
-    const tool = TOOLS.find((each) => each.name === "add_test_grid");
+    const tool = TOOLS.find((each) => each.name === "make_material_test");
     assert.ok(tool);
-    await tool.run(space, {
+    const made = await tool.run(space, {
       process: "cut",
-      powers: [50],
-      speeds: [10],
+      power: { from: 50, to: 50, steps: 1 },
+      speed: { from: 10.5, to: 10.5, steps: 1 },
       passes: 3,
       title: "Birke",
-      powerLabel: "Leistung (%)",
-      speedLabel: "Geschwindigkeit (mm/s)",
+      language: "de",
     } as never);
+    const { cells } = made as { cells: { id: string }[] };
+    assert.deepEqual(cells, [
+      { id: cells[0]?.id, power: 50, speed: 10.5, passes: 3 },
+    ]);
     const names = Object.values(space.history.document.objects).map(
       (object) => object.name,
     );
     assert.ok(
-      ["Birke", "Leistung (%)", "Geschwindigkeit (mm/s)"].every((name) =>
-        names.includes(name),
+      ["Birke", "Leistung (%)", "Geschwindigkeit (mm/s)", "10,5"].every(
+        (name) => names.includes(name),
       ),
     );
     const lasers = Object.values(space.history.document.layers).flatMap(

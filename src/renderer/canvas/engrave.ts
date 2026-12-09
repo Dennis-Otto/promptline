@@ -5,28 +5,56 @@
  * picture as it came, so that Original brings it back.
  */
 
+import { clearedBackground } from "../../shared/document/background.ts";
+import {
+  type Area,
+  compareArea,
+  type Pixels,
+  type Tint,
+} from "../../shared/document/compare.ts";
+import {
+  DEPTH_LONGEST,
+  depthGreys,
+  depthInputSize,
+  type MadeDepth,
+} from "../../shared/document/depth.ts";
 import {
   DOTS_PER_MM,
   engrave,
   engravingSize,
+  greys,
   linesOf,
+  MAX_RASTER_PIXELS,
   type Raster,
+  type RasterMode,
 } from "../../shared/document/dither.ts";
+import { pictureSize } from "../../shared/document/image.ts";
 import {
   type LayeredOptions,
   layeredOutlines,
 } from "../../shared/document/layered.ts";
-import type { Document, Id, Picture } from "../../shared/document/model.ts";
+import type {
+  DepthMethod,
+  Document,
+  Id,
+  Picture,
+} from "../../shared/document/model.ts";
 import {
   traceColors,
   traceDrawing,
   traceOutline,
 } from "../../shared/document/trace.ts";
 import {
+  MOST_TRACE_PIXELS,
+  traceScale,
+  upscaled,
+} from "../../shared/document/upscale.ts";
+import {
   type Smoothness,
   type VectorizeMode,
   vectorized,
 } from "../../shared/document/vectorize.ts";
+import type { DepthPixels, EstimateDepth } from "../depth.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Dither } from "./ditherer.ts";
 import type { Kit } from "./kit.ts";
@@ -47,15 +75,21 @@ function urlOf(bytes: Uint8Array): string {
 }
 
 /**
- * The pixels of a picture as it came, drawn at a size in pixels onto white or onto
- * nothing, in RGBA; null where CanvasKit can't.
+ * The pixels of a picture as it came, or of a part of it in its own mm, drawn at a
+ * size in pixels onto white or onto nothing, in RGBA; null where CanvasKit can't. The
+ * size may follow from the picture's own pixels.
  */
 function picturePixels(
   kit: Kit,
   picture: Picture,
-  width: number,
-  height: number,
+  size:
+    | { readonly width: number; readonly height: number }
+    | ((own: { width: number; height: number }) => {
+        readonly width: number;
+        readonly height: number;
+      }),
   white: boolean,
+  area?: Area,
 ): Uint8Array | null {
   const decoded = kit.MakeImageFromEncoded(
     bytesOf(picture.original ?? picture.src),
@@ -63,6 +97,10 @@ function picturePixels(
   if (!decoded) {
     return null;
   }
+  const { width, height } =
+    typeof size === "function"
+      ? size({ width: decoded.width(), height: decoded.height() })
+      : size;
   // A large photo shrinks to the dots of the engraving through its mipmaps, smoothly.
   const image = withMipmaps(decoded);
   const surface = kit.MakeSurface(width, height);
@@ -76,11 +114,23 @@ function picturePixels(
   );
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
+  // From the pixels of the picture, or of its part.
+  const [sx, sy] = [
+    image.width() / picture.width,
+    image.height() / picture.height,
+  ];
   drawSmooth(
     kit,
     canvas,
     image,
-    kit.XYWHRect(0, 0, image.width(), image.height()),
+    area
+      ? kit.XYWHRect(
+          area.x * sx,
+          area.y * sy,
+          area.width * sx,
+          area.height * sy,
+        )
+      : kit.XYWHRect(0, 0, image.width(), image.height()),
     kit.XYWHRect(0, 0, width, height),
     smooth,
   );
@@ -149,21 +199,222 @@ export function croppedPicture(
 }
 
 /**
+ * A picture as it came with its plain background made clear within a tolerance, made a
+ * whole factor larger first where asked, up to MOST_TRACE_PIXELS pixels, as a data URL
+ * of PNG, and the share of its pixels that went; null where CanvasKit can't, or where
+ * its edge shows no plain background.
+ */
+export function clearedPicture(
+  kit: Kit,
+  picture: Picture,
+  tolerance: number,
+  factor: number,
+): { src: string; share: number } | null {
+  let own = { width: 1, height: 1 };
+  const pixels = picturePixels(
+    kit,
+    picture,
+    (size) => {
+      own = size;
+      return size;
+    },
+    false,
+  );
+  if (!pixels) {
+    return null;
+  }
+  let larger = factor;
+  while (
+    larger > 1 &&
+    own.width * own.height * larger * larger > MOST_TRACE_PIXELS
+  ) {
+    larger -= 1;
+  }
+  const made = upscaled(pixels, own.width, own.height, larger);
+  const cleared = clearedBackground(
+    made.rgba,
+    made.width,
+    made.height,
+    tolerance,
+  );
+  const src = cleared
+    ? engravedUrl(kit, cleared.rgba, made.width, made.height)
+    : null;
+  return cleared && src ? { src, share: cleared.share } : null;
+}
+
+/** A size scaled down evenly until it is at most `longest` either way and has at most MAX_RASTER_PIXELS. */
+function within(
+  size: { readonly width: number; readonly height: number },
+  longest: number,
+): { width: number; height: number } {
+  const scale = Math.min(
+    1,
+    longest / Math.max(size.width, size.height),
+    Math.sqrt(MAX_RASTER_PIXELS / (size.width * size.height)),
+  );
+  return {
+    width: Math.max(1, Math.round(size.width * scale)),
+    height: Math.max(1, Math.round(size.height * scale)),
+  };
+}
+
+/** The picture as if it had come as `src`, without its engraving. */
+function cameAs(picture: Picture, src: string): Picture {
+  const { original: _original, raster: _raster, ...rest } = picture;
+  return { ...rest, src };
+}
+
+/** A depth map in grey drawn smoothly at another size, as a data URL of PNG; null where CanvasKit can't. */
+function depthUrl(
+  kit: Kit,
+  map: DepthPixels,
+  size: { readonly width: number; readonly height: number },
+): string | null {
+  const image = kit.MakeImage(
+    infoOf(kit, map.width, map.height),
+    map.rgba,
+    map.width * 4,
+  );
+  const surface = image ? kit.MakeSurface(size.width, size.height) : null;
+  if (!(image && surface)) {
+    image?.delete();
+    return null;
+  }
+  const smooth = new kit.Paint();
+  smooth.setAntiAlias(true);
+  drawSmooth(
+    kit,
+    surface.getCanvas(),
+    image,
+    kit.XYWHRect(0, 0, map.width, map.height),
+    kit.XYWHRect(0, 0, size.width, size.height),
+    smooth,
+  );
+  smooth.delete();
+  image.delete();
+  const snapshot = surface.makeImageSnapshot();
+  const png = snapshot.encodeToBytes();
+  snapshot.delete();
+  surface.delete();
+  return png ? urlOf(png) : null;
+}
+
+/**
+ * The depth map of a picture, made as large as the picture's own pixels and engraved
+ * as the raster says, off the page by `dither`: estimated by the model from the picture at the model's size, or
+ * from the map that the picture model drew where `drawn` gives it, near white unless
+ * `invert`; null where CanvasKit can't read or write it, or the model made none.
+ */
+export async function depthMade(
+  dither: Dither,
+  kit: Kit,
+  picture: Picture,
+  ask: {
+    readonly method: DepthMethod;
+    readonly invert: boolean;
+    readonly drawn?: string | undefined;
+  },
+  estimate: EstimateDepth,
+  raster: Raster,
+  machineLines = DOTS_PER_MM,
+): Promise<MadeDepth | null> {
+  const own = pictureSize(bytesOf(picture.original ?? picture.src));
+  if (!own) {
+    return null;
+  }
+  let map: DepthPixels | null = null;
+  if (ask.drawn) {
+    // The picture model's map, as large as the picture but no larger than needed.
+    const size = within(own, DEPTH_LONGEST);
+    const drawn = picturePixels(kit, cameAs(picture, ask.drawn), size, true);
+    map = drawn && {
+      rgba: depthGreys(
+        greys(drawn, size.width, size.height),
+        size.width,
+        size.height,
+        ask.invert,
+      ),
+      ...size,
+    };
+  } else {
+    const size = depthInputSize(own);
+    const pixels = picturePixels(kit, picture, size, true);
+    map =
+      pixels && (await estimate(pixels, size.width, size.height, ask.invert));
+  }
+  const src = map && depthUrl(kit, map, within(own, Number.POSITIVE_INFINITY));
+  if (!src) {
+    return null;
+  }
+  const engraved = await engravePictureBy(
+    dither,
+    kit,
+    cameAs(picture, src),
+    raster,
+    machineLines,
+  );
+  return { src, engraved, method: ask.method, invert: ask.invert };
+}
+
+/** The most pixels of a read that the next engraving of the same picture takes again: 4 million, 16 MB. */
+export const KEPT_PIXELS = 4_000_000;
+
+/**
+ * The pixels that the last engraving read, which the next one of the same picture at
+ * the same size takes again, as the sliders of the adjustments engrave it many times.
+ */
+let lastRead: {
+  readonly kit: Kit;
+  readonly from: string;
+  readonly pixels: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+} | null = null;
+
+/**
  * The pixels of a picture as it came, drawn onto white at so many lines per mm, which
- * the engraving dots; null where CanvasKit can't.
+ * the engraving dots, at most `most` of them; null where CanvasKit can't.
  */
 function engravingPixels(
   kit: Kit,
   picture: Picture,
   linesPerMm: number,
+  most = MAX_RASTER_PIXELS,
 ): { pixels: Uint8Array; width: number; height: number } | null {
   const { width, height } = engravingSize(
     picture.width,
     picture.height,
     linesPerMm,
+    most,
   );
-  const pixels = picturePixels(kit, picture, width, height, true);
+  const from = picture.original ?? picture.src;
+  if (
+    lastRead?.kit === kit &&
+    lastRead.from === from &&
+    lastRead.width === width &&
+    lastRead.height === height
+  ) {
+    return lastRead;
+  }
+  const pixels = picturePixels(kit, picture, { width, height }, true);
+  if (pixels && width * height <= KEPT_PIXELS) {
+    lastRead = { kit, from, pixels, width, height };
+  }
   return pixels ? { pixels, width, height } : null;
+}
+
+/** Pixels in RGBA as PNG; null where CanvasKit can't. */
+export function pngOf(
+  kit: Kit,
+  pixels: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array | null {
+  const image = kit.MakeImage(infoOf(kit, width, height), pixels, width * 4);
+  const png = image?.encodeToBytes() ?? null;
+  image?.delete();
+  return png;
 }
 
 /** Engraved pixels as a data URL of PNG; null where CanvasKit can't. */
@@ -173,10 +424,20 @@ function engravedUrl(
   width: number,
   height: number,
 ): string | null {
-  const engraved = kit.MakeImage(infoOf(kit, width, height), pixels, width * 4);
-  const png = engraved?.encodeToBytes() ?? null;
-  engraved?.delete();
+  const png = pngOf(kit, pixels, width, height);
   return png ? urlOf(png) : null;
+}
+
+/**
+ * A raster with the dots per mm of the pixels read for a picture, which a halftone
+ * spaces its dots by; the saved raster keeps the lines that it names, or none.
+ */
+function atDots(
+  raster: Raster,
+  picture: Picture,
+  read: { readonly width: number },
+): Raster {
+  return { ...raster, linesPerMm: read.width / picture.width };
 }
 
 /**
@@ -197,7 +458,12 @@ export function engravePicture(
   return read
     ? engravedUrl(
         kit,
-        engrave(read.pixels, read.width, read.height, raster),
+        engrave(
+          read.pixels,
+          read.width,
+          read.height,
+          atDots(raster, picture, read),
+        ),
         read.width,
         read.height,
       )
@@ -206,7 +472,8 @@ export function engravePicture(
 
 /**
  * The picture engraved as engravePicture does, its dots made by the dithering of the
- * page, off the page where a worker makes them.
+ * page, off the page where a worker makes them; at fewer dots where `most` says so,
+ * as the sliders of the adjustments show it while they move.
  */
 export async function engravePictureBy(
   dither: Dither,
@@ -214,17 +481,71 @@ export async function engravePictureBy(
   picture: Picture,
   raster: Raster,
   machineLines = DOTS_PER_MM,
+  most = MAX_RASTER_PIXELS,
 ): Promise<string | null> {
   const read = engravingPixels(
     kit,
     picture,
     linesOf(raster, { linesPerMm: machineLines }),
+    most,
   );
   if (!read) {
     return null;
   }
-  const pixels = await dither(read.pixels, read.width, read.height, raster);
+  const pixels = await dither(
+    read.pixels,
+    read.width,
+    read.height,
+    atDots(raster, picture, read),
+  );
   return engravedUrl(kit, pixels, read.width, read.height);
+}
+
+/** How a comparison of the methods went: at which lines, on which part of the picture. */
+export interface Compared {
+  readonly lines: number;
+  readonly area: Area;
+  readonly whole: boolean;
+}
+
+/**
+ * The picture engraved in each mode, one after the other, by the dithering of the
+ * page and in the colours of the material: the part of it that compareArea takes, at
+ * the lines per mm of its raster, else the machine's. Each goes to `shown` as soon as
+ * it is ready, so that the sheet shows it at once; where `stopped` says so, no more
+ * follow. Null where CanvasKit can't read the picture.
+ */
+export async function compareEngravings(
+  dither: Dither,
+  kit: Kit,
+  picture: Picture,
+  raster: Raster,
+  modes: readonly RasterMode[],
+  tint: Tint,
+  shown: (mode: RasterMode, pixels: Pixels) => void,
+  machineLines = DOTS_PER_MM,
+  stopped: () => boolean = () => false,
+): Promise<Compared | null> {
+  const lines = linesOf(raster, { linesPerMm: machineLines });
+  const { dots, ...area } = compareArea(picture.width, picture.height, lines);
+  const pixels = picturePixels(kit, picture, dots, true, area);
+  if (!pixels) {
+    return null;
+  }
+  for (const mode of modes) {
+    if (stopped()) {
+      break;
+    }
+    const rgba = await dither(
+      pixels,
+      dots.width,
+      dots.height,
+      { ...raster, mode, linesPerMm: lines },
+      tint,
+    );
+    shown(mode, { rgba, ...dots });
+  }
+  return { lines, area, whole: area.width === picture.width };
 }
 
 /**
@@ -292,7 +613,7 @@ export function pictureOutline(kit: Kit, picture: Picture): string | null {
   const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
   width = Math.max(1, Math.floor(width * shrink));
   height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, false);
+  const pixels = picturePixels(kit, picture, { width, height }, false);
   return pixels
     ? traceOutline(
         pixels,
@@ -309,8 +630,41 @@ export function pictureOutline(kit: Kit, picture: Picture): string | null {
 export const DRAW_TRACE_PER_MM = 10;
 
 /**
+ * The pixels of a picture to trace into a drawing, on white: at 10 per mm, at most 4
+ * million of them, where the picture has as many; a coarser picture at its own pixels,
+ * made up to four times larger by the cubic of Catmull and Rom, so that its edges are
+ * traced between its pixels rather than along their steps. With how many of the
+ * pixels make one of the picture; null where CanvasKit can't read it.
+ */
+function tracePixels(
+  kit: Kit,
+  picture: Picture,
+): { pixels: Uint8Array; width: number; height: number; pixel: number } | null {
+  let scale = { width: 1, height: 1, factor: 1 };
+  const pixels = picturePixels(
+    kit,
+    picture,
+    (own) => {
+      scale = traceScale(own, picture.width, picture.height, DRAW_TRACE_PER_MM);
+      return scale;
+    },
+    true,
+  );
+  if (!pixels) {
+    return null;
+  }
+  const made = upscaled(pixels, scale.width, scale.height, scale.factor);
+  return {
+    pixels: made.rgba,
+    width: made.width,
+    height: made.height,
+    pixel: scale.factor,
+  };
+}
+
+/**
  * A picture traced into a drawing: its dark pixels, below a threshold of grey, as the
- * outlines of their shapes with their holes, on white, at most 4 million pixels; path
+ * outlines of their shapes with their holes, on white, as tracePixels reads it; path
  * data in mm on the artboard, or null where nothing is dark or CanvasKit can't read it.
  */
 export function pictureDrawing(
@@ -318,21 +672,17 @@ export function pictureDrawing(
   picture: Picture,
   threshold = 128,
 ): string | null {
-  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
-  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
-  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
-  width = Math.max(1, Math.floor(width * shrink));
-  height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
-  return pixels
+  const read = tracePixels(kit, picture);
+  return read
     ? traceDrawing(
-        pixels,
-        width,
-        height,
+        read.pixels,
+        read.width,
+        read.height,
         picture.width,
         picture.height,
         picture.transform,
         threshold,
+        read.pixel,
       )
     : null;
 }
@@ -354,7 +704,7 @@ export function pictureLayers(
   const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
   width = Math.max(1, Math.floor(width * shrink));
   height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
+  const pixels = picturePixels(kit, picture, { width, height }, true);
   return pixels
     ? layeredOutlines(
         pixels,
@@ -368,9 +718,9 @@ export function pictureLayers(
 }
 
 /**
- * A picture made into a drawing for the laser, as vectorize.ts makes it, at the
- * density of a drawing and at most 4 million pixels: path data in mm on the
- * artboard, or null where nothing is dark or CanvasKit can't read it.
+ * A picture made into a drawing for the laser, as vectorize.ts makes it, from the
+ * pixels that tracePixels reads: path data in mm on the artboard, or null where
+ * nothing is dark or CanvasKit can't read it.
  */
 export function pictureVectorized(
   kit: Kit,
@@ -381,51 +731,42 @@ export function pictureVectorized(
     readonly smoothness: Smoothness;
   },
 ): string | null {
-  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
-  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
-  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
-  width = Math.max(1, Math.floor(width * shrink));
-  height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
-  return pixels
+  const read = tracePixels(kit, picture);
+  return read
     ? vectorized(
-        pixels,
-        width,
-        height,
+        read.pixels,
+        read.width,
+        read.height,
         picture.width,
         picture.height,
         picture.transform,
-        options,
+        { ...options, pixel: read.pixel },
       )
     : null;
 }
 
 /**
  * A picture traced in colours: at most a count of them, each but the paper as the
- * outlines of its shapes with their holes, at the density of a drawing and at most 4
- * million pixels; path data in mm on the artboard with the colour of each, or none
- * where CanvasKit can't read it.
+ * outlines of its shapes with their holes, from the pixels that tracePixels reads;
+ * path data in mm on the artboard with the colour of each, or none where CanvasKit
+ * can't read it.
  */
 export function pictureColors(
   kit: Kit,
   picture: Picture,
   count: number,
 ): { color: string; d: string }[] {
-  let width = Math.max(1, Math.round(picture.width * DRAW_TRACE_PER_MM));
-  let height = Math.max(1, Math.round(picture.height * DRAW_TRACE_PER_MM));
-  const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
-  width = Math.max(1, Math.floor(width * shrink));
-  height = Math.max(1, Math.floor(height * shrink));
-  const pixels = picturePixels(kit, picture, width, height, true);
-  return pixels
+  const read = tracePixels(kit, picture);
+  return read
     ? traceColors(
-        pixels,
-        width,
-        height,
+        read.pixels,
+        read.width,
+        read.height,
         picture.width,
         picture.height,
         picture.transform,
         count,
+        read.pixel,
       )
     : [];
 }

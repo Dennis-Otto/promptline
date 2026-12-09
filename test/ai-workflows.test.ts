@@ -5,9 +5,8 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { TOOLS } from "../src/main/mcp/tools.ts";
 import { readRecipes, writeRecipes } from "../src/main/recipe-file.ts";
-import { newProblems, reviewPrompt } from "../src/main/review.ts";
 import { addMenu, contextMenu } from "../src/renderer/menu.ts";
-import { chatEventHtml, userMessageHtml } from "../src/renderer/page.ts";
+import { userMessageHtml } from "../src/renderer/page.ts";
 import {
   folded,
   MAX_ENTRIES,
@@ -227,7 +226,7 @@ describe("the quick actions", () => {
       id: "background",
       label: "Hintergrund entfernen",
       prompt:
-        "Entferne den Hintergrund dieses Bildes und setze das Ergebnis an seine Stelle.",
+        "Entferne den Hintergrund dieses Bildes: einen einfarbigen sofort mit remove_background, sonst mit dem Bildmodell, und setze das Ergebnis an seine Stelle.",
       withSelection: true,
     });
     assert.equal(quickActions(withPhoto(), [], "de")[0]?.withSelection, false);
@@ -375,91 +374,5 @@ describe("the steps of the agent in the chat", () => {
         !(`chat.tool.${name}` in MESSAGES.de),
     );
     assert.deepEqual(unnamed, []);
-  });
-});
-
-describe("the check of an agent's work", () => {
-  const rect = (id: string, x: number) =>
-    ({
-      id,
-      kind: "rect",
-      name: id,
-      transform: [1, 0, 0, 1, x, 10],
-      style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
-      process: null,
-      width: 20,
-      height: 10,
-      cornerRadius: 0,
-    }) as DrawObject;
-  const before = applyAll(welcomeDocument(), [
-    {
-      type: "add-object",
-      layer: "layer-1",
-      index: 0,
-      object: rect("far", 500),
-    },
-  ]).document;
-
-  it("finds only the new problems that spoil a part", () => {
-    assert.deepEqual(newProblems(before, before), []);
-    // The part beyond the artboard was there before; a hidden layer is a note.
-    const after = applyAll(before, [
-      {
-        type: "add-object",
-        layer: "layer-1",
-        index: 1,
-        object: rect("over", 290),
-      },
-      { type: "update-layer", id: "engrave", patch: { visible: false } },
-    ]).document;
-    const found = newProblems(before, after);
-    assert.deepEqual(
-      found.map((each) => [each.kind, each.ids]),
-      [["outside", ["over"]]],
-    );
-    assert.equal(
-      reviewPrompt(found, after),
-      "Promptline checked the drawing for the machine after your changes and found new problems:\n- over (over) lies beyond the artboard\nFix them with the tools of Promptline, or say in one sentence why they are right as they are. Look at the result with render_preview. Don't change anything else.",
-    );
-    assert.match(
-      reviewPrompt(
-        [{ kind: "tiny", severity: "warning", ids: ["gone"] }],
-        after,
-      ),
-      /- gone is a part smaller than 0\.5 mm/,
-    );
-    const said = (problem: Record<string, unknown>) =>
-      reviewPrompt(
-        [{ severity: "warning", ids: ["gone"], ...problem } as never],
-        after,
-      ).split("\n")[1];
-    assert.deepEqual(
-      [
-        said({ kind: "open-cut" }),
-        said({ kind: "duplicate" }),
-        said({ kind: "beyond-machine", machine: "xTool X1" }),
-        said({
-          kind: "not-offered",
-          machine: "xTool X1",
-          process: "print-and-cut",
-        }),
-        said({ kind: "double-line" }),
-        said({ kind: "crossing" }),
-        said({ kind: "too-fine", size: 0.1 }),
-      ],
-      [
-        "- gone is an open line on a layer that cuts",
-        "- gone lies exactly on another one and would be cut twice",
-        "- gone reaches beyond the working area of the xTool X1",
-        "- gone has the process print-and-cut, which the xTool X1 doesn't offer",
-        "- gone shares a line with another object, which the machine would follow twice",
-        "- gone crosses another part to cut, so that both come out in pieces",
-        "- gone has a detail or a gap narrower than 0.1 mm, which the laser burns away",
-      ],
-    );
-    assert.equal(
-      chatEventHtml({ type: "review", count: 2 }, textOf("de")),
-      '<li class="message note">Die Prüfung von Promptline fand 2 neue(s) Problem(e); der Assistent behebt sie.</li>',
-    );
   });
 });

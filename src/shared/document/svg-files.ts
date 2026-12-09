@@ -1,18 +1,24 @@
 /**
  * The drawings of SVG files that the chat places: each a group of its own, named after
  * its file, so that it moves and nests as one; all at one size, the longer side of what
- * each draws, without the empty margin of its file; and the largest size at which they
- * all fit onto the material, as nesting finds it.
+ * each draws by its outline, without the empty margin of its file, or its width, its
+ * height or the diameter of its round part; and the largest size at which they all fit
+ * onto the material, as nesting finds it. They take the process of their layer: on a
+ * layer that cuts or scores, each shape is its outline, without a fill.
  */
 
 import type { NestLook } from "../nest-look.ts";
 import { boxOf } from "./check.ts";
+import { boxOfObjects, ROUND, roundOfObjects } from "./measure.ts";
 import {
+  DEFAULT_STYLE,
   type Document,
   DocumentError,
   type DrawObject,
   type Id,
   type Layer,
+  type Process,
+  type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
@@ -42,8 +48,13 @@ export interface SvgFilesEdit {
   readonly skipped: readonly string[];
 }
 
+/** What the size of a drawing measures: its longer side, its width, its height, or the diameter of its round part. */
+export type SizeBy = "longer" | "width" | "height" | "diameter";
+
 /** Where and how the drawings go. */
 export interface SvgFilesOptions {
+  /** What the size measures, the longer side unless given. */
+  readonly by?: SizeBy | undefined;
   /** The layer that takes them; else the top layer that cuts, else a new one. */
   readonly layer?: Id | undefined;
   /** The top left corner of the first, from which they lie in rows. */
@@ -67,32 +78,22 @@ const noFit = (count: number) =>
     ? "The drawing doesn't fit"
     : `The ${count} drawings don't all fit`;
 
-/** The box of shapes in mm; null where none has a size. */
+/**
+ * The box of shapes in mm, by their outlines rather than by the handles of their
+ * curves, which reach far beyond an arc; null where none draws.
+ */
 export function shapesBox(shapes: readonly ImportedShape[]): Box | null {
-  let box: Box | null = null;
-  for (const shape of shapes) {
-    const own = boxOf({ ...shape, id: "", process: null } as DrawObject);
-    if (!own) {
-      continue;
-    }
-    box = box
-      ? {
-          x: Math.min(box.x, own.x),
-          y: Math.min(box.y, own.y),
-          width:
-            Math.max(box.x + box.width, own.x + own.width) -
-            Math.min(box.x, own.x),
-          height:
-            Math.max(box.y + box.height, own.y + own.height) -
-            Math.min(box.y, own.y),
-        }
-      : own;
-  }
-  return box;
+  return boxOfObjects(
+    shapes.map((shape) => ({ ...shape, id: "", process: null }) as DrawObject),
+  );
 }
 
 /** What a file draws at its own size, and how large that is; refuses a file that draws nothing. */
-function drawingOf(file: SvgFile): { box: Box; skipped: readonly string[] } {
+function drawingOf(file: SvgFile): {
+  box: Box;
+  shapes: readonly ImportedShape[];
+  skipped: readonly string[];
+} {
   let imported: ReturnType<typeof importSvg>;
   try {
     imported = importSvg(file.markup);
@@ -105,14 +106,69 @@ function drawingOf(file: SvgFile): { box: Box; skipped: readonly string[] } {
       `${file.name} draws no shape that Promptline takes.`,
     );
   }
-  return { box, skipped: imported.skipped };
+  return { box, shapes: imported.shapes, skipped: imported.skipped };
 }
 
-/** The layer that the drawings go onto, and the step that adds it where it is new. */
+/**
+ * What a drawing measures at its own size, by its outline rather than by the handles of
+ * its curves: the side or the diameter that its size gives; refuses a drawing without
+ * a round part for a diameter, and a line for the side that it hasn't.
+ */
+function measureOf(
+  file: SvgFile,
+  shapes: readonly ImportedShape[],
+  by: SizeBy,
+): number {
+  if (by === "diameter") {
+    const round = roundOfObjects(
+      shapes.map(
+        (shape) => ({ ...shape, id: "", process: null }) as DrawObject,
+      ),
+    );
+    if (!round || round.roundness < ROUND) {
+      throw new DocumentError(
+        `${file.name} draws no round part whose diameter could size it; give its width, its height or its longer side.`,
+      );
+    }
+    return round.diameter;
+  }
+  const box = shapesBox(shapes) as Box;
+  const side =
+    by === "width"
+      ? box.width
+      : by === "height"
+        ? box.height
+        : Math.max(box.width, box.height);
+  if (!(side > 0)) {
+    throw new DocumentError(
+      `${file.name} draws a line without ${by}, which no size scales; give its other side.`,
+    );
+  }
+  return side;
+}
+
+/**
+ * The style of a shape on a layer of a process: on one that cuts or scores, the line
+ * that the laser follows, in the colour of its stroke or else of its fill, without a
+ * fill, so that a drawing made to be seen filled shows every outline that is cut;
+ * on any other layer as the file paints it.
+ */
+export function styleOn(style: Style, process: Process): Style {
+  if (process !== "cut" && process !== "score") {
+    return style;
+  }
+  return {
+    fill: null,
+    stroke: style.stroke ?? style.fill ?? DEFAULT_STYLE.stroke,
+    strokeWidth: style.stroke ? style.strokeWidth : DEFAULT_STYLE.strokeWidth,
+  };
+}
+
+/** The layer that the drawings go onto, its process, and the step that adds it where it is new. */
 function layerFor(
   document: Document,
   layer: Id | undefined,
-): { id: Id; added: Operation | null } {
+): { id: Id; process: Process; added: Operation | null } {
   if (layer !== undefined) {
     const named = document.layers.find(
       (each) => each.id === layer || each.name === layer,
@@ -123,14 +179,14 @@ function layerFor(
     if (named.locked) {
       throw new DocumentError(`The layer ${named.name} is locked.`);
     }
-    return { id: named.id, added: null };
+    return { id: named.id, process: named.process, added: null };
   }
   // The drawings are cut, as files of outlines for the laser mostly are.
   const cutting = [...document.layers]
     .reverse()
     .find((each) => each.process === "cut" && !each.locked);
   if (cutting) {
-    return { id: cutting.id, added: null };
+    return { id: cutting.id, process: "cut", added: null };
   }
   let n = 1;
   while (document.layers.some((each) => each.id === `layer-${n}`)) {
@@ -146,14 +202,15 @@ function layerFor(
   };
   return {
     id: added.id,
+    process: "cut",
     added: { type: "add-layer", layer: added, index: document.layers.length },
   };
 }
 
 /**
  * The step that places the drawings of the files, each scaled so that the longer side
- * of what it draws is `size` mm, as a group named after its file: in rows from x, y
- * across the artboard, a gap between them.
+ * of what it draws is `size` mm, or what `by` names, as a group named after its file:
+ * in rows from x, y across the artboard, a gap between them.
  */
 export function svgFilesEdit(
   document: Document,
@@ -169,7 +226,7 @@ export function svgFilesEdit(
   }
   const gap = options.gap ?? NEST_GAP;
   const left = options.x ?? NEST_MARGIN;
-  const { id: layer, added } = layerFor(document, options.layer);
+  const { id: layer, process, added } = layerFor(document, options.layer);
   const operations: Operation[] = added ? [added] : [];
   const taken = new Set([
     ...Object.keys(document.objects),
@@ -208,7 +265,8 @@ export function svgFilesEdit(
     for (const tag of natural.skipped) {
       skipped.add(tag);
     }
-    const scale = size / Math.max(natural.box.width, natural.box.height);
+    const scale =
+      size / measureOf(file, natural.shapes, options.by ?? "longer");
     const { shapes } = importSvg(file.markup, scale);
     const box = shapesBox(shapes) as Box;
     // A new row where the drawing would reach beyond the artboard.
@@ -234,6 +292,7 @@ export function svgFilesEdit(
           ...shape,
           id,
           name: nameFor(`${name} ${shape.name}`),
+          style: styleOn(shape.style, process),
           transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)],
           process: null,
           group,

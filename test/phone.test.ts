@@ -40,7 +40,6 @@ import {
   phoneRepliesHtml,
   photosHtml,
   pinchView,
-  shrunk,
   staleBuild,
   typedCode,
   viewBoxOf,
@@ -56,13 +55,16 @@ import type { Document } from "../src/shared/document/model.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import {
+  chatPictureKey,
   PAIR_TIME,
   PHONE_ENTRIES,
+  type PhoneEntry,
   type PhoneStatus,
   pairAddress,
   phoneCanvas,
   phoneChat,
   photoKey,
+  shrunk,
 } from "../src/shared/phone.ts";
 
 import {
@@ -401,7 +403,7 @@ describe("what the phone sees", () => {
     assert.notEqual(photoKey(JPEG, "a"), photoKey(`${JPEG}AAAA`, "a"));
   });
 
-  it("is the newest of the chat, each picture without its data", () => {
+  it("is the newest of the chat, each picture by its key, without its data", () => {
     const entries: ChatEntry[] = [
       ...Array.from({ length: PHONE_ENTRIES }, (_, at) => ({
         type: "text" as const,
@@ -413,7 +415,10 @@ describe("what the phone sees", () => {
     assert.equal(chat.working, true);
     assert.equal(chat.entries.length, PHONE_ENTRIES);
     assert.deepEqual(chat.entries[0], { type: "text", text: "1" });
-    assert.deepEqual(chat.entries.at(-1), { type: "picture", src: "" });
+    assert.deepEqual(chat.entries.at(-1), {
+      type: "picture",
+      key: chatPictureKey(JPEG),
+    });
   });
 
   it("pairs by an address with the code in its fragment", () => {
@@ -458,6 +463,24 @@ describe("a message of the phone", () => {
     );
   });
 
+  it("takes a sketch drawn on the phone with the part of the artboard that it lies over", () => {
+    const data = Buffer.from("sketch").toString("base64");
+    const frame = { x: 0, y: 0, width: 300, height: 200 };
+    const message = messageOf({
+      prompt: "A lid like this",
+      files: [
+        { name: "Skizze.png", data, sketch: { frame } },
+        { name: "Skizze.png", data, sketch: { frame: null } },
+        { name: "photo.jpg", data },
+      ],
+    });
+    assert.deepEqual(
+      message?.files.map((file) => file.sketch),
+      [{ frame }, { frame: null }, undefined],
+    );
+    assert.ok(!("sketch" in (message?.files[2] ?? {})));
+  });
+
   it("refuses what is no message", () => {
     const data = "AAAA";
     for (const raw of [
@@ -477,6 +500,7 @@ describe("a message of the phone", () => {
       { prompt: "x", files: [{ name: 5, data }] },
       { prompt: "x", files: [{ name: "a", data: 5 }] },
       { prompt: "x", files: [{ name: "a", data: "not base64!" }] },
+      { prompt: "x", files: [{ name: "a", data, sketch: { frame: 5 } }] },
       { prompt: "   ", files: [] },
       { prompt: "x", objects: "star" },
       { prompt: "x", objects: [5] },
@@ -732,8 +756,15 @@ describe("the server of the phone", () => {
       set.document(withPhoto(startDocument()));
       await page.next(4);
       assert.deepEqual(Object.keys(page.parts[3] as object), ["canvas"]);
-      // Nothing changes: now and then a line that says the server is still there.
-      await wait(80);
+      // Nothing changes: now and then a line that says the server is still there. It
+      // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
+      for (
+        let waited = 0;
+        waited < 2_000 && !page.raw().includes(": still here");
+        waited += 20
+      ) {
+        await wait(20);
+      }
       assert.match(page.raw(), /: still here/);
       // A second page of the same phone, then both close.
       const second = await listen(running.port, cookie);
@@ -864,6 +895,7 @@ describe("the control of the phone", () => {
     chat: () => ({ log: EMPTY_CHAT, working: false }),
     locale: () => "en" as const,
     photo: () => null,
+    picture: () => null,
     prompt: () => {},
     stop: () => {},
     undo: () => {},
@@ -978,7 +1010,7 @@ describe("the page of the phone", () => {
         { type: "done", ok: true, text: "" },
         { type: "done", ok: false, text: "" },
         { type: "done", ok: false, text: "Out of turns" },
-        { type: "picture", src: "" },
+        { type: "picture", key: "kept-1" },
       ],
       text,
     );
@@ -991,7 +1023,10 @@ describe("the page of the phone", () => {
     assert.match(html, /It broke/);
     assert.match(html, new RegExp(text("chat.stopped")));
     assert.match(html, /Out of turns/);
-    assert.match(html, new RegExp(text("phone.picture")));
+    assert.match(
+      html,
+      /<li class="message picture"><button type="button" class="chat-picture" data-picture="kept-1" aria-label="The picture chosen"><img src="\/api\/picture\?key=kept-1&amp;size=thumb"/,
+    );
   });
 
   it("draws the canvas with the photo of the bed under the drawing", () => {
@@ -1096,7 +1131,7 @@ describe("the page of the phone", () => {
   });
 
   it("offers the answers of the agent's last message, while it doesn't work", () => {
-    const entries: ChatEntry[] = [
+    const entries: PhoneEntry[] = [
       { type: "user", prompt: "A coaster", chips: [] },
       {
         type: "text",

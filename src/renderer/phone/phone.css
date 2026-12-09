@@ -552,6 +552,7 @@ body[data-shown="chat"] .turn-bar .before {
   resize: none;
 }
 .photo-button,
+.sketch-open,
 .send,
 .stop {
   display: grid;
@@ -562,7 +563,9 @@ body[data-shown="chat"] .turn-bar .before {
   border: 0;
   border-radius: 50%;
 }
-.photo-button {
+.photo-button,
+.sketch-open {
+  background: transparent;
   color: var(--accent);
 }
 .send {
@@ -574,6 +577,7 @@ body[data-shown="chat"] .turn-bar .before {
   color: #ffffff;
 }
 .photo-button svg,
+.sketch-open svg,
 .send svg,
 .stop svg {
   width: 22px;
@@ -709,4 +713,345 @@ body[data-shown="chat"] .turn-bar .before {
 body[data-paired="false"] .panel,
 body[data-paired="false"] .tabs {
   visibility: hidden;
+}
+
+/* The pictures of the chat: small, as a tap shows them whole. A slideshow numbers
+   its pictures, two a row. */
+.chat-picture {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--agent);
+}
+.chat-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.message.picture {
+  width: min(70%, 260px);
+  padding: 0;
+  background: transparent;
+}
+.message.picture .chat-picture img {
+  height: auto;
+}
+.slides {
+  width: min(100%, 360px);
+}
+.slide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.slide-grid .chat-picture {
+  aspect-ratio: 1;
+}
+.slide-title {
+  margin: 0 2px 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.slides[data-chosen] .chat-picture:not(.chosen) {
+  opacity: 0.45;
+}
+.slide-grid .chat-picture.chosen {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.slide-number {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 60%);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+.sent-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sent-pictures .chat-picture {
+  width: 72px;
+  height: 72px;
+}
+
+/* A picture of the chat, whole, over the page: the arrows and a swipe go through the
+   pictures of its slideshow. */
+.viewer {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 0;
+  background: #000000;
+  color: #ffffff;
+}
+.viewer::backdrop {
+  background: #000000;
+}
+.viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0 8px 0 16px;
+  font-weight: 600;
+}
+.viewer-close,
+.viewer-step {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
+}
+.viewer button[class^="viewer-"] svg {
+  width: 22px;
+  height: 22px;
+}
+.viewer-stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+.viewer-picture {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  touch-action: pan-y;
+}
+.viewer-step {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  transform: translateY(-50%);
+}
+.viewer-step.next {
+  right: 8px;
+  left: auto;
+}
+.viewer-actions {
+  display: flex;
+  justify-content: center;
+  padding: 12px 16px 16px;
+}
+.viewer-choose {
+  min-width: 200px;
+  height: 48px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 600;
+}
+.viewer-choose[hidden] {
+  display: none;
+}
+
+/* The pad of a sketch, over the whole page: the bar of its tools, the paper, which
+   stays white in the dark too, as a sheet of paper does, and its buttons below. */
+.sketch-pad {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: calc(env(safe-area-inset-top) + 12px)
+    calc(env(safe-area-inset-right) + 12px)
+    calc(env(safe-area-inset-bottom) + 12px)
+    calc(env(safe-area-inset-left) + 12px);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.sketch-pad::backdrop {
+  background: var(--bg);
+}
+.sketch-pad[open],
+#sketch-form {
+  display: flex;
+  flex-direction: column;
+}
+#sketch-form {
+  flex: 1;
+  gap: 12px;
+  min-height: 0;
+}
+.sketch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.sketch-group,
+.sketch-ground {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--agent);
+}
+.sketch-button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+}
+.sketch-button[aria-pressed="true"],
+.sketch-choice[aria-pressed="true"] {
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+.sketch-button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.sketch-icon {
+  width: 20px;
+  height: 20px;
+}
+.sketch-dot {
+  display: block;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sketch-dot-1 {
+  width: 4px;
+  height: 4px;
+}
+.sketch-dot-2 {
+  width: 8px;
+  height: 8px;
+}
+.sketch-dot-3 {
+  width: 14px;
+  height: 14px;
+}
+.sketch-swatch {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgb(128 128 128 / 50%);
+}
+.sketch-button[aria-pressed="true"] .sketch-swatch {
+  box-shadow:
+    0 0 0 2px var(--panel),
+    0 0 0 4px var(--accent);
+}
+.sketch-black {
+  background: #1d1d1f;
+}
+@media (prefers-color-scheme: dark) {
+  .sketch-black {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 40%);
+  }
+}
+.sketch-red {
+  background: #ff3b30;
+}
+.sketch-blue {
+  background: #007aff;
+}
+.sketch-green {
+  background: #34c759;
+}
+.sketch-paper {
+  position: relative;
+  align-self: center;
+  margin: auto 0;
+  width: var(--sketch-width, 100%);
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.sketch-paper canvas {
+  display: block;
+  width: 100%;
+}
+.sketch-back {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.sketch-ink {
+  position: relative;
+  height: auto;
+  touch-action: none;
+}
+.sketch-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.sketch-choice {
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.sketch-foot .alert-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.sketch-action {
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--agent);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+.sketch-action.default {
+  background: var(--accent);
+  color: #ffffff;
+}
+.sketch-action:disabled {
+  opacity: 0.4;
 }

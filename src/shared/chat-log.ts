@@ -14,6 +14,8 @@ export interface LoggedChip {
   readonly kind?: ReferenceKind;
   /** The preview of a picture, a small PNG in a data URL. */
   readonly thumb?: string;
+  /** The key of a picture sent, by which a phone loads it whole while the app has its file. */
+  readonly key?: string;
 }
 
 /** The most characters of the preview of a picture. */
@@ -26,6 +28,39 @@ export function thumbOf(value: unknown): string | null {
     /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value)
     ? value
     : null;
+}
+
+/** The key of a picture of the chat: letters, digits, dashes and underscores; null for anything else. */
+export function pictureKeyOf(value: unknown): string | null {
+  return typeof value === "string" && /^[\w-]{1,100}$/.test(value)
+    ? value
+    : null;
+}
+
+/** The most characters of the preview of a picture of a slideshow, a JPEG or a PNG. */
+export const MAX_SLIDE_THUMB = 120_000;
+
+/** A picture of a slideshow as the chat keeps it: its file, its key, and a small preview where the app made one. */
+export interface SlidePicture {
+  readonly path: string;
+  readonly key: string;
+  /** A JPEG or a PNG in a data URL, a few hundred pixels on its longer side. */
+  readonly thumb?: string;
+}
+
+function slidePictureFrom(raw: unknown): SlidePicture[] {
+  const picture = (raw ?? {}) as Record<string, unknown>;
+  const key = pictureKeyOf(picture.key);
+  if (typeof picture.path !== "string" || key === null) {
+    return [];
+  }
+  const thumb =
+    typeof picture.thumb === "string" &&
+    picture.thumb.length <= MAX_SLIDE_THUMB &&
+    /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(picture.thumb)
+      ? picture.thumb
+      : null;
+  return [{ path: picture.path, key, ...(thumb ? { thumb } : {}) }];
 }
 
 /** The agents of the chat: Claude Code, or Codex with the user's ChatGPT. */
@@ -59,10 +94,20 @@ export type ChatEntry =
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
   | { readonly type: "error"; readonly message: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
-  | { readonly type: "picture"; readonly src: string };
+  | { readonly type: "picture"; readonly src: string }
+  /** New pictures to choose from, as the slideshow of the chat shows them, and the one chosen. */
+  | {
+      readonly type: "pictures";
+      readonly pictures: readonly SlidePicture[];
+      /** The place of the picture that the user chose, from 0, once chosen. */
+      readonly chosen?: number;
+    };
 
 /** The longest data URL of a picture that the chat keeps, as the import takes pictures. */
 export const MAX_PICTURE_URL = 28 * 1024 * 1024;
+
+/** The most pictures of one slideshow. */
+export const MAX_SLIDES = 8;
 
 /** The chat of a project: its entries, the oldest first, and the session of the agent. */
 export interface ChatLog {
@@ -155,7 +200,8 @@ function chipFrom(raw: unknown): LoggedChip[] {
     return [{ name, kind: chip.kind as ReferenceKind }];
   }
   const thumb = thumbOf(chip.thumb);
-  return [thumb ? { name, thumb } : { name }];
+  const key = pictureKeyOf(chip.key);
+  return [{ name, ...(thumb ? { thumb } : {}), ...(key ? { key } : {}) }];
 }
 
 /** An entry as a file or the agent gives it, with what it shows only; null for no entry. */
@@ -216,6 +262,23 @@ export function entryFrom(raw: unknown): ChatEntry | null {
         /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(entry.src)
         ? { type: "picture", src: entry.src }
         : null;
+    case "pictures": {
+      const pictures = Array.isArray(entry.pictures)
+        ? entry.pictures.slice(0, MAX_SLIDES).flatMap(slidePictureFrom)
+        : [];
+      const chosen = entry.chosen;
+      return pictures.length > 0
+        ? {
+            type: "pictures",
+            pictures,
+            ...(Number.isInteger(chosen) &&
+            (chosen as number) >= 0 &&
+            (chosen as number) < pictures.length
+              ? { chosen: chosen as number }
+              : {}),
+          }
+        : null;
+    }
     default:
       return null;
   }

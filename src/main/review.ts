@@ -1,11 +1,13 @@
 /**
  * The check of an agent's work: after a turn that changed the drawing, Promptline checks
  * it for the machine, and where the turn made new problems, such as a part beyond the
- * artboard, an open line to cut or two lines on each other, it gives them back to the
- * agent once, to fix or to say why they are right. Plain functions, for the tests.
+ * artboard, an open line to cut or two parts on each other, it gives them back to the
+ * agent once, each with its place, to fix or to let stand. What the user's file or
+ * template brought, what the user or the agent let stand, and what the agent heard of
+ * before never comes back. Plain functions, for the tests.
  */
 import {
-  checkDocument,
+  checkReport,
   type Finding,
   type FindingKind,
 } from "../shared/document/check.ts";
@@ -17,6 +19,9 @@ const REVIEWED: readonly FindingKind[] = [
   "outside",
   "beyond-machine",
   "not-offered",
+  "reserved",
+  "overlap",
+  "too-close",
   "open-cut",
   "duplicate",
   "double-line",
@@ -25,27 +30,43 @@ const REVIEWED: readonly FindingKind[] = [
   "tiny",
 ];
 
+/** The most places of a kind that the message names; the rest it counts. */
+export const NAMED_PLACES = 8;
+
 /**
- * The problems of the drawing after a turn that it didn't have before, each with the
- * objects that are new to it only, as a check names all parts of a kind at once.
+ * The problems of the drawing after a turn that it didn't have before, each with its
+ * places that are new only: not those that came with a file, nor those let stand, nor
+ * those whose keys the agent was told of already.
  */
 export function newProblems(
   before: Document,
   after: Document,
   own: readonly Machine[] = [],
+  told: ReadonlySet<string> = new Set(),
 ): Finding[] {
   if (before === after) {
     return [];
   }
+  const earlier = checkReport(before, own);
   const known = new Set(
-    checkDocument(before, own).flatMap((finding) =>
-      finding.ids.map((id) => `${finding.kind}:${id}`),
+    [...earlier.findings, ...earlier.accepted].flatMap((finding) =>
+      finding.places.map((place) => place.key),
     ),
   );
-  return checkDocument(after, own).flatMap((finding) => {
-    const ids = finding.ids.filter((id) => !known.has(`${finding.kind}:${id}`));
-    return REVIEWED.includes(finding.kind) && ids.length > 0
-      ? [{ ...finding, ids }]
+  return checkReport(after, own).findings.flatMap((finding) => {
+    const places = finding.places.filter(
+      (place) => !(known.has(place.key) || told.has(place.key)),
+    );
+    return REVIEWED.includes(finding.kind) &&
+      !finding.source &&
+      places.length > 0
+      ? [
+          {
+            ...finding,
+            ids: [...new Set(places.flatMap((place) => place.ids))],
+            places,
+          },
+        ]
       : [];
   });
 }
@@ -57,12 +78,14 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     `reaches beyond the working area of the ${problem.machine}`,
   "not-offered": (problem) =>
     `has the process ${problem.process}, which the ${problem.machine} doesn't offer`,
+  overlap: () => "lie on each other: the parts overlap",
+  "too-close": (problem) =>
+    `lie nearer than ${problem.size} mm to each other, too close to cut apart`,
   "open-cut": () => "is an open line on a layer that cuts",
-  duplicate: () => "lies exactly on another one and would be cut twice",
-  "double-line": () =>
-    "shares a line with another object, which the machine would follow twice",
+  duplicate: () => "lie exactly on each other and would be cut twice",
+  "double-line": () => "share a line, which the machine would follow twice",
   crossing: () =>
-    "crosses another part to cut, so that both come out in pieces",
+    "cross each other as parts to cut, so that both come out in pieces",
   "too-fine": (problem) =>
     `has a detail or a gap narrower than ${problem.size} mm, which the laser burns away`,
   tiny: () =>
@@ -74,14 +97,26 @@ export function reviewPrompt(
   problems: readonly Finding[],
   document: Document,
 ): string {
-  const lines = problems.map((problem) => {
-    const names = problem.ids
-      .map((id) => {
-        const object = document.objects[id];
-        return object ? `${object.name} (${id})` : id;
-      })
-      .join(", ");
-    return `- ${names} ${(MEANING[problem.kind] as (problem: Finding) => string)(problem)}`;
+  const named = (id: string) => {
+    const object = document.objects[id];
+    return object ? `${object.name} (${id})` : id;
+  };
+  // An object and the area kept free that it lies on, or the objects of a place and
+  // what is wrong with them.
+  const said = (problem: Finding, ids: readonly string[]) =>
+    problem.kind === "reserved"
+      ? `${named(ids[0] as string)} lies on the area kept free ${named(ids[1] as string)}, or nearer to it than ${problem.size} mm`
+      : `${ids.map(named).join(" and ")} ${(MEANING[problem.kind] as (problem: Finding) => string)(problem)}`;
+  const lines = problems.flatMap((problem) => {
+    const shown = problem.places.slice(0, NAMED_PLACES).map((place) => {
+      const where =
+        place.x === undefined ? "" : ` at ${place.x}, ${place.y} mm`;
+      return `- ${said(problem, place.ids)}${where} [${place.key}]`;
+    });
+    const more = problem.places.length - shown.length;
+    return more > 0
+      ? [...shown, `- and ${more} more of the kind ${problem.kind}`]
+      : shown;
   });
-  return `Promptline checked the drawing for the machine after your changes and found new problems:\n${lines.join("\n")}\nFix them with the tools of Promptline, or say in one sentence why they are right as they are. Look at the result with render_preview. Don't change anything else.`;
+  return `Promptline checked the drawing for the machine after your changes and found new problems:\n${lines.join("\n")}\nWhere one is a slip, fix it with the tools of Promptline and look at its place with render_preview and a region around it. Where it is meant so, such as what the user asked for, a test shape that reaches beyond the artboard, or what their own file already had, leave it as it is: call acknowledge_findings with its key and say so in one sentence. Don't change anything else.`;
 }

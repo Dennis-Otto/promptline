@@ -1,9 +1,25 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Electron from "electron";
-import { pageGeometry, pagePicture } from "../src/main/geometry.ts";
+import {
+  GEOMETRY_TIMEOUT,
+  pageCompare,
+  pageGeometry,
+  pagePicture,
+} from "../src/main/geometry.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { PAGE_TIMEOUT } from "../src/main/page.ts";
+import {
+  COMPARE_MODES,
+  type CompareAnswer,
+  type CompareRequest,
+} from "../src/shared/document/compare.ts";
 import { History } from "../src/shared/document/history.ts";
+import {
+  type Bounds,
+  boxOfIds,
+  boxReport,
+} from "../src/shared/document/measure.ts";
 import {
   DocumentError,
   type DrawObject,
@@ -81,9 +97,17 @@ describe("the geometry of the window", () => {
     const silent = fakePage();
     assert.deepEqual(
       await pageGeometry(silent.ipc, () => silent.page, 5)(request, document),
-      { unavailable: "the window didn't answer in time" },
+      {
+        unavailable:
+          "the window didn't answer within 0.005 s, as the shapes are too detailed for one step: take fewer at once, or simpler ones",
+      },
     );
     assert.equal(silent.answers.size, 0);
+  });
+
+  it("gives the window a minute for geometry, as detailed shapes take CanvasKit some seconds", () => {
+    assert.equal(GEOMETRY_TIMEOUT, 60_000);
+    assert.ok(GEOMETRY_TIMEOUT > PAGE_TIMEOUT);
   });
 });
 
@@ -112,6 +136,53 @@ describe("the picture of the window", () => {
     ]);
     fake.answer(fake.webContents, 4, png);
     assert.equal(await look, png);
+    // A region of it alone, as outlines, for the agent to look closely.
+    const view = {
+      region: { x: 10, y: 20, width: 30, height: 30 },
+      outline: true,
+    };
+    const close = ask(document, 600, false, view);
+    assert.deepEqual(fake.sent.at(-1), [
+      "picture",
+      { id: 5, document, dpi: 600, look: false, view },
+    ]);
+    fake.answer(fake.webContents, 5, png);
+    assert.equal(await close, png);
+    assert.equal(fake.answers.size, 0);
+  });
+});
+
+describe("the comparison of the window", () => {
+  it("sends the request with the document, and takes the previews or why not", async () => {
+    const fake = fakePage();
+    const ask = pageCompare(fake.ipc, () => fake.page);
+    const asked: CompareRequest = {
+      id: "photo",
+      modes: ["grey"],
+      view: "whole",
+      size: 256,
+    };
+    const compared = ask(asked, document);
+    assert.deepEqual(fake.sent, [
+      ["compare", { id: 1, request: asked, document }],
+    ]);
+    const answer: CompareAnswer = {
+      lines: 10,
+      raster: { mode: "grey" },
+      area: { x: 0, y: 0, width: 10, height: 10 },
+      whole: true,
+      previews: [{ mode: "grey", png: new Uint8Array([137, 80]) }],
+    };
+    fake.answer(fake.webContents, 1, answer);
+    assert.equal(await compared, answer);
+    const refused = ask(asked, document);
+    fake.answer(fake.webContents, 2, "Promptline can't read this picture.");
+    assert.deepEqual(await refused, {
+      unavailable: "Promptline can't read this picture.",
+    });
+    const odd = ask(asked, document);
+    fake.answer(fake.webContents, 3, { previews: [] });
+    assert.deepEqual(await odd, { unavailable: "the window compared nothing" });
     assert.equal(fake.answers.size, 0);
   });
 });
@@ -174,6 +245,7 @@ describe("the tools of geometry", () => {
       await call("combine_shapes", { ids: ["Star", "circle"], op: "union" }),
       {
         added: ["path-1"],
+        box: boxReport(boxOfIds(space.history.document, ["path-1"]) as Bounds),
       },
     );
     assert.deepEqual(asked, [
@@ -306,39 +378,46 @@ describe("the tools of geometry", () => {
       } as never,
     }).document;
     const asked: GeometryRequest[] = [];
+    // The window engraves as asked, or brings the picture back as it came.
     const { space, call } = workspace(async (request) => {
       asked.push(request);
+      const raster = request.kind === "engrave" ? request.raster : null;
       return {
-        label: "Engrave Photo (atkinson)",
+        label: "Engrave Photo",
         operations: [
           {
             type: "update-object",
             id: "photo",
-            patch: { raster: { mode: "atkinson" }, original: PIXEL },
+            patch: raster
+              ? { raster, original: PIXEL }
+              : { raster: undefined, original: undefined },
           },
         ],
       };
     }, withPicture);
+    const raster = () =>
+      space.history.document.objects.photo?.kind === "image" &&
+      space.history.document.objects.photo.raster;
     assert.deepEqual(
       await call("engrave_picture", { id: "Photo", mode: "atkinson" }),
-      {
-        id: "photo",
-        mode: "atkinson",
-      },
+      { id: "photo", mode: "atkinson", raster: { mode: "atkinson" } },
     );
-    assert.deepEqual(
-      space.history.document.objects.photo?.kind === "image" &&
-        space.history.document.objects.photo.raster,
-      { mode: "atkinson" },
-    );
+    assert.deepEqual(raster(), { mode: "atkinson" });
     await call("engrave_picture", {
       id: "photo",
       mode: "threshold",
       threshold: 100,
     });
-    await call("engrave_picture", { id: "photo", mode: "none" });
-    // Optimised for a laser at once, on a dark material, with a number changed; or
-    // adjusted alone, both in the dots of Floyd and Steinberg; at lines of its own.
+    assert.deepEqual(
+      await call("engrave_picture", { id: "photo", mode: "none" }),
+      {
+        id: "photo",
+        mode: "none",
+      },
+    );
+    assert.equal(raster(), undefined);
+    // Optimised for a laser at once, on a dark material, with a number changed, at
+    // lines of its own; optimised anew, it keeps those lines.
     assert.deepEqual(
       await call("engrave_picture", {
         id: "photo",
@@ -346,24 +425,9 @@ describe("the tools of geometry", () => {
         sharpen: 2,
         linesPerMm: 20,
       }),
-      { id: "photo", mode: "floyd-steinberg" },
-    );
-    assert.deepEqual(
-      await call("engrave_picture", {
-        id: "photo",
-        optimize: "light",
-        mode: "ordered",
-      }),
-      { id: "photo", mode: "ordered" },
-    );
-    assert.deepEqual(
-      await call("engrave_picture", { id: "photo", contrast: 20 }),
-      { id: "photo", mode: "floyd-steinberg" },
-    );
-    assert.deepEqual(asked.slice(-3), [
       {
-        kind: "engrave",
-        ids: ["photo"],
+        id: "photo",
+        mode: "floyd-steinberg",
         raster: {
           mode: "floyd-steinberg",
           levels: true,
@@ -374,25 +438,51 @@ describe("the tools of geometry", () => {
           linesPerMm: 20,
         },
       },
-      {
-        kind: "engrave",
-        ids: ["photo"],
-        raster: {
-          mode: "ordered",
-          levels: true,
-          sharpen: 1,
-          contrast: 15,
-          gamma: 1.3,
-        },
-      },
-      {
-        kind: "engrave",
-        ids: ["photo"],
-        raster: { mode: "floyd-steinberg", contrast: 20 },
-      },
-    ]);
-    asked.length = 3;
-    assert.deepEqual(asked, [
+    );
+    await call("engrave_picture", {
+      id: "photo",
+      optimize: "light",
+      mode: "ordered",
+    });
+    assert.deepEqual(raster(), {
+      mode: "ordered",
+      levels: true,
+      sharpen: 1,
+      contrast: 15,
+      gamma: 1.3,
+      linesPerMm: 20,
+    });
+    // A number alone changes that number and keeps the rest; reset takes the
+    // adjustments back first; another mode keeps them.
+    await call("engrave_picture", { id: "photo", contrast: 20 });
+    assert.deepEqual(raster(), {
+      mode: "ordered",
+      levels: true,
+      sharpen: 1,
+      contrast: 20,
+      gamma: 1.3,
+      linesPerMm: 20,
+    });
+    await call("engrave_picture", { id: "photo", reset: true, brightness: 5 });
+    assert.deepEqual(raster(), {
+      mode: "ordered",
+      levels: true,
+      linesPerMm: 20,
+      brightness: 5,
+    });
+    await call("engrave_picture", { id: "photo", mode: "halftone", cell: 1.5 });
+    assert.deepEqual(raster(), {
+      mode: "halftone",
+      levels: true,
+      linesPerMm: 20,
+      brightness: 5,
+      cell: 1.5,
+    });
+    // As it came, a number alone engraves it in the dots of Floyd and Steinberg.
+    await call("engrave_picture", { id: "photo", mode: "none" });
+    await call("engrave_picture", { id: "photo", reset: true, contrast: 20 });
+    assert.deepEqual(raster(), { mode: "floyd-steinberg", contrast: 20 });
+    assert.deepEqual(asked.slice(0, 3), [
       { kind: "engrave", ids: ["photo"], raster: { mode: "atkinson" } },
       {
         kind: "engrave",
@@ -410,6 +500,109 @@ describe("the tools of geometry", () => {
     await assert.rejects(
       nothing.call("engrave_picture", { id: "photo", mode: "none" }),
       /Photo shows its picture as it came already/,
+    );
+  });
+
+  it("compare the raster methods of a picture in the window, which shows them for the user to pick", async () => {
+    const PIXEL =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const withPicture = apply(welcomeDocument(), {
+      type: "add-object",
+      layer: "engrave",
+      index: 0,
+      object: {
+        id: "photo",
+        kind: "image",
+        name: "Photo",
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 400,
+        height: 300,
+        src: PIXEL,
+      } as never,
+    }).document;
+    const asked: CompareRequest[] = [];
+    let answer: Awaited<ReturnType<NonNullable<Workspace["compare"]>>> = {
+      unavailable: "the window can't read the picture",
+    };
+    const space: Workspace = {
+      history: new History(withPicture),
+      client: "Test agent",
+      changed: () => {},
+      compare: async (request, shown) => {
+        assert.equal(shown, space.history.document);
+        asked.push(request);
+        return answer;
+      },
+    };
+    const call = (args: Record<string, unknown>, at: Workspace = space) =>
+      (TOOLS.find((each) => each.name === "compare_engraving")?.run(
+        at,
+        args as never,
+      ) ?? Promise.reject(new Error("no tool"))) as Promise<unknown>;
+    await assert.rejects(call({ id: "star" }), /no picture/);
+    await assert.rejects(
+      call({ id: "Photo" }, { ...space, compare: undefined }),
+      /takes the window of Promptline/,
+    );
+    await assert.rejects(
+      call({ id: "Photo" }),
+      /can't be compared: the window can't read the picture\.$/,
+    );
+    assert.deepEqual(asked, [
+      { id: "photo", modes: COMPARE_MODES, view: "whole", size: 256 },
+    ]);
+    answer = {
+      lines: 10,
+      raster: { mode: "grey" },
+      area: { x: 0, y: 0, width: 400, height: 300 },
+      whole: true,
+      previews: [],
+    };
+    await assert.rejects(call({ id: "photo" }), /stopped before the first/);
+    // Whole, as it came: each preview an image, in their order.
+    const png = (byte: number) => new Uint8Array([137, byte]);
+    answer = {
+      ...answer,
+      previews: [
+        { mode: "grey", png: png(1) },
+        { mode: "halftone", png: png(2) },
+      ],
+    };
+    assert.deepEqual(
+      await call({ id: "photo", modes: ["grey", "grey", "halftone"] }),
+      {
+        image: png(1),
+        more: [{ image: png(2) }],
+        text: "Photo engraved at 10 lines per mm, whole, in this order: 1 grey, 2 halftone; as it came. The window shows them in its sheet Compare, where the user picks one; engrave_picture with that mode applies it.",
+      },
+    );
+    assert.deepEqual(asked.at(-1)?.modes, ["grey", "halftone"]);
+    // The middle of a large picture at its real dots, with its adjustments.
+    answer = {
+      ...answer,
+      raster: { mode: "stucki", brightness: 20, linesPerMm: 10 },
+      area: { x: 118.35, y: 88.76, width: 163.3, height: 122.47 },
+      whole: false,
+      previews: [{ mode: "stucki", png: png(3) }],
+    };
+    const detail = (await call({
+      id: "photo",
+      modes: ["stucki"],
+      view: "detail",
+      size: 128,
+    })) as { text: string; more: unknown[] };
+    assert.deepEqual(asked.at(-1), {
+      id: "photo",
+      modes: ["stucki"],
+      view: "detail",
+      size: 128,
+    });
+    assert.deepEqual(detail.more, []);
+    assert.match(
+      detail.text,
+      /its middle at the real dots, in this order: 1 stucki; with \{"brightness":20,"linesPerMm":10\}, of its middle 163\.3 × 122\.5 mm, as it is large\./,
     );
   });
 });

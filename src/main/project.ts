@@ -16,13 +16,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
+import { withSource } from "../shared/document/acknowledge.ts";
 import { documentDxf } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
-import {
-  EXTENSION,
-  packProject,
-  unpackProjectFile,
-} from "../shared/document/file.ts";
+import { EXTENSION } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
   type PictureSize,
@@ -54,6 +51,7 @@ import {
 } from "../shared/document/xs-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { AskPicture } from "./geometry.ts";
+import { inlineWork, type Work } from "./work/jobs.ts";
 
 /** What the user answers when changes would be lost. */
 export type Unsaved = "save" | "discard" | "cancel";
@@ -153,6 +151,10 @@ export class Project {
   #sample: string | null;
   /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
   #plate = 0;
+  /** Who packs and reads the project files, off the main process in the app. */
+  readonly #work: Work;
+  /** Counts the projects taken up, so that a save that ends after another was taken up leaves it be. */
+  #taken = 0;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -172,7 +174,9 @@ export class Project {
     xtool: OpenInXtool = () => "xTool Studio isn't available here.",
     folder: string | null = null,
     sample: string | null = null,
+    work: Work = inlineWork,
   ) {
+    this.#work = work;
     this.#sample = sample;
     this.#xtool = xtool;
     this.#folder = folder;
@@ -212,6 +216,7 @@ export class Project {
 
   /** Takes up a project that was parked; its history is taken up on its own. */
   resume(state: ProjectState): void {
+    this.#taken += 1;
     this.#file = state.file;
     this.#named = state.named;
     this.#saved = state.saved;
@@ -394,10 +399,11 @@ export class Project {
       ),
     ];
     try {
+      // What the file brings as it is the check marks as in the template.
       this.#history.commit({
         label: `Import ${name}`,
         author: { kind: "user" },
-        operations,
+        operations: withSource(document, operations),
       });
     } catch (error) {
       return fail((error as Error).message);
@@ -483,7 +489,7 @@ export class Project {
     this.#history.commit({
       label: edit.label,
       author: { kind: "user" },
-      operations: edit.operations,
+      operations: withSource(this.#history.document, edit.operations),
     });
     this.#changed(this.#history.document);
     await this.#leftOut(name, read.skipped);
@@ -763,10 +769,19 @@ export class Project {
   }
 
   async #write(file: string): Promise<boolean> {
+    // The document as it is now, which is what the file holds, though an agent may go
+    // on while it is packed and written.
+    const revision = this.#history.revision;
+    const document = this.#history.document;
+    const taken = this.#taken;
     try {
       await writeFile(
         file,
-        packProject(this.#history.document, this.#app, this.#chat.get()),
+        await this.#work.run("pack", {
+          document,
+          app: this.#app,
+          chat: this.#chat.get(),
+        }),
       );
     } catch (error) {
       await this.#dialogs.failed(
@@ -775,8 +790,12 @@ export class Project {
       );
       return false;
     }
+    // Another tab was chosen meanwhile: the file is written, and that project stays as it is.
+    if (taken !== this.#taken) {
+      return true;
+    }
     this.#file = file;
-    this.#saved = this.#history.revision;
+    this.#saved = revision;
     this.#changed(this.#history.document);
     return true;
   }
@@ -849,7 +868,10 @@ export class Project {
     file: string,
   ): Promise<{ document: Document; chat: ChatLog } | null> {
     try {
-      return unpackProjectFile(new Uint8Array(await readFile(file)));
+      return await this.#work.run(
+        "unpack",
+        new Uint8Array(await readFile(file)),
+      );
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("file.notOpened", { file: path.basename(file) }),
@@ -857,11 +879,6 @@ export class Project {
       );
       return null;
     }
-  }
-
-  /** The project as its file would hold it, with its chat, for the copy that recovery keeps. */
-  packed(): Uint8Array {
-    return packProject(this.#history.document, this.#app, this.#chat.get());
   }
 
   /**
@@ -903,12 +920,14 @@ export class Project {
     chat: ChatLog = EMPTY_CHAT,
     named: ProjectName = null,
   ): void {
-    this.#chat.set(chat);
+    this.#taken += 1;
     this.#history.reset(document);
     this.#file = file;
     this.#named = named;
     this.#saved = this.#history.revision;
+    // The drawing first, then the chat, whose long list takes the window longer.
     this.#changed(document);
+    this.#chat.set(chat);
   }
 
   /**

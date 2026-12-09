@@ -19,9 +19,11 @@ import {
 import {
   type Document,
   type DrawObject,
+  isReserved,
   type Matrix,
   type Picture,
   PLATE_SPACE,
+  type Process,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
@@ -62,6 +64,9 @@ export const DARK: CanvasColors = {
   major: [40, 60, 110, 0.2],
   helper: "#af52de",
 };
+
+/** How strongly the purple of a helper tints an area kept free, from 0 to 1. */
+export const RESERVED_TINT = 0.16;
 
 /** The grid that the canvas draws on the artboard: its spacing, and how strong its thin lines are. */
 export interface Grid {
@@ -376,7 +381,25 @@ function shape(
   }
 }
 
-/** Draws the document in the view onto the canvas, and says what it drew. */
+/**
+ * The colour of the hairline of each process in the outline by process, which the agent
+ * looks at: what cuts red, what scores blue, what engraves black, a picture to engrave
+ * grey, what prints green, and what has no process light grey.
+ */
+export const PROCESS_LINES: Record<Process, string> = {
+  cut: "#e03131",
+  score: "#1971c2",
+  "engrave-vector": "#212529",
+  "engrave-raster": "#868e96",
+  "print-and-cut": "#2f9e44",
+  none: "#ced4da",
+};
+
+/**
+ * Draws the document in the view onto the canvas, and says what it drew; in the outline
+ * view each shape as its hairline, in its own colour or, by "process", in the colour of
+ * its process.
+ */
 export function drawDocument(
   kit: Kit,
   canvas: Canvas,
@@ -384,7 +407,7 @@ export function drawDocument(
   view: View,
   colors: CanvasColors = LIGHT,
   grid: Grid | null = null,
-  outline = false,
+  outline: boolean | "process" = false,
   look: Look | null = null,
   bed = false,
   plates = 1,
@@ -501,22 +524,27 @@ export function drawDocument(
       if ((outline && !look) || object.helper) {
         const color = object.helper
           ? colors.helper
-          : (object.style.stroke ??
-            object.style.gradient?.stops[0]?.color ??
-            object.style.fill ??
-            colors.edge);
-        const line = paint(kit, color, "stroke", 0);
-        const shown =
+          : outline === "process"
+            ? PROCESS_LINES[object.process ?? layer.process]
+            : (object.style.stroke ??
+              object.style.gradient?.stops[0]?.color ??
+              object.style.fill ??
+              colors.edge);
+        const outlined =
           object.kind === "image"
-            ? draw(
-                {
-                  ...object,
-                  kind: "rect",
-                  cornerRadius: 0,
-                } as unknown as Exclude<DrawObject, Picture>,
-                line,
-              )
-            : draw(tabbed(object), line);
+            ? ({
+                ...object,
+                kind: "rect",
+                cornerRadius: 0,
+              } as unknown as Exclude<DrawObject, Picture>)
+            : tabbed(object);
+        // An area kept free shows the place it keeps, tinted in purple.
+        if (isReserved(object)) {
+          const tint = paint(kit, colors.helper, "fill");
+          tint.setAlphaf(RESERVED_TINT);
+          draw(outlined, tint);
+        }
+        const shown = draw(outlined, paint(kit, color, "stroke", 0));
         if (shown) {
           objects += 1;
         } else {
@@ -527,6 +555,17 @@ export function drawDocument(
       if (object.kind === "image") {
         canvas.save();
         canvas.concat(rows(multiply(toScreen, object.transform)));
+        // A depth map lies on the photo that it came from, which its clear light would
+        // show: on a sheet of its own, it shows the relief alone. Made of its material,
+        // the photo isn't made, so the burn shows on the material there.
+        if (object.depth && !look) {
+          const sheet = paint(kit, colors.artboard, "fill");
+          canvas.drawRect(
+            kit.XYWHRect(0, 0, object.width, object.height),
+            sheet,
+          );
+          sheet.delete();
+        }
         const shown = drawPicture(kit, canvas, object, look !== null);
         canvas.restore();
         if (shown) {
@@ -824,6 +863,34 @@ export function drawSnapMark(
   const sx = x * view.scale + view.offsetX;
   const sy = y * view.scale + view.offsetY;
   canvas.drawRect(kit.XYWHRect(sx - half, sy - half, 2 * half, 2 * half), line);
+  line.delete();
+}
+
+/** The colour of the ring around the place of a finding of the check. */
+export const FINDING_COLOR = "#ff3b30";
+
+/**
+ * The place of a finding of the check that the list shows: a ring around it, which
+ * keeps its size in pixels at every zoom.
+ */
+export function drawFindingMark(
+  kit: Kit,
+  canvas: Canvas,
+  [x, y]: readonly [number, number],
+  view: View,
+  ratio = 1,
+): void {
+  const line = paint(kit, FINDING_COLOR, "stroke", 2 * ratio);
+  const radius = 12 * ratio;
+  canvas.drawOval(
+    kit.XYWHRect(
+      x * view.scale + view.offsetX - radius,
+      y * view.scale + view.offsetY - radius,
+      2 * radius,
+      2 * radius,
+    ),
+    line,
+  );
   line.delete();
 }
 

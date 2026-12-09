@@ -1,7 +1,8 @@
 /**
  * The document as SVG for xTool Studio, as decision 0031 hands designs over: in mm,
- * the artboard as the page, each visible layer as a group with its name and process,
- * and each object with its transform and its colours, so that Studio puts each
+ * the artboard as the page, each visible layer as a group with its name and process
+ * and the power, speed and passes of its laser, which xTool Studio takes only from its
+ * own project, and each object with its transform and its colours, so that Studio puts each
  * colour on a layer of its own. Text waits for the text tool, which turns it into
  * paths; until then the export leaves it out and says so.
  */
@@ -185,8 +186,13 @@ export function documentSvg(document: Document): SvgExport {
         return lines;
       });
       elements.push(...close());
+      // The values of the laser of the layer stay with it, such as those of a cell of a
+      // material test, for a program that reads them.
+      const laser = layer.laser
+        ? ` data-power="${svgNumber(layer.laser.power)}" data-speed="${svgNumber(layer.laser.speed)}" data-passes="${layer.laser.passes}"`
+        : "";
       return [
-        `  <g id="${escapeXml(layer.id)}" data-name="${escapeXml(layer.name)}" data-process="${layer.process}">`,
+        `  <g id="${escapeXml(layer.id)}" data-name="${escapeXml(layer.name)}" data-process="${layer.process}"${laser}>`,
         ...elements,
         "  </g>",
       ].join("\n");

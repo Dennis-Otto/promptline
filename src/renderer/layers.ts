@@ -2,8 +2,9 @@
  * The panel of the layers: each layer from the top, with its eye, its lock, its name,
  * its process and the number of its objects, and the steps that change them: show
  * or hide, lock, rename, the process, the order, a new layer and a deleted one, each
- * one step of the history. As plain functions, so that the tests run them without a
- * page.
+ * one step of the history; above them the material of the drawing, and on each layer
+ * the presets of that material for its process. As plain functions, so that the tests
+ * run them without a page.
  */
 import {
   ChevronDown,
@@ -24,6 +25,18 @@ import {
   Type,
 } from "lucide";
 import {
+  deleteLayerEdit,
+  mergeLayerEdit,
+} from "../shared/document/layer-removal.ts";
+import {
+  type ChosenMaterial,
+  chosenMaterial,
+  MATERIAL_PROCESSES,
+  matchingPreset,
+  presetsOf,
+} from "../shared/document/material-library.ts";
+import { MATERIALS, type Material } from "../shared/document/materials.ts";
+import {
   CUT_MODES,
   type Document,
   type DrawObject,
@@ -38,7 +51,7 @@ import {
   type LayerPatch,
   type Operation,
 } from "../shared/document/operations.ts";
-import { type Text, textOf } from "../shared/i18n.ts";
+import { type Locale, type Text, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { copiesEdit, copyOf } from "./tools/edit.ts";
 import type { Edit } from "./tools/shapes.ts";
@@ -59,6 +72,95 @@ export function iconSvg(node: IconNode): string {
 function processOption(process: Process, chosen: Process, text: Text): string {
   const label = process === "none" ? "—" : text(`process.${process}`);
   return `<option value="${process}"${process === chosen ? " selected" : ""}>${escapeHtml(label)}</option>`;
+}
+
+/** The choice of the material picker that opens the sheet of the materials. */
+export const EDIT_MATERIALS = "::edit";
+
+/** The choices of the dropdown of presets that keep, rename and delete one. */
+export const PRESET_ACTIONS = {
+  save: "::save",
+  rename: "::rename",
+  delete: "::delete",
+} as const;
+
+/**
+ * The choices of the material picker: the material of the drawing chosen, else the
+ * word Material; the materials of the library; one that the library lacks, as on
+ * another computer, by the name that the drawing keeps; and the line that edits them.
+ */
+export function materialPickerHtml(
+  chosen: ChosenMaterial | null,
+  library: readonly Material[],
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  return (
+    (chosen
+      ? ""
+      : `<option value="" selected>${escapeHtml(text("layers.material"))}</option>`) +
+    library
+      .map(
+        (material) =>
+          `<option value="${escapeHtml(material.id)}"${material.id === chosen?.id ? " selected" : ""}>${escapeHtml(material.name[locale])}</option>`,
+      )
+      .join("") +
+    (chosen && !chosen.material
+      ? `<option value="${escapeHtml(chosen.id)}" selected disabled>${escapeHtml(text("materials.unknown", { name: chosen.name }))}</option>`
+      : "") +
+    `<hr><option value="${EDIT_MATERIALS}">${escapeHtml(text("materials.edit"))}</option>`
+  );
+}
+
+/**
+ * The dropdown of the presets of a material for the process of a layer: its standard
+ * values and the user's presets, the one whose values the layer has chosen, else Custom
+ * values; then keeping the layer's values as a preset, and renaming or deleting the
+ * user's preset chosen. Nothing for a process that the material has no presets of, on
+ * a layer of no values.
+ */
+export function presetSelectHtml(
+  layer: Layer,
+  material: Material,
+  text: Text,
+): string {
+  const presets = presetsOf(material, layer.process);
+  if (presets.length === 0 && !layer.laser) {
+    return "";
+  }
+  const matched = matchingPreset(material, layer);
+  const option = (value: string, label: string) =>
+    `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
+  const actions = [
+    ...(layer.laser ? [option(PRESET_ACTIONS.save, text("presets.save"))] : []),
+    ...(matched?.name
+      ? [
+          option(
+            PRESET_ACTIONS.rename,
+            text("presets.rename", { name: matched.name }),
+          ),
+          option(
+            PRESET_ACTIONS.delete,
+            text("presets.delete", { name: matched.name }),
+          ),
+        ]
+      : []),
+  ];
+  const label = escapeHtml(text("presets.of", { name: layer.name }));
+  return (
+    `<select class="preset" data-act="preset" aria-label="${label}" title="${escapeHtml(text("presets.hint"))}">` +
+    (matched
+      ? ""
+      : `<option value="" selected disabled>${escapeHtml(text("presets.custom"))}</option>`) +
+    presets
+      .map(
+        (preset) =>
+          `<option value="${escapeHtml(preset.id)}"${preset.id === matched?.id ? " selected" : ""}>${escapeHtml(preset.name ?? text("presets.standard"))}</option>`,
+      )
+      .join("") +
+    (actions.length > 0 ? `<hr>${actions.join("")}` : "") +
+    "</select>"
+  );
 }
 
 /** What the tree of the objects shows besides the document: the selection, and the folded groups. */
@@ -146,13 +248,18 @@ export function treeOf(
     : "";
 }
 
-/** The rows of the panel, the top layer first, as the canvas stacks them, each with its tree. */
+/**
+ * The rows of the panel, the top layer first, as the canvas stacks them, each with its
+ * tree, and with the presets of the material of the drawing where the library has it.
+ */
 export function layerRows(
   document: Document,
   text: Text = textOf("en"),
   state: TreeState = { selection: [], collapsed: new Set() },
+  library: readonly Material[] = MATERIALS,
 ): string {
   const last = document.layers.length === 1;
+  const material = chosenMaterial(document, library)?.material ?? null;
   return [...document.layers]
     .reverse()
     .map((layer) => {
@@ -190,6 +297,11 @@ export function layerRows(
             ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf ?? ""}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
             : "") +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
+        // The presets of the material for the process, which set what the laser does.
+        (material &&
+        (MATERIAL_PROCESSES as readonly Process[]).includes(layer.process)
+          ? presetSelectHtml(layer, material, text)
+          : "") +
         // What the laser does on it: power, speed and passes, which go to xTool Studio.
         (layer.process === "none"
           ? ""
@@ -318,18 +430,7 @@ export function addLayerEdit(document: Document, text: Text): Edit {
  * null for the last layer, which a document keeps.
  */
 export function removeLayerEdit(document: Document, id: Id): Edit | null {
-  const layer = layerOrNull(document, id);
-  if (!layer || document.layers.length === 1) {
-    return null;
-  }
-  const operations: Operation[] = [
-    ...layer.objects.map((object) => ({
-      type: "remove-object" as const,
-      id: object,
-    })),
-    { type: "remove-layer", id },
-  ];
-  return { label: `Delete ${layer.name}`, operations };
+  return deleteLayerEdit(document, id);
 }
 
 /** The objects of a layer that a click could select: all but the locked ones, of a layer that shows and isn't locked. */
@@ -387,31 +488,8 @@ export function duplicateLayerEdit(
  */
 export function mergeDownEdit(document: Document, id: Id): Edit | null {
   const layer = layerOrNull(document, id);
-  const index = layer ? document.layers.indexOf(layer) : -1;
-  const below = document.layers[index - 1];
-  if (!layer || !below) {
-    return null;
-  }
-  const operations: Operation[] = layer.objects.flatMap((object, at) => [
-    ...(document.objects[object]?.process === null &&
-    layer.process !== below.process
-      ? [
-          {
-            type: "update-object" as const,
-            id: object,
-            patch: { process: layer.process },
-          },
-        ]
-      : []),
-    {
-      type: "move-object" as const,
-      id: object,
-      layer: below.id,
-      index: below.objects.length + at,
-    },
-  ]);
-  return {
-    label: `Merge ${layer.name} into ${below.name}`,
-    operations: [...operations, { type: "remove-layer", id }],
-  };
+  const below = layer
+    ? document.layers[document.layers.indexOf(layer) - 1]
+    : null;
+  return below ? mergeLayerEdit(document, id, below.id) : null;
 }

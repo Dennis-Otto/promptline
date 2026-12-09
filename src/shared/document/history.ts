@@ -32,18 +32,37 @@ export interface Step {
   readonly inverses: readonly Operation[];
 }
 
+/**
+ * A state of the document kept under a name, a safe point that the agent or the user
+ * comes back to in one step rather than undoing step after step.
+ */
+export interface Checkpoint {
+  readonly name: string;
+  readonly document: Document;
+  /** When it was kept, in milliseconds since 1970. */
+  readonly at: number;
+  /** The step after which it was kept, null for the document as it opened: where the list of the history shows it. */
+  readonly after: Transaction | null;
+}
+
+/** How many checkpoints a document keeps; a new one beyond them drops the oldest. */
+export const MAX_CHECKPOINTS = 30;
+
 /** All that a history holds, parked while the window works on another document. */
 export interface HistoryState {
   readonly document: Document;
   readonly done: readonly Step[];
   readonly undone: readonly Step[];
   readonly revision: number;
+  /** Its checkpoints; none where none was kept. */
+  readonly checkpoints?: readonly Checkpoint[];
 }
 
 export class History {
   #document: Document;
   readonly #done: Step[] = [];
   readonly #undone: Step[] = [];
+  #checkpoints: Checkpoint[] = [];
   #revision = 0;
   /**
    * The changes that each step brings with it after the moves of the objects that
@@ -79,6 +98,7 @@ export class History {
     this.#document = document;
     this.#done.length = 0;
     this.#undone.length = 0;
+    this.#checkpoints = [];
     this.#revision += 1;
   }
 
@@ -89,15 +109,60 @@ export class History {
       done: [...this.#done],
       undone: [...this.#undone],
       revision: this.#revision,
+      checkpoints: [...this.#checkpoints],
     };
   }
 
-  /** Takes up a history that was parked, with its steps and its revision. */
+  /** Takes up a history that was parked, with its steps, its checkpoints and its revision. */
   resume(state: HistoryState): void {
     this.#document = state.document;
     this.#done.splice(0, this.#done.length, ...state.done);
     this.#undone.splice(0, this.#undone.length, ...state.undone);
+    this.#checkpoints = [...(state.checkpoints ?? [])];
     this.#revision = state.revision;
+  }
+
+  /** The checkpoints, the oldest first. */
+  get checkpoints(): readonly Checkpoint[] {
+    return this.#checkpoints;
+  }
+
+  /**
+   * Keeps the document as it is now under a name, in place of a checkpoint of that
+   * name; beyond MAX_CHECKPOINTS, the oldest goes. Not a step: undo passes it by.
+   */
+  checkpoint(name: string, at: number = Date.now()): Checkpoint {
+    const kept: Checkpoint = {
+      name,
+      document: this.#document,
+      at,
+      after: this.#done.at(-1)?.transaction ?? null,
+    };
+    this.#checkpoints = [
+      ...this.#checkpoints.filter((each) => each.name !== name),
+      kept,
+    ].slice(-MAX_CHECKPOINTS);
+    return kept;
+  }
+
+  /**
+   * Brings back the document of a checkpoint as one step, which undo takes back like
+   * any other: the document after it, or null for a name that no checkpoint has. A
+   * document that is as the checkpoint kept it takes no step.
+   */
+  restore(name: string, author: Author): Document | null {
+    const kept = this.#checkpoints.find((each) => each.name === name);
+    if (!kept) {
+      return null;
+    }
+    if (kept.document === this.#document) {
+      return this.#document;
+    }
+    return this.commit({
+      label: `Back to ${name}`,
+      author,
+      operations: [{ type: "set-document", document: kept.document }],
+    });
   }
 
   /** The steps that undo can take back, the newest last. */
@@ -202,6 +267,71 @@ export class History {
     return document;
   }
 
+  /**
+   * Makes steps that are done one step under a label, such as the steps of the tools
+   * that an agent ran in one call: each run of them in a row becomes one step, which
+   * undo takes back and redo applies as one. A step of someone else between them stays
+   * a step of its own, and one of them that is no longer done is left as it is. How
+   * many steps they are now.
+   */
+  merge(steps: readonly Transaction[], label: string): number {
+    const ours = new Set(steps);
+    const merged: Step[] = [];
+    let run: Step[] = [];
+    let count = 0;
+    const close = () => {
+      const [first] = run;
+      if (first) {
+        // Their operations in the order they were made, undone the other way round.
+        merged.push({
+          transaction: {
+            label,
+            author: first.transaction.author,
+            operations: run.flatMap((step) => step.transaction.operations),
+          },
+          inverses: [...run].reverse().flatMap((step) => step.inverses),
+        });
+        count += 1;
+      }
+      run = [];
+    };
+    for (const step of this.#done) {
+      if (ours.has(step.transaction)) {
+        run.push(step);
+      } else {
+        close();
+        merged.push(step);
+      }
+    }
+    close();
+    this.#done.splice(0, this.#done.length, ...merged);
+    return count;
+  }
+
+  /**
+   * Takes back steps as though they had never been made, the newest first, as long as
+   * the newest step done is one of them: redo doesn't bring them back, as the steps of
+   * a call that failed halfway. Those under a step of someone else stay. How many it
+   * took back.
+   */
+  drop(steps: readonly Transaction[]): number {
+    const ours = new Set(steps);
+    let dropped = 0;
+    for (
+      let newest = this.#done.at(-1);
+      newest && ours.has(newest.transaction);
+      newest = this.#done.at(-1)
+    ) {
+      this.#done.pop();
+      this.#document = applyAll(this.#document, newest.inverses).document;
+      dropped += 1;
+    }
+    if (dropped > 0) {
+      this.#revision += 1;
+    }
+    return dropped;
+  }
+
   /** Takes the newest step back; the label of the step, or null without one. */
   undo(): string | null {
     const step = this.#done.pop();
@@ -272,10 +402,21 @@ export interface HistoryEntry {
   readonly agent: string | null;
 }
 
+/**
+ * A checkpoint as the list of the history shows it: its name, and how many steps are
+ * done where it was kept, null where the steps since changed so that none is the place.
+ */
+export interface CheckpointEntry {
+  readonly name: string;
+  readonly position: number | null;
+}
+
 /** The list of the history: the steps done, the oldest first, and those undone, the next first. */
 export interface HistoryList {
   readonly done: readonly HistoryEntry[];
   readonly undone: readonly HistoryEntry[];
+  /** The checkpoints, the oldest first; none where none was kept. */
+  readonly checkpoints?: readonly CheckpointEntry[];
 }
 
 function entryOf(transaction: Transaction): HistoryEntry {
@@ -288,9 +429,26 @@ function entryOf(transaction: Transaction): HistoryEntry {
 
 /** The list of a history, which goes to the window. */
 export function historyList(history: History): HistoryList {
+  // The steps in the order they were made, done or undone, to place each checkpoint.
+  const made = [...history.steps, ...history.undone];
+  const position = (after: Transaction | null) => {
+    if (after === null) {
+      return 0;
+    }
+    const at = made.indexOf(after);
+    return at === -1 ? null : at + 1;
+  };
   return {
     done: history.steps.map(entryOf),
     undone: history.undone.map(entryOf),
+    ...(history.checkpoints.length > 0
+      ? {
+          checkpoints: history.checkpoints.map((each) => ({
+            name: each.name,
+            position: position(each.after),
+          })),
+        }
+      : {}),
   };
 }
 

@@ -15,16 +15,44 @@ contextBridge.exposeInMainWorld("app", {
             listener(document),
         );
     },
-    // What a nesting of an agent tries while it searches, then null, which the page shows.
+    // What a nesting tries while it searches, then null, which the page shows.
     onNestProgress: (listener: (look: unknown) => void): void => {
         ipcRenderer.on("nest-progress", (_event, look) => listener(look));
     },
-    // A message to the agent of the chat, whose events come back one by one.
+    // Nests objects beside the main process, and ends the nesting that searches.
+    nest: (ids: readonly string[], turn: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("nest", { ids, turn }),
+    nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
+    // How a depth map comes along, which the page shows above the canvas.
+    onDepthProgress: (listener: (look: unknown) => void): void => {
+        ipcRenderer.on("depth-progress", (_event, look) => listener(look));
+    },
+    // A depth map of a picture, made one way, and the model for the page's worker.
+    depthMap: (
+        id: string,
+        method: string,
+        invert?: boolean,
+    ): Promise<unknown> =>
+        ipcRenderer.invoke("depth-map", { id, method, invert }),
+    depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
+    // An inlay that the page made, its inserts nested beside the main process.
+    inlay: (label: string, operations: readonly unknown[]): Promise<unknown> =>
+        ipcRenderer.invoke("inlay", { label, operations }),
+    // A series of names: what becomes of each name before it is made, and the series,
+    // made and nested beside the main process.
+    personalizePlan: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("personalize-plan", ask),
+    personalize: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("personalize", ask),
+    // A message to the agent of the chat, whose events come back one by one, with a
+    // picture of a slideshow that the user chose.
     chat: (
         prompt: string,
         files: readonly { name: string; data: Uint8Array }[] = [],
         references: readonly unknown[] = [],
-    ): Promise<void> => ipcRenderer.invoke("chat", prompt, files, references),
+        choice: unknown = null,
+    ): Promise<void> =>
+        ipcRenderer.invoke("chat", prompt, files, references, choice),
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
@@ -42,13 +70,16 @@ contextBridge.exposeInMainWorld("app", {
     },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
+    // Ends the try of the turn that hangs, which then sends its message once more.
+    retryChat: (): Promise<void> => ipcRenderer.invoke("chat-retry"),
     // A message for the turn that runs, which its agent reads at its next step.
     steerChat: (
         id: string,
         prompt: string,
         references: readonly unknown[] = [],
+        choice: unknown = null,
     ): Promise<boolean> =>
-        ipcRenderer.invoke("chat-steer", id, prompt, references),
+        ipcRenderer.invoke("chat-steer", id, prompt, references, choice),
     // The chat of the project, which its file keeps, and the chat of one opened or new.
     chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
     onChatReplaced: (listener: (log: unknown) => void): void => {
@@ -66,6 +97,10 @@ contextBridge.exposeInMainWorld("app", {
     history: (): Promise<unknown> => ipcRenderer.invoke("history"),
     goToStep: (position: number): Promise<unknown> =>
         ipcRenderer.invoke("history-go", position),
+    // A checkpoint kept under a name, or brought back as one step.
+    checkpoint: (
+        request: { keep: string } | { restore: string },
+    ): Promise<unknown> => ipcRenderer.invoke("history-checkpoint", request),
     // The project: its title, a command of the menu File, and that menu itself.
     project: (command?: string): Promise<string> =>
         ipcRenderer.invoke("project", command),
@@ -112,6 +147,22 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("recipe-save", recipe),
     deleteRecipe: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("recipe-delete", id),
+    // The user's library of materials: listed, a material saved, added, deleted,
+    // Promptline's brought back, an example photo kept, and each change heard of.
+    materials: (): Promise<unknown> => ipcRenderer.invoke("materials"),
+    saveMaterial: (material: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("material-save", material),
+    addMaterial: (name: string, from: string): Promise<unknown> =>
+        ipcRenderer.invoke("material-add", name, from),
+    deleteMaterial: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("material-delete", id),
+    restoreMaterials: (): Promise<unknown> =>
+        ipcRenderer.invoke("materials-restore"),
+    addMaterialSample: (id: string, request: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("material-sample", id, request),
+    onMaterials: (listener: (view: unknown) => void): void => {
+        ipcRenderer.on("materials", (_event, view) => listener(view));
+    },
     // The user's templates: listed, the selection or the drawing saved as one,
     // renamed and deleted.
     templates: (): Promise<unknown> => ipcRenderer.invoke("templates"),
@@ -227,6 +278,12 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerPicture: (id: number, answer: unknown): void =>
         ipcRenderer.send("picture-answer", id, answer),
+    // The raster methods of a picture side by side, which the chat asks for.
+    onCompare: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("compare", (_event, asked) => listener(asked));
+    },
+    answerCompare: (id: number, answer: unknown): void =>
+        ipcRenderer.send("compare-answer", id, answer),
     // The user's X1: found, paired by its button, and its photos of the bed.
     laser: {
         status: (): Promise<unknown> => ipcRenderer.invoke("laser-status"),

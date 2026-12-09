@@ -16,6 +16,13 @@ describe("the names of the steps in German", () => {
       ["Flip Star", "Star spiegeln"],
       ["Add the layer Gravur", "Ebene Gravur hinzufügen"],
       ["Add the QR code of hello", "QR-Code für „hello“ hinzufügen"],
+      ["Add the DataMatrix of Probe", "DataMatrix für „Probe“ hinzufügen"],
+      [
+        "Add the barcode of 4006381333931",
+        "Barcode für „4006381333931“ hinzufügen",
+      ],
+      ["Change the code of Muster", "Code für „Muster“ ändern"],
+      ["Make a stamp of 2 object(s)", "Stempel aus 2 Objekt(en) erstellen"],
       ["Add Box", "Box hinzufügen"],
       ["Change the layer layer-1", "Ebene layer-1 ändern"],
       ["Change the stroke width", "Konturstärke ändern"],
@@ -138,6 +145,13 @@ describe("the names of the steps in German", () => {
         "Prepare an order of 40 on 2 plates",
         "Auftrag über 40 Stück auf 2 Platten vorbereiten",
       ],
+      // The parts of paths, and a checkpoint brought back.
+      ["Fill 1 hole(s)", "1 Loch füllen"],
+      ["Fill 3 hole(s)", "3 Löcher füllen"],
+      ["Remove 1 subpath(s)", "1 Teilpfad entfernen"],
+      ["Remove 2 subpath(s)", "2 Teilpfade entfernen"],
+      ["Back to Zwischenstand 1", "Zurück zu Zwischenstand 1"],
+      ["Merge Gravur into Cut", "Gravur mit Cut zusammenführen"],
       ["Something new", "Something new"],
     ];
     for (const [english, german] of cases) {

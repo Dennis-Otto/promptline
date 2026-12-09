@@ -226,3 +226,35 @@ export function cropEdit(
     ],
   };
 }
+
+/**
+ * The step that gives a picture its background made clear, as a data URL of PNG: an
+ * engraved picture engraved again from it where it could be, else as it is now; null
+ * where it is no picture.
+ */
+export function backgroundEdit(
+  document: Document,
+  id: Id,
+  cleared: string,
+  engraved: string | null,
+): { label: string; operations: Operation[] } | null {
+  const picture = document.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const kept = picture.raster && engraved !== null;
+  return {
+    label: `Remove the background of ${picture.name}`,
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: {
+          src: kept ? engraved : cleared,
+          original: kept ? cleared : undefined,
+          raster: kept ? picture.raster : undefined,
+        },
+      },
+    ],
+  };
+}

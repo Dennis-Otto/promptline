@@ -104,10 +104,7 @@ describe("the page in German", () => {
     assert.equal(tool.attributes.title, "Rechteck (R)");
     assert.equal(tool.attributes["aria-label"], "Rechteck");
     assert.equal(zoom.attributes.title, "Vergrößern");
-    assert.equal(
-      field.attributes.placeholder,
-      "Zeichne eine Box von 10 × 8 cm …",
-    );
+    assert.equal(field.attributes.placeholder, "Zeichne eine Box 10 × 8 cm …");
   });
 
   it("shows the chat, the layers and a failure in German", () => {

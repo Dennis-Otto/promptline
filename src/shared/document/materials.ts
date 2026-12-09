@@ -9,6 +9,7 @@
  * of the kerf test tells the exact one.
  */
 
+import type { Surface } from "../camera/recognise.ts";
 import { type Document, DocumentError, type Process } from "./model.ts";
 import type { Operation } from "./operations.ts";
 
@@ -39,15 +40,51 @@ export function laserProblem(raw: unknown): string | null {
   return null;
 }
 
+/**
+ * A preset of the user's for a process of a material, besides its standard values,
+ * such as "Dark" for an engraving that burns deeper: its name and what the laser does,
+ * and for a cut the kerf where it has one of its own.
+ */
+export interface Preset {
+  readonly id: string;
+  readonly name: string;
+  readonly laser: Laser;
+  readonly kerf?: number;
+}
+
+/**
+ * An example photo of a material, which the recognition of a photo of the bed compares
+ * with: how the material looks on it, as the recognition measures it, where it came
+ * from, a small picture of it for the user, and when it was kept.
+ */
+export interface Sample {
+  readonly id: string;
+  readonly surface: Surface;
+  /**
+   * A photo of the bed, under the fill light at a known scale, or a picture file, of
+   * another light and no known scale, whose texture tells nothing.
+   */
+  readonly source: "bed" | "file";
+  /** A small picture of it, as a data URL of JPEG or PNG. */
+  readonly thumbnail: string;
+  /** When it was kept, as an ISO time. */
+  readonly taken: string;
+}
+
 /** A material with its name in each language and what the laser does on it. */
 export interface Material {
   readonly id: string;
   readonly name: { readonly en: string; readonly de: string };
   /** The thickness in mm, which the parameter thickness of a box can take. */
   readonly thickness: number;
+  /** The standard values of each process that the material has. */
   readonly laser: Partial<Record<Process, Laser>>;
   /** The width in mm that the laser burns away where it cuts; none for one it doesn't cut. */
   readonly kerf?: number;
+  /** The user's own presets of each process, besides the standard values. */
+  readonly presets?: Partial<Record<Process, readonly Preset[]>>;
+  /** The user's example photos of it, which the recognition of a photo compares with. */
+  readonly samples?: readonly Sample[];
 }
 
 const at = (power: number, speed: number, passes = 1): Laser => ({
@@ -203,7 +240,8 @@ export const MATERIALS: readonly Material[] = [
 /**
  * The step that sets the laser of each layer for a material, by the process of the
  * layer, and the kerf of each layer to cut; a layer whose process the material has no
- * values for keeps its own.
+ * values for keeps its own. The document keeps which material it is, by its id and its
+ * name, so that the layers offer its presets.
  */
 export function materialEdit(
   document: Document,
@@ -229,10 +267,22 @@ export function materialEdit(
       `${material.name[locale]} has no values for the processes of the layers.`,
     );
   }
-  return { label: `Set the material ${material.name.en}`, operations };
+  return {
+    label: `Set the material ${material.name.en}`,
+    operations: [
+      ...operations,
+      {
+        type: "set-material",
+        material: { id: material.id, name: material.name[locale] },
+      },
+    ],
+  };
 }
 
-/** A material by its id; null for one that Promptline doesn't know. */
-export function materialOf(id: string): Material | null {
-  return MATERIALS.find((each) => each.id === id) ?? null;
+/** A material by its id, of the library or else of those Promptline knows; null for none. */
+export function materialOf(
+  id: string,
+  library: readonly Material[] = MATERIALS,
+): Material | null {
+  return library.find((each) => each.id === id) ?? null;
 }

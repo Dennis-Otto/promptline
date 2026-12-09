@@ -34,6 +34,7 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 - Each chat runs **Claude Code** or **Codex**, chosen per chat with its model, through the command-line tool that you installed and signed in to with your own plan. Promptline stores no key of an AI service.
 - The agent draws and changes the document through the tools of Promptline: it creates and edits shapes, paths, text and layers, sets the operation of a layer, traces an image, generates one, checks the design for the machine and exports it.
 - It sees the canvas when it asks to: the tool `render_preview` gives it a picture of the canvas or of a part of it.
+- **A sketch by hand:** *Sketch* beside the paperclip opens a pad over the canvas, faint, or on blank paper, with a pen, lines, rectangles, ellipses and an eraser. The sketch goes with the message, and the agent reads it as a rough sketch: it draws cleanly what it means, where it lies in mm, rather than tracing it ([A sketch for the chat](mcp.md#a-sketch-for-the-chat)).
 - **Live or proposed:** by default the agent changes the canvas live, and every change can be undone like one by hand. In the proposal mode it shows the change before and after, and you take it or leave it.
 - **Variants side by side:** asked for variants, the agent lays two or three drafts side by side, A on the artboard and B and C each on a sheet like it to its right, and the view shows them all. A button above each, *Take Variant B*, keeps that one on the artboard and removes the others, in one step that undo takes back; "take B" in the chat does the same. Until then the export, the check and the price go by A alone.
 - The chats are saved in the project file, so the agent knows the history of a design when you open it again.
@@ -43,6 +44,8 @@ Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-s
 Selection, moving, scaling and rotating with exact values, the pen tool for paths, rectangles, ellipses, polygons and stars, text, boolean operations, offsets, alignment, layers and groups, guides and snapping, undo and redo of every step.
 
 The library of the "+" holds the icons of Lucide, free under the ISC licence: a word in English or German, such as *Herz*, finds them, and a click puts one into the drawing as the area that its lines cover, a filled outline to cut or engrave.
+
+It holds codes as well: *QR Code …* and *Barcode …* open a small sheet with a preview of the code as it engraves. A QR code says a text or a web address, a Wi-Fi network that a phone joins, or a contact card; a DataMatrix says a text, Code 128 a text of plain letters and digits, and EAN-13 the 12 or 13 digits of an article, with its digits beneath. Each comes as one filled path whose dark modules are merged into few closed outlines, so that the laser leaves no seam between them, in a size in mm with its quiet zone, and inverted for slate or anodised aluminium, which the laser makes lighter. The code stays editable: a double click, or *Edit Code …* in the inspector, opens its sheet again; the chat adds and changes codes with `add_code`.
 
 It holds your own templates too, for every project: *My Templates* keeps the selection, or the whole drawing, under a name with a small picture. A text that says `{Name}` and a parameter that is a number, such as the width of a sign, become its fields. A click on a template shows them, and Enter puts it in with what you typed, as a group named after it, in one step. The pencil renames a template and the bin deletes it; the chat takes one as well, as in "Take my template Door sign with the name Probe".
 
@@ -63,22 +66,28 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 - **Device profiles** for the X1 and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
 - **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand, and Studio's project format, `.xs`, which *Open in xTool Studio* writes.
 - **And back:** a project of xTool Studio opens in Promptline, by *Open*, by *Import*, dropped onto the window or sent in the chat (`import_xs`). Its paths, lines, rectangles, circles, pictures and the outlines of its texts come in where Studio draws them, with a layer for each process and the power, speed and passes of its profiles, its groups and the working area of its machine; what Promptline doesn't read, such as a text without outlines, it names.
+- **Drawings from other programs:** an SVG filled by the rule of even and odd, in an attribute, a style or the rule of a class, keeps its holes open. Promptline turns each part inside an odd number of others against its outline, so that the canvas, the SVG and the project of xTool Studio, which fill by the winding, leave the holes open, and every inner outline stays a line to cut; a project of xTool Studio filled by even and odd comes in the same way. On a layer that cuts or scores, a drawing comes in as lines without a fill. *Clean Up Paths* in the context menu of paths, or `normalize_paths` in the chat, does the same for paths that are there already, joins open parts whose ends meet, and takes away lines that lie on others, so that the laser runs along each line once; right after it, it checks that none is left.
 
 ### AI features for making things
 
 | Feature | What you ask | What happens |
 | --- | --- | --- |
 | Sticker contour | "Make stickers of these" | a cut contour at a distance around each motif, for the C1 |
+| Rubber stamp | "Make a stamp of this" | *As Stamp …* in the context menu: the design mirrored, raised in a frame at a margin whose rest is engraved away, the frame cut with a notch for the top of the handle, on Stamp rubber, in one step (`make_stamp`) |
 | Fabrication check | "Is this ready for the laser?" | open paths, double lines, details finer than the kerf, overlaps, objects outside the working area |
 | Boxes and joints | "A box 10 × 8 × 5 cm of 3 mm poplar" | the parts with finger joints, compensated for the kerf |
 | Nesting | "Fit these on one sheet" | the parts arranged on the material with the least waste |
+| Inlays | "Inlay this star in walnut" | each shape a pocket in the base plate and an insert of the second material, the kerf of each made up for in its outline and a fit from tight to loose; corners too sharp for the beam rounded by its radius; small engraved numbers pair them; the inserts nested live onto a plate of their own, all as one step (`make_inlay`) |
 
 ### Images
 
-- **Tracing:** a photo or a sketch becomes clean paths, in black and white or in colour.
+- **Tracing:** a photo or a sketch becomes clean paths, in black and white or in colour. A picture of few pixels is traced at its own pixels made up to four times larger, so that its edges run between them: a circle comes out as a true circle, and curves and arcs come without the steps of the pixels. Where steps are left, the chat hears of them.
+- **Backgrounds:** *Remove Background* in the inspector or the context menu of a picture, or `remove_background` in the chat, makes its plain background clear here on the computer, at once and without the picture model: white, near-uniform or any colour that its edge shares, from the edges inwards, so that the inside of a letter stays, with a soft line between them. A picture of few pixels can be made up to four times larger first.
+- **Depth maps:** *Make Depth Map* in the inspector or the context menu of a picture, or `make_depth_map` in the chat, makes a depth map for relief engraving: a picture in grey of how near each point is, near white and far black, right above the picture and as large, which it covers on the canvas, engraved in grey, so that the laser burns the far parts deepest; the picture stays, no longer engraved. [Depth Anything V2 Small](https://huggingface.co/onnx-community/depth-anything-v2-small), free under the Apache License 2.0, estimates it here on the computer in a few seconds, in a worker of the window. Promptline downloads the model once, 27 MB, when the first depth map is made, never before, and keeps it only where its SHA-256 is the one it expects; the bar above the canvas shows how far the download came. Where the result isn't good enough, *Remake with Picture Model* in the bar, the inspector or the context menu has the picture model of the chat draw it instead, in its place, and *Remake on This Computer* goes back.
+- **Smoothing:** *Smooth Paths* in the context menu of paths, or `smooth_path` in the chat, makes the steps of pixels and jagged lines smooth curves, true arcs and circles within a tolerance in mm. Corners stay corners, and a part that would stray farther than the tolerance, a small one, and teeth or battlements stay as they are, so that no pattern is lost.
 - **Generating:** the tool `generate_image` makes an image from a prompt, which the agent can trace next. It works with any provider; the first is the image generation of Codex, `$imagegen`, through the ChatGPT plan of the user, and API keys of OpenAI or Google can follow as plugins. Claude has no image model of its own, so a chat with Claude uses the same tool.
 - **Layered pictures:** a picture becomes 2 to 6 sheets of plywood to cut and stack, by even steps of brightness or by its own tones. The lowest is a full plate, each higher one has more of the dark cut away, and all share one frame with the number of the sheet engraved in a corner. The sheet shows them stacked in the colours of the material before it makes them; the chat uses `make_layered_picture`.
-- **Raster engraving:** a photo prepared for the laser, in greyscale and dithered, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others.
+- **Raster engraving:** a photo prepared for the laser, in greyscale and dithered, with Floyd–Steinberg, Jarvis–Judice–Ninke, Stucki and others, or as a halftone of round dots. Its brightness, contrast, gamma and sharpen follow sliders live and stay on the picture, and Compare shows every method side by side as it engraves on the material before the user picks one.
 
 ### Other agents
 
@@ -107,6 +116,7 @@ Professional, calm and technical, like an editor of the Mac with the precision o
 | Agents | the command-line tools of Claude Code and Codex, as processes of their own | the plans of the user, and no AI library inside the app |
 | Tools for agents | one MCP server of the app | the same tools for the chat and for other clients |
 | Project file | a zip with the document as JSON, its images and its chats | one file that keeps a design and its history |
+| Long work | a thread of its own beside the main process, for packing a project, its copy after a crash and the checks of a large design | the window keeps answering while a project of many MB is packed, and Windows never calls it frozen |
 
 A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, so that what you see is what the machine gets.
 
@@ -114,6 +124,7 @@ A test compares the drawing of CanvasKit with the exported SVG, pixel by pixel, 
 
 - The core, the document, the operations, the geometry, the export, the MCP server and the agent bridge, is tested with every line, branch and function covered.
 - The window is tested end to end with Playwright in Electron, and by the comparison of pixels.
+- An end-to-end test opens two large projects with pictures and long chats, switches between their tabs and saves one, and fails where a tab takes long to show or the main process stops answering.
 - Every pull request builds the installers on Windows, macOS and Linux and starts the installed app, and every release carries them, attested, from which the installed app updates itself.
 - The interface speaks English and German.
 

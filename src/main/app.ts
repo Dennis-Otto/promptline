@@ -30,12 +30,24 @@ import {
   logged,
   missedTurns,
   sessionOf,
+  thumbOf,
   withSession,
 } from "../shared/chat-log.ts";
+import type { DepthLook } from "../shared/depth-look.ts";
+import { leanDocument } from "../shared/document/check.ts";
 import { relinker } from "../shared/document/constraints.ts";
-import { documentFrom, unpackProjectFile } from "../shared/document/file.ts";
+import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
-import { type Document, MAX_PLATES } from "../shared/document/model.ts";
+import {
+  DEPTH_METHODS,
+  type DepthMethod,
+  type Document,
+  type Id,
+  MAX_PLATES,
+} from "../shared/document/model.ts";
+import type { PersonalResult } from "../shared/document/personal-job.ts";
+import { personalRequest } from "../shared/document/personalize.ts";
+import { nestParts, platesOf } from "../shared/document/plates.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -46,6 +58,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import { KEY_PROVIDERS, type KeyProvider } from "../shared/keys.ts";
+import type { NestLook } from "../shared/nest-look.ts";
 import {
   lookDpi,
   type NotifyStatus,
@@ -54,6 +67,7 @@ import {
   phoneCanvas,
   turnNote,
 } from "../shared/phone.ts";
+import { slideOf, withChoice, withChosen } from "../shared/picture-choice.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -62,7 +76,13 @@ import {
   type Settings,
   startMachineOf,
 } from "../shared/settings.ts";
-import { autoModel } from "./agents/auto-model.ts";
+import { pngSize, sketchNoteOf, withSketches } from "../shared/sketch.ts";
+import {
+  autoModel,
+  FAST_MODEL,
+  offeredReplies,
+  quickReply,
+} from "./agents/auto-model.ts";
 import {
   CLAUDE_ENVIRONMENT,
   ClaudeChat,
@@ -72,6 +92,8 @@ import {
 import {
   codexHome,
   codexProgram,
+  keptProgram,
+  namedFirst,
   windowsCodexPackage,
 } from "./agents/codex.ts";
 import {
@@ -82,11 +104,21 @@ import {
 } from "./agents/codex-chat.ts";
 import { readiness } from "./agents/readiness.ts";
 import { Steering, steerPrompt } from "./agents/steer.ts";
+import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
+import {
+  ChatPictures,
+  fileKey,
+  type PictureCodec,
+  SLIDE_PIXELS,
+  shrinker,
+} from "./chat-pictures.ts";
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { confirmBounds, windowConfirms } from "./confirm.ts";
+import { makeDepthMap } from "./depth-maps.ts";
+import { DepthModel, depthModelSpec } from "./depth-model.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import {
   TAB_COMMANDS,
@@ -96,14 +128,30 @@ import {
 } from "./document-tabs.ts";
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
-import { pageGeometry, pageKerf, pagePicture } from "./geometry.ts";
+import {
+  pageCompare,
+  pageGeometry,
+  pageKerf,
+  pagePicture,
+} from "./geometry.ts";
 import { iconLibrary } from "./icons.ts";
+import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
 import { linksOf, loadLinks, withLinks } from "./links.ts";
+import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
+import { livePause } from "./mcp/run-tools.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
-import { type BedLaser, TOOLS } from "./mcp/tools.ts";
+import { AGENT_PIXELS, type BedLaser, TOOLS } from "./mcp/tools.ts";
+import {
+  inProcessThread,
+  Nesting,
+  nestShown,
+  personalShown,
+  threadOf,
+} from "./nesting.ts";
 import { askPage } from "./page.ts";
+import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { PhoneControl } from "./phone/control.ts";
 import { homeAssistantOf, pushNote } from "./phone/notify.ts";
 import { PairedPhones } from "./phone/phones.ts";
@@ -116,6 +164,7 @@ import {
   type PictureHost,
   pickedPlace,
   pictureUrl,
+  standInPictures,
 } from "./pictures.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
 import {
@@ -134,8 +183,8 @@ import {
   writeRecent,
 } from "./recent.ts";
 import { readRecipes, writeRecipes } from "./recipe-file.ts";
-import { keepRecovery, RECOVERY_INTERVAL, recoveryFile } from "./recovery.ts";
-import { newProblems, reviewPrompt } from "./review.ts";
+import { RECOVERY_INTERVAL, recoveryFile, recoveryKeeper } from "./recovery.ts";
+import { reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import { TemplateLibrary } from "./templates.ts";
 import {
@@ -151,6 +200,7 @@ import {
   readPlacement,
   writePlacement,
 } from "./window-state.ts";
+import { inlineWork, type Work } from "./work/jobs.ts";
 import { laserHandlers } from "./x1/ipc.ts";
 import type { Laser } from "./x1/laser.ts";
 import { launchDetached, openInXtool } from "./xtool.ts";
@@ -174,6 +224,8 @@ export type ElectronApi = Pick<
   | "shell"
 > & {
   autoUpdater: Updater;
+  /** The codec of pictures, which makes the small pictures of the chat for the phone; none in the tests. */
+  nativeImage?: PictureCodec;
 };
 
 export interface AppPaths {
@@ -204,6 +256,16 @@ export interface AppPaths {
   sample?: string;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
   phones?: string;
+  /**
+   * The worker that nests beside the main process, dist/main/nest-worker.cjs; without
+   * it, the main process nests itself, a slice at a time.
+   */
+  nestWorker?: string;
+  /**
+   * The folder of the models that the app downloads, such as that of depth maps;
+   * without it, the app makes depth maps with the picture model alone.
+   */
+  models?: string;
 }
 
 /** The height of the title bar that the page draws, in pixels. */
@@ -277,8 +339,8 @@ export interface RecentMenu {
 export type AppCommand = ProjectCommand | TabCommand;
 
 /**
- * The items of the menu File, which run a command of the project, and open the sheet
- * of the xTool devices where the window can.
+ * The items of the menu File, which run a command of the project, and open the sheets
+ * of the xTool devices and of the materials where the window can.
  */
 export function fileMenu(
   run: (command: AppCommand) => void,
@@ -287,6 +349,7 @@ export function fileMenu(
   showDevices?: () => void,
   prepareOrder?: () => void,
   showPhone?: () => void,
+  showMaterials?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -356,6 +419,9 @@ export function fileMenu(
       ? [{ label: text("order.menu"), click: prepareOrder }]
       : []),
     ...(showDevices ? [{ label: text("laser.menu"), click: showDevices }] : []),
+    ...(showMaterials
+      ? [{ label: text("materials.menu"), click: showMaterials }]
+      : []),
     ...(showPhone ? [{ label: text("phone.menu"), click: showPhone }] : []),
     { type: "separator" },
     {
@@ -391,9 +457,18 @@ export function appMenu(
   reportProblem?: () => void,
   prepareOrder?: () => void,
   showPhone?: () => void,
+  showMaterials?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
-    ...fileMenu(run, text, recent, showDevices, prepareOrder, showPhone),
+    ...fileMenu(
+      run,
+      text,
+      recent,
+      showDevices,
+      prepareOrder,
+      showPhone,
+      showMaterials,
+    ),
     { type: "separator" },
     {
       label: text("file.settings"),
@@ -424,6 +499,7 @@ export function menuBar(
   reportProblem?: () => void,
   prepareOrder?: () => void,
   showPhone?: () => void,
+  showMaterials?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -452,7 +528,15 @@ export function menuBar(
     {
       label: text("file.file"),
       submenu: [
-        ...fileMenu(run, text, recent, showDevices, prepareOrder, showPhone),
+        ...fileMenu(
+          run,
+          text,
+          recent,
+          showDevices,
+          prepareOrder,
+          showPhone,
+          showMaterials,
+        ),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.
         { role: "close", accelerator: "Shift+Cmd+W" },
@@ -638,6 +722,11 @@ export function startApp(
   >,
   // The errors of the app, kept on this computer for a report the user reads first.
   problems: Problems = new Problems(null),
+  // Who does the long work, such as packing a large project, off the main process;
+  // the main process itself in the tests.
+  work: Work = inlineWork,
+  // The user's library of materials, which holds for every project.
+  materials: MaterialStore = new MaterialStore(null),
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -837,7 +926,24 @@ export function startApp(
     // Each window draws the document again after each step, and shows the title of
     // the project; on macOS the window marks its changes and its file too.
     let recent = paths.recent ? readRecent(paths.recent) : [];
+    // The nesting, beside the main process, and the drawing as the way that it tries
+    // now lays it, which each window and the phone show until its step comes.
+    const nestWorker = paths.nestWorker;
+    const nesting = new Nesting(
+      nestWorker ? () => threadOf(nestWorker) : () => inProcessThread(),
+    );
+    let looking: Document | null = null;
+    const showLook = (look: NestLook | null) => {
+      looking = look?.document ?? null;
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("nest-progress", look);
+      }
+    };
     const changed = (document: Document) => {
+      // A step of the drawing ends the nesting of the drawing before it.
+      if (nesting.drawing && nesting.drawing !== document) {
+        nesting.cancel();
+      }
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("document-changed", document);
         window.webContents.send("project-changed", project?.title);
@@ -952,18 +1058,61 @@ export function startApp(
     const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which add_picture and import_svg alone may read.
     const attached = attachedFiles();
+    // The pictures of the chat for the phone, small as the codec of Electron makes them.
+    const shrink = shrinker(electron.nativeImage);
+    const shownPictures = new ChatPictures(attached.read, (bytes) =>
+      shrink(bytes),
+    );
     // The pictures that Codex makes for the chat, through the user's ChatGPT.
     const pictureHost: PictureHost = {
-      program: () =>
-        codexProgram(platform, environment, existsSync, windowsCodexPackage),
+      program: namedFirst(
+        environment,
+        existsSync,
+        keptProgram(
+          () =>
+            codexProgram(
+              platform,
+              environment,
+              existsSync,
+              windowsCodexPackage,
+            ),
+          existsSync,
+        ),
+      ),
       spawn: agents
         ? (args, program) => agents.spawn(args, program)
         : undefined,
-      home: codexHome(environment),
+      // Asked anew for each job, as the end-to-end test sets it while the app runs.
+      get home() {
+        return codexHome(environment);
+      },
       attached,
+      // The new pictures go into the chat, which keeps each by its file, its key and a
+      // small preview, for the slideshow of each window and of the phone.
       show: (pictures) => {
+        const shown = pictures.map(({ path: file }) => {
+          const bytes = attached.read(file);
+          const small = shrink(bytes, SLIDE_PIXELS);
+          return {
+            path: file,
+            // By its bytes, so that a choice by the key names this picture alone.
+            key: fileKey(bytes),
+            ...(small
+              ? {
+                  thumb: `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`,
+                }
+              : {}),
+          };
+        });
+        chatLog = logged(chatLog, { type: "pictures", pictures: shown });
         for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", { type: "pictures", pictures });
+          window.webContents.send("chat-event", {
+            type: "pictures",
+            pictures: shown.map((picture, at) => ({
+              ...picture,
+              url: pictures[at]?.url,
+            })),
+          });
         }
       },
     };
@@ -975,28 +1124,18 @@ export function startApp(
     });
     // The user's templates, for the sheet of the library and the agents alike.
     const templates = new TemplateLibrary(paths.templates ?? null);
-    // A server that can't start leaves the app running, and the chat says why.
-    const served = mcp({
-      history,
-      clients,
-      allowed,
-      changed,
-      geometry: askGeometry,
-      picture: askPicture,
-      attachment: attached.read,
-      origin: attached.origin,
-      icons: iconLibrary(path.join(paths.renderer, "icons.json")),
-      templates,
-      // Each window shows what a nesting tries, until its step comes.
-      progress: (look) => {
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("nest-progress", look);
-        }
-      },
-      // No pictures where the chat says so.
-      generate: async (prompt, count, from) =>
-        settings.pictureModel === "off"
-          ? { why: text("pictures.off") }
+    // New pictures from the picture model that the user chose, none where it is off;
+    // the file of a test in its place, so that no test asks a real one.
+    const generate = async (
+      prompt: string,
+      count: number,
+      from: readonly string[],
+    ) => {
+      const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
+      return settings.pictureModel === "off"
+        ? { why: text("pictures.off") }
+        : standIn
+          ? standInPictures(pictureHost, standIn, prompt)
           : settings.pictureModel === "openai"
             ? keyPictures(
                 pictureHost,
@@ -1006,8 +1145,96 @@ export function startApp(
                 count,
                 from,
               )
-            : chatPictures(pictureHost, prompt, count, from),
+            : chatPictures(pictureHost, prompt, count, from);
+    };
+    // The model of depth maps, downloaded at the first one; each window shows how a
+    // depth map comes along, above its canvas.
+    const modelFolder = paths.models;
+    const depthModel = modelFolder
+      ? new DepthModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => depthModelSpec(environment),
+        )
+      : undefined;
+    const showDepth = (look: DepthLook | null) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("depth-progress", look);
+      }
+    };
+    const depthHost = {
+      history,
+      geometry: askGeometry,
+      depthModel,
+      generate,
       pictureJobs,
+      attachment: attached.read,
+      pictureModel: () => settings.pictureModel,
+      showDepth,
+    };
+    // A depth map of the window's button, as one step of the user: its id, or the job
+    // of the picture model that draws it; null where none came, as the window shows.
+    ipcMain.handle("depth-map", async (_event, request: unknown) => {
+      const { id, method, invert } = (request ?? {}) as Record<string, unknown>;
+      if (typeof id !== "string" || !(id in history.document.objects)) {
+        return null;
+      }
+      try {
+        return await makeDepthMap(
+          depthHost,
+          {
+            id,
+            method: DEPTH_METHODS.includes(method as DepthMethod)
+              ? (method as DepthMethod)
+              : "local",
+            invert: invert === true ? true : undefined,
+          },
+          (label, operations) =>
+            changed(
+              history.commit({ label, author: { kind: "user" }, operations }),
+            ),
+        );
+      } catch {
+        return null;
+      }
+    });
+    // The bytes of the model for the worker of the window, which estimates the depth;
+    // null where it isn't there and doesn't download.
+    ipcMain.handle("depth-model", async () => {
+      try {
+        return (await depthModel?.bytes()) ?? null;
+      } catch {
+        return null;
+      }
+    });
+    // A server that can't start leaves the app running, and the chat says why.
+    const served = mcp({
+      history,
+      clients,
+      allowed,
+      changed,
+      // Each change of run_tools shows on the canvas a moment before the next.
+      drawn: livePause,
+      geometry: askGeometry,
+      picture: askPicture,
+      // The raster methods side by side, which the window's sheet Compare shows too.
+      compare: pageCompare(ipcMain, pageWindow),
+      attachment: attached.read,
+      origin: attached.origin,
+      icons: iconLibrary(path.join(paths.renderer, "icons.json")),
+      templates,
+      materials,
+      // Each window and the phone show what a nesting tries, until its step comes.
+      progress: showLook,
+      nesting,
+      // No pictures where the chat says so.
+      generate,
+      pictureJobs,
+      // The pictures of the chat, small, as the agent sees them.
+      preview: (bytes) => shrink(bytes, AGENT_PIXELS),
+      depthModel,
+      pictureModel: depthHost.pictureModel,
+      showDepth,
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
@@ -1026,6 +1253,7 @@ export function startApp(
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
       cutter,
+      work,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
       console.warn("The MCP server didn't start:", error);
@@ -1080,6 +1308,9 @@ export function startApp(
     // phone keeps or takes back; none once the chat goes on, or goes with its tab.
     let openTurn: { count: number; client: "Claude Code" | "Codex" } | null =
       null;
+    // The keys of the problems that the check gave the agent back in this chat, which
+    // it never gives again.
+    const told = new Set<string>();
     chatHolder = {
       get: () => chatLog,
       set: (log: ChatLog) => {
@@ -1087,6 +1318,7 @@ export function startApp(
         claude?.close();
         chatLog = log;
         openTurn = null;
+        told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-replaced", log);
         }
@@ -1133,17 +1365,17 @@ export function startApp(
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
     // Whether Claude Code and Codex are there and signed in, for the setup of the first start.
-    ipcMain.handle("agent-readiness", () =>
+    ipcMain.handle("agent-readiness", async () =>
       agents
         ? readiness(
             (args, program) => agents.spawn(args, program),
             settings.claudeCommand,
-            pictureHost.program(),
+            await pictureHost.program(),
           )
         : { claude: "missing", codex: "missing" },
     );
     ipcMain.handle("chat-models", async () => {
-      const program = pictureHost.program();
+      const program = await pictureHost.program();
       if (!(program && agents)) {
         return { codex: null };
       }
@@ -1172,6 +1404,16 @@ export function startApp(
       turn?.abort();
     };
     ipcMain.handle("chat-stop", stopTurn);
+    // The try of the turn that runs, which "Try again" ends, for the turn to send its
+    // message once more, where the agent hung.
+    let attempt: { readonly stop: AbortController; retry: boolean } | null =
+      null;
+    ipcMain.handle("chat-retry", () => {
+      if (attempt) {
+        attempt.retry = true;
+        attempt.stop.abort();
+      }
+    });
     // The message of the chat that runs: what the user writes meanwhile, which its
     // agent reads at its next step, and how the chat shows each.
     let steering: {
@@ -1180,9 +1422,57 @@ export function startApp(
     } | null = null;
     // A message written while the agent works, for it to read at its next step; false
     // where no message runs, which the page then sends as one of its own.
+    // The picture that the user chose of a slideshow, as the chat shows it, with the
+    // chip of the message; the agent gets its file, or where the app no longer has it,
+    // as after a restart, its preview saved as a file of the chat. Null for a picture
+    // that the chat doesn't show, so that no other file reaches the agent.
+    const chosenPicture = (raw: unknown) => {
+      const wanted = (raw ?? {}) as { path?: unknown; thumb?: unknown };
+      const choice =
+        typeof wanted.path === "string"
+          ? slideOf(chatLog, { path: wanted.path })
+          : null;
+      if (!choice || !agents) {
+        return null;
+      }
+      let file = choice.path;
+      try {
+        attached.read(file);
+      } catch {
+        if (choice.thumb) {
+          // A JPEG or a PNG, as its data URL says.
+          const type = choice.thumb.slice(11, choice.thumb.indexOf(";"));
+          [file] = agents.attachments([
+            {
+              name: `picture-${choice.number}.${type}`,
+              data: new Uint8Array(
+                Buffer.from(
+                  choice.thumb.slice(choice.thumb.indexOf(",") + 1),
+                  "base64",
+                ),
+              ),
+            },
+          ]) as [string];
+          attached.add(file);
+        }
+      }
+      const thumb = thumbOf(wanted.thumb);
+      const chip: LoggedChip = {
+        name: text("chat.choiceChip", { number: choice.number }),
+        ...(thumb ? { thumb } : {}),
+        key: choice.key,
+      };
+      return { choice, file, chip };
+    };
     ipcMain.handle(
       "chat-steer",
-      (_event, id: unknown, prompt: unknown, pointed: unknown) => {
+      (
+        _event,
+        id: unknown,
+        prompt: unknown,
+        pointed: unknown,
+        picked: unknown,
+      ) => {
         if (
           !steering ||
           typeof id !== "string" ||
@@ -1192,17 +1482,25 @@ export function startApp(
           return false;
         }
         const references = referencesOf(pointed);
+        const chosen = chosenPicture(picked);
         steering.shown.set(id, {
           prompt: prompt.trim(),
-          chips: references.map(({ name, kind }) => ({ name, kind })),
+          chips: [
+            ...references.map(({ name, kind }) => ({ name, kind })),
+            ...(chosen ? [chosen.chip] : []),
+          ],
         });
+        const asked = withReferences(prompt.trim(), references);
         steering.steers.add({
           id,
           prompt:
-            withReferences(prompt.trim(), references) +
+            (chosen ? withChoice(asked, chosen.choice, chosen.file) : asked) +
             languageNote(messageLanguage(prompt, locale)) +
             REPLIES_NOTE,
         });
+        if (chosen) {
+          chatLog = withChosen(chatLog, chosen.choice);
+        }
         return true;
       },
     );
@@ -1210,7 +1508,13 @@ export function startApp(
     // Codex, and the page shows each event.
     ipcMain.handle(
       "chat",
-      async (event, prompt: unknown, raw: unknown, pointed: unknown) => {
+      async (
+        event,
+        prompt: unknown,
+        raw: unknown,
+        pointed: unknown,
+        picked: unknown,
+      ) => {
         const files = attachmentsOf(raw, text);
         if (
           !agents ||
@@ -1220,6 +1524,7 @@ export function startApp(
           return;
         }
         const references = referencesOf(pointed);
+        const chosen = chosenPicture(picked);
         // What the agent says, its answers to send next beside its message.
         const emit = (raw: unknown) => {
           const chat = withReplies(raw);
@@ -1230,18 +1535,34 @@ export function startApp(
         const agent: ChatAgent = settings.chatAgent;
         openTurn = null;
         const missed = missedTurns(chatLog, agent);
+        // The pictures sent, by their keys, which the phone loads them by.
+        const keys = (Array.isArray(files) ? files : []).map((file) =>
+          /\.(png|jpe?g|gif|webp)$/i.test(file.name)
+            ? fileKey(file.data)
+            : null,
+        );
+        // The answers that the agent offered last, which a click sends as they are.
+        const offered = offeredReplies(chatLog);
         chatLog = logged(chatLog, {
           type: "user",
           agent,
           prompt: prompt.trim(),
           chips: [
             ...references.map(({ name, kind }) => ({ name, kind })),
-            ...(Array.isArray(files) ? files : []).map(({ name, thumb }) => ({
-              name,
-              thumb,
-            })),
+            ...(Array.isArray(files) ? files : []).map(
+              ({ name, thumb }, at) => ({
+                name,
+                thumb,
+                key: keys[at],
+              }),
+            ),
+            ...(chosen ? [chosen.chip] : []),
           ],
         });
+        // The slideshow of a picture chosen folds, in the window and on the phone.
+        if (chosen) {
+          chatLog = withChosen(chatLog, chosen.choice);
+        }
         if (typeof files === "string") {
           emit({ type: "error", message: files });
           return;
@@ -1254,7 +1575,7 @@ export function startApp(
           });
           return;
         }
-        const codex = agent === "codex" ? pictureHost.program() : null;
+        const codex = agent === "codex" ? await pictureHost.program() : null;
         if (agent === "codex" && !codex) {
           emit({ type: "error", message: text("chat.noCodexApp") });
           return;
@@ -1294,6 +1615,12 @@ export function startApp(
           attached.add(saved);
         }
         const own = paths.slice(0, files.length);
+        own.forEach((file, at) => {
+          const key = keys[at];
+          if (key) {
+            shownPictures.add(key, file);
+          }
+        });
         const linkPaths = new Map(
           linked.map((link, at) => [
             link.url,
@@ -1304,21 +1631,24 @@ export function startApp(
         const before = history.steps.length;
         const drawn = history.document;
         let done = false;
-        // The model of the message, where the chat leaves it to the message.
-        const model =
+        // The model of the message, where the chat leaves it to the message. A click on
+        // an answer that only goes on with what is there goes fast, where the process
+        // takes another model without a restart: the default of Claude Code has no
+        // alias to go back to, and a new process takes longer than the fast model saves.
+        const asked = { prompt, followUp: resumed !== null, files: all.length };
+        const quick = quickReply(asked, offered);
+        const usual =
           settings.claudeModel === "auto"
-            ? autoModel({
-                prompt,
-                followUp: resumed !== null,
-                files: all.length,
-              })
+            ? autoModel(asked)
             : settings.claudeModel;
+        const model = quick && usual !== "" ? FAST_MODEL : usual;
         // The pictures of the message go with its first turn only.
-        let images = paths.filter((file) =>
-          /\.(png|jpe?g|gif|webp)$/i.test(file),
-        );
+        let images = [
+          ...paths.filter((file) => /\.(png|jpe?g|gif|webp)$/i.test(file)),
+          ...(chosen ? [chosen.file] : []),
+        ];
         // A turn of the agent of this message, in its session as it is now.
-        const ask = (message: string) =>
+        const ask = (message: string, signal: AbortSignal) =>
           agent === "codex"
             ? askCodex(
                 (args) =>
@@ -1330,11 +1660,11 @@ export function startApp(
                   url: running.url,
                   session: sessionOf(chatLog, agent),
                   model: settings.codexModel,
-                  effort: settings.chatEffort,
+                  effort: quick ? "low" : settings.chatEffort,
                   images,
                 },
                 text,
-                stopping.signal,
+                signal,
                 steers,
               )
             : (claude as ClaudeChat).turn(
@@ -1350,17 +1680,36 @@ export function startApp(
                   effort: settings.chatEffort,
                 },
                 text,
-                stopping.signal,
+                signal,
                 steers,
               );
         // Every message of the turn in the language that the user writes in, the last
         // with answers for the user to send next.
         const language =
           languageNote(messageLanguage(prompt, locale)) + REPLIES_NOTE;
+        // The sketches drawn in the chat, with where each lies on the artboard.
+        const sketches = files.flatMap((file, at) => {
+          const note = sketchNoteOf(file.sketch);
+          return note
+            ? [{ path: own[at] as string, note, size: pngSize(file.data) }]
+            : [];
+        });
         let message =
           missed +
           withLinks(
-            withAttachments(withReferences(prompt.trim(), references), own),
+            withSketches(
+              withAttachments(
+                chosen
+                  ? withChoice(
+                      withReferences(prompt.trim(), references),
+                      chosen.choice,
+                      chosen.file,
+                    )
+                  : withReferences(prompt.trim(), references),
+                own,
+              ),
+              sketches,
+            ),
             links,
             linkPaths,
           ) +
@@ -1371,7 +1720,25 @@ export function startApp(
         let checked = false;
         for (;;) {
           done = false;
-          for await (const chat of ask(message)) {
+          // A try of its own, which the user may end to try again where it hangs.
+          const tried = { stop: new AbortController(), retry: false };
+          attempt = tried;
+          const steps = history.steps.length;
+          for await (const chat of watchdog(
+            ask(message, AbortSignal.any([stopping.signal, tried.stop.signal])),
+            // How long it may say nothing before the chat offers to try again;
+            // shorter for the walks of the tests, read at each try.
+            Number(environment.PROMPTLINE_STALL_MS) || STALL_AFTER,
+          )) {
+            // That it says nothing goes to the window alone, as what a try that the
+            // user ended says as it ends.
+            if (chat.type === "stalled") {
+              event.sender.send("chat-event", chat);
+              continue;
+            }
+            if (tried.retry) {
+              continue;
+            }
             if (chat.type === "steered") {
               steered(chat.id);
               continue;
@@ -1382,8 +1749,13 @@ export function startApp(
             done ||= chat.type === "done";
             emit(chat);
           }
+          attempt = null;
           if (stopping.signal.aborted) {
             break;
+          }
+          if (tried.retry) {
+            message = retryMessage(message, history.steps.length !== steps);
+            continue;
           }
           const late = steers.take();
           if (late.length > 0) {
@@ -1394,13 +1766,25 @@ export function startApp(
             images = [];
             continue;
           }
+          // Off the main process, as the check of a large design takes long.
+          const after = history.document;
           const problems =
-            !checked && done && settings.selfCheck
-              ? newProblems(drawn, history.document, settings.machines)
+            !checked && done && settings.selfCheck && drawn !== after
+              ? await work.run("newProblems", {
+                  before: leanDocument(drawn),
+                  after: leanDocument(after),
+                  machines: settings.machines,
+                  told: [...told],
+                })
               : [];
           checked = true;
           if (problems.length === 0) {
             break;
+          }
+          for (const problem of problems) {
+            for (const place of problem.places) {
+              told.add(place.key);
+            }
           }
           event.sender.send("chat-event", {
             type: "review",
@@ -1439,8 +1823,13 @@ export function startApp(
     // The user's X1: found, paired by its button, and its photos of the bed, which a
     // phone asks for too.
     const phoneLaser = laser
-      ? laserHandlers(ipcMain, laser, history, changed, (move) =>
-          dialogs.measure(move),
+      ? laserHandlers(
+          ipcMain,
+          laser,
+          history,
+          changed,
+          (move) => dialogs.measure(move),
+          materials.list.bind(materials),
         )
       : null;
     // The user's C1: found, paired by its button, and its last scan of the mat.
@@ -1472,12 +1861,157 @@ export function startApp(
         return (error as Error).message;
       }
     });
+    // The nesting of the window's button, beside the main process: each way that it
+    // tries shows, its result is one step of the user, and Escape ends it.
+    ipcMain.handle("nest", async (_event, request: unknown) => {
+      const { ids, turn } = (request ?? {}) as Record<string, unknown>;
+      const document = history.document;
+      const found = (Array.isArray(ids) ? ids : []).filter(
+        (id): id is Id => typeof id === "string" && id in document.objects,
+      );
+      let result: { left: number; plates: number } | null = null;
+      await nestShown(
+        nesting,
+        history,
+        { parts: nestParts(document, found), turn: turn === true },
+        (look) =>
+          showLook(
+            look && look.kind === "nesting" ? { ...look, window: true } : look,
+          ),
+        (made) => {
+          result = { left: made.left, plates: made.plates };
+          if (made.operations.length > 0) {
+            changed(
+              history.commit({
+                label: made.label,
+                author: { kind: "user" },
+                operations: made.operations,
+              }),
+            );
+          }
+        },
+      );
+      return result;
+    });
+    ipcMain.handle("nest-cancel", () => nesting.cancel());
+    // The inlay of the window's sheet: the step that the page made, its inserts nested
+    // beside the main process with each way shown, and all of it one step of the user,
+    // which Escape keeps without the nesting.
+    ipcMain.handle("inlay", async (_event, request: unknown) => {
+      const { label, operations } = (request ?? {}) as Record<string, unknown>;
+      if (typeof label !== "string" || !Array.isArray(operations)) {
+        return { refused: "An inlay needs a label and a list of operations." };
+      }
+      try {
+        const outcome = await inlayShown(
+          nesting,
+          history,
+          { label, operations },
+          (look) =>
+            showLook(
+              look && look.kind === "nesting"
+                ? { ...look, window: true }
+                : look,
+            ),
+          (step, made) =>
+            changed(
+              history.commit({
+                label: step,
+                author: { kind: "user" },
+                operations: made,
+              }),
+            ),
+        );
+        return outcome.kind === "cancelled"
+          ? null
+          : { nested: outcome.nested, plates: platesOf(history.document) };
+      } catch (error) {
+        // A DocumentError, or the TypeError of an operation that is no operation.
+        return { refused: (error as Error).message };
+      }
+    });
+    // A series of names of the window's sheet: what becomes of each name, which the
+    // sheet shows before anything is made, from the work thread; then the series
+    // itself, made and nested beside the main process as one step of the user, each
+    // copy and each way shown as it comes. Escape ends it, and nothing changes.
+    const systemFont = (family: string) => fonts.bytes(family);
+    ipcMain.handle("personalize-plan", async (_event, raw: unknown) => {
+      const ask = windowAskOf(raw);
+      if (!ask) {
+        return { error: "That is no series of names." };
+      }
+      try {
+        const document = history.document;
+        const request = personalRequest(document, ask);
+        return { lines: await planOf(work, document, request, systemFont) };
+      } catch (error) {
+        return { error: (error as Error).message };
+      }
+    });
+    ipcMain.handle("personalize", async (_event, raw: unknown) => {
+      const ask = windowAskOf(raw);
+      if (!ask) {
+        return { error: "That is no series of names." };
+      }
+      try {
+        const request = personalRequest(history.document, ask);
+        const bytes = await personalFonts(
+          history.document,
+          request,
+          systemFont,
+        );
+        let made = null as PersonalResult | null;
+        await personalShown(
+          nesting,
+          history,
+          { request, fonts: bytes, layout: ask.layout },
+          showLook,
+          (result) => {
+            made = result;
+            changed(
+              history.commit({
+                label: result.label,
+                author: { kind: "user" },
+                operations: result.operations,
+              }),
+            );
+          },
+          true,
+        );
+        return made
+          ? {
+              copies: made.copies.length,
+              left: made.left,
+              plates: made.plates,
+              unplaced: made.unplaced ?? [],
+            }
+          : null;
+      } catch (error) {
+        return { error: (error as Error).message };
+      }
+    });
     // The list of the history: the steps done and undone, each with its author, and
     // a click on one goes back or forward to it.
     ipcMain.handle("history", () => historyList(history));
     ipcMain.handle("history-go", (_event, position: unknown) => {
       if (typeof position === "number" && history.goTo(position) > 0) {
         changed(history.document);
+      }
+      return historyList(history);
+    });
+    // A checkpoint that the user keeps under a name, or goes back to as one step.
+    ipcMain.handle("history-checkpoint", (_event, request: unknown) => {
+      const { keep, restore } = (request ?? {}) as Record<string, unknown>;
+      const named = (name: unknown) =>
+        typeof name === "string" && name.trim() !== "" && name.length <= 80;
+      if (named(keep)) {
+        history.checkpoint((keep as string).trim());
+      } else if (named(restore)) {
+        const before = history.document;
+        const after = history.restore(restore as string, { kind: "user" });
+        if (after && after !== before) {
+          changed(after);
+        }
       }
       return historyList(history);
     });
@@ -1539,6 +2073,12 @@ export function startApp(
       (answer) => (typeof answer === "string" ? answer : null),
     );
     const paired = new PairedPhones(paths.phones ?? null);
+    // The window of the drawing, not another one such as that which asks before the
+    // X1 moves, which a message of the phone goes to.
+    const drawingWindow = () =>
+      BrowserWindow.getAllWindows().find((each) =>
+        each.webContents.getURL().startsWith(START_URL),
+      );
     const phone = new PhoneControl(
       paired,
       {
@@ -1552,16 +2092,18 @@ export function startApp(
             return null;
           }
         },
-        document: () => history.document,
+        // While a nesting searches, the drawing as the way that it tries lays it.
+        document: () => looking ?? history.document,
         chat: () => ({ log: chatLog, working: turn !== null }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
-        // To the window of the drawing, not another one such as that which asks
-        // before the X1 moves.
+        picture: (key, small) => shownPictures.get(key, chatLog, small),
         prompt: (prompt, files, objects) =>
-          BrowserWindow.getAllWindows()
-            .find((each) => each.webContents.getURL().startsWith(START_URL))
-            ?.webContents.send("phone-prompt", { prompt, files, objects }),
+          drawingWindow()?.webContents.send("phone-prompt", {
+            prompt,
+            files,
+            objects,
+          }),
         stop: stopTurn,
         undo: () => step("undo"),
         redo: () => step("redo"),
@@ -1572,6 +2114,22 @@ export function startApp(
           shortcuts: shortcuts.get(),
         }),
         act: async (action) => {
+          // A picture of a slideshow chosen on the phone: the window sends the choice
+          // as if it was clicked there.
+          if (action.type === "choose") {
+            const slide = slideOf(chatLog, { key: action.key });
+            const window = drawingWindow();
+            if (!slide || !window) {
+              return { ok: false };
+            }
+            window.webContents.send("phone-prompt", {
+              prompt: "",
+              files: [],
+              objects: [],
+              choice: slide.path,
+            });
+            return { ok: true };
+          }
           // A recipe or a template with one tap, which the window runs.
           if (action.type === "run") {
             const { kind, shortcut, values } = action;
@@ -1757,6 +2315,7 @@ export function startApp(
         openInXtool(file, platform, environment, existsSync, launchDetached),
       null,
       paths.sample ?? null,
+      work,
     );
     const opened = project;
     // Each document in a tab: a new one, one opened and the sample come in a tab of
@@ -1863,6 +2422,60 @@ export function startApp(
     ipcMain.handle("recipe-delete", (_event, id: unknown) =>
       keepRecipes(recipes.filter((recipe) => recipe.id !== id)),
     );
+    // The user's library of materials, which holds for every project: listed, a material
+    // saved, deleted, Promptline's brought back, and an example photo kept from the
+    // photo of the bed or from a picture file. A change answers with the library after
+    // it, or why it didn't happen, and each window hears of it, an agent's too.
+    materials.onChange((view) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("materials", view);
+      }
+    });
+    const changingMaterials = (change: () => void) => {
+      try {
+        change();
+        return materials.view();
+      } catch (error) {
+        return { refused: (error as Error).message };
+      }
+    };
+    ipcMain.handle("materials", () => materials.view());
+    ipcMain.handle("material-save", (_event, raw: unknown) =>
+      changingMaterials(() => materials.save(raw)),
+    );
+    // A new material starts from the values of the one shown, else from none, and
+    // says its id, so that the sheet shows it.
+    ipcMain.handle("material-add", (_event, name: unknown, from: unknown) => {
+      let added = "";
+      const view = changingMaterials(() => {
+        const base = materials.list().find((each) => each.id === from) ?? {
+          thickness: 3,
+          laser: {},
+        };
+        added = materials.add(String(name), base).id;
+      });
+      return "refused" in view ? view : { ...view, added };
+    });
+    ipcMain.handle("material-delete", (_event, id: unknown) =>
+      changingMaterials(() => materials.remove(String(id))),
+    );
+    ipcMain.handle("materials-restore", () =>
+      changingMaterials(() => materials.restore()),
+    );
+    ipcMain.handle("material-sample", (_event, id: unknown, request: unknown) =>
+      changingMaterials(() => {
+        const asked = (request ?? {}) as Record<string, unknown>;
+        if (asked.bytes instanceof Uint8Array) {
+          materials.sampleFromFile(String(id), asked.bytes);
+        } else {
+          materials.sampleFromBed(
+            String(id),
+            history.document.bed,
+            markedBox(asked.box),
+          );
+        }
+      }),
+    );
     // The user's templates, which hold for every project: listed with their fields and
     // pictures, the selection or the drawing kept as one, renamed and deleted. A
     // change answers with the templates after it, or why it didn't happen.
@@ -1957,6 +2570,7 @@ export function startApp(
           () => window?.webContents.send("menu-command", "report-problem"),
           () => window?.webContents.send("menu-command", "prepare-order"),
           () => window?.webContents.send("menu-command", "phone"),
+          () => window?.webContents.send("menu-command", "materials"),
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -2004,6 +2618,11 @@ export function startApp(
                   BrowserWindow.getFocusedWindow()?.webContents.send(
                     "menu-command",
                     "phone",
+                  ),
+                () =>
+                  BrowserWindow.getFocusedWindow()?.webContents.send(
+                    "menu-command",
+                    "materials",
                   ),
               ),
             )
@@ -2063,12 +2682,13 @@ export function startApp(
       BrowserWindow.getAllWindows()[0]?.webContents.once(
         "did-finish-load",
         () =>
-          void dialogs.recover().then((restore) => {
+          void dialogs.recover().then(async (restore) => {
             if (restore) {
               try {
-                // Each tab with changes comes back in a tab of its own.
+                // Each tab with changes comes back in a tab of its own, read off
+                // the main process, as a large project takes long to read.
                 for (const [index, copy] of unpackTabs(left).entries()) {
-                  const restored = unpackProjectFile(copy);
+                  const restored = await work.run("unpack", copy);
                   if (index > 0) {
                     tabbed.add();
                   }
@@ -2084,17 +2704,15 @@ export function startApp(
     }
     if (recovery) {
       const version = app.getVersion();
+      const keep = recoveryKeeper(recovery);
       every(
         () =>
-          keepRecovery(
-            {
-              get dirty() {
-                return tabbed.dirty;
-              },
-              packed: () => tabbed.packed(version),
+          void keep({
+            get dirty() {
+              return tabbed.dirty;
             },
-            recovery,
-          ),
+            packed: () => tabbed.packed(version, work),
+          }),
         RECOVERY_INTERVAL,
       );
     }

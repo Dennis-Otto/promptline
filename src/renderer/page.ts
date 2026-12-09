@@ -6,6 +6,7 @@
 
 import {
   Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -23,10 +24,23 @@ import type {
   ObjectReference,
   ReferenceKind,
 } from "../shared/attachments.ts";
-import type { ChatLog } from "../shared/chat-log.ts";
+import type { Box } from "../shared/camera/samples.ts";
+import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { DepthLook } from "../shared/depth-look.ts";
+import type {
+  CompareAnswer,
+  CompareRequest,
+} from "../shared/document/compare.ts";
 import type { HistoryList } from "../shared/document/history.ts";
-import type { Document } from "../shared/document/model.ts";
+import type { LibraryView } from "../shared/document/material-library.ts";
+import type { Material } from "../shared/document/materials.ts";
+import type { DepthMethod, Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import type { PersonalLayout } from "../shared/document/personal-job.ts";
+import type {
+  PersonalAsk,
+  PersonalLine,
+} from "../shared/document/personalize.ts";
 import type { TemplateView } from "../shared/document/templates.ts";
 import type {
   AskedGeometry,
@@ -73,13 +87,78 @@ export interface AppApi {
   appearance(): Promise<Appearance>;
   /** Calls the listener with the document after each step of an agent. */
   onDocumentChanged(listener: (document: Document) => void): void;
-  /** Calls the listener with what a nesting of an agent tries, then with null. */
+  /** Calls the listener with what a nesting tries, then with null. */
   onNestProgress(listener: (look: NestLook | null) => void): void;
+  /**
+   * Nests objects by their shapes beside the main process, as one step of the user:
+   * how many parts no plate took and how many plates the drawing takes; null where it
+   * was ended, or had nothing to nest.
+   */
+  nest(
+    ids: readonly string[],
+    turn: boolean,
+  ): Promise<{ left: number; plates: number } | null>;
+  /** Ends the nesting that searches, of the window or of an agent; whether one did. */
+  nestCancel(): Promise<boolean>;
+  /** Calls the listener with how a depth map comes along, as the main process makes it. */
+  onDepthProgress(listener: (look: DepthLook) => void): void;
+  /**
+   * Makes a depth map of a picture, or a depth map again, one way, as one step of the
+   * user: its id, or the job of the picture model that draws it; null where none came.
+   */
+  depthMap(
+    id: string,
+    method: DepthMethod,
+    invert?: boolean,
+  ): Promise<{ id: string } | { job: string } | null>;
+  /** The bytes of the model of depth maps, downloaded at the first; null where there is none. */
+  depthModel(): Promise<Uint8Array | null>;
+  /**
+   * Makes an inlay of the step that the page made, its inserts nested by their shapes
+   * beside the main process, all of it one step of the user: how the nesting ended and
+   * how many plates the drawing takes; null where the drawing changed meanwhile, and
+   * why where the step is wrong.
+   */
+  inlay(
+    label: string,
+    operations: readonly Operation[],
+  ): Promise<
+    | {
+        nested: { left: number; plates: number } | "stopped" | null;
+        plates: number;
+      }
+    | { refused: string }
+    | null
+  >;
+  /**
+   * What becomes of each name of a series before anything is made: whether it shrinks,
+   * the characters its font lacks, and whether it fits its shape; or why not.
+   */
+  personalizePlan(
+    ask: PersonalAsk,
+  ): Promise<{ lines: PersonalLine[] } | { error: string }>;
+  /**
+   * Makes a series of names beside the main process, as one step of the user, and lays
+   * its copies out as `layout` says: how many copies, how many no plate or piece took,
+   * how many plates the drawing takes, and the names that found no piece; null where
+   * it was ended, or why it failed.
+   */
+  personalize(ask: PersonalAsk & { layout: PersonalLayout }): Promise<
+    | {
+        copies: number;
+        left: number;
+        plates: number;
+        unplaced: string[];
+      }
+    | { error: string }
+    | null
+  >;
   /** Sends a message to the agent of the chat, with the files that go with it. */
   chat(
     prompt: string,
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
+    choice?: ChosenSlide,
   ): Promise<void>;
   /** The drawing before the steps of the turn of the agent, which nothing takes back. */
   turnBefore(count: number): Promise<Document>;
@@ -91,6 +170,8 @@ export interface AppApi {
   onTurnClosed(listener: (closed: { undone: number | null }) => void): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
+  /** Ends the try of the turn that hangs, which then sends its message once more. */
+  retryChat(): Promise<void>;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects that go with it; false where no turn runs.
@@ -99,6 +180,7 @@ export interface AppApi {
     id: string,
     prompt: string,
     references?: readonly ObjectReference[],
+    choice?: ChosenSlide,
   ): Promise<boolean>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
@@ -120,6 +202,10 @@ export interface AppApi {
   history(): Promise<HistoryList>;
   /** Goes back or forward to as many steps done, 0 for the document as it opened; the list then. */
   goToStep(position: number): Promise<HistoryList>;
+  /** Keeps the drawing under a name, or brings back that of a checkpoint as one step; the list then. */
+  checkpoint(
+    request: { readonly keep: string } | { readonly restore: string },
+  ): Promise<HistoryList>;
   /** Runs a command of the menu File, if any, and gives the title of the project. */
   project(command?: FileCommand): Promise<string>;
   /** Exports the objects named alone, as SVG, DXF or PNG; false where nothing was written. */
@@ -177,6 +263,32 @@ export interface AppApi {
   saveRecipe(recipe: { name: string; prompts: string[] }): Promise<Recipe[]>;
   /** Deletes a recipe; the recipes after. */
   deleteRecipe(id: string): Promise<Recipe[]>;
+  /** The user's library of materials, for every project. */
+  materials(): Promise<LibraryView>;
+  /** Keeps a material in place of the one of its id; the library after, or why not. */
+  saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
+  /**
+   * A new material of the user's under a name, with the values of another, else none;
+   * the library after with the id of the new one, or why not.
+   */
+  addMaterial(
+    name: string,
+    from: string,
+  ): Promise<(LibraryView & { added: string }) | { refused: string }>;
+  /** Deletes a material, or hides one of Promptline's; the library after, or why not. */
+  deleteMaterial(id: string): Promise<LibraryView | { refused: string }>;
+  /** Brings Promptline's materials back as they came; the library after. */
+  restoreMaterials(): Promise<LibraryView | { refused: string }>;
+  /**
+   * Keeps an example photo of a material: from the photo of the bed, the box marked or
+   * else the zone, or from the bytes of a picture file; the library after, or why not.
+   */
+  addMaterialSample(
+    id: string,
+    request: { box?: Box | null } | { bytes: Uint8Array },
+  ): Promise<LibraryView | { refused: string }>;
+  /** Hears of each change of the library, an agent's too. */
+  onMaterials(listener: (view: LibraryView) => void): void;
   /** The user's templates, by their names, with their fields and pictures. */
   templates(): Promise<TemplateView[]>;
   /** Keeps the objects, or the drawing where none, as a template; the templates after, or why not. */
@@ -256,6 +368,16 @@ export interface AppApi {
   onPicture(listener: (asked: AskedPicture) => void): void;
   /** Answers with the picture as PNG, or with why the page couldn't draw it. */
   answerPicture(id: number, answer: Uint8Array | string): void;
+  /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
+  onCompare(
+    listener: (asked: {
+      readonly id: number;
+      readonly request: CompareRequest;
+      readonly document: Document;
+    }) => void,
+  ): void;
+  /** Answers with the previews of the methods, or with why the page couldn't compare them. */
+  answerCompare(id: number, answer: CompareAnswer | string): void;
   /** The user's X1: found, paired by its button, and its photos of the bed. */
   readonly laser: LaserCalls;
   /** Calls the listener when the X1 waits for its button to be pressed. */
@@ -296,6 +418,8 @@ export interface PhoneCalls {
       prompt: string;
       files: PhoneFile[];
       objects: string[];
+      /** The file of a picture of a slideshow that the phone chose. */
+      choice?: string;
     }) => void,
   ): void;
   /** Calls the listener with a recipe or a template that a phone runs with a tap. */
@@ -341,6 +465,8 @@ export type ChatEvent =
   | { readonly type: "calling"; readonly id: string; readonly name: string }
   /** Promptline's check found new problems of the turn, which the agent now fixes. */
   | { readonly type: "review"; readonly count: number }
+  /** The turn said nothing for so many seconds, which the user may try again or stop. */
+  | { readonly type: "stalled"; readonly seconds: number }
   | {
       readonly type: "tool";
       readonly id: string;
@@ -362,13 +488,15 @@ export type ChatEvent =
       readonly prompt: string;
       readonly chips: readonly ChatChip[];
     }
-  /** New pictures of Codex to choose from, each with its file and its data. */
+  /**
+   * New pictures of Codex to choose from, each with its file, its key, and its data,
+   * or only its preview where it comes from the chat of a file.
+   */
   | {
       readonly type: "pictures";
-      readonly pictures: readonly {
-        readonly path: string;
-        readonly url: string;
-      }[];
+      readonly pictures: readonly SlideShown[];
+      /** The place of the picture that the user chose, from 0, once chosen. */
+      readonly chosen?: number;
     }
   /** A picture chosen in the chat. */
   | { readonly type: "picture"; readonly src: string }
@@ -382,11 +510,37 @@ export type ChatEvent =
       readonly why?: string;
     };
 
+/** A picture of a slideshow: its file, and its data, or its preview where the chat kept only that. */
+export interface SlideShown {
+  readonly path: string;
+  readonly url?: string | undefined;
+  readonly key?: string;
+  readonly thumb?: string;
+}
+
+/** A picture of a slideshow that the user chose, by its file, with a small PNG for the chip of the message. */
+export interface ChosenSlide {
+  readonly path: string;
+  readonly thumb?: string;
+}
+
+/** What a picture of a slideshow shows: its data, else its preview. */
+export function slideSource(picture: SlideShown): string {
+  return picture.url ?? picture.thumb ?? "";
+}
+
 /** The texts of English, which the functions take unless they are given others. */
 const ENGLISH = textOf("en");
 
-/** The label of a tool of Promptline in the chat, or its own name for another. */
-export function toolLabel(name: string, text: Text): string {
+/**
+ * The label of a tool of Promptline in the chat, or its own name for another; a call of
+ * run_tools also says what its steps do together, by its label, once its input came.
+ */
+export function toolLabel(name: string, text: Text, input?: unknown): string {
+  const label = (input as { label?: unknown } | null | undefined)?.label;
+  if (name === "run_tools" && typeof label === "string" && label.trim()) {
+    return text("chat.batch", { label: label.trim() });
+  }
   const key = `chat.tool.${name}` as MessageKey;
   return key in MESSAGES.en ? text(key) : name;
 }
@@ -585,8 +739,9 @@ export function chatEventHtml(
       // With a button that copies what the agent wrote, as it wrote it.
       return `<li class="message agent" data-text="${escapeHtml(event.text)}">${markdownHtml(event.text)}<button type="button" class="copy" title="${escapeHtml(text("chat.copy"))}" aria-label="${escapeHtml(text("chat.copy"))}">${iconSvg(Copy)}</button></li>`;
     case "tool":
+      return toolRowHtml(event.id, event.name, undefined, text, event.input);
     case "calling":
-      return `<li class="tool" data-call="${escapeHtml(event.id)}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(event.name, text))}</li>`;
+      return toolRowHtml(event.id, event.name, undefined, text);
     case "error":
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
     case "steered":
@@ -600,8 +755,10 @@ export function chatEventHtml(
         : `<li class="message failure">${escapeHtml(event.text || text("chat.stopped"))}</li>`;
     case "review":
       return `<li class="message note">${escapeHtml(text("chat.review", { count: event.count }))}</li>`;
+    case "stalled":
+      return `<li class="stall-row" role="status"><span>${escapeHtml(text("chat.stalled", { seconds: event.seconds }))}</span><button type="button" class="stall-retry">${escapeHtml(text("chat.stallRetry"))}</button><button type="button" class="stall-stop">${escapeHtml(text("chat.stallStop"))}</button></li>`;
     case "pictures":
-      return slideshowHtml(event.pictures, text);
+      return slideshowHtml(event.pictures, text, event.chosen);
     case "picture":
       return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"></li>`;
     case "picture-job":
@@ -609,6 +766,87 @@ export function chatEventHtml(
     default:
       return null;
   }
+}
+
+/** The row of a tool that the agent called, with how it ended once it did. */
+export function toolRowHtml(
+  id: string,
+  name: string,
+  ok: boolean | undefined,
+  text: Text,
+  input?: unknown,
+): string {
+  const ended = ok === undefined ? "" : ` data-ok="${ok}"`;
+  return `<li class="tool" data-call="${escapeHtml(id)}"${ended}><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(toolLabel(name, text, input))}</li>`;
+}
+
+/**
+ * The whole chat of a project as HTML in one piece, as the window shows it from its
+ * start: each tool in one row with how it ended, as its result marked it while the
+ * agent worked. The window sets it at once, so that a long chat shows without the
+ * page laying it out again after each message.
+ */
+export function chatLogHtml(
+  entries: readonly ChatEntry[],
+  text: Text = ENGLISH,
+): string {
+  // As each result marked the row of its tool while the agent worked, the last one.
+  const ended = new Map<string, boolean>();
+  for (const entry of entries) {
+    if (entry.type === "tool-result") {
+      ended.set(entry.id, entry.ok);
+    }
+  }
+  const rows = new Set<string>();
+  return entries
+    .map((entry) => {
+      switch (entry.type) {
+        case "user":
+          return userMessageHtml(
+            entry.prompt,
+            entry.chips,
+            text,
+            entry.steered,
+          );
+        case "tool":
+          if (rows.has(entry.id)) {
+            return "";
+          }
+          rows.add(entry.id);
+          return toolRowHtml(
+            entry.id,
+            entry.name,
+            ended.get(entry.id),
+            text,
+            entry.input,
+          );
+        case "tool-result":
+          return "";
+        default:
+          return chatEventHtml(entry, text) ?? "";
+      }
+    })
+    .join("");
+}
+
+/**
+ * The answers that the chat offers to send next after an entry: those of a message of
+ * the agent, none after a message of the user or a turn that failed, else still those
+ * offered before.
+ */
+export function offeredReplies(
+  entry: ChatEntry | ChatEvent,
+  offered: readonly string[],
+): readonly string[] {
+  if (entry.type === "text") {
+    return entry.replies ?? [];
+  }
+  return entry.type === "user" ||
+    entry.type === "steered" ||
+    entry.type === "error" ||
+    (entry.type === "done" && !entry.ok)
+    ? []
+    : offered;
 }
 
 /**
@@ -671,16 +909,32 @@ export function nestLookText(
   text: Text = textOf(locale),
 ): { readonly title: string; readonly detail: string } {
   if (look.kind === "nesting") {
-    return {
-      title: text("nest.look.nesting"),
-      detail:
-        look.tries > 0 ? text("nest.look.try", { tries: look.tries }) : "",
-    };
+    const parts =
+      look.tries === 0
+        ? []
+        : look.of === undefined
+          ? [text("nest.look.try", { tries: look.tries })]
+          : [
+              ...(look.plate
+                ? [text("nest.look.plate", { plate: look.plate + 1 })]
+                : []),
+              text("nest.look.ways", { tries: look.tries, of: look.of }),
+              text("nest.look.rest", {
+                rest: formatNumber(locale, Math.round((look.best ?? 0) * 100)),
+              }),
+            ];
+    return { title: text("nest.look.nesting"), detail: parts.join(" · ") };
   }
   if (look.kind === "fitting") {
     return {
       title: text("nest.look.fitting"),
       detail: text("nest.look.count", { count: look.count }),
+    };
+  }
+  if (look.kind === "series") {
+    return {
+      title: text("nest.look.series"),
+      detail: text("nest.look.names", { made: look.made, of: look.of }),
     };
   }
   const size = formatNumber(locale, look.size);
@@ -700,44 +954,58 @@ export function jobTime(ms: number): string {
 }
 
 /**
- * The new pictures of Codex as a slideshow: one large, arrows and a row of thumbnails
- * to go through them, and buttons that keep the one shown in the chat or put it onto
- * the drawing.
+ * The new pictures of Codex as a slideshow to choose one from: a heading that says
+ * so, one picture large with arrows, a row of numbered thumbnails, and Use This One,
+ * which sends the choice to the agent; placing the picture as it is and keeping it in
+ * the chat are quieter beside it. Once chosen, the slideshow folds to the picture
+ * chosen, and Show All brings the others back.
  */
 export function slideshowHtml(
-  pictures: readonly { readonly path: string; readonly url: string }[],
+  pictures: readonly SlideShown[],
   text: Text = ENGLISH,
+  chosen?: number,
 ): string {
-  const first = pictures[0];
-  if (!first) {
+  const at = chosen ?? 0;
+  const shown = pictures[at];
+  if (!shown) {
     return "";
   }
-  const many = pictures.length > 1;
+  const count = pictures.length;
+  const many = count > 1;
+  const label = (number: number) =>
+    escapeHtml(text("chat.picture", { number, count }));
   return (
-    `<li class="slideshow" data-index="0">` +
-    `<div class="slide-stage"><img class="slide" src="${escapeHtml(first.url)}" alt="${escapeHtml(text("chat.picture", { number: 1, count: pictures.length }))}">` +
+    `<li class="slideshow" data-index="${at}" tabindex="0"${chosen === undefined ? "" : ` data-chosen="${chosen}"`} aria-label="${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}">` +
+    `<div class="slide-head"><span class="slide-title">${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}</span>` +
+    `<span class="slide-chosen">${iconSvg(Check)}<span class="slide-chosen-text">${escapeHtml(many ? text("chat.slideChosen", { number: at + 1 }) : text("chat.slideChosenOne"))}</span></span>` +
+    (many
+      ? `<button type="button" class="slide-others" aria-expanded="false" data-label="${escapeHtml(text("chat.slideOthers"))}" data-fold="${escapeHtml(text("chat.slideFold"))}">${escapeHtml(text("chat.slideOthers"))}</button>`
+      : "") +
+    "</div>" +
+    `<div class="slide-stage"><img class="slide" src="${escapeHtml(slideSource(shown))}" alt="${label(at + 1)}">` +
     (many
       ? `<button type="button" class="slide-step" data-slide="-1" aria-label="${escapeHtml(text("chat.slidePrevious"))}">${iconSvg(ChevronLeft)}</button>` +
         `<button type="button" class="slide-step next" data-slide="1" aria-label="${escapeHtml(text("chat.slideNext"))}">${iconSvg(ChevronRight)}</button>` +
-        `<span class="slide-count">1 / ${pictures.length}</span>`
+        `<span class="slide-count">${at + 1} / ${count}</span>`
       : "") +
     "</div>" +
     (many
       ? `<div class="slide-thumbs">${pictures
           .map(
-            (picture, at) =>
-              `<button type="button" class="slide-thumb" data-slide-to="${at}" aria-pressed="${at === 0}" aria-label="${escapeHtml(text("chat.picture", { number: at + 1, count: pictures.length }))}"><img src="${escapeHtml(picture.url)}" alt=""></button>`,
+            (picture, each) =>
+              `<button type="button" class="slide-thumb" data-slide-to="${each}" aria-pressed="${each === at}" aria-label="${label(each + 1)}"><img src="${escapeHtml(slideSource(picture))}" alt=""><span class="slide-number">${each + 1}</span></button>`,
           )
           .join("")}</div>`
       : "") +
     `<div class="slide-files" hidden>${pictures
       .map(
         (picture) =>
-          `<span data-path="${escapeHtml(picture.path)}" data-url="${escapeHtml(picture.url)}"></span>`,
+          `<span data-path="${escapeHtml(picture.path)}" data-url="${escapeHtml(slideSource(picture))}"></span>`,
       )
       .join("")}</div>` +
-    `<div class="slide-actions"><button type="button" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +
-    `<button type="button" class="primary" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button></div>` +
+    `<div class="slide-actions"><button type="button" class="primary slide-choose" data-pick="choose">${escapeHtml(text("chat.choosePicture"))}</button>` +
+    `<div class="slide-more"><button type="button" class="slide-quiet" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button>` +
+    `<button type="button" class="slide-quiet" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button></div></div>` +
     "</li>"
   );
 }

@@ -35,18 +35,24 @@ export interface McpOptions {
   readonly allowed?: { get(token: string): string | undefined } | undefined;
   /** Called after each step of an agent, so that the window draws it. */
   readonly changed: (document: Document) => void;
+  /** A pause in which the window draws a step, so that run_tools shows each of its changes. */
+  readonly drawn?: Workspace["drawn"];
   /** The geometry of the window, for the tools that combine shapes or draw contours. */
   readonly geometry?: AskGeometry | undefined;
   /** The fonts of this computer, for texts in another font than Inter. */
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for render_preview. */
   readonly picture?: AskPicture | undefined;
+  /** A picture engraved in each raster method by the window, for compare_engraving. */
+  readonly compare?: Workspace["compare"];
   /** The bytes of a file sent with the chat, for add_picture and import_svg; refused for any other. */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
+  /** Pictures of the chat made small, for the agent to see them. */
+  readonly preview?: Workspace["preview"];
   /** The pictures that are made in the background, for generate_pictures and wait_for_pictures. */
   readonly pictureJobs?: Workspace["pictureJobs"];
   /** The rates of the settings, for estimate_price. */
@@ -66,10 +72,20 @@ export interface McpOptions {
   readonly cutter?: Workspace["cutter"];
   /** What a nesting tries while it searches, for the window to show. */
   readonly progress?: Workspace["progress"];
+  /** The nestings beside the main process, for nest_objects and import_svg. */
+  readonly nesting?: Workspace["nesting"];
   /** The icons of the library, for search_icons and add_icon. */
   readonly icons?: Workspace["icons"];
   /** The user's templates, for list_templates, insert_template and save_template. */
   readonly templates?: Workspace["templates"];
+  /** Who does the long work, such as check_document, off the main process. */
+  readonly work?: Workspace["work"];
+  /** The user's library of materials, for list_materials, set_material and its presets. */
+  readonly materials?: Workspace["materials"];
+  /** The model of depth maps, the picture model chosen and how a depth map comes along, for make_depth_map. */
+  readonly depthModel?: Workspace["depthModel"];
+  readonly pictureModel?: Workspace["pictureModel"];
+  readonly showDepth?: Workspace["showDepth"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -87,24 +103,44 @@ export interface RunningMcp {
 export const INSTRUCTIONS = [
   "Promptline is a vector editor for laser cutters, UV printers and cutters of xTool; you draw for the user with its tools, in mm, on an artboard whose top left corner is 0, 0.",
   "Before you change something, read the drawing with get_document once; name objects by their ids.",
-  "Work in few rounds, as each one makes the user wait: put the tool calls that don't depend on each other into one message, such as all the shapes of a design.",
-  "After your changes, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, lines on each other and parts too small to cut.",
+  "Work in few rounds, as each one makes the user wait: put the changes that don't need each other's answers into one run_tools call, such as all the texts, moves and the align of a design, which is one step to undo; put other calls that don't depend on each other into one message, such as a check and the previews of its places.",
+  "After your changes, look at them once with render_preview, not after each step, and run check_document: fix what lies beyond the artboard, open lines to cut, parts on each other or nearer than the gap, lines on each other and parts too small to cut, and look at each place it names with render_preview and a region around it. What is meant so, such as a test shape that reaches beyond the artboard on purpose or what the user's own file had, let stand with acknowledge_findings rather than change it.",
   "Put what is cut, scored and engraved on layers of those processes, and keep the user's own work as it is unless asked.",
+  'For a depth map of a picture, for relief engraving, use make_depth_map; with method picture-model only where the user asks for the picture model ("über Claude" or "über Codex") or is unhappy with the local one.',
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates beside the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
   "Place SVG files that the user sends with import_svg, without reading them: with fill, it makes them all one size, as large as fits on the material, and nests them there.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
+  "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
+  "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, call personalize_picture.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
+  'Where the user leaves a choice to you, such as with "selber" or "you decide", or where what they want is clear, decide and do it, and say in one sentence what you chose; don\'t ask them several questions first.',
+  "Among pictures that you made for the user, the user chooses: don't take one yourself unless they said so.",
+  "Parts to cut out go on a layer that cuts, never on one that engraves; look at the process of the layer of each part before you call it done.",
+  "To take a design to the laser, call open_in_xtool, or save_xtool_files for files; never tell the user to export it through a menu.",
+  "Say that a design is done only after you checked it: check_document finds nothing open that isn't meant so, render_preview with zoom or a region shows the gaps between the parts, and with mode outline the holes and fills as the laser follows them, and where there is a template, your design beside it looks like it. A fill never opens or closes a hole for the laser, so don't fill openings of letters only to look right. Say in a sentence what you checked.",
+  "For 2D work on material that lies on the bed, set the material and take or read the photo of the bed first, then place the parts on it; keep clamps, flaws of the board and places for later parts free with reserve_area, which the check and the nesting keep parts off.",
+  "Where the user wants the same design with other names or words, and it is organic or traced, such as a drawn or generated picture, don't rebuild it with combine_shapes: call personalize_picture with the template and the names, which makes the first name as a sample; once the user likes it, make the others with all, let the user choose one for each name, vectorize each choice, bring it to the size of the template on a layer that cuts, and nest them.",
   "Write every message in the language that the user writes in, the short notes between your tool calls too, though the tools answer in English; answer short, and say what you made.",
+].join("\n");
+
+/**
+ * What every agent reads of new pictures, a paragraph of its own after INSTRUCTIONS:
+ * the user chooses among them, and a choice comes as a message to go on with.
+ */
+export const PICTURE_INSTRUCTIONS = [
+  "Pictures: where generate_pictures makes several, the chat shows them as a slideshow and the user chooses one; don't choose one yourself, and don't place or use any of them before the user chose, unless the user told you to choose, such as \"take the best\". Say that they come in the chat, and end the turn.",
+  "A choice comes as a message of the user that names the picture, its number and its file: go on with it at once, with what the user asked the pictures for, and don't ask which one again.",
+  "To look at a picture of the chat, a new one, the one chosen or one that the user sent, use show_pictures with its path; don't read its file, which may lie outside your folder, and don't place it on the drawing only to see it.",
 ].join("\n");
 
 /** A server of MCP with the tools of Promptline, for one client. */
 export function mcpServer(workspace: Workspace): McpServer {
   const server = new McpServer(
     { name: "promptline", version: "0.1.0" },
-    { instructions: INSTRUCTIONS },
+    { instructions: `${INSTRUCTIONS}\n\n${PICTURE_INSTRUCTIONS}` },
   );
   for (const tool of TOOLS) {
     server.registerTool(
@@ -122,11 +158,11 @@ export function mcpServer(workspace: Workspace): McpServer {
           if (isToolImage(result)) {
             return {
               content: [
-                {
+                ...[result, ...(result.more ?? [])].map((picture) => ({
                   type: "image" as const,
-                  data: Buffer.from(result.image).toString("base64"),
-                  mimeType: result.type ?? "image/png",
-                },
+                  data: Buffer.from(picture.image).toString("base64"),
+                  mimeType: picture.type ?? "image/png",
+                })),
                 { type: "text" as const, text: result.text },
               ],
             };
@@ -201,12 +237,15 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       history: options.history,
       client,
       changed: options.changed,
+      drawn: options.drawn,
       geometry: options.geometry,
       fonts: options.fonts,
       picture: options.picture,
+      compare: options.compare,
       attachment: options.attachment,
       origin: options.origin,
       generate: options.generate,
+      preview: options.preview,
       pictureJobs: options.pictureJobs,
       rates: options.rates,
       machines: options.machines,
@@ -217,8 +256,14 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       confirmMove: options.confirmMove,
       cutter: options.cutter,
       progress: options.progress,
+      nesting: options.nesting,
       icons: options.icons,
       templates: options.templates,
+      work: options.work,
+      materials: options.materials,
+      depthModel: options.depthModel,
+      pictureModel: options.pictureModel,
+      showDepth: options.showDepth,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

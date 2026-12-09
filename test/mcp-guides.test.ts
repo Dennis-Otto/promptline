@@ -33,9 +33,9 @@ describe("guides and lengths from the chat", () => {
     assert.deepEqual(call("get_document").guides, []);
   });
 
-  it("tells the length of the paths by process with the check", () => {
+  it("tells the length of the paths by process with the check", async () => {
     const { call } = workspace();
-    const lengths = call("check_document").lengths as {
+    const lengths = (await call("check_document")).lengths as {
       process: string;
       mm: number;
     }[];

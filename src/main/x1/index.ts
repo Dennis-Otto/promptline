@@ -9,6 +9,7 @@ import path from "node:path";
 import { connect } from "node:tls";
 import { nativeImage, safeStorage } from "electron";
 import type { Rgba } from "../../shared/camera/lens.ts";
+import type { Material } from "../../shared/document/materials.ts";
 import type { Udp } from "./discovery.ts";
 import { Laser, type LaserRecord, type LaserStore } from "./laser.ts";
 import { type Clock, X1Link } from "./link.ts";
@@ -219,7 +220,10 @@ function studioFile(serial: string, name: string): string | null {
 }
 
 /** The X1 of the user, its record in the folder of the app's data. */
-export function x1Laser(userData: string): Laser {
+export function x1Laser(
+  userData: string,
+  materials?: () => readonly Material[],
+): Laser {
   return new Laser({
     link,
     udp,
@@ -228,5 +232,6 @@ export function x1Laser(userData: string): Laser {
     codec,
     studioFile,
     now: () => new Date(),
+    ...(materials ? { materials } : {}),
   });
 }

@@ -34,7 +34,7 @@ import {
   piecesOf,
   type TurnedBox,
 } from "./region.ts";
-import { rowName, seriesCopies } from "./series.ts";
+import { rowName, type SeriesMade, seriesCopies } from "./series.ts";
 
 /** The space between a design and the edge of its piece, in mm. */
 export const PIECE_MARGIN = 2;
@@ -214,6 +214,20 @@ export interface PiecesSeries {
 }
 
 /**
+ * The pieces found on the bed, in the order that a reader goes; a DocumentError where
+ * the camera found none.
+ */
+export function piecesOnBed(document: Document): BedPiece[] {
+  const pieces = bedPieces(document.bed?.zone);
+  if (pieces.length === 0) {
+    throw new DocumentError(
+      "No pieces were found on the bed: a photo of the X1 that finds the material shows them.",
+    );
+  }
+  return pieces;
+}
+
+/**
  * The step that personalises the pieces found on the bed: the design takes the first
  * line and the first piece, a copy each other line and the next piece, its texts
  * filled and their outlines drawn anew, as the series does; each laid onto its piece.
@@ -226,14 +240,28 @@ export function piecesSeriesEdit(
   outline: (text: TextObject, words: string) => string | null,
   margin = PIECE_MARGIN,
 ): PiecesSeries {
-  const pieces = bedPieces(document.bed?.zone);
-  if (pieces.length === 0) {
-    throw new DocumentError(
-      "No pieces were found on the bed: a photo of the X1 that finds the material shows them.",
-    );
-  }
-  const used = rows.slice(0, pieces.length);
-  const made = seriesCopies(document, ids, used, outline);
+  const used = rows.slice(0, piecesOnBed(document).length);
+  return laidOnPieces(
+    document,
+    seriesCopies(document, ids, used, outline),
+    rows,
+    margin,
+  );
+}
+
+/**
+ * The copies of a series laid onto the pieces of the bed, the copy of each line onto
+ * the piece of its turn, as piecesSeriesEdit lays them: the step with the operations
+ * that made them, and the lines that found no piece by their names, as `name` gives them.
+ */
+export function laidOnPieces(
+  document: Document,
+  made: SeriesMade,
+  rows: readonly Readonly<Record<string, string>>[],
+  margin = PIECE_MARGIN,
+  name: (row: Readonly<Record<string, string>>, at: number) => string = rowName,
+): PiecesSeries {
+  const pieces = piecesOnBed(document);
   const operations = [...made.operations];
   // A text that keeps to the centre of its tag where the history puts it, with the
   // width of its new words, so that the copy lies on its piece as it will be.
@@ -256,16 +284,15 @@ export function piecesSeriesEdit(
     }
     operations.push(...laidOperations(objects, laid.matrix));
   });
+  const placed = made.copies.length;
   return {
     label:
-      used.length === 1
-        ? "Personalise 1 piece"
-        : `Personalise ${used.length} pieces`,
+      placed === 1 ? "Personalise 1 piece" : `Personalise ${placed} pieces`,
     operations,
-    placed: used.length,
+    placed,
     unplaced: rows
       .slice(pieces.length)
-      .map((row, at) => rowName(row, pieces.length + at)),
+      .map((row, at) => name(row, pieces.length + at)),
     empty: Math.max(0, pieces.length - rows.length),
     smaller,
   };

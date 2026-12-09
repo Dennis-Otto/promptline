@@ -6,10 +6,13 @@
  */
 import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
+import type { Inlay } from "./document/inlay.ts";
 import type { LayeredMode } from "./document/layered.ts";
 import type { Topper, TopperText } from "./document/letters.ts";
-import type { Document } from "./document/model.ts";
+import type { Material } from "./document/materials.ts";
+import type { DepthMethod, Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
+import type { Stamp } from "./document/stamp.ts";
 import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
 
 export type GeometryRequest =
@@ -72,6 +75,30 @@ export type GeometryRequest =
       };
     }
   | {
+      /** The one picture with its plain background made clear, made larger first where asked. */
+      readonly kind: "background";
+      readonly ids: readonly string[];
+      /** How far a colour may lie from that of the background, as a share of the whole range. */
+      readonly tolerance: number;
+      /** How many times larger the picture is made first, 1 to 4. */
+      readonly upscale: number;
+    }
+  | {
+      /**
+       * The depth map of the one picture, right above it, or in the place of the depth
+       * map that `replace` names: estimated here on the computer, or made from the
+       * picture that the picture model drew where `drawn` gives it.
+       */
+      readonly kind: "depth";
+      readonly ids: readonly string[];
+      readonly method: DepthMethod;
+      /** Whether near is black and far white. */
+      readonly invert: boolean;
+      /** The depth map of the picture model, as a data URL, near white. */
+      readonly drawn?: string;
+      readonly replace?: string;
+    }
+  | {
       /** The strokes of the shapes as the areas that they cover. */
       readonly kind: "stroke";
       readonly ids: readonly string[];
@@ -105,6 +132,13 @@ export type GeometryRequest =
         | { readonly group: string };
     }
   | {
+      /** The shapes made into a rubber stamp, and the drawing into its rubber where given. */
+      readonly kind: "stamp";
+      readonly ids: readonly string[];
+      readonly stamp: Stamp;
+      readonly material: Material | null;
+    }
+  | {
       /** An icon of the library, put into the drawing as the area that its lines cover. */
       readonly kind: "icon";
       /** None: the icon is new. */
@@ -114,6 +148,12 @@ export type GeometryRequest =
         readonly nodes: readonly IconNode[];
       };
       readonly place: IconPlace;
+    }
+  | {
+      /** The shapes cut as the pockets of an inlay out of the base, and as the inserts that fill them. */
+      readonly kind: "inlay";
+      readonly ids: readonly string[];
+      readonly inlay: Inlay;
     };
 
 /** A request on its way to the page, with the document and the number its answer comes back with. */
@@ -130,6 +170,26 @@ export interface AskedPicture {
   readonly dpi: number;
   /** Whether the picture shows the drawing as it looks made in its material. */
   readonly look?: boolean;
+  /** What part of the artboard the picture shows, and how, beyond the drawing as it is. */
+  readonly view?: PictureView;
+}
+
+/** A part of the artboard and how a picture shows it, for the agent to look closely. */
+export interface PictureView {
+  /** The part of the artboard in mm that the picture shows, in place of the whole. */
+  readonly region?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  /**
+   * Whether each shape shows as the hairline of its outline in the colour of its
+   * process, as the laser follows it, without fills: holes and white lines show.
+   */
+  readonly outline?: boolean;
+  /** Whether the photo of the bed lies under the drawing, where the document has one. */
+  readonly bed?: boolean;
 }
 
 /** The step that the page computed, or null where nothing would change. */

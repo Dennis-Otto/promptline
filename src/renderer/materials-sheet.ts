@@ -1,0 +1,420 @@
+/**
+ * The sheet of the materials: the library on the left, Promptline's and the user's own,
+ * with a new one and the deleted one below it; on the right the one chosen, its name,
+ * its thickness and its kerf, the standard values and the presets of each process, and
+ * its example photos, from the photo of the bed or a picture file. Each change of a
+ * field keeps the material as the fields say it. As plain functions, so that the tests
+ * run them without a page.
+ */
+import { Camera, type IconNode, ImagePlus, Plus, Trash2 } from "lucide";
+import {
+  type LibraryView,
+  type ListedMaterial,
+  MATERIAL_PROCESSES,
+  MAX_MATERIAL_NAME,
+  MAX_PRESET_NAME,
+  MAX_PRESETS,
+  MAX_SAMPLES,
+  MAX_THICKNESS,
+  type MaterialProcess,
+  materialName,
+  newPresetId,
+  presetName,
+  STANDARD,
+} from "../shared/document/material-library.ts";
+import {
+  type Laser,
+  laserProblem,
+  type Material,
+  type Preset,
+} from "../shared/document/materials.ts";
+import { MAX_KERF } from "../shared/document/model.ts";
+import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import { escapeHtml } from "./html.ts";
+import { iconSvg } from "./layers.ts";
+
+/** The values of a preset that a new one starts from where its process has none. */
+const FIRST_LASER: Laser = { power: 50, speed: 100, passes: 1 };
+
+/** An icon of Lucide with the class of the sheet, smaller in a small button. */
+function icon(node: IconNode, small = false): string {
+  return iconSvg(node).replace(
+    'class="lucide"',
+    `class="lucide material-icon${small ? " small" : ""}"`,
+  );
+}
+
+/** The parts of the sheet that stay: the list and its buttons, the details, the refusal and the buttons below. */
+export function materialsSheetHtml(locale: Locale): string {
+  const text = textOf(locale);
+  const say = (key: MessageKey) => escapeHtml(text(key));
+  return (
+    '<div class="materials-body">' +
+    '<div class="materials-side">' +
+    `<div class="materials-list" role="listbox" aria-label="${say("materials.list")}"></div>` +
+    '<div class="materials-list-buttons">' +
+    `<button type="button" class="material-button" data-materials-act="new">${icon(Plus)}<span>${say("materials.new")}</span></button>` +
+    `<button type="button" class="material-button" data-materials-act="delete">${say("materials.delete")}</button>` +
+    "</div></div>" +
+    '<div class="materials-detail"></div>' +
+    "</div>" +
+    '<p class="refusal material-refusal" role="alert" hidden></p>' +
+    '<div class="alert-buttons">' +
+    `<button type="button" class="material-button other" data-materials-act="restore">${say("materials.restore")}</button>` +
+    `<button type="button" class="material-button wide default" data-materials-act="done">${say("materials.done")}</button>` +
+    "</div>"
+  );
+}
+
+/** The materials of the library as options, the one chosen marked, each with its thickness. */
+export function materialListHtml(
+  view: LibraryView,
+  chosen: string | null,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  return view.materials
+    .map((material) => {
+      const name = escapeHtml(material.name[locale]);
+      return (
+        `<button type="button" role="option" class="material-item" data-material="${escapeHtml(material.id)}" aria-selected="${material.id === chosen}" title="${name}">` +
+        `<span class="material-item-name">${name}</span>` +
+        `<span class="material-item-thickness">${escapeHtml(formatValue(material.thickness, locale))} mm</span>` +
+        // A mark for the materials of the user's and those changed, as the details say.
+        (material.origin === "built-in"
+          ? ""
+          : `<span class="material-item-origin" title="${escapeHtml(text(`materials.origin.${material.origin}`))}">●</span>`) +
+        "</button>"
+      );
+    })
+    .join("");
+}
+
+/** A number as the fields show it, with the decimal mark of the language. */
+function formatValue(value: number, locale: Locale): string {
+  const shown = String(Math.round(value * 1000) / 1000);
+  return locale === "de" ? shown.replace(".", ",") : shown;
+}
+
+/** The three fields of what the laser does, named by a prefix, with their units. */
+function laserFields(
+  prefix: string,
+  laser: Laser | undefined,
+  label: string,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  return (["power", "speed", "passes"] as const)
+    .map((key) => {
+      const unit = key === "power" ? "%" : key === "speed" ? "mm/s" : "×";
+      const name = text(`materials.${key}`);
+      return (
+        `<label class="material-value"><input class="material-input small value" name="${prefix}:${key}" value="${laser ? escapeHtml(formatValue(laser[key], locale)) : ""}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.valueOf", { value: name, preset: label }))}" title="${escapeHtml(name)}">` +
+        `<span class="unit">${unit}</span></label>`
+      );
+    })
+    .join("");
+}
+
+/** A process with its standard values and the user's presets, each row of fields, and the button that adds one. */
+function processHtml(
+  material: Material,
+  process: MaterialProcess,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  const standard = text("presets.standard");
+  const presets = material.presets?.[process] ?? [];
+  const rows =
+    `<div class="material-preset" data-preset="${STANDARD}">` +
+    `<span class="material-preset-label">${escapeHtml(standard)}</span>` +
+    laserFields(
+      `${process}:${STANDARD}`,
+      material.laser[process],
+      standard,
+      locale,
+    ) +
+    "<span></span></div>" +
+    presets
+      .map((preset) => {
+        const name = escapeHtml(preset.name);
+        const remove = escapeHtml(
+          text("materials.deletePreset", { name: preset.name }),
+        );
+        return (
+          `<div class="material-preset" data-preset="${escapeHtml(preset.id)}">` +
+          `<input class="material-input small" name="${process}:${escapeHtml(preset.id)}:name" value="${name}" maxlength="${MAX_PRESET_NAME}" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("materials.presetName"))}">` +
+          laserFields(
+            `${process}:${escapeHtml(preset.id)}`,
+            preset.laser,
+            preset.name,
+            locale,
+          ) +
+          `<button type="button" class="material-icon-button" data-preset-delete="${process}:${escapeHtml(preset.id)}" aria-label="${remove}" title="${remove}">${icon(Trash2, true)}</button>` +
+          "</div>"
+        );
+      })
+      .join("");
+  return (
+    `<section class="material-process" data-process="${process}">` +
+    `<h3 class="material-heading"><span>${escapeHtml(text(`process.${process}`))}</span>` +
+    `<button type="button" class="material-add-preset" data-preset-add="${process}"${presets.length >= MAX_PRESETS ? " disabled" : ""}>${icon(Plus, true)}<span>${escapeHtml(text("materials.addPreset"))}</span></button></h3>` +
+    rows +
+    "</section>"
+  );
+}
+
+/** When an example photo was kept, as a date of the language. */
+function takenDate(taken: string, locale: Locale): string {
+  const date = new Date(taken);
+  return Number.isNaN(date.getTime())
+    ? taken
+    : date.toLocaleDateString(locale === "de" ? "de-DE" : "en-GB");
+}
+
+/**
+ * The details of a material: its name, thickness and kerf and where it comes from;
+ * the standard values and the presets of each process; its example photos, with the
+ * buttons that add one from the photo of the bed, where the drawing has one, or from a
+ * picture file.
+ */
+export function materialDetailHtml(
+  material: ListedMaterial,
+  locale: Locale,
+  bed: boolean,
+): string {
+  const text = textOf(locale);
+  const say = (key: MessageKey) => escapeHtml(text(key));
+  const samples = material.samples ?? [];
+  const full = samples.length >= MAX_SAMPLES;
+  return (
+    `<div class="material-fields" data-material="${escapeHtml(material.id)}">` +
+    `<label class="material-field material-name"><span>${say("materials.name")}</span><input class="material-input" name="name" value="${escapeHtml(material.name[locale])}" maxlength="${MAX_MATERIAL_NAME}" autocomplete="off" spellcheck="false"></label>` +
+    `<label class="material-field"><span>${say("materials.thickness")}</span><span class="material-number"><input class="material-input number" name="thickness" value="${escapeHtml(formatValue(material.thickness, locale))}" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
+    `<label class="material-field" title="${say("materials.kerfHint")}"><span>${say("materials.kerf")}</span><span class="material-number"><input class="material-input number" name="kerf" value="${material.kerf ? escapeHtml(formatValue(material.kerf, locale)) : ""}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
+    `<p class="material-origin">${say(`materials.origin.${material.origin}`)}</p>` +
+    "</div>" +
+    `<p class="material-hint">${say("materials.processHint")}</p>` +
+    MATERIAL_PROCESSES.map((process) =>
+      processHtml(material, process, locale),
+    ).join("") +
+    `<section class="material-samples-section"><h3 class="material-heading"><span>${say("materials.samples")}</span></h3>` +
+    `<p class="material-hint">${say("materials.samplesHint")}</p>` +
+    '<div class="material-samples">' +
+    (samples.length === 0
+      ? `<p class="material-note">${say("materials.noSamples")}</p>`
+      : samples
+          .map((sample) => {
+            const when = text(
+              sample.source === "bed"
+                ? "materials.sampleBed"
+                : "materials.sampleFile",
+              { date: takenDate(sample.taken, locale) },
+            );
+            return (
+              `<figure class="material-sample" title="${escapeHtml(when)}"><img class="material-thumbnail" src="${escapeHtml(sample.thumbnail)}" alt="${escapeHtml(when)}">` +
+              `<button type="button" class="material-icon-button on-sample" data-sample-delete="${escapeHtml(sample.id)}" aria-label="${say("materials.deleteSample")}" title="${say("materials.deleteSample")}">${icon(Trash2, true)}</button></figure>`
+            );
+          })
+          .join("")) +
+    "</div>" +
+    '<div class="material-sample-buttons">' +
+    `<button type="button" class="material-button" data-materials-act="sample-bed" title="${say(bed ? "materials.fromBedHint" : "materials.noBed")}"${bed && !full ? "" : " disabled"}>${icon(Camera)}<span>${say("materials.fromBed")}</span></button>` +
+    `<button type="button" class="material-button" data-materials-act="sample-file" title="${say("materials.fromFileHint")}"${full ? " disabled" : ""}>${icon(ImagePlus)}<span>${say("materials.fromFile")}</span></button>` +
+    "</div></section>"
+  );
+}
+
+/** A number as the user types it, with a point or a comma; null for none or one that is wrong. */
+function numberOf(typed: string): number | null {
+  const value = Number(typed.trim().replace(",", "."));
+  return typed.trim() === "" || !Number.isFinite(value) ? null : value;
+}
+
+/**
+ * What the laser does by three fields: none where all are empty, else the power with
+ * the speed and the passes, 100 mm/s and one pass where they are empty, as the fields
+ * of a layer take them; "wrong" where they are wrong.
+ */
+function typedLaser(
+  read: (key: string) => string,
+  prefix: string,
+): Laser | null | "wrong" {
+  const [power, speed, passes] = (["power", "speed", "passes"] as const).map(
+    (key) => read(`${prefix}:${key}`),
+  ) as [string, string, string];
+  if (power === "" && speed === "" && passes === "") {
+    return null;
+  }
+  const laser = {
+    power: numberOf(power) ?? Number.NaN,
+    speed: speed === "" ? 100 : (numberOf(speed) ?? Number.NaN),
+    passes: passes === "" ? 1 : (numberOf(passes) ?? Number.NaN),
+  };
+  return laserProblem(laser) ? "wrong" : laser;
+}
+
+/** The material as the fields of the sheet say it, or the text of why not and the field it is about. */
+export type SheetMaterial =
+  | { readonly material: Material }
+  | { readonly refused: MessageKey; readonly field: string };
+
+/**
+ * The material as the fields of its details say it, by their names: the name, which
+ * keeps the names of both languages where it stays, the thickness, the kerf, the
+ * standard values of each process and each preset with its name.
+ */
+export function sheetMaterial(
+  material: Material,
+  values: Readonly<Record<string, string>>,
+  locale: Locale,
+): SheetMaterial {
+  const read = (key: string) => (values[key] ?? "").trim();
+  const name = materialName(read("name"));
+  if (!name) {
+    return { refused: "materials.refused.name", field: "name" };
+  }
+  const thickness = numberOf(read("thickness"));
+  if (thickness === null || thickness <= 0 || thickness > MAX_THICKNESS) {
+    return { refused: "materials.refused.thickness", field: "thickness" };
+  }
+  const kerf = read("kerf") === "" ? 0 : numberOf(read("kerf"));
+  if (kerf === null || kerf < 0 || kerf > MAX_KERF) {
+    return { refused: "materials.refused.kerf", field: "kerf" };
+  }
+  const laser: Partial<Record<MaterialProcess, Laser>> = {};
+  const presets: Partial<Record<MaterialProcess, Preset[]>> = {};
+  for (const process of MATERIAL_PROCESSES) {
+    const standard = typedLaser(read, `${process}:${STANDARD}`);
+    if (standard === "wrong") {
+      return { refused: "refused.laser", field: `${process}:${STANDARD}` };
+    }
+    if (standard) {
+      laser[process] = standard;
+    }
+    const names = new Set<string>([STANDARD]);
+    const kept: Preset[] = [];
+    for (const preset of material.presets?.[process] ?? []) {
+      const prefix = `${process}:${preset.id}`;
+      // A preset that came after the fields were drawn, as by an agent, stays as it is.
+      if (values[`${prefix}:name`] === undefined) {
+        kept.push(preset);
+        names.add(preset.name.toLowerCase());
+        continue;
+      }
+      const own = presetName(read(`${prefix}:name`));
+      if (!own || names.has(own.toLowerCase())) {
+        return {
+          refused: "materials.refused.presetName",
+          field: `${prefix}:name`,
+        };
+      }
+      names.add(own.toLowerCase());
+      const typed = typedLaser(read, prefix);
+      if (typed === null || typed === "wrong") {
+        return { refused: "refused.laser", field: `${prefix}:power` };
+      }
+      kept.push({ ...preset, name: own, laser: typed });
+    }
+    if (kept.length > 0) {
+      presets[process] = kept;
+    }
+  }
+  const {
+    kerf: _kerf,
+    presets: _presets,
+    ...rest
+  } = material as Material & { kerf?: number };
+  return {
+    material: {
+      ...rest,
+      name:
+        name === material.name[locale] ? material.name : { en: name, de: name },
+      thickness,
+      laser,
+      ...(kerf > 0 ? { kerf } : {}),
+      ...(Object.keys(presets).length > 0 ? { presets } : {}),
+    },
+  };
+}
+
+/**
+ * The material with a new preset of a process, by a name that no other of it has,
+ * starting from the standard values, else those of its last preset.
+ */
+export function presetAdded(
+  material: Material,
+  process: MaterialProcess,
+  locale: Locale,
+): Material {
+  const text = textOf(locale);
+  const presets = material.presets?.[process] ?? [];
+  const names = new Set(presets.map((each) => each.name.toLowerCase()));
+  let number = 1;
+  while (names.has(text("materials.newPreset", { number }).toLowerCase())) {
+    number += 1;
+  }
+  const laser =
+    material.laser[process] ??
+    presets[presets.length - 1]?.laser ??
+    FIRST_LASER;
+  return {
+    ...material,
+    presets: {
+      ...material.presets,
+      [process]: [
+        ...presets,
+        {
+          id: newPresetId(material),
+          name: text("materials.newPreset", { number }),
+          laser,
+        },
+      ],
+    },
+  };
+}
+
+/** What the small sheet of a preset asks: its title, what it keeps, the name it starts from and its button. */
+export interface PresetAsk {
+  readonly title: MessageKey;
+  readonly detail: string;
+  readonly name: string;
+  readonly button: MessageKey;
+}
+
+/** The small sheet that names a preset, to keep the values of a layer or to rename one. */
+export function presetSheetHtml(ask: PresetAsk, locale: Locale): string {
+  const text = textOf(locale);
+  const say = (key: MessageKey) => escapeHtml(text(key));
+  return (
+    `<header><h2 id="preset-title">${say(ask.title)}</h2></header>` +
+    `<p class="preset-detail">${escapeHtml(ask.detail)}</p>` +
+    `<label class="preset-name"><span>${say("presets.name")}</span><input class="material-input" name="preset-name" value="${escapeHtml(ask.name)}" placeholder="${say("presets.placeholder")}" maxlength="${MAX_PRESET_NAME}" autocomplete="off" spellcheck="false"></label>` +
+    '<p class="refusal material-refusal" role="alert" hidden></p>' +
+    '<div class="alert-buttons">' +
+    `<button type="button" class="material-button wide" data-preset-act="cancel">${say("file.cancel")}</button>` +
+    `<button type="submit" class="material-button wide default">${say(ask.button)}</button>` +
+    "</div>"
+  );
+}
+
+/**
+ * Whether a preset of a process may take a name: one at all, other than Standard,
+ * and, for a renamed one, of no other preset of the process.
+ */
+export function presetNameFree(
+  material: Material,
+  process: MaterialProcess,
+  name: string,
+  renamed: string | null,
+): boolean {
+  const tidy = presetName(name).toLowerCase();
+  return (
+    tidy !== "" &&
+    tidy !== STANDARD &&
+    (renamed === null ||
+      !(material.presets?.[process] ?? []).some(
+        (each) => each.id !== renamed && each.name.toLowerCase() === tidy,
+      ))
+  );
+}

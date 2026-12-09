@@ -120,10 +120,14 @@ export const LOOKS: Readonly<Record<string, Look>> = {
 };
 
 /**
- * The material of a document, as the laser of its layers says: the first that has
- * the values of one of its layers for that layer's process; null for none.
+ * The material of a document: the one that the user chose, else, for a document of an
+ * older Promptline, as the laser of its layers says, the first that has the values of
+ * one of its layers for that layer's process; null for none.
  */
 export function documentMaterial(document: Document): string | null {
+  if (document.material) {
+    return document.material.id;
+  }
   for (const material of MATERIALS) {
     const matches = document.layers.some((layer) => {
       const own = material.laser[layer.process];

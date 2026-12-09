@@ -7,13 +7,16 @@
 
 import type { Bed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
+import { type Code, codeProblem } from "./code-spec.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
+import type { InlayPart } from "./inlay-part.ts";
 import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
+import type { MaterialTest } from "./material-test.ts";
 import { type Laser, laserProblem } from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
@@ -77,6 +80,11 @@ interface Common {
    * another format, no length of the cuts and no check of the fabrication takes it.
    */
   readonly helper?: boolean;
+  /**
+   * Whether the object keeps an area of the material free, as isReserved says: a helper
+   * that the check and the nesting treat as taken, such as a clamp or a placeholder.
+   */
+  readonly reserved?: boolean | undefined;
   /** Gaps in the cut of its closed outlines, which keep it in the material. */
   readonly tabs?: Tabs | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
@@ -181,6 +189,10 @@ export interface Group {
   readonly weeding?: Weeding;
   /** The numbers of a folding box, card or envelope whose outline and folds the group holds. */
   readonly folding?: Folding;
+  /** The material test that the group is: a grid of values or a kerf test, and its material. */
+  readonly test?: MaterialTest;
+  /** The pocket or the insert of an inlay that the group holds, whose outline makes up for its kerf. */
+  readonly inlay?: InlayPart;
 }
 
 export interface Rect extends Common {
@@ -204,6 +216,8 @@ export interface Path extends Common {
   readonly generator?: Generator;
   /** Sides kept horizontal, vertical or of a length as its points move. */
   readonly constraints?: readonly SideConstraint[] | undefined;
+  /** The QR code or barcode that the path draws, which the sheet of codes opens again. */
+  readonly code?: Code | undefined;
 }
 
 export interface Text extends Common {
@@ -292,6 +306,34 @@ export interface Picture extends Common {
   readonly raster?: Raster;
   /** What a picture made by a provider of pictures was asked for, and by which. */
   readonly generated?: Generated;
+  /** Where the picture is a depth map: the picture that it was made from, and how. */
+  readonly depth?: DepthOf;
+}
+
+/** How a depth map is made: here on the computer by Depth Anything, or by the picture model. */
+export const DEPTH_METHODS = ["local", "picture-model"] as const;
+export type DepthMethod = (typeof DEPTH_METHODS)[number];
+
+/**
+ * What a depth map was made from: the picture, how, and whether near is black, so that
+ * it can be made again the other way.
+ */
+export interface DepthOf {
+  readonly from: Id;
+  readonly method: DepthMethod;
+  /** Whether near is black and far white, the other way round from the usual. */
+  readonly invert?: boolean;
+}
+
+/** Why what a depth map was made from is wrong, or null for one that is right. */
+export function depthOfProblem(depth: unknown, self: Id): string | null {
+  const raw = (depth ?? {}) as Record<string, unknown>;
+  return typeof raw.from === "string" &&
+    raw.from !== self &&
+    DEPTH_METHODS.includes(raw.method as DepthMethod) &&
+    (raw.invert === undefined || typeof raw.invert === "boolean")
+    ? null
+    : `it names another picture, how it was made (${DEPTH_METHODS.join(" or ")}) and whether it is inverted`;
 }
 
 /** The request of a generated picture: its prompt, and the provider and model that made it. */
@@ -376,11 +418,83 @@ export interface Document {
   /** The bed of the laser as its camera saw it, and where material lies; none until a photo. */
   readonly bed?: Bed;
   /**
+   * The material that the user chose for the drawing, by its id in the user's library
+   * of materials and its name as it was then, so that a computer without it still says
+   * which it was; none until one is chosen.
+   */
+  readonly material?: DocumentMaterial;
+  /**
    * How many plates of the size of the artboard the drawing takes, side by side from the
    * artboard to the right, PLATE_SPACE apart: an object belongs to the plate that it lies
    * on, and the laser runs one plate after the other. One where it says none.
    */
   readonly plates?: number;
+  /** What the check of the design keeps with it; a document of an older Promptline has none. */
+  readonly check?: CheckMarks;
+}
+
+/**
+ * What the check of the design keeps with the drawing, by the keys of its findings, as
+ * check.ts makes them: the findings that the user or the agent let stand, which the
+ * check no longer lists, and those that came with a file or a template as it was put
+ * in, which it lists as such and never gives the agent back by itself.
+ */
+export interface CheckMarks {
+  readonly accepted?: readonly string[];
+  readonly source?: readonly string[];
+}
+
+/** The most keys that each list of the marks of the check keeps. */
+export const MAX_CHECK_MARKS = 5000;
+
+/** Why the marks of the check are wrong, or null for those that are right. */
+export function checkMarksProblem(marks: unknown): string | null {
+  const raw = (marks ?? {}) as Record<string, unknown>;
+  const keys = (list: unknown) =>
+    list === undefined ||
+    (Array.isArray(list) &&
+      list.length <= MAX_CHECK_MARKS &&
+      list.every(
+        (key) => typeof key === "string" && key.length > 0 && key.length <= 400,
+      ));
+  return marks !== null &&
+    typeof marks === "object" &&
+    keys(raw.accepted) &&
+    keys(raw.source)
+    ? null
+    : `they are lists of at most ${MAX_CHECK_MARKS} keys of findings, accepted and source`;
+}
+
+/**
+ * Whether an object is a reserved area: an object with `reserved: true`, which is a
+ * helper as well, so that no export, no length of the cuts and no job takes it. The
+ * canvas shows it as a purple area, and on any layer, shown or hidden, it keeps the
+ * place it covers free of what is made: the check finds any part that lies on it,
+ * inside it, around it or nearer than the least gap, and the nesting lays no part
+ * there. The place it covers is the inside of its closed outlines on the artboard
+ * (reservedOutlines in check.ts gives them), the frame of a picture, or the line of an
+ * open path.
+ */
+export function isReserved(object: DrawObject): boolean {
+  return object.reserved === true && object.helper === true;
+}
+
+/** The material of a drawing: its id in the library, and its name when it was chosen. */
+export interface DocumentMaterial {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** Why the material of a document is wrong, or null for one that is right. */
+export function documentMaterialProblem(material: unknown): string | null {
+  const raw = (material ?? {}) as Record<string, unknown>;
+  return typeof raw.id === "string" &&
+    /^[a-z0-9][a-z0-9-]{0,63}$/.test(raw.id) &&
+    typeof raw.name === "string" &&
+    raw.name.trim() !== "" &&
+    raw.name.length <= 80
+    ? null
+    : "it is the id of a material, of lower case letters, digits and dashes, and its name of 1 to 80 characters";
 }
 
 /** The most plates that a document lays out. */
@@ -701,6 +815,16 @@ export function checkObject(object: DrawObject): void {
   if (object.helper !== undefined && typeof object.helper !== "boolean") {
     throw new DocumentError(`Whether ${what} only helps is true or false.`);
   }
+  if (object.reserved !== undefined && typeof object.reserved !== "boolean") {
+    throw new DocumentError(
+      `Whether ${what} keeps an area free is true or false.`,
+    );
+  }
+  if (object.reserved === true && object.helper !== true) {
+    throw new DocumentError(
+      `An area that ${what} keeps free is never made: it is a helper as well.`,
+    );
+  }
   if (
     object.variant !== undefined &&
     !["A", "B", "C"].includes(object.variant)
@@ -744,6 +868,12 @@ export function checkObject(object: DrawObject): void {
           );
         }
       }
+      if (object.code !== undefined) {
+        const problem = codeProblem(object.code);
+        if (problem) {
+          throw new DocumentError(`The code of ${what} is wrong: ${problem}.`);
+        }
+      }
       if (!/^[Mm]/.test(object.d.trim())) {
         throw new DocumentError(
           `The path data of ${what} starts with a move, M or m, as in SVG.`,
@@ -773,6 +903,14 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `The request of ${what} is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.depth !== undefined) {
+        const problem = depthOfProblem(object.depth, object.id);
+        if (problem) {
+          throw new DocumentError(
+            `What the depth map ${what} was made from is wrong: ${problem}.`,
           );
         }
       }

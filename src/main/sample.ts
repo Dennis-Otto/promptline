@@ -988,4 +988,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
 
   // What the X1 does on each layer, for 3 mm birch plywood.
   await call("set_material", { material: "plywood-3" });
+  // The wheels lie as they mesh, nearer to each other than the check's least gap,
+  // which is meant so: they stand as they are.
+  await call("acknowledge_findings", { kind: "too-close" });
 }

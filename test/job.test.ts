@@ -182,6 +182,67 @@ describe("the job of the laser", () => {
     );
   });
 
+  it("engraves a picture at its own lines per mm, else at those of the machine", () => {
+    const photo = (raster?: object) =>
+      ({
+        ...rect("photo", 0, 0, 20, 10),
+        kind: "image",
+        ...(raster ? { raster } : {}),
+      }) as unknown as DrawObject;
+    const engraving = (object: DrawObject, more: Partial<Document> = {}) =>
+      ({
+        ...made([{ layer: { process: "engrave-raster" }, objects: [object] }]),
+        ...more,
+      }) as Document;
+    const seconds = (document: Document, own?: never[]) =>
+      (jobTime(document, own).processes[0]?.seconds ?? 0) * 350;
+    // Ten lines per mm, as nothing names others: 100 lines of 22 mm.
+    assert.equal(seconds(engraving(photo())), 22 * 100);
+    assert.equal(seconds(engraving(photo({ mode: "grey" }))), 22 * 100);
+    // Thirteen lines per mm take 30 % longer, as the user set them on the picture.
+    assert.equal(
+      seconds(engraving(photo({ mode: "grey", linesPerMm: 13 }))),
+      22 * 130,
+    );
+    // The lines of the user's own machine where the picture names none, for a filled shape too.
+    const own = [
+      {
+        id: "own-1",
+        name: "Probe",
+        width: 400,
+        height: 300,
+        finest: 0.1,
+        linesPerMm: 20,
+        processes: ["engrave-raster", "engrave-vector"],
+      },
+    ];
+    const onOwn = engraving(photo({ mode: "grey" }), {
+      artboard: { width: 400, height: 300, machine: "own-1" },
+    });
+    assert.equal(seconds(onOwn, own as never[]), 22 * 200);
+    assert.equal(seconds(onOwn), 22 * 100);
+    const filled = made([
+      {
+        layer: { process: "engrave-vector" },
+        objects: [
+          rect("area", 0, 0, 8, 1, {
+            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          }),
+        ],
+      },
+    ]);
+    const shape = jobTime(
+      { ...filled, artboard: onOwn.artboard },
+      own as never[],
+    );
+    assert.equal((shape.processes[0]?.seconds ?? 0) * 300, 10 * 20);
+    // The same machines again: the time that was found, not a new one.
+    assert.equal(
+      jobTime(onOwn, own as never[]),
+      jobTime(onOwn, own as never[]),
+    );
+  });
+
   it("says a time as people say it", () => {
     assert.equal(spokenTime(0.2), "1 s");
     assert.equal(spokenTime(45.4), "45 s");
@@ -213,18 +274,18 @@ describe("the job of the laser", () => {
     assert.equal(inspect(createDocument(), [], bounds).lengths, undefined);
   });
 
-  it("comes from the chat: the time with the check, and the order of the cuts", () => {
+  it("comes from the chat: the time with the check, and the order of the cuts", async () => {
     const space: Workspace = {
       history: new History(parts()),
       client: "Test agent",
       changed: () => {},
     };
-    const call = (name: string) => {
+    const call = async (name: string) => {
       const tool = TOOLS.find((each) => each.name === name);
       assert.ok(tool, name);
-      return tool.run(space, {} as never) as Record<string, unknown>;
+      return (await tool.run(space, {} as never)) as Record<string, unknown>;
     };
-    const checked = call("check_document").time as {
+    const checked = (await call("check_document")).time as {
       seconds: number;
       processes: { process: string; seconds: number }[];
       travelMm: number;
@@ -234,12 +295,24 @@ describe("the job of the laser", () => {
       ["cut"],
     );
     assert.ok(checked.seconds > 0 && checked.travelMm > 0);
-    const ordered = call("order_cuts");
+    const ordered = await call("order_cuts");
     assert.equal(ordered.changed, true);
     assert.equal(
       space.history.steps.at(-1)?.label,
       "Order the cuts inside out",
     );
-    assert.equal(call("order_cuts").changed, false);
+    assert.equal((await call("order_cuts")).changed, false);
+    // With the machines of the user's own, as the app passes them.
+    const own: Workspace = {
+      ...space,
+      history: new History(parts()),
+      machines: () => [],
+    };
+    const order = TOOLS.find((each) => each.name === "order_cuts");
+    assert.ok(order);
+    assert.equal(
+      ((await order.run(own, {} as never)) as { changed: boolean }).changed,
+      true,
+    );
   });
 });

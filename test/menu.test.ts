@@ -42,6 +42,7 @@ describe("the context menu", () => {
       "—",
       "Flip Horizontally",
       "Flip Vertically",
+      "As Stamp…",
       "—",
       "Group",
       "—",
@@ -55,6 +56,25 @@ describe("the context menu", () => {
     ]);
     const paste = items[2];
     assert.ok(paste && !("separator" in paste) && paste.enabled === false);
+  });
+
+  it("offers a series of names where the selection holds a text", () => {
+    const items = contextMenu(
+      {
+        selected: 2,
+        canPaste: false,
+        gridShown: true,
+        snapping: true,
+        texts: true,
+      },
+      "de",
+    );
+    const at = labels(items).indexOf("Serie mit Namen …");
+    assert.ok(at > 0);
+    assert.equal(labels(items)[at + 1], "—");
+    assert.ok(
+      items.some((item) => !("separator" in item) && item.id === "series"),
+    );
   });
 
   it("offers those of the canvas without one, with the grid and snapping as they are", () => {
@@ -177,7 +197,6 @@ describe("the menu of the + of the tools", () => {
       "Biegescharnier",
       "Puzzle",
       "Zahnrad",
-      "Fugen-Testkamm",
       "Schwalbenschwanz-Verbindung",
       "T-Nut für Schraube",
       "Anhänger",
@@ -189,7 +208,9 @@ describe("the menu of the + of the tools", () => {
       "Briefumschlag …",
       "Tortenstecker …",
       "QR-Code …",
+      "Barcode …",
       "Materialtest …",
+      "Fugentest …",
       "Passermarken",
       "Icon …",
       "Meine Vorlagen …",

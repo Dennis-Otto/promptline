@@ -30,6 +30,8 @@ function document(): Document {
     path("a", "First", "M0 0 L10 0"),
     path("b", "Second", "M10 0 L10 10 L0 0"),
     path("two", "Two", "M20 0 L22 0 L22 2 Z M30 0 L32 0 L32 2 Z"),
+    // A star of the drawing as a ring, and a speck beside it.
+    path("ring", "Ring", "M50 0H70V20H50Z M55 5H65V15H55Z M80 0H80.5V0.5H80Z"),
   ]).document;
 }
 
@@ -73,5 +75,62 @@ describe("the paths from the chat", () => {
     assert.equal(ids.length, 2);
     assert.equal(space.history.document.objects.two, undefined);
     assert.throws(() => call("break_apart", { ids: ["a"] }), /several parts/);
+  });
+
+  it("break apart every hole too, where asked", () => {
+    const { call } = workspace();
+    const { ids } = call("break_apart", { ids: ["Ring"], holes: true }) as {
+      ids: string[];
+    };
+    assert.equal(ids.length, 3);
+  });
+
+  it("fill the holes of a ring, all or the one at a point, and say why none", () => {
+    const { space, call } = workspace();
+    assert.throws(
+      () => call("fill_holes", { ids: ["Ring"], at: [{ x: 90, y: 90 }] }),
+      /no hole lies around these points/,
+    );
+    assert.throws(
+      () => call("fill_holes", { ids: ["Ring"], below: 50 }),
+      /no hole is smaller than 50 mm²: the smallest encloses 100 mm²/,
+    );
+    assert.throws(
+      () => call("fill_holes", { ids: ["Two"] }),
+      /none of these has a hole/,
+    );
+    assert.deepEqual(
+      call("fill_holes", { ids: ["Ring"], at: [{ x: 60, y: 10 }] }),
+      { ids: ["ring"], filled: 1 },
+    );
+    const ring = space.history.document.objects.ring;
+    assert.ok(ring?.kind === "path");
+    assert.equal(ring.d.match(/M/g)?.length, 2);
+    assert.equal(space.history.steps.at(-1)?.label, "Fill 1 hole(s)");
+  });
+
+  it("remove the parts at a point or smaller than an area, and say why none", () => {
+    const { space, call } = workspace();
+    assert.throws(
+      () => call("remove_subpaths", { ids: ["Ring"] }),
+      /Say which parts go/,
+    );
+    assert.throws(
+      () => call("remove_subpaths", { ids: ["First"], below: 1 }),
+      /none of these has a closed part/,
+    );
+    assert.deepEqual(call("remove_subpaths", { ids: ["Ring"], below: 1 }), {
+      ids: ["ring"],
+      removed: 1,
+    });
+    assert.deepEqual(
+      call("remove_subpaths", { ids: ["Ring"], at: [{ x: 51, y: 1 }] }),
+      { ids: [], removed: 2 },
+    );
+    assert.equal(space.history.document.objects.ring, undefined);
+    assert.throws(
+      () => call("remove_subpaths", { ids: ["Two"], at: [{ x: 90, y: 90 }] }),
+      /no part lies at these points/,
+    );
   });
 });

@@ -7,16 +7,22 @@ import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
 import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
+import { inlayPartProblem } from "./inlay-part.ts";
 import { type Topper, topperProblem } from "./letters.ts";
+import { materialTestProblem } from "./material-test.ts";
 import {
   type Artboard,
+  type CheckMarks,
   checkArtboard,
   checkLayer,
+  checkMarksProblem,
   checkObject,
   type Document,
   DocumentError,
   type DocumentFont,
+  type DocumentMaterial,
   type DrawObject,
+  documentMaterialProblem,
   fontProblem,
   type Group,
   guidesProblem,
@@ -90,6 +96,16 @@ export type Operation =
       readonly plates: number;
     }
   | {
+      /** The material that the user chose for the drawing, or none. */
+      readonly type: "set-material";
+      readonly material: DocumentMaterial | null;
+    }
+  | {
+      /** What the check keeps with the drawing, all of it at once, or nothing. */
+      readonly type: "set-check";
+      readonly check: CheckMarks | null;
+    }
+  | {
       /** A font that the document keeps, or none of the family. */
       readonly type: "set-font";
       readonly family: string;
@@ -108,7 +124,12 @@ export type Operation =
         readonly folding?: Folding | undefined;
         readonly topper?: Topper | undefined;
       };
-    };
+    }
+  /**
+   * The whole document in place of the one there is, as a checkpoint brings back a
+   * state that the history kept; its inverse brings back the one there was.
+   */
+  | { readonly type: "set-document"; readonly document: Document };
 
 export interface Applied {
   readonly document: Document;
@@ -189,9 +210,61 @@ function checkGroupOf(document: Document, object: DrawObject): void {
   }
 }
 
+/**
+ * Refuses a whole document that isn't one, as the file of a project is refused: each
+ * layer and each object as its own operations check them, every object on one layer,
+ * and the groups that the objects name.
+ */
+function checkWhole(document: Document): void {
+  if (
+    typeof document !== "object" ||
+    document === null ||
+    document.units !== "mm" ||
+    !Array.isArray(document.layers) ||
+    document.layers.length === 0 ||
+    typeof document.objects !== "object" ||
+    document.objects === null
+  ) {
+    throw new DocumentError(
+      "A whole document measures in mm and has its layers and its objects.",
+    );
+  }
+  checkArtboard(document.artboard);
+  const held = new Set<Id>();
+  const layers = new Set<Id>();
+  for (const layer of document.layers) {
+    checkLayer(layer);
+    if (layers.has(layer.id)) {
+      throw new DocumentError(`The document has two layers ${layer.id}.`);
+    }
+    layers.add(layer.id);
+    for (const id of layer.objects) {
+      const object = document.objects[id];
+      if (!object || object.id !== id || held.has(id)) {
+        throw new DocumentError(
+          `The layer ${layer.id} names the object ${id}, which the document lacks or another layer holds.`,
+        );
+      }
+      held.add(id);
+      checkObject(object);
+      checkGroupOf(document, object);
+    }
+  }
+  if (held.size !== Object.keys(document.objects).length) {
+    throw new DocumentError("Every object of a document lies on a layer.");
+  }
+}
+
 /** Applies an operation, or throws a DocumentError and changes nothing. */
 export function apply(document: Document, operation: Operation): Applied {
   switch (operation.type) {
+    case "set-document": {
+      checkWhole(operation.document);
+      return {
+        document: operation.document,
+        inverse: { type: "set-document", document },
+      };
+    }
     case "add-layer": {
       checkLayer(operation.layer);
       if (document.layers.some((layer) => layer.id === operation.layer.id)) {
@@ -347,6 +420,7 @@ export function apply(document: Document, operation: Operation): Applied {
           key !== "group" &&
           key !== "locked" &&
           key !== "helper" &&
+          key !== "reserved" &&
           key !== "variant" &&
           key !== "tabs" &&
           key !== "formulas" &&
@@ -440,6 +514,29 @@ export function apply(document: Document, operation: Operation): Applied {
         inverse: { type: "set-plates", plates: document.plates ?? 1 },
       };
     }
+    case "set-material": {
+      const problem =
+        operation.material === null
+          ? null
+          : documentMaterialProblem(operation.material);
+      if (problem) {
+        throw new DocumentError(`The material is wrong: ${problem}.`);
+      }
+      const { material: _material, ...rest } = document;
+      return {
+        document:
+          operation.material === null
+            ? rest
+            : {
+                ...rest,
+                material: {
+                  id: operation.material.id,
+                  name: operation.material.name.trim(),
+                },
+              },
+        inverse: { type: "set-material", material: document.material ?? null },
+      };
+    }
     case "set-bed": {
       const problem = operation.bed === null ? null : bedProblem(operation.bed);
       if (problem) {
@@ -450,6 +547,21 @@ export function apply(document: Document, operation: Operation): Applied {
         document:
           operation.bed === null ? rest : { ...rest, bed: operation.bed },
         inverse: { type: "set-bed", bed: document.bed ?? null },
+      };
+    }
+    case "set-check": {
+      const problem =
+        operation.check === null ? null : checkMarksProblem(operation.check);
+      if (problem) {
+        throw new DocumentError(
+          `The marks of the check are wrong: ${problem}.`,
+        );
+      }
+      const { check: _check, ...rest } = document;
+      return {
+        document:
+          operation.check === null ? rest : { ...rest, check: operation.check },
+        inverse: { type: "set-check", check: document.check ?? null },
       };
     }
     case "set-font": {
@@ -508,13 +620,19 @@ export function apply(document: Document, operation: Operation): Applied {
       };
     }
     case "add-group": {
-      const { id, name, box, topper, measures, weeding, folding } =
+      const { id, name, box, topper, measures, weeding, folding, test, inlay } =
         operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
       checkFolding(id, folding);
+      const inlayWrong = inlay === undefined ? null : inlayPartProblem(inlay);
+      if (inlayWrong) {
+        throw new DocumentError(
+          `The inlay of the group ${id} is wrong: ${inlayWrong}.`,
+        );
+      }
       const weedingWrong =
         weeding === undefined ? null : weedingProblem(weeding);
       if (weedingWrong) {
@@ -523,6 +641,12 @@ export function apply(document: Document, operation: Operation): Applied {
         );
       }
       checkTopper(id, topper);
+      const testWrong = test === undefined ? null : materialTestProblem(test);
+      if (testWrong) {
+        throw new DocumentError(
+          `The material test of the group ${id} is wrong: ${testWrong}.`,
+        );
+      }
       if (
         measures !== undefined &&
         !(
@@ -550,6 +674,8 @@ export function apply(document: Document, operation: Operation): Applied {
               ...(measures === undefined ? {} : { measures }),
               ...(weeding === undefined ? {} : { weeding }),
               ...(folding === undefined ? {} : { folding }),
+              ...(test === undefined ? {} : { test }),
+              ...(inlay === undefined ? {} : { inlay }),
             },
           },
         },

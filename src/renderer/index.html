@@ -538,6 +538,7 @@
         <form class="composer" aria-label="Message" data-i18n-label="chat.message">
           <ul class="pending-files" aria-label="Attach files" data-i18n-label="chat.attach"></ul>
           <button type="button" class="attach" title="Attach files" aria-label="Attach files" data-i18n-title="chat.attach" data-i18n-label="chat.attach"><i data-lucide="paperclip"></i></button>
+          <button type="button" class="attach sketch" title="Sketch" aria-label="Sketch" data-i18n-title="chat.sketch" data-i18n-label="chat.sketch"><i data-lucide="pencil-line"></i></button>
           <textarea name="prompt" rows="1" placeholder="Draw a box of 10 × 8 cm…" aria-label="Message" data-i18n-placeholder="chat.placeholder" data-i18n-label="chat.message" autocomplete="off" title="Enter sends, Shift+Enter starts a new line" data-i18n-title="chat.lines"></textarea>
           <input type="file" name="files" multiple hidden accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.md,.csv,.svg,.json,.dxf,.xs">
           <button type="submit" aria-label="Send" data-i18n-label="chat.send"><i data-lucide="arrow-up"></i></button>
@@ -627,6 +628,17 @@
         data-i18n-label="panels.history"
         hidden
       >
+        <div class="history-bar">
+          <button
+            type="button"
+            id="keep-checkpoint"
+            title="Keeps the drawing as it is now under a name, to come back to it in one step"
+            data-i18n-title="history.keepHint"
+          >
+            <i data-lucide="flag"></i>
+            <span data-i18n="history.keep">Keep a checkpoint</span>
+          </button>
+        </div>
         <ul id="history" class="list"></ul>
       </section>
       <!-- The feature tree: the parameters, and the parametric objects in the order they are made. -->
@@ -657,11 +669,24 @@
       </header>
       <form id="problem-form" method="dialog"></form>
     </dialog>
-    <dialog id="qr-sheet" class="glass" aria-labelledby="qr-title">
+    <!-- A sketch by hand for the chat: its tools, its paper over the view of the canvas or blank, and Add to Chat. -->
+    <dialog id="sketch-sheet" class="glass" aria-labelledby="sketch-title">
       <header>
-        <h2 id="qr-title" data-i18n="qr.title">QR code</h2>
+        <h2 id="sketch-title" data-i18n="sketch.title">Sketch</h2>
       </header>
-      <form id="qr-form" method="dialog"></form>
+      <form id="sketch-form" method="dialog"></form>
+    </dialog>
+    <dialog id="code-sheet" class="glass" aria-labelledby="code-title">
+      <header>
+        <h2 id="code-title" data-i18n="code.title">QR code or barcode</h2>
+      </header>
+      <form id="code-form" method="dialog"></form>
+    </dialog>
+    <dialog id="stamp-sheet" class="glass" aria-labelledby="stamp-title">
+      <header>
+        <h2 id="stamp-title" data-i18n="stamp.title">Rubber Stamp</h2>
+      </header>
+      <form id="stamp-form" method="dialog"></form>
     </dialog>
     <!-- Weeding of vinyl: the margin of the frame and the lines, and which way they run. -->
     <dialog id="weeding-sheet" class="glass" aria-labelledby="weeding-title">
@@ -698,6 +723,24 @@
       </header>
       <form id="template-form" method="dialog"></form>
     </dialog>
+    <!-- The materials of the library: the list, and the details of the one chosen with
+         its presets of each process and its example photos. -->
+    <dialog id="materials-sheet" class="glass" aria-labelledby="materials-title">
+      <header>
+        <h2 id="materials-title" data-i18n="materials.title">Materials</h2>
+      </header>
+      <form id="materials-form" method="dialog"></form>
+      <input
+        type="file"
+        id="material-sample-file"
+        accept="image/png,image/jpeg"
+        hidden
+      >
+    </dialog>
+    <!-- A preset of the values of a layer: its name, to keep them by or to rename it. -->
+    <dialog id="preset-sheet" class="glass" aria-labelledby="preset-title">
+      <form id="preset-form" method="dialog"></form>
+    </dialog>
     <!-- The menu of the "+": what it adds, in groups, each with what it is for. -->
     <div
       id="add-menu"
@@ -713,6 +756,13 @@
         <h2 id="grid-title" data-i18n="grid.title">Material test</h2>
       </header>
       <form id="grid-form" method="dialog"></form>
+    </dialog>
+    <!-- The kerf test: the material, the kerfs of the slots, the tab. -->
+    <dialog id="kerf-sheet" class="glass" aria-labelledby="kerf-title">
+      <header>
+        <h2 id="kerf-title" data-i18n="kerf.title">Kerf test</h2>
+      </header>
+      <form id="kerf-form" method="dialog"></form>
     </dialog>
     <!-- The update: what is new, the progress of the download, and the restart. -->
     <dialog
@@ -849,11 +899,26 @@
       </header>
       <form id="vector-form" method="dialog"></form>
     </dialog>
+    <!-- The raster methods of a picture side by side, as they engrave; a click takes one. -->
+    <dialog id="compare-sheet" class="glass" aria-labelledby="compare-title">
+      <header>
+        <h2 id="compare-title" data-i18n="compare.title">
+          Compare Raster Methods
+        </h2>
+      </header>
+      <form id="compare-form" method="dialog"></form>
+    </dialog>
     <dialog id="layered-sheet" class="glass sheet" aria-labelledby="layered-title">
       <header>
         <h2 id="layered-title" data-i18n="layered.title">Layered Picture</h2>
       </header>
       <form id="layered-form" method="dialog"></form>
+    </dialog>
+    <dialog id="inlay-sheet" class="glass sheet" aria-labelledby="inlay-title">
+      <header>
+        <h2 id="inlay-title" data-i18n="inlay.title">Make Inlay</h2>
+      </header>
+      <form id="inlay-form" method="dialog"></form>
     </dialog>
     <dialog id="phone-sheet" class="glass sheet" aria-labelledby="phone-title">
       <header>
@@ -946,21 +1011,62 @@
     </dialog>
     <dialog id="series-sheet" class="glass sheet" aria-labelledby="series-title">
       <header>
-        <h2 id="series-title" data-i18n="series.title">Series</h2>
+        <h2 id="series-title" data-i18n="series.title">Series of Names</h2>
       </header>
       <form id="series-form" method="dialog">
-        <p class="hint" id="series-fields"></p>
+        <p class="hint" id="series-fields" data-i18n="series.fields">
+          One name per line, or a table whose first line names its columns, such
+          as a CSV. Each name makes a copy of the design.
+        </p>
         <textarea
           name="rows"
-          rows="8"
+          rows="6"
           spellcheck="false"
-          aria-label="Lines"
+          aria-label="Names"
           data-i18n-label="series.rows"
         ></textarea>
+        <div class="series-load">
+          <button type="button" data-series="load" data-i18n="series.load">
+            Load CSV…
+          </button>
+          <input
+            type="file"
+            name="file"
+            accept=".csv,.tsv,.txt,text/csv,text/plain"
+            hidden
+          >
+        </div>
+        <div class="series-options">
+          <div id="series-columns"></div>
+          <label class="series-option"
+            ><span data-i18n="series.fit">Fit</span>
+            <select name="fit"></select
+          ></label>
+          <label
+            class="series-option series-width"
+            title="The width in mm that a name may take at most; the width of the text of the design where it is empty"
+            data-i18n-title="series.widthHint"
+            ><span data-i18n="series.width">Width</span>
+            <span class="with-unit"
+              ><input name="width" inputmode="decimal" autocomplete="off"><span
+                class="unit"
+                >mm</span
+              ></span
+            ></label
+          >
+        </div>
+        <label
+          class="series-check"
+          title="The copies nested by their shapes onto as many plates as they need; else in rows on the artboard"
+          data-i18n-title="series.nestHint"
+          ><input type="checkbox" name="nest" checked>
+          <span data-i18n="series.nest">Nest onto plates</span></label
+        >
         <label class="series-pieces"
           ><input type="checkbox" name="pieces">
           <span id="series-pieces">On the pieces found</span></label
         >
+        <div id="series-plan" role="status" aria-live="polite"></div>
         <div class="sheet-buttons">
           <button type="button" value="cancel" data-i18n="series.cancel">
             Cancel

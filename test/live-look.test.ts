@@ -44,6 +44,44 @@ describe("what a nesting tries, in words", () => {
     );
   });
 
+  it("says how many ways of how many it tried and the largest rest so far, and the plate after the first", () => {
+    assert.deepEqual(
+      nestLookText(
+        {
+          kind: "nesting",
+          document: board,
+          tries: 12,
+          of: 40,
+          best: 0.384,
+          plate: 0,
+        },
+        "de",
+      ),
+      { title: "Verschachtelt", detail: "12 von 40 Wegen · bester Rest 38 %" },
+    );
+    assert.deepEqual(
+      nestLookText(
+        { kind: "nesting", document: board, tries: 3, of: 9, plate: 1 },
+        "en",
+      ),
+      { title: "Nesting", detail: "Plate 2 · 3 of 9 ways · best rest 0 %" },
+    );
+  });
+
+  it("counts the names of a series made so far", () => {
+    assert.deepEqual(
+      nestLookText({ kind: "series", document: board, made: 3, of: 40 }, "de"),
+      { title: "Serie mit Namen", detail: "3 von 40 Namen" },
+    );
+    assert.deepEqual(
+      nestLookText(
+        { kind: "series", document: board, made: 0, of: 2, window: true },
+        "en",
+      ),
+      { title: "Series of names", detail: "0 of 2 names" },
+    );
+  });
+
   it("counts the copies that fit so far, in the language of the user", () => {
     assert.deepEqual(
       nestLookText({ kind: "fitting", document: board, count: 7 }, "de"),

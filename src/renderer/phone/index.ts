@@ -10,8 +10,13 @@ import {
   type PhoneExtras,
   type PhoneShortcut,
   type PhoneState,
+  pictureAddress,
+  shrunk,
   turnNote,
 } from "../../shared/phone.ts";
+import { padSize, type SketchNote } from "../../shared/sketch.ts";
+import { openPad, type SketchPad } from "../sketch/index.ts";
+import { sketchSheetHtml } from "../sketch-sheet.ts";
 import {
   type Box,
   canvasSvg,
@@ -31,11 +36,13 @@ import {
   type Spot,
   shortcutFieldsHtml,
   shortcutsHtml,
-  shrunk,
+  sketchSvg,
   staleBuild,
+  stepViewed,
   toggled,
   typedCode,
   type View,
+  type Viewed,
   viewBoxOf,
   zoomView,
 } from "./view.ts";
@@ -82,8 +89,8 @@ let canvas: PhoneCanvas | null = null;
 let extras: PhoneExtras | null = null;
 let view: View | null = null;
 const turnBar = $<HTMLElement>(".turn-bar");
-/** The photos for the next message, shrunk, as base64 of JPEG. */
-let photos: { name: string; data: string }[] = [];
+/** The photos for the next message, shrunk, as base64 of JPEG, and the sketches as PNG with their notes. */
+let photos: { name: string; data: string; sketch?: SketchNote }[] = [];
 /** The objects of the drawing that the next message points at, by their ids. */
 let picked: readonly string[] = [];
 const ask = $<HTMLButtonElement>(".ask");
@@ -102,6 +109,7 @@ function localize() {
   }
   for (const [selector, key] of [
     [".photo-button", "phone.photo"],
+    [".sketch-open", "chat.sketch"],
     [".library", "phone.library"],
     ['#pair-form input[name="code"]', "phone.codeLabel"],
     [".projects select", "phone.project"],
@@ -116,6 +124,9 @@ function localize() {
     ['[data-act="fit"]', "phone.fit"],
     ['[data-act="bed-photo"]', "phone.bedPhoto"],
     ['[data-act="look"]', "phone.look"],
+    [".viewer-close", "phone.close"],
+    ['.viewer-step[data-step="-1"]', "chat.slidePrevious"],
+    ['.viewer-step[data-step="1"]', "chat.slideNext"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
@@ -705,6 +716,91 @@ replies.addEventListener("click", (event) => {
   }
 });
 
+// A picture of the chat, whole, as a tap on it shows it: the pictures of its slideshow
+// beside it, which the arrows and a swipe go through.
+const viewer = $<HTMLDialogElement>("#viewer");
+const viewerPicture = $<HTMLImageElement>(".viewer-picture");
+let viewed: Viewed | null = null;
+// Whether the viewer shows the pictures of a slideshow, which Use This One chooses from.
+let choosing = false;
+const viewerChoose = $<HTMLButtonElement>(".viewer-choose");
+function showViewed() {
+  if (!viewed) {
+    return;
+  }
+  const { keys, at } = viewed;
+  viewerPicture.src = pictureAddress(keys[at] as string, false);
+  viewerPicture.alt =
+    keys.length > 1
+      ? text("chat.picture", { number: at + 1, count: keys.length })
+      : text("chat.chosenPicture");
+  $<HTMLElement>(".viewer-count").textContent =
+    keys.length > 1 ? `${at + 1} / ${keys.length}` : "";
+  for (const step of viewer.querySelectorAll<HTMLElement>(".viewer-step")) {
+    step.hidden = keys.length < 2;
+  }
+  viewerChoose.hidden = !choosing;
+  viewerChoose.textContent = text("chat.choosePicture");
+}
+messages.addEventListener("click", (event) => {
+  const tile = (event.target as Element).closest<HTMLElement>("[data-picture]");
+  if (!tile?.dataset.picture) {
+    return;
+  }
+  const slides = tile.closest<HTMLElement>("[data-slides]");
+  choosing = Boolean(slides);
+  const keys = slides?.dataset.slides?.split(" ") ?? [tile.dataset.picture];
+  viewed = { keys, at: Math.max(0, keys.indexOf(tile.dataset.picture)) };
+  showViewed();
+  viewer.showModal();
+});
+for (const step of viewer.querySelectorAll<HTMLButtonElement>(".viewer-step")) {
+  step.addEventListener("click", () => {
+    if (viewed) {
+      viewed = stepViewed(viewed, Number(step.dataset.step));
+      showViewed();
+    }
+  });
+}
+$<HTMLButtonElement>(".viewer-close").addEventListener("click", () =>
+  viewer.close(),
+);
+// The picture shown chosen, as Use This One does in the window: the chat goes on with it.
+viewerChoose.addEventListener("click", () => {
+  const key = viewed?.keys[viewed.at];
+  if (!key) {
+    return;
+  }
+  viewerChoose.disabled = true;
+  void post("/api/act", { type: "choose", key })
+    .then((answer) => answer.json() as Promise<PhoneActed>)
+    .then(
+      (acted) => {
+        if (acted.ok) {
+          viewer.close();
+        } else {
+          toast(acted.message || text("phone.chooseFailed"));
+        }
+      },
+      () => toast(text("phone.chooseFailed")),
+    )
+    .finally(() => {
+      viewerChoose.disabled = false;
+    });
+});
+let swipeFrom: number | null = null;
+viewerPicture.addEventListener("pointerdown", (event) => {
+  swipeFrom = event.clientX;
+});
+viewerPicture.addEventListener("pointerup", (event) => {
+  const moved = swipeFrom === null ? 0 : event.clientX - swipeFrom;
+  swipeFrom = null;
+  if (viewed && viewed.keys.length > 1 && Math.abs(moved) > 40) {
+    viewed = stepViewed(viewed, moved < 0 ? 1 : -1);
+    showViewed();
+  }
+});
+
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -733,7 +829,8 @@ input.addEventListener("keydown", (event) => {
 });
 input.addEventListener("input", () => {
   input.style.height = "";
-  input.style.height = `${input.scrollHeight}px`;
+  // As high as its lines with its border, so that one line shows no scroll bar.
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`;
 });
 stopButton.addEventListener("click", () => void post("/api/stop"));
 
@@ -770,6 +867,100 @@ photoList.addEventListener("click", (event) => {
     picked = picked.filter((id) => id !== unpick.dataset.unpick);
     showPicks();
   }
+});
+// A sketch by finger: the pad over the whole page, the drawing of the artboard faint
+// behind it, or blank paper; its picture goes with the next message as a photo
+// does, with the part of the artboard that it lies over.
+const sketchSheet = $<HTMLDialogElement>("#sketch");
+const sketchForm = $<HTMLFormElement>("#sketch-form");
+let sketchPad: SketchPad | null = null;
+/** The drawing of the whole artboard as the phone shows it, drawn as large as the pad; null where it can't be. */
+async function drawingPicture(size: {
+  width: number;
+  height: number;
+}): Promise<HTMLImageElement | null> {
+  if (!canvas) {
+    return null;
+  }
+  const picture = new Image();
+  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sketchSvg(canvas, size.width, size.height))}`;
+  try {
+    await picture.decode();
+    return picture;
+  } catch {
+    return null;
+  }
+}
+/** Bytes as base64, as a message of the phone carries its files. */
+function base64Of(bytes: Uint8Array): string {
+  let binary = "";
+  for (let at = 0; at < bytes.length; at += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  }
+  return btoa(binary);
+}
+$<HTMLButtonElement>(".sketch-open").addEventListener("click", async () => {
+  const whole = canvas
+    ? { x: 0, y: 0, width: canvas.width, height: canvas.height }
+    : null;
+  const size = padSize(whole ?? { width: 3, height: 4 }, {
+    width: Math.max(200, innerWidth - 24),
+    height: Math.max(200, innerHeight - 200),
+  });
+  const background = await drawingPicture(size);
+  const frame = background ? whole : null;
+  sketchForm.innerHTML = sketchSheetHtml(text, { drawing: frame !== null });
+  const add = sketchForm.querySelector(
+    '[data-sketch="send"]',
+  ) as HTMLButtonElement;
+  sketchPad?.close();
+  sketchPad = openPad(sketchForm, {
+    ...size,
+    background,
+    frame,
+    changed: (empty) => {
+      add.disabled = empty;
+    },
+  });
+  sketchSheet.showModal();
+});
+/**
+ * Closes the pad, whose keys are its own while it is open, then its sheet: at once, as
+ * the sheet tells of its close only a moment later, and a key pressed in that moment,
+ * such as Enter in the field, belongs to the page again.
+ */
+function closeSketch() {
+  sketchPad?.close();
+  sketchPad = null;
+  sketchSheet.close();
+}
+sketchForm.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-sketch="cancel"]')) {
+    closeSketch();
+  }
+});
+// Add to Chat: the sketch waits as a chip for the message, which the user writes.
+sketchForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const made = await sketchPad?.picture();
+  if (!made) {
+    return;
+  }
+  closeSketch();
+  photos = [
+    ...photos,
+    {
+      name: `${text("sketch.file")}.png`,
+      data: base64Of(made.data),
+      sketch: made.note,
+    },
+  ].slice(0, 6);
+  showPhotos();
+  input.focus();
+});
+sketchSheet.addEventListener("close", () => {
+  sketchPad?.close();
+  sketchPad = null;
 });
 // The objects pointed at: on to the chat, to write what to do with them.
 ask.addEventListener("click", () => {
