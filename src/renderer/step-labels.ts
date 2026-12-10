@@ -227,6 +227,15 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Remove plate (\d+)$/, (a) => `Platte ${a} entfernen`],
   [/^Name plate (\d+)$/, (a) => `Platte ${a} benennen`],
   [/^Take the name of plate (\d+)$/, (a) => `Namen von Platte ${a} entfernen`],
+  [/^Set the laser modules$/, () => "Lasermodule festlegen"],
+  [
+    /^Run (.+) on the module (\S+)$/,
+    (a, b) => `${a} mit Modul ${b} bearbeiten`,
+  ],
+  [
+    /^Run (.+) as the settings say$/,
+    (a) => `${a} wie in den Einstellungen bearbeiten`,
+  ],
   [
     // The count is German by then.
     /^Nest (\d+) Teil\(e\) onto (\d+) plates$/,

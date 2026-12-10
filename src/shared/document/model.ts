@@ -17,7 +17,12 @@ import type { InlayPart } from "./inlay-part.ts";
 import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
 import type { MaterialTest } from "./material-test.ts";
-import { type Laser, laserProblem } from "./materials.ts";
+import {
+  isModule,
+  type Laser,
+  type LaserModule,
+  laserProblem,
+} from "./materials.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
@@ -373,6 +378,11 @@ export interface Layer {
   readonly kerf?: number | undefined;
   /** What the laser does on the layer: its power, its speed and how often it runs. */
   readonly laser?: Laser | undefined;
+  /**
+   * The module of the X1 that runs the layer, such as its diode of 20 W; as the
+   * settings choose for its process unless given.
+   */
+  readonly module?: LaserModule | undefined;
   /**
    * How the knife of the C1 cuts on the layer: through a sticker only, its backing left
    * whole (kiss), or through both (through); as the material in xTool Studio says
@@ -1021,6 +1031,11 @@ export function checkLayer(layer: Layer): void {
   const laser = layer.laser === undefined ? null : laserProblem(layer.laser);
   if (laser) {
     throw new DocumentError(`The laser of the layer ${layer.id}: ${laser}.`);
+  }
+  if (layer.module !== undefined && !isModule(layer.module)) {
+    throw new DocumentError(
+      `The module of the layer ${layer.id} is one of the X1's: 55@co2, 20@blue, 30@red, 5@uv or 60@red.`,
+    );
   }
   if (
     layer.cutMode !== undefined &&

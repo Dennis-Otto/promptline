@@ -52,9 +52,11 @@ import { MACHINES, type Machine } from "../shared/document/machines.ts";
 import type { ChosenMaterial } from "../shared/document/material-library.ts";
 import {
   chooseMaterialEdit,
+  DEFAULT_MODULES,
   MATERIALS,
   type Material,
   materialOf,
+  type ProcessModules,
 } from "../shared/document/materials.ts";
 import type { Document } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
@@ -864,13 +866,14 @@ export function takenSuggestion(
   document: Document,
   locale: Locale = "en",
   library: readonly Material[] = MATERIALS,
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { changes: Partial<LaserSheetState>; edit: Edit | null } {
   const preset =
     state.suggestion && materialOf(state.suggestion.material, library);
   if (!preset) {
     return { changes: { suggestion: null }, edit: null };
   }
-  const edit = chooseMaterialEdit(document, preset, locale);
+  const edit = chooseMaterialEdit(document, preset, locale, modules);
   return {
     changes: {
       material: preset.id,

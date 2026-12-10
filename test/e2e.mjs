@@ -5564,6 +5564,7 @@ The folder holds: ${JSON.stringify(saved)}`,
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
   await platesSteps(page, app);
+  await laserModulesSteps(page);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
@@ -7721,6 +7722,125 @@ async function stallSteps(page, app) {
     delete process.env.PROMPTLINE_STALL_MS;
   });
   await done();
+}
+
+/**
+ * The modules of the X1: the settings choose the diode for engraving, and the drawing
+ * on the X1 takes it at once with the values of its plywood for the diode, as one step
+ * that undo takes back; the menu of a layer gives it a module of its own. Everything
+ * is put back as it was.
+ */
+async function laserModulesSteps(page) {
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const id = shown.layers[0].id;
+    await window.app.edit("Engrave on the X1", [
+      {
+        type: "set-artboard",
+        artboard: { ...shown.artboard, machine: "x1" },
+      },
+      {
+        type: "update-layer",
+        id,
+        patch: { process: "engrave-vector", laser: undefined },
+      },
+      {
+        type: "set-material",
+        material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+      },
+    ]);
+    return { id, json: JSON.stringify(shown) };
+  });
+  const select = `#layers li.layer[data-layer="${before.id}"] select[data-act="module"]`;
+  await page.waitForFunction(
+    (selector) => document.querySelector(selector)?.value === "55@co2",
+    select,
+    { timeout: 5_000 },
+  );
+  await page.click('[data-command="settings"]');
+  await page.waitForSelector("#setting-engraveModule");
+  await page.selectOption("#setting-engraveModule", "20@blue");
+  await page.waitForFunction(
+    async (selector) => {
+      const shown = await window.app.document();
+      const laser = shown.layers[0].laser;
+      return (
+        document.querySelector(selector)?.value === "20@blue" &&
+        laser?.power === 55 &&
+        laser?.speed === 550 &&
+        shown.layers[0].module === undefined
+      );
+    },
+    select,
+    { timeout: 5_000 },
+  );
+  const chosen = await page.evaluate(async () => ({
+    settings: (await window.app.settings()).engraveModule,
+    options: [
+      ...document.querySelectorAll("#setting-engraveModule option"),
+    ].map((option) => option.textContent),
+  }));
+  expect(
+    chosen.settings === "20@blue" &&
+      chosen.options.join(",") ===
+        "CO₂ 55 W,Diode 20 W,Fiber 30 W,UV 5 W,MOPA 60 W",
+    `The settings of the modules are ${JSON.stringify(chosen)}.`,
+  );
+  await page.click("#settings [data-close]");
+  await page.waitForSelector("#settings", { state: "hidden" });
+  // On the diode the row shows what xTool Studio shows for an area: the beam and the
+  // lines per cm; the beam changes as one step.
+  const row = `#layers li.layer[data-layer="${before.id}"] .laser`;
+  const shown = await page.evaluate(
+    (selector) => ({
+      lines: document.querySelector(`${selector} [name="laser-lines"]`)?.value,
+      beam: document.querySelector(`${selector} [name="laser-beam"]`)?.value,
+    }),
+    row,
+  );
+  expect(
+    shown.lines === "140" && shown.beam === "swing",
+    `The diode's row shows ${JSON.stringify(shown)}.`,
+  );
+  await page.evaluate((selector) => {
+    const menu = document.querySelector(`${selector} [name="laser-beam"]`);
+    menu.value = "vertical";
+    menu.dispatchEvent(new Event("change", { bubbles: true }));
+  }, row);
+  await page.waitForFunction(
+    async () =>
+      (await window.app.document()).layers[0].laser?.beam === "vertical",
+    null,
+    { timeout: 5_000 },
+  );
+  // The menu of the layer: a module of its own, which the drawing keeps; the panel of
+  // the layers may be closed, so the change comes as the menu sends it.
+  await page.evaluate((selector) => {
+    const menu = document.querySelector(selector);
+    menu.value = "30@red";
+    menu.dispatchEvent(new Event("change", { bubbles: true }));
+  }, select);
+  await page.waitForFunction(
+    async () => (await window.app.document()).layers[0].module === "30@red",
+    null,
+    { timeout: 5_000 },
+  );
+  // Back: the layer's module, its beam, the step of the settings, the setting, the
+  // drawing.
+  await page.evaluate(async () => {
+    await window.app.undo();
+    await window.app.undo();
+    await window.app.undo();
+    await window.app.setSettings({ engraveModule: "55@co2" });
+    await window.app.undo();
+  });
+  const after = await page.evaluate(async () =>
+    JSON.stringify(await window.app.document()),
+  );
+  expect(
+    after === before.json,
+    "Undo didn't bring the drawing back from the laser modules.",
+  );
 }
 
 /**

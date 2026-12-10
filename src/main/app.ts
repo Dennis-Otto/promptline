@@ -75,6 +75,8 @@ import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
   checkSettings,
   DEFAULT_SETTINGS,
+  MODULE_SETTINGS,
+  modulesOf,
   type Settings,
   startMachineOf,
 } from "../shared/settings.ts";
@@ -923,7 +925,11 @@ export function startApp(
     const text: Text = (key, values) => textOf(locale)(key, values);
     windowText = text;
     ipcMain.handle("settings", () => settings);
-    ipcMain.handle("set-settings", (_event, changes: unknown) => {
+    ipcMain.handle("set-settings", (_event, changes: unknown) =>
+      changeSettings(changes),
+    );
+    /** The settings with the changes that pass their checks, kept and sent to each window. */
+    function changeSettings(changes: unknown) {
       const checked = checkSettings(settings, changes);
       const before = startOf(settings);
       settings = checked.settings;
@@ -947,7 +953,7 @@ export function startApp(
         window.webContents.send("settings-changed", settings);
       }
       return checked;
-    });
+    }
     // The page draws the document as the history has it now.
     ipcMain.handle("document", () => history.document);
     // Each window gets the document whole once, then what each step changed in it, and
@@ -1316,6 +1322,21 @@ export function startApp(
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
+      // The modules of the X1 for each kind of work, which the chat chooses too.
+      modules: {
+        get: () => modulesOf(settings),
+        set: (changes) => {
+          changeSettings(
+            Object.fromEntries(
+              Object.entries(changes).map(([kind, module]) => [
+                MODULE_SETTINGS[kind as keyof typeof MODULE_SETTINGS],
+                module,
+              ]),
+            ),
+          );
+          return modulesOf(settings);
+        },
+      },
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
@@ -2473,6 +2494,7 @@ export function startApp(
       paths.sample ?? null,
       work,
     );
+    project.modules = () => modulesOf(settings);
     const opened = project;
     // Each document in a tab: a new one, one opened and the sample come in a tab of
     // their own, unless the tab worked on is new as it began; an agent at work keeps

@@ -212,6 +212,7 @@ import {
   type MaterialProcess,
   matchingPreset,
   materialLabel,
+  modulesEdit,
   presetEdit,
   presetNamed,
   presetsOf,
@@ -220,11 +221,17 @@ import {
   withPreset,
 } from "../../shared/document/material-library.ts";
 import {
+  BEAMS,
   chooseMaterialEdit,
+  DEFAULT_MODULES,
+  LASER_MODULES,
   type Laser,
   MATERIALS,
   type Material,
+  MODULE_KINDS,
   materialOf,
+  moduleOf,
+  type ProcessModules,
 } from "../../shared/document/materials.ts";
 import {
   boxOfIds,
@@ -535,6 +542,16 @@ export interface Workspace {
   readonly rates?: (() => Rates) | undefined;
   /** The user's own machines, which an artboard may name; none without it. */
   readonly machines?: (() => readonly Machine[]) | undefined;
+  /**
+   * The modules of the X1 for each kind of work, as the settings choose them, and their
+   * change, which returns them as they are then; the CO2 for all without it.
+   */
+  readonly modules?:
+    | {
+        readonly get: () => ProcessModules;
+        readonly set: (changes: Partial<ProcessModules>) => ProcessModules;
+      }
+    | undefined;
   /** The name of the client of the agent, which the history keeps with each step. */
   readonly client: string;
   /** Called after each step, so that the window draws the document again. */
@@ -747,6 +764,11 @@ function layerNamed(document: Document, ref: string) {
   return layer;
 }
 
+/** The modules of the X1 for each kind of work, as the settings choose them. */
+function modulesIn(workspace: Workspace): ProcessModules {
+  return workspace.modules?.get() ?? DEFAULT_MODULES;
+}
+
 /** A material as the agent hears of it: its values, its presets and how many example photos it has. */
 function materialEntry(material: Material) {
   return {
@@ -778,6 +800,8 @@ function materialEntry(material: Material) {
             ];
       }),
     ),
+    // The standard values for the other modules than the CO2, where it has them.
+    ...(material.modules ? { modules: material.modules } : {}),
     samples: material.samples?.length ?? 0,
   };
 }
@@ -787,6 +811,39 @@ const laserInput = z.object({
   power: z.number().min(1).max(100).describe("The power in %"),
   speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
   passes: z.number().int().min(1).max(50),
+  lines: z
+    .number()
+    .int()
+    .min(1)
+    .max(800)
+    .optional()
+    .describe(
+      "Lines per cm of an engraving on the X1, xTool Studio's density: of an area on every module, and of a picture on the CO2 or on the diode shining straight down",
+    ),
+  dpi: z
+    .number()
+    .int()
+    .min(1)
+    .max(1270)
+    .optional()
+    .describe(
+      "Dots per inch of a picture on the X1's diode, fiber, UV or MOPA, where the galvo swings",
+    ),
+  dot: z
+    .number()
+    .int()
+    .min(40)
+    .max(3000)
+    .optional()
+    .describe(
+      "How long the laser rests on each dot of such a picture, in µs, instead of a speed",
+    ),
+  beam: z
+    .enum(BEAMS)
+    .optional()
+    .describe(
+      "How the X1's galvo guides a module other than the CO2 where it engraves: swing for small patterns, vertical (straight down) for large areas; a picture on the diode shining vertical goes by speed and lines like an area",
+    ),
 });
 
 /** The standard values of the processes of a material, as a call gives them; null takes a process away. */
@@ -2719,7 +2776,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -2753,7 +2810,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_material",
     title: "Set the material",
-    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes, as the X1 of 55 W of CO2 starts on it, and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
+    description: `Sets the material of the drawing, of the user's library as list_materials lists it, and what the laser does on each layer for it, by the process of the layer: the standard power, speed and passes for the module of the X1 that runs the layer (set_laser_modules chooses them: the CO2 of 55 W unless the user chose another; the diode of 20 W has values where Promptline knows them), and on each layer to cut the kerf of the material, which every export makes up for, so that joints such as the fingers of a box fit; the export to xTool Studio gives them its objects. Promptline's materials: ${MATERIALS.map((each) => `${each.id} (${each.name.en})`).join(", ")}; the user's own begin with own-. They are starting values: a test grid of the material tells the best, and apply_preset takes a preset of the user's. Where no layer has a process that the material has values for, it sets the material alone, as the window's pickers do, so that the drawing still names it. Returns the layers set, none in that case.`,
     input: {
       material: z
         .string()
@@ -2764,6 +2821,8 @@ export const TOOLS: readonly Tool[] = [
       const made = chooseMaterialEdit(
         workspace.history.document,
         materialById(workspace, material),
+        "en",
+        modulesIn(workspace),
       );
       step(workspace, made.label, made.operations);
       return { layers: made.layers };
@@ -2946,13 +3005,24 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const operations = layers.flatMap((ref) => {
         const layer = layerNamed(document, ref);
-        const preset = presetNamed(material, layer.process, name);
+        const preset = presetNamed(
+          material,
+          layer.process,
+          name,
+          moduleOf(layer, modulesIn(workspace)),
+        );
         if (!preset) {
           throw new DocumentError(
             `${material.name.en} has no preset ${name} for ${layer.process}, the process of ${layer.name}: list_materials names its presets.`,
           );
         }
-        return presetEdit(document, layer.id, material, preset.id).operations;
+        return presetEdit(
+          document,
+          layer.id,
+          material,
+          preset.id,
+          modulesIn(workspace),
+        ).operations;
       });
       step(
         workspace,
@@ -4241,12 +4311,7 @@ export const TOOLS: readonly Tool[] = [
       process: process.optional(),
       visible: z.boolean().optional(),
       locked: z.boolean().optional(),
-      laser: z
-        .object({
-          power: z.number().min(1).max(100).describe("The power in %"),
-          speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
-          passes: z.number().int().min(1).max(50),
-        })
+      laser: laserInput
         .nullable()
         .optional()
         .describe(
@@ -4263,10 +4328,18 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "How deep the knife of the C1 cuts on a layer that cuts: kiss, through a sticker only, its backing left whole (xTool Studio's half cut), or through, both (its full cut); null leaves it to the material",
         ),
+      module: z
+        .enum(LASER_MODULES)
+        .nullable()
+        .optional()
+        .describe(
+          "The module of the X1 that runs the layer, of its own: 55@co2, 20@blue (the diode), 30@red (fiber), 5@uv or 60@red (MOPA); null runs it as the settings say for its process. It keeps its laser values; set_laser_modules sets the module of each process with the material's values",
+        ),
     },
     readOnly: false,
-    run: (workspace, { id, kerf, laser, cutMode, ...rest }) => {
+    run: (workspace, { id, kerf, laser, cutMode, module, ...rest }) => {
       const patch = {
+        ...(module === undefined ? {} : { module: module ?? undefined }),
         ...Object.fromEntries(
           Object.entries(rest).filter(([, value]) => value !== undefined),
         ),
@@ -4553,6 +4626,53 @@ export const TOOLS: readonly Tool[] = [
           objects: plateObjects(document, plate.at),
           seconds: Math.round(plate.seconds),
         })),
+      };
+    },
+  }),
+  tool({
+    name: "set_laser_modules",
+    title: "Choose the laser modules",
+    description:
+      "Chooses the module of the X1 that cuts, that scores and that engraves (areas and pictures), as a setting that holds for every project, as the user's settings sheet does: 55@co2 (CO2 of 55 W, which xTool Studio takes unless told), 20@blue (the diode of 20 W), 30@red (fiber of 30 W), 5@uv (UV of 5 W) or 60@red (MOPA of 60 W). The drawing takes it at once as one step: each layer of those processes runs on it, a module of a layer's own given up, with the values of the drawing's material for it where Promptline knows them (for the diode, those of xTool's own project of the X1 for plywood of 3 mm). Layers whose material has no values for the module keep theirs: kept names them, and you tell the user to check them in xTool Studio or with a test grid, or set them with update_layer. The files for xTool Studio name the module of each object; open_in_xtool opens the drawing in it again. Without any module, returns the modules as they are.",
+    input: {
+      cut: z.enum(LASER_MODULES).optional().describe("The module that cuts"),
+      score: z
+        .enum(LASER_MODULES)
+        .optional()
+        .describe("The module that scores"),
+      engrave: z
+        .enum(LASER_MODULES)
+        .optional()
+        .describe("The module that engraves areas and pictures"),
+    },
+    readOnly: false,
+    run: (workspace, given) => {
+      const changes = Object.fromEntries(
+        Object.entries(given).filter(([, module]) => module !== undefined),
+      ) as Partial<ProcessModules>;
+      const kinds = MODULE_KINDS.filter((kind) => changes[kind] !== undefined);
+      if (kinds.length === 0) {
+        return { modules: modulesIn(workspace), layers: [], kept: [] };
+      }
+      if (!workspace.modules) {
+        throw new DocumentError(
+          "The settings of the modules aren't available here.",
+        );
+      }
+      const modules = workspace.modules.set(changes);
+      const document = workspace.history.document;
+      const made = modulesEdit(document, kinds, modules, libraryOf(workspace));
+      if (made.operations.length > 0) {
+        step(workspace, made.label, made.operations);
+      }
+      const named = (id: string) => {
+        const layer = document.layers.find((each) => each.id === id) as Layer;
+        return { id, name: layer.name, process: layer.process };
+      };
+      return {
+        modules,
+        layers: made.layers.map(named),
+        kept: made.kept.map(named),
       };
     },
   }),

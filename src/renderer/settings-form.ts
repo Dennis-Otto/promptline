@@ -3,6 +3,8 @@
  * the settings, in the language of the interface, and the value of a control as the
  * main process checks it. As plain functions, so that the tests run them without a page.
  */
+
+import { LASER_MODULES, MODULE_NAMES } from "../shared/document/materials.ts";
 import {
   formatNumber,
   LANGUAGE_NAMES,
@@ -41,6 +43,12 @@ interface Group {
 }
 
 const mmOption = (value: string): Option => [value, { as: `${value} mm` }];
+
+/** The modules of the X1, by their names. */
+const MODULE_OPTIONS: readonly Option[] = LASER_MODULES.map((module) => [
+  module,
+  { as: MODULE_NAMES[module] },
+]);
 
 /** The settings, in the groups of the sheet; each row's label is `settings.<its key>`. */
 export const SETTINGS_GROUPS: readonly Group[] = [
@@ -123,6 +131,24 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         key: "selfCheck",
         hint: "settings.selfCheck.hint",
         control: { kind: "switch" },
+      },
+    ],
+  },
+  {
+    title: "settings.laser",
+    rows: [
+      {
+        key: "cutModule",
+        control: { kind: "choice", options: MODULE_OPTIONS },
+      },
+      {
+        key: "scoreModule",
+        control: { kind: "choice", options: MODULE_OPTIONS },
+      },
+      {
+        key: "engraveModule",
+        hint: "settings.engraveModule.hint",
+        control: { kind: "choice", options: MODULE_OPTIONS },
       },
     ],
   },

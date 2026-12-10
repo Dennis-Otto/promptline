@@ -10,10 +10,94 @@
  */
 
 import type { Surface } from "../camera/recognise.ts";
-import { type Document, DocumentError, type Process } from "./model.ts";
+import {
+  type Document,
+  DocumentError,
+  type Layer,
+  type Process,
+} from "./model.ts";
 import type { Operation } from "./operations.ts";
 
-/** What the laser does on a layer: its power, its speed and how often it runs. */
+/**
+ * The laser modules of the X1, as xTool Studio names them in its projects: the 55 W of
+ * CO2 that it has always, the diode of 20 W (blue), the fiber of 30 W, the UV of 5 W
+ * and the MOPA of 60 W (both red).
+ */
+export const LASER_MODULES = [
+  "55@co2",
+  "20@blue",
+  "30@red",
+  "5@uv",
+  "60@red",
+] as const;
+export type LaserModule = (typeof LASER_MODULES)[number];
+
+/** The module of the X1 where nothing says another: its CO2 of 55 W. */
+export const DEFAULT_MODULE: LaserModule = "55@co2";
+
+/** The names of the modules, the same in each language. */
+export const MODULE_NAMES: Readonly<Record<LaserModule, string>> = {
+  "55@co2": "CO₂ 55 W",
+  "20@blue": "Diode 20 W",
+  "30@red": "Fiber 30 W",
+  "5@uv": "UV 5 W",
+  "60@red": "MOPA 60 W",
+};
+
+/** The kinds of work that the settings choose a module for: to cut, to score, to engrave. */
+export const MODULE_KINDS = ["cut", "score", "engrave"] as const;
+export type ModuleKind = (typeof MODULE_KINDS)[number];
+
+/** The module of each kind of work, as the settings choose it. */
+export type ProcessModules = Readonly<Record<ModuleKind, LaserModule>>;
+
+export const DEFAULT_MODULES: ProcessModules = {
+  cut: DEFAULT_MODULE,
+  score: DEFAULT_MODULE,
+  engrave: DEFAULT_MODULE,
+};
+
+/** The kind of work of a process that a module does, or null for one that no laser does. */
+export function moduleKind(process: Process): ModuleKind | null {
+  return process === "cut" || process === "score"
+    ? process
+    : process === "engrave-vector" || process === "engrave-raster"
+      ? "engrave"
+      : null;
+}
+
+/** The module that runs a layer: its own, else the one of the settings for its process. */
+export function moduleOf(
+  layer: {
+    readonly process: Process;
+    readonly module?: LaserModule | undefined;
+  },
+  modules: ProcessModules,
+): LaserModule {
+  const kind = moduleKind(layer.process);
+  return layer.module ?? (kind ? modules[kind] : DEFAULT_MODULE);
+}
+
+/** Whether a value is a module of the X1. */
+export function isModule(value: unknown): value is LaserModule {
+  return LASER_MODULES.includes(value as LaserModule);
+}
+
+/**
+ * How the galvo of the X1 guides a module other than the CO2 where it engraves, xTool
+ * Studio's *Strahlausgabe*: "swing", its *Schwingende Ausgabe*, the mirrors swinging
+ * for quick small patterns, or "vertical", its *Vertikale Ausgabe*, the beam straight
+ * down for large areas.
+ */
+export const BEAMS = ["swing", "vertical"] as const;
+export type Beam = (typeof BEAMS)[number];
+
+/**
+ * What the laser does on a layer: its power, its speed and how often it runs, and
+ * where it engraves on the X1 what xTool Studio asks of that: the lines per cm, and of
+ * a picture on another module than the CO2 its dots, how many to the inch and how long
+ * the laser rests on each, and the beam of the galvo.
+ */
 export interface Laser {
   /** The power in percent, from 1 to 100. */
   readonly power: number;
@@ -21,6 +105,89 @@ export interface Laser {
   readonly speed: number;
   /** How often the laser runs over it, from 1 to 50. */
   readonly passes: number;
+  /** The lines per cm of an engraving, xTool Studio's *Linien pro cm*, from 1 to 800. */
+  readonly lines?: number | undefined;
+  /** The dots per inch of a picture, from 1 to 1270. */
+  readonly dpi?: number | undefined;
+  /** How long the laser rests on each dot of a picture, in µs, from 40 to 3000. */
+  readonly dot?: number | undefined;
+  /** How the galvo guides the beam where it engraves. */
+  readonly beam?: Beam | undefined;
+}
+
+/** A value of a laser, as the layers panel and xTool Studio's own panel show them. */
+export type LaserField =
+  | "power"
+  | "speed"
+  | "passes"
+  | "lines"
+  | "dpi"
+  | "dot"
+  | "beam";
+
+/**
+ * The values that the X1 takes for a process on a module, as xTool Studio's own panel
+ * shows them. A picture on the diode, the fiber, the UV or the MOPA goes by its dots,
+ * how long the laser rests on each and how many to the inch, where the galvo swings;
+ * by its speed and lines per cm where the diode shines straight down, as the CO2
+ * engraves every picture. An area goes by speed and lines per cm on every module.
+ * The beam is the diode's choice for pictures, and every module's but the CO2's for
+ * areas.
+ */
+export function laserFields(
+  process: Process,
+  module: LaserModule,
+  beam?: Beam,
+): readonly LaserField[] {
+  const co2 = module === DEFAULT_MODULE;
+  if (process === "engrave-raster") {
+    const diode = module === "20@blue";
+    const dots = !co2 && !(diode && beam === "vertical");
+    return [
+      ...(diode ? (["beam"] as const) : []),
+      "power",
+      ...(dots ? (["dot", "dpi"] as const) : (["speed", "lines"] as const)),
+      "passes",
+    ];
+  }
+  if (process === "engrave-vector") {
+    return [
+      ...(co2 ? [] : (["beam"] as const)),
+      "power",
+      "speed",
+      "lines",
+      "passes",
+    ];
+  }
+  return ["power", "speed", "passes"];
+}
+
+const LASER_KEYS = [
+  "power",
+  "speed",
+  "passes",
+  "lines",
+  "dpi",
+  "dot",
+  "beam",
+] as const;
+
+/** The values of a laser alone, without any other key or one left undefined. */
+export function laserOnly(
+  laser: {
+    readonly [Key in keyof Laser]?: Laser[Key] | undefined;
+  },
+): Laser {
+  return Object.fromEntries(
+    LASER_KEYS.flatMap((key) =>
+      laser[key] === undefined ? [] : [[key, laser[key]]],
+    ),
+  ) as unknown as Laser;
+}
+
+/** A key of the values of a laser, the same for the same values; empty for none. */
+export function laserKey(laser: Laser | undefined): string {
+  return laser ? LASER_KEYS.map((key) => laser[key] ?? "").join(" ") : "";
 }
 
 /** Why the values of a laser are wrong, or null where they are right. */
@@ -36,6 +203,24 @@ export function laserProblem(raw: unknown): string | null {
   }
   if (!(Number.isInteger(laser.passes) && within(laser.passes, 1, 50))) {
     return "it runs 1 to 50 times";
+  }
+  const whole = (value: unknown, low: number, high: number) =>
+    value === undefined ||
+    (Number.isInteger(value) && within(value, low, high));
+  if (!whole(laser.lines, 1, 800)) {
+    return "its lines are 1 to 800 per cm";
+  }
+  if (!whole(laser.dpi, 1, 1270)) {
+    return "its dots are 1 to 1270 per inch";
+  }
+  if (!whole(laser.dot, 40, 3000)) {
+    return "it rests 40 to 3000 µs on a dot";
+  }
+  if (
+    laser.beam !== undefined &&
+    !(BEAMS as readonly unknown[]).includes(laser.beam)
+  ) {
+    return "its beam swings or shines straight down";
   }
   return null;
 }
@@ -77,8 +262,12 @@ export interface Material {
   readonly name: { readonly en: string; readonly de: string };
   /** The thickness in mm, which the parameter thickness of a box can take. */
   readonly thickness: number;
-  /** The standard values of each process that the material has. */
+  /** The standard values of each process that the material has, for the CO2 of 55 W. */
   readonly laser: Partial<Record<Process, Laser>>;
+  /** The standard values of each process for the other modules, where it has them. */
+  readonly modules?: Partial<
+    Record<LaserModule, Partial<Record<Process, Laser>>>
+  >;
   /** The width in mm that the laser burns away where it cuts; none for one it doesn't cut. */
   readonly kerf?: number;
   /** The user's own presets of each process, besides the standard values. */
@@ -93,7 +282,26 @@ const at = (power: number, speed: number, passes = 1): Laser => ({
   passes,
 });
 
-/** The materials that Promptline knows, for the X1 of 55 W of CO2. */
+/**
+ * Where a soft plywood of 3 mm starts on the X1's diode of 20 W, as xTool's own project
+ * of the X1 (Tutorial-X1-Box-Blue) has it for basswood plywood: a line at 70 % and
+ * 120 mm/s, an area at 55 % and 550 mm/s with 140 lines per cm, a cut at full power and
+ * 20 mm/s three times. A picture takes the values of the area with the beam straight
+ * down, which xTool Studio engraves by speed and lines as it does an area; the project
+ * has no picture. xTool keeps the values of its other materials for the diode behind a
+ * login, so the others have none here: their layers keep their values, which a test
+ * grid checks.
+ */
+const DIODE_PLY_3 = {
+  "20@blue": {
+    cut: at(100, 20, 3),
+    score: at(70, 120),
+    "engrave-vector": { ...at(55, 550), lines: 140 },
+    "engrave-raster": { ...at(55, 550), lines: 140, beam: "vertical" },
+  },
+} as const;
+
+/** The materials that Promptline knows, for the X1 of 55 W of CO2, and for its diode where known. */
 export const MATERIALS: readonly Material[] = [
   {
     id: "plywood-3",
@@ -106,6 +314,7 @@ export const MATERIALS: readonly Material[] = [
       "engrave-vector": at(20, 300),
       "engrave-raster": at(25, 350),
     },
+    modules: DIODE_PLY_3,
   },
   {
     id: "plywood-6",
@@ -131,6 +340,7 @@ export const MATERIALS: readonly Material[] = [
       "engrave-vector": at(18, 320),
       "engrave-raster": at(22, 380),
     },
+    modules: DIODE_PLY_3,
   },
   {
     id: "poplar-4",
@@ -237,18 +447,30 @@ export const MATERIALS: readonly Material[] = [
   },
 ];
 
+/** The standard values of a material for a process on a module; none where it has none. */
+export function materialLaser(
+  material: Material,
+  process: Process,
+  module: LaserModule,
+): Laser | undefined {
+  return module === DEFAULT_MODULE
+    ? material.laser[process]
+    : material.modules?.[module]?.[process];
+}
+
 /**
  * The step that sets the laser of each layer for a material, by the process of the
- * layer, and the kerf of each layer to cut; a layer whose process the material has no
- * values for keeps its own. The document keeps which material it is, by its id and its
+ * layer and the module that runs it, and the kerf of each layer to cut; a layer whose
+ * process the material has no values for on its module keeps its own. The document keeps which material it is, by its id and its
  * name, so that the layers offer its presets.
  */
 export function materialEdit(
   document: Document,
   material: Material,
   locale: "en" | "de" = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { label: string; operations: Operation[] } {
-  const made = chooseMaterialEdit(document, material, locale);
+  const made = chooseMaterialEdit(document, material, locale, modules);
   if (made.layers.length === 0) {
     throw new DocumentError(
       `${material.name[locale]} has no values for the processes of the layers.`,
@@ -268,9 +490,12 @@ export function chooseMaterialEdit(
   document: Document,
   material: Material,
   locale: "en" | "de" = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { label: string; operations: Operation[]; layers: string[] } {
+  const valuesOf = (layer: Layer) =>
+    materialLaser(material, layer.process, moduleOf(layer, modules));
   const layers = document.layers.filter(
-    (layer) => material.laser[layer.process] !== undefined,
+    (layer) => valuesOf(layer) !== undefined,
   );
   return {
     label: `Set the material ${material.name.en}`,
@@ -280,7 +505,7 @@ export function chooseMaterialEdit(
           type: "update-layer",
           id: layer.id,
           patch: {
-            laser: material.laser[layer.process] as Laser,
+            laser: valuesOf(layer) as Laser,
             ...(layer.process === "cut" && material.kerf
               ? { kerf: material.kerf }
               : {}),

@@ -179,8 +179,10 @@ import { type Machine, machineOf } from "../shared/document/machines.ts";
 import {
   chosenMaterial,
   type LibraryView,
+  layerModuleEdit,
   type MaterialProcess,
   matchingPreset,
+  modulesEdit,
   presetEdit,
   renamedPreset,
   withoutPreset,
@@ -189,10 +191,12 @@ import {
 } from "../shared/document/material-library.ts";
 import {
   chooseMaterialEdit,
-  laserProblem,
+  type LaserModule,
   MATERIALS,
   type Material,
+  type ModuleKind,
   materialOf,
+  moduleOf,
 } from "../shared/document/materials.ts";
 import type {
   CutMode,
@@ -326,7 +330,11 @@ import {
 } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
-import { DEFAULT_SETTINGS } from "../shared/settings.ts";
+import {
+  DEFAULT_SETTINGS,
+  MODULE_SETTINGS,
+  modulesOf,
+} from "../shared/settings.ts";
 import {
   padSize,
   padView,
@@ -540,6 +548,7 @@ import {
   moveLayerEdit,
   PRESET_ACTIONS,
   removeLayerEdit,
+  typedLaser,
 } from "./layers.ts";
 import { type LiveStats, layerSize, NO_STATS } from "./live-frame.ts";
 import type { LiveAnswer, LiveMessage } from "./live-player.ts";
@@ -8640,7 +8649,12 @@ async function keepOwnMachines(
   }
 }
 function applySettings(next: Settings) {
+  // Other modules show in the layers panel at once, as the chat or the sheet chose them.
+  const modulesBefore = JSON.stringify(modulesOf(settings));
   settings = next;
+  if (current && JSON.stringify(modulesOf(next)) !== modulesBefore) {
+    showLayers(current);
+  }
   // A new language takes effect at once: the page, its lists, and an open sheet.
   const language = resolveLocale(next.language, navigator.language);
   if (language !== locale) {
@@ -8929,9 +8943,23 @@ settingsForm.addEventListener("change", async (event) => {
   const control = event.target as HTMLInputElement;
   const row = control.closest<HTMLElement>(".setting");
   const refusal = row?.querySelector<HTMLElement>(".refusal");
+  // A module of the settings runs the layers of its process in the open drawing at
+  // once, with the values of its material for it, as one step.
+  const kind = (Object.entries(MODULE_SETTINGS) as [ModuleKind, string][]).find(
+    ([, key]) => key === control.name,
+  )?.[0];
+  const modules = kind
+    ? { ...modulesOf(settings), [kind]: control.value as LaserModule }
+    : null;
   const { refused } = await window.app.setSettings({
     [control.name]: controlValue(control),
   });
+  if (current && kind && modules && refused.length === 0) {
+    const made = modulesEdit(current, [kind], modules, library.materials);
+    if (made.operations.length > 0) {
+      await commit(made);
+    }
+  }
   control.setAttribute("aria-invalid", String(refused.length > 0));
   if (refusal) {
     refusal.hidden = refused.length === 0;
@@ -9072,6 +9100,7 @@ function showLayers(shown: Document, stepped = false) {
       { selection: stepped ? [] : selection, collapsed: collapsedGroups },
       library.materials,
       shows,
+      modulesOf(settings),
     );
     if (!stepped || rows !== shownRows) {
       shownRows = rows;
@@ -9173,33 +9202,40 @@ layerList.addEventListener("click", (event) => {
 layerList.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
   const id = layerIdOf(select);
-  // What the laser does on the layer: the three values together, or none where all
-  // are empty.
+  // What the laser does on the layer: the values shown together, over those that its
+  // module doesn't show, or none where all are empty.
   if (current && id && select.dataset.act?.startsWith("laser-")) {
     const row = select.closest(".laser") as HTMLElement;
-    const read = (key: string) =>
-      row
-        .querySelector<HTMLInputElement>(`[name="laser-${key}"]`)
-        ?.value.trim() ?? "";
-    const typed = ["power", "speed", "passes"].map(read);
-    if (typed.every((value) => value === "")) {
-      void commit(layerPatchEdit(current, id, { laser: undefined }));
-      return;
-    }
-    const [power, speed, passes] = typed.map(
-      (value) => parseMm(value) ?? Number.NaN,
+    const typed = Object.fromEntries(
+      [
+        ...row.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+          '[name^="laser-"]',
+        ),
+      ].map((field) => [field.name.slice("laser-".length), field.value]),
     );
-    const laser = {
-      power: power as number,
-      speed: Number.isNaN(speed as number) ? 100 : (speed as number),
-      passes: Number.isNaN(passes as number) ? 1 : (passes as number),
-    };
-    if (laserProblem(laser)) {
+    const laser = typedLaser(
+      typed,
+      current.layers.find((layer) => layer.id === id)?.laser,
+    );
+    if (laser === null) {
       select.setAttribute("aria-invalid", "true");
       select.title = text("refused.laser");
       return;
     }
     void commit(layerPatchEdit(current, id, { laser }));
+    return;
+  }
+  // The module of the X1 that runs the layer, with its material's values for it.
+  if (current && id && select.dataset.act === "module") {
+    void commit(
+      layerModuleEdit(
+        current,
+        id,
+        select.value as LaserModule,
+        modulesOf(settings),
+        library.materials,
+      ),
+    );
     return;
   }
   // How the knife of the C1 cuts the layer: empty, as the material says.
@@ -9770,7 +9806,12 @@ function chooseMaterial(id: string): string | null {
   if (!(current && material)) {
     return null;
   }
-  const made = chooseMaterialEdit(current, material, locale);
+  const made = chooseMaterialEdit(
+    current,
+    material,
+    locale,
+    modulesOf(settings),
+  );
   const said = chosenText(material, made.layers.length, locale);
   materialSelect.title =
     made.layers.length > 0 ? text("layers.materialHint") : said;
@@ -9890,7 +9931,11 @@ async function choosePreset(layerId: string, value: string) {
   }
   const { material, layer } = found;
   const process = layer.process as MaterialProcess;
-  const matched = matchingPreset(material, layer);
+  const matched = matchingPreset(
+    material,
+    layer,
+    moduleOf(layer, modulesOf(settings)),
+  );
   // The dropdown shows the layer as it is until the step or the sheet changes it.
   showLayers(current);
   if (value === PRESET_ACTIONS.save) {
@@ -9912,7 +9957,9 @@ async function choosePreset(layerId: string, value: string) {
       );
     }
   } else {
-    await commit(presetEdit(current, layerId, material, value));
+    await commit(
+      presetEdit(current, layerId, material, value, modulesOf(settings)),
+    );
   }
 }
 // The small sheet that names a preset: the values of a layer kept by a name, or a
@@ -11640,6 +11687,7 @@ async function answerOf(asked: Document, request: GeometryRequest) {
       stampNames(),
       request.material,
       locale,
+      modulesOf(settings),
     );
   } else if (request.kind === "icon") {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
@@ -13622,6 +13670,7 @@ laserForm.addEventListener("click", (event) => {
         current,
         locale,
         library.materials,
+        modulesOf(settings),
       );
       showLaser(taken.changes);
       if (taken.edit) {
@@ -14159,6 +14208,7 @@ function stampMade(): ReturnType<typeof stampEdit> | string | null {
       stampNames(),
       stampChosen(),
       locale,
+      modulesOf(settings),
     ) ?? text("stamp.nothing")
   );
 }

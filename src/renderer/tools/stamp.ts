@@ -12,7 +12,9 @@
 import { CUT_STYLE } from "../../shared/document/folding.ts";
 import {
   chooseMaterialEdit,
+  DEFAULT_MODULES,
   type Material,
+  type ProcessModules,
 } from "../../shared/document/materials.ts";
 import { outlineBox } from "../../shared/document/measure.ts";
 import {
@@ -101,6 +103,7 @@ export function stampEdit(
   names: StampNames = STAMP_NAMES,
   material: Material | null = null,
   locale: "en" | "de" = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { label: string; operations: Operation[]; group: Id; ids: Id[] } | null {
   const problem = stampProblem(stamp);
   if (problem) {
@@ -207,8 +210,12 @@ export function stampEdit(
     ),
   ];
   if (material) {
-    for (const operation of chooseMaterialEdit(running, material, locale)
-      .operations) {
+    for (const operation of chooseMaterialEdit(
+      running,
+      material,
+      locale,
+      modules,
+    ).operations) {
       run(operation);
     }
   }

@@ -492,6 +492,17 @@ describe("startApp", () => {
     // The C1 too, for the window and the agent.
     assert.deepEqual(fake.handlers.get("cutter-status")?.(), status);
     assert.equal(fake.served[0]?.cutter, cutter);
+    // The chat chooses the modules of the X1, which the settings keep.
+    assert.equal(fake.served[0]?.modules?.get().engrave, "55@co2");
+    assert.deepEqual(fake.served[0]?.modules?.set({ engrave: "20@blue" }), {
+      cut: "55@co2",
+      score: "55@co2",
+      engrave: "20@blue",
+    });
+    const kept = fake.handlers.get("settings")?.() as
+      | { engraveModule: string }
+      | undefined;
+    assert.equal(kept?.engraveModule, "20@blue");
     // The red dot measures only on the button of the system's message box.
     fake.answer(0);
     assert.deepEqual(

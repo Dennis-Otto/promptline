@@ -4825,6 +4825,20 @@ body.resizing-sidebar {
   font-size: 11px;
 }
 
+/* The module of the X1 and the beam of its galvo, first on the line of the laser. */
+#layers .layer .laser .module,
+#layers .layer .laser .beam {
+  max-width: 100%;
+  height: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--fill);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+}
+
 #layers .layer .laser input {
   width: 4.5ch;
   height: 20px;

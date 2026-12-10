@@ -9,7 +9,17 @@ import { strToU8, zipSync } from "fflate";
 import { X1_ORIGIN } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import { pictureSize } from "./image.ts";
-import type { Laser } from "./materials.ts";
+import {
+  DEFAULT_MODULE,
+  DEFAULT_MODULES,
+  LASER_MODULES,
+  type Laser,
+  type LaserModule,
+  laserKey,
+  moduleKind,
+  moduleOf,
+  type ProcessModules,
+} from "./materials.ts";
 import type {
   Document,
   DrawObject,
@@ -19,6 +29,28 @@ import type {
 } from "./model.ts";
 import type { Point } from "./path-data.ts";
 import { tabbedPolylines } from "./tabs.ts";
+
+/**
+ * What the X1 engraves by besides the power and the speed, as xTool Studio names it:
+ * the lines per cm (`density`), the dots of a picture (`dpi`, `dotDuration`) and the
+ * beam of the galvo (`galvoLightMode`, `fourAxis` where it swings), which the CO2 has
+ * none of. xTool Studio shows of them what the module and the processing take.
+ */
+function engravingValues(
+  laser: Laser,
+  head: LaserModule,
+): Record<string, unknown> {
+  return {
+    ...(laser.lines === undefined ? {} : { density: laser.lines }),
+    ...(laser.dpi === undefined ? {} : { dpi: laser.dpi }),
+    ...(laser.dot === undefined ? {} : { dotDuration: laser.dot }),
+    ...(laser.beam === undefined || head === DEFAULT_MODULE
+      ? {}
+      : {
+          galvoLightMode: laser.beam === "vertical" ? "vertical" : "fourAxis",
+        }),
+  };
+}
 
 /** How xTool Studio processes an object of each process of Promptline; none for the others. */
 export const XS_PROCESSING: Partial<Record<Process, string>> = {
@@ -358,13 +390,15 @@ function display(
 
 /**
  * The document as a project of xTool Studio, zipped, with the names of the objects
- * that it left out, such as pictures; `id` gives each id it needs, `now` the time.
+ * that it left out, such as pictures; `id` gives each id it needs, `now` the time, and
+ * `modules` the module of the X1 for each kind of work where a layer names none.
  */
 export function documentXs(
   document: Document,
   name: string,
   now: number,
   id: () => string,
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { bytes: Uint8Array; skipped: string[] } {
   const canvasId = id();
   // The machine that the artboard names, or whose working area it is; otherwise the
@@ -395,6 +429,11 @@ export function documentXs(
   // What the laser does on the layer of each object, by the id of its display, and how
   // it engraves each picture.
   const lasers = new Map<string, Laser>();
+  // The module of the X1 that runs each object, as xTool Studio names it, such as
+  // 20@blue; and the objects that no laser runs, which xTool Studio leaves out of the
+  // job, as its switch of the processing of an object does.
+  const heads = new Map<string, LaserModule>();
+  const ignored: string[] = [];
   const modes = new Map<string, string>();
   // How the knife of the C1 cuts each object, by its layer: a kiss cut is xTool
   // Studio's half cut, through the backing its full cut.
@@ -448,6 +487,15 @@ export function documentXs(
         if (layer.laser) {
           lasers.set(made.id as string, layer.laser);
         }
+        if (machine?.machine === "x1" && moduleKind(process)) {
+          heads.set(
+            made.id as string,
+            moduleOf({ process, module: layer.module }, modules),
+          );
+        }
+        if (process === "none") {
+          ignored.push(made.id as string);
+        }
         if (
           layer.cutMode &&
           (made.customData as { processingType?: string }).processingType ===
@@ -475,6 +523,7 @@ export function documentXs(
     {
       type: string;
       laser: Laser | undefined;
+      head: LaserModule | undefined;
       mode: string | undefined;
       cut: string | undefined;
       ids: string[];
@@ -485,20 +534,29 @@ export function documentXs(
       .processingType;
     if (type) {
       const laser = lasers.get(each.id as string);
+      const head = heads.get(each.id as string);
       const mode = modes.get(each.id as string);
       const cut = cuts.get(each.id as string);
-      const key = `${type} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""} ${mode ?? ""} ${cut ?? ""}`;
-      const known = byType.get(key) ?? { type, laser, mode, cut, ids: [] };
+      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""}`;
+      const known = byType.get(key) ?? {
+        type,
+        laser,
+        head,
+        mode,
+        cut,
+        ids: [],
+      };
       known.ids.push(each.id as string);
       byType.set(key, known);
     }
   }
   const profiles = [...byType.values()].map(
-    ({ type, laser, mode, cut, ids }) => ({
+    ({ type, laser, head, mode, cut, ids }) => ({
       id: `profile:${id()}`,
       binding: `binding:${id()}`,
       type,
       laser,
+      head,
       mode,
       cut,
       ids,
@@ -551,6 +609,11 @@ export function documentXs(
                     repeat: profile.laser.passes,
                   }
                 : {}),
+              // The module of the X1 that runs them, and what it engraves by.
+              ...(profile.head ? { laser: profile.head } : {}),
+              ...(profile.laser && profile.head
+                ? engravingValues(profile.laser, profile.head)
+                : {}),
               // How a picture is engraved, where Promptline engraves it already.
               ...(profile.mode ? { bitmapMode: profile.mode } : {}),
               // How deep the knife of the C1 cuts, where the layer says it.
@@ -597,14 +660,18 @@ export function documentXs(
       deviceCode: machine.code,
       extId: machine.extId,
       extName: machine.extId,
-      power: [],
+      // The X1 names the watts of its modules, as xTool Studio's own projects do.
+      power:
+        machine.machine === "x1"
+          ? LASER_MODULES.map((module) => Number.parseInt(module, 10))
+          : [],
       processing: {
         [canvasId]: {
           id: canvasId,
           activeMode: machine.mode,
           modes: {
             [machine.mode]: {
-              ignoredDisplayIds: [],
+              ignoredDisplayIds: ignored,
               data: {},
               profileRefs: profiles.map((profile) => profile.id),
               patches: {},

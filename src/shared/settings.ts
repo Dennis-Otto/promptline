@@ -13,6 +13,12 @@ import {
   machineIdProblem,
   ownMachines,
 } from "./document/machines.ts";
+import {
+  DEFAULT_MODULE,
+  isModule,
+  type LaserModule,
+  type ProcessModules,
+} from "./document/materials.ts";
 import { LANGUAGES, type Language } from "./i18n.ts";
 
 export const THEMES = ["system", "light", "dark"] as const;
@@ -75,6 +81,10 @@ export interface Settings {
   readonly startMachine: string;
   /** Whether the setup of the first start was done; until then it shows as the window opens. */
   readonly welcomed: boolean;
+  /** The module of the X1 that cuts, that scores and that engraves, unless a layer says another. */
+  readonly cutModule: LaserModule;
+  readonly scoreModule: LaserModule;
+  readonly engraveModule: LaserModule;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -103,7 +113,26 @@ export const DEFAULT_SETTINGS: Settings = {
   machines: [],
   startMachine: "x1",
   welcomed: false,
+  cutModule: DEFAULT_MODULE,
+  scoreModule: DEFAULT_MODULE,
+  engraveModule: DEFAULT_MODULE,
 };
+
+/** The settings' module of each kind of work. */
+export function modulesOf(settings: Settings): ProcessModules {
+  return {
+    cut: settings.cutModule,
+    score: settings.scoreModule,
+    engrave: settings.engraveModule,
+  };
+}
+
+/** The settings of the modules, by the kind of work. */
+export const MODULE_SETTINGS = {
+  cut: "cutModule",
+  score: "scoreModule",
+  engrave: "engraveModule",
+} as const;
 
 /** The models that the chat offers, by the names of Claude Code; "" is its own default. */
 export const CLAUDE_MODELS = ["", "auto", "opus", "sonnet", "haiku"] as const;
@@ -240,6 +269,9 @@ const CHECKS: {
   startMachine: (value) =>
     machineIdProblem(value) === null ? (value as string) : null,
   welcomed: flag,
+  cutModule: (value) => (isModule(value) ? value : null),
+  scoreModule: (value) => (isModule(value) ? value : null),
+  engraveModule: (value) => (isModule(value) ? value : null),
 };
 
 /**
