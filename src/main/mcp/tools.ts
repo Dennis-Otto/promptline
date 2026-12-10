@@ -244,12 +244,14 @@ import {
   MAX_CHECK_MARKS,
   MAX_GUIDES,
   MAX_KERF,
+  MAX_PLATE_NAME,
   newId,
   type Path,
   PROCESSES,
   type Process,
   plateAt,
   plateLeft,
+  plateNameOf,
   type Style,
   type Text as TextObject,
   topOpenLayer,
@@ -297,6 +299,7 @@ import {
 import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
 import {
   addPlateEdit,
+  namePlateEdit,
   nestParts,
   plateObjects,
   plateOf,
@@ -4538,7 +4541,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_plates",
     title: "List the plates",
     description:
-      "Lists the plates of the drawing: sheets of the size of the artboard side by side, the first the artboard itself and each next one the width of the artboard and 20 mm further right, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns each plate, counted from 1, with the ids of its objects and how long the laser runs it, in seconds.",
+      "Lists the plates of the drawing: sheets of the size of the artboard side by side, the first the artboard itself and each next one the width of the artboard and 20 mm further right, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns each plate, counted from 1, with its name where the user or name_plate gave it one, the ids of its objects and how long the laser runs it, in seconds.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -4546,9 +4549,44 @@ export const TOOLS: readonly Tool[] = [
       return {
         plates: plateSummaries(document).map((plate) => ({
           plate: plate.at + 1,
+          ...(plate.name ? { name: plate.name } : {}),
           objects: plateObjects(document, plate.at),
           seconds: Math.round(plate.seconds),
         })),
+      };
+    },
+  }),
+  tool({
+    name: "name_plate",
+    title: "Name a plate",
+    description: `Gives a plate, counted from 1, a name of its own besides its number, so that the user tells the plates apart, such as the material or the person it is for: the window shows it in the bar of the plates and over the plate as Plate 2 · Oak, the phone over the plate, and the files for xTool Studio carry it. Name a plate when the user asks, or when the plates differ in what they are for and the user would mix them up; an empty name takes the name away. At most ${MAX_PLATE_NAME} characters on one line. The name stays with its plate as nesting fills and empties the plates, and goes with a plate that is removed. Returns the names of all the plates, "" for a plate without one.`,
+    input: {
+      plate: z.number().int().min(1).describe("The plate, counted from 1"),
+      name: z
+        .string()
+        .max(MAX_PLATE_NAME * 2)
+        .describe(
+          `The name, at most ${MAX_PLATE_NAME} characters; "" takes it away`,
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { plate, name }) => {
+      const document = workspace.history.document;
+      const plates = platesOf(document);
+      if (plate > plates) {
+        throw new DocumentError(
+          `There is no plate ${plate}: the drawing takes ${plates}. add_plate adds one.`,
+        );
+      }
+      const edit = namePlateEdit(document, plate - 1, name);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      const after = workspace.history.document;
+      return {
+        names: Array.from({ length: plates }, (_, at) =>
+          plateNameOf(after, at),
+        ),
       };
     },
   }),

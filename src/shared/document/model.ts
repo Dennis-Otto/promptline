@@ -429,6 +429,12 @@ export interface Document {
    * on, and the laser runs one plate after the other. One where it says none.
    */
   readonly plates?: number;
+  /**
+   * The names that the user or the agent gave the plates, to tell them apart, by the
+   * plate counted from 0: "" for a plate without one, and none after the last that has
+   * one. None where no plate has a name, as a document of an older Promptline.
+   */
+  readonly plateNames?: readonly string[];
   /** What the check of the design keeps with it; a document of an older Promptline has none. */
   readonly check?: CheckMarks;
 }
@@ -510,6 +516,40 @@ export function platesProblem(plates: unknown): string | null {
     (plates as number) <= MAX_PLATES
     ? null
     : `they are a whole number from 1 to ${MAX_PLATES}`;
+}
+
+/** The most characters of the name of a plate. */
+export const MAX_PLATE_NAME = 40;
+
+/** Why the names of the plates are wrong, or null for names that are right. */
+export function plateNamesProblem(names: unknown): string | null {
+  return Array.isArray(names) &&
+    names.length <= MAX_PLATES &&
+    names.every(
+      (name) =>
+        typeof name === "string" &&
+        name.length <= MAX_PLATE_NAME &&
+        name === tidyPlateName(name),
+    )
+    ? null
+    : `they are a list of at most ${MAX_PLATES} names of at most ${MAX_PLATE_NAME} characters on one line, "" for a plate without one`;
+}
+
+/**
+ * A name for a plate as the plates keep it: on one line, spaces in a row as one and
+ * none at its ends, at most MAX_PLATE_NAME characters; "" for none.
+ */
+export function tidyPlateName(name: string): string {
+  return name
+    .replace(/[\p{Cc}\s]+/gu, " ")
+    .trim()
+    .slice(0, MAX_PLATE_NAME)
+    .trim();
+}
+
+/** The name of a plate, counted from 0; "" for a plate without one. */
+export function plateNameOf(document: Document, at: number): string {
+  return document.plateNames?.[at] ?? "";
 }
 
 /** How many plates the drawing takes: one where it says none. */

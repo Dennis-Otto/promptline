@@ -40,3 +40,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0359](0359-the-agent-reads-svg-files-a-message-takes-50-files-and-the-user-decides-on-motifs.md) | The agent reads SVG files, a message takes 50 files, and the user decides on motifs | accepted |
 | [0360](0360-assembly-guides-and-downloads-in-the-chat.md) | Assembly guides as a PDF, and downloads in the chat | accepted |
 | [0364](0364-fuller-plates-waiting-messages-and-chat-search.md) | Each plate takes the most material, the phone shows messages written meanwhile, and the chat has a search and a sheet of its pictures and PDFs | accepted |
+| [0366](0366-plates-have-names-the-phone-numbers-them-and-a-sketch-takes-any-plate.md) | Plates have names, the phone numbers them, and a sketch takes any plate | accepted |

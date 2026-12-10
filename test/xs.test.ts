@@ -645,6 +645,45 @@ describe("the button Open in xTool Studio", () => {
     assert.equal(await project.run("save-xtool"), false);
   });
 
+  it("names the files of the plates after the names of the plates", async () => {
+    const { fake } = dialogs();
+    const into = mkdtempSync(path.join(tmpdir(), "promptline-named-"));
+    Object.assign(fake as object, { folder: async () => into });
+    const start = welcomeDocument();
+    const moved = Object.keys(start.objects)[0] as string;
+    const drawing = applyAll(start, [
+      { type: "set-plates", plates: 3, names: ["", "Oak/Ash", "Spare"] },
+      ...movedAcross(start, [moved], start.artboard.width + 20),
+    ]).document;
+    const opened: string[] = [];
+    const project = new Project(
+      new History(drawing),
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (file) => {
+        opened.push(file);
+        return null;
+      },
+      folder,
+    );
+    assert.equal(await project.openInXtool(1), true);
+    assert.match(
+      opened[0] as string,
+      /Untitled – plate 2 of 3 – Oak_Ash \d\d\.\d\d\.\d\d\.xs$/,
+    );
+    // The third plate is empty, so no file; the first has no name.
+    const files = await project.saveXtool();
+    assert.deepEqual(
+      files?.map((file) => path.basename(file)),
+      ["Untitled – plate 1 of 2.xs", "Untitled – plate 2 of 2 – Oak_Ash.xs"],
+    );
+  });
+
   it("saves the plates of an order, saying what they left out", async () => {
     const { fake, asked } = dialogs();
     const into = mkdtempSync(path.join(tmpdir(), "promptline-left-"));

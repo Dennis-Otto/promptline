@@ -7,9 +7,13 @@ import {
   DocumentError,
   type DrawObject,
   type Id,
+  MAX_PLATE_NAME,
   MAX_PLATES,
   PLATE_SPACE,
+  plateNameOf,
+  plateNamesProblem,
   platesProblem,
+  tidyPlateName,
 } from "../src/shared/document/model.ts";
 import { nestEdit } from "../src/shared/document/nest.ts";
 import {
@@ -22,6 +26,7 @@ import {
   movedAcross,
   type Nest,
   type NestSteps,
+  namePlateEdit,
   nestParts,
   plateAt,
   plateDocument,
@@ -248,6 +253,138 @@ describe("the plates of a drawing", () => {
         .document.plates,
       2,
     );
+  });
+});
+
+describe("the names of the plates", () => {
+  it("are names on one line of at most 40 characters, a list no longer than the plates may be", () => {
+    assert.equal(plateNamesProblem([]), null);
+    assert.equal(
+      plateNamesProblem(["", "Oak", "x".repeat(MAX_PLATE_NAME)]),
+      null,
+    );
+    for (const wrong of [
+      null,
+      "Oak",
+      [1],
+      ["x".repeat(MAX_PLATE_NAME + 1)],
+      [" Oak"],
+      ["Oak\nAsh"],
+      ["Oak  Ash"],
+      Array.from({ length: MAX_PLATES + 1 }, () => ""),
+    ]) {
+      assert.match(plateNamesProblem(wrong) ?? "", /at most 50 names/);
+    }
+    assert.equal(tidyPlateName("  Oak \n\t Ash\u0007 "), "Oak Ash");
+    assert.equal(tidyPlateName(`${"x".repeat(39)} y`), "x".repeat(39));
+    assert.equal(tidyPlateName("   "), "");
+  });
+
+  it("go with a step of the plates, which undo takes back, and those of plates that go with them", () => {
+    const three = board([], 3);
+    const named = apply(three, {
+      type: "set-plates",
+      plates: 3,
+      names: ["Oak", "", "Ash", ""],
+    });
+    // Names past the plates, and empty ones at the end, stay out.
+    assert.deepEqual(named.document.plateNames, ["Oak", "", "Ash"]);
+    assert.deepEqual(named.inverse, {
+      type: "set-plates",
+      plates: 3,
+      names: [],
+    });
+    assert.equal(plateNameOf(named.document, 0), "Oak");
+    assert.equal(plateNameOf(named.document, 1), "");
+    assert.equal(plateNameOf(three, 0), "");
+    const back = apply(named.document, named.inverse);
+    assert.equal("plateNames" in back.document, false);
+    // Fewer plates without names given: those of the plates that go go.
+    const two = apply(named.document, { type: "set-plates", plates: 2 });
+    assert.deepEqual(two.document.plateNames, ["Oak"]);
+    assert.deepEqual(two.inverse, {
+      type: "set-plates",
+      plates: 3,
+      names: ["Oak", "", "Ash"],
+    });
+    assert.deepEqual(apply(two.document, two.inverse).document.plateNames, [
+      "Oak",
+      "",
+      "Ash",
+    ]);
+    // One plate may have a name too.
+    const one = apply(board([]), {
+      type: "set-plates",
+      plates: 1,
+      names: ["Oak"],
+    });
+    assert.equal("plates" in one.document, false);
+    assert.deepEqual(one.document.plateNames, ["Oak"]);
+    assert.throws(
+      () => apply(three, { type: "set-plates", plates: 3, names: [" x"] }),
+      /The plates are wrong: they are a list of at most 50 names/,
+    );
+  });
+
+  it("are given and taken away by a step, the name tidied, but not one that is there", () => {
+    const three = board([], 3);
+    const edit = namePlateEdit(three, 1, "  Oak\n  for Anna ");
+    assert.deepEqual(edit, {
+      label: "Name plate 2",
+      operations: [
+        { type: "set-plates", plates: 3, names: ["", "Oak for Anna", ""] },
+      ],
+    });
+    const named = applyAll(three, edit?.operations ?? []).document;
+    assert.deepEqual(named.plateNames, ["", "Oak for Anna"]);
+    assert.equal(namePlateEdit(named, 1, "Oak for Anna"), null);
+    for (const at of [-1, 3, 0.5]) {
+      assert.equal(namePlateEdit(three, at, "Oak"), null);
+    }
+    const away = namePlateEdit(named, 1, " ");
+    assert.equal(away?.label, "Take the name of plate 2");
+    assert.equal(
+      "plateNames" in applyAll(named, away?.operations ?? []).document,
+      false,
+    );
+    assert.deepEqual(
+      plateSummaries(named).map((plate) => plate.name),
+      ["", "Oak for Anna", ""],
+    );
+  });
+
+  it("move along with their plates as one goes, and stay out of a plate alone", () => {
+    const drawing = applyAll(board([square("c", 2 * STRIDE + 10, 10, 20)], 3), [
+      { type: "set-plates", plates: 3, names: ["Oak", "Spare", "Ash"] },
+    ]).document;
+    const after = applyAll(
+      drawing,
+      removePlateEdit(drawing, 1)?.operations ?? [],
+    ).document;
+    assert.equal(after.plates, 2);
+    assert.deepEqual(after.plateNames, ["Oak", "Ash"]);
+    assert.equal("plateNames" in plateDocument(drawing, 2), false);
+    assert.equal("plates" in plateDocument(drawing, 2), false);
+  });
+
+  it("go into the file and come out of it again, and wrong ones only go", () => {
+    const named = applyAll(board([], 3), [
+      { type: "set-plates", plates: 3, names: ["", "Oak"] },
+    ]).document;
+    const again = unpackProject(packProject(named, "1.11.0"));
+    assert.equal(again.plates, 3);
+    assert.deepEqual(again.plateNames, ["", "Oak"]);
+    const one = applyAll(board([]), [
+      { type: "set-plates", plates: 1, names: ["Oak"] },
+    ]).document;
+    assert.deepEqual(unpackProject(packProject(one, "1.11.0")).plateNames, [
+      "Oak",
+    ]);
+    const wrong = unpackProject(
+      packProject({ ...named, plateNames: ["Oak\nAsh"] } as Document, "1.11.0"),
+    );
+    assert.equal(wrong.plates, 3);
+    assert.equal("plateNames" in wrong, false);
   });
 });
 

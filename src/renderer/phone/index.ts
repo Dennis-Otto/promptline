@@ -2,7 +2,7 @@
 // the code in the address or by the six digits typed, the chat and the canvas as they
 // come, a message with photos, the answers that the agent offers, and the fingers on
 // the canvas. What decides is in view.ts.
-import { type Locale, textOf } from "../../shared/i18n.ts";
+import { type Locale, plateTitle, textOf } from "../../shared/i18n.ts";
 import {
   type PhoneActed,
   type PhoneCanvas,
@@ -14,7 +14,11 @@ import {
   shrunk,
   turnNote,
 } from "../../shared/phone.ts";
-import { padSize, type SketchNote } from "../../shared/sketch.ts";
+import {
+  padSize,
+  type SketchFrame,
+  type SketchNote,
+} from "../../shared/sketch.ts";
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
 import { openPad, type SketchPad } from "../sketch/index.ts";
 import { sketchSheetHtml } from "../sketch-sheet.ts";
@@ -35,6 +39,9 @@ import {
   pickAt,
   picksSvg,
   pinchView,
+  plateFrame,
+  plateInView,
+  plateTagSize,
   projectsHtml,
   type Spot,
   shortcutFieldsHtml,
@@ -94,6 +101,8 @@ let chat: PhoneChat | null = null;
 let canvas: PhoneCanvas | null = null;
 let extras: PhoneExtras | null = null;
 let view: View | null = null;
+/** The size of the canvas when it last showed, which a sketch measures its view by from the chat. */
+let shownBox: { width: number; height: number } | null = null;
 const turnBar = $<HTMLElement>(".turn-bar");
 /** The photos for the next message, shrunk, as base64 of JPEG, and the sketches as PNG with their notes. */
 let photos: { name: string; data: string; sketch?: SketchNote }[] = [];
@@ -221,7 +230,7 @@ function showCanvas() {
   if (!canvas || $<HTMLElement>("#canvas").hidden) {
     return;
   }
-  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas)}<g class="picks"></g>`;
+  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas, text)}<g class="picks"></g>`;
   placeCanvas();
   showPicks();
 }
@@ -291,7 +300,12 @@ function placeCanvas() {
     return;
   }
   view ??= fitView(size, canvas);
+  shownBox = size;
   drawing.setAttribute("viewBox", viewBoxOf(view, size));
+  // The names of the plates stay as large on the screen as the canvas zooms.
+  drawing
+    .querySelector(".plate-tags")
+    ?.setAttribute("font-size", String(plateTagSize(view)));
 }
 
 function take(part: Partial<PhoneState>) {
@@ -484,7 +498,7 @@ beforeButton.addEventListener("pointerdown", (event) => {
     .then((answer) => (answer.ok ? answer.json() : null))
     .then((before: PhoneCanvas | null) => {
       if (holding && before) {
-        drawing.innerHTML = canvasSvg(before);
+        drawing.innerHTML = canvasSvg(before, text);
         placeCanvas();
       }
     });
@@ -915,16 +929,16 @@ photoList.addEventListener("click", (event) => {
 const sketchSheet = $<HTMLDialogElement>("#sketch");
 const sketchForm = $<HTMLFormElement>("#sketch-form");
 let sketchPad: SketchPad | null = null;
-/** The drawing of the whole artboard as the phone shows it, drawn as large as the pad; null where it can't be. */
-async function drawingPicture(size: {
-  width: number;
-  height: number;
-}): Promise<HTMLImageElement | null> {
+/** A plate of the drawing as the phone shows it, drawn as large as the pad; null where it can't be. */
+async function drawingPicture(
+  size: { width: number; height: number },
+  frame: SketchFrame,
+): Promise<HTMLImageElement | null> {
   if (!canvas) {
     return null;
   }
   const picture = new Image();
-  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sketchSvg(canvas, size.width, size.height))}`;
+  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sketchSvg(canvas, size.width, size.height, frame))}`;
   try {
     await picture.decode();
     return picture;
@@ -940,17 +954,31 @@ function base64Of(bytes: Uint8Array): string {
   }
   return btoa(binary);
 }
-$<HTMLButtonElement>(".sketch-open").addEventListener("click", async () => {
-  const whole = canvas
-    ? { x: 0, y: 0, width: canvas.width, height: canvas.height }
-    : null;
-  const size = padSize(whole ?? { width: 3, height: 4 }, {
+/** The pad's size on this screen for a frame of the drawing. */
+function sketchSize(frame: { width: number; height: number }) {
+  return padSize(frame, {
     width: Math.max(200, innerWidth - 24),
     height: Math.max(200, innerHeight - 200),
   });
-  const background = await drawingPicture(size);
+}
+$<HTMLButtonElement>(".sketch-open").addEventListener("click", async () => {
+  // The plate that the canvas shows in its middle, of a drawing of several, which the
+  // user may change in the sheet.
+  const plates = canvas?.plates ?? 1;
+  const plate =
+    canvas && view && shownBox ? plateInView(view, shownBox, canvas) : 0;
+  const whole = canvas ? plateFrame(canvas, plate) : null;
+  const size = sketchSize(whole ?? { width: 3, height: 4 });
+  const background = whole ? await drawingPicture(size, whole) : null;
   const frame = background ? whole : null;
-  sketchForm.innerHTML = sketchSheetHtml(text, { drawing: frame !== null });
+  sketchForm.innerHTML = sketchSheetHtml(text, {
+    drawing: frame !== null,
+    places: Array.from({ length: plates }, (_, at) => ({
+      value: String(at),
+      label: plateTitle(text, at, canvas?.names?.[at]),
+    })),
+    place: String(plate),
+  });
   const add = sketchForm.querySelector(
     '[data-sketch="send"]',
   ) as HTMLButtonElement;
@@ -959,11 +987,34 @@ $<HTMLButtonElement>(".sketch-open").addEventListener("click", async () => {
     ...size,
     background,
     frame,
+    ...(plates > 1 && frame ? { plate } : {}),
     changed: (empty) => {
       add.disabled = empty;
     },
   });
   sketchSheet.showModal();
+});
+// Another plate behind the sketch: its strokes stay where they are on the paper.
+sketchForm.addEventListener("change", async (event) => {
+  const select = (event.target as Element).closest<HTMLSelectElement>(
+    "[data-sketch-place]",
+  );
+  if (!(select && canvas && sketchPad)) {
+    return;
+  }
+  const pad = sketchPad;
+  const plate = Number(select.value);
+  const frame = plateFrame(canvas, plate);
+  const size = sketchSize(frame);
+  const background = await drawingPicture(size, frame);
+  if (pad === sketchPad) {
+    pad.setGround({
+      ...size,
+      background,
+      frame: background ? frame : null,
+      plate,
+    });
+  }
 });
 /**
  * Closes the pad, whose keys are its own while it is open, then its sheet: at once, as

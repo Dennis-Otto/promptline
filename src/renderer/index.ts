@@ -209,6 +209,7 @@ import {
   isReserved,
   MAX_KERF,
   PLATE_SPACE,
+  plateNameOf,
   topOpenLayer,
 } from "../shared/document/model.ts";
 import { normalizeEdit } from "../shared/document/normalize.ts";
@@ -231,6 +232,7 @@ import {
 } from "../shared/document/pieces.ts";
 import {
   addPlateEdit,
+  namePlateEdit,
   type PlateSummary,
   plateLeft,
   plateSummaries,
@@ -302,6 +304,7 @@ import {
   formatNumber,
   type Locale,
   type MessageKey,
+  plateTitle,
   resolveLocale,
   type Text,
   textOf,
@@ -638,6 +641,7 @@ import {
   plateBarHtml,
   plateBox,
   plateEdges,
+  plateNameFieldHtml,
   plateTagAt,
   plateTagsHtml,
   plateWhat,
@@ -1526,9 +1530,10 @@ function showPlates(at: View, shown: Document) {
   }
   const tags = platesOf(shown);
   plateTags.hidden = tags <= 1;
-  if (plateTags.dataset.shown !== `${locale}:${tags}`) {
-    plateTags.innerHTML = plateTagsHtml(tags, locale);
-    plateTags.dataset.shown = `${locale}:${tags}`;
+  const tagKey = `${locale}:${tags}:${JSON.stringify(shown.plateNames ?? [])}`;
+  if (plateTags.dataset.shown !== tagKey) {
+    plateTags.innerHTML = plateTagsHtml(tags, locale, shown.plateNames);
+    plateTags.dataset.shown = tagKey;
   }
   const box = canvas.getBoundingClientRect();
   const across = box.width / canvas.width;
@@ -1696,6 +1701,51 @@ plateBar.addEventListener("click", (event) => {
       ? addPlateEdit(current)
       : removePlateEdit(current, Number(button.dataset.plateRemove)),
   );
+});
+// A double click on a plate names it in place, to tell it apart: Enter or leaving the
+// field keeps the name, an empty one takes it away, and Escape keeps the old one.
+plateBar.addEventListener("dblclick", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    "button[data-plate]",
+  );
+  if (!(button && current)) {
+    return;
+  }
+  const at = Number(button.dataset.plate);
+  const template = document.createElement("template");
+  template.innerHTML = plateNameFieldHtml(at, plateNameOf(current, at), locale);
+  const field = template.content.firstElementChild as HTMLInputElement;
+  button.replaceWith(field);
+  field.focus();
+  field.select();
+  let done = false;
+  const end = (keep: boolean) => {
+    if (done) {
+      return;
+    }
+    done = true;
+    const value = field.value;
+    // The bar anew, with the name or without.
+    delete plateBar.dataset.shown;
+    field.remove();
+    if (current) {
+      const edit = keep ? namePlateEdit(current, at, value) : null;
+      if (edit) {
+        void commit(edit);
+      } else if (view) {
+        showPlates(view, current);
+      }
+    }
+  };
+  field.addEventListener("keydown", (key) => {
+    key.stopPropagation();
+    if (key.key === "Enter") {
+      end(true);
+    } else if (key.key === "Escape") {
+      end(false);
+    }
+  });
+  field.addEventListener("blur", () => end(true));
 });
 /** The boxes of the objects on the layers that show, but those left out. */
 function shownBoxes(
@@ -5123,16 +5173,32 @@ async function sketchBackground(
     return null;
   }
 }
-async function openSketch() {
-  const frame = sketchFrameNow();
-  // The paper as large as the window leaves room for, as wide and high as the view.
-  const size = padSize(frame ?? { width: 4, height: 3 }, {
+/** The paper as large as the window leaves room for, as wide and high as a frame. */
+function sketchSize(frame: { width: number; height: number }) {
+  return padSize(frame, {
     width: Math.max(240, Math.min(960, innerWidth - 96)),
     height: Math.max(180, Math.min(620, innerHeight - 230)),
   });
+}
+async function openSketch() {
+  const frame = sketchFrameNow();
+  const size = sketchSize(frame ?? { width: 4, height: 3 });
   const background = frame ? await sketchBackground(frame, size) : null;
+  // Of a drawing of several plates, what the canvas shows or a plate, all of it.
+  const plates = current ? platesOf(current) : 1;
   sketchForm.innerHTML = sketchSheetHtml(text, {
     drawing: background !== null,
+    places:
+      plates > 1
+        ? [
+            { value: "view", label: text("sketch.view") },
+            ...Array.from({ length: plates }, (_, at) => ({
+              value: String(at),
+              label: plateTitle(text, at, current?.plateNames?.[at]),
+            })),
+          ]
+        : [],
+    place: "view",
   });
   const add = sketchForm.querySelector(
     '[data-sketch="send"]',
@@ -5148,6 +5214,33 @@ async function openSketch() {
   });
   sketchSheet.showModal();
 }
+// Another part of the drawing behind the sketch: its strokes stay where they are on
+// the paper, which takes the shape of the part.
+sketchForm.addEventListener("change", async (event) => {
+  const select = (event.target as Element).closest<HTMLSelectElement>(
+    "[data-sketch-place]",
+  );
+  if (!(select && current && sketchPad)) {
+    return;
+  }
+  const pad = sketchPad;
+  const plate = select.value === "view" ? undefined : Number(select.value);
+  const frame =
+    plate === undefined ? sketchFrameNow() : plateBox(current, plate);
+  if (!frame) {
+    return;
+  }
+  const size = sketchSize(frame);
+  const background = await sketchBackground(frame, size);
+  if (pad === sketchPad) {
+    pad.setGround({
+      ...size,
+      background,
+      frame: background ? frame : null,
+      ...(plate === undefined ? {} : { plate }),
+    });
+  }
+});
 (composer.querySelector(".sketch") as HTMLElement).addEventListener(
   "click",
   () => void openSketch(),
@@ -12926,6 +13019,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
             plateSummaries(current)[plateShown] as PlateSummary,
             locale,
           ),
+          name: plateNameOf(current, plateShown),
         }
       : undefined,
     library.materials,

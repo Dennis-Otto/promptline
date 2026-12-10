@@ -4755,6 +4755,13 @@ body.resizing-sidebar {
   margin: 0;
 }
 
+/* Which part of the drawing shows behind the sketch, of a drawing of several plates. */
+#sketch-sheet .sketch-place {
+  width: auto;
+  max-width: 240px;
+  height: 28px;
+}
+
 #sketch-sheet .sketch-action {
   min-width: 88px;
   height: 28px;
@@ -7169,6 +7176,15 @@ body.sidebar-hidden #statusbar {
 #statusbar #plate-bar .plate-add {
   font-size: 16px;
   font-weight: 600;
+}
+
+/* The field that names a plate, in place of its button. */
+#statusbar #plate-bar .plate-name {
+  width: 180px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
 }
 
 /* Where the status bar is too narrow for all that it shows, as in a small window beside

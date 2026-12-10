@@ -6,7 +6,7 @@
 import { Download, FileText } from "lucide";
 import type { LoggedChip } from "../../shared/chat-log.ts";
 import { PLATE_SPACE } from "../../shared/document/model.ts";
-import type { Text } from "../../shared/i18n.ts";
+import { plateTitle, type Text } from "../../shared/i18n.ts";
 import {
   type PhoneCanvas,
   type PhoneChat,
@@ -17,6 +17,7 @@ import {
   pictureAddress,
 } from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
+import type { SketchFrame } from "../../shared/sketch.ts";
 import { escapeHtml } from "../html.ts";
 import {
   fileSizeText,
@@ -216,19 +217,35 @@ export function phoneChatHtml(
 
 /**
  * The inside of the SVG of the canvas, in mm: the artboard and the plates beside it,
- * the photo of the bed under the drawing, and the drawing.
+ * the photo of the bed under the drawing, and the drawing; over the corner of each
+ * plate, where there are several, its number and its name, as the window shows them,
+ * whose size on the screen the page keeps as it zooms (plateTagSize).
  */
-export function canvasSvg(canvas: PhoneCanvas): string {
+export function canvasSvg(canvas: PhoneCanvas, text: Text): string {
   const { width, height, photo } = canvas;
+  const plates = canvas.plates ?? 1;
   const under = photo
     ? `<image href="/api/photo?key=${encodeURIComponent(photo.key)}" x="${photo.x}" y="${photo.y}" width="${photo.width}" height="${photo.height}" preserveAspectRatio="none"/>`
     : "";
   const sheets = Array.from(
-    { length: canvas.plates ?? 1 },
+    { length: plates },
     (_, at) =>
       `<rect class="artboard"${at > 0 ? ` x="${at * (width + PLATE_SPACE)}"` : ""} width="${width}" height="${height}"/>`,
   ).join("");
-  return `${sheets}${under}<g class="drawing">${canvas.svg}</g>`;
+  const tags =
+    plates > 1
+      ? `<g class="plate-tags">${Array.from(
+          { length: plates },
+          (_, at) =>
+            `<text class="plate-tag" x="${at * (width + PLATE_SPACE)}" y="0" dy="-0.45em">${escapeHtml(plateTitle(text, at, canvas.names?.[at]))}</text>`,
+        ).join("")}</g>`
+      : "";
+  return `${sheets}${under}<g class="drawing">${canvas.svg}</g>${tags}`;
+}
+
+/** The size of the names of the plates in mm, so that they stay 12 pixels high on the screen. */
+export function plateTagSize(view: View): number {
+  return Math.round((12 / view.scale) * 1000) / 1000;
 }
 
 /**
@@ -240,8 +257,38 @@ export function sketchSvg(
   canvas: PhoneCanvas,
   width: number,
   height: number,
+  frame: SketchFrame = {
+    x: 0,
+    y: 0,
+    width: canvas.width,
+    height: canvas.height,
+  },
 ): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><style>[stroke]:not([stroke="none"]){vector-effect:non-scaling-stroke;stroke-width:1.5px}</style><rect width="${canvas.width}" height="${canvas.height}" fill="#ffffff"/><g>${canvas.svg}</g></svg>`;
+  const { x, y } = frame;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${frame.width} ${frame.height}"><style>[stroke]:not([stroke="none"]){vector-effect:non-scaling-stroke;stroke-width:1.5px}</style><rect${x === 0 && y === 0 ? "" : ` x="${x}" y="${y}"`} width="${frame.width}" height="${frame.height}" fill="#ffffff"/><g>${canvas.svg}</g></svg>`;
+}
+
+/** The plate, counted from 0, that a plate of the canvas is, as a frame of the sketch. */
+export function plateFrame(canvas: PhoneCanvas, at: number): SketchFrame {
+  return {
+    x: at * (canvas.width + PLATE_SPACE),
+    y: 0,
+    width: canvas.width,
+    height: canvas.height,
+  };
+}
+
+/** The plate that the middle of the view shows, counted from 0, which a sketch takes first. */
+export function plateInView(
+  view: View,
+  box: { readonly width: number; readonly height: number },
+  canvas: PhoneCanvas,
+): number {
+  const middle = (box.width / 2 - view.x) / view.scale;
+  const at = Math.floor(
+    (middle + PLATE_SPACE / 2) / (canvas.width + PLATE_SPACE),
+  );
+  return Math.min(Math.max(at, 0), (canvas.plates ?? 1) - 1);
 }
 
 /** The canvas as it looks lasered: the picture of the window over the artboard, which a new version loads anew. */
@@ -278,16 +325,18 @@ export function fitView(
 ): View {
   const plates = artboard.plates ?? 1;
   const width = plates * (artboard.width + PLATE_SPACE) - PLATE_SPACE;
+  // Room above the plates for their names, where there are several.
+  const top = plates > 1 ? 16 : 0;
   const scale = clamp(
     Math.min(
       (box.width - 2 * margin) / width,
-      (box.height - 2 * margin) / artboard.height,
+      (box.height - 2 * margin - top) / artboard.height,
     ),
   );
   return {
     scale,
     x: (box.width - width * scale) / 2,
-    y: (box.height - artboard.height * scale) / 2,
+    y: (box.height + top - artboard.height * scale) / 2,
   };
 }
 

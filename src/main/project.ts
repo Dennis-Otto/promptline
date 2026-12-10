@@ -30,6 +30,7 @@ import {
   createDocument,
   type Document,
   newId,
+  plateNameOf,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
@@ -505,12 +506,18 @@ export class Project {
     this.#plate = Number.isInteger(at) && at >= 0 ? at : 0;
   }
 
-  /** The name of a plate of the drawing: the project's alone where it takes one. */
-  #plateName(at: number, of: number): string {
-    const base = this.name.replace(/[\\/:*?"<>|]+/g, "_");
-    return of === 1
-      ? base
-      : this.#text("order.plateFile", { name: base, at: at + 1, of });
+  /**
+   * The name of a plate of the drawing: the project's alone where it takes one, and
+   * the name that the user or the agent gave the plate after its number.
+   */
+  #plateName(at: number, of: number, alias = ""): string {
+    const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "_");
+    const base = safe(this.name);
+    const named =
+      of === 1
+        ? base
+        : this.#text("order.plateFile", { name: base, at: at + 1, of });
+    return alias ? `${named} – ${safe(alias)}` : named;
   }
 
   /**
@@ -533,7 +540,7 @@ export class Project {
     if (!document) {
       return false;
     }
-    const plateName = this.#plateName(shown, plates);
+    const plateName = this.#plateName(shown, plates, plateNameOf(whole, shown));
     const made = documentXs(
       document,
       plates > 1 ? plateName : this.name,
@@ -578,7 +585,10 @@ export class Project {
    * user is told, and the plates written before it are taken away again: an order is
    * saved whole or not at all. What xTool Studio can't take is said after.
    */
-  async savePlates(plates: readonly Document[]): Promise<string[] | null> {
+  async savePlates(
+    plates: readonly Document[],
+    names: readonly string[] = [],
+  ): Promise<string[] | null> {
     const folder = plates.length > 0 ? await this.#dialogs.folder() : null;
     if (!folder) {
       return null;
@@ -597,7 +607,7 @@ export class Project {
       if (!document) {
         return undone();
       }
-      const name = this.#plateName(at, plates.length);
+      const name = this.#plateName(at, plates.length, names[at]);
       const made = documentXs(document, name, Date.now(), randomUUID);
       left.push(...made.skipped);
       try {
@@ -625,10 +635,16 @@ export class Project {
    */
   saveXtool(): Promise<string[] | null> {
     const document = this.#history.document;
-    const plates = Array.from({ length: platesOf(document) }, (_, at) => at)
-      .filter((at) => plateObjects(document, at).length > 0)
-      .map((at) => plateDocument(document, at));
-    return this.savePlates(plates.length > 0 ? plates : [document]);
+    const full = Array.from(
+      { length: platesOf(document) },
+      (_, at) => at,
+    ).filter((at) => plateObjects(document, at).length > 0);
+    return full.length > 0
+      ? this.savePlates(
+          full.map((at) => plateDocument(document, at)),
+          full.map((at) => plateNameOf(document, at)),
+        )
+      : this.savePlates([document]);
   }
 
   /** Writes a new file of a name in a folder, with a number after the name where one is there; its path. */

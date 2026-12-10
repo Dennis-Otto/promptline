@@ -3,14 +3,14 @@
  * parts lie on it and how long the laser runs it, which shows it and makes it the one
  * that xTool Studio opens; a button beside each empty plate that takes it away; and one
  * that adds a plate. Many plates scroll in a track of their own, by the wheel or the
- * arrows at its ends, while the button that adds one stays in sight. Above the canvas,
- * the name of each plate over its corner. As plain functions, so that the tests run
- * them without a page.
+ * arrows at its ends, while the button that adds one stays in sight; a double click on
+ * a plate names it. Above the canvas, the number and the name of each plate over its
+ * corner. As plain functions, so that the tests run them without a page.
  */
 import { spokenTime } from "../shared/document/job.ts";
-import type { Document } from "../shared/document/model.ts";
+import { type Document, MAX_PLATE_NAME } from "../shared/document/model.ts";
 import { type PlateSummary, plateLeft } from "../shared/document/plates.ts";
-import { type Locale, textOf } from "../shared/i18n.ts";
+import { type Locale, plateTitle, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 
 /** What lies on a plate, in words: how many parts and how long, or that it is empty. */
@@ -40,7 +40,7 @@ export function plateBarHtml(
     return add;
   }
   const buttons = plates.map((plate) => {
-    const name = text("plates.plate", { at: plate.at + 1 });
+    const name = plateTitle(text, plate.at, plate.name);
     const what = plateWhat(plate, locale);
     const hint = text("plates.show", { at: plate.at + 1, what });
     const button = `<button type="button" class="plate" data-plate="${plate.at}" aria-pressed="${plate.at === shown}" title="${escapeHtml(hint)}"><b>${escapeHtml(name)}</b><span>${escapeHtml(what)}</span></button>`;
@@ -86,16 +86,30 @@ export function wheelAcross(deltaX: number, deltaY: number): number {
   return Math.abs(deltaY) > Math.abs(deltaX) ? deltaY : deltaX;
 }
 
-/** The names of the plates above the canvas; none where the drawing takes one plate. */
-export function plateTagsHtml(plates: number, locale: Locale): string {
+/** The numbers and names of the plates above the canvas; none where the drawing takes one plate. */
+export function plateTagsHtml(
+  plates: number,
+  locale: Locale,
+  names: readonly string[] = [],
+): string {
   const text = textOf(locale);
   return plates <= 1
     ? ""
     : Array.from(
         { length: plates },
         (_, at) =>
-          `<span class="plate-tag" data-plate="${at}">${escapeHtml(text("plates.plate", { at: at + 1 }))}</span>`,
+          `<span class="plate-tag" data-plate="${at}">${escapeHtml(plateTitle(text, at, names[at]))}</span>`,
       ).join("");
+}
+
+/** The field that names a plate in place of its button, with the name that it has. */
+export function plateNameFieldHtml(
+  at: number,
+  name: string,
+  locale: Locale,
+): string {
+  const text = textOf(locale);
+  return `<input type="text" class="plate-name" data-plate-name="${at}" value="${escapeHtml(name)}" maxlength="${MAX_PLATE_NAME}" autocomplete="off" spellcheck="false" aria-label="${escapeHtml(text("plates.rename", { at: at + 1 }))}" placeholder="${escapeHtml(text("plates.namePlaceholder", { at: at + 1 }))}">`;
 }
 
 /** Where the name of a plate stands, in mm: over the top left corner of the plate. */

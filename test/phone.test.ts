@@ -1232,12 +1232,12 @@ describe("the page of the phone", () => {
 
   it("draws the canvas with the photo of the bed under the drawing", () => {
     const canvas = phoneCanvas(withPhoto(startDocument()));
-    const svg = canvasSvg(canvas);
+    const svg = canvasSvg(canvas, textOf("en"));
     assert.match(svg, /<rect class="artboard"/);
     assert.match(svg, /<image href="\/api\/photo\?key=/);
     assert.match(svg, /<g class="drawing">/);
     assert.equal(
-      canvasSvg({ ...canvas, photo: null }).includes("<image"),
+      canvasSvg({ ...canvas, photo: null }, textOf("en")).includes("<image"),
       false,
     );
   });

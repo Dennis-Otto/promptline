@@ -188,6 +188,8 @@ const EN = {
   "sketch.ground": "Background",
   "sketch.drawing": "Drawing",
   "sketch.blank": "Blank",
+  "sketch.place": "Which part of the drawing shows behind the sketch",
+  "sketch.view": "What the canvas shows",
   "sketch.paper": "Paper of the sketch",
   "sketch.send": "Add to Chat",
   "sketch.file": "Sketch",
@@ -225,6 +227,7 @@ const EN = {
   "chat.tool.list_plates": "List the plates",
   "chat.tool.add_plate": "Add a plate",
   "chat.tool.remove_plate": "Remove a plate",
+  "chat.tool.name_plate": "Name a plate",
   "chat.tool.open_in_xtool": "Open in xTool Studio",
   "chat.tool.save_xtool_files": "Save xTool files",
   "chat.tool.count_fits": "Count how many more fit",
@@ -927,9 +930,13 @@ const EN = {
   "variants.hint": "Keeps this variant on the artboard; the others go.",
   "plates.title": "Plates",
   "plates.plate": "Plate {at}",
+  "plates.named": "Plate {at} · {name}",
+  "plates.rename": "Name of plate {at}",
+  "plates.namePlaceholder": "Plate {at}: a name, such as Oak",
   "plates.summary": "{count} part(s) · {time}",
   "plates.empty": "empty",
-  "plates.show": "Shows plate {at}, which xTool Studio opens: {what}",
+  "plates.show":
+    "Shows plate {at}, which xTool Studio opens: {what}. A double click names it.",
   "plates.add": "Add a plate beside the last",
   "plates.earlier": "Earlier plates",
   "plates.later": "Later plates",
@@ -2622,6 +2629,8 @@ const DE: Record<MessageKey, string> = {
   "sketch.ground": "Hintergrund",
   "sketch.drawing": "Zeichnung",
   "sketch.blank": "Leer",
+  "sketch.place": "Welcher Teil der Zeichnung hinter der Skizze liegt",
+  "sketch.view": "Sichtbarer Ausschnitt",
   "sketch.paper": "Blatt der Skizze",
   "sketch.send": "In den Chat",
   "sketch.file": "Skizze",
@@ -2659,6 +2668,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.list_plates": "Platten auflisten",
   "chat.tool.add_plate": "Platte hinzufügen",
   "chat.tool.remove_plate": "Platte entfernen",
+  "chat.tool.name_plate": "Platte benennen",
   "chat.tool.open_in_xtool": "In xTool Studio öffnen",
   "chat.tool.save_xtool_files": "xTool-Dateien speichern",
   "chat.tool.count_fits": "Zählen, wie viele noch passen",
@@ -3368,9 +3378,13 @@ const DE: Record<MessageKey, string> = {
     "Behält diese Variante auf der Arbeitsfläche; die anderen verschwinden.",
   "plates.title": "Platten",
   "plates.plate": "Platte {at}",
+  "plates.named": "Platte {at} · {name}",
+  "plates.rename": "Name von Platte {at}",
+  "plates.namePlaceholder": "Platte {at}: ein Name, etwa Eiche",
   "plates.summary": "{count} Teil(e) · {time}",
   "plates.empty": "leer",
-  "plates.show": "Zeigt Platte {at}, die xTool Studio öffnet: {what}",
+  "plates.show":
+    "Zeigt Platte {at}, die xTool Studio öffnet: {what}. Ein Doppelklick benennt sie.",
   "plates.add": "Eine Platte hinter der letzten hinzufügen",
   "plates.earlier": "Frühere Platten",
   "plates.later": "Spätere Platten",
@@ -4945,4 +4959,11 @@ export function textOf(locale: Locale): Text {
 export function formatNumber(locale: Locale, value: number | string): string {
   const text = String(value);
   return locale === "de" ? text.replace(".", ",") : text;
+}
+
+/** A plate, counted from 0, as the window and the phone name it: its number, and its name where it has one. */
+export function plateTitle(text: Text, at: number, name = ""): string {
+  return name
+    ? text("plates.named", { at: at + 1, name })
+    : text("plates.plate", { at: at + 1 });
 }

@@ -83,6 +83,8 @@ describe("the names of the steps in German", () => {
       ["Nest 9 part(s) onto 3 plates", "9 Teil(e) auf 3 Platten verschachteln"],
       ["Add plate 2", "Platte 2 hinzufügen"],
       ["Remove plate 3", "Platte 3 entfernen"],
+      ["Name plate 2", "Platte 2 benennen"],
+      ["Take the name of plate 4", "Namen von Platte 4 entfernen"],
       ["Repeat Star", "Star wiederholen"],
       ["Round 4 corner(s)", "4 Ecke(n) abrunden"],
       [
