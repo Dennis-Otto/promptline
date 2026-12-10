@@ -9409,6 +9409,97 @@ async function phoneSteps(page, app) {
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
 }
 
+/**
+ * The guide of the chat on the phone: a card as in the window, whose Open shows the
+ * PDF and whose Download saves it, by a link that holds without the cookie of the
+ * page, as the browser that opens a PDF has none.
+ */
+async function phoneGuideSteps(page, app) {
+  if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
+    return;
+  }
+  await page.click('#titlebar [data-command="phone"]');
+  await page.waitForSelector('#phone-sheet[open] #phone-form input[name="on"]');
+  await page.click('#phone-form input[name="on"]');
+  await page.waitForFunction(
+    async () => {
+      const status = await window.app.phone.status();
+      return status.on && status.port > 0 && status.code;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const status = await page.evaluate(() => window.app.phone.status());
+  const [phone] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(({ BrowserWindow }, address) => {
+      const window = new BrowserWindow({ width: 390, height: 844 });
+      void window.loadURL(address);
+    }, `http://127.0.0.1:${status.port}/#${status.code}`),
+  ]);
+  try {
+    await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
+    const card = phone.locator("#messages .message.download").last();
+    await card.waitFor({ timeout: 10_000 });
+    const shown = await card.evaluate((each) => ({
+      name: each.querySelector(".download-name")?.textContent,
+      size: each.querySelector(".download-size")?.textContent,
+      open: each.querySelector(".download-open")?.getAttribute("href"),
+      openText: each.querySelector(".download-open")?.textContent,
+      save: each.querySelector(".download-save")?.getAttribute("href"),
+      saveAs: each.querySelector(".download-save")?.getAttribute("download"),
+    }));
+    expect(
+      shown.name === "Kugel.pdf" &&
+        /^PDF · \d/.test(shown.size ?? "") &&
+        /^\/file\/[0-9a-f]{24}\/[\w-]{32}\/Kugel\.pdf$/.test(
+          shown.open ?? "",
+        ) &&
+        shown.save === `${shown.open}?save=1` &&
+        shown.saveAs === "Kugel.pdf",
+      `The phone shows the guide as ${JSON.stringify(shown)}.`,
+    );
+    // Without the cookie of the page, as Safari opens it from the app on the home
+    // screen: Open shows the PDF, Download saves it, and a forged link gets nothing.
+    const base = `http://127.0.0.1:${status.port}`;
+    const opened = await fetch(`${base}${shown.open}`);
+    const head = Buffer.from(await opened.arrayBuffer()).subarray(0, 5);
+    const saved = await fetch(`${base}${shown.save}`);
+    await saved.arrayBuffer();
+    const forged = await fetch(
+      `${base}${shown.open.replace(/\/[\w-]{32}\//, `/${"A".repeat(32)}/`)}`,
+    );
+    await forged.arrayBuffer();
+    const got = {
+      opened: opened.status,
+      type: opened.headers.get("content-type"),
+      shown: opened.headers.get("content-disposition"),
+      head: head.toString(),
+      saved: saved.headers.get("content-disposition"),
+      forged: forged.status,
+    };
+    expect(
+      got.opened === 200 &&
+        got.type === "application/pdf" &&
+        got.shown?.startsWith("inline;") &&
+        got.head === "%PDF-" &&
+        got.saved?.startsWith("attachment;") &&
+        got.forged === 404,
+      `The guide came to the phone as ${JSON.stringify(got)}.`,
+    );
+  } finally {
+    await phone.close();
+  }
+  await page.click('#phone-form input[name="on"]');
+  await page.waitForFunction(
+    async () => !(await window.app.phone.status()).on,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#phone-sheet .phone-done [type="submit"]');
+  await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
 /** A PNG of noise, which packs as badly as a photo does, from a seed. */
 function noisePng(width, height, seed) {
   let state = seed;
@@ -10783,6 +10874,7 @@ async function sizesSteps(page, app) {
     typeof opened === "string" && opened === guide.file,
     `Open opened ${opened}, not the guide ${guide.file}.`,
   );
+  await phoneGuideSteps(page, app);
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>

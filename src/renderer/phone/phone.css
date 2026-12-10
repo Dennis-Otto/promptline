@@ -523,6 +523,70 @@ body[data-shown="chat"] .turn-bar .before {
   border-radius: 4px;
   object-fit: cover;
 }
+/* A file that the chat offers, such as a guide as a PDF: Open shows it, Download saves it. */
+.message.download {
+  max-width: 100%;
+  padding: 0;
+}
+.download-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--agent);
+}
+.download-kind {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+.download-text {
+  display: flex;
+  flex: 1 1 140px;
+  flex-direction: column;
+  min-width: 0;
+}
+.download-name {
+  overflow-wrap: anywhere;
+}
+.download-size {
+  color: var(--muted);
+  font-size: 13px;
+}
+.download-actions {
+  display: flex;
+  flex: 1 0 100%;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.download-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 20px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 15px;
+  text-decoration: none;
+}
+.download-actions .download-save {
+  background: var(--accent);
+  color: #fff;
+}
+.download-actions svg {
+  width: 16px;
+  height: 16px;
+}
 .tool {
   display: flex;
   align-items: center;

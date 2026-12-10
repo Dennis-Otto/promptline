@@ -75,8 +75,15 @@ export interface PhoneCanvas {
  * data or its file, which the phone loads small, and whole on a tap.
  */
 export type PhoneEntry =
-  | Exclude<ChatEntry, { readonly type: "picture" | "pictures" }>
+  | Exclude<ChatEntry, { readonly type: "picture" | "pictures" | "download" }>
   | { readonly type: "picture"; readonly key: string }
+  /** A file that the chat offers, such as a guide as a PDF, by a link of its own, not its path. */
+  | {
+      readonly type: "download";
+      readonly name: string;
+      readonly size: number;
+      readonly link: string;
+    }
   | {
       readonly type: "pictures";
       readonly keys: readonly string[];
@@ -337,15 +344,25 @@ export function phoneCanvas(document: Document): PhoneCanvas {
 
 /**
  * The chat for the phone: the newest entries, each picture by its key, without its
- * data or its file, and the messages that wait for the agent's next step.
+ * data or its file, each file to download by the link that `link` gives it, without
+ * its path, and the messages that wait for the agent's next step.
  */
 export function phoneChat(
   log: ChatLog,
   working: boolean,
   waiting: readonly PhoneWaiting[] = [],
+  link: (file: string, name: string) => string = () => "",
 ): PhoneChat {
   return {
     entries: log.entries.slice(-PHONE_ENTRIES).map((entry): PhoneEntry => {
+      if (entry.type === "download") {
+        return {
+          type: "download",
+          name: entry.name,
+          size: entry.size,
+          link: link(entry.file, entry.name),
+        };
+      }
       if (entry.type === "picture") {
         return { type: "picture", key: chatPictureKey(entry.src) };
       }

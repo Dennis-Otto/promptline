@@ -8,7 +8,12 @@
  * that holds once, as the app on the home screen of an iPhone does for picture-in-
  * picture: the link opens the page, which takes the code by a request of its own.
  */
-import { createHash } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -161,6 +166,8 @@ export interface PhoneOptions {
   readonly photo: (
     key: string,
   ) => { readonly type: string; readonly data: Uint8Array } | null;
+  /** The bytes of a file that the chat offers, such as a guide as a PDF; null for one that is gone. */
+  readonly file: (file: string) => Uint8Array | null;
   /** A picture of the chat by its key, whole or small, as the chat of the phone asks for it. */
   readonly picture: (
     key: string,
@@ -383,6 +390,78 @@ function runOf(raw: Record<string, unknown>): PhoneAction | null {
   };
 }
 
+/** The key of a file of the chat in its link, from its path, which the link doesn't show. */
+function chatFileKey(file: string): string {
+  return createHash("sha256").update(file).digest("hex").slice(0, 24);
+}
+
+/** The token of a link to a file of the chat, which only this run of the app gives. */
+function chatFileToken(secret: Uint8Array, key: string): string {
+  return createHmac("sha256", secret)
+    .update(key)
+    .digest("base64url")
+    .slice(0, 32);
+}
+
+/**
+ * The link of a file of the chat for the phone, such as a guide as a PDF: its key, a
+ * token that only this run of the app gives, and its name, which the browser saves it
+ * by. It holds without the cookie of the page, as a PDF opens in a browser of its own,
+ * where an app on the home screen of an iPhone has no cookie of the page.
+ */
+export function chatFileLink(
+  secret: Uint8Array,
+  file: string,
+  name: string,
+): string {
+  const key = chatFileKey(file);
+  return `/file/${key}/${chatFileToken(secret, key)}/${encodeURIComponent(name)}`;
+}
+
+/**
+ * The file of the chat that the path of a link names, where its token holds and the
+ * chat still offers the file; null else.
+ */
+export function chatFileOf(
+  secret: Uint8Array,
+  pathname: string,
+  log: ChatLog,
+): { readonly file: string; readonly name: string } | null {
+  const parts = /^\/file\/([0-9a-f]{24})\/([\w-]{32})\/[^/]*$/.exec(pathname);
+  if (!parts) {
+    return null;
+  }
+  const key = parts[1] as string;
+  if (
+    !timingSafeEqual(
+      Buffer.from(parts[2] as string),
+      Buffer.from(chatFileToken(secret, key)),
+    )
+  ) {
+    return null;
+  }
+  const offered = log.entries.filter(
+    (entry) => entry.type === "download" && chatFileKey(entry.file) === key,
+  );
+  const entry = offered.at(-1);
+  return entry?.type === "download"
+    ? { file: entry.file, name: entry.name }
+    : null;
+}
+
+/**
+ * How a file of the chat comes to the browser: a PDF shown where it isn't saved, any
+ * other saved; by its name, plain for an old browser and whole for the others.
+ */
+export function dispositionOf(name: string, shown: boolean): string {
+  const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const whole = encodeURIComponent(name).replace(
+    /['()*]/g,
+    (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `${shown ? "inline" : "attachment"}; filename="${plain}"; filename*=UTF-8''${whole}`;
+}
+
 /** The photo of the bed of a document by its key, as its bytes; null where the key is another's. */
 export function photoOf(
   document: Document,
@@ -402,6 +481,10 @@ export function photoOf(
 export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   const every = options.every ?? 400;
   const heartbeat = options.heartbeat ?? HEARTBEAT;
+  // The key of the links to the files of the chat, new at each start of the app.
+  const fileSecret = randomBytes(32);
+  const fileLink = (file: string, name: string) =>
+    chatFileLink(fileSecret, file, name);
   const listening = new Set<{ phone: PairedPhone; response: ServerResponse }>();
   let seen: {
     document?: Document;
@@ -434,7 +517,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       working !== seen.working ||
       waiting !== seen.waiting
     ) {
-      part.chat = phoneChat(log, working, waiting);
+      part.chat = phoneChat(log, working, waiting, fileLink);
     }
     if (locale !== seen.locale) {
       part.locale = locale;
@@ -473,7 +556,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     write(response, {
       build: pageBuild(options.asset),
       locale: options.locale(),
-      chat: phoneChat(log, working, waiting),
+      chat: phoneChat(log, working, waiting, fileLink),
       canvas: phoneCanvas(document),
       extras,
     });
@@ -549,6 +632,30 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           ...(packed ? { "content-encoding": "gzip" } : {}),
         })
         .end(packed ? gzipSync(data) : data);
+      return;
+    }
+    // A file of the chat by its link, which holds without the cookie of the page, so
+    // that a browser of its own opens a PDF too; a PDF shows unless it is saved.
+    if (request.method === "GET" && url.pathname.startsWith("/file/")) {
+      const found = chatFileOf(fileSecret, url.pathname, options.chat().log);
+      const data = found ? options.file(found.file) : null;
+      if (!(found && data)) {
+        return answer(response, 404, { error: "file" });
+      }
+      const pdf = /\.pdf$/i.test(found.name);
+      response
+        .writeHead(200, {
+          "content-type": pdf ? "application/pdf" : "application/octet-stream",
+          "content-disposition": dispositionOf(
+            found.name,
+            pdf && url.searchParams.get("save") !== "1",
+          ),
+          "content-length": data.byteLength,
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          ...NO_REFERRER,
+        })
+        .end(data);
       return;
     }
     if (request.method === "POST" && url.pathname === "/api/pair") {

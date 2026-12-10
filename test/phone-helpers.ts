@@ -201,6 +201,11 @@ export async function served(
     chat: () => chat,
     locale: () => locale,
     photo: (key) => photoOf(document, key),
+    // The files that the chat of the tests offers, by their paths; others are gone.
+    file: (file) =>
+      file.startsWith("/guides/")
+        ? new TextEncoder().encode(`%PDF-1.7 ${file}`)
+        : null,
     picture: (key, small) =>
       key === "slide-1"
         ? { type: "image/jpeg", data: new Uint8Array(small ? [1] : [1, 2]) }

@@ -4624,6 +4624,24 @@ describe("the phone in the home network", () => {
         (await ask(port, "GET", "/api/photo?key=none", { cookie })).status,
         404,
       );
+      // A guide that the chat offers comes to the phone by its link, even without the
+      // cookie; once its file is gone, no more.
+      const guide =
+        (await fake.served[0]?.offerGuide?.("<p>Guide</p>", "Box.pdf")) ?? "";
+      const again = await ask(port, "GET", "/api/events", { cookie });
+      const more = (again.body as ReadableStream<Uint8Array>).getReader();
+      const now = JSON.parse(
+        new TextDecoder().decode((await more.read()).value).slice(6),
+      ) as { chat: { entries: { type: string; link?: string }[] } };
+      await more.cancel();
+      const link =
+        now.chat.entries.find((entry) => entry.type === "download")?.link ?? "";
+      const pdf = await ask(port, "GET", link);
+      assert.equal(pdf.status, 200);
+      assert.equal(pdf.headers.get("content-type"), "application/pdf");
+      assert.equal((await pdf.arrayBuffer()).byteLength, 8);
+      rmSync(guide);
+      assert.equal((await ask(port, "GET", link)).status, 404);
       // A message goes to the window, which sends it as its own.
       const sent = await ask(port, "POST", "/api/chat", {
         cookie,

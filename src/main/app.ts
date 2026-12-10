@@ -2244,6 +2244,14 @@ export function startApp(
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
         picture: (key, small) => shownPictures.get(key, chatLog, small),
+        // A file that the chat offers, such as a guide as a PDF, as the window reads it.
+        file: (file) => {
+          try {
+            return attached.read(file);
+          } catch {
+            return null;
+          }
+        },
         prompt: (prompt, files, objects) =>
           drawingWindow()?.webContents.send("phone-prompt", {
             prompt,

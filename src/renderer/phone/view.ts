@@ -3,6 +3,7 @@
  * it, and the canvas, which one finger moves and two zoom. What decides is here, as
  * plain functions; index.ts wires them to the page.
  */
+import { Download, FileText } from "lucide";
 import type { LoggedChip } from "../../shared/chat-log.ts";
 import { PLATE_SPACE } from "../../shared/document/model.ts";
 import type { Text } from "../../shared/i18n.ts";
@@ -18,6 +19,8 @@ import {
 import { lastReplies } from "../../shared/replies.ts";
 import { escapeHtml } from "../html.ts";
 import {
+  fileSizeText,
+  iconOfSize,
   markdownHtml,
   steerHtml,
   toolLabel,
@@ -112,6 +115,31 @@ function slidesHtml(
 }
 
 /**
+ * The card of a file that the chat offers, such as a guide as a PDF, as the window
+ * shows it: Open shows a PDF in a browser of its own, and Download saves it; both by
+ * its link, which holds without the cookie of the page.
+ */
+export function downloadCardHtml(
+  entry: {
+    readonly name: string;
+    readonly size: number;
+    readonly link: string;
+  },
+  text: Text,
+): string {
+  const pdf = /\.pdf$/i.test(entry.name);
+  const size = fileSizeText(entry.size, text);
+  const open =
+    pdf && entry.link
+      ? `<a class="download-open" href="${escapeHtml(entry.link)}" target="_blank" rel="noopener">${escapeHtml(text("chat.openFile"))}</a>`
+      : "";
+  const save = entry.link
+    ? `<a class="download-save" href="${escapeHtml(`${entry.link}?save=1`)}" download="${escapeHtml(entry.name)}">${iconOfSize(Download, 16)}${escapeHtml(text("chat.download"))}</a>`
+    : "";
+  return `<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(entry.name)}</b><small class="download-size">${escapeHtml(pdf ? text("chat.guideFile", { size }) : size)}</small></div><div class="download-actions">${open}${save}</div></div></li>`;
+}
+
+/**
  * The chat as HTML: the messages, the tools that the agent called with how they ended,
  * what failed, and the pictures; at its end the messages written meanwhile that the
  * agent reads at its next step.
@@ -174,6 +202,9 @@ export function phoneChatHtml(
         break;
       case "pictures":
         rows.push(slidesHtml(entry.keys, text, entry.chosen));
+        break;
+      case "download":
+        rows.push(downloadCardHtml(entry, text));
         break;
     }
   }
