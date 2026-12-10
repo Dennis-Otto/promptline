@@ -9,10 +9,23 @@ requests when there is none.
 
 ## [1.11.0](https://github.com/Dennis-Otto/promptline/compare/v1.10.0...v1.11.0) (2026-12-10)
 
+### Added
 
-### Features
+- **Search the chat.** A field over the chat, or Ctrl+F (Cmd+F on macOS) from anywhere in the window, finds words in the messages, answers and thoughts. Each place is marked, from the newest, and the field says which of how many it is; Enter, Shift+Enter and the arrows jump from one to the next, and Escape ends the search.
+- **The pictures and PDFs of the chat in one sheet.** *Pictures and PDFs* beside the search shows everything that the chat made, the newest first: a picture large on a click, with the others a step away, to download or to show in the chat where it stands; a PDF opens on a click; each downloads from its tile. No more scrolling through a long chat for a picture.
+- **PDFs on the phone.** A guide or another file that the agent made shows on the phone as a card, as in the window: **Open** shows a PDF, **Download** saves it, from the app on the home screen too.
+- **An arrow back to the newest message.** Scrolled further up in the chat, in the window or on the phone, an arrow down shows over the end of the chat, and a click jumps back to the newest message.
 
-* fuller plates, a search and a sheet of pictures and PDFs in the chat, PDFs on the phone ([#364](https://github.com/Dennis-Otto/promptline/issues/364)) ([5b12862](https://github.com/Dennis-Otto/promptline/commit/5b1286284fff8418682a7d39cd0b625b2f052404))
+### Changed
+
+- **Nesting onto several plates fills each plate with the most material.** Each plate takes as much of the parts by area as it can, from all the parts still to lay, whichever plate they lay on before: the large parts fill the first plates, and the small ones that they leave fill the gaps beside the large parts of the next, rather than gathering on the first. The last plate keeps a larger rest for the next job. Kept to one plate, nesting still lays as many parts as fit.
+- **Plates that the nesting emptied go.** Where the parts all fit onto fewer plates, the plates at the end that the nesting emptied go with them, and the button says so; plates that were empty before stay.
+
+### Fixed
+
+- **The nest button keeps what the nesting said.** What didn't fit, or onto how many plates the parts went, stays on the button of the inspector as the drawing changes, until the selection changes or a nesting starts again. It went as the inspector drew anew after the nesting.
+- **The phone shows messages written while the agent works.** A message sent while the agent works, from the phone or the window, shows in the chat of the phone at once, dashed and marked to be read at the next step, as over the field of the window. Once the agent reads it, it stays in the chat as written while the agent worked. The phone showed it only once the agent read it before, which a long step, such as a nesting or a picture, put off for minutes, and a turn stopped before never showed.
+- **A message that the agent read no longer comes back into the field.** Where a turn ended just as the agent read a message written meanwhile, the window put it back into the field, as if unread, to be sent twice. The app now tells the window which messages the agent never read.
 
 ## [1.10.0](https://github.com/Dennis-Otto/promptline/compare/v1.9.0...v1.10.0) (2026-12-10)
 
