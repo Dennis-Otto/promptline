@@ -767,6 +767,13 @@ body[data-shown="chat"] .turn-bar .before {
   vector-effect: non-scaling-stroke;
   stroke-width: 1px;
 }
+/* The number and the name of each plate over its corner, as the window shows them; the
+   page keeps their size on the screen as the canvas zooms. */
+.drawing-view .plate-tag {
+  fill: var(--muted);
+  font-weight: 600;
+  pointer-events: none;
+}
 .canvas-tools {
   position: absolute;
   right: 12px;

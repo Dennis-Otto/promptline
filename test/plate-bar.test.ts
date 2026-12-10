@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { laserPlatesHtml } from "../src/renderer/laser-sheet.ts";
-import { canvasSvg, fitView } from "../src/renderer/phone/view.ts";
+import {
+  canvasSvg,
+  fitView,
+  plateTagSize,
+} from "../src/renderer/phone/view.ts";
 import {
   plateBarHtml,
   plateBox,
@@ -14,6 +18,7 @@ import {
 } from "../src/renderer/plate-bar.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { textOf } from "../src/shared/i18n.ts";
 import { phoneCanvas } from "../src/shared/phone.ts";
 
 const PLATES = [
@@ -208,13 +213,42 @@ describe("the plates on the phone", () => {
     assert.equal(canvas.plates, 2);
     const { width, height } = drawing.artboard;
     assert.ok(
-      canvasSvg(canvas).startsWith(
+      canvasSvg(canvas, textOf("en")).startsWith(
         `<rect class="artboard" width="${width}" height="${height}"/><rect class="artboard" x="${width + 20}" width="${width}" height="${height}"/>`,
       ),
     );
-    // Two plates take twice the width and the space between them.
+    // Two plates take twice the width and the space between them, and room above for
+    // their names.
     const box = { width: 2 * width + 20 + 32, height: 1000 };
     assert.equal(fitView(box, canvas).scale, 1);
+    assert.equal(fitView(box, canvas).y, (1000 + 16 - height) / 2);
     assert.equal(fitView(box, { width, height }).scale > 1, true);
+    const low = { width: 5000, height: height + 32 + 16 };
+    assert.equal(fitView(low, canvas).scale, 1);
+    assert.equal(fitView(low, canvas).y, 32);
+  });
+
+  it("are named over their corners by their numbers and names, as large on the screen as the view zooms", () => {
+    const drawing = applyAll(welcomeDocument(), [
+      { type: "set-plates", plates: 3, names: ["", "Oak <1>"] },
+    ]).document;
+    const canvas = phoneCanvas(drawing);
+    assert.deepEqual(canvas.names, ["", "Oak <1>"]);
+    const width = drawing.artboard.width;
+    const svg = canvasSvg(canvas, textOf("de"));
+    assert.ok(
+      svg.endsWith(
+        `<g class="plate-tags"><text class="plate-tag" x="0" y="0" dy="-0.45em">Platte 1</text><text class="plate-tag" x="${width + 20}" y="0" dy="-0.45em">Platte 2 · Oak &lt;1&gt;</text><text class="plate-tag" x="${2 * (width + 20)}" y="0" dy="-0.45em">Platte 3</text></g>`,
+      ),
+    );
+    // One plate has no tag, nor a drawing without names any.
+    assert.doesNotMatch(
+      canvasSvg(phoneCanvas(welcomeDocument()), textOf("en")),
+      /plate-tag/,
+    );
+    assert.equal("names" in phoneCanvas(welcomeDocument()), false);
+    assert.equal(plateTagSize({ scale: 2, x: 0, y: 0 }), 6);
+    assert.equal(plateTagSize({ scale: 3, x: 0, y: 0 }), 4);
+    assert.equal(plateTagSize({ scale: 7, x: 0, y: 0 }), 1.714);
   });
 });

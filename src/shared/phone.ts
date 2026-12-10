@@ -58,6 +58,8 @@ export interface PhoneCanvas {
   readonly height: number;
   /** How many plates of its size lie side by side, PLATE_SPACE apart, where more than one. */
   readonly plates?: number;
+  /** The names of the plates, "" for a plate without one, where one has a name. */
+  readonly names?: readonly string[];
   /** The inside of an SVG of the drawing in mm, its hidden layers left out. */
   readonly svg: string;
   /** The photo of the bed where the canvas shows it, which the phone loads once by its key. */
@@ -329,6 +331,7 @@ export function phoneCanvas(document: Document): PhoneCanvas {
     width,
     height,
     ...(plates > 1 ? { plates } : {}),
+    ...(document.plateNames ? { names: document.plateNames } : {}),
     svg: inside.trim(),
     photo: photo
       ? {

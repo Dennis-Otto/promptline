@@ -35,6 +35,7 @@ import {
   pickAt,
   picksSvg,
   pinchView,
+  plateTagSize,
   projectsHtml,
   type Spot,
   shortcutFieldsHtml,
@@ -221,7 +222,7 @@ function showCanvas() {
   if (!canvas || $<HTMLElement>("#canvas").hidden) {
     return;
   }
-  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas)}<g class="picks"></g>`;
+  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas, text)}<g class="picks"></g>`;
   placeCanvas();
   showPicks();
 }
@@ -292,6 +293,10 @@ function placeCanvas() {
   }
   view ??= fitView(size, canvas);
   drawing.setAttribute("viewBox", viewBoxOf(view, size));
+  // The names of the plates stay as large on the screen as the canvas zooms.
+  drawing
+    .querySelector(".plate-tags")
+    ?.setAttribute("font-size", String(plateTagSize(view)));
 }
 
 function take(part: Partial<PhoneState>) {
@@ -484,7 +489,7 @@ beforeButton.addEventListener("pointerdown", (event) => {
     .then((answer) => (answer.ok ? answer.json() : null))
     .then((before: PhoneCanvas | null) => {
       if (holding && before) {
-        drawing.innerHTML = canvasSvg(before);
+        drawing.innerHTML = canvasSvg(before, text);
         placeCanvas();
       }
     });
