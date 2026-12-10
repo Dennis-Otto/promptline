@@ -38,9 +38,11 @@ export function layerTransform(
   place: LivePlace,
   view: View,
   ratio: number,
+  // Where the plate shown begins on the canvas, in mm, as the video lies under it.
+  left = 0,
 ): string {
   const scale = view.scale / LIVE_SCALE[place.camera] / ratio;
-  const x = (view.offsetX + place.x * view.scale) / ratio;
+  const x = (view.offsetX + (left + place.x) * view.scale) / ratio;
   const y = (view.offsetY + place.y * view.scale) / ratio;
   return `matrix(${scale}, 0, 0, ${scale}, ${x}, ${y})`;
 }
@@ -62,6 +64,8 @@ export function liveHole(
   shown: boolean,
   status: LiveStatus,
   drawn: BedCamera | null,
+  // Where the plate shown begins on the canvas, in mm.
+  left = 0,
 ): LiveHole | null {
   const place = status.place;
   if (
@@ -72,7 +76,12 @@ export function liveHole(
   ) {
     return null;
   }
-  return { x: place.x, y: place.y, width: place.width, height: place.height };
+  return {
+    x: left + place.x,
+    y: place.y,
+    width: place.width,
+    height: place.height,
+  };
 }
 
 const CAMERA_KEYS: Record<BedCamera, MessageKey> = {

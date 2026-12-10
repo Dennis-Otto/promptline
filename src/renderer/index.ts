@@ -77,6 +77,7 @@ import {
 import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import {
   type BedCamera,
+  bedOnPlate,
   MAX_HEIGHTS,
   shownArea,
 } from "../shared/document/bed.ts";
@@ -210,6 +211,8 @@ import type {
 import {
   type Along,
   type ArcFrom,
+  bedPlate,
+  canvasBed,
   isReserved,
   MAX_KERF,
   PLATE_SPACE,
@@ -1488,13 +1491,23 @@ let plateShown = 0;
 let platesSeen: number | null = 1;
 /** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
 function wholeArea(shown: Document) {
-  const area = shownArea(shown.artboard, shown.bed);
+  const area = shownArea(shown.artboard, canvasBed(shown));
   const right = Math.max(
     area.x + area.width,
     plateLeft(shown, platesOf(shown) - 1) + shown.artboard.width,
   );
   return { ...area, width: right - area.x };
 }
+/** Where the plate shown begins on the canvas, in mm: the laser's places on it lie that far right. */
+function plateShownLeft(): number {
+  return current ? plateLeft(current, plateShown) : 0;
+}
+
+/** A box on the canvas in mm on the plate shown, as the laser takes it; null stays null. */
+function onPlateShown(box: Box | null): Box | null {
+  return box && { ...box, x: box.x - plateShownLeft() };
+}
+
 function showPlates(at: View, shown: Document) {
   // What lies on each plate, of the drawing, not of a step being shown.
   const whole = current ?? shown;
@@ -2430,7 +2443,12 @@ async function commit(edit: Edit | null): Promise<boolean> {
  * the picture that the canvas keeps of a slow drawing stays good.
  */
 function liveHoleNow(): LiveHole | null {
-  const hole = liveHole(liveOnCanvas && !materialView, liveStatus, liveDrawn);
+  const hole = liveHole(
+    liveOnCanvas && !materialView,
+    liveStatus,
+    liveDrawn,
+    plateShownLeft(),
+  );
   if (JSON.stringify(hole) !== JSON.stringify(liveFrame)) {
     liveFrame = hole;
   }
@@ -2445,12 +2463,13 @@ function placeLiveLayer(shown: View, ratio: number) {
     return;
   }
   const size = layerSize(place);
-  const style = `${size.width} ${size.height} ${layerTransform(place, shown, ratio)}`;
+  const transform = layerTransform(place, shown, ratio, plateShownLeft());
+  const style = `${size.width} ${size.height} ${transform}`;
   if (style !== liveLayerShown) {
     liveLayerShown = style;
     liveLayer.style.width = `${size.width}px`;
     liveLayer.style.height = `${size.height}px`;
-    liveLayer.style.transform = layerTransform(place, shown, ratio);
+    liveLayer.style.transform = transform;
   }
 }
 
@@ -7320,7 +7339,7 @@ async function run(command: MenuCommand) {
       // The piece of the right click, or every piece, as paths selected after.
       const number =
         command === "outline-piece" && menuPoint
-          ? pieceAt(current.bed, menuPoint)
+          ? pieceAt(canvasBed(current), menuPoint)
           : null;
       if (command === "outline-piece" && number === null) {
         return;
@@ -7687,7 +7706,7 @@ function canvasMenuState(
         shown.objects[selection[0] as string]?.kind ?? "",
       ),
     testCell: at !== null && testCellOf(shown, pickedCell) !== null,
-    pieceHere: at !== null && pieceAt(shown.bed, at) !== null,
+    pieceHere: at !== null && pieceAt(canvasBed(shown), at) !== null,
     pieces: (shown.bed?.pieces?.length ?? 0) > 0,
     holders: freeHolders(shown).length > 0,
   };
@@ -11202,7 +11221,12 @@ function showMarks(ratio: number) {
     // The points chosen for the red dot, and where it measured, each with its
     // height, only while its step, chosen in the history, is the current one.
     const heights = shown
-      ? heightMarks(current?.bed, measurePoints, locale, heightsAt !== null)
+      ? heightMarks(
+          current && canvasBed(current),
+          measurePoints,
+          locale,
+          heightsAt !== null,
+        )
       : [];
     marksLayer.replaceChildren(
       ...heights.map((mark) => {
@@ -13068,6 +13092,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
             locale,
           ),
           name: plateNameOf(current, plateShown),
+          ...(current.bed?.photo ? { bed: bedPlate(current) } : {}),
         }
       : undefined,
     library.materials,
@@ -13683,6 +13708,16 @@ laserForm.addEventListener("click", (event) => {
       selection = [made.id];
       void commit(made);
     }
+  } else if (action === "bed-here") {
+    // The photo of the bed, and what the camera found on it, under the plate shown.
+    if (current?.bed) {
+      void commit({
+        label: `Move the bed photo to plate ${plateShown + 1}`,
+        operations: [
+          { type: "set-bed", bed: bedOnPlate(current.bed, plateShown) },
+        ],
+      }).then(() => showLaser());
+    }
   } else if (action === "plate-open" || action === "plate-next") {
     // The plates one after the other: the one shown, or the next, into xTool Studio,
     // with a laser paired or none, as no field of the sheet counts for it.
@@ -13733,8 +13768,9 @@ laserForm.addEventListener("click", (event) => {
     } else if (action === "on-material") {
       // In one go: the photo and the height, then the design onto the middle of the
       // largest piece, at its own size, then into xTool Studio where it lies wholly on it.
+      // The design of the plate shown, which the new photo lies under.
       const design = current
-        ? materialDesign(current, stillThere(current, selection))
+        ? materialDesign(current, stillThere(current, selection), plateShown)
         : [];
       if (design.length === 0) {
         showLaser({
@@ -13781,10 +13817,10 @@ laserForm.addEventListener("click", (event) => {
           failed: !laid.fits,
         });
         if (laid.fits) {
-          // The material that the camera found is that of the first plate.
-          plateShown = 0;
+          // The material that the camera found is that of the plate under its photo.
+          plateShown = bedPlate(current);
           void window.app
-            .plate(0)
+            .plate(plateShown)
             .then(() => window.app.project("open-in-xtool"));
         }
       });
@@ -13792,7 +13828,11 @@ laserForm.addEventListener("click", (event) => {
       // The detail photo of the selection, else of the largest piece, else of the whole
       // bed: the main process asks before the head moves, and it says how far it is.
       const area = current
-        ? mosaicRequest(frameIn(current), current.bed?.zone, locale)
+        ? mosaicRequest(
+            onPlateShown(frameIn(current)),
+            current.bed?.zone,
+            locale,
+          )
         : null;
       if (typeof area === "string") {
         showLaser({ ...laserFields(), message: area, failed: true });
@@ -13860,7 +13900,10 @@ function measureAt(points: readonly Point[]) {
   let measured: MeasuredHeights | null | undefined;
   void laserCall(
     "laser.measuring",
-    () => window.app.laser.measure(points),
+    () =>
+      window.app.laser.measure(
+        points.map(([x, y]): Point => [x - plateShownLeft(), y]),
+      ),
     (value) => {
       measured = value;
       return "";

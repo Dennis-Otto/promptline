@@ -397,6 +397,8 @@ export interface LaserPlate {
   readonly what: string;
   /** The name that the user or the agent gave it; none or "" for none. */
   readonly name?: string;
+  /** The plate, counted from 0, that the photo of the bed lies under; none without a photo. */
+  readonly bed?: number;
 }
 
 /**
@@ -415,8 +417,13 @@ export function laserPlatesHtml(
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
   const last = plate.at + 1 >= plate.of;
+  // The photo under another plate, with the button that lays it under this one.
+  const elsewhere =
+    plate.bed !== undefined && plate.bed !== plate.at
+      ? `<p class="hint bed-elsewhere">${say("plates.bedUnder", { at: plate.bed + 1 })} <button type="button" data-laser="bed-here" class="laser-step-button"${busy}>${say("plates.bedHere", { at: plate.at + 1 })}</button></p>`
+      : "";
   return (
-    `<div class="laser-step laser-plates"><p class="hint"><b>${say("plates.of", { at: plate.at + 1, of: plate.of })}${plate.name ? ` · ${escapeHtml(plate.name)}` : ""}</b> · ${escapeHtml(plate.what)}</p>` +
+    `<div class="laser-step laser-plates"><p class="hint"><b>${say("plates.of", { at: plate.at + 1, of: plate.of })}${plate.name ? ` · ${escapeHtml(plate.name)}` : ""}</b> · ${escapeHtml(plate.what)}</p>${elsewhere}` +
     `<div class="laser-step-buttons"><button type="button" data-laser="plate-open" class="laser-step-button"${busy}>${say("plates.openOne", { at: plate.at + 1 })}</button>` +
     `<button type="button" data-laser="plate-next" class="laser-step-button"${last ? " disabled" : busy}>${say("plates.next")}</button></div></div>`
   );

@@ -9,9 +9,11 @@
  * alike.
  */
 import type { Box } from "./align.ts";
+import { bedOnPlate } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { jobTime } from "./job.ts";
 import {
+  bedPlate,
   type Document,
   type DrawObject,
   type Id,
@@ -108,9 +110,9 @@ export function movedAcross(
 
 /**
  * A plate alone, as the laser runs it and xTool Studio opens it: its objects moved onto
- * the artboard, in a document of one plate. Only the first plate keeps the photo of the
- * bed, as the material on the bed is that of the first plate; each plate after it goes
- * onto fresh material.
+ * the artboard, in a document of one plate. Only the plate that the photo of the bed
+ * lies under keeps it, as the material on the bed is that plate's; each other plate
+ * goes onto fresh material.
  */
 export function plateDocument(document: Document, at: number): Document {
   const ids = plateObjects(document, at);
@@ -120,7 +122,11 @@ export function plateDocument(document: Document, at: number): Document {
     movedAcross(only, ids, -plateLeft(document, at)),
   ).document;
   const { plates: _plates, plateNames: _names, bed, ...alone } = moved;
-  return at === 0 && bed ? { ...alone, bed } : alone;
+  if (!bed || at !== bedPlate(document)) {
+    return alone;
+  }
+  const { plate: _plate, ...lying } = bed;
+  return { ...alone, bed: lying };
 }
 
 /** A plate as the bar of plates and the chat tell of it. */
@@ -199,12 +205,18 @@ export function removePlateEdit(
     { length: plates - at - 1 },
     (_, k) => at + 1 + k,
   ).flatMap((each) => plateObjects(document, each));
-  // The names of the plates after it move along with them.
+  // The names of the plates after it move along with them, and the photo of the bed
+  // with the plate that it lies under.
   const names = document.plateNames;
+  const bed = document.bed;
+  const under = bedPlate(document);
   return {
     label: `Remove plate ${at + 1}`,
     operations: [
       ...movedAcross(document, after, -plateStride(document)),
+      ...(bed && under > at
+        ? [{ type: "set-bed", bed: bedOnPlate(bed, under - 1) } as const]
+        : []),
       names
         ? {
             type: "set-plates",
@@ -267,7 +279,7 @@ export interface Nested {
  * How a nesting lays parts onto the artboard of a document: the window's nesting by
  * the boxes or by the shapes, with its gap and its turns, clear of the objects that
  * lie there already (`around`); the plate, counted from 0, says which material it lays
- * them on, as the zone that the camera found belongs to the first plate only.
+ * them on, as the zone that the camera found belongs to the plate of the bed only.
  */
 export type Nest = (
   document: Document,

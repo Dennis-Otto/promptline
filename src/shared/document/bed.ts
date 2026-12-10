@@ -84,6 +84,13 @@ export interface Bed {
    * kept free keep the parts off once the user wants it.
    */
   readonly holders?: readonly BedShape[] | undefined;
+  /**
+   * The plate, counted from 0, that the bed lies under on the canvas, which its photo,
+   * its zone and its heights belong to: the plate shown when the photo was taken, or
+   * that a design was placed onto the material on. Its places are on that plate's
+   * artboard, as each plate goes to the laser alone. The first where it says none.
+   */
+  readonly plate?: number | undefined;
 }
 
 /**
@@ -239,6 +246,12 @@ export function bedProblem(bed: unknown): string | null {
     if (problem) {
       return problem;
     }
+  }
+  if (
+    raw.plate !== undefined &&
+    !(Number.isInteger(raw.plate) && (raw.plate as number) >= 0)
+  ) {
+    return "the plate of the bed is a whole number from 0";
   }
   return raw.zone === undefined ? null : zoneProblem(raw.zone);
 }
@@ -402,10 +415,13 @@ export function photographedBed(
   zone: readonly (readonly Point[])[],
   heights?: readonly BedHeight[],
   outlines?: BedOutlines,
+  // The plate shown, which a new photo lies under; a photo made straight again stays.
+  plate = before?.plate ?? 0,
 ): Bed {
   return {
     shown: true,
     kept: before?.kept ?? false,
+    ...(plate > 0 ? { plate } : {}),
     photo,
     ...(zone.length > 0 ? { zone } : {}),
     ...(heights?.length ? { heights } : {}),
@@ -432,5 +448,40 @@ export function shownArea(
     y: top,
     width: Math.max(artboard.width, photo.x + photo.width) - left,
     height: Math.max(artboard.height, photo.y + photo.height) - top,
+  };
+}
+
+/** Loops in mm moved across by a distance, such as a zone onto the plate that it lies under. */
+export function movedLoops(
+  loops: readonly (readonly Point[])[],
+  by: number,
+): Point[][] {
+  return loops.map((loop) => loop.map(([x, y]): Point => [x + by, y]));
+}
+
+/** The bed under a plate, counted from 0: its places stay, as they are those of the plate's artboard. */
+export function bedOnPlate(bed: Bed, plate: number): Bed {
+  const { plate: _plate, ...rest } = bed;
+  return plate > 0 ? { ...rest, plate } : rest;
+}
+
+/**
+ * The bed moved across by a distance in mm, its photo, zone, pieces, holders and
+ * heights together: as it lies on the canvas under a plate after the first.
+ */
+export function movedBed(bed: Bed, by: number): Bed {
+  return {
+    ...bed,
+    ...(bed.photo ? { photo: { ...bed.photo, x: bed.photo.x + by } } : {}),
+    ...(bed.zone ? { zone: movedLoops(bed.zone, by) } : {}),
+    ...(bed.pieces
+      ? { pieces: bed.pieces.map((piece) => movedLoops(piece, by)) }
+      : {}),
+    ...(bed.holders
+      ? { holders: bed.holders.map((holder) => movedLoops(holder, by)) }
+      : {}),
+    ...(bed.heights
+      ? { heights: bed.heights.map((at) => ({ ...at, x: at.x + by })) }
+      : {}),
   };
 }

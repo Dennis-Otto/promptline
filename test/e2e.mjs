@@ -8023,6 +8023,92 @@ async function plateNamesSteps(page, app) {
  * parts made smaller, Nest lays them all onto the first plate, and the plates that it
  * emptied go.
  */
+/**
+ * The photo of the bed under any plate: one taken on the first plate, while the third
+ * is shown, the sheet of the laser says lies under the first, and its button lays it
+ * under the third as one step, with what the camera found on it; undo lays it back.
+ * The photo goes again after, so that the nesting after it fills the whole plates.
+ */
+async function bedUnderPlateSteps(page, command) {
+  const photoSrc = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 40;
+    canvas.height = 40;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "rgb(190,150,100)";
+    context.fillRect(0, 0, 40, 40);
+    return canvas.toDataURL("image/png");
+  });
+  await page.evaluate(
+    (src) =>
+      window.app.edit("Photograph the bed", [
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src,
+              x: 0,
+              y: 0,
+              width: 40,
+              height: 40,
+              taken: "2026-12-10T12:00:00.000Z",
+              camera: "far",
+              thickness: 3,
+            },
+            zone: [
+              [
+                [5, 5],
+                [35, 5],
+                [35, 35],
+                [5, 35],
+              ],
+            ],
+          },
+        },
+      ]),
+    photoSrc,
+  );
+  // The sheet anew, as it opens: the third plate is shown.
+  await page.click('#laser-sheet [data-laser="close"]');
+  await command("devices");
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="back"]');
+  await page.waitForSelector("#laser-sheet[open] .laser-plates .bed-elsewhere");
+  const elsewhere = await page.textContent("#laser-sheet .bed-elsewhere");
+  expect(
+    /(plate|Platte) 1\./.test(elsewhere ?? "") &&
+      /(Plate|Platte) 3/.test(elsewhere ?? ""),
+    `The sheet says of the photo "${elsewhere}".`,
+  );
+  await page.click('#laser-sheet [data-laser="bed-here"]');
+  await page.waitForFunction(
+    async () => (await window.app.document()).bed?.plate === 2,
+  );
+  await page.waitForSelector("#laser-sheet .bed-elsewhere", {
+    state: "detached",
+  });
+  const moved = await page.evaluate(async () => {
+    const bed = (await window.app.document()).bed;
+    return { zone: bed?.zone?.[0]?.[0], photo: bed?.photo?.x };
+  });
+  expect(
+    JSON.stringify(moved) === JSON.stringify({ zone: [5, 5], photo: 0 }),
+    `The photo moved its places on its plate: ${JSON.stringify(moved)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async () => (await window.app.document()).bed?.plate === undefined,
+  );
+  await page.evaluate(() =>
+    window.app.edit("Remove the bed photo", [{ type: "set-bed", bed: null }]),
+  );
+}
+
 async function platesSteps(page, app) {
   const started = Date.now();
   const placed = await page.evaluate(async () => {
@@ -8194,6 +8280,7 @@ async function platesSteps(page, app) {
     await page.isDisabled('#laser-sheet [data-laser="plate-next"]'),
     "Next Plate goes on past the last plate.",
   );
+  await bedUnderPlateSteps(page, command);
   await page.click('#laser-sheet [data-laser="close"]');
   await app.evaluate(() => {
     for (const [name, value] of Object.entries(globalThis.platesKept)) {

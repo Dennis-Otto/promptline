@@ -468,9 +468,20 @@ describe("startApp", () => {
       discover: async () => [],
       pair: async () => status,
       forget: () => {},
-      lastScan: async () => {
-        throw new Error("unused");
-      },
+      lastScan: async () => ({
+        photo: {
+          src: "data:image/png;base64,AAAA",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 100,
+          taken: "2026-12-10T12:00:00.000Z",
+          camera: "scan" as const,
+          thickness: 0,
+        },
+        zone: [],
+        pieces: [],
+      }),
       picture: () => null,
     };
     startApp(
@@ -492,6 +503,11 @@ describe("startApp", () => {
     // The C1 too, for the window and the agent.
     assert.deepEqual(fake.handlers.get("cutter-status")?.(), status);
     assert.equal(fake.served[0]?.cutter, cutter);
+    // Its scan lies under the plate that the window shows.
+    const scanned = (await fake.handlers.get("cutter-scan")?.(
+      ...([{}] as never[]),
+    )) as { ok: boolean };
+    assert.equal(scanned.ok, true);
     // The chat chooses the modules of the X1, which the settings keep.
     assert.equal(fake.served[0]?.modules?.get().engrave, "55@co2");
     assert.deepEqual(fake.served[0]?.modules?.set({ engrave: "20@blue" }), {
@@ -5288,6 +5304,7 @@ describe("the files of an order", () => {
     assert.equal(await call("plate", 1), 0);
     assert.equal(await call("plate", "one"), 0);
     assert.equal(typeof (await fake.served[0]?.openInXtool?.(0)), "boolean");
+    assert.equal(fake.served[0]?.shownPlate?.(), 0);
     // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
     fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
     const items = fake.menus.at(-1)?.template as {

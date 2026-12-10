@@ -8,6 +8,7 @@
 import type { NestLook } from "../nest-look.ts";
 import { boxOf } from "./check.ts";
 import {
+  bedPlate,
   type Document,
   type DrawObject,
   type Id,
@@ -187,7 +188,7 @@ export function* nestJob(
         boxOf,
         gap,
         request.turn ?? false,
-        at === 0 ? view.bed?.zone : null,
+        at === bedPlate(view) ? view.bed?.zone : null,
         margin,
         false,
         around,

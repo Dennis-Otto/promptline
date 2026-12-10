@@ -24,7 +24,8 @@ import {
   type Document,
   type DrawObject,
 } from "../src/shared/document/model.ts";
-import { apply } from "../src/shared/document/operations.ts";
+import { apply, applyAll } from "../src/shared/document/operations.ts";
+import { plateOf } from "../src/shared/document/plates.ts";
 import { turning } from "../src/shared/document/trace.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
@@ -274,14 +275,20 @@ describe("the step that cuts around the print", () => {
 
 describe("cutting around the print from the window and the chat", () => {
   /** The handlers of the C1 on a history, with a C1 whose last scan is the sheet. */
-  function handlers(lastScan: () => Promise<unknown>, locale: "en" | "de") {
+  function handlers(
+    lastScan: () => Promise<unknown>,
+    locale: "en" | "de",
+    shown?: () => number,
+  ) {
     const map = new Map<string, () => unknown>();
     const ipc: LaserIpc = {
       handle: (channel, run) => {
         map.set(channel, run as never);
       },
     };
-    const history = new History(createDocument());
+    const history = new History(
+      applyAll(createDocument(), [{ type: "set-plates", plates: 2 }]).document,
+    );
     const changes: Document[] = [];
     cutterHandlers(
       ipc,
@@ -289,13 +296,28 @@ describe("cutting around the print from the window and the chat", () => {
       history,
       (document) => changes.push(document),
       textOf(locale),
+      shown,
     );
     return {
       cut: () => Promise.resolve(map.get("cutter-cut")?.()),
+      scan: () => Promise.resolve(map.get("cutter-scan")?.()),
       history,
       changes,
     };
   }
+
+  it("lays the scan and the lines around its print under the plate shown", async () => {
+    const scan = async () => ({ photo: PHOTO, zone: [], pieces: [] });
+    const { cut, scan: fetch, history } = handlers(scan, "en", () => 1);
+    await cut();
+    assert.equal(history.document.bed?.plate, 1);
+    const lines = Object.keys(history.document.objects);
+    assert.ok(lines.length > 0);
+    assert.ok(lines.every((id) => plateOf(history.document, id) === 1));
+    history.undo();
+    await fetch();
+    assert.equal(history.document.bed?.plate, 1);
+  });
 
   it("fetches the scan and cuts around its print as one step, or says why not", async () => {
     const { cut, history, changes } = handlers(

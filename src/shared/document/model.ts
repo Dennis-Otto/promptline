@@ -5,7 +5,7 @@
  * operations.ts makes a new one.
  */
 
-import type { Bed } from "./bed.ts";
+import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
 import { type Code, codeProblem } from "./code-spec.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
@@ -575,6 +575,42 @@ export function plateStride(document: Document): number {
 /** The left edge of a plate on the canvas, counted from 0, in mm. */
 export function plateLeft(document: Document, at: number): number {
   return at * plateStride(document);
+}
+
+/**
+ * The plate, counted from 0, that the photo of the bed lies under, which the material
+ * that the camera found is that of: the last where the drawing has fewer plates now.
+ */
+export function bedPlate(document: Document): number {
+  return Math.min(document.bed?.plate ?? 0, platesOf(document) - 1);
+}
+
+/** The beds as moved onto the canvas, each with the distance that it was moved. */
+const canvasBeds = new WeakMap<Bed, { by: number; bed: Bed }>();
+
+/**
+ * The bed where it lies on the canvas: under the plate that its photo belongs to, its
+ * places moved there from those of that plate's artboard. Its places on the plate, as
+ * the laser takes them, stay in the document's bed.
+ */
+export function canvasBed(document: Document): Bed | undefined {
+  const { bed } = document;
+  const by = bed ? plateLeft(document, bedPlate(document)) : 0;
+  if (!bed || by === 0) {
+    return bed;
+  }
+  const known = canvasBeds.get(bed);
+  if (known?.by === by) {
+    return known.bed;
+  }
+  const moved = movedBed(bed, by);
+  canvasBeds.set(bed, { by, bed: moved });
+  return moved;
+}
+
+/** The zone of the material where it lies on the canvas; none where the camera found no material. */
+export function canvasZone(document: Document): Bed["zone"] {
+  return canvasBed(document)?.zone;
 }
 
 /**
