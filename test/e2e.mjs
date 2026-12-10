@@ -7970,11 +7970,20 @@ async function platesSteps(page, app) {
   await command("select-all");
   await page.click('[data-panel="inspector"]');
   await page.click('#panel-inspector [data-act="nest"]');
-  await page.waitForFunction(
-    () => document.querySelectorAll("#plate-bar .plate").length === 0,
-    null,
-    { timeout: 120_000 },
-  );
+  // The button says so once the nesting ended, as the inspector draws anew.
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll("#plate-bar .plate").length === 0 &&
+        /one plate|eine Platte/.test(
+          document
+            .querySelector('#panel-inspector [data-act="nest"]')
+            ?.getAttribute("title") ?? "",
+        ),
+      null,
+      { timeout: 120_000 },
+    )
+    .catch(() => {});
   const together = await page.evaluate(async () => ({
     plates: (await window.app.document()).plates ?? 1,
     said: document

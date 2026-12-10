@@ -2222,6 +2222,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
   )) {
     input.checked = ticked.has(input.dataset.act);
   }
+  sayNested(inspected);
   paintSwatches(inspector);
   paintGradient(inspector);
   const again =
@@ -2719,6 +2720,23 @@ docTabs.addEventListener("keydown", (event) => {
 });
 /** Whether the window nests the selection now, which a second click then leaves be. */
 let nesting = false;
+/**
+ * What the last nesting of the window said, on its button, of the selection that it
+ * nested: the inspector draws anew as the drawing changes, and the button keeps it
+ * until the selection changes or a nesting starts again.
+ */
+let nested: { readonly selected: string; readonly said: string } | null = null;
+/** Puts on the button of the nesting what the last one said, of this selection only. */
+function sayNested(selected: string) {
+  if (nested && nested.selected !== selected) {
+    nested = null;
+  }
+  if (nested) {
+    inspector
+      .querySelector('[data-act="nest"]')
+      ?.setAttribute("title", nested.said);
+  }
+}
 /** Whether a nesting searches now, of the window or of an agent, which Escape ends. */
 let nestSearching = false;
 /**
@@ -2726,21 +2744,27 @@ let nestSearching = false;
  * it tries on the canvas (onNestProgress) and makes the best one step; the button then
  * says what didn't fit, or onto how many plates it went.
  */
-async function nestLive(turn: boolean, act: HTMLElement) {
+async function nestLive(turn: boolean) {
   if (nesting || !current) {
     return;
   }
   nesting = true;
+  nested = null;
   const start = current;
+  const selected = selection.join(" ");
   try {
     const made = await window.app.nest(stillThere(start, selection), turn);
-    if (made && made.left > 0) {
-      act.title = text("inspector.nestLeft", { count: made.left });
-    } else if (made && made.plates !== platesOf(start)) {
-      act.title =
-        made.plates > 1
-          ? text("plates.nested", { plates: made.plates })
-          : text("plates.nestedOne");
+    const said =
+      made && made.left > 0
+        ? text("inspector.nestLeft", { count: made.left })
+        : made && made.plates !== platesOf(start)
+          ? made.plates > 1
+            ? text("plates.nested", { plates: made.plates })
+            : text("plates.nestedOne")
+          : null;
+    if (said) {
+      nested = { selected, said };
+      sayNested(selection.join(" "));
     }
   } finally {
     nesting = false;
@@ -7584,7 +7608,7 @@ inspector.addEventListener("click", (event) => {
       const turn =
         inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
           ?.checked === true;
-      void nestLive(turn, act);
+      void nestLive(turn);
     } else if (what.startsWith("repeat:")) {
       const repeat = readRepeat(
         repeatFields,
