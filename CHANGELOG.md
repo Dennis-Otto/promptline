@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.13.0](https://github.com/Dennis-Otto/promptline/compare/v1.12.0...v1.13.0) (2026-12-10)
+
+
+### Features
+
+* laser modules of the X1 with the values of each, and objects of no process switched off in xTool Studio ([#370](https://github.com/Dennis-Otto/promptline/issues/370)) ([643b487](https://github.com/Dennis-Otto/promptline/commit/643b4872d5b3763a63d29c369d80677322585b2a))
+
 ## [1.12.0](https://github.com/Dennis-Otto/promptline/compare/v1.11.0...v1.12.0) (2026-12-10)
 
 ### Added
