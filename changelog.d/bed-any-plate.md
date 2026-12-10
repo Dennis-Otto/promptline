@@ -1,3 +1,0 @@
-### Changed
-
-- **The photo of the bed under any plate.** A photo of the X1, a detail photo, a measurement of the red dot and a scan of the C1 lie under the plate that the window shows, not always under the first, so a drawing of several plates goes to the laser in any order. The material that the camera found goes with the photo: the check of what lies off the material, nesting into it, its pieces and holders, *Place on material* and *Open in xTool Studio* go by that plate. Where the photo lies under another plate, the sheet of the laser says so, and a button lays it under the plate shown; the chat's `set_bed_photo` does too.
