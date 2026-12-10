@@ -5,7 +5,7 @@
  * page of the phone and the window share is here: what the phone sees, and the
  * address that the QR code of the window holds.
  */
-import type { ChatEntry, ChatLog } from "./chat-log.ts";
+import type { ChatEntry, ChatLog, LoggedChip } from "./chat-log.ts";
 import type { BedCamera } from "./document/bed.ts";
 import type { Document } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
@@ -75,8 +75,15 @@ export interface PhoneCanvas {
  * data or its file, which the phone loads small, and whole on a tap.
  */
 export type PhoneEntry =
-  | Exclude<ChatEntry, { readonly type: "picture" | "pictures" }>
+  | Exclude<ChatEntry, { readonly type: "picture" | "pictures" | "download" }>
   | { readonly type: "picture"; readonly key: string }
+  /** A file that the chat offers, such as a guide as a PDF, by a link of its own, not its path. */
+  | {
+      readonly type: "download";
+      readonly name: string;
+      readonly size: number;
+      readonly link: string;
+    }
   | {
       readonly type: "pictures";
       readonly keys: readonly string[];
@@ -84,10 +91,21 @@ export type PhoneEntry =
       readonly chosen?: number;
     };
 
-/** The chat as the phone shows it: its entries, a picture by its key, and whether the agent works. */
+/** A message that the user wrote while the agent works, which it reads at its next step. */
+export interface PhoneWaiting {
+  readonly prompt: string;
+  readonly chips: readonly LoggedChip[];
+}
+
+/**
+ * The chat as the phone shows it: its entries, a picture by its key, whether the agent
+ * works, and the messages written meanwhile that it hasn't read yet, as the window
+ * shows them over its field.
+ */
 export interface PhoneChat {
   readonly entries: readonly PhoneEntry[];
   readonly working: boolean;
+  readonly waiting?: readonly PhoneWaiting[];
 }
 
 /** The steps of the last turn of the agent, which the user keeps or takes back. */
@@ -324,10 +342,27 @@ export function phoneCanvas(document: Document): PhoneCanvas {
   };
 }
 
-/** The chat for the phone: the newest entries, each picture by its key, without its data or its file. */
-export function phoneChat(log: ChatLog, working: boolean): PhoneChat {
+/**
+ * The chat for the phone: the newest entries, each picture by its key, without its
+ * data or its file, each file to download by the link that `link` gives it, without
+ * its path, and the messages that wait for the agent's next step.
+ */
+export function phoneChat(
+  log: ChatLog,
+  working: boolean,
+  waiting: readonly PhoneWaiting[] = [],
+  link: (file: string, name: string) => string = () => "",
+): PhoneChat {
   return {
     entries: log.entries.slice(-PHONE_ENTRIES).map((entry): PhoneEntry => {
+      if (entry.type === "download") {
+        return {
+          type: "download",
+          name: entry.name,
+          size: entry.size,
+          link: link(entry.file, entry.name),
+        };
+      }
       if (entry.type === "picture") {
         return { type: "picture", key: chatPictureKey(entry.src) };
       }
@@ -341,6 +376,7 @@ export function phoneChat(log: ChatLog, working: boolean): PhoneChat {
       return entry;
     }),
     working,
+    ...(waiting.length > 0 ? { waiting } : {}),
   };
 }
 

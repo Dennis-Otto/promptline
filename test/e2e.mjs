@@ -371,7 +371,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -7729,7 +7729,9 @@ async function stallSteps(page, app) {
  * of the plates shows three, each with its part; a click shows the second; the sheet
  * of the laser says which plate it runs, and Next Plate opens the third in xTool
  * Studio, which isn't installed here, so the file it wrote says which plate went;
- * Save xTool Files saves a file for each plate; an empty plate added goes again.
+ * Save xTool Files saves a file for each plate; an empty plate added goes again; the
+ * parts made smaller, Nest lays them all onto the first plate, and the plates that it
+ * emptied go.
  */
 async function platesSteps(page, app) {
   const started = Date.now();
@@ -7945,6 +7947,55 @@ async function platesSteps(page, app) {
   await page.click("#plate-bar [data-plate-add]");
   await page.waitForSelector('#plate-bar [data-plate-remove="3"]');
   await page.click('#plate-bar [data-plate-remove="3"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 3,
+  );
+  // Smaller, the parts all fit onto the first plate: nested again, they go there, and
+  // the plates that the nesting emptied go with them.
+  const shrunk = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return window.app.edit(
+      "Smaller parts",
+      Object.keys(shown.objects).map((id) => ({
+        type: "update-object",
+        id,
+        patch: {
+          width: Math.round(shown.artboard.width * 0.3),
+          height: Math.round(shown.artboard.height * 0.3),
+        },
+      })),
+    );
+  });
+  expect(!shrunk, `The smaller parts were refused: ${shrunk}.`);
+  await command("select-all");
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="nest"]');
+  // The button says so once the nesting ended, as the inspector draws anew.
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelectorAll("#plate-bar .plate").length === 0 &&
+        /one plate|eine Platte/.test(
+          document
+            .querySelector('#panel-inspector [data-act="nest"]')
+            ?.getAttribute("title") ?? "",
+        ),
+      null,
+      { timeout: 120_000 },
+    )
+    .catch(() => {});
+  const together = await page.evaluate(async () => ({
+    plates: (await window.app.document()).plates ?? 1,
+    said: document
+      .querySelector('#panel-inspector [data-act="nest"]')
+      ?.getAttribute("title"),
+  }));
+  expect(
+    together.plates === 1 && /one plate|eine Platte/.test(together.said ?? ""),
+    `Nesting the smaller parts made ${JSON.stringify(together)}.`,
+  );
+  // Undo brings the three plates back, as what follows has them.
+  await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 3,
   );
@@ -8957,6 +9008,167 @@ async function backgroundSteps(page, app) {
  * the server stays on this computer, in CI or with PROMPTLINE_PHONE_HOST=127.0.0.1,
  * so that no firewall asks on the computer of a developer.
  */
+/**
+ * Messages that the phone sends while the agent works: one that the agent reads at its
+ * next step goes into the chat of the phone as written while it worked; one that it
+ * doesn't read shows on the phone at once, dashed with Read at the next step, as over
+ * the field of the window, and goes when Stop ends the turn. A stand-in for Claude
+ * Code waits in a tool, reads a message there, and keeps one that says "hold" unread.
+ */
+async function phoneSteerSteps(page, phone) {
+  await page.waitForFunction(
+    () => !document.body.classList.contains("thinking"),
+    null,
+    { timeout: 20_000 },
+  );
+  const fakes = mkdtempSync(path.join(tmpdir(), "promptline-fake-claude-"));
+  const script = fileURLToPath(
+    new URL("./fixtures/fake-claude.mjs", import.meta.url),
+  );
+  const fakeClaude = path.join(
+    fakes,
+    process.platform === "win32" ? "fake-claude.cmd" : "fake-claude",
+  );
+  // What the stand-in reads, to say why a turn didn't go as expected.
+  const rows = path.join(fakes, "rows.log");
+  writeFileSync(
+    fakeClaude,
+    process.platform === "win32"
+      ? `@set "FAKE_CLAUDE_LOG=${rows}"\r\n@node "${script}" %*\r\n`
+      : `#!/bin/sh\nFAKE_CLAUDE_LOG="${rows}" exec node "${script}" "$@"\n`,
+  );
+  chmodSync(fakeClaude, 0o755);
+  const kept = await page.evaluate(() => window.app.settings());
+  await page.evaluate(
+    (command) =>
+      window.app.setSettings({ claudeCommand: command, chatAgent: "claude" }),
+    fakeClaude,
+  );
+  const write = async (words) => {
+    await phone.fill('#composer textarea[name="prompt"]', words);
+    await phone.click("#composer .send");
+  };
+  const steers = () =>
+    phone.evaluate(() =>
+      [...document.querySelectorAll("#messages .steer")].map((steer) => ({
+        text: steer.querySelector(".steer-text")?.textContent,
+        state: steer.querySelector(".steer-state")?.textContent,
+      })),
+    );
+  const working = async () => {
+    try {
+      await page.waitForSelector("#messages .tool:not([data-ok])", {
+        timeout: 20_000,
+      });
+    } catch {
+      // What the window shows and the chat holds, and what the stand-in read.
+      const seen = await page.evaluate(async () => ({
+        shown: [...document.querySelectorAll("#messages > li")]
+          .slice(-4)
+          .map(
+            (each) => `${each.className}: ${each.textContent.slice(0, 200)}`,
+          ),
+        logged: JSON.stringify(
+          (await window.app.chatLog())?.entries?.slice(-3),
+        ).slice(0, 1000),
+      }));
+      const read = existsSync(rows) ? readFileSync(rows, "utf8") : "nothing";
+      expect(
+        false,
+        `No tool ran for the phone: ${JSON.stringify(seen)}; the stand-in: ${read.slice(-1500)}`,
+      );
+    }
+  };
+  try {
+    await write("Draw a frame");
+    await working();
+    // One that the agent reads at its next step.
+    await write("Make it blue");
+    await phone.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .message.user.steered")].some(
+          (message) =>
+            message.textContent.includes("Make it blue") &&
+            /^(Written while the agent worked|Während der Arbeit geschrieben)$/.test(
+              message.querySelector(".steer-note")?.textContent ?? "",
+            ),
+        ) &&
+        [...document.querySelectorAll("#messages .message.agent")].some(
+          (reply) => reply.textContent.includes("Steered: Make it blue"),
+        ),
+      null,
+      { timeout: 20_000 },
+    );
+    await page.waitForFunction(
+      () => !document.body.classList.contains("thinking"),
+      null,
+      { timeout: 20_000 },
+    );
+    // One that it doesn't read: it shows on the phone at once, and goes when Stop on
+    // the phone ends the turn, back into the field of the window.
+    await write("Make it red");
+    await working();
+    await write("hold on");
+    await phone
+      .waitForFunction(
+        () =>
+          [...document.querySelectorAll("#messages .steer")].some(
+            (steer) =>
+              steer.querySelector(".steer-text")?.textContent === "hold on" &&
+              /^(Read at the next step|Wird beim nächsten Schritt gelesen)$/.test(
+                steer.querySelector(".steer-state")?.textContent ?? "",
+              ),
+          ),
+        null,
+        { timeout: 10_000 },
+      )
+      .catch(async () => {
+        expect(
+          false,
+          `The phone waits with ${JSON.stringify(await steers())}.`,
+        );
+      });
+    expect(
+      (await steers()).length === 1,
+      `The phone waits with ${JSON.stringify(await steers())}.`,
+    );
+    await phone.click("#composer .stop");
+    await phone.waitForFunction(
+      () => document.querySelectorAll("#messages .steer").length === 0,
+      null,
+      { timeout: 20_000 },
+    );
+    await page
+      .waitForFunction(
+        () =>
+          !document.body.classList.contains("thinking") &&
+          document.querySelector('.composer textarea[name="prompt"]').value ===
+            "hold on",
+        null,
+        { timeout: 20_000 },
+      )
+      .catch(async () => {
+        const seen = await page.evaluate(() => ({
+          thinking: document.body.classList.contains("thinking"),
+          field: document.querySelector('.composer textarea[name="prompt"]')
+            .value,
+          steers: document.querySelectorAll(".steers .steer").length,
+        }));
+        expect(false, `After Stop on the phone: ${JSON.stringify(seen)}.`);
+      });
+    await page.fill('.composer textarea[name="prompt"]', "");
+  } finally {
+    await page.evaluate(
+      (settings) =>
+        window.app.setSettings({
+          claudeCommand: settings.claudeCommand,
+          chatAgent: settings.chatAgent,
+        }),
+      kept,
+    );
+  }
+}
+
 async function phoneSteps(page, app) {
   if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
     console.log(
@@ -9082,6 +9294,7 @@ async function phoneSteps(page, app) {
     );
     await phone.click("#viewer .viewer-close");
     await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
+    await phoneSteerSteps(page, phone);
     // Taken off the list, the phone is asked to pair again.
     await page.click("#phone-form .phone-remove");
     await phone.waitForSelector("#pair:not([hidden])", { timeout: 10_000 });
@@ -9192,6 +9405,97 @@ async function phoneSteps(page, app) {
       { timeout: 5_000 },
     );
   }
+  await page.click('#phone-sheet .phone-done [type="submit"]');
+  await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * The guide of the chat on the phone: a card as in the window, whose Open shows the
+ * PDF and whose Download saves it, by a link that holds without the cookie of the
+ * page, as the browser that opens a PDF has none.
+ */
+async function phoneGuideSteps(page, app) {
+  if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
+    return;
+  }
+  await page.click('#titlebar [data-command="phone"]');
+  await page.waitForSelector('#phone-sheet[open] #phone-form input[name="on"]');
+  await page.click('#phone-form input[name="on"]');
+  await page.waitForFunction(
+    async () => {
+      const status = await window.app.phone.status();
+      return status.on && status.port > 0 && status.code;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const status = await page.evaluate(() => window.app.phone.status());
+  const [phone] = await Promise.all([
+    app.waitForEvent("window"),
+    app.evaluate(({ BrowserWindow }, address) => {
+      const window = new BrowserWindow({ width: 390, height: 844 });
+      void window.loadURL(address);
+    }, `http://127.0.0.1:${status.port}/#${status.code}`),
+  ]);
+  try {
+    await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
+    const card = phone.locator("#messages .message.download").last();
+    await card.waitFor({ timeout: 10_000 });
+    const shown = await card.evaluate((each) => ({
+      name: each.querySelector(".download-name")?.textContent,
+      size: each.querySelector(".download-size")?.textContent,
+      open: each.querySelector(".download-open")?.getAttribute("href"),
+      openText: each.querySelector(".download-open")?.textContent,
+      save: each.querySelector(".download-save")?.getAttribute("href"),
+      saveAs: each.querySelector(".download-save")?.getAttribute("download"),
+    }));
+    expect(
+      shown.name === "Kugel.pdf" &&
+        /^PDF · \d/.test(shown.size ?? "") &&
+        /^\/file\/[0-9a-f]{24}\/[\w-]{32}\/Kugel\.pdf$/.test(
+          shown.open ?? "",
+        ) &&
+        shown.save === `${shown.open}?save=1` &&
+        shown.saveAs === "Kugel.pdf",
+      `The phone shows the guide as ${JSON.stringify(shown)}.`,
+    );
+    // Without the cookie of the page, as Safari opens it from the app on the home
+    // screen: Open shows the PDF, Download saves it, and a forged link gets nothing.
+    const base = `http://127.0.0.1:${status.port}`;
+    const opened = await fetch(`${base}${shown.open}`);
+    const head = Buffer.from(await opened.arrayBuffer()).subarray(0, 5);
+    const saved = await fetch(`${base}${shown.save}`);
+    await saved.arrayBuffer();
+    const forged = await fetch(
+      `${base}${shown.open.replace(/\/[\w-]{32}\//, `/${"A".repeat(32)}/`)}`,
+    );
+    await forged.arrayBuffer();
+    const got = {
+      opened: opened.status,
+      type: opened.headers.get("content-type"),
+      shown: opened.headers.get("content-disposition"),
+      head: head.toString(),
+      saved: saved.headers.get("content-disposition"),
+      forged: forged.status,
+    };
+    expect(
+      got.opened === 200 &&
+        got.type === "application/pdf" &&
+        got.shown?.startsWith("inline;") &&
+        got.head === "%PDF-" &&
+        got.saved?.startsWith("attachment;") &&
+        got.forged === 404,
+      `The guide came to the phone as ${JSON.stringify(got)}.`,
+    );
+  } finally {
+    await phone.close();
+  }
+  await page.click('#phone-form input[name="on"]');
+  await page.waitForFunction(
+    async () => !(await window.app.phone.status()).on,
+    null,
+    { timeout: 5_000 },
+  );
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
 }
@@ -10570,6 +10874,7 @@ async function sizesSteps(page, app) {
     typeof opened === "string" && opened === guide.file,
     `Open opened ${opened}, not the guide ${guide.file}.`,
   );
+  await phoneGuideSteps(page, app);
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>
@@ -11330,6 +11635,7 @@ async function chatPictureSteps(page, app) {
       )) !== "none",
       "Show All doesn't show the other drafts.",
     );
+    await chatMediaSteps(page, app, pictureTarget);
     const phone = await pairPhone(page, app);
     if (!phone) {
       console.log(
@@ -11407,6 +11713,29 @@ async function chatPictureSteps(page, app) {
         null,
         { timeout: 20_000 },
       );
+      // Read further up, the arrow over the end of the chat of the phone jumps back to
+      // the newest message, and goes: at once, as the phone asks for less motion, since
+      // a window of the test behind another scrolls smoothly only when it is in front.
+      await phone.emulateMedia({ reducedMotion: "reduce" });
+      await phone.evaluate(() => {
+        document.querySelector("#messages").scrollTop = 0;
+      });
+      await phone.waitForSelector(".to-end-row[data-shown] .to-end", {
+        state: "visible",
+        timeout: 5_000,
+      });
+      await phone.click(".to-end");
+      await phone.waitForFunction(
+        () => {
+          const list = document.querySelector("#messages");
+          return (
+            list.scrollHeight - list.scrollTop - list.clientHeight < 4 &&
+            !document.querySelector(".to-end-row[data-shown]")
+          );
+        },
+        null,
+        { timeout: 5_000 },
+      );
     } finally {
       await unpairPhone(page, phone);
     }
@@ -11434,6 +11763,201 @@ async function chatPictureSteps(page, app) {
     }, before);
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * The search of the chat and the sheet of its pictures and PDFs, over a chat that has
+ * a slideshow: Ctrl+F finds words from the newest, Enter goes to the one before, and a
+ * picture of the sheet shows large, downloads where the user chooses, and is shown in
+ * the chat; the save dialog answers with the file given.
+ */
+async function chatMediaSteps(page, app, saveTo) {
+  const mod =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+      ? "Meta"
+      : "Control";
+  // The draft chosen stands in the chat more than once: the user's message, the
+  // answer of the stand-in that says it again, and the slideshow.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+F`);
+  const focused = await page.evaluate(() =>
+    document.activeElement?.classList.contains("chat-find-input"),
+  );
+  expect(focused, "Ctrl+F doesn't put the cursor in the search of the chat.");
+  await page.keyboard.type("draft");
+  const searched = () =>
+    page.evaluate(() => {
+      const now = CSS.highlights.get("chat-find-now");
+      const range = now ? [...now][0] : null;
+      const box = range?.getBoundingClientRect();
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      return {
+        count: document.querySelector(".chat-find-count")?.textContent,
+        found: CSS.highlights.get("chat-find")?.size ?? 0,
+        now: now?.size ?? 0,
+        words: range?.toString(),
+        inView:
+          !!box && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1,
+        arrows: getComputedStyle(document.querySelector(".chat-find-step"))
+          .display,
+      };
+    });
+  const first = await searched();
+  const total = first.found;
+  expect(
+    total >= 2 &&
+      first.count === `${total} of ${total}` &&
+      first.now === 1 &&
+      /^draft$/i.test(first.words ?? "") &&
+      first.inView &&
+      first.arrows !== "none",
+    `The search of the chat found ${JSON.stringify(first)}.`,
+  );
+  // Enter goes back, Shift+Enter forward, round at the ends.
+  await page.keyboard.press("Enter");
+  const earlier = await searched();
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Shift+Enter");
+  const round = await searched();
+  await page.click('.chat-find-step[data-find="-1"]');
+  const clicked = await searched();
+  expect(
+    earlier.count === `${total - 1} of ${total}` &&
+      earlier.inView &&
+      round.count === `1 of ${total}` &&
+      clicked.count === `${total} of ${total}`,
+    `The search of the chat went ${JSON.stringify([earlier, round, clicked].map((each) => each.count))}.`,
+  );
+  await page.fill(".chat-find-input", "no such words anywhere");
+  const none = await searched();
+  expect(
+    none.count === "No match" && none.found === 0 && none.now === 0,
+    `A search without a match shows ${JSON.stringify(none)}.`,
+  );
+  await page.focus(".chat-find-input");
+  await page.keyboard.press("Escape");
+  const ended = await page.evaluate(() => ({
+    value: document.querySelector(".chat-find-input").value,
+    found: CSS.highlights.has("chat-find"),
+    arrows: getComputedStyle(document.querySelector(".chat-find-step")).display,
+  }));
+  expect(
+    ended.value === "" && !ended.found && ended.arrows === "none",
+    `Escape left the search as ${JSON.stringify(ended)}.`,
+  );
+
+  // The sheet: each picture of the chat as a tile, the newest first, each file as a row.
+  await page.click(".chat-media-open");
+  await page.waitForSelector("#media-sheet[open] .media-tile img");
+  const sheet = await page.evaluate(() => {
+    const shows = [...document.querySelectorAll("#messages .slideshow")];
+    const newest = shows[shows.length - 1];
+    return {
+      tiles: document.querySelectorAll("#media-sheet .media-tile").length,
+      pictures: document.querySelectorAll(
+        "#messages .slideshow .slide-files [data-path]",
+      ).length,
+      files: document.querySelectorAll("#media-sheet .media-file").length,
+      downloads: document.querySelectorAll("#messages > .message.download")
+        .length,
+      first: document.querySelector("#media-sheet .media-tile img")?.src,
+      newest: newest?.querySelector(".slide-files [data-path]")?.dataset.url,
+      title: document.querySelector("#media-title")?.textContent,
+    };
+  });
+  expect(
+    sheet.tiles === sheet.pictures &&
+      sheet.tiles >= 3 &&
+      sheet.files === sheet.downloads &&
+      sheet.first === sheet.newest &&
+      sheet.title === "Pictures and PDFs of the chat",
+    `The sheet of the pictures shows ${JSON.stringify({ ...sheet, first: sheet.first?.slice(0, 40), newest: sheet.newest?.slice(0, 40) })}.`,
+  );
+  // A click shows one large, whole as its file is, and the arrow keys go on.
+  await page.locator("#media-sheet .media-tile .media-view").first().click();
+  await page.waitForFunction(() => {
+    const big = document.querySelector("#media-sheet .media-big");
+    return big?.complete && big.naturalWidth === 96;
+  });
+  await page.keyboard.press("ArrowRight");
+  const stepped = await page.evaluate(
+    () => document.querySelector("#media-sheet .media-count")?.textContent,
+  );
+  expect(
+    stepped === `2 / ${sheet.tiles}`,
+    `The arrow key showed picture "${stepped}" of the sheet.`,
+  );
+  // Download saves it where the user chooses.
+  await page.click('#media-sheet [data-media-act="download"]');
+  await page
+    .locator('#media-sheet [data-media-act="download"][data-done="saved"]')
+    .waitFor({ timeout: 10_000 });
+  const saved = await app.evaluate((_electron, file) => {
+    const fs = process.getBuiltinModule("node:fs");
+    const size = fs.statSync(file).size;
+    fs.rmSync(file);
+    return { size, asked: globalThis.e2eSaveAsked?.defaultPath };
+  }, saveTo);
+  expect(
+    saved.size > 0 && /\.(png|jpe?g)$/i.test(saved.asked ?? ""),
+    `The picture of the sheet downloaded as ${JSON.stringify(saved)}.`,
+  );
+  // Escape goes back to all of them, and a second closes the sheet.
+  await page.keyboard.press("Escape");
+  const back = await page.evaluate(() => ({
+    open: document.querySelector("#media-sheet").open,
+    tiles: document.querySelectorAll("#media-sheet .media-tile").length,
+  }));
+  expect(
+    back.open && back.tiles === sheet.tiles,
+    `Escape in a picture of the sheet left ${JSON.stringify(back)}.`,
+  );
+  // Show in Chat closes the sheet and shows the picture in its slideshow, marked.
+  await page.locator("#media-sheet .media-tile .media-view").nth(2).click();
+  await page.click('#media-sheet [data-media-act="find"]');
+  await page.waitForSelector("#media-sheet:not([open])", { state: "attached" });
+  const shown = await page.evaluate(() => {
+    const shows = [...document.querySelectorAll("#messages .slideshow")];
+    const newest = shows[shows.length - 1];
+    const box = newest.getBoundingClientRect();
+    const frame = document.querySelector("#messages").getBoundingClientRect();
+    return {
+      marked: newest.classList.contains("media-found"),
+      index: newest.dataset.index,
+      inView: box.bottom > frame.top && box.top < frame.bottom,
+      panel: document
+        .querySelector('[data-panel="chat"]')
+        ?.getAttribute("aria-selected"),
+    };
+  });
+  expect(
+    shown.marked &&
+      shown.index === "2" &&
+      shown.inView &&
+      shown.panel === "true",
+    `Show in Chat showed ${JSON.stringify(shown)}.`,
+  );
+  // Read further up, the arrow over the end of the chat jumps back to the newest
+  // message, and goes.
+  await page.evaluate(() => {
+    document.querySelector("#messages").scrollTop = 0;
+  });
+  await page.waitForSelector("#panel-chat .chat-end[data-shown] .chat-to-end", {
+    state: "visible",
+    timeout: 5_000,
+  });
+  await page.click("#panel-chat .chat-to-end");
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector("#messages");
+      return (
+        list.scrollHeight - list.scrollTop - list.clientHeight < 4 &&
+        !document.querySelector("#panel-chat .chat-end[data-shown]")
+      );
+    },
+    null,
+    { timeout: 5_000 },
+  );
 }
 
 /**

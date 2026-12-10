@@ -37,8 +37,10 @@ import {
 } from "../src/shared/document/plates.ts";
 import {
   cover,
+  type NestTry,
   rasterOf,
   shapeNestEdit,
+  shapeNestSteps,
   sheetOf,
   takenOf,
 } from "../src/shared/document/shape-nest.ts";
@@ -606,5 +608,135 @@ describe("nesting onto plates way by way", () => {
     const kept = plateNestEdit(drawing, parts, byBoxes, 1);
     assert.equal(kept?.plates, 1);
     assert.equal(kept?.left, 1);
+  });
+
+  it("fills a plate with the most of the parts by area where another plate takes the rest", () => {
+    // A square of 90 mm and three of 44 mm: a plate of 100 mm takes the large one, or
+    // the three small ones.
+    const drawing = board([
+      square("large", 300, 0, 90),
+      ...[0, 1, 2].map((at) => square(`small${at}`, 300 + at * 50, 200, 44)),
+    ]);
+    const parts = Object.keys(drawing.objects).map((id) => [id]);
+    const seen: boolean[] = [];
+    const shapes: NestSteps<NestTry> = (view, ids, _at, around, onward) => {
+      seen.push(onward);
+      return shapeNestSteps(
+        view,
+        ids,
+        (object) => boxOf(object),
+        2,
+        false,
+        null,
+        3,
+        false,
+        around,
+        () => false,
+        onward,
+      );
+    };
+    const laid = (limit?: number) => {
+      const steps = plateNestSteps(drawing, parts, shapes, limit);
+      let next = steps.next();
+      while (!next.done) {
+        next = steps.next();
+      }
+      return {
+        made: next.value,
+        after: applyAll(drawing, next.value?.operations ?? []).document,
+      };
+    };
+    // With a plate after it, the first takes the large square, the most material, and
+    // the small ones go together onto the second.
+    const onto = laid();
+    assert.deepEqual(seen, [true, true]);
+    assert.equal(onto.made?.plates, 2);
+    assert.equal(onto.made?.left, 0);
+    assert.deepEqual(plateObjects(onto.after, 0), ["large"]);
+    assert.deepEqual(plateObjects(onto.after, 1).sort(), [
+      "small0",
+      "small1",
+      "small2",
+    ]);
+    // Kept to the first plate, it lays as many parts as fit: the three small ones.
+    seen.length = 0;
+    const kept = laid(1);
+    assert.deepEqual(seen, [false]);
+    assert.equal(kept.made?.left, 1);
+    assert.deepEqual(
+      kept.after.objects.large?.transform,
+      drawing.objects.large?.transform,
+    );
+    // A way that lays all the parts still beats one that lays more of them by area:
+    // the first way here leaves one out, a later one lays all four.
+    const four = board(
+      [
+        [30, 35],
+        [50, 25],
+        [25, 45],
+        [35, 60],
+      ].map(([width, height], at) => ({
+        ...square(`r${at}`, 300 + at * 100, 0, width as number),
+        height,
+      })) as DrawObject[],
+    );
+    const ways = shapeNestSteps(
+      four,
+      Object.keys(four.objects),
+      (object) => boxOf(object),
+      2,
+      false,
+      null,
+      3,
+      false,
+      [],
+      () => false,
+      true,
+    );
+    const lefts: number[] = [];
+    let way = ways.next();
+    while (!way.done) {
+      lefts.push(way.value.left);
+      way = ways.next();
+    }
+    assert.ok(lefts.includes(1) && lefts.includes(0), lefts.join());
+    assert.equal(way.value?.left, 0);
+  });
+
+  it("lets plates at the end go that the nesting emptied, and keeps those empty before", () => {
+    // Four plates, the second empty, a square on the third and one on the fourth.
+    const drawing = board(
+      [
+        square("third", 2 * STRIDE + 10, 10, 20),
+        square("fourth", 3 * STRIDE + 10, 10, 20),
+      ],
+      4,
+    );
+    const both = plateNestEdit(drawing, [["third"], ["fourth"]], byBoxes);
+    // Both go onto the first plate: the fourth and the third plate go, the second stays.
+    assert.equal(both?.plates, 2);
+    assert.equal(both?.label, "Nest 2 part(s) onto 2 plates");
+    assert.deepEqual(both?.operations.at(-1), {
+      type: "set-plates",
+      plates: 2,
+    });
+    const after = applyAll(drawing, both?.operations ?? []).document;
+    assert.deepEqual(plateObjects(after, 0).sort(), ["fourth", "third"]);
+    // What stays on the last plate keeps it, and the plates before it.
+    const one = plateNestEdit(drawing, [["third"]], byBoxes);
+    assert.equal(one?.plates, 4);
+    assert.equal(
+      one?.operations.some((operation) => operation.type === "set-plates"),
+      false,
+    );
+    // Onto one plate, the drawing has no plates beside the artboard any more.
+    const two = board(
+      [square("a", 10, 10, 20), square("b", STRIDE + 10, 10, 20)],
+      2,
+    );
+    const single = plateNestEdit(two, [["a"], ["b"]], byBoxes);
+    assert.equal(single?.plates, 1);
+    assert.equal(single?.label, "Nest 2 part(s)");
+    assert.equal(platesOf(applyAll(two, single?.operations ?? []).document), 1);
   });
 });

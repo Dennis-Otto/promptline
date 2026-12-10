@@ -54,7 +54,7 @@ contextBridge.exposeInMainWorld("app", {
         files: readonly { name: string; data: Uint8Array }[] = [],
         references: readonly unknown[] = [],
         choice: unknown = null,
-    ): Promise<void> =>
+    ): Promise<readonly string[] | undefined> =>
         ipcRenderer.invoke("chat", prompt, files, references, choice),
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
@@ -126,6 +126,9 @@ contextBridge.exposeInMainWorld("app", {
     // A PDF of the chat opened in the program of the system.
     openFile: (file: string): Promise<boolean> =>
         ipcRenderer.invoke("chat-open", file),
+    // A picture of the chat whole, as a data URL; null for one that it doesn't hold.
+    chatPicture: (file: string): Promise<string | null> =>
+        ipcRenderer.invoke("chat-picture", file),
     selectTab: (id: number): Promise<boolean> =>
         ipcRenderer.invoke("tab-select", id),
     closeTab: (id: number): Promise<boolean> =>

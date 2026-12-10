@@ -2191,6 +2191,13 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // A picture of the chat whole for the sheet of its pictures; none of elsewhere.
+    assert.match(
+      String(await call("chat-picture", picture)),
+      /^data:image\/png;base64,/,
+    );
+    assert.equal(await call("chat-picture", "/elsewhere/a.png"), null);
+    assert.equal(await call("chat-picture", 3), null);
   });
 
   it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
@@ -2704,8 +2711,14 @@ describe("the chat of the app", () => {
     const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
     const turn = fake.handlers.get("chat")?.(...([event, "Go"] as never[]));
     await new Promise((resolve) => setImmediate(resolve));
+    // A message written meanwhile that the agent never read: the turn answers with it,
+    // so that the window puts it back into its field.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean;
+    assert.equal(steer({}, "s7", "Rounder", []), true);
     stop?.();
-    await turn;
+    assert.deepEqual(await turn, ["s7"]);
     assert.equal(kills, 1);
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -2933,7 +2946,13 @@ describe("the chat of the app", () => {
         },
       },
     };
-    await fake.handlers.get("chat")?.(...([event, "Draw a frame"] as never[]));
+    // The agent read both: none is left for the field of the window.
+    assert.deepEqual(
+      await fake.handlers.get("chat")?.(
+        ...([event, "Draw a frame"] as never[]),
+      ),
+      [],
+    );
     assert.equal(written.length, 3);
     assert.match(
       written[1] ?? "",
@@ -4605,6 +4624,24 @@ describe("the phone in the home network", () => {
         (await ask(port, "GET", "/api/photo?key=none", { cookie })).status,
         404,
       );
+      // A guide that the chat offers comes to the phone by its link, even without the
+      // cookie; once its file is gone, no more.
+      const guide =
+        (await fake.served[0]?.offerGuide?.("<p>Guide</p>", "Box.pdf")) ?? "";
+      const again = await ask(port, "GET", "/api/events", { cookie });
+      const more = (again.body as ReadableStream<Uint8Array>).getReader();
+      const now = JSON.parse(
+        new TextDecoder().decode((await more.read()).value).slice(6),
+      ) as { chat: { entries: { type: string; link?: string }[] } };
+      await more.cancel();
+      const link =
+        now.chat.entries.find((entry) => entry.type === "download")?.link ?? "";
+      const pdf = await ask(port, "GET", link);
+      assert.equal(pdf.status, 200);
+      assert.equal(pdf.headers.get("content-type"), "application/pdf");
+      assert.equal((await pdf.arrayBuffer()).byteLength, 8);
+      rmSync(guide);
+      assert.equal((await ask(port, "GET", link)).status, 404);
       // A message goes to the window, which sends it as its own.
       const sent = await ask(port, "POST", "/api/chat", {
         cookie,

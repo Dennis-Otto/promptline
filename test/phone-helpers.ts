@@ -18,6 +18,7 @@ import type {
   PhoneAction,
   PhoneCanvas,
   PhoneExtras,
+  PhoneWaiting,
 } from "../src/shared/phone.ts";
 
 /** What a phone may do besides, where there is nothing to. */
@@ -176,7 +177,11 @@ export async function served(
   const phones = new PairedPhones(null);
   const asked: string[] = [];
   let document = startDocument();
-  let chat: { log: ChatLog; working: boolean } = {
+  let chat: {
+    log: ChatLog;
+    working: boolean;
+    waiting?: readonly PhoneWaiting[];
+  } = {
     log: EMPTY_CHAT,
     working: false,
   };
@@ -196,6 +201,11 @@ export async function served(
     chat: () => chat,
     locale: () => locale,
     photo: (key) => photoOf(document, key),
+    // The files that the chat of the tests offers, by their paths; others are gone.
+    file: (file) =>
+      file.startsWith("/guides/")
+        ? new TextEncoder().encode(`%PDF-1.7 ${file}`)
+        : null,
     picture: (key, small) =>
       key === "slide-1"
         ? { type: "image/jpeg", data: new Uint8Array(small ? [1] : [1, 2]) }
@@ -251,7 +261,11 @@ export async function served(
       document: (next: Document) => {
         document = next;
       },
-      chat: (next: { log: ChatLog; working: boolean }) => {
+      chat: (next: {
+        log: ChatLog;
+        working: boolean;
+        waiting?: readonly PhoneWaiting[];
+      }) => {
         chat = next;
       },
       locale: (next: "en" | "de") => {

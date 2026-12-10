@@ -66,6 +66,8 @@ export const MENU_COMMANDS = [
   "prepare-order",
   "series",
   "phone",
+  "chat-find",
+  "chat-media",
   "tab-close",
   "tab-close-others",
   "tab-duplicate",
@@ -329,7 +331,14 @@ export function commandForKey(
 ): MenuCommand | null {
   const mac = platform === "darwin";
   const command = mac ? event.metaKey : event.ctrlKey;
-  if (!command || event.altKey || event.inField) {
+  if (!command || event.altKey) {
+    return null;
+  }
+  // The search of the chat, from a field too, as a browser finds from anywhere.
+  if (event.key.toLowerCase() === "f" && !event.shiftKey) {
+    return "chat-find";
+  }
+  if (event.inField) {
     return null;
   }
   // Shift+] gives } on many keyboards, and Shift+[ gives {.

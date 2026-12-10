@@ -3,9 +3,10 @@
  * plates of the size of the artboard, side by side from the artboard to the right,
  * PLATE_SPACE apart. An object belongs to the plate that the middle of its box lies
  * on, and each plate is a job of its own: the laser runs one after the other, and each
- * becomes a file of its own for xTool Studio. Nesting lays what doesn't fit on one
- * plate onto the next. Plain functions, so that the window, the chat and the phone
- * count the plates alike.
+ * becomes a file of its own for xTool Studio. Nesting fills each plate with as much of
+ * the parts as it takes, from all of them still to lay, and lays the rest onto the
+ * next. Plain functions, so that the window, the chat and the phone count the plates
+ * alike.
  */
 import type { Box } from "./align.ts";
 import { boxOf } from "./check.ts";
@@ -228,12 +229,17 @@ export type Nest = (
   around: readonly Id[],
 ) => Nested | null;
 
-/** A nesting as it searches: each way that it tries as it lays it, and the best at the end. */
+/**
+ * A nesting as it searches: each way that it tries as it lays it, and the best at the
+ * end; `onward` where what the plate doesn't take goes on onto a plate after it, so
+ * that the way that lays the most of the parts by their area is the best.
+ */
 export type NestSteps<T extends Nested = Nested> = (
   document: Document,
   ids: readonly Id[],
   at: number,
   around: readonly Id[],
+  onward: boolean,
 ) => Generator<T, Nested | null>;
 
 /** A nesting onto the plates. */
@@ -309,12 +315,18 @@ function placed(
 }
 
 /**
- * The nesting of parts onto the plates: as many as fit onto the first plate, beside
- * what lies there already, then those left over onto the next, and so on, with as many
- * new plates as they take. Each plate is nested alone, as its own artboard, clear of
- * what lies on it; a part that no plate takes stays where it is. The parts are the ids
- * that nest together, as a group does, each a list of its own (nestParts). Each way
- * that the nesting tries comes as it is laid, so that the window can show the search.
+ * The nesting of parts onto the plates: as much of them as fits onto the first plate,
+ * beside what lies there already, then those left over onto the next, and so on, with
+ * as many new plates as they take. Each plate is nested alone, as its own artboard,
+ * clear of what lies on it, from all the parts still to lay, whichever plate they lay
+ * on before; where a plate comes after it, the way that lays the most of them by their
+ * area beats one that lays more of them, so that a plate takes the large parts and the
+ * small ones that it leaves fill the gaps of the next: the fuller the first plates, the
+ * fewer it takes, and the larger the rest of the last. Plates at the end that the
+ * nesting emptied go, those that were empty before stay. A part that no plate takes
+ * stays where it is. The parts are the ids that nest together, as a group does, each a
+ * list of its own (nestParts). Each way that the nesting tries comes as it is laid, so
+ * that the window can show the search.
  * It lays onto no more than `limit` plates, as the chat may keep to the first, and
  * from the plate `from` on, counted from 0, as the inserts of an inlay go onto a plate
  * of their own material after those of the base.
@@ -356,7 +368,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
       withOnly(working, [...staying, ...ids]),
       movedAcross(working, staying, -left),
     ).document;
-    const steps = nest(view, ids, at, staying);
+    const steps = nest(view, ids, at, staying, at + 1 < most);
     let next = steps.next();
     while (!next.done) {
       yield {
@@ -395,7 +407,15 @@ export function* plateNestSteps<T extends Nested = Nested>(
     last = { ...(nested as Nested), rest: moveRest(nested as Nested, left) };
     remaining = remaining.filter((part) => !onPlate.includes(part));
   }
-  const plates = Math.max(platesOf(document), used);
+  let plates = Math.max(platesOf(document), used);
+  // A plate at the end that the nesting emptied goes; one that was empty before stays.
+  while (
+    plates > Math.max(used, 1) &&
+    plateObjects(working, plates - 1).length === 0 &&
+    plateObjects(document, plates - 1).length > 0
+  ) {
+    plates -= 1;
+  }
   if (plates !== platesOf(document)) {
     operations.push({ type: "set-plates", plates });
   }

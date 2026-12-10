@@ -1002,6 +1002,9 @@ export function shapeNestEdit(
 /**
  * The nesting of shapeNestEdit way by way: each way that it lays the parts comes as
  * soon as it is laid, so that the window can show it, and the best is what it returns.
+ * Where what doesn't fit goes on onto a plate after this one (`onward`), the way that
+ * lays the most of the parts by their area beats one that leaves fewer of them out
+ * (better).
  */
 export function* shapeNestSteps(
   document: Document,
@@ -1014,6 +1017,7 @@ export function* shapeNestSteps(
   quick = false,
   around: readonly Id[] = [],
   stop: () => boolean = () => false,
+  onward = false,
 ): Generator<NestTry, NestEdit | null> {
   const side = Math.max(document.artboard.width, document.artboard.height);
   // Without material found, the artboard less its margin is where the parts go.
@@ -1041,6 +1045,7 @@ export function* shapeNestSteps(
     area,
     around,
     stop,
+    onward,
   );
 }
 
@@ -1115,6 +1120,7 @@ function* nested(
   zone: Bed["zone"] | null,
   around: readonly Id[],
   stop: () => boolean,
+  onward: boolean,
 ): Generator<NestTry, NestEdit | null> {
   // How far the cells that keep the gap reach beyond those of the part.
   const by = Math.ceil(gap / cell + 1);
@@ -1410,7 +1416,7 @@ function* nested(
   let tried = 0;
   /** A way laid: the best so far where it beats it, and as it comes. */
   const show = (laid: Laid): NestTry => {
-    if (better(laid, best, sheet.room)) {
+    if (better(laid, best, sheet.room, onward)) {
       best = laid;
     }
     tried += 1;
@@ -1476,11 +1482,27 @@ function* nested(
 
 /**
  * Whether one nesting beats another: fewer parts left out, then more of the parts
- * laid, then a larger free rectangle left for the next job, then a smaller box.
+ * laid, then a larger free rectangle left for the next job, then a smaller box. Where
+ * what is left goes on onto a plate after this one (`onward`), one that lays all the
+ * parts still comes first, but then more of the parts laid by their area beats fewer
+ * left out: the fuller this plate, the less the plates after it take, and the larger
+ * the rest of the last, as the small parts that a plate full of large ones leaves out
+ * fill the gaps of the next.
  */
-function better(one: Laid, two: Laid | null, room: number): boolean {
+function better(
+  one: Laid,
+  two: Laid | null,
+  room: number,
+  onward: boolean,
+): boolean {
   if (!two) {
     return true;
+  }
+  if (onward && (one.edit.left === 0) !== (two.edit.left === 0)) {
+    return one.edit.left === 0;
+  }
+  if (onward && one.placed !== two.placed) {
+    return one.placed > two.placed;
   }
   if (one.edit.left !== two.edit.left) {
     return one.edit.left < two.edit.left;

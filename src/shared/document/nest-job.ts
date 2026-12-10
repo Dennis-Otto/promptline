@@ -180,7 +180,7 @@ export function* nestJob(
   const steps = plateNestSteps<NestTry>(
     document,
     parts,
-    (view, ids, at, around) =>
+    (view, ids, at, around, onward) =>
       shapeNestSteps(
         view,
         ids,
@@ -192,6 +192,7 @@ export function* nestJob(
         false,
         around,
         stop,
+        onward,
       ),
     request.limit,
     request.from,

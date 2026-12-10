@@ -163,13 +163,17 @@ export interface AppApi {
     | { error: string }
     | null
   >;
-  /** Sends a message to the agent of the chat, with the files that go with it. */
+  /**
+   * Sends a message to the agent of the chat, with the files that go with it, and once
+   * its turn ended, the ids of the messages written meanwhile that it didn't read; none
+   * where the turn didn't run.
+   */
   chat(
     prompt: string,
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
     choice?: ChosenSlide,
-  ): Promise<void>;
+  ): Promise<readonly string[] | undefined>;
   /** The drawing before the steps of the turn of the agent, which nothing takes back. */
   turnBefore(count: number): Promise<Document>;
   /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */
@@ -193,6 +197,8 @@ export interface AppApi {
   }): Promise<"saved" | "cancelled" | "gone">;
   /** Opens a PDF of the chat in the program of the system; whether it did. */
   openFile(file: string): Promise<boolean>;
+  /** A picture of the chat whole, as a data URL; null for one that the chat doesn't hold. */
+  chatPicture(file: string): Promise<string | null>;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects that go with it; false where no turn runs.
@@ -1065,7 +1071,10 @@ export function slideshowHtml(
 }
 
 /** An icon of Lucide at a size of its own, in pixels. */
-function iconOfSize(icon: Parameters<typeof iconSvg>[0], size: number): string {
+export function iconOfSize(
+  icon: Parameters<typeof iconSvg>[0],
+  size: number,
+): string {
   return iconSvg(icon).replace(
     'width="24" height="24"',
     `width="${size}" height="${size}"`,

@@ -65,6 +65,7 @@ import {
   PHONE_PORT,
   type PhoneLiveAsk,
   type PhoneRun,
+  type PhoneWaiting,
   phoneCanvas,
   turnNote,
 } from "../shared/phone.ts";
@@ -1480,6 +1481,17 @@ export function startApp(
     ipcMain.handle("chat-open", (_event, file: unknown) =>
       openChatFile(electron, file, attached.read),
     );
+    // A picture of the chat whole, for the sheet of its pictures, which has it small;
+    // only one that the chat holds, else none.
+    ipcMain.handle("chat-picture", (_event, file: unknown) => {
+      try {
+        return typeof file === "string"
+          ? pictureUrl(attached.read(file))
+          : null;
+      } catch {
+        return null;
+      }
+    });
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
     // Whether Claude Code and Codex are there and signed in, for the setup of the first start.
@@ -1540,6 +1552,9 @@ export function startApp(
       readonly steers: Steering;
       readonly shown: Map<string, { prompt: string; chips: LoggedChip[] }>;
     } | null = null;
+    // The messages written meanwhile that the agent hasn't read yet, by their ids, as
+    // the phones show them; a new list at each change, which the phones look for.
+    let waiting: readonly (PhoneWaiting & { readonly id: string })[] = [];
     // A message written while the agent works, for it to read at its next step; false
     // where no message runs, which the page then sends as one of its own.
     // The picture that the user chose of a slideshow, as the chat shows it, with the
@@ -1603,13 +1618,15 @@ export function startApp(
         }
         const references = referencesOf(pointed);
         const chosen = chosenPicture(picked);
-        steering.shown.set(id, {
+        const said = {
           prompt: prompt.trim(),
           chips: [
             ...references.map(({ name, kind }) => ({ name, kind })),
             ...(chosen ? [chosen.chip] : []),
           ],
-        });
+        };
+        steering.shown.set(id, said);
+        waiting = [...waiting, { id, ...said }];
         const asked = withReferences(prompt.trim(), references);
         steering.steers.add({
           id,
@@ -1711,6 +1728,7 @@ export function startApp(
         // A message that the user wrote meanwhile, in the chat where the agent read it.
         const steered = (id: string) => {
           const said = shown.get(id);
+          waiting = waiting.filter((each) => each.id !== id);
           if (said) {
             chatLog = logged(chatLog, {
               type: "user",
@@ -1915,6 +1933,11 @@ export function startApp(
         }
         turn = null;
         steering = null;
+        // What the agent didn't read, as the turn was stopped, goes back into the field
+        // of the window, which learns it by the answer: what the agent read may reach
+        // the window only after it.
+        const unread = waiting.map((each) => each.id);
+        waiting = [];
         pushTurn();
         // The steps of the agent in this turn, which the chat keeps or takes back.
         const client = agent === "codex" ? "Codex" : "Claude Code";
@@ -1938,6 +1961,7 @@ export function startApp(
         ) {
           chatLog = withSession(chatLog, agent, null);
         }
+        return unread;
       },
     );
     // The user's X1: found, paired by its button, and its photos of the bed, which a
@@ -2216,10 +2240,18 @@ export function startApp(
         },
         // While a nesting searches, the drawing as the way that it tries lays it.
         document: () => looking ?? history.document,
-        chat: () => ({ log: chatLog, working: turn !== null }),
+        chat: () => ({ log: chatLog, working: turn !== null, waiting }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
         picture: (key, small) => shownPictures.get(key, chatLog, small),
+        // A file that the chat offers, such as a guide as a PDF, as the window reads it.
+        file: (file) => {
+          try {
+            return attached.read(file);
+          } catch {
+            return null;
+          }
+        },
         prompt: (prompt, files, objects) =>
           drawingWindow()?.webContents.send("phone-prompt", {
             prompt,

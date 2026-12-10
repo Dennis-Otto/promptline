@@ -15,6 +15,7 @@ import {
   turnNote,
 } from "../../shared/phone.ts";
 import { padSize, type SketchNote } from "../../shared/sketch.ts";
+import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
 import { openPad, type SketchPad } from "../sketch/index.ts";
 import { sketchSheetHtml } from "../sketch-sheet.ts";
 import { phoneLiveView } from "./live/index.ts";
@@ -52,6 +53,8 @@ import {
 const $ = <T extends Element>(selector: string) =>
   document.querySelector(selector) as T;
 const messages = $<HTMLOListElement>("#messages");
+// The arrow over the end of the chat, shown while the chat is read further up.
+const toEndRow = $<HTMLElement>(".to-end-row");
 const composer = $<HTMLFormElement>("#composer");
 const input = $<HTMLTextAreaElement>('#composer textarea[name="prompt"]');
 const photoInput = $<HTMLInputElement>('#composer input[type="file"]');
@@ -122,6 +125,7 @@ function localize() {
     ["#replies", "phone.replies"],
     [".send", "phone.send"],
     [".stop", "phone.stop"],
+    [".to-end", "chat.toEnd"],
     ['[data-act="undo"]', "phone.undo"],
     ['[data-act="redo"]', "phone.redo"],
     ['[data-act="fit"]', "phone.fit"],
@@ -179,14 +183,29 @@ function showChat() {
   }
   const atEnd =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
-  messages.innerHTML = phoneChatHtml(chat.entries, text);
+  messages.innerHTML = phoneChatHtml(chat.entries, text, chat.waiting);
   replies.innerHTML = phoneRepliesHtml(chat);
   working.hidden = !chat.working;
   stopButton.hidden = !chat.working;
   if (atEnd) {
     messages.scrollTop = messages.scrollHeight;
   }
+  showToEnd();
 }
+
+// Read further up, an arrow over the end of the chat jumps back to the newest message.
+function showToEnd() {
+  toEndRow.toggleAttribute("data-shown", awayFromEnd(messages));
+}
+messages.addEventListener("scroll", showToEnd, { passive: true });
+toEndRow.addEventListener("click", () => {
+  messages.scrollTo({
+    top: messages.scrollHeight,
+    behavior: toEndBehavior(
+      matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+  });
+});
 
 function box() {
   const rect = drawing.getBoundingClientRect();

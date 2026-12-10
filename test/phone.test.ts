@@ -21,6 +21,7 @@ import {
 } from "../src/main/phone/phones.ts";
 import {
   builtPage,
+  dispositionOf,
   keptFor,
   MAX_FILES,
   MAX_OBJECTS,
@@ -414,7 +415,39 @@ describe("what the phone sees", () => {
     ];
     const chat = phoneChat({ session: null, entries }, true);
     assert.equal(chat.working, true);
+    assert.equal("waiting" in chat, false);
+    // The messages written meanwhile go with it until the agent reads them.
+    const waiting = [{ prompt: "Rounder", chips: [{ name: "Star" }] }];
+    assert.deepEqual(
+      phoneChat({ session: null, entries }, true, waiting).waiting,
+      waiting,
+    );
     assert.equal(chat.entries.length, PHONE_ENTRIES);
+    // A file that the chat offers goes by the link that the server gives it, never by
+    // its path; without a server it has none.
+    const offered: ChatEntry[] = [
+      { type: "download", file: "/guides/Box.pdf", name: "Box.pdf", size: 12 },
+    ];
+    assert.deepEqual(
+      phoneChat(
+        { session: null, entries: offered },
+        false,
+        [],
+        (file, name) => `/file/${file.length}/${name}`,
+      ).entries,
+      [
+        {
+          type: "download",
+          name: "Box.pdf",
+          size: 12,
+          link: "/file/15/Box.pdf",
+        },
+      ],
+    );
+    assert.deepEqual(
+      phoneChat({ session: null, entries: offered }, false).entries[0],
+      { type: "download", name: "Box.pdf", size: 12, link: "" },
+    );
     assert.deepEqual(chat.entries[0], { type: "text", text: "1" });
     assert.deepEqual(chat.entries.at(-1), {
       type: "picture",
@@ -751,12 +784,26 @@ describe("the server of the phone", () => {
       assert.deepEqual(page.parts[1], {
         chat: { entries: [{ type: "text", text: "Hi" }], working: true },
       });
-      set.locale("de");
+      // A message written meanwhile shows at once, before the agent reads it.
+      set.chat({
+        log: { session: null, entries: [{ type: "text", text: "Hi" }] },
+        working: true,
+        waiting: [{ prompt: "Rounder", chips: [] }],
+      });
       await page.next(3);
-      assert.deepEqual(page.parts[2], { locale: "de" });
-      set.document(withPhoto(startDocument()));
+      assert.deepEqual(page.parts[2], {
+        chat: {
+          entries: [{ type: "text", text: "Hi" }],
+          working: true,
+          waiting: [{ prompt: "Rounder", chips: [] }],
+        },
+      });
+      set.locale("de");
       await page.next(4);
-      assert.deepEqual(Object.keys(page.parts[3] as object), ["canvas"]);
+      assert.deepEqual(page.parts[3], { locale: "de" });
+      set.document(withPhoto(startDocument()));
+      await page.next(5);
+      assert.deepEqual(Object.keys(page.parts[4] as object), ["canvas"]);
       // Nothing changes: now and then a line that says the server is still there. It
       // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
       for (
@@ -779,6 +826,96 @@ describe("the server of the phone", () => {
     } finally {
       await running.close();
     }
+  });
+
+  it("gives a file that the chat offers by its link, which holds without the cookie", async () => {
+    const { running, pair, set } = await served({}, ["changed"]);
+    try {
+      const cookie = await pair();
+      set.chat({
+        log: {
+          session: null,
+          entries: [
+            {
+              type: "download",
+              file: "/guides/Box guide.pdf",
+              name: "Box guide.pdf",
+              size: 12,
+            },
+            {
+              type: "download",
+              file: "/guides/plan.svg",
+              name: "Plan „1“.svg",
+              size: 3,
+            },
+            {
+              type: "download",
+              file: "/elsewhere/gone.pdf",
+              name: "Gone.pdf",
+              size: 3,
+            },
+          ],
+        },
+        working: false,
+      });
+      const page = await listen(running.port, cookie);
+      await page.next(1);
+      const [guide, plan, gone] = (
+        page.parts[0] as { chat: { entries: { link: string }[] } }
+      ).chat.entries.map((entry) => entry.link) as [string, string, string];
+      page.close();
+      assert.match(
+        guide,
+        /^\/file\/[0-9a-f]{24}\/[\w-]{32}\/Box%20guide\.pdf$/,
+      );
+      assert.equal(guide.includes("guides"), false);
+      // A PDF shows, as a browser of its own opens it, which has no cookie of the page.
+      const shown = await call(running.port, "GET", guide);
+      assert.equal(shown.status, 200);
+      assert.equal(shown.headers["content-type"], "application/pdf");
+      assert.equal(
+        shown.headers["content-disposition"],
+        `inline; filename="Box guide.pdf"; filename*=UTF-8''Box%20guide.pdf`,
+      );
+      assert.equal(shown.headers["cache-control"], "private, no-store");
+      assert.equal(shown.body.toString(), "%PDF-1.7 /guides/Box guide.pdf");
+      // Download saves it; any other file is always saved, never shown.
+      assert.match(
+        String(
+          (await call(running.port, "GET", `${guide}?save=1`)).headers[
+            "content-disposition"
+          ],
+        ),
+        /^attachment; /,
+      );
+      const other = await call(running.port, "GET", plan);
+      assert.equal(other.headers["content-type"], "application/octet-stream");
+      assert.equal(
+        other.headers["content-disposition"],
+        `attachment; filename="Plan _1_.svg"; filename*=UTF-8''Plan%20%E2%80%9E1%E2%80%9C.svg`,
+      );
+      // A file that is gone, a token of another run, a link of nothing: none.
+      assert.equal((await call(running.port, "GET", gone)).status, 404);
+      const forged = guide.replace(/\/[\w-]{32}\//, `/${"A".repeat(32)}/`);
+      assert.equal((await call(running.port, "GET", forged)).status, 404);
+      assert.equal((await call(running.port, "GET", "/file/abc")).status, 404);
+      // One that the chat offers no more.
+      set.chat({ log: EMPTY_CHAT, working: false });
+      assert.equal((await call(running.port, "GET", guide)).status, 404);
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("names a file as old and new browsers read it", () => {
+    assert.equal(
+      dispositionOf("it's (1)*.pdf", true),
+      `inline; filename="it's (1)*.pdf"; filename*=UTF-8''it%27s%20%281%29%2A.pdf`,
+    );
+    assert.equal(
+      dispositionOf('a"b\\c.pdf', false),
+      `attachment; filename="a_b_c.pdf"; filename*=UTF-8''a%22b%5Cc.pdf`,
+    );
   });
 
   it("gives the photo of the bed, and takes a message, a stop, an undo and a redo", async () => {
@@ -896,6 +1033,7 @@ describe("the control of the phone", () => {
     chat: () => ({ log: EMPTY_CHAT, working: false }),
     locale: () => "en" as const,
     photo: () => null,
+    file: () => null,
     picture: () => null,
     prompt: () => {},
     stop: () => {},
@@ -1022,10 +1160,62 @@ describe("the page of the phone", () => {
         { type: "done", ok: false, text: "" },
         { type: "done", ok: false, text: "Out of turns" },
         { type: "picture", key: "kept-1" },
+        {
+          type: "user",
+          prompt: "Rounder",
+          chips: [],
+          steered: true,
+        },
+      ],
+      text,
+      [{ prompt: "And <red>", chips: [] }],
+    );
+    assert.match(html, /A &lt;star&gt;/);
+    // A PDF that the chat offers opens and downloads by its link, as in the window.
+    const card = phoneChatHtml(
+      [
+        {
+          type: "download",
+          name: "Box <1>.pdf",
+          size: 5_872_026,
+          link: "/file/k/t/Box.pdf",
+        },
+        {
+          type: "download",
+          name: "Plan.svg",
+          size: 2048,
+          link: "/file/k/u/Plan.svg",
+        },
+        { type: "download", name: "Gone.pdf", size: 1, link: "" },
       ],
       text,
     );
-    assert.match(html, /A &lt;star&gt;/);
+    assert.match(
+      card,
+      /<li class="message download"><div class="download-card">.*<b class="download-name">Box &lt;1&gt;\.pdf<\/b><small class="download-size">PDF · 5\.6 MB<\/small>/,
+    );
+    assert.match(
+      card,
+      /<a class="download-open" href="\/file\/k\/t\/Box\.pdf" target="_blank" rel="noopener">Open<\/a><a class="download-save" href="\/file\/k\/t\/Box\.pdf\?save=1" download="Box &lt;1&gt;\.pdf">/,
+    );
+    // Any other file downloads only, and one without a link has nothing to tap.
+    assert.equal(card.match(/download-open/g)?.length, 1);
+    assert.match(card, /<small class="download-size">2 KB<\/small>/);
+    assert.match(card, /Gone\.pdf.*<div class="download-actions"><\/div>/);
+    // A message written while the agent worked says so, as in the window, and one that
+    // waits for its next step comes last.
+    assert.match(
+      html,
+      new RegExp(
+        `<li class="message user steered"><span class="steer-note">${text("chat.steered")}</span>Rounder`,
+      ),
+    );
+    assert.match(
+      html,
+      new RegExp(
+        `<li class="steer" data-steer="waiting-0"><span class="steer-text">And &lt;red&gt;</span><span class="steer-state">${text("chat.steerWaiting")}</span></li>$`,
+      ),
+    );
     assert.match(html, /<strong>Done<\/strong>/);
     // One row for each call, however often the agent names it.
     assert.equal(html.match(/<li class="tool/g)?.length, 2);

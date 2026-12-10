@@ -7,15 +7,28 @@
 // says "hold" it keeps unread, as a long tool would, until the chat stops it. The check
 // of its work it answers at once with the keys of the findings that it heard of.
 
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
+// Where a test asks for it, what the stand-in read, for a test to say why a turn
+// didn't go as it expected.
+const note = (what) => {
+  if (process.env.FAKE_CLAUDE_LOG) {
+    appendFileSync(process.env.FAKE_CLAUDE_LOG, `${what}\n`);
+  }
+};
 const write = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const textOf = (row) => row.message?.content?.[0]?.text ?? "";
+// What the user wrote now, without the chat so far that a message after another
+// agent's turns starts with, whose words aren't the user's now.
+const ownOf = (row) => textOf(row).split("The message now:\n").pop();
 const replay = (row) => write({ ...row, isReplay: true });
 const result = (text) =>
   write({ type: "result", subtype: "success", is_error: false, result: text });
 
-// Each call of a tool has an id of its own, as the chat shows each in a row of its own.
+// Each call of a tool has an id of its own, as the chat shows each in a row of its own:
+// of this run too, as Claude Code's ids are, since the chat still shows the rows of the
+// runs before.
 let calls = 0;
 let working = false;
 for await (const line of createInterface({ input: process.stdin })) {
@@ -35,7 +48,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (row.type !== "user") {
     continue;
   }
-  if (textOf(row).includes("Promptline checked the drawing")) {
+  note(`read ${JSON.stringify(ownOf(row).slice(0, 200))}`);
+  if (ownOf(row).includes("Promptline checked the drawing")) {
     replay(row);
     const keys = [...textOf(row).matchAll(/\[([^\]]+)\]/g)].map(
       (match) => match[1],
@@ -48,7 +62,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     result(answer);
     continue;
   }
-  if (textOf(row).includes("hold")) {
+  if (ownOf(row).includes("hold")) {
     continue;
   }
   if (!working) {
@@ -62,7 +76,7 @@ for await (const line of createInterface({ input: process.stdin })) {
         content: [
           {
             type: "tool_use",
-            id: `fake-tool-${calls}`,
+            id: `fake-tool-${process.pid}-${calls}`,
             name: "mcp__promptline__get_document",
             input: {},
           },
@@ -79,7 +93,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       content: [
         {
           type: "tool_result",
-          tool_use_id: `fake-tool-${calls}`,
+          tool_use_id: `fake-tool-${process.pid}-${calls}`,
           content: "{}",
         },
       ],
