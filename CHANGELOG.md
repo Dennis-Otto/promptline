@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.10.0](https://github.com/Dennis-Otto/promptline/compare/v1.9.0...v1.10.0) (2026-12-10)
+
+
+### Features
+
+* **chat:** assembly guides as a PDF, downloads of PDFs and pictures, canvas lines as strong as on the phone ([#360](https://github.com/Dennis-Otto/promptline/issues/360)) ([bf786e9](https://github.com/Dennis-Otto/promptline/commit/bf786e9fdbeb108ec0d9c5b679bea958f375c99c))
+
 ## [1.9.0](https://github.com/Dennis-Otto/promptline/compare/v1.8.1...v1.9.0) (2026-12-09)
 
 ### Added
