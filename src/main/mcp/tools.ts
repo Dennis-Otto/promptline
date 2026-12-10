@@ -221,6 +221,7 @@ import {
   withPreset,
 } from "../../shared/document/material-library.ts";
 import {
+  BEAMS,
   chooseMaterialEdit,
   DEFAULT_MODULES,
   LASER_MODULES,
@@ -810,6 +811,39 @@ const laserInput = z.object({
   power: z.number().min(1).max(100).describe("The power in %"),
   speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
   passes: z.number().int().min(1).max(50),
+  lines: z
+    .number()
+    .int()
+    .min(1)
+    .max(800)
+    .optional()
+    .describe(
+      "Lines per cm of an engraving on the X1, xTool Studio's density: of an area on every module, and of a picture on the CO2 or on the diode shining straight down",
+    ),
+  dpi: z
+    .number()
+    .int()
+    .min(1)
+    .max(1270)
+    .optional()
+    .describe(
+      "Dots per inch of a picture on the X1's diode, fiber, UV or MOPA, where the galvo swings",
+    ),
+  dot: z
+    .number()
+    .int()
+    .min(40)
+    .max(3000)
+    .optional()
+    .describe(
+      "How long the laser rests on each dot of such a picture, in µs, instead of a speed",
+    ),
+  beam: z
+    .enum(BEAMS)
+    .optional()
+    .describe(
+      "How the X1's galvo guides a module other than the CO2 where it engraves: swing for small patterns, vertical (straight down) for large areas; a picture on the diode shining vertical goes by speed and lines like an area",
+    ),
 });
 
 /** The standard values of the processes of a material, as a call gives them; null takes a process away. */
@@ -4277,12 +4311,7 @@ export const TOOLS: readonly Tool[] = [
       process: process.optional(),
       visible: z.boolean().optional(),
       locked: z.boolean().optional(),
-      laser: z
-        .object({
-          power: z.number().min(1).max(100).describe("The power in %"),
-          speed: z.number().min(0.1).max(1000).describe("The speed in mm/s"),
-          passes: z.number().int().min(1).max(50),
-        })
+      laser: laserInput
         .nullable()
         .optional()
         .describe(

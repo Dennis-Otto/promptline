@@ -10,10 +10,12 @@ import { X1_ORIGIN } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import { pictureSize } from "./image.ts";
 import {
+  DEFAULT_MODULE,
   DEFAULT_MODULES,
   LASER_MODULES,
   type Laser,
   type LaserModule,
+  laserKey,
   moduleKind,
   moduleOf,
   type ProcessModules,
@@ -27,6 +29,28 @@ import type {
 } from "./model.ts";
 import type { Point } from "./path-data.ts";
 import { tabbedPolylines } from "./tabs.ts";
+
+/**
+ * What the X1 engraves by besides the power and the speed, as xTool Studio names it:
+ * the lines per cm (`density`), the dots of a picture (`dpi`, `dotDuration`) and the
+ * beam of the galvo (`galvoLightMode`, `fourAxis` where it swings), which the CO2 has
+ * none of. xTool Studio shows of them what the module and the processing take.
+ */
+function engravingValues(
+  laser: Laser,
+  head: LaserModule,
+): Record<string, unknown> {
+  return {
+    ...(laser.lines === undefined ? {} : { density: laser.lines }),
+    ...(laser.dpi === undefined ? {} : { dpi: laser.dpi }),
+    ...(laser.dot === undefined ? {} : { dotDuration: laser.dot }),
+    ...(laser.beam === undefined || head === DEFAULT_MODULE
+      ? {}
+      : {
+          galvoLightMode: laser.beam === "vertical" ? "vertical" : "fourAxis",
+        }),
+  };
+}
 
 /** How xTool Studio processes an object of each process of Promptline; none for the others. */
 export const XS_PROCESSING: Partial<Record<Process, string>> = {
@@ -513,7 +537,7 @@ export function documentXs(
       const head = heads.get(each.id as string);
       const mode = modes.get(each.id as string);
       const cut = cuts.get(each.id as string);
-      const key = `${type} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""} ${head ?? ""} ${mode ?? ""} ${cut ?? ""}`;
+      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""}`;
       const known = byType.get(key) ?? {
         type,
         laser,
@@ -585,8 +609,11 @@ export function documentXs(
                     repeat: profile.laser.passes,
                   }
                 : {}),
-              // The module of the X1 that runs them.
+              // The module of the X1 that runs them, and what it engraves by.
               ...(profile.head ? { laser: profile.head } : {}),
+              ...(profile.laser && profile.head
+                ? engravingValues(profile.laser, profile.head)
+                : {}),
               // How a picture is engraved, where Promptline engraves it already.
               ...(profile.mode ? { bitmapMode: profile.mode } : {}),
               // How deep the knife of the C1 cuts, where the layer says it.

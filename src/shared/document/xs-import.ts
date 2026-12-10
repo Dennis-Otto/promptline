@@ -12,10 +12,13 @@ import { X1_ORIGIN } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { pictureSize } from "./image.ts";
 import {
+  type Beam,
   DEFAULT_MODULE,
   isModule,
   type Laser,
   type LaserModule,
+  laserFields,
+  laserKey,
   laserProblem,
 } from "./materials.ts";
 import {
@@ -265,7 +268,11 @@ function settingsOf(
  * laser, its values are wrong, or they are those that xTool Studio gives every new
  * object, 1 % at 20 mm/s once, which say nothing of the material.
  */
-function laserOf(values: Json): Laser | undefined {
+function laserOf(
+  values: Json,
+  process: Process,
+  module: LaserModule,
+): Laser | undefined {
   const laser = {
     power: number(values.power, Number.NaN),
     speed: number(values.speed, Number.NaN),
@@ -274,11 +281,33 @@ function laserOf(values: Json): Laser | undefined {
   const head = values.processHead;
   const placeholder =
     laser.power === 1 && laser.speed === 20 && laser.passes === 1;
-  return (head === undefined || head === "LASER") &&
-    !placeholder &&
-    laserProblem(laser) === null
-    ? laser
-    : undefined;
+  if (
+    !(head === undefined || head === "LASER") ||
+    placeholder ||
+    laserProblem(laser) !== null
+  ) {
+    return undefined;
+  }
+  // What the module engraves by, as xTool Studio shows it, each where it is right.
+  const beams: Record<string, Beam> = {
+    fourAxis: "swing",
+    vertical: "vertical",
+  };
+  const beam = beams[String(values.galvoLightMode)];
+  const fields = laserFields(process, module, beam);
+  const more = {
+    lines: values.density,
+    dpi: values.dpi,
+    dot: values.dotDuration,
+    beam,
+  };
+  const kept = Object.entries(more).filter(
+    ([key, value]) =>
+      fields.includes(key as keyof typeof more) &&
+      value !== undefined &&
+      laserProblem({ ...laser, [key]: value }) === null,
+  );
+  return { ...laser, ...Object.fromEntries(kept) };
 }
 
 /** An object of any kind without its id, which it gets with its place in a document. */
@@ -401,16 +430,18 @@ export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
     if (made.kind === "image" && process === "engrave-vector") {
       process = "engrave-raster";
     }
+    const module = isModule(setting?.values.laser)
+      ? setting.values.laser
+      : DEFAULT_MODULE;
     reads.push({
       object: made,
       process,
-      laser: process === "none" ? undefined : laserOf(setting?.values ?? {}),
+      laser:
+        process === "none"
+          ? undefined
+          : laserOf(setting?.values ?? {}, process, module),
       module:
-        process !== "none" &&
-        isModule(setting?.values.laser) &&
-        setting?.values.laser !== DEFAULT_MODULE
-          ? setting?.values.laser
-          : undefined,
+        process !== "none" && module !== DEFAULT_MODULE ? module : undefined,
       // The outermost group, as its tags go from the inside out.
       tag: [
         ...list(display.groupTags).map(String).reverse(),
@@ -588,7 +619,7 @@ function documentOf(
     return `${prefix}-${count}`;
   };
   for (const { object, process, laser, module, tag } of reads) {
-    const key = `${process} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""} ${module ?? ""}`;
+    const key = `${process} ${laserKey(laser)} ${module ?? ""}`;
     let layer = layers.find((each) => each.key === key);
     if (!layer) {
       layer = {

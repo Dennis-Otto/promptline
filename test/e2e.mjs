@@ -7788,6 +7788,31 @@ async function laserModulesSteps(page) {
   );
   await page.click("#settings [data-close]");
   await page.waitForSelector("#settings", { state: "hidden" });
+  // On the diode the row shows what xTool Studio shows for an area: the beam and the
+  // lines per cm; the beam changes as one step.
+  const row = `#layers li.layer[data-layer="${before.id}"] .laser`;
+  const shown = await page.evaluate(
+    (selector) => ({
+      lines: document.querySelector(`${selector} [name="laser-lines"]`)?.value,
+      beam: document.querySelector(`${selector} [name="laser-beam"]`)?.value,
+    }),
+    row,
+  );
+  expect(
+    shown.lines === "140" && shown.beam === "swing",
+    `The diode's row shows ${JSON.stringify(shown)}.`,
+  );
+  await page.evaluate((selector) => {
+    const menu = document.querySelector(`${selector} [name="laser-beam"]`);
+    menu.value = "vertical";
+    menu.dispatchEvent(new Event("change", { bubbles: true }));
+  }, row);
+  await page.waitForFunction(
+    async () =>
+      (await window.app.document()).layers[0].laser?.beam === "vertical",
+    null,
+    { timeout: 5_000 },
+  );
   // The menu of the layer: a module of its own, which the drawing keeps; the panel of
   // the layers may be closed, so the change comes as the menu sends it.
   await page.evaluate((selector) => {
@@ -7800,8 +7825,10 @@ async function laserModulesSteps(page) {
     null,
     { timeout: 5_000 },
   );
-  // Back: the layer's module, the step of the settings, the setting, the drawing.
+  // Back: the layer's module, its beam, the step of the settings, the setting, the
+  // drawing.
   await page.evaluate(async () => {
+    await window.app.undo();
     await window.app.undo();
     await window.app.undo();
     await window.app.setSettings({ engraveModule: "55@co2" });

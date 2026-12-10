@@ -192,7 +192,6 @@ import {
 import {
   chooseMaterialEdit,
   type LaserModule,
-  laserProblem,
   MATERIALS,
   type Material,
   type ModuleKind,
@@ -549,6 +548,7 @@ import {
   moveLayerEdit,
   PRESET_ACTIONS,
   removeLayerEdit,
+  typedLaser,
 } from "./layers.ts";
 import { type LiveStats, layerSize, NO_STATS } from "./live-frame.ts";
 import type { LiveAnswer, LiveMessage } from "./live-player.ts";
@@ -9202,28 +9202,22 @@ layerList.addEventListener("click", (event) => {
 layerList.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
   const id = layerIdOf(select);
-  // What the laser does on the layer: the three values together, or none where all
-  // are empty.
+  // What the laser does on the layer: the values shown together, over those that its
+  // module doesn't show, or none where all are empty.
   if (current && id && select.dataset.act?.startsWith("laser-")) {
     const row = select.closest(".laser") as HTMLElement;
-    const read = (key: string) =>
-      row
-        .querySelector<HTMLInputElement>(`[name="laser-${key}"]`)
-        ?.value.trim() ?? "";
-    const typed = ["power", "speed", "passes"].map(read);
-    if (typed.every((value) => value === "")) {
-      void commit(layerPatchEdit(current, id, { laser: undefined }));
-      return;
-    }
-    const [power, speed, passes] = typed.map(
-      (value) => parseMm(value) ?? Number.NaN,
+    const typed = Object.fromEntries(
+      [
+        ...row.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+          '[name^="laser-"]',
+        ),
+      ].map((field) => [field.name.slice("laser-".length), field.value]),
     );
-    const laser = {
-      power: power as number,
-      speed: Number.isNaN(speed as number) ? 100 : (speed as number),
-      passes: Number.isNaN(passes as number) ? 1 : (passes as number),
-    };
-    if (laserProblem(laser)) {
+    const laser = typedLaser(
+      typed,
+      current.layers.find((layer) => layer.id === id)?.laser,
+    );
+    if (laser === null) {
       select.setAttribute("aria-invalid", "true");
       select.title = text("refused.laser");
       return;

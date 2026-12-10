@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
-import { layerPatchEdit, layerRows } from "../src/renderer/layers.ts";
+import {
+  layerPatchEdit,
+  layerRows,
+  typedLaser,
+} from "../src/renderer/layers.ts";
 import { stepLabel } from "../src/renderer/step-labels.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
@@ -19,6 +23,10 @@ import {
   chooseMaterialEdit,
   DEFAULT_MODULES,
   isModule,
+  laserFields,
+  laserKey,
+  laserOnly,
+  laserProblem,
   MATERIALS,
   type Material,
   materialEdit,
@@ -51,7 +59,7 @@ const material = (id: string) =>
 const PLYWOOD = material("plywood-3");
 const ACRYLIC = material("acrylic-3");
 const DIODE_CUT = { power: 100, speed: 20, passes: 3 };
-const DIODE_AREA = { power: 55, speed: 550, passes: 1 };
+const DIODE_AREA = { power: 55, speed: 550, passes: 1, lines: 140 };
 
 /** The welcome drawing on the artboard of the X1, with what else is given. */
 function onX1(...operations: unknown[]): Document {
@@ -387,6 +395,14 @@ describe("the laser modules of the X1", () => {
       engrave: "20@blue",
     });
     assert.deepEqual(refused, ["cutModule"]);
+    assert.deepEqual(
+      checkSettings(DEFAULT_SETTINGS, {
+        cutModule: "20@blue",
+        scoreModule: "x",
+        engraveModule: "x",
+      }).refused,
+      ["scoreModule", "engraveModule"],
+    );
   });
 
   it("show in the layers panel on the X1, each layer's chosen", () => {
@@ -517,5 +533,251 @@ describe("the chat's tools of the laser modules", () => {
       listed.materials.find((each) => each.id === "plywood-3")?.modules,
       PLYWOOD.modules,
     );
+  });
+});
+
+describe("what the X1 engraves by on each module", () => {
+  it("are the values that xTool Studio's own panel shows", () => {
+    assert.deepEqual(laserFields("engrave-raster", "55@co2"), [
+      "power",
+      "speed",
+      "lines",
+      "passes",
+    ]);
+    // A picture on the diode: by its dots where the galvo swings, as it does unless
+    // told, and by speed and lines where it shines straight down.
+    assert.deepEqual(laserFields("engrave-raster", "20@blue"), [
+      "beam",
+      "power",
+      "dot",
+      "dpi",
+      "passes",
+    ]);
+    assert.deepEqual(laserFields("engrave-raster", "20@blue", "vertical"), [
+      "beam",
+      "power",
+      "speed",
+      "lines",
+      "passes",
+    ]);
+    assert.deepEqual(laserFields("engrave-raster", "30@red", "vertical"), [
+      "power",
+      "dot",
+      "dpi",
+      "passes",
+    ]);
+    // Text and areas: by speed and lines per cm on every module.
+    assert.deepEqual(laserFields("engrave-vector", "55@co2"), [
+      "power",
+      "speed",
+      "lines",
+      "passes",
+    ]);
+    assert.deepEqual(laserFields("engrave-vector", "20@blue"), [
+      "beam",
+      "power",
+      "speed",
+      "lines",
+      "passes",
+    ]);
+    assert.deepEqual(laserFields("cut", "20@blue"), [
+      "power",
+      "speed",
+      "passes",
+    ]);
+  });
+
+  it("are checked, kept alone and compared", () => {
+    const base = { power: 50, speed: 100, passes: 1 };
+    assert.equal(
+      laserProblem({ ...base, lines: 140, dpi: 500, dot: 120 }),
+      null,
+    );
+    assert.match(laserProblem({ ...base, lines: 900 }) ?? "", /lines/);
+    assert.match(laserProblem({ ...base, dpi: 2000 }) ?? "", /per inch/);
+    assert.match(laserProblem({ ...base, dot: 20 }) ?? "", /µs/);
+    assert.match(laserProblem({ ...base, beam: "sideways" }) ?? "", /beam/);
+    assert.deepEqual(
+      laserOnly({
+        ...base,
+        lines: undefined,
+        beam: "vertical",
+        other: 1,
+      } as never),
+      { ...base, beam: "vertical" },
+    );
+    assert.equal(laserKey(undefined), "");
+    assert.notEqual(laserKey(base), laserKey({ ...base, lines: 140 }));
+    assert.equal(
+      materialFrom({
+        id: "own-cork",
+        name: { en: "Cork", de: "Kork" },
+        thickness: 2,
+        laser: { "engrave-vector": { ...base, lines: 120, beam: "swing" } },
+      })?.laser["engrave-vector"]?.beam,
+      "swing",
+    );
+  });
+
+  it("go to xTool Studio, and come back from it", () => {
+    const picture = { power: 84, speed: 100, passes: 1, dot: 120, dpi: 300 };
+    const document = onX1(
+      {
+        type: "update-layer",
+        id: "layer-1",
+        patch: {
+          process: "engrave-raster",
+          module: "20@blue",
+          laser: { ...picture, beam: "swing" },
+        },
+      },
+      {
+        type: "update-layer",
+        id: "engrave",
+        patch: {
+          laser: { ...DIODE_AREA, beam: "vertical" },
+        },
+      },
+    );
+    const files = unpack(documentXs(document, "Plate", 1, ids, DIODE).bytes);
+    const values = Object.values(
+      (
+        files["profiles.json"] as {
+          profiles: Record<
+            string,
+            { processingType: string; values: Record<string, unknown> }
+          >;
+        }
+      ).profiles,
+    ).map((profile) => profile.values);
+    assert.ok(
+      values.some(
+        (each) =>
+          each.dotDuration === 120 &&
+          each.dpi === 300 &&
+          each.galvoLightMode === "fourAxis" &&
+          each.power === 84,
+      ),
+      JSON.stringify(values),
+    );
+    assert.ok(
+      values.some(
+        (each) => each.density === 140 && each.galvoLightMode === "vertical",
+      ),
+      JSON.stringify(values),
+    );
+    // The CO2 has no beam to choose.
+    const co2 = unpack(
+      documentXs(
+        onX1({
+          type: "update-layer",
+          id: "engrave",
+          patch: { laser: { ...DIODE_AREA, beam: "vertical" } },
+        }),
+        "Plate",
+        1,
+        ids,
+      ).bytes,
+    );
+    assert.doesNotMatch(JSON.stringify(co2["profiles.json"]), /galvoLightMode/);
+    assert.match(JSON.stringify(co2["profiles.json"]), /"density":140/);
+    const read = readXs(documentXs(document, "Plate", 1, ids, DIODE).bytes);
+    assert.deepEqual(
+      read.document.layers.map((layer) => [layer.process, layer.laser]),
+      [
+        ["engrave-raster", { ...picture, beam: "swing" }],
+        ["engrave-vector", { ...DIODE_AREA, beam: "vertical" }],
+      ],
+    );
+  });
+
+  it("are typed in the layers panel as the module shows them", () => {
+    const picture = onX1(withMaterial(PLYWOOD), {
+      type: "update-layer",
+      id: "engrave",
+      patch: {
+        process: "engrave-raster",
+        laser: { power: 84, speed: 100, passes: 1, dot: 120, dpi: 300 },
+      },
+    });
+    const rows = layerRows(
+      picture,
+      textOf("de"),
+      undefined,
+      MATERIALS,
+      false,
+      DIODE,
+    );
+    assert.match(
+      rows,
+      /data-act="laser-beam"[^>]*aria-label="Strahlausgabe von Engrave"[\s\S]*<option value="swing" selected>Schwingend<\/option>/,
+    );
+    assert.match(
+      rows,
+      /name="laser-dot" value="120"[^>]*aria-label="Punktdauer von Engrave"/,
+    );
+    assert.match(rows, /name="laser-dpi" value="300"/);
+    assert.doesNotMatch(
+      rows.slice(
+        rows.indexOf('data-layer="engrave"'),
+        rows.indexOf('data-layer="layer-1"'),
+      ),
+      /name="laser-speed"/,
+    );
+    // Promptline's other machines: power, speed and passes.
+    assert.doesNotMatch(layerRows(welcomeDocument()), /laser-lines|laser-beam/);
+    const before = { power: 84, speed: 100, passes: 1, dot: 120, dpi: 300 };
+    assert.deepEqual(
+      typedLaser(
+        { beam: "swing", power: "80", dot: "150", dpi: "", passes: "2" },
+        before,
+      ),
+      { power: 80, speed: 100, passes: 2, dot: 150, beam: "swing" },
+    );
+    assert.deepEqual(
+      typedLaser(
+        { power: "50", speed: "", passes: "", lines: "120" },
+        undefined,
+      ),
+      { power: 50, speed: 100, passes: 1, lines: 120 },
+    );
+    assert.equal(typedLaser({ power: "", dot: "" }, before), undefined);
+    assert.equal(typedLaser({ power: "50", dot: "10" }, before), null);
+    assert.equal(typedLaser({ power: "x" }, undefined), null);
+    // A power left empty beside other values is wrong.
+    assert.equal(typedLaser({ power: "", speed: "100" }, undefined), null);
+  });
+
+  it("are set by the chat", () => {
+    const space = {
+      history: new History(onX1()),
+      client: "Test agent",
+      changed: () => {},
+    };
+    const tool = TOOLS.find((each) => each.name === "update_layer");
+    tool?.run(
+      space as Workspace,
+      {
+        id: "engrave",
+        process: "engrave-raster",
+        module: "20@blue",
+        laser: {
+          power: 84,
+          speed: 100,
+          passes: 1,
+          dot: 120,
+          dpi: 300,
+          beam: "swing",
+        },
+      } as never,
+    );
+    assert.deepEqual(space.history.document.layers[1]?.laser, {
+      power: 84,
+      speed: 100,
+      passes: 1,
+      dot: 120,
+      dpi: 300,
+      beam: "swing",
+    });
   });
 });

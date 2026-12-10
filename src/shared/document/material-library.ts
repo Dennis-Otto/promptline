@@ -15,6 +15,8 @@ import {
   LASER_MODULES,
   type Laser,
   type LaserModule,
+  laserKey,
+  laserOnly,
   laserProblem,
   MATERIALS,
   type Material,
@@ -137,8 +139,7 @@ function laserFrom(raw: unknown): Laser | null {
   if (laserProblem(raw)) {
     return null;
   }
-  const { power, speed, passes } = raw as Laser;
-  return { power, speed, passes };
+  return laserOnly(raw as Laser);
 }
 
 /** Whether a kerf is one that a layer takes. */
@@ -897,10 +898,5 @@ export function layerModuleEdit(
 }
 
 function sameLaser(one: Laser, two: Laser | undefined): boolean {
-  return (
-    two !== undefined &&
-    one.power === two.power &&
-    one.speed === two.speed &&
-    one.passes === two.passes
-  );
+  return two !== undefined && laserKey(one) === laserKey(two);
 }

@@ -83,7 +83,21 @@ export function isModule(value: unknown): value is LaserModule {
   return LASER_MODULES.includes(value as LaserModule);
 }
 
-/** What the laser does on a layer: its power, its speed and how often it runs. */
+/**
+ * How the galvo of the X1 guides a module other than the CO2 where it engraves, xTool
+ * Studio's *Strahlausgabe*: "swing", its *Schwingende Ausgabe*, the mirrors swinging
+ * for quick small patterns, or "vertical", its *Vertikale Ausgabe*, the beam straight
+ * down for large areas.
+ */
+export const BEAMS = ["swing", "vertical"] as const;
+export type Beam = (typeof BEAMS)[number];
+
+/**
+ * What the laser does on a layer: its power, its speed and how often it runs, and
+ * where it engraves on the X1 what xTool Studio asks of that: the lines per cm, and of
+ * a picture on another module than the CO2 its dots, how many to the inch and how long
+ * the laser rests on each, and the beam of the galvo.
+ */
 export interface Laser {
   /** The power in percent, from 1 to 100. */
   readonly power: number;
@@ -91,6 +105,89 @@ export interface Laser {
   readonly speed: number;
   /** How often the laser runs over it, from 1 to 50. */
   readonly passes: number;
+  /** The lines per cm of an engraving, xTool Studio's *Linien pro cm*, from 1 to 800. */
+  readonly lines?: number | undefined;
+  /** The dots per inch of a picture, from 1 to 1270. */
+  readonly dpi?: number | undefined;
+  /** How long the laser rests on each dot of a picture, in µs, from 40 to 3000. */
+  readonly dot?: number | undefined;
+  /** How the galvo guides the beam where it engraves. */
+  readonly beam?: Beam | undefined;
+}
+
+/** A value of a laser, as the layers panel and xTool Studio's own panel show them. */
+export type LaserField =
+  | "power"
+  | "speed"
+  | "passes"
+  | "lines"
+  | "dpi"
+  | "dot"
+  | "beam";
+
+/**
+ * The values that the X1 takes for a process on a module, as xTool Studio's own panel
+ * shows them. A picture on the diode, the fiber, the UV or the MOPA goes by its dots,
+ * how long the laser rests on each and how many to the inch, where the galvo swings;
+ * by its speed and lines per cm where the diode shines straight down, as the CO2
+ * engraves every picture. An area goes by speed and lines per cm on every module.
+ * The beam is the diode's choice for pictures, and every module's but the CO2's for
+ * areas.
+ */
+export function laserFields(
+  process: Process,
+  module: LaserModule,
+  beam?: Beam,
+): readonly LaserField[] {
+  const co2 = module === DEFAULT_MODULE;
+  if (process === "engrave-raster") {
+    const diode = module === "20@blue";
+    const dots = !co2 && !(diode && beam === "vertical");
+    return [
+      ...(diode ? (["beam"] as const) : []),
+      "power",
+      ...(dots ? (["dot", "dpi"] as const) : (["speed", "lines"] as const)),
+      "passes",
+    ];
+  }
+  if (process === "engrave-vector") {
+    return [
+      ...(co2 ? [] : (["beam"] as const)),
+      "power",
+      "speed",
+      "lines",
+      "passes",
+    ];
+  }
+  return ["power", "speed", "passes"];
+}
+
+const LASER_KEYS = [
+  "power",
+  "speed",
+  "passes",
+  "lines",
+  "dpi",
+  "dot",
+  "beam",
+] as const;
+
+/** The values of a laser alone, without any other key or one left undefined. */
+export function laserOnly(
+  laser: {
+    readonly [Key in keyof Laser]?: Laser[Key] | undefined;
+  },
+): Laser {
+  return Object.fromEntries(
+    LASER_KEYS.flatMap((key) =>
+      laser[key] === undefined ? [] : [[key, laser[key]]],
+    ),
+  ) as unknown as Laser;
+}
+
+/** A key of the values of a laser, the same for the same values; empty for none. */
+export function laserKey(laser: Laser | undefined): string {
+  return laser ? LASER_KEYS.map((key) => laser[key] ?? "").join(" ") : "";
 }
 
 /** Why the values of a laser are wrong, or null where they are right. */
@@ -106,6 +203,24 @@ export function laserProblem(raw: unknown): string | null {
   }
   if (!(Number.isInteger(laser.passes) && within(laser.passes, 1, 50))) {
     return "it runs 1 to 50 times";
+  }
+  const whole = (value: unknown, low: number, high: number) =>
+    value === undefined ||
+    (Number.isInteger(value) && within(value, low, high));
+  if (!whole(laser.lines, 1, 800)) {
+    return "its lines are 1 to 800 per cm";
+  }
+  if (!whole(laser.dpi, 1, 1270)) {
+    return "its dots are 1 to 1270 per inch";
+  }
+  if (!whole(laser.dot, 40, 3000)) {
+    return "it rests 40 to 3000 µs on a dot";
+  }
+  if (
+    laser.beam !== undefined &&
+    !(BEAMS as readonly unknown[]).includes(laser.beam)
+  ) {
+    return "its beam swings or shines straight down";
   }
   return null;
 }
@@ -170,16 +285,19 @@ const at = (power: number, speed: number, passes = 1): Laser => ({
 /**
  * Where a soft plywood of 3 mm starts on the X1's diode of 20 W, as xTool's own project
  * of the X1 (Tutorial-X1-Box-Blue) has it for basswood plywood: a line at 70 % and
- * 120 mm/s, an area at 55 % and 550 mm/s, a cut at full power and 20 mm/s three times.
- * xTool keeps the values of its other materials for the diode behind a login, so the
- * others have none here: their layers keep their values, which a test grid checks.
+ * 120 mm/s, an area at 55 % and 550 mm/s with 140 lines per cm, a cut at full power and
+ * 20 mm/s three times. A picture takes the values of the area with the beam straight
+ * down, which xTool Studio engraves by speed and lines as it does an area; the project
+ * has no picture. xTool keeps the values of its other materials for the diode behind a
+ * login, so the others have none here: their layers keep their values, which a test
+ * grid checks.
  */
 const DIODE_PLY_3 = {
   "20@blue": {
     cut: at(100, 20, 3),
     score: at(70, 120),
-    "engrave-vector": at(55, 550),
-    "engrave-raster": at(55, 550),
+    "engrave-vector": { ...at(55, 550), lines: 140 },
+    "engrave-raster": { ...at(55, 550), lines: 140, beam: "vertical" },
   },
 } as const;
 

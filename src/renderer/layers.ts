@@ -35,8 +35,14 @@ import {
   presetsOf,
 } from "../shared/document/material-library.ts";
 import {
+  BEAMS,
   DEFAULT_MODULES,
   LASER_MODULES,
+  type Laser,
+  type LaserField,
+  laserFields,
+  laserOnly,
+  laserProblem,
   MATERIALS,
   type Material,
   MODULE_NAMES,
@@ -61,6 +67,7 @@ import {
 } from "../shared/document/operations.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
+import { parseMm } from "./inspector.ts";
 import { copiesEdit, copyOf } from "./tools/edit.ts";
 import type { Edit } from "./tools/shapes.ts";
 
@@ -287,23 +294,29 @@ export function layerRows(
         (MATERIAL_PROCESSES as readonly Process[]).includes(layer.process)
           ? presetSelectHtml(layer, material, text, modules)
           : "") +
-        (x1 && moduleKind(layer.process)
-          ? `<select class="module" data-act="module" aria-label="${escapeHtml(text("layers.moduleOf", { name: layer.name }))}" title="${escapeHtml(text("layers.moduleHint"))}">` +
-            LASER_MODULES.map(
-              (module) =>
-                `<option value="${module}"${module === moduleOf(layer, modules) ? " selected" : ""}>${escapeHtml(MODULE_NAMES[module])}</option>`,
-            ).join("") +
-            "</select>"
-          : "") +
-        // What the laser does on it: power, speed and passes, which go to xTool Studio.
+        // What the laser does on it, which goes to xTool Studio: on the X1 first the
+        // module that runs it, then the values that xTool Studio shows for its process on
+        // that module, such as the dots of a picture on the diode.
         (layer.process === "none"
           ? ""
           : `<span class="laser" title="${escapeHtml(text("layers.laserHint"))}">` +
-            (["power", "speed", "passes"] as const)
-              .map(
-                (key) =>
-                  `<label><input data-act="laser-${key}" name="laser-${key}" value="${layer.laser ? escapeHtml(String(layer.laser[key])) : ""}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text(`layers.${key}Of`, { name: layer.name }))}"><span class="unit">${key === "power" ? "%" : key === "speed" ? "mm/s" : "×"}</span></label>`,
-              )
+            (x1 && moduleKind(layer.process)
+              ? `<select class="module" data-act="module" aria-label="${escapeHtml(text("layers.moduleOf", { name: layer.name }))}" title="${escapeHtml(text("layers.moduleHint"))}">` +
+                LASER_MODULES.map(
+                  (module) =>
+                    `<option value="${module}"${module === moduleOf(layer, modules) ? " selected" : ""}>${escapeHtml(MODULE_NAMES[module])}</option>`,
+                ).join("") +
+                "</select>"
+              : "") +
+            (x1
+              ? laserFields(
+                  layer.process,
+                  moduleOf(layer, modules),
+                  layer.laser?.beam,
+                )
+              : (["power", "speed", "passes"] as const)
+            )
+              .map((key) => laserFieldHtml(layer, key, text))
               .join("") +
             "</span>") +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
@@ -312,6 +325,69 @@ export function layerRows(
       );
     })
     .join("");
+}
+
+/** The units of the values of a laser, after their fields. */
+const LASER_UNITS: Readonly<Record<Exclude<LaserField, "beam">, string>> = {
+  power: "%",
+  speed: "mm/s",
+  passes: "×",
+  lines: "/cm",
+  dpi: "DPI",
+  dot: "µs",
+};
+
+/** The field of a value of the laser of a layer: the beam as a menu, the others typed. */
+function laserFieldHtml(layer: Layer, key: LaserField, text: Text): string {
+  const label = escapeHtml(text(`layers.${key}Of`, { name: layer.name }));
+  if (key === "beam") {
+    const beam = layer.laser?.beam ?? "swing";
+    return (
+      `<select class="beam" data-act="laser-beam" name="laser-beam" aria-label="${label}" title="${escapeHtml(text("layers.beamHint"))}">` +
+      BEAMS.map(
+        (each) =>
+          `<option value="${each}"${each === beam ? " selected" : ""}>${escapeHtml(text(`layers.beam.${each}`))}</option>`,
+      ).join("") +
+      "</select>"
+    );
+  }
+  const value = layer.laser?.[key];
+  return `<label><input data-act="laser-${key}" name="laser-${key}" value="${value === undefined ? "" : escapeHtml(String(value))}" placeholder="–" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${label}"><span class="unit">${LASER_UNITS[key]}</span></label>`;
+}
+
+/**
+ * The values of a laser as the fields of a layer give them, each by its name: those
+ * shown over the layer's own that its module doesn't show, such as the speed of a
+ * picture that the diode engraves by its dots. Undefined where every value shown is
+ * empty, which takes the laser away; null where one is wrong.
+ */
+export function typedLaser(
+  typed: Readonly<Partial<Record<LaserField, string>>>,
+  before: Laser | undefined,
+): Laser | null | undefined {
+  const numbers = (
+    ["power", "speed", "passes", "lines", "dpi", "dot"] as const
+  ).filter((key) => typed[key] !== undefined);
+  if (numbers.every((key) => typed[key]?.trim() === "")) {
+    return undefined;
+  }
+  const read = (key: (typeof numbers)[number]) => {
+    const value = typed[key]?.trim();
+    if (value === undefined) {
+      return before?.[key];
+    }
+    return value === "" ? undefined : (parseMm(value) ?? Number.NaN);
+  };
+  const laser = laserOnly({
+    power: read("power") ?? Number.NaN,
+    speed: read("speed") ?? 100,
+    passes: read("passes") ?? 1,
+    lines: read("lines"),
+    dpi: read("dpi"),
+    dot: read("dot"),
+    beam: (typed.beam as Laser["beam"]) ?? before?.beam,
+  });
+  return laserProblem(laser) === null ? laser : null;
 }
 
 function layerOrNull(document: Document, id: Id): Layer | null {
