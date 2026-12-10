@@ -161,6 +161,7 @@ from blueprint.site_check import annotation as site_annotation
 from blueprint.site_check import check as check_site
 from blueprint.site_check import map_rule
 from blueprint.stale_runs import cancel_stale_runs
+from blueprint.unreleased import close_unreleased
 from blueprint.update import SOURCE, Outdated, update_pull_request
 from blueprint.vex import openvex
 from blueprint.workflows import COMMAND as REGISTER_COMMAND
@@ -274,8 +275,8 @@ def ownership_command(arguments: argparse.Namespace, root: Path) -> int:
     try:
         listing = arguments.changed.read_bytes()
         part_diff = (
-            arguments.contributing_diff.read_text(encoding="utf-8", errors="replace")
-            if arguments.contributing_diff
+            arguments.parts_diff.read_text(encoding="utf-8", errors="replace")
+            if arguments.parts_diff
             else ""
         )
     except OSError as error:
@@ -1370,7 +1371,8 @@ def advisories_command(arguments: argparse.Namespace, root: Path) -> int:
             "No osv-scanner.toml accepts a version with every advisory, and "
             f"{advisories.PRESET} has no rule."
         )
-    # Only a note: the weekly run of OSV-Scanner warns and opens the issue.
+    # Only a note: the job dependabot alerts of the Release workflow warns and opens
+    # the issue.
     day = dependabot.today()
     for soon in ending.ending(ending.dated(root), day):
         print(f"Ends soon: {ending.line(soon, day)}")
@@ -2366,6 +2368,16 @@ def add_changelog_parsers(
         "into its description, for release-please, which might not parse its squash "
         "commit (the release bot)",
     )
+    unreleased_parser = commands.add_parser(
+        "unreleased-fixes",
+        help="close each issue labeled fixed-in-next-release whose every fix makes no "
+        "release, such as a docs or chore change, after the issue lifecycle",
+    )
+    unreleased_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="only say which issues the bot would close",
+    )
     release_parser = commands.add_parser(
         "release", help="the release pull request, for the release bot"
     )
@@ -2544,10 +2556,11 @@ def add_ownership_parser(
         "changed", type=Path, help="the file with the output of git diff -z --name-only"
     )
     parser.add_argument(
-        "--contributing-diff",
+        "--parts-diff",
         type=Path,
-        help="the file with the git diff of CONTRIBUTING.md: a change that stays "
-        "between the two marked lines of one of its parts belongs to the project",
+        help="the file with the git diff of the files with parts of the project, "
+        "CONTRIBUTING.md and SUPPORT.md: a change that stays between the two marked "
+        "lines of one of their parts belongs to the project",
     )
     parser.add_argument("--branch", default="", help="the head branch")
     parser.add_argument("--head-repo", default="", help="the repository of the branch")
@@ -3828,6 +3841,12 @@ def main(
             return 0
         if arguments.command == "release":
             return release_command(api, repo, arguments, root)
+        if arguments.command == "unreleased-fixes":
+            closing = close_unreleased(api, repo, root, dry_run=arguments.dry_run)
+            for warning in closing.warnings:
+                print(warning, file=sys.stderr)
+            print("\n".join(closing.summary))
+            return 1 if closing.warnings else 0
         if arguments.command == "workflows":
             print(register_workflows(api, repo))
             return 0
