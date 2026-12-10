@@ -17,6 +17,7 @@ import {
   pictureAddress,
 } from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
+import type { SketchFrame } from "../../shared/sketch.ts";
 import { escapeHtml } from "../html.ts";
 import {
   fileSizeText,
@@ -256,8 +257,38 @@ export function sketchSvg(
   canvas: PhoneCanvas,
   width: number,
   height: number,
+  frame: SketchFrame = {
+    x: 0,
+    y: 0,
+    width: canvas.width,
+    height: canvas.height,
+  },
 ): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><style>[stroke]:not([stroke="none"]){vector-effect:non-scaling-stroke;stroke-width:1.5px}</style><rect width="${canvas.width}" height="${canvas.height}" fill="#ffffff"/><g>${canvas.svg}</g></svg>`;
+  const { x, y } = frame;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${frame.width} ${frame.height}"><style>[stroke]:not([stroke="none"]){vector-effect:non-scaling-stroke;stroke-width:1.5px}</style><rect${x === 0 && y === 0 ? "" : ` x="${x}" y="${y}"`} width="${frame.width}" height="${frame.height}" fill="#ffffff"/><g>${canvas.svg}</g></svg>`;
+}
+
+/** The plate, counted from 0, that a plate of the canvas is, as a frame of the sketch. */
+export function plateFrame(canvas: PhoneCanvas, at: number): SketchFrame {
+  return {
+    x: at * (canvas.width + PLATE_SPACE),
+    y: 0,
+    width: canvas.width,
+    height: canvas.height,
+  };
+}
+
+/** The plate that the middle of the view shows, counted from 0, which a sketch takes first. */
+export function plateInView(
+  view: View,
+  box: { readonly width: number; readonly height: number },
+  canvas: PhoneCanvas,
+): number {
+  const middle = (box.width / 2 - view.x) / view.scale;
+  const at = Math.floor(
+    (middle + PLATE_SPACE / 2) / (canvas.width + PLATE_SPACE),
+  );
+  return Math.min(Math.max(at, 0), (canvas.plates ?? 1) - 1);
 }
 
 /** The canvas as it looks lasered: the picture of the window over the artboard, which a new version loads anew. */

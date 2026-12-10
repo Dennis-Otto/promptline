@@ -1178,6 +1178,17 @@ body[data-paired="false"] .tabs {
   color: var(--text);
   font: inherit;
 }
+/* Which plate shows behind the sketch, of a drawing of several. */
+.sketch-place {
+  height: 34px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--agent);
+  color: var(--text);
+  font: inherit;
+}
 .sketch-foot .alert-buttons {
   display: flex;
   gap: 8px;

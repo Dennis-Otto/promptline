@@ -6,6 +6,7 @@
  * picture shows, so that the agent finds the place in mm of what the user drew. Plain
  * functions and values, so that the window, the phone and the tests share them.
  */
+import { MAX_PLATES } from "./document/model.ts";
 
 /** What draws on the pad: the pen by hand, a straight line, a rectangle, an ellipse, or the eraser. */
 export type SketchTool = "pen" | "line" | "rect" | "ellipse" | "eraser";
@@ -198,10 +199,13 @@ export interface SketchFrame {
 
 /**
  * What goes with the picture of a sketch: the part of the artboard that its background
- * shows, whose corners are those of the picture; null for a sketch on blank paper.
+ * shows, whose corners are those of the picture; null for a sketch on blank paper. A
+ * sketch on a plate that the user chose says which, counted from 0, and its frame is
+ * that plate, in mm of the canvas, where the plates lie side by side.
  */
 export interface SketchNote {
   readonly frame: SketchFrame | null;
+  readonly plate?: number;
 }
 
 /** The view of the canvas, as src/renderer/canvas/view.ts has it: pixels a mm, and where the origin lies. */
@@ -259,7 +263,7 @@ const fits = (value: unknown, least: number): value is number =>
 
 /** The note of a sketch that the page or the phone sent; null where it is none. */
 export function sketchNoteOf(raw: unknown): SketchNote | null {
-  const note = raw as { frame?: unknown } | null | undefined;
+  const note = raw as { frame?: unknown; plate?: unknown } | null | undefined;
   if (typeof note !== "object" || note === null) {
     return null;
   }
@@ -267,11 +271,16 @@ export function sketchNoteOf(raw: unknown): SketchNote | null {
     return { frame: null };
   }
   const frame = note.frame as Record<string, unknown> | undefined;
+  const plate = note.plate;
   return frame &&
     fits(frame.x, -MOST_MM) &&
     fits(frame.y, -MOST_MM) &&
     fits(frame.width, Number.MIN_VALUE) &&
-    fits(frame.height, Number.MIN_VALUE)
+    fits(frame.height, Number.MIN_VALUE) &&
+    (plate === undefined ||
+      (Number.isInteger(plate) &&
+        (plate as number) >= 0 &&
+        (plate as number) < MAX_PLATES))
     ? {
         frame: {
           x: frame.x,
@@ -279,6 +288,7 @@ export function sketchNoteOf(raw: unknown): SketchNote | null {
           width: frame.width,
           height: frame.height,
         },
+        ...(plate === undefined ? {} : { plate: plate as number }),
       }
     : null;
 }
@@ -314,7 +324,11 @@ function placeOf(sketch: SentSketch): string {
   const pixel = sketch.size
     ? ` One pixel of it is ${Number((frame.width / sketch.size.width).toPrecision(3))} mm.`
     : "";
-  return `- ${sketch.path}: over a faint picture of the drawing as the canvas showed it, which shows where the strokes lie and is no part of the sketch. Its left edge lies at x = ${mm(frame.x)} mm and its right edge at x = ${mm(frame.x + frame.width)} mm, its top at y = ${mm(frame.y)} mm and its bottom at y = ${mm(frame.y + frame.height)} mm of the artboard.${pixel}`;
+  const what =
+    sketch.note.plate === undefined
+      ? "the drawing as the canvas showed it"
+      : `plate ${sketch.note.plate + 1} of the drawing, all of it`;
+  return `- ${sketch.path}: over a faint picture of ${what}, which shows where the strokes lie and is no part of the sketch. Its left edge lies at x = ${mm(frame.x)} mm and its right edge at x = ${mm(frame.x + frame.width)} mm, its top at y = ${mm(frame.y)} mm and its bottom at y = ${mm(frame.y + frame.height)} mm of the ${sketch.note.plate === undefined ? "artboard" : "canvas, where the plates lie side by side"}.${pixel}`;
 }
 
 /**

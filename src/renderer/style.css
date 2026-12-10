@@ -4755,6 +4755,13 @@ body.resizing-sidebar {
   margin: 0;
 }
 
+/* Which part of the drawing shows behind the sketch, of a drawing of several plates. */
+#sketch-sheet .sketch-place {
+  width: auto;
+  max-width: 240px;
+  height: 28px;
+}
+
 #sketch-sheet .sketch-action {
   min-width: 88px;
   height: 28px;

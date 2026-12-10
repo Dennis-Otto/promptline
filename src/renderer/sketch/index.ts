@@ -27,17 +27,28 @@ import { sketchCursor } from "../cursors.ts";
 export interface SketchPad {
   /** The picture of the sketch as a PNG with its note; null where nothing is drawn. */
   picture(): Promise<{ data: Uint8Array; note: SketchNote } | null>;
+  /**
+   * Puts another part of the drawing behind the strokes, such as another plate: the
+   * paper takes its size, and the strokes stay where they lie on the paper.
+   */
+  setGround(ground: PadGround): void;
   /** Ends the pad, which lets go of the page. */
   close(): void;
 }
 
 /** What a pad draws on: its size in pixels, and the drawing behind it, where it has one. */
-export interface PadOptions {
+export interface PadGround {
   readonly width: number;
   readonly height: number;
   /** The picture of the part of the artboard that the frame names, as large as the pad. */
   readonly background: CanvasImageSource | null;
   readonly frame: SketchFrame | null;
+  /** The plate that the frame is, counted from 0, where the user chose one. */
+  readonly plate?: number;
+}
+
+/** The ground of a pad, and what it tells of its changes. */
+export interface PadOptions extends PadGround {
   /** Called after each change, with whether the pad is empty now. */
   readonly changed: (empty: boolean) => void;
 }
@@ -47,13 +58,17 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
   const paper = root.querySelector(".sketch-paper") as HTMLElement;
   const back = root.querySelector(".sketch-back") as HTMLCanvasElement;
   const ink = root.querySelector(".sketch-ink") as HTMLCanvasElement;
-  const { width, height } = options;
-  for (const layer of [back, ink]) {
-    layer.width = width;
-    layer.height = height;
-  }
-  paper.style.aspectRatio = `${width} / ${height}`;
-  paper.style.setProperty("--sketch-width", `${width}px`);
+  let ground: PadGround = options;
+  let { width, height } = options;
+  const size = () => {
+    for (const layer of [back, ink]) {
+      layer.width = width;
+      layer.height = height;
+    }
+    paper.style.aspectRatio = `${width} / ${height}`;
+    paper.style.setProperty("--sketch-width", `${width}px`);
+  };
+  size();
   const backContext = back.getContext("2d") as CanvasRenderingContext2D;
   const inkContext = ink.getContext("2d") as CanvasRenderingContext2D;
   let sketch: Sketch = EMPTY_SKETCH;
@@ -61,15 +76,15 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
   let tool: SketchTool = "pen";
   let color: string = SKETCH_COLORS.black;
   let lineWidth = 4;
-  let ground = options.background !== null;
+  let behind = options.background !== null;
 
   const paintBack = () => {
     backContext.globalAlpha = 1;
     backContext.fillStyle = "#ffffff";
     backContext.fillRect(0, 0, width, height);
-    if (ground && options.background) {
+    if (behind && ground.background) {
       backContext.globalAlpha = BACKGROUND_ALPHA;
-      backContext.drawImage(options.background, 0, 0, width, height);
+      backContext.drawImage(ground.background, 0, 0, width, height);
       backContext.globalAlpha = 1;
     }
   };
@@ -159,7 +174,7 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
         );
       }
     } else if (data.ground) {
-      ground = data.ground === "drawing";
+      behind = data.ground === "drawing";
       press("[data-ground]", button);
       paintBack();
     } else if (data.sketch === "undo") {
@@ -213,16 +228,44 @@ export function openPad(root: HTMLElement, options: PadOptions): SketchPad {
         );
         return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
       };
-      const behind = ground && options.frame !== null;
+      const shown = behind && ground.frame !== null;
+      const note: SketchNote = !shown
+        ? { frame: null }
+        : ground.plate === undefined
+          ? { frame: ground.frame }
+          : { frame: ground.frame, plate: ground.plate };
       try {
-        const data = await encode(behind);
-        return data
-          ? { data, note: { frame: behind ? options.frame : null } }
-          : null;
+        const data = await encode(shown);
+        return data ? { data, note } : null;
       } catch {
         const data = await encode(false);
         return data ? { data, note: { frame: null } } : null;
       }
+    },
+    setGround(next) {
+      // The strokes keep their place on the paper where its size changes.
+      const across = next.width / width;
+      const down = next.height / height;
+      if (across !== 1 || down !== 1) {
+        const moved = (stroke: Stroke): Stroke => ({
+          ...stroke,
+          points: stroke.points.map((point) => ({
+            x: point.x * across,
+            y: point.y * down,
+          })),
+        });
+        sketch = {
+          strokes: sketch.strokes.map(moved),
+          before: sketch.before.map((strokes) => strokes.map(moved)),
+        };
+        width = next.width;
+        height = next.height;
+        size();
+      }
+      ground = next;
+      paintBack();
+      changed();
+      showPointer();
     },
     close() {
       ink.removeEventListener("pointerenter", showPointer);

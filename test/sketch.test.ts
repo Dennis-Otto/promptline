@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { sketchSvg } from "../src/renderer/phone/view.ts";
+import {
+  plateFrame,
+  plateInView,
+  sketchSvg,
+} from "../src/renderer/phone/view.ts";
 import { sketchIcon, sketchSheetHtml } from "../src/renderer/sketch-sheet.ts";
 import { attachmentsOf } from "../src/shared/attachments.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -219,7 +223,14 @@ describe("where a sketch lies on the artboard", () => {
       frame,
     });
     assert.deepEqual(sketchNoteOf({ frame: null }), { frame: null });
+    // A sketch on a plate that the user chose names it, counted from 0.
+    assert.deepEqual(sketchNoteOf({ frame, plate: 2 }), { frame, plate: 2 });
+    assert.deepEqual(sketchNoteOf({ frame: null, plate: 2 }), { frame: null });
     for (const wrong of [
+      { frame, plate: -1 },
+      { frame, plate: 1.5 },
+      { frame, plate: 50 },
+      { frame, plate: "2" },
       null,
       undefined,
       "frame",
@@ -277,6 +288,18 @@ describe("what the agent reads of a sketch", () => {
     ]);
     assert.match(one, /^The user drew this sketch by hand/);
     assert.doesNotMatch(one, /One pixel/);
+    // A sketch on a plate says which, and that its place is in mm of the canvas.
+    const plate = withSketches("", [
+      {
+        path: "/a/Sketch.png",
+        note: { frame: { x: 320, y: 0, width: 300, height: 200 }, plate: 1 },
+        size: null,
+      },
+    ]);
+    assert.match(
+      plate,
+      /Sketch\.png: over a faint picture of plate 2 of the drawing, all of it, .* left edge lies at x = 320 mm and its right edge at x = 620 mm, its top at y = 0 mm and its bottom at y = 200 mm of the canvas, where the plates lie side by side\./,
+    );
   });
 
   it("refuses a file with a note that is no note, and keeps one with a note", () => {
@@ -334,6 +357,26 @@ describe("the pad of a sketch", () => {
     // Without a drawing to show behind, the pad has blank paper alone.
     assert.doesNotMatch(sketchSheetHtml(en, { drawing: false }), /data-ground/);
     assert.match(sketchSheetHtml(en, { drawing: false }), />Add to Chat</);
+    // Of a drawing of several plates, a choice of what shows behind: one is none.
+    assert.doesNotMatch(html, /data-sketch-place/);
+    const places = [
+      { value: "view", label: "What the canvas shows" },
+      { value: "0", label: "Plate 1" },
+      { value: "1", label: 'Plate 2 · Oak "<1>"' },
+    ];
+    const several = sketchSheetHtml(en, { drawing: true, places, place: "1" });
+    assert.match(
+      several,
+      /<select class="sketch-place" data-sketch-place aria-label="Which part of the drawing shows behind the sketch" title="Which part of the drawing shows behind the sketch"><option value="view">What the canvas shows<\/option><option value="0">Plate 1<\/option><option value="1" selected>Plate 2 · Oak &quot;&lt;1&gt;&quot;<\/option><\/select>/,
+    );
+    assert.doesNotMatch(
+      sketchSheetHtml(en, { drawing: true, places: places.slice(0, 1) }),
+      /data-sketch-place/,
+    );
+    assert.doesNotMatch(
+      sketchSheetHtml(en, { drawing: false, places }),
+      /data-sketch-place/,
+    );
   });
 
   it("draws the drawing of the phone as an SVG of its own behind the sketch", () => {
@@ -355,6 +398,36 @@ describe("the pad of a sketch", () => {
     assert.match(svg, /<rect x="10" y="10" width="50" height="40"/);
     // The photo of the bed stays out, as an SVG drawn as a picture can't load it.
     assert.doesNotMatch(svg, /api\/photo/);
+    // A plate of several: the part of the canvas where it lies.
+    const canvas = { width: 300, height: 200, plates: 3, svg: "", photo: null };
+    const second = plateFrame(canvas, 1);
+    assert.deepEqual(second, { x: 320, y: 0, width: 300, height: 200 });
+    const plate = sketchSvg(canvas, 600, 400, second);
+    assert.match(plate, /viewBox="320 0 300 200">/);
+    assert.match(
+      plate,
+      /<rect x="320" y="0" width="300" height="200" fill="#ffffff"\/>/,
+    );
+  });
+
+  it("takes first the plate that the middle of the phone's canvas shows", () => {
+    const canvas = { width: 300, height: 200, plates: 3, svg: "", photo: null };
+    const box = { width: 400, height: 800 };
+    // The middle of the box at x = 200 px: at a scale of 1, x = 200 - view.x mm.
+    assert.equal(plateInView({ scale: 1, x: 0, y: 0 }, box, canvas), 0);
+    assert.equal(plateInView({ scale: 1, x: -150, y: 0 }, box, canvas), 1);
+    assert.equal(plateInView({ scale: 2, x: -1000, y: 0 }, box, canvas), 1);
+    assert.equal(plateInView({ scale: 1, x: -5000, y: 0 }, box, canvas), 2);
+    assert.equal(plateInView({ scale: 1, x: 5000, y: 0 }, box, canvas), 0);
+    assert.equal(
+      plateInView({ scale: 1, x: -5000, y: 0 }, box, {
+        width: 300,
+        height: 200,
+        svg: "",
+        photo: null,
+      }),
+      0,
+    );
   });
 
   it("puts in the icons of Lucide as SVG", () => {

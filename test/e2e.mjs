@@ -7724,6 +7724,176 @@ async function stallSteps(page, app) {
 }
 
 /**
+ * The names of the plates and a sketch on any plate, as a user meets them with three
+ * plates: a double click on the second plate names it Eiche, which the bar and the
+ * tag over the plate show beside its number, and Escape keeps the old name of
+ * another; the sketch of the window offers each plate by its number and name, and a
+ * plate chosen keeps the strokes drawn. The paired phone shows the numbers and the
+ * name over the plates, and its sketch starts on the plate that its canvas shows and
+ * offers the others.
+ */
+async function plateNamesSteps(page, app) {
+  await page.dblclick('#plate-bar [data-plate="1"]');
+  await page.waitForSelector('#plate-bar .plate-name[data-plate-name="1"]');
+  await page.fill("#plate-bar .plate-name", "Eiche");
+  await page.press("#plate-bar .plate-name", "Enter");
+  await page.waitForFunction(
+    () =>
+      /^(Plate|Platte) 2 · Eiche$/.test(
+        document.querySelector('#plate-bar [data-plate="1"] b')?.textContent ??
+          "",
+      ),
+    null,
+    { timeout: 5_000 },
+  );
+  const named = await page.evaluate(async () => ({
+    names: (await window.app.document()).plateNames,
+    tag: document.querySelector('#plate-tags [data-plate="1"]')?.textContent,
+    first: document.querySelector('#plate-tags [data-plate="0"]')?.textContent,
+  }));
+  expect(
+    JSON.stringify(named.names) === '["","Eiche"]' &&
+      /^(Plate|Platte) 2 · Eiche$/.test(named.tag ?? "") &&
+      /^(Plate|Platte) 1$/.test(named.first ?? ""),
+    `Naming the second plate made ${JSON.stringify(named)}.`,
+  );
+  // Escape keeps the old name: the first plate stays without one.
+  await page.dblclick('#plate-bar [data-plate="0"]');
+  await page.waitForSelector('#plate-bar .plate-name[data-plate-name="0"]');
+  await page.fill("#plate-bar .plate-name", "Buche");
+  await page.press("#plate-bar .plate-name", "Escape");
+  await page.waitForSelector('#plate-bar button[data-plate="0"]');
+  expect(
+    JSON.stringify(
+      await page.evaluate(async () => (await window.app.document()).plateNames),
+    ) === '["","Eiche"]',
+    "Escape in the field of the name of a plate named it all the same.",
+  );
+  // The sketch of the window: what the canvas shows, or any plate, by its name.
+  await page.click('[data-panel="chat"]');
+  await page.click(".composer .sketch");
+  await page.waitForSelector("#sketch-sheet[open] [data-sketch-place]");
+  const places = await page.$$eval(
+    "#sketch-sheet [data-sketch-place] option",
+    (options) => options.map((option) => [option.value, option.textContent]),
+  );
+  expect(
+    places.length === 4 &&
+      places[0][0] === "view" &&
+      /^(Plate|Platte) 2 · Eiche$/.test(places[2][1]) &&
+      places[3][0] === "2",
+    `The sketch offers ${JSON.stringify(places)}.`,
+  );
+  const paper = await page.locator("#sketch-sheet .sketch-ink").boundingBox();
+  await page.mouse.move(
+    paper.x + paper.width * 0.3,
+    paper.y + paper.height * 0.3,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    paper.x + paper.width * 0.6,
+    paper.y + paper.height * 0.6,
+    {
+      steps: 5,
+    },
+  );
+  await page.mouse.up();
+  await page.selectOption("#sketch-sheet [data-sketch-place]", "1");
+  // The paper takes the shape of the plate, and the stroke stays on it.
+  await page.waitForFunction(
+    () => {
+      const ink = document.querySelector("#sketch-sheet .sketch-ink");
+      const data = ink
+        ?.getContext("2d")
+        ?.getImageData(0, 0, ink.width, ink.height).data;
+      let drawn = 0;
+      for (let at = 3; at < (data?.length ?? 0); at += 4) {
+        drawn += data[at] > 0 ? 1 : 0;
+      }
+      return drawn > 20;
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  expect(
+    !(await page.isDisabled('#sketch-sheet [data-sketch="send"]')),
+    "Choosing another plate for the sketch lost its stroke.",
+  );
+  await page.click('#sketch-sheet [data-sketch="cancel"]');
+  await page.waitForSelector("#sketch-sheet:not([open])", {
+    state: "attached",
+  });
+  const phone = await pairPhone(page, app);
+  if (!phone) {
+    console.log(
+      "The plates on the phone go untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests them.",
+    );
+    return;
+  }
+  try {
+    await phone.click('[data-tab="canvas"]');
+    await phone.waitForFunction(
+      () => document.querySelectorAll("#canvas .plate-tag").length === 3,
+      null,
+      { timeout: 10_000 },
+    );
+    const tags = await phone.$$eval("#canvas .plate-tag", (each) =>
+      each.map((tag) => ({
+        text: tag.textContent,
+        size: Number(tag.parentElement?.getAttribute("font-size")),
+        high: tag.getBoundingClientRect().height,
+        top: tag.getBoundingClientRect().top,
+      })),
+    );
+    const board = await phone.$eval("#canvas .artboard", (each) =>
+      each.getBoundingClientRect(),
+    );
+    expect(
+      /^(Plate|Platte) 1$/.test(tags[0].text) &&
+        /^(Plate|Platte) 2 · Eiche$/.test(tags[1].text) &&
+        tags.every((tag) => tag.size > 0 && tag.high > 8 && tag.high < 24) &&
+        tags[0].top >= board.top - 30 &&
+        tags[0].top < board.top,
+      `The phone names the plates ${JSON.stringify({ tags, top: board.top })}.`,
+    );
+    await phone.click('[data-tab="chat"]');
+    await phone.click("#composer .sketch-open");
+    await phone.waitForSelector("#sketch[open] [data-sketch-place]");
+    const onPhone = await phone.$$eval(
+      "#sketch [data-sketch-place] option",
+      (options) => ({
+        chosen: options.find((option) => option.selected)?.value,
+        names: options.map((option) => option.textContent),
+      }),
+    );
+    expect(
+      onPhone.names.length === 3 &&
+        /^(Plate|Platte) 2 · Eiche$/.test(onPhone.names[1]) &&
+        onPhone.chosen === "1",
+      `The sketch of the phone offers ${JSON.stringify(onPhone)}.`,
+    );
+    const pad = await phone.locator("#sketch .sketch-ink").boundingBox();
+    await phone.mouse.move(pad.x + pad.width * 0.3, pad.y + pad.height * 0.3);
+    await phone.mouse.down();
+    await phone.mouse.move(pad.x + pad.width * 0.6, pad.y + pad.height * 0.6, {
+      steps: 5,
+    });
+    await phone.mouse.up();
+    await phone.selectOption("#sketch [data-sketch-place]", "2");
+    await phone.waitForFunction(
+      () =>
+        document.querySelector("#sketch [data-sketch-place]")?.value === "2" &&
+        !document.querySelector('#sketch [data-sketch="send"]')?.disabled,
+      null,
+      { timeout: 5_000 },
+    );
+    await phone.click('#sketch [data-sketch="cancel"]');
+  } finally {
+    await unpairPhone(page, phone);
+  }
+}
+
+/**
  * Several plates, as a user goes: three parts that each take a plate of their own lie
  * on the artboard; Nest lays the second and the third onto plates beside it; the bar
  * of the plates shows three, each with its part; a click shows the second; the sheet
@@ -7999,6 +8169,7 @@ async function platesSteps(page, app) {
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 3,
   );
+  await plateNamesSteps(page, app);
   // Many plates scroll in their track, by the arrows at its ends and by the wheel, and
   // the rest of the status bar keeps its size: the shield of the check shrank to
   // nothing once.

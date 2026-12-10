@@ -304,6 +304,7 @@ import {
   formatNumber,
   type Locale,
   type MessageKey,
+  plateTitle,
   resolveLocale,
   type Text,
   textOf,
@@ -5172,16 +5173,32 @@ async function sketchBackground(
     return null;
   }
 }
-async function openSketch() {
-  const frame = sketchFrameNow();
-  // The paper as large as the window leaves room for, as wide and high as the view.
-  const size = padSize(frame ?? { width: 4, height: 3 }, {
+/** The paper as large as the window leaves room for, as wide and high as a frame. */
+function sketchSize(frame: { width: number; height: number }) {
+  return padSize(frame, {
     width: Math.max(240, Math.min(960, innerWidth - 96)),
     height: Math.max(180, Math.min(620, innerHeight - 230)),
   });
+}
+async function openSketch() {
+  const frame = sketchFrameNow();
+  const size = sketchSize(frame ?? { width: 4, height: 3 });
   const background = frame ? await sketchBackground(frame, size) : null;
+  // Of a drawing of several plates, what the canvas shows or a plate, all of it.
+  const plates = current ? platesOf(current) : 1;
   sketchForm.innerHTML = sketchSheetHtml(text, {
     drawing: background !== null,
+    places:
+      plates > 1
+        ? [
+            { value: "view", label: text("sketch.view") },
+            ...Array.from({ length: plates }, (_, at) => ({
+              value: String(at),
+              label: plateTitle(text, at, current?.plateNames?.[at]),
+            })),
+          ]
+        : [],
+    place: "view",
   });
   const add = sketchForm.querySelector(
     '[data-sketch="send"]',
@@ -5197,6 +5214,33 @@ async function openSketch() {
   });
   sketchSheet.showModal();
 }
+// Another part of the drawing behind the sketch: its strokes stay where they are on
+// the paper, which takes the shape of the part.
+sketchForm.addEventListener("change", async (event) => {
+  const select = (event.target as Element).closest<HTMLSelectElement>(
+    "[data-sketch-place]",
+  );
+  if (!(select && current && sketchPad)) {
+    return;
+  }
+  const pad = sketchPad;
+  const plate = select.value === "view" ? undefined : Number(select.value);
+  const frame =
+    plate === undefined ? sketchFrameNow() : plateBox(current, plate);
+  if (!frame) {
+    return;
+  }
+  const size = sketchSize(frame);
+  const background = await sketchBackground(frame, size);
+  if (pad === sketchPad) {
+    pad.setGround({
+      ...size,
+      background,
+      frame: background ? frame : null,
+      ...(plate === undefined ? {} : { plate }),
+    });
+  }
+});
 (composer.querySelector(".sketch") as HTMLElement).addEventListener(
   "click",
   () => void openSketch(),

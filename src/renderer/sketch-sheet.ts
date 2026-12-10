@@ -61,14 +61,24 @@ function iconButton(
   return `<button type="button" class="sketch-button" ${data} title="${label}" aria-label="${label}"${state}>${sketchIcon(icon)}</button>`;
 }
 
+/** A part of the drawing that the pad may show behind the strokes, such as a plate. */
+export interface SketchPlace {
+  readonly value: string;
+  readonly label: string;
+}
+
 /**
  * The pad as HTML: its bar, its paper of two layers, the background and the strokes,
  * and its buttons; the choice between the drawing behind and blank paper where the
- * drawing can show.
+ * drawing can show, and, for a drawing of several plates, which part of it shows.
  */
 export function sketchSheetHtml(
   text: Text,
-  options: { readonly drawing: boolean },
+  options: {
+    readonly drawing: boolean;
+    readonly places?: readonly SketchPlace[];
+    readonly place?: string;
+  },
 ): string {
   const tools = SKETCH_TOOLS.map((tool, at) =>
     iconButton(
@@ -95,6 +105,17 @@ export function sketchSheetHtml(
       `<button type="button" class="sketch-choice" data-ground="drawing" aria-pressed="true">${escapeHtml(text("sketch.drawing"))}</button>` +
       `<button type="button" class="sketch-choice" data-ground="blank" aria-pressed="false">${escapeHtml(text("sketch.blank"))}</button></div>`
     : "";
+  const places =
+    options.drawing && (options.places?.length ?? 0) > 1
+      ? `<select class="sketch-place" data-sketch-place aria-label="${escapeHtml(text("sketch.place"))}" title="${escapeHtml(text("sketch.place"))}">${(
+          options.places as readonly SketchPlace[]
+        )
+          .map(
+            (place) =>
+              `<option value="${escapeHtml(place.value)}"${place.value === options.place ? " selected" : ""}>${escapeHtml(place.label)}</option>`,
+          )
+          .join("")}</select>`
+      : "";
   return (
     `<div class="sketch-bar" role="toolbar" aria-label="${escapeHtml(text("sketch.tools"))}">` +
     `<div class="sketch-group">${tools}</div>` +
@@ -103,7 +124,7 @@ export function sketchSheetHtml(
     `<div class="sketch-group">${iconButton('data-sketch="undo"', text("sketch.undo"), Undo2)}${iconButton('data-sketch="clear"', text("sketch.clear"), Trash)}</div>` +
     `</div>` +
     `<div class="sketch-paper"><canvas class="sketch-back"></canvas><canvas class="sketch-ink" aria-label="${escapeHtml(text("sketch.paper"))}"></canvas></div>` +
-    `<div class="sketch-foot">${ground}` +
+    `<div class="sketch-foot">${ground}${places}` +
     `<div class="alert-buttons"><button type="button" class="sketch-action" data-sketch="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="sketch-action default" data-sketch="send" disabled>${escapeHtml(text("sketch.send"))}</button></div></div>`
   );
