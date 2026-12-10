@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.12.0](https://github.com/Dennis-Otto/promptline/compare/v1.11.0...v1.12.0) (2026-12-10)
+
+
+### Features
+
+* names for the plates, their numbers on the phone, and a sketch on any plate ([#366](https://github.com/Dennis-Otto/promptline/issues/366)) ([d668d04](https://github.com/Dennis-Otto/promptline/commit/d668d0426d2b670e8326131b1bc2d5ab4980f791))
+
 ## [1.11.0](https://github.com/Dennis-Otto/promptline/compare/v1.10.0...v1.11.0) (2026-12-10)
 
 ### Added
