@@ -9,10 +9,14 @@ requests when there is none.
 
 ## [1.10.0](https://github.com/Dennis-Otto/promptline/compare/v1.9.0...v1.10.0) (2026-12-10)
 
+### Added
 
-### Features
+- **Assembly guides as a PDF from the chat.** Ask for assembly instructions, and the agent makes them with the new tool `make_assembly_guide`: a cover with a picture, how long it takes and how hard it is; a page of what you need, with the tools to tick off and every part with its letter, outline, count and size in mm; then the numbered steps, each one plain action with its parts, pictures, tips and cautions. The chat shows the PDF on a card to **Download** or **Open**.
+- **Pictures of the chat download.** **Download** saves a picture of the slideshow, or a picture chosen, where you choose.
 
-* **chat:** assembly guides as a PDF, downloads of PDFs and pictures, canvas lines as strong as on the phone ([#360](https://github.com/Dennis-Otto/promptline/issues/360)) ([bf786e9](https://github.com/Dennis-Otto/promptline/commit/bf786e9fdbeb108ec0d9c5b679bea958f375c99c))
+### Changed
+
+- **Lines on the canvas are as strong as on the phone.** No line of the drawing shows thinner than 1.5 pixels of the screen, so a cut of 0.1 mm stays a clear line at any zoom, as the phone shows it. A wider line keeps its width, and the view made of its material keeps the width of the burn.
 
 ## [1.9.0](https://github.com/Dennis-Otto/promptline/compare/v1.8.1...v1.9.0) (2026-12-09)
 
