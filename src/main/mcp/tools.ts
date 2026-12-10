@@ -6,6 +6,12 @@
  */
 
 import { z } from "zod";
+import {
+  guideFileName,
+  guideHtml,
+  guideParts,
+  partsPicture,
+} from "../../shared/assembly-guide.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
 import { foundAgain } from "../../shared/camera/found.ts";
 import { scanFreeZone } from "../../shared/camera/free.ts";
@@ -515,6 +521,13 @@ export interface Workspace {
    * how many, or null where the user cancelled. Without it, the client saves none.
    */
   readonly saveXtool?: (() => Promise<number | null>) | undefined;
+  /**
+   * Makes the page of an assembly guide into a PDF, which the chat offers to download
+   * under its name; its file. Without it, the client makes none.
+   */
+  readonly offerGuide?:
+    | ((html: string, name: string) => Promise<string>)
+    | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /** The user's own machines, which an artboard may name; none without it. */
@@ -4605,6 +4618,145 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       return { opened: await workspace.openInXtool(at), plate: at + 1, plates };
+    },
+  }),
+  tool({
+    name: "make_assembly_guide",
+    title: "Make an assembly guide",
+    description:
+      'Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, a picture of the chat where it helps, such as a photo or a generated picture of the step, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user\'s language, naming the parts by their letters, such as "Glue side wall B into the slots of base A.", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. Returns its file.',
+    input: {
+      title: z
+        .string()
+        .min(1)
+        .max(120)
+        .describe("The title, such as Box with a lid"),
+      subtitle: z.string().max(200).optional(),
+      intro: z
+        .string()
+        .max(2000)
+        .optional()
+        .describe("What it is and what it is for, a short paragraph"),
+      language: z
+        .enum(["en", "de"])
+        .optional()
+        .describe("The language of the headings, the user's; en unless given"),
+      time: z
+        .string()
+        .max(40)
+        .optional()
+        .describe("How long it takes, such as 30 min"),
+      difficulty: z.enum(["easy", "medium", "hard"]).optional(),
+      tools: z
+        .array(z.string().min(1).max(120))
+        .max(30)
+        .optional()
+        .describe(
+          "The tools and material besides the parts, such as wood glue or sandpaper 240",
+        ),
+      picture: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a picture of the chat for the cover; else the whole design",
+        ),
+      parts: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(80),
+            ids: z.array(z.string()).min(1).describe(GROUPED),
+            count: z.number().int().min(1).max(999).optional(),
+          }),
+        )
+        .max(52)
+        .optional()
+        .describe(
+          "The parts in the order of their letters A, B, C…; each group of the design, else each object cut, unless given",
+        ),
+      steps: z
+        .array(
+          z.object({
+            text: z.string().min(1).max(1500),
+            parts: z
+              .array(z.string())
+              .max(26)
+              .optional()
+              .describe("The letters of the parts that the step takes"),
+            picture: z
+              .string()
+              .optional()
+              .describe(
+                "The path of a picture of the chat that shows the step",
+              ),
+            tip: z.string().max(500).optional(),
+            warning: z.string().max(500).optional(),
+          }),
+        )
+        .min(1)
+        .max(60),
+      finish: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe("What to do when it is done, such as how to care for it"),
+    },
+    readOnly: true,
+    run: async (workspace, args) => {
+      if (!workspace.offerGuide) {
+        throw new DocumentError(
+          "This client makes no PDF: only the chat of Promptline does.",
+        );
+      }
+      const document = workspace.history.document;
+      const parts = guideParts(document, args.parts);
+      const empty = (args.parts ?? []).filter(
+        (part) => !boxOfIds(document, memberIds(document, part.ids)),
+      );
+      if (empty.length > 0) {
+        throw new DocumentError(
+          `These parts draw nothing: ${empty.map((part) => part.name).join(", ")}.`,
+        );
+      }
+      const letters = new Set(parts.map((part) => part.letter));
+      const unknown = args.steps
+        .flatMap((step) => step.parts ?? [])
+        .filter((letter) => !letters.has(letter));
+      if (unknown.length > 0) {
+        throw new DocumentError(
+          `The steps name parts that the guide hasn't: ${[...new Set(unknown)].join(", ")}; its parts are ${[...letters].join(", ") || "none"}.`,
+        );
+      }
+      const whole = Object.keys(document.objects);
+      const design = partsPicture(document, whole);
+      const html = guideHtml(
+        {
+          title: args.title,
+          subtitle: args.subtitle,
+          intro: args.intro,
+          time: args.time,
+          difficulty: args.difficulty,
+          tools: args.tools ?? [],
+          cover: args.picture
+            ? { url: chatPicture(workspace, args.picture).url }
+            : design
+              ? { svg: design.svg }
+              : null,
+          parts,
+          steps: args.steps.map((step) => ({
+            text: step.text,
+            parts: step.parts ?? [],
+            picture: step.picture
+              ? chatPicture(workspace, step.picture).url
+              : undefined,
+            tip: step.tip,
+            warning: step.warning,
+          })),
+          finish: args.finish,
+        },
+        textOf(args.language ?? "en"),
+      );
+      const file = await workspace.offerGuide(html, guideFileName(args.title));
+      return { file, parts: parts.length, steps: args.steps.length };
     },
   }),
   tool({

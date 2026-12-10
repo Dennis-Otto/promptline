@@ -109,6 +109,7 @@ import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
+import { downloadChatFile, openChatFile } from "./chat-download.ts";
 import {
   ChatPictures,
   fileKey,
@@ -136,6 +137,7 @@ import {
   pageKerf,
   pagePicture,
 } from "./geometry.ts";
+import { keptGuide } from "./guide-pdf.ts";
 import { iconLibrary } from "./icons.ts";
 import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
@@ -1324,6 +1326,22 @@ export function startApp(
         }
         return files ? files.length : null;
       },
+      // An assembly guide as a PDF in the chat, which the user downloads or opens from its card.
+      offerGuide: async (html, name) => {
+        const kept = await keptGuide(electron, html, name);
+        attached.add(kept.file);
+        const event = {
+          type: "download",
+          file: kept.file,
+          name,
+          size: kept.size,
+        } as const;
+        chatLog = logged(chatLog, event);
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", event);
+        }
+        return kept.file;
+      },
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
@@ -1453,6 +1471,14 @@ export function startApp(
         }
         return true;
       },
+    );
+    // A file of the chat saved where the user chooses, such as a guide or a picture.
+    ipcMain.handle("chat-download", (_event, asked: unknown) =>
+      downloadChatFile(electron, asked, attached.read),
+    );
+    // A PDF of the chat, such as a guide, opened in the program of the system.
+    ipcMain.handle("chat-open", (_event, file: unknown) =>
+      openChatFile(electron, file, attached.read),
     );
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;

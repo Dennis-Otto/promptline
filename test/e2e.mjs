@@ -371,7 +371,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -10496,6 +10496,80 @@ async function sizesSteps(page, app) {
       .length === objectsBefore,
     "One undo didn't take the bauble at its own size back.",
   );
+  // An assembly guide of the bauble, which the chat offers as a PDF on a card: it
+  // downloads where the user chooses, and opens in the program of the system.
+  const guide = await call("make_assembly_guide", {
+    title: "Kugel",
+    language: "de",
+    time: "10 min",
+    difficulty: "easy",
+    tools: ["Faden"],
+    steps: [
+      { text: "Leg Teil A vor dich.", parts: ["A"], tip: "Glatte Seite oben." },
+      { text: "Fädle den Faden ein.", warning: "Nicht zu fest ziehen." },
+    ],
+  });
+  expect(
+    guide.parts >= 1 && guide.steps === 2 && guide.file.endsWith("Kugel.pdf"),
+    `make_assembly_guide made ${JSON.stringify(guide)}.`,
+  );
+  await page.click('[data-panel="chat"]');
+  const card = page.locator("#messages .download").last();
+  await card.waitFor({ timeout: 10_000 });
+  const cardText = await card.textContent();
+  expect(
+    /Kugel\.pdf/.test(cardText) && /PDF · \d/.test(cardText),
+    `The card of the guide reads "${cardText}".`,
+  );
+  const guideTarget = await app.evaluate(({ dialog, shell }) => {
+    const target = process
+      .getBuiltinModule("node:path")
+      .join(
+        process.getBuiltinModule("node:os").tmpdir(),
+        `promptline-e2e-guide-${process.pid}.pdf`,
+      );
+    dialog.showSaveDialog = async (options) => {
+      globalThis.e2eSaveAsked = options;
+      return { canceled: false, filePath: target };
+    };
+    shell.openPath = async (file) => {
+      globalThis.e2eOpened = file;
+      return "";
+    };
+    return target;
+  });
+  await card.locator(".download-save").click();
+  await card
+    .locator('.download-save[data-done="saved"]')
+    .waitFor({ timeout: 10_000 });
+  const guidePdf = await app.evaluate((_electron, file) => {
+    const fs = process.getBuiltinModule("node:fs");
+    const bytes = fs.readFileSync(file);
+    fs.rmSync(file);
+    return {
+      head: bytes.subarray(0, 5).toString(),
+      size: bytes.length,
+      asked: globalThis.e2eSaveAsked?.defaultPath,
+    };
+  }, guideTarget);
+  expect(
+    guidePdf.head === "%PDF-" &&
+      guidePdf.size > 5_000 &&
+      guidePdf.asked === "Kugel.pdf",
+    `The guide downloaded as ${JSON.stringify(guidePdf)}.`,
+  );
+  await card.locator(".download-open").click();
+  let opened;
+  for (let tries = 0; tries < 50 && opened === undefined; tries += 1) {
+    opened = await app.evaluate(() => globalThis.e2eOpened);
+    if (opened === undefined) {
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  }
+  expect(
+    typeof opened === "string" && opened === guide.file,
+    `Open opened ${opened}, not the guide ${guide.file}.`,
+  );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>
@@ -11187,6 +11261,39 @@ async function chatPictureSteps(page, app) {
     );
     const title = await slideshow.locator(".slide-title").textContent();
     expect(title === "3 drafts – choose one", `The slideshow says "${title}".`);
+    // A picture of the slideshow downloads where the user chooses, and the slideshow
+    // still asks for a choice.
+    const pictureTarget = await app.evaluate(({ dialog }) => {
+      const target = process
+        .getBuiltinModule("node:path")
+        .join(
+          process.getBuiltinModule("node:os").tmpdir(),
+          `promptline-e2e-picture-${process.pid}`,
+        );
+      dialog.showSaveDialog = async (options) => {
+        globalThis.e2eSaveAsked = options;
+        return { canceled: false, filePath: target };
+      };
+      return target;
+    });
+    await slideshow.locator('[data-pick="download"]').click();
+    await slideshow
+      .locator('[data-pick="download"][data-done="saved"]')
+      .waitFor({ timeout: 10_000 });
+    const pictureSaved = await app.evaluate((_electron, file) => {
+      const fs = process.getBuiltinModule("node:fs");
+      const size = fs.statSync(file).size;
+      fs.rmSync(file);
+      return { size, asked: globalThis.e2eSaveAsked?.defaultPath };
+    }, pictureTarget);
+    expect(
+      pictureSaved.size > 0 &&
+        /\.(png|jpe?g)$/i.test(pictureSaved.asked) &&
+        !(await slideshow.evaluate((show) =>
+          show.classList.contains("picked"),
+        )),
+      `The picture of the slideshow downloaded as ${JSON.stringify(pictureSaved)}.`,
+    );
     // Use This One: the chat goes on at once with the choice, which the agent hears.
     await slideshow.locator('[data-pick="choose"]').click();
     await page.waitForFunction(

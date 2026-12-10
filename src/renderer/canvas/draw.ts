@@ -437,6 +437,12 @@ export const PROCESS_LINES: Record<Process, string> = {
  * A part of the objects of a drawing: all but some, which a drag moves, for the picture
  * that its frames keep under them; or only those, which each frame draws over it.
  */
+/**
+ * The thinnest that a line of the drawing shows in the window, in pixels of the screen,
+ * as the phone shows them: a cut of 0.1 mm stays a clear line.
+ */
+export const LINE_PIXELS = 1.5;
+
 export type DrawPart =
   | { readonly skip: ReadonlySet<Id> }
   | { readonly only: ReadonlySet<Id> };
@@ -445,7 +451,9 @@ export type DrawPart =
  * Draws the document in the view onto the canvas, and says what it drew; in the outline
  * view each shape as its hairline, in its own colour or, by "process", in the colour of
  * its process. With a part, only those objects: those that a drag moves come without
- * the artboard under them, over the picture of the rest.
+ * the artboard under them, over the picture of the rest. With a line width, in pixels
+ * of the canvas, no line shows thinner, as on the phone: a cut of 0.1 mm stays a clear
+ * line at any zoom; made of its material, a line keeps its own width.
  */
 export function drawDocument(
   kit: Kit,
@@ -460,8 +468,17 @@ export function drawDocument(
   plates = 1,
   part: DrawPart | null = null,
   hole: Hole | null = null,
+  lineWidth = 0,
 ): Drawn {
   const toScreen = viewMatrix(view);
+  const thinnest = look ? 0 : lineWidth;
+  // The width of a line of an object in its own mm, at least the thinnest on the
+  // screen, by the scale of the view and of the object itself.
+  const widthOf = (object: DrawObject, width: number) => {
+    const [a, b, c, d] = object.transform;
+    const pixels = view.scale * Math.sqrt(Math.abs(a * d - b * c));
+    return Math.max(width, thinnest / Math.max(pixels, 1e-9));
+  };
   const only = part && "only" in part ? part.only : null;
   const skip = part && "skip" in part ? part.skip : null;
   if (!only) {
@@ -550,7 +567,10 @@ export function drawDocument(
           tint.setAlphaf(RESERVED_TINT);
           drawOnce(outlined, tint);
         }
-        const shown = draw(outlined, paintOf(color, "stroke"));
+        const shown = draw(
+          outlined,
+          paintOf(color, "stroke", widthOf(outlined, 0)),
+        );
         if (shown) {
           objects += 1;
         } else {
@@ -601,7 +621,7 @@ export function drawDocument(
         const stroke = paintOf(
           object.style.stroke,
           "stroke",
-          object.style.strokeWidth,
+          widthOf(object, object.style.strokeWidth),
         );
         drawn = draw(tabbed(object), stroke) && drawn;
       }
@@ -616,7 +636,7 @@ export function drawDocument(
     const stroke = paintOf(
       object.style.stroke as string,
       "stroke",
-      object.style.strokeWidth,
+      widthOf(object, object.style.strokeWidth),
     );
     if (draw(tabbed(object), stroke) && drawn) {
       objects += 1;

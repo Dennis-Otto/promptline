@@ -4441,11 +4441,131 @@ body.resizing-sidebar {
   display: block;
 }
 
+.messages .picture {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
 .messages .picture img {
   display: block;
   max-width: 100%;
   max-height: 220px;
   border-radius: 8px;
+}
+
+/* The download of a picture chosen in the chat: a round button on its corner, which
+   shows as the pointer comes over the picture or the keys reach it. */
+#panel-chat .picture-download {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 55%);
+  color: white;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+#panel-chat .picture:hover .picture-download,
+#panel-chat .picture-download:focus-visible,
+#panel-chat .picture-download[data-done] {
+  opacity: 1;
+}
+
+#panel-chat .slideshow .slide-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* A file that the chat offers, such as an assembly guide as a PDF: its kind, its name
+   and its size, then the buttons to open it and to download it, the download the one
+   prominent button. */
+.messages .download {
+  align-self: stretch;
+  max-width: none;
+  padding: 0;
+  white-space: normal;
+  list-style: none;
+}
+
+.download-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  max-width: 380px;
+  padding: 10px 12px;
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--material-solid);
+}
+
+.download-card .download-kind {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.download-card .download-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.download-card .download-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.download-card .download-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.download-card .download-size {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#panel-chat .download-card .download-open,
+#panel-chat .download-card .download-save {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#panel-chat .download-card .download-save {
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+
+#panel-chat .download-card .download-save:disabled {
+  opacity: 0.5;
 }
 
 @media (prefers-reduced-motion: no-preference) {

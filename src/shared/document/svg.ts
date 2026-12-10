@@ -78,7 +78,7 @@ function gradientElement(object: DrawObject, id: string): string | null {
  * The element of an object, or null for one that SVG of now can't hold; a shape with
  * tabs as its fill without a stroke, and its stroke as the outline with the gaps.
  */
-function elementOf(
+export function elementOf(
   object: DrawObject,
   layerProcess: Process,
   gradientId: string | null = null,

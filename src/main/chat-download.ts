@@ -1,0 +1,104 @@
+/**
+ * The files of the chat that the user downloads, such as an assembly guide as a PDF or
+ * a picture: saved where the user chooses. A file comes by its path where the chat
+ * holds it, and else a picture by its data URL, such as one chosen in a chat of
+ * before. A PDF of the chat also opens in the program of the system. docs/mcp.md
+ */
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import type { ElectronApi } from "./app.ts";
+
+/** The types that a data URL may hold, by the extension of their file. */
+const TYPES: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "application/pdf": "pdf",
+};
+
+/** A name for a file that a file name can hold, with its extension. */
+function fileName(name: string, extension: string): string {
+  const plain = path
+    .basename(name.replace(/\\/g, "/"))
+    .replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")
+    .trim()
+    .slice(0, 120);
+  const own = path.extname(plain).slice(1).toLowerCase();
+  return own === extension || (own === "jpeg" && extension === "jpg")
+    ? plain
+    : `${plain || "download"}.${extension}`;
+}
+
+/**
+ * The bytes and the name of a file of the chat to download: by its file where the
+ * chat holds it, else by a data URL of a picture or a PDF; null where neither is.
+ */
+export function downloadOf(
+  asked: unknown,
+  read: (file: string) => Uint8Array,
+): { readonly bytes: Uint8Array; readonly name: string } | null {
+  const { file, url, name } = (asked ?? {}) as Record<string, unknown>;
+  const named = typeof name === "string" ? name : "";
+  if (typeof file === "string") {
+    try {
+      const bytes = read(file);
+      const extension = path.extname(file).slice(1).toLowerCase() || "bin";
+      return { bytes, name: fileName(named || path.basename(file), extension) };
+    } catch {
+      // Not a file of the chat, or one that is gone: by its data URL, where it has one.
+    }
+  }
+  const data =
+    typeof url === "string"
+      ? /^data:(image\/png|image\/jpeg|application\/pdf);base64,([A-Za-z0-9+/]+=*)$/.exec(
+          url,
+        )
+      : null;
+  return data
+    ? {
+        bytes: new Uint8Array(Buffer.from(data[2] as string, "base64")),
+        name: fileName(named, TYPES[data[1] as string] as string),
+      }
+    : null;
+}
+
+/**
+ * Saves a file of the chat where the user chooses: saved, cancelled, or gone where
+ * the chat holds it no more.
+ */
+export async function downloadChatFile(
+  electron: Pick<ElectronApi, "dialog">,
+  asked: unknown,
+  read: (file: string) => Uint8Array,
+): Promise<"saved" | "cancelled" | "gone"> {
+  const found = downloadOf(asked, read);
+  if (!found) {
+    return "gone";
+  }
+  const extension = path.extname(found.name).slice(1);
+  const chosen = await electron.dialog.showSaveDialog({
+    defaultPath: found.name,
+    filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+  });
+  if (chosen.canceled || !chosen.filePath) {
+    return "cancelled";
+  }
+  writeFileSync(chosen.filePath, found.bytes);
+  return "saved";
+}
+
+/** Opens a PDF of the chat in the program of the system; whether it did. */
+export async function openChatFile(
+  electron: Pick<ElectronApi, "shell">,
+  file: unknown,
+  read: (file: string) => Uint8Array,
+): Promise<boolean> {
+  if (typeof file !== "string" || path.extname(file).toLowerCase() !== ".pdf") {
+    return false;
+  }
+  try {
+    read(file);
+  } catch {
+    return false;
+  }
+  return (await electron.shell.openPath(path.resolve(file))) === "";
+}
