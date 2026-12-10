@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.14.0](https://github.com/Dennis-Otto/promptline/compare/v1.13.0...v1.14.0) (2026-12-10)
+
+
+### Features
+
+* the photo of the bed, the material found and placing on it work under any plate ([#373](https://github.com/Dennis-Otto/promptline/issues/373)) ([e9326ea](https://github.com/Dennis-Otto/promptline/commit/e9326ea2dd9166a079bfd54c8341dd2cf4a7c453))
+
 ## [1.13.0](https://github.com/Dennis-Otto/promptline/compare/v1.12.0...v1.13.0) (2026-12-10)
 
 ### Added
