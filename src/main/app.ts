@@ -39,6 +39,7 @@ import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import {
+  canvasBed,
   DEPTH_METHODS,
   type DepthMethod,
   type Document,
@@ -1341,6 +1342,7 @@ export function startApp(
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
       openInXtool: (plate) => opened.openInXtool(plate),
+      shownPlate: () => opened.plate,
       saveXtool: async () => {
         const files = await opened.saveXtool();
         if (files) {
@@ -1995,11 +1997,19 @@ export function startApp(
           changed,
           (move) => dialogs.measure(move),
           materials.list.bind(materials),
+          () => opened.plate,
         )
       : null;
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
-      cutterHandlers(ipcMain, cutter, history, changed, text);
+      cutterHandlers(
+        ipcMain,
+        cutter,
+        history,
+        changed,
+        text,
+        () => opened.plate,
+      );
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
@@ -2646,9 +2656,10 @@ export function startApp(
         if (asked.bytes instanceof Uint8Array) {
           materials.sampleFromFile(String(id), asked.bytes);
         } else {
+          // The box marked on the canvas, where the photo lies under its plate.
           materials.sampleFromBed(
             String(id),
-            history.document.bed,
+            canvasBed(history.document),
             markedBox(asked.box),
           );
         }

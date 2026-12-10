@@ -48,9 +48,11 @@ import {
   type BedPhoto,
   type Point as BedPoint,
   type BedShape,
+  bedOnPlate,
   MAX_HEIGHTS,
   MEASURE_LABEL,
   meanHeight,
+  movedLoops,
   PHOTO_MEASURE_LABEL,
   photographedBed,
   zoneArea,
@@ -239,7 +241,9 @@ import {
   measureReport,
 } from "../../shared/document/measure.ts";
 import {
+  bedPlate,
   CUT_MODES,
+  canvasBed,
   DEFAULT_STYLE,
   DEPTH_METHODS,
   type Document,
@@ -527,6 +531,11 @@ export interface Workspace {
    */
   readonly openInXtool?: ((plate: number) => Promise<boolean>) | undefined;
   /**
+   * The plate, counted from 0, that the window shows, which a new photo of the bed lies
+   * under. Without it, the first.
+   */
+  readonly shownPlate?: (() => number) | undefined;
+  /**
    * Saves a file for xTool Studio for each plate, in a folder that the user chooses;
    * how many, or null where the user cancelled. Without it, the client saves none.
    */
@@ -670,6 +679,11 @@ export type MaterialLibrary = Pick<
   | "sampleFromBed"
   | "sampleFromFile"
 >;
+
+/** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
+function shownPlate(workspace: Workspace): number {
+  return workspace.shownPlate?.() ?? 0;
+}
 
 /** The materials of the workspace: those of the user's library, else Promptline's. */
 function libraryOf(workspace: Workspace): readonly Material[] {
@@ -1057,7 +1071,8 @@ function shapeSummary(shape: BedShape, index: number) {
  * kept free covers it.
  */
 function bedSummary(document: Document) {
-  const bed = document.bed;
+  // In mm on the canvas, as the objects are, under the plate that the photo lies under.
+  const bed = canvasBed(document);
   const photo = bed?.photo;
   const open = freeHolders(document);
   return {
@@ -1074,6 +1089,7 @@ function bedSummary(document: Document) {
       : null,
     shown: bed?.shown ?? false,
     kept: bed?.kept ?? false,
+    plate: bedPlate(document) + 1,
     zone: bed?.zone
       ? {
           area: Math.round(zoneArea(bed.zone)),
@@ -3113,7 +3129,7 @@ export const TOOLS: readonly Tool[] = [
             : null;
         made = library.sampleFromBed(
           material,
-          workspace.history.document.bed,
+          canvasBed(workspace.history.document),
           marked,
         );
       }
@@ -5176,7 +5192,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills: under the plate that the window shows, whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -5254,6 +5270,7 @@ export const TOOLS: readonly Tool[] = [
             capture.zone,
             heights,
             capture.outlines,
+            shownPlate(workspace),
           ),
         },
       ]);
@@ -5276,7 +5293,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_detail_photo",
     title: "Take a detail photo with the close camera",
     description:
-      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the artboard; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm. A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the canvas, on the plate whose material it is, which the photo then lies under; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm, under the plate that the window shows. A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
     input: {
       x: mm("The left edge of the area").optional(),
       y: mm("The top edge of the area").optional(),
@@ -5308,10 +5325,16 @@ export const TOOLS: readonly Tool[] = [
           );
         }
       }
+      // The area in mm on the canvas lies on a plate, whose artboard the laser takes.
+      const document = workspace.history.document;
+      const plate =
+        x === undefined
+          ? shownPlate(workspace)
+          : plateAt(document, x + (width as number) / 2);
       const area =
         x === undefined
-          ? mosaicArea(null, workspace.history.document.bed?.zone)
-          : ({ x, y, width, height } as Area);
+          ? mosaicArea(null, document.bed?.zone)
+          : ({ x: x - plateLeft(document, plate), y, width, height } as Area);
       const made = await laser.captureMosaic(
         area,
         thicknessOf(thickness, material, libraryOf(workspace)),
@@ -5341,6 +5364,7 @@ export const TOOLS: readonly Tool[] = [
             capture.zone,
             workspace.history.document.bed?.heights,
             capture.outlines,
+            plate,
           ),
         },
       ]);
@@ -5381,6 +5405,7 @@ export const TOOLS: readonly Tool[] = [
             zone,
             undefined,
             outlines,
+            shownPlate(workspace),
           ),
         },
       ]);
@@ -5426,7 +5451,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_material_zone",
     title: "Set where the material lies",
     description:
-      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm that are the zone themselves, holes inside the outlines that hold them; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. With find, the material is found again on the photo under the drawing as capture_bed finds it, piece by piece and with the holders. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
+      "Sets the zone on the bed where objects belong, as one step: rectangles of material, each less a margin (3 mm unless given), and outlines in mm on the canvas that are the zone themselves, holes inside the outlines that hold them, all on one plate, which the zone and the photo of the bed then lie under; or clears it. For material that the photo didn't find, such as clear acrylic, as the user says where it lies, or to correct the zone found. With find, the material is found again on the photo under the drawing as capture_bed finds it, piece by piece and with the holders. With scan, the zone is what of a sheet used before is still free on the scan of the C1 under the drawing: the sheet less the margin from its edges, from the holes of earlier cuts and from anything printed or cut on it, so that the rest of a sheet is used. nest_objects then places parts inside it.",
     input: {
       rectangles: z
         .array(
@@ -5562,8 +5587,24 @@ export const TOOLS: readonly Tool[] = [
           "Give rectangles wider and taller than twice the margin, or outlines, or clear.",
         );
       }
+      // In mm on the canvas: the zone goes under the plate of its first point, with
+      // the photo, in mm on that plate's artboard.
+      const document = workspace.history.document;
+      const plate = plateAt(
+        document,
+        ((zone[0] as BedPoint[])[0] as BedPoint)[0],
+      );
       step(workspace, "Set the material zone", [
-        { type: "set-bed", bed: { ...rest, zone } },
+        {
+          type: "set-bed",
+          bed: bedOnPlate(
+            {
+              ...rest,
+              zone: movedLoops(zone, -plateLeft(document, plate)),
+            },
+            plate,
+          ),
+        },
       ]);
       return bedSummary(workspace.history.document);
     },
@@ -5624,12 +5665,20 @@ export const TOOLS: readonly Tool[] = [
             scan.zone,
             undefined,
             scan.outlines,
+            shownPlate(workspace),
           ),
         });
       }
+      // The lines lie on the print where the scan lies: under the plate of the scan
+      // under the drawing, or that shown for one fetched now.
+      const plate =
+        fetch === false ? bedPlate(document) : shownPlate(workspace);
       const edit = scanCutEdit(
         document,
-        scanLoops(photo, (src) => cutter.picture(src), margin ?? CUT_MARGIN),
+        movedLoops(
+          scanLoops(photo, (src) => cutter.picture(src), margin ?? CUT_MARGIN),
+          plateLeft(document, plate),
+        ),
         SCAN_CUT_NAMES,
         before,
       );
@@ -5649,27 +5698,43 @@ export const TOOLS: readonly Tool[] = [
     name: "set_bed_photo",
     title: "Show, keep or remove the bed photo",
     description:
-      "Whether the canvas shows the photo of the bed under the drawing, whether the project keeps it when it is saved, or takes the photo away while the zone stays; as one step.",
+      "Whether the canvas shows the photo of the bed under the drawing, whether the project keeps it when it is saved, or takes the photo away while the zone stays; or lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. As one step.",
     input: {
       shown: z.boolean().optional(),
       kept: z.boolean().optional(),
       remove: z.boolean().optional().describe("Takes the photo away"),
+      plate: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("The plate, counted from 1, that the photo goes under"),
     },
     readOnly: false,
-    run: (workspace, { shown, kept, remove }) => {
-      const bed = workspace.history.document.bed;
+    run: (workspace, { shown, kept, remove, plate }) => {
+      const document = workspace.history.document;
+      const bed = document.bed;
       if (!bed) {
         throw new DocumentError("The document has no photo of the bed yet.");
+      }
+      const plates = platesOf(document);
+      if (plate !== undefined && plate > plates) {
+        throw new DocumentError(
+          `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
+        );
       }
       const { photo: _photo, ...rest } = bed;
       step(workspace, "Change the bed photo", [
         {
           type: "set-bed",
-          bed: {
-            ...(remove ? rest : bed),
-            shown: shown ?? bed.shown,
-            kept: kept ?? bed.kept,
-          },
+          bed: bedOnPlate(
+            {
+              ...(remove ? rest : bed),
+              shown: shown ?? bed.shown,
+              kept: kept ?? bed.kept,
+            },
+            plate === undefined ? bedPlate(document) : plate - 1,
+          ),
         },
       ]);
       return bedSummary(workspace.history.document);
@@ -5699,7 +5764,7 @@ export const TOOLS: readonly Tool[] = [
         .min(1)
         .max(MAX_HEIGHTS)
         .describe(
-          "The points to measure at, [x, y] in mm on the artboard, inside the material and away from its edges",
+          "The points to measure at, [x, y] in mm on the canvas, all on one plate, inside the material and away from its edges; the photo of the bed goes under that plate",
         ),
     },
     readOnly: false,
@@ -5713,8 +5778,14 @@ export const TOOLS: readonly Tool[] = [
           why: "The user didn't let the head move: nothing was measured.",
         };
       }
-      const values = await laser.measureHeights(points as BedPoint[]);
-      const heights = points.map(([x, y], index) => ({
+      // The points in mm on the canvas lie on the plate under the first, whose
+      // artboard the laser takes; the bed goes under that plate.
+      const document = workspace.history.document;
+      const plate = plateAt(document, (points[0] as BedPoint)[0]);
+      const left = plateLeft(document, plate);
+      const onPlate = points.map(([x, y]): BedPoint => [x - left, y]);
+      const values = await laser.measureHeights(onPlate);
+      const heights = onPlate.map(([x, y], index) => ({
         x,
         y,
         height: values[index] as number,
@@ -5736,8 +5807,9 @@ export const TOOLS: readonly Tool[] = [
                 again.zone,
                 heights,
                 again.outlines,
+                plate,
               )
-            : { shown: true, kept: false, ...bed, heights },
+            : bedOnPlate({ shown: true, kept: false, ...bed, heights }, plate),
         },
       ]);
       return {

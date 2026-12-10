@@ -65,6 +65,7 @@ export interface McpOptions {
   readonly saveSvg?: Workspace["saveSvg"];
   /** Opening a plate in xTool Studio, for open_in_xtool. */
   readonly openInXtool?: Workspace["openInXtool"];
+  readonly shownPlate?: Workspace["shownPlate"];
   /** Saving a file for xTool Studio for each plate, for save_xtool_files. */
   readonly saveXtool?: Workspace["saveXtool"];
   /** An assembly guide as a PDF that the chat offers to download, for make_assembly_guide. */
@@ -261,6 +262,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
       openInXtool: options.openInXtool,
+      shownPlate: options.shownPlate,
       saveXtool: options.saveXtool,
       laser: options.laser,
       confirmMove: options.confirmMove,

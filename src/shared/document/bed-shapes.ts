@@ -9,6 +9,7 @@
 import { type Bed, type BedShape, inZone, type Point } from "./bed.ts";
 import { reservedOutlines } from "./check.ts";
 import {
+  canvasBed,
   DEFAULT_STYLE,
   type Document,
   DocumentError,
@@ -62,7 +63,7 @@ export function freeHolders(document: Document): number[] {
   const kept = reservedOutlines(document)
     .filter((line) => line.closed)
     .map((line) => line.points);
-  return (document.bed?.holders ?? []).flatMap((holder, index) =>
+  return (canvasBed(document)?.holders ?? []).flatMap((holder, index) =>
     inZone(kept, middleOf(holder)) ? [] : [index + 1],
   );
 }
@@ -143,7 +144,7 @@ export function keepHoldersFreeEdit(
   layer?: Id,
   names: BedShapeNames = BED_SHAPE_NAMES,
 ): BedShapeEdit {
-  const holders = document.bed?.holders ?? [];
+  const holders = canvasBed(document)?.holders ?? [];
   if (holders.length === 0) {
     throw new DocumentError(
       "The photo of the bed found no holders, such as clamps, that hold the material down.",
@@ -208,7 +209,7 @@ export function pieceOutlinesEdit(
   layer?: Id,
   names: BedShapeNames = BED_SHAPE_NAMES,
 ): BedShapeEdit {
-  const pieces = document.bed?.pieces ?? [];
+  const pieces = canvasBed(document)?.pieces ?? [];
   if (pieces.length === 0) {
     throw new DocumentError(
       "The photo of the bed found no pieces of material whose outlines it keeps: capture_bed takes a new photo.",

@@ -8,9 +8,14 @@
 import { scanFreeZone } from "../../shared/camera/free.ts";
 import { MATERIAL_MARGIN } from "../../shared/camera/material.ts";
 import { scanCutEdit, scanLoops } from "../../shared/camera/scan-cut.ts";
-import { photographedBed, zoneArea } from "../../shared/document/bed.ts";
+import {
+  movedLoops,
+  photographedBed,
+  zoneArea,
+} from "../../shared/document/bed.ts";
 import type { History } from "../../shared/document/history.ts";
 import type { Document } from "../../shared/document/model.ts";
+import { plateLeft } from "../../shared/document/model.ts";
 import { turning } from "../../shared/document/trace.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
 import type { FoundLaser } from "../x1/discovery.ts";
@@ -71,6 +76,8 @@ export function cutterHandlers(
   history: History,
   changed: (document: Document) => void,
   text: Text = textOf("en"),
+  // The plate that the window shows, which a new scan lies under.
+  shown: () => number = () => 0,
 ): void {
   ipcMain.handle("cutter-status", () => cutter.status());
   ipcMain.handle("cutter-discover", (_event, addresses) =>
@@ -104,6 +111,7 @@ export function cutterHandlers(
                 zone,
                 undefined,
                 outlines,
+                shown(),
               ),
             },
           ],
@@ -124,9 +132,14 @@ export function cutterHandlers(
   ipcMain.handle("cutter-cut", () =>
     answered(async (): Promise<ScanCut> => {
       const { photo, zone, outlines } = await cutter.lastScan();
+      // The lines lie on the print where the scan lies, under the plate shown.
+      const plate = shown();
       const edit = scanCutEdit(
         history.document,
-        scanLoops(photo, (src) => cutter.picture(src)),
+        movedLoops(
+          scanLoops(photo, (src) => cutter.picture(src)),
+          plateLeft(history.document, plate),
+        ),
         {
           title: text("scanCut.title"),
           line: text("scanCut.line"),
@@ -141,6 +154,7 @@ export function cutterHandlers(
               zone,
               undefined,
               outlines,
+              plate,
             ),
           },
         ],

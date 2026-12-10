@@ -12,6 +12,7 @@ import { boxOf } from "./check.ts";
 import { followOperations } from "./follow.ts";
 import {
   type Centre,
+  canvasZone,
   type Document,
   DocumentError,
   type DrawObject,
@@ -20,6 +21,7 @@ import {
   type Text as TextObject,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
+import { plateOf } from "./plates.ts";
 import {
   type Bounds,
   boundsOf,
@@ -193,7 +195,7 @@ export interface PiecesSeries {
  * the camera found none.
  */
 export function piecesOnBed(document: Document): BedPiece[] {
-  const pieces = bedPieces(document.bed?.zone);
+  const pieces = bedPieces(canvasZone(document));
   if (pieces.length === 0) {
     throw new DocumentError(
       "No pieces were found on the bed: a photo of the X1 that finds the material shows them.",
@@ -356,7 +358,7 @@ export function onMaterialEdit(
   ids: readonly Id[],
   margin = PIECE_MARGIN,
 ): OnMaterial {
-  const pieces = bedPieces(document.bed?.zone);
+  const pieces = bedPieces(canvasZone(document));
   if (pieces.length === 0) {
     throw new DocumentError(
       "No pieces were found on the bed: a photo of the X1 that finds the material shows them.",
@@ -402,6 +404,8 @@ export function onMaterialEdit(
 export function materialDesign(
   document: Document,
   selection: readonly Id[],
+  // The plate, counted from 0, whose objects go where nothing is selected; all plates' without one.
+  plate?: number,
 ): Id[] {
   if (selection.length > 0) {
     return [...selection];
@@ -413,6 +417,7 @@ export function materialDesign(
       const object = document.objects[id];
       return (
         object !== undefined &&
+        (plate === undefined || plateOf(document, id) === plate) &&
         !object.locked &&
         object.helper !== true &&
         object.variant !== "B" &&

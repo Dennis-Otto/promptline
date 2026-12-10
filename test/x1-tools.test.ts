@@ -697,6 +697,7 @@ describe("the tools of the X1's bed", () => {
       photo: null,
       shown: false,
       kept: false,
+      plate: 1,
       zone: null,
       pieces: [],
       holders: [],
@@ -1021,5 +1022,88 @@ describe("the tools of the bed with the user's library", () => {
       result.text,
       /looks like the user's material Felt, by its example photos \(material own-felt, certainty 0.9;/,
     );
+  });
+});
+
+describe("the bed under any plate, from the chat", () => {
+  /** Three plates of the X1's bed, the window showing the third. */
+  function plated(laser = fakeLaser().laser) {
+    const document = applyAll(createDocument({ width: 615, height: 320 }), [
+      { type: "set-plates", plates: 3 },
+    ]).document;
+    const made = workspace(laser, document, fakeCutter());
+    (made.space as { shownPlate?: () => number }).shownPlate = () => 2;
+    (made.space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
+      async () => true;
+    return made;
+  }
+  const STRIDE = 635;
+
+  it("lays a photo under the plate shown and reads it where it lies", async () => {
+    const { space, call } = plated();
+    await call("capture_bed", { thickness: 3 });
+    assert.equal(space.history.document.bed?.plate, 2);
+    const read = await call("read_bed");
+    assert.equal(read.plate, 3);
+    assert.deepEqual(
+      (read.zone as { outlines: number[][][] }).outlines[0]?.[0],
+      [50 + 2 * STRIDE, 0],
+    );
+    assert.equal((read.photo as { x: number }).x, PHOTO.x + 2 * STRIDE);
+    // The photo goes under another plate, and stays there when it is hidden.
+    await call("set_bed_photo", { plate: 1 });
+    assert.equal(space.history.document.bed?.plate, undefined);
+    await call("set_bed_photo", { plate: 2 });
+    await call("set_bed_photo", { shown: false });
+    assert.equal(space.history.document.bed?.plate, 1);
+    await assert.rejects(
+      call("set_bed_photo", { plate: 4 }),
+      /The drawing takes 3 plate\(s\), so there is no plate 4\./,
+    );
+  });
+
+  it("sets the zone, measures and takes a detail photo on the plate of their places", async () => {
+    const { laser, calls } = fakeLaser();
+    const { space, call } = plated(laser);
+    await call("set_material_zone", {
+      rectangles: [{ x: STRIDE + 10, y: 10, width: 100, height: 50 }],
+    });
+    const bed = space.history.document.bed;
+    assert.equal(bed?.plate, 1);
+    assert.deepEqual(bed?.zone?.[0]?.[0], [13, 13]);
+    // Heights without a photo, at points on the third plate.
+    await call("measure_height", { points: [[2 * STRIDE + 100, 50]] });
+    assert.deepEqual(calls.at(-1), ["measureHeights", [[100, 50]]]);
+    assert.equal(space.history.document.bed?.plate, 2);
+    assert.deepEqual(space.history.document.bed?.heights?.[0]?.x, 100);
+    await call("capture_detail_photo", {
+      x: STRIDE + 100,
+      y: 50,
+      width: 200,
+      height: 100,
+      thickness: 3,
+    });
+    assert.deepEqual(
+      (calls.find((each) => each[0] === "captureMosaic") as unknown[])[1],
+      { x: 100, y: 50, width: 200, height: 100 },
+    );
+    assert.equal(space.history.document.bed?.plate, 1);
+    // Without an area, under the plate shown.
+    await call("capture_detail_photo", { thickness: 3 });
+    assert.equal(space.history.document.bed?.plate, 2);
+    // Measured again on the first plate, the photo made straight goes with them.
+    await call("capture_bed", { thickness: 3 });
+    await call("measure_height", { points: [[100, 50]] });
+    assert.equal(space.history.document.bed?.photo?.camera, "far");
+    assert.equal(space.history.document.bed?.plate, undefined);
+  });
+
+  it("cuts around the print where the scan lies", async () => {
+    const { space, call } = plated();
+    await call("cut_scan", {});
+    assert.equal(space.history.document.bed?.plate, 2);
+    await call("set_bed_photo", { plate: 2 });
+    await call("cut_scan", { fetch: false });
+    assert.equal(space.history.document.bed?.plate, 1);
   });
 });

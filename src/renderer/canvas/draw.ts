@@ -17,6 +17,7 @@ import {
   lookedObject,
 } from "../../shared/document/look.ts";
 import {
+  bedPlate,
   type Document,
   type DrawObject,
   type Id,
@@ -25,6 +26,7 @@ import {
   type Picture,
   PLATE_SPACE,
   type Process,
+  plateLeft,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
@@ -755,8 +757,14 @@ function drawBackdrop(
   }
   // The window shows the bed of the laser under the drawing, as the user chose; the
   // pictures of the artboard and its look as made of its material never.
+  // It lies under its plate, the one shown when the photo was taken.
   if (bed && !look && document.bed?.shown) {
+    canvas.save();
+    canvas.concat(
+      rows([1, 0, 0, 1, plateLeft(document, bedPlate(document)), 0]),
+    );
     drawBed(kit, canvas, document.bed, board, view.scale, colors.background);
+    canvas.restore();
   }
   canvas.restore();
   if (grid) {

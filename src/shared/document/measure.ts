@@ -10,6 +10,7 @@
 import { inZone } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import {
+  bedPlate,
   type Document,
   type DrawObject,
   IDENTITY,
@@ -475,7 +476,7 @@ export const FREE_CELLS = 400;
 
 /**
  * The largest empty rectangle of a plate, upright, that nothing drawn there takes, and
- * on the first plate within the zone of the material where the bed has one: the rest
+ * on the plate of the bed within the zone of the material where it has one: the rest
  * that the next job can take. Found on cells of the plate, so to a cell's size, which
  * the plate's longer side over FREE_CELLS is; null where all of it is taken.
  */
@@ -498,8 +499,8 @@ export function freeRectangle(
       taken[row * columns + column] = 1;
     }
   };
-  // Off the material, where the first plate has a zone.
-  const zone = plate === 0 ? document.bed?.zone : undefined;
+  // Off the material, where the photo of the bed lies under the plate.
+  const zone = plate === bedPlate(document) ? document.bed?.zone : undefined;
   if (zone) {
     for (let row = 0; row < rows; row += 1) {
       for (let column = 0; column < columns; column += 1) {

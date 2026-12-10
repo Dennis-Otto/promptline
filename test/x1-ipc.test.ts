@@ -862,4 +862,34 @@ describe("the detail photo of the X1", () => {
       assert.throws(() => areaIn(odd), /The area is x, y/);
     }
   });
+
+  it("lays a photo and a measurement under the plate that the window shows", async () => {
+    const { ipc, invoke } = fakeIpc();
+    const { laser } = fakeLaser();
+    const history = new History(
+      applyAll(createDocument({ width: 100, height: 100 }), [
+        { type: "set-plates", plates: 3 },
+      ]).document,
+    );
+    let shown = 2;
+    laserHandlers(
+      ipc,
+      laser,
+      history,
+      () => {},
+      async () => true,
+      () => MATERIALS,
+      () => shown,
+    );
+    // Heights alone, without a photo, lie under the plate shown.
+    await invoke("laser-measure", [[50, 50]]);
+    assert.equal(history.document.bed?.plate, 2);
+    await invoke("laser-capture", "far", 3);
+    assert.equal(history.document.bed?.plate, 2);
+    // Measured on another plate, the photo made straight again goes there with them.
+    shown = 0;
+    await invoke("laser-measure", [[50, 50]]);
+    assert.equal(history.document.bed?.photo?.camera, "far");
+    assert.equal(history.document.bed?.plate, undefined);
+  });
 });

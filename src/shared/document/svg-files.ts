@@ -12,6 +12,7 @@ import type { NestLook } from "../nest-look.ts";
 import { boxOf } from "./check.ts";
 import { boxOfObjects, ROUND, roundOfObjects } from "./measure.ts";
 import {
+  bedPlate,
   DEFAULT_STYLE,
   type Document,
   DocumentError,
@@ -19,10 +20,12 @@ import {
   type Id,
   type Layer,
   type Process,
+  plateLeft,
   type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
+import { movedAcross } from "./plates.ts";
 import { type NestEdit, shapeNestEdit } from "./shape-nest.ts";
 import { type ImportedShape, importSvg } from "./svg-import.ts";
 
@@ -358,6 +361,20 @@ function nestedAt(
     gap,
   });
   const after = applyAll(document, [...placed.operations]).document;
+  // Nested on the artboard into the zone of the material, then moved onto the plate
+  // that the photo of the bed lies under, whose material it is.
+  const left = plateLeft(document, bedPlate(document));
+  const onPlate = (nested: readonly Operation[]): Operation[] =>
+    left === 0
+      ? [...nested]
+      : [
+          ...nested,
+          ...movedAcross(
+            applyAll(after, nested).document,
+            placed.members,
+            left,
+          ),
+        ];
   // Every drawing has a size, so that there is always a nesting.
   const nest = shapeNestEdit(
     after,
@@ -368,17 +385,19 @@ function nestedAt(
     document.bed?.zone,
     options.margin ?? NEST_MARGIN,
     quick,
-    laid && ((edit) => laid(applyAll(after, edit.operations).document)),
+    laid &&
+      ((edit) => laid(applyAll(after, onPlate(edit.operations)).document)),
   ) as NestEdit;
+  const operations = onPlate(nest.operations);
   return {
     made: {
       ...placed,
-      operations: [...placed.operations, ...nest.operations],
+      operations: [...placed.operations, ...operations],
       size,
       turned: nest.turned,
     },
     fits: nest.left === 0,
-    document: applyAll(after, nest.operations).document,
+    document: applyAll(after, operations).document,
   };
 }
 

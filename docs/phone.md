@@ -42,7 +42,7 @@ A tap on an object of the canvas frames it and points at it, as a selection in t
 
 After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** keeps them, **Discard** takes them back at once, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The window does the same as you tap, and a choice in the window closes the bar on the phone.
 
-Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm.
+Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, under the plate that the window shows, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm.
 
 The drop button of the canvas shows the drawing as it will look lasered, in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change; a second tap shows the plain drawing again, where you can tap objects.
 

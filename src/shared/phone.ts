@@ -8,6 +8,7 @@
 import type { ChatEntry, ChatLog, LoggedChip } from "./chat-log.ts";
 import type { BedCamera } from "./document/bed.ts";
 import type { Document } from "./document/model.ts";
+import { canvasBed } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
 import type { Locale, Text } from "./i18n.ts";
 import type { LiveState } from "./live.ts";
@@ -325,7 +326,9 @@ export function phoneCanvas(document: Document): PhoneCanvas {
     svg.indexOf(">", svg.indexOf("<svg")) + 1,
     svg.lastIndexOf("</svg>"),
   );
-  const photo = document.bed?.shown !== false ? document.bed?.photo : undefined;
+  // The photo where it lies on the canvas, under the plate that it belongs to.
+  const bed = canvasBed(document);
+  const photo = bed?.shown !== false ? bed?.photo : undefined;
   const plates = document.plates ?? 1;
   return {
     width,

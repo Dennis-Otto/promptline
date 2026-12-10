@@ -12,6 +12,7 @@ import {
   BED_CAMERAS,
   type BedCamera,
   type BedHeight,
+  bedOnPlate,
   MAX_HEIGHTS,
   MEASURE_LABEL,
   meanHeight,
@@ -311,6 +312,8 @@ export function laserHandlers(
   confirm: (move: HeadMove) => Promise<boolean> = async () => false,
   // The user's library of materials, whose thickness a photo of the phone takes.
   library: () => readonly Material[] = () => MATERIALS,
+  // The plate that the window shows, which a new photo of the bed lies under.
+  shown: () => number = () => 0,
 ): PhoneLaser {
   const measuring = () => confirm({ kind: "measure" });
   ipcMain.handle("laser-status", () => laser.status());
@@ -351,6 +354,7 @@ export function laserHandlers(
               capture.zone,
               heights,
               capture.outlines,
+              shown(),
             ),
           },
         ],
@@ -479,8 +483,12 @@ export function laserHandlers(
                     again.zone,
                     heights,
                     again.outlines,
+                    shown(),
                   )
-                : { shown: true, kept: false, ...bed, heights },
+                : bedOnPlate(
+                    { shown: true, kept: false, ...bed, heights },
+                    shown(),
+                  ),
             },
           ],
         }),

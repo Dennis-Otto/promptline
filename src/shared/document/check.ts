@@ -24,6 +24,8 @@ import {
 import { type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import {
+  bedPlate,
+  canvasZone,
   isReserved,
   plateAt,
   plateLeft,
@@ -551,7 +553,9 @@ export function checkReport(
   // The outlines of parts and those to cut, for the one pass that finds where they meet.
   const meeting: MeetLine[] = [];
   const processes = new Map<Id, Process>();
-  const zone = document.bed?.zone;
+  // The zone of the material on the plate that the photo of the bed lies under.
+  const zonePlate = bedPlate(document);
+  const zone = canvasZone(document);
   const seen = new Map<string, Id>();
   const duplicates: Item[] = [];
   const processOf = (layer: Layer, object: DrawObject) =>
@@ -623,7 +627,7 @@ export function checkReport(
       }
       const box = boxOf(object);
       // Each plate is an artboard of its own, as far to the right as it lies; the
-      // material that the camera found lies on the first.
+      // material that the camera found lies on the plate of its photo.
       let plate = 0;
       if (box) {
         plate = plateAt(document, box.x + box.width / 2);
@@ -653,7 +657,8 @@ export function checkReport(
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
         cutting.set(finest, [...(cutting.get(finest) ?? []), ...placed]);
       }
-      const off = zone && plate === 0 ? offZonePoint(object, zone) : null;
+      const off =
+        zone && plate === zonePlate ? offZonePoint(object, zone) : null;
       if (off) {
         add("off-material", [object.id], off);
       }

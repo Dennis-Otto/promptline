@@ -227,6 +227,10 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Remove plate (\d+)$/, (a) => `Platte ${a} entfernen`],
   [/^Name plate (\d+)$/, (a) => `Platte ${a} benennen`],
   [/^Take the name of plate (\d+)$/, (a) => `Namen von Platte ${a} entfernen`],
+  [
+    /^Move the bed photo to plate (\d+)$/,
+    (a) => `Bettfoto unter Platte ${a} legen`,
+  ],
   [/^Set the laser modules$/, () => "Lasermodule festlegen"],
   [
     /^Run (.+) on the module (\S+)$/,
