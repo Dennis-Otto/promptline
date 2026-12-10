@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.11.0](https://github.com/Dennis-Otto/promptline/compare/v1.10.0...v1.11.0) (2026-12-10)
+
+
+### Features
+
+* fuller plates, a search and a sheet of pictures and PDFs in the chat, PDFs on the phone ([#364](https://github.com/Dennis-Otto/promptline/issues/364)) ([5b12862](https://github.com/Dennis-Otto/promptline/commit/5b1286284fff8418682a7d39cd0b625b2f052404))
+
 ## [1.10.0](https://github.com/Dennis-Otto/promptline/compare/v1.9.0...v1.10.0) (2026-12-10)
 
 ### Added
