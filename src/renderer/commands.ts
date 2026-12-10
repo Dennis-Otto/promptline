@@ -551,6 +551,15 @@ export const COMMANDS: readonly Command[] = [
     always: true,
   }),
   menu("phone", "phone.menu", "file", { always: true, words: "words.phone" }),
+  menu("chat-find", "menu.chatFind", "view", {
+    accelerator: "CmdOrCtrl+F",
+    always: true,
+    words: "words.chatFind",
+  }),
+  menu("chat-media", "menu.chatMedia", "view", {
+    always: true,
+    words: "words.chatMedia",
+  }),
   {
     id: "settings",
     label: "file.settings",

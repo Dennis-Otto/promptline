@@ -54,6 +54,8 @@ Each answer of the agent ends with up to four buttons of what you'll likely say 
 
 A message that you write while the agent works, on the phone or in the window, shows at the end of the chat at once, dashed and marked *Read at the next step*, as it waits over the field of the window. Once the agent reads it, it stays in the chat, marked as written while the agent worked; **Stop** before that takes it from the phone and puts it back into the field of the window.
 
+Scrolled further up in the chat, an arrow down shows over its end; a tap goes back to the newest message.
+
 
 ## Live video of the X1
 

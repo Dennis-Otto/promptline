@@ -371,7 +371,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -11543,6 +11543,7 @@ async function chatPictureSteps(page, app) {
       )) !== "none",
       "Show All doesn't show the other drafts.",
     );
+    await chatMediaSteps(page, app, pictureTarget);
     const phone = await pairPhone(page, app);
     if (!phone) {
       console.log(
@@ -11620,6 +11621,29 @@ async function chatPictureSteps(page, app) {
         null,
         { timeout: 20_000 },
       );
+      // Read further up, the arrow over the end of the chat of the phone jumps back to
+      // the newest message, and goes: at once, as the phone asks for less motion, since
+      // a window of the test behind another scrolls smoothly only when it is in front.
+      await phone.emulateMedia({ reducedMotion: "reduce" });
+      await phone.evaluate(() => {
+        document.querySelector("#messages").scrollTop = 0;
+      });
+      await phone.waitForSelector(".to-end-row[data-shown] .to-end", {
+        state: "visible",
+        timeout: 5_000,
+      });
+      await phone.click(".to-end");
+      await phone.waitForFunction(
+        () => {
+          const list = document.querySelector("#messages");
+          return (
+            list.scrollHeight - list.scrollTop - list.clientHeight < 4 &&
+            !document.querySelector(".to-end-row[data-shown]")
+          );
+        },
+        null,
+        { timeout: 5_000 },
+      );
     } finally {
       await unpairPhone(page, phone);
     }
@@ -11647,6 +11671,201 @@ async function chatPictureSteps(page, app) {
     }, before);
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * The search of the chat and the sheet of its pictures and PDFs, over a chat that has
+ * a slideshow: Ctrl+F finds words from the newest, Enter goes to the one before, and a
+ * picture of the sheet shows large, downloads where the user chooses, and is shown in
+ * the chat; the save dialog answers with the file given.
+ */
+async function chatMediaSteps(page, app, saveTo) {
+  const mod =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+      ? "Meta"
+      : "Control";
+  // The draft chosen stands in the chat more than once: the user's message, the
+  // answer of the stand-in that says it again, and the slideshow.
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press(`${mod}+F`);
+  const focused = await page.evaluate(() =>
+    document.activeElement?.classList.contains("chat-find-input"),
+  );
+  expect(focused, "Ctrl+F doesn't put the cursor in the search of the chat.");
+  await page.keyboard.type("draft");
+  const searched = () =>
+    page.evaluate(() => {
+      const now = CSS.highlights.get("chat-find-now");
+      const range = now ? [...now][0] : null;
+      const box = range?.getBoundingClientRect();
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      return {
+        count: document.querySelector(".chat-find-count")?.textContent,
+        found: CSS.highlights.get("chat-find")?.size ?? 0,
+        now: now?.size ?? 0,
+        words: range?.toString(),
+        inView:
+          !!box && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1,
+        arrows: getComputedStyle(document.querySelector(".chat-find-step"))
+          .display,
+      };
+    });
+  const first = await searched();
+  const total = first.found;
+  expect(
+    total >= 2 &&
+      first.count === `${total} of ${total}` &&
+      first.now === 1 &&
+      /^draft$/i.test(first.words ?? "") &&
+      first.inView &&
+      first.arrows !== "none",
+    `The search of the chat found ${JSON.stringify(first)}.`,
+  );
+  // Enter goes back, Shift+Enter forward, round at the ends.
+  await page.keyboard.press("Enter");
+  const earlier = await searched();
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Shift+Enter");
+  const round = await searched();
+  await page.click('.chat-find-step[data-find="-1"]');
+  const clicked = await searched();
+  expect(
+    earlier.count === `${total - 1} of ${total}` &&
+      earlier.inView &&
+      round.count === `1 of ${total}` &&
+      clicked.count === `${total} of ${total}`,
+    `The search of the chat went ${JSON.stringify([earlier, round, clicked].map((each) => each.count))}.`,
+  );
+  await page.fill(".chat-find-input", "no such words anywhere");
+  const none = await searched();
+  expect(
+    none.count === "No match" && none.found === 0 && none.now === 0,
+    `A search without a match shows ${JSON.stringify(none)}.`,
+  );
+  await page.focus(".chat-find-input");
+  await page.keyboard.press("Escape");
+  const ended = await page.evaluate(() => ({
+    value: document.querySelector(".chat-find-input").value,
+    found: CSS.highlights.has("chat-find"),
+    arrows: getComputedStyle(document.querySelector(".chat-find-step")).display,
+  }));
+  expect(
+    ended.value === "" && !ended.found && ended.arrows === "none",
+    `Escape left the search as ${JSON.stringify(ended)}.`,
+  );
+
+  // The sheet: each picture of the chat as a tile, the newest first, each file as a row.
+  await page.click(".chat-media-open");
+  await page.waitForSelector("#media-sheet[open] .media-tile img");
+  const sheet = await page.evaluate(() => {
+    const shows = [...document.querySelectorAll("#messages .slideshow")];
+    const newest = shows[shows.length - 1];
+    return {
+      tiles: document.querySelectorAll("#media-sheet .media-tile").length,
+      pictures: document.querySelectorAll(
+        "#messages .slideshow .slide-files [data-path]",
+      ).length,
+      files: document.querySelectorAll("#media-sheet .media-file").length,
+      downloads: document.querySelectorAll("#messages > .message.download")
+        .length,
+      first: document.querySelector("#media-sheet .media-tile img")?.src,
+      newest: newest?.querySelector(".slide-files [data-path]")?.dataset.url,
+      title: document.querySelector("#media-title")?.textContent,
+    };
+  });
+  expect(
+    sheet.tiles === sheet.pictures &&
+      sheet.tiles >= 3 &&
+      sheet.files === sheet.downloads &&
+      sheet.first === sheet.newest &&
+      sheet.title === "Pictures and PDFs of the chat",
+    `The sheet of the pictures shows ${JSON.stringify({ ...sheet, first: sheet.first?.slice(0, 40), newest: sheet.newest?.slice(0, 40) })}.`,
+  );
+  // A click shows one large, whole as its file is, and the arrow keys go on.
+  await page.locator("#media-sheet .media-tile .media-view").first().click();
+  await page.waitForFunction(() => {
+    const big = document.querySelector("#media-sheet .media-big");
+    return big?.complete && big.naturalWidth === 96;
+  });
+  await page.keyboard.press("ArrowRight");
+  const stepped = await page.evaluate(
+    () => document.querySelector("#media-sheet .media-count")?.textContent,
+  );
+  expect(
+    stepped === `2 / ${sheet.tiles}`,
+    `The arrow key showed picture "${stepped}" of the sheet.`,
+  );
+  // Download saves it where the user chooses.
+  await page.click('#media-sheet [data-media-act="download"]');
+  await page
+    .locator('#media-sheet [data-media-act="download"][data-done="saved"]')
+    .waitFor({ timeout: 10_000 });
+  const saved = await app.evaluate((_electron, file) => {
+    const fs = process.getBuiltinModule("node:fs");
+    const size = fs.statSync(file).size;
+    fs.rmSync(file);
+    return { size, asked: globalThis.e2eSaveAsked?.defaultPath };
+  }, saveTo);
+  expect(
+    saved.size > 0 && /\.(png|jpe?g)$/i.test(saved.asked ?? ""),
+    `The picture of the sheet downloaded as ${JSON.stringify(saved)}.`,
+  );
+  // Escape goes back to all of them, and a second closes the sheet.
+  await page.keyboard.press("Escape");
+  const back = await page.evaluate(() => ({
+    open: document.querySelector("#media-sheet").open,
+    tiles: document.querySelectorAll("#media-sheet .media-tile").length,
+  }));
+  expect(
+    back.open && back.tiles === sheet.tiles,
+    `Escape in a picture of the sheet left ${JSON.stringify(back)}.`,
+  );
+  // Show in Chat closes the sheet and shows the picture in its slideshow, marked.
+  await page.locator("#media-sheet .media-tile .media-view").nth(2).click();
+  await page.click('#media-sheet [data-media-act="find"]');
+  await page.waitForSelector("#media-sheet:not([open])", { state: "attached" });
+  const shown = await page.evaluate(() => {
+    const shows = [...document.querySelectorAll("#messages .slideshow")];
+    const newest = shows[shows.length - 1];
+    const box = newest.getBoundingClientRect();
+    const frame = document.querySelector("#messages").getBoundingClientRect();
+    return {
+      marked: newest.classList.contains("media-found"),
+      index: newest.dataset.index,
+      inView: box.bottom > frame.top && box.top < frame.bottom,
+      panel: document
+        .querySelector('[data-panel="chat"]')
+        ?.getAttribute("aria-selected"),
+    };
+  });
+  expect(
+    shown.marked &&
+      shown.index === "2" &&
+      shown.inView &&
+      shown.panel === "true",
+    `Show in Chat showed ${JSON.stringify(shown)}.`,
+  );
+  // Read further up, the arrow over the end of the chat jumps back to the newest
+  // message, and goes.
+  await page.evaluate(() => {
+    document.querySelector("#messages").scrollTop = 0;
+  });
+  await page.waitForSelector("#panel-chat .chat-end[data-shown] .chat-to-end", {
+    state: "visible",
+    timeout: 5_000,
+  });
+  await page.click("#panel-chat .chat-to-end");
+  await page.waitForFunction(
+    () => {
+      const list = document.querySelector("#messages");
+      return (
+        list.scrollHeight - list.scrollTop - list.clientHeight < 4 &&
+        !document.querySelector("#panel-chat .chat-end[data-shown]")
+      );
+    },
+    null,
+    { timeout: 5_000 },
+  );
 }
 
 /**

@@ -4,6 +4,7 @@
 
 import CanvasKitInit from "canvaskit";
 import {
+  ArrowDown,
   ArrowUp,
   ChevronDown,
   ChevronUp,
@@ -14,6 +15,7 @@ import {
   Grid3x3,
   Hand,
   History as HistoryIcon,
+  Images,
   Layers,
   Link,
   ListTree,
@@ -399,6 +401,16 @@ import {
   type View,
   zoom,
 } from "./canvas/view.ts";
+import { awayFromEnd, toEndBehavior } from "./chat-end.ts";
+import {
+  type ChatMedia,
+  findIn,
+  foundText,
+  isPdf,
+  mediaHtml,
+  mediaViewHtml,
+  pictureName,
+} from "./chat-find.ts";
 import {
   chatEffortOptions,
   chatModelChanges,
@@ -975,6 +987,9 @@ createIcons({
     Send,
     Smartphone,
     ChevronDown,
+    ChevronUp,
+    Images,
+    ArrowDown,
     ArrowUp,
     Circle,
     FolderOpen,
@@ -4595,10 +4610,345 @@ for (const selector of ["#sidebar", "#tools"]) {
 
 // The chat: a message goes to the agent, and each of its events shows as it comes.
 const messages = document.querySelector("#messages") as HTMLOListElement;
+// The arrow over the end of the chat, shown while the chat is read further up.
+const chatEnd = document.querySelector("#panel-chat .chat-end") as HTMLElement;
 const composer = document.querySelector(".composer") as HTMLFormElement;
 const input = composer.querySelector(
   'textarea[name="prompt"]',
 ) as HTMLTextAreaElement;
+// The search of the chat: the places that it finds marked, the one that it shows now
+// stronger, from the newest; Enter and the arrows go to the one before or after, Shift
+// with Enter to the one after, and Escape ends it.
+const chatTools = document.querySelector(
+  "#panel-chat .chat-tools",
+) as HTMLElement;
+const findInput = chatTools.querySelector(
+  ".chat-find-input",
+) as HTMLInputElement;
+const findCount = chatTools.querySelector(".chat-find-count") as HTMLElement;
+/** The places that the search of the chat found, in their order, and the one shown. */
+let found: Range[] = [];
+let foundAt = -1;
+/**
+ * The pieces of text of a row of the chat that its search reads: not those of its
+ * buttons, its icons, what it hides, or a thought that is folded.
+ */
+function findableText(row: Element): globalThis.Text[] {
+  const pieces: globalThis.Text[] = [];
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) => {
+      const parent = node.parentElement;
+      const left = parent?.closest(
+        "button, svg, select, textarea, [hidden], .slide-files, details:not([open]) > :not(summary)",
+      );
+      return left && row.contains(left)
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    pieces.push(node as globalThis.Text);
+  }
+  return pieces;
+}
+/**
+ * Finds the words of the field in the chat anew, as the chat may have changed: from
+ * the newest place, or near the one shown before.
+ */
+function findChat(fromNewest: boolean) {
+  const query = findInput.value;
+  const ranges: Range[] = [];
+  if (query.trim()) {
+    for (const row of messages.children) {
+      const pieces = findableText(row);
+      for (const place of findIn(
+        pieces.map((piece) => piece.data),
+        query,
+      )) {
+        const range = document.createRange();
+        range.setStart(
+          pieces[place.start.part] as globalThis.Text,
+          place.start.offset,
+        );
+        range.setEnd(
+          pieces[place.end.part] as globalThis.Text,
+          place.end.offset,
+        );
+        ranges.push(range);
+      }
+    }
+  }
+  found = ranges;
+  foundAt =
+    ranges.length === 0
+      ? -1
+      : fromNewest
+        ? ranges.length - 1
+        : Math.min(Math.max(foundAt, 0), ranges.length - 1);
+  CSS.highlights.set("chat-find", new Highlight(...ranges));
+  showFound();
+}
+/** Marks the place shown now and scrolls the chat to it, and says which it is. */
+function showFound() {
+  const now = found[foundAt];
+  if (now) {
+    CSS.highlights.set("chat-find-now", new Highlight(now));
+    const box = now.getBoundingClientRect();
+    const frame = messages.getBoundingClientRect();
+    messages.scrollTop += box.top - frame.top - messages.clientHeight / 2;
+  } else {
+    CSS.highlights.delete("chat-find-now");
+  }
+  findCount.textContent = findInput.value.trim()
+    ? foundText(foundAt, found.length, text)
+    : "";
+}
+/** Goes to the place before, -1, or after, 1, round at the ends. */
+function stepFound(step: number) {
+  findChat(false);
+  if (found.length > 0) {
+    foundAt = (foundAt + step + found.length) % found.length;
+    showFound();
+  }
+}
+/** Ends the search: the field empty, nothing marked. */
+function endFind() {
+  findInput.value = "";
+  found = [];
+  foundAt = -1;
+  CSS.highlights.delete("chat-find");
+  CSS.highlights.delete("chat-find-now");
+  findCount.textContent = "";
+}
+/** Shows the chat with the field of its search, its words selected to type over. */
+function openChatFind() {
+  showPanel("chat");
+  findInput.focus();
+  findInput.select();
+}
+findInput.addEventListener("input", () => findChat(true));
+findInput.addEventListener("keydown", (event) => {
+  if (
+    event.key === "Enter" ||
+    event.key === "ArrowUp" ||
+    event.key === "ArrowDown"
+  ) {
+    event.preventDefault();
+    stepFound(
+      event.key === "ArrowDown" || (event.key === "Enter" && event.shiftKey)
+        ? 1
+        : -1,
+    );
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    endFind();
+    findInput.blur();
+  }
+});
+chatTools.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const step = target.closest<HTMLElement>("[data-find]");
+  if (step) {
+    stepFound(Number(step.dataset.find));
+  } else if (target.closest(".chat-media-open")) {
+    openMediaSheet();
+  }
+});
+
+// The pictures and PDFs that the chat made, in a sheet of their own, the newest first:
+// a picture large on a click, with the others beside it, to download or to show in
+// the chat; a PDF opens in the program of the system; each downloads from its tile.
+const mediaSheet = document.querySelector("#media-sheet") as HTMLDialogElement;
+const mediaBody = mediaSheet.querySelector(".media-body") as HTMLElement;
+/** A picture or a file of the chat, with its row in the chat and its place in a slideshow. */
+interface ChatMediaRow {
+  readonly item: ChatMedia;
+  readonly row: HTMLElement;
+  readonly slide: number;
+}
+let media: ChatMediaRow[] = [];
+/** The picture that the sheet shows large, by its place among the pictures; null for all. */
+let mediaShown: number | null = null;
+/** The pictures and files of the chat, the newest row first, its pictures in their order. */
+function chatMedia(): ChatMediaRow[] {
+  const rows = [
+    ...messages.querySelectorAll<HTMLElement>(
+      ":scope > .slideshow, :scope > .message.download",
+    ),
+  ].reverse();
+  return rows.flatMap((row): ChatMediaRow[] => {
+    if (row.classList.contains("slideshow")) {
+      return [
+        ...row.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+      ].map((file, slide) => ({
+        item: {
+          kind: "picture",
+          file: file.dataset.path ?? "",
+          src: file.dataset.url ?? "",
+        },
+        row,
+        slide,
+      }));
+    }
+    const save = row.querySelector<HTMLElement>(".download-save");
+    return [
+      {
+        item: {
+          kind: "file",
+          file: save?.dataset.file ?? "",
+          name: save?.dataset.name ?? "",
+          size: row.querySelector(".download-size")?.textContent ?? "",
+        },
+        row,
+        slide: 0,
+      },
+    ];
+  });
+}
+/** Opens the sheet with each picture and PDF of the chat as it is now. */
+function openMediaSheet() {
+  media = chatMedia();
+  showMediaGrid();
+  if (!mediaSheet.open) {
+    mediaSheet.showModal();
+  }
+}
+/** Shows all of them; back from one large, with the focus on its tile. */
+function showMediaGrid() {
+  const was = mediaShown === null ? undefined : mediaPictures()[mediaShown];
+  mediaShown = null;
+  mediaBody.innerHTML = mediaHtml(
+    media.map((each) => each.item),
+    text,
+  );
+  if (was) {
+    mediaBody
+      .querySelector<HTMLElement>(
+        `[data-media="${media.indexOf(was)}"] .media-view`,
+      )
+      ?.focus();
+  }
+}
+const mediaPictures = () =>
+  media.filter((each) => each.item.kind === "picture");
+/** Shows a picture large, at once as the chat has it, then whole as its file is. */
+function showMediaPicture(at: number) {
+  const pictures = mediaPictures();
+  const shown = pictures[at]?.item;
+  if (shown?.kind !== "picture") {
+    return;
+  }
+  mediaShown = at;
+  // The focus stays in the sheet, for its keys: on the arrow that was clicked, else
+  // on Download.
+  const step =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement.dataset.mediaStep
+      : undefined;
+  mediaBody.innerHTML = mediaViewHtml(shown.src, at, pictures.length, text);
+  mediaBody
+    .querySelector<HTMLElement>(
+      step ? `[data-media-step="${step}"]` : '[data-media-act="download"]',
+    )
+    ?.focus();
+  if (shown.file) {
+    void window.app.chatPicture(shown.file).then((whole) => {
+      const big = mediaBody.querySelector<HTMLImageElement>(".media-big");
+      if (whole && big && mediaShown === at) {
+        big.src = whole;
+      }
+    });
+  }
+}
+/** Saves a picture or a file of the chat where the user chooses, from its button. */
+function downloadMedia(button: HTMLButtonElement, item: ChatMedia) {
+  return item.kind === "picture"
+    ? downloadFrom(button, {
+        file: item.file,
+        url: item.src,
+        name: pictureName(item.file, text),
+      })
+    : downloadFrom(button, { file: item.file, name: item.name });
+}
+/** Shows a picture of the sheet where it is in the chat, marked for a moment. */
+function findMedia(entry: ChatMediaRow) {
+  mediaSheet.close();
+  showPanel("chat");
+  const { row, slide } = entry;
+  // A slideshow folded to the picture chosen keeps it; one open shows this one.
+  if (
+    row.classList.contains("slideshow") &&
+    (row.dataset.chosen === undefined || row.classList.contains("open"))
+  ) {
+    showSlide(row, slide);
+  }
+  row.scrollIntoView({ block: "center" });
+  row.classList.remove("media-found");
+  void row.offsetWidth;
+  row.classList.add("media-found");
+  setTimeout(() => row.classList.remove("media-found"), 1700);
+}
+function stepMedia(step: number) {
+  const count = mediaPictures().length;
+  if (mediaShown !== null && count > 0) {
+    showMediaPicture((mediaShown + step + count) % count);
+  }
+}
+mediaBody.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const download = target.closest<HTMLButtonElement>("[data-media-download]");
+  if (download) {
+    const entry = media[Number(download.dataset.mediaDownload)];
+    if (entry) {
+      void downloadMedia(download, entry.item);
+    }
+    return;
+  }
+  const view = target.closest<HTMLButtonElement>(".media-view");
+  if (view) {
+    const entry =
+      media[Number(view.closest<HTMLElement>("[data-media]")?.dataset.media)];
+    if (entry?.item.kind === "picture") {
+      showMediaPicture(mediaPictures().indexOf(entry));
+    } else if (entry && isPdf(entry.item.name)) {
+      void window.app.openFile(entry.item.file);
+    } else if (entry) {
+      void downloadMedia(view, entry.item);
+    }
+    return;
+  }
+  const step = target.closest<HTMLElement>("[data-media-step]");
+  if (step) {
+    stepMedia(Number(step.dataset.mediaStep));
+    return;
+  }
+  const act = target.closest<HTMLButtonElement>("[data-media-act]");
+  const shown = mediaShown === null ? undefined : mediaPictures()[mediaShown];
+  if (act?.dataset.mediaAct === "all") {
+    showMediaGrid();
+  } else if (act?.dataset.mediaAct === "download" && shown) {
+    void downloadMedia(act, shown.item);
+  } else if (act?.dataset.mediaAct === "find" && shown) {
+    findMedia(shown);
+  }
+});
+// The keys of the sheet stay in it: the arrows show the picture before or after, and
+// Escape goes back to all of them before it closes the sheet.
+mediaSheet.addEventListener("keydown", (event) => {
+  if (mediaShown !== null && event.key === "ArrowLeft") {
+    stepMedia(-1);
+  } else if (mediaShown !== null && event.key === "ArrowRight") {
+    stepMedia(1);
+  } else if (mediaShown !== null && event.key === "Escape") {
+    event.preventDefault();
+    showMediaGrid();
+  }
+  if (!(event.ctrlKey || event.metaKey)) {
+    event.stopPropagation();
+  }
+});
+
 // Enter sends, Shift+Enter starts a new line; Enter that finishes a composed character
 // of an input method only finishes it.
 input.addEventListener("keydown", (event) => {
@@ -4901,15 +5251,31 @@ function show(html: string) {
   messages.insertAdjacentHTML("beforeend", html);
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
+  showToEnd();
 }
+// Read further up, an arrow over the end of the chat jumps back to the newest message.
+function showToEnd() {
+  chatEnd.toggleAttribute("data-shown", awayFromEnd(messages));
+}
+chatEnd.addEventListener("click", () => {
+  pinned = true;
+  messages.scrollTo({
+    top: messages.scrollHeight,
+    behavior: toEndBehavior(
+      matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+  });
+});
 messages.addEventListener("scroll", () => {
   pinned =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 4;
+  showToEnd();
 });
 new ResizeObserver(() => {
   if (pinned) {
     messages.scrollTop = messages.scrollHeight;
   }
+  showToEnd();
 }).observe(messages);
 // The slideshow of new pictures: the arrows, the thumbnails, the arrow keys and the
 // digits show another; Use This One sends it to the agent as the user's choice, and the
@@ -5292,6 +5658,10 @@ function showPendingChat() {
   messages.innerHTML = chatLogHtml(log.entries, text);
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
+  // The search goes on in the chat shown now, as the media of its sheet.
+  if (findInput.value.trim()) {
+    findChat(true);
+  }
   showReplies(
     log.entries.reduce<readonly string[]>(
       (offered, entry) => offeredReplies(entry, offered),
@@ -6671,6 +7041,12 @@ async function run(command: MenuCommand) {
       return;
     case "phone":
       void openPhoneSheet();
+      return;
+    case "chat-find":
+      openChatFind();
+      return;
+    case "chat-media":
+      openMediaSheet();
       return;
     case "devices":
       void openLaserSheet();

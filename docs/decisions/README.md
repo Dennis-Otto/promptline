@@ -39,4 +39,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0357](0357-the-home-screen-app-opens-safari-by-https-which-promptline-answers-with-a-certificate-of-its-own.md) | The home-screen app opens Safari by HTTPS, which Promptline answers with a certificate of its own | accepted |
 | [0359](0359-the-agent-reads-svg-files-a-message-takes-50-files-and-the-user-decides-on-motifs.md) | The agent reads SVG files, a message takes 50 files, and the user decides on motifs | accepted |
 | [0360](0360-assembly-guides-and-downloads-in-the-chat.md) | Assembly guides as a PDF, and downloads in the chat | accepted |
-| [0363](0363-fuller-plates-and-waiting-messages-on-the-phone.md) | Each plate takes the most material, plates that the nesting emptied go, and the phone shows messages written meanwhile | accepted |
+| [0363](0363-fuller-plates-waiting-messages-and-chat-search.md) | Each plate takes the most material, the phone shows messages written meanwhile, and the chat has a search and a sheet of its pictures and PDFs | accepted |

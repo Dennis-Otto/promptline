@@ -5561,7 +5561,8 @@ body.thinking .quick-actions {
     #vector-sheet,
     #layered-sheet,
     #laser-sheet,
-    #phone-sheet
+    #phone-sheet,
+    #media-sheet
   ).sheet
   .sheet-buttons {
   display: flex;
@@ -5580,7 +5581,8 @@ body.thinking .quick-actions {
     #vector-sheet,
     #layered-sheet,
     #laser-sheet,
-    #phone-sheet
+    #phone-sheet,
+    #media-sheet
   ).sheet
   .sheet-buttons
   button {
@@ -5603,7 +5605,8 @@ body.thinking .quick-actions {
     #vector-sheet,
     #layered-sheet,
     #laser-sheet,
-    #phone-sheet
+    #phone-sheet,
+    #media-sheet
   ).sheet
   .sheet-buttons
   button.primary {
@@ -7747,4 +7750,406 @@ button.live-camera[aria-pressed="true"] {
 #laser-sheet .laser-action-button[aria-pressed="true"] .laser-action-icon {
   background: #e03131;
   color: white;
+}
+
+/* Over a chat with messages: its search and the pictures and PDFs that it made. The
+   arrows and the count come once the field holds words. */
+#panel-chat .chat-tools {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0 2px;
+}
+
+#panel-chat:has(.messages:not(:empty)) .chat-tools {
+  display: flex;
+}
+
+#panel-chat .chat-find {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  color: var(--text-secondary);
+}
+
+#panel-chat .chat-find .lucide-search {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+#panel-chat .chat-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+#panel-chat .chat-find:focus-within {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+#panel-chat .chat-find-count {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#panel-chat .chat-find-step {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+#panel-chat .chat-find-step :is(.lucide-chevron-up, .lucide-chevron-down) {
+  width: 14px;
+  height: 14px;
+}
+
+#panel-chat
+  .chat-tools:has(input:placeholder-shown)
+  :is(.chat-find-count, .chat-find-step) {
+  display: none;
+}
+
+#panel-chat .chat-media-open {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-control);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+#panel-chat .chat-media-open .lucide-images {
+  width: 14px;
+  height: 14px;
+}
+
+/* With the field of the search in use, the button keeps its icon only. */
+#panel-chat .chat-tools:has(input:not(:placeholder-shown)) .chat-media-label {
+  display: none;
+}
+
+/* The places that the search found, and the one that it shows now. */
+::highlight(chat-find) {
+  background: color-mix(in srgb, #ffd43b 55%, transparent);
+  color: inherit;
+}
+
+::highlight(chat-find-now) {
+  background: #ff922b;
+  color: #000000;
+}
+
+/* What the sheet of the pictures and PDFs showed in the chat, for a moment. */
+#messages .media-found {
+  animation: media-found 1.6s ease-out;
+}
+
+@keyframes media-found {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+/* The sheet of the pictures and PDFs of the chat: the pictures as tiles, the files as
+   rows, each with its button to download; a picture large on a click. */
+#media-sheet {
+  width: min(720px, calc(100vw - 48px));
+  max-height: calc(100vh - 96px);
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+#media-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#media-sheet::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#media-sheet header {
+  padding: 16px 0 6px;
+}
+
+#media-sheet h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#media-sheet .media-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#media-sheet .media-none {
+  margin: 18px 0;
+  color: var(--text-secondary);
+}
+
+#media-sheet .media-heading {
+  margin: 14px 0 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#media-sheet .media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#media-sheet .media-tile {
+  position: relative;
+}
+
+#media-sheet .media-tile .media-view {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+#media-sheet .media-tile .media-view img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#media-sheet .media-tile .media-download {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--material-solid);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+  opacity: 0;
+}
+
+#media-sheet .media-tile:is(:hover, :focus-within) .media-download,
+#media-sheet .media-download[data-done] {
+  opacity: 1;
+}
+
+#media-sheet .media-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#media-sheet .media-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#media-sheet .media-file .media-view {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fill);
+  text-align: left;
+}
+
+#media-sheet .media-file .media-kind {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+#media-sheet .media-file .media-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#media-sheet .media-file .media-size {
+  color: var(--text-secondary);
+}
+
+#media-sheet .media-file-download {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+#media-sheet .media-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 6%);
+}
+
+#media-sheet .media-big {
+  max-width: 100%;
+  max-height: calc(100vh - 280px);
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+#media-sheet .media-step {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  background: var(--material-solid);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+  font-size: 20px;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+#media-sheet .media-step.next {
+  right: 8px;
+  left: auto;
+}
+
+#media-sheet .media-count {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 55%);
+  color: #ffffff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+#media-sheet .media-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+#media-sheet .media-act {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 88px;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  background: var(--fill);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+#media-sheet .media-act.primary {
+  background: var(--accent);
+  color: white;
+  font-weight: 500;
+}
+
+#panel-chat :is(.chat-find-step, .chat-media-open):hover,
+#media-sheet :is(.media-file .media-view, .media-file-download):hover {
+  background: var(--fill-hover);
+}
+
+#media-sheet .media-tile .media-view:hover img {
+  opacity: 0.88;
+}
+
+/* Read further up, an arrow over the end of the chat jumps back to the newest message;
+   it takes no room, and comes and goes softly. */
+#panel-chat .chat-end {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  height: 0;
+}
+
+#panel-chat .chat-to-end {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--material-solid);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  opacity: 0;
+  visibility: hidden;
+  translate: -50% 6px;
+  transition:
+    opacity 0.15s var(--ease-out),
+    translate 0.15s var(--ease-out),
+    visibility 0.15s;
+}
+
+#panel-chat .chat-end[data-shown] .chat-to-end {
+  opacity: 1;
+  visibility: visible;
+  translate: -50% 0;
+}
+
+#panel-chat .chat-to-end:hover {
+  background: var(--fill-hover);
+}
+
+#panel-chat .chat-to-end .lucide-arrow-down {
+  width: 16px;
+  height: 16px;
 }

@@ -206,6 +206,20 @@ describe("the shortcuts of the commands", () => {
     assert.equal(commandForKey(press("d", { inField: true }), "win32"), null);
     assert.equal(commandForKey(press("d", { ctrlKey: false }), "win32"), null);
   });
+
+  it("search the chat with Ctrl+F, from a field too, as a browser finds", () => {
+    assert.equal(commandForKey(press("f"), "win32"), "chat-find");
+    assert.equal(
+      commandForKey(press("F", { inField: true }), "linux"),
+      "chat-find",
+    );
+    assert.equal(
+      commandForKey(press("f", { ctrlKey: false, metaKey: true }), "darwin"),
+      "chat-find",
+    );
+    assert.equal(commandForKey(press("f", { shiftKey: true }), "win32"), null);
+    assert.equal(commandForKey(press("f", { altKey: true }), "win32"), null);
+  });
 });
 
 describe("the menu of the + of the tools", () => {

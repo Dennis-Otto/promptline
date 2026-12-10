@@ -197,6 +197,8 @@ export interface AppApi {
   }): Promise<"saved" | "cancelled" | "gone">;
   /** Opens a PDF of the chat in the program of the system; whether it did. */
   openFile(file: string): Promise<boolean>;
+  /** A picture of the chat whole, as a data URL; null for one that the chat doesn't hold. */
+  chatPicture(file: string): Promise<string | null>;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects that go with it; false where no turn runs.
@@ -1069,7 +1071,10 @@ export function slideshowHtml(
 }
 
 /** An icon of Lucide at a size of its own, in pixels. */
-function iconOfSize(icon: Parameters<typeof iconSvg>[0], size: number): string {
+export function iconOfSize(
+  icon: Parameters<typeof iconSvg>[0],
+  size: number,
+): string {
   return iconSvg(icon).replace(
     'width="24" height="24"',
     `width="${size}" height="${size}"`,

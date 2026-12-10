@@ -540,6 +540,58 @@
         aria-label="Chat"
         data-i18n-label="panels.chat"
       >
+        <!-- Over a chat with messages: its search, which jumps from place to place, and
+             the pictures and PDFs that it made, all in one sheet. -->
+        <div class="chat-tools">
+          <label class="chat-find">
+            <i data-lucide="search"></i>
+            <input
+              type="search"
+              class="chat-find-input"
+              name="chat-find"
+              placeholder="Search the chat"
+              aria-label="Search the chat"
+              data-i18n-placeholder="chat.find"
+              data-i18n-label="chat.find"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </label>
+          <span class="chat-find-count" aria-live="polite"></span>
+          <button
+            type="button"
+            class="chat-find-step"
+            data-find="-1"
+            title="Earlier match"
+            aria-label="Earlier match"
+            data-i18n-title="chat.findEarlier"
+            data-i18n-label="chat.findEarlier"
+          >
+            <i data-lucide="chevron-up"></i>
+          </button>
+          <button
+            type="button"
+            class="chat-find-step"
+            data-find="1"
+            title="Later match"
+            aria-label="Later match"
+            data-i18n-title="chat.findLater"
+            data-i18n-label="chat.findLater"
+          >
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <button
+            type="button"
+            class="chat-media-open"
+            title="Pictures and PDFs of the chat"
+            data-i18n-title="chat.mediaTitle"
+          >
+            <i data-lucide="images"></i
+            ><span class="chat-media-label" data-i18n="chat.media"
+              >Pictures and PDFs</span
+            >
+          </button>
+        </div>
         <div class="empty">
           <i data-lucide="sparkles"></i>
           <p data-i18n="chat.intro">
@@ -552,6 +604,19 @@
           </p>
         </div>
         <ol id="messages" class="messages" aria-live="polite"></ol>
+        <!-- Read further up, an arrow over the end of the chat jumps back to the newest message. -->
+        <div class="chat-end">
+          <button
+            type="button"
+            class="chat-to-end"
+            title="Go to the newest message"
+            aria-label="Go to the newest message"
+            data-i18n-title="chat.toEnd"
+            data-i18n-label="chat.toEnd"
+          >
+            <i data-lucide="arrow-down"></i>
+          </button>
+        </div>
         <!-- While the agent works: three dots that pulse, below the last message. -->
         <p class="working" role="status">
           <span class="dots" aria-hidden="true"
@@ -953,6 +1018,19 @@
         <h2 id="inlay-title" data-i18n="inlay.title">Make Inlay</h2>
       </header>
       <form id="inlay-form" method="dialog"></form>
+    </dialog>
+    <dialog id="media-sheet" class="glass sheet" aria-labelledby="media-title">
+      <header>
+        <h2 id="media-title" data-i18n="chat.mediaTitle">
+          Pictures and PDFs of the chat
+        </h2>
+      </header>
+      <div class="media-body"></div>
+      <form method="dialog" class="sheet-buttons">
+        <button type="submit" class="primary" data-i18n="chat.mediaDone">
+          Done
+        </button>
+      </form>
     </dialog>
     <dialog id="phone-sheet" class="glass sheet" aria-labelledby="phone-title">
       <header>

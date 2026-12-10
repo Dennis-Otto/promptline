@@ -126,6 +126,9 @@ contextBridge.exposeInMainWorld("app", {
     // A PDF of the chat opened in the program of the system.
     openFile: (file: string): Promise<boolean> =>
         ipcRenderer.invoke("chat-open", file),
+    // A picture of the chat whole, as a data URL; null for one that it doesn't hold.
+    chatPicture: (file: string): Promise<string | null> =>
+        ipcRenderer.invoke("chat-picture", file),
     selectTab: (id: number): Promise<boolean> =>
         ipcRenderer.invoke("tab-select", id),
     closeTab: (id: number): Promise<boolean> =>

@@ -1481,6 +1481,17 @@ export function startApp(
     ipcMain.handle("chat-open", (_event, file: unknown) =>
       openChatFile(electron, file, attached.read),
     );
+    // A picture of the chat whole, for the sheet of its pictures, which has it small;
+    // only one that the chat holds, else none.
+    ipcMain.handle("chat-picture", (_event, file: unknown) => {
+      try {
+        return typeof file === "string"
+          ? pictureUrl(attached.read(file))
+          : null;
+      } catch {
+        return null;
+      }
+    });
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
     // Whether Claude Code and Codex are there and signed in, for the setup of the first start.

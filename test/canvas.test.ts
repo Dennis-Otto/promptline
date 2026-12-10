@@ -1815,6 +1815,7 @@ describe("mount", () => {
     retryChat: async () => {},
     downloadFile: async () => "saved" as const,
     openFile: async () => true,
+    chatPicture: async () => null,
     steerChat: async () => true,
     copyText: async () => true,
     undoTurn: async () => 0,

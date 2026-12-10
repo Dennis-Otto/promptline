@@ -2191,6 +2191,13 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // A picture of the chat whole for the sheet of its pictures; none of elsewhere.
+    assert.match(
+      String(await call("chat-picture", picture)),
+      /^data:image\/png;base64,/,
+    );
+    assert.equal(await call("chat-picture", "/elsewhere/a.png"), null);
+    assert.equal(await call("chat-picture", 3), null);
   });
 
   it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
