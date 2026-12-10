@@ -163,13 +163,17 @@ export interface AppApi {
     | { error: string }
     | null
   >;
-  /** Sends a message to the agent of the chat, with the files that go with it. */
+  /**
+   * Sends a message to the agent of the chat, with the files that go with it, and once
+   * its turn ended, the ids of the messages written meanwhile that it didn't read; none
+   * where the turn didn't run.
+   */
   chat(
     prompt: string,
     files?: readonly Attachment[],
     references?: readonly ObjectReference[],
     choice?: ChosenSlide,
-  ): Promise<void>;
+  ): Promise<readonly string[] | undefined>;
   /** The drawing before the steps of the turn of the agent, which nothing takes back. */
   turnBefore(count: number): Promise<Document>;
   /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */

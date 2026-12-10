@@ -1923,7 +1923,9 @@ export function startApp(
         turn = null;
         steering = null;
         // What the agent didn't read, as the turn was stopped, goes back into the field
-        // of the window.
+        // of the window, which learns it by the answer: what the agent read may reach
+        // the window only after it.
+        const unread = waiting.map((each) => each.id);
         waiting = [];
         pushTurn();
         // The steps of the agent in this turn, which the chat keeps or takes back.
@@ -1948,6 +1950,7 @@ export function startApp(
         ) {
           chatLog = withSession(chatLog, agent, null);
         }
+        return unread;
       },
     );
     // The user's X1: found, paired by its button, and its photos of the bed, which a

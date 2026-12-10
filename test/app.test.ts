@@ -2704,8 +2704,14 @@ describe("the chat of the app", () => {
     const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
     const turn = fake.handlers.get("chat")?.(...([event, "Go"] as never[]));
     await new Promise((resolve) => setImmediate(resolve));
+    // A message written meanwhile that the agent never read: the turn answers with it,
+    // so that the window puts it back into its field.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean;
+    assert.equal(steer({}, "s7", "Rounder", []), true);
     stop?.();
-    await turn;
+    assert.deepEqual(await turn, ["s7"]);
     assert.equal(kills, 1);
     assert.deepEqual(sent.at(-1), [
       "chat-event",
@@ -2933,7 +2939,13 @@ describe("the chat of the app", () => {
         },
       },
     };
-    await fake.handlers.get("chat")?.(...([event, "Draw a frame"] as never[]));
+    // The agent read both: none is left for the field of the window.
+    assert.deepEqual(
+      await fake.handlers.get("chat")?.(
+        ...([event, "Draw a frame"] as never[]),
+      ),
+      [],
+    );
     assert.equal(written.length, 3);
     assert.match(
       written[1] ?? "",

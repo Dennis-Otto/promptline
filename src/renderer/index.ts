@@ -5489,6 +5489,7 @@ async function send(
   offerReplies({ type: "user", prompt, chips: [] });
   document.body.classList.add("thinking");
   showWorking(true);
+  let unreadIds: readonly string[] | undefined;
   try {
     const sent = await Promise.all(
       items.flatMap((item) =>
@@ -5504,14 +5505,18 @@ async function send(
           : [],
       ),
     );
-    await window.app.chat(prompt, sent, references, choice);
+    unreadIds = await window.app.chat(prompt, sent, references, choice);
   } finally {
     document.body.classList.remove("thinking");
     showWorking(false);
-    // What the agent didn't read, as the turn was stopped, goes back into the field.
-    const unread = [
-      ...steerList.querySelectorAll<HTMLElement>(".steer .steer-text"),
-    ].map((said) => said.textContent ?? "");
+    // What the agent didn't read, as the turn was stopped, goes back into the field:
+    // those that the end of the turn names, as what the agent read just before may
+    // reach the window only after it.
+    const unread = [...steerList.querySelectorAll<HTMLElement>(".steer")]
+      .filter(
+        (row) => !unreadIds || unreadIds.includes(row.dataset.steer ?? ""),
+      )
+      .map((row) => row.querySelector(".steer-text")?.textContent ?? "");
     steerList.replaceChildren();
     if (unread.length > 0) {
       input.value = [...unread, input.value.trim()].filter(Boolean).join("\n");

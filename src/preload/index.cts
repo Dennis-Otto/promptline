@@ -54,7 +54,7 @@ contextBridge.exposeInMainWorld("app", {
         files: readonly { name: string; data: Uint8Array }[] = [],
         references: readonly unknown[] = [],
         choice: unknown = null,
-    ): Promise<void> =>
+    ): Promise<readonly string[] | undefined> =>
         ipcRenderer.invoke("chat", prompt, files, references, choice),
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));

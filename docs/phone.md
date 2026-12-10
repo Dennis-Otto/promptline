@@ -52,6 +52,9 @@ The book button beside the field of the chat lists your recipes and your own tem
 
 Each answer of the agent ends with up to four buttons of what you'll likely say next, as in the window: the choices of a question it asks, or the next steps. A tap sends one.
 
+A message that you write while the agent works, on the phone or in the window, shows at the end of the chat at once, dashed and marked *Read at the next step*, as it waits over the field of the window. Once the agent reads it, it stays in the chat, marked as written while the agent worked; **Stop** before that takes it from the phone and puts it back into the field of the window.
+
+
 ## Live video of the X1
 
 Where an X1 is paired, the tab **Live** shows what a camera of the X1 films, as the window's [live video](xtool-devices.md#x1) does, so you can watch the laser from the sofa. Promptline on the computer is the only one that talks to the X1: it passes the video on to the phone as the X1 sends it, without making it again, so the phone sees the same pictures at the same sharpness.

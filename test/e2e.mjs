@@ -9029,11 +9029,13 @@ async function phoneSteerSteps(page, phone) {
     fakes,
     process.platform === "win32" ? "fake-claude.cmd" : "fake-claude",
   );
+  // What the stand-in reads, to say why a turn didn't go as expected.
+  const rows = path.join(fakes, "rows.log");
   writeFileSync(
     fakeClaude,
     process.platform === "win32"
-      ? `@node "${script}" %*\r\n`
-      : `#!/bin/sh\nexec node "${script}" "$@"\n`,
+      ? `@set "FAKE_CLAUDE_LOG=${rows}"\r\n@node "${script}" %*\r\n`
+      : `#!/bin/sh\nFAKE_CLAUDE_LOG="${rows}" exec node "${script}" "$@"\n`,
   );
   chmodSync(fakeClaude, 0o755);
   const kept = await page.evaluate(() => window.app.settings());
@@ -9053,11 +9055,33 @@ async function phoneSteerSteps(page, phone) {
         state: steer.querySelector(".steer-state")?.textContent,
       })),
     );
+  const working = async () => {
+    try {
+      await page.waitForSelector("#messages .tool:not([data-ok])", {
+        timeout: 20_000,
+      });
+    } catch {
+      // What the window shows and the chat holds, and what the stand-in read.
+      const seen = await page.evaluate(async () => ({
+        shown: [...document.querySelectorAll("#messages > li")]
+          .slice(-4)
+          .map(
+            (each) => `${each.className}: ${each.textContent.slice(0, 200)}`,
+          ),
+        logged: JSON.stringify(
+          (await window.app.chatLog())?.entries?.slice(-3),
+        ).slice(0, 1000),
+      }));
+      const read = existsSync(rows) ? readFileSync(rows, "utf8") : "nothing";
+      expect(
+        false,
+        `No tool ran for the phone: ${JSON.stringify(seen)}; the stand-in: ${read.slice(-1500)}`,
+      );
+    }
+  };
   try {
     await write("Draw a frame");
-    await page.waitForSelector("#messages .tool:not([data-ok])", {
-      timeout: 20_000,
-    });
+    await working();
     // One that the agent reads at its next step.
     await write("Make it blue");
     await phone.waitForFunction(
@@ -9083,9 +9107,7 @@ async function phoneSteerSteps(page, phone) {
     // One that it doesn't read: it shows on the phone at once, and goes when Stop on
     // the phone ends the turn, back into the field of the window.
     await write("Make it red");
-    await page.waitForSelector("#messages .tool:not([data-ok])", {
-      timeout: 20_000,
-    });
+    await working();
     await write("hold on");
     await phone
       .waitForFunction(
@@ -9116,14 +9138,24 @@ async function phoneSteerSteps(page, phone) {
       null,
       { timeout: 20_000 },
     );
-    await page.waitForFunction(
-      () =>
-        !document.body.classList.contains("thinking") &&
-        document.querySelector('.composer textarea[name="prompt"]').value ===
-          "hold on",
-      null,
-      { timeout: 20_000 },
-    );
+    await page
+      .waitForFunction(
+        () =>
+          !document.body.classList.contains("thinking") &&
+          document.querySelector('.composer textarea[name="prompt"]').value ===
+            "hold on",
+        null,
+        { timeout: 20_000 },
+      )
+      .catch(async () => {
+        const seen = await page.evaluate(() => ({
+          thinking: document.body.classList.contains("thinking"),
+          field: document.querySelector('.composer textarea[name="prompt"]')
+            .value,
+          steers: document.querySelectorAll(".steers .steer").length,
+        }));
+        expect(false, `After Stop on the phone: ${JSON.stringify(seen)}.`);
+      });
     await page.fill('.composer textarea[name="prompt"]', "");
   } finally {
     await page.evaluate(
