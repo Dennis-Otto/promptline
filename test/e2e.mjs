@@ -7729,7 +7729,9 @@ async function stallSteps(page, app) {
  * of the plates shows three, each with its part; a click shows the second; the sheet
  * of the laser says which plate it runs, and Next Plate opens the third in xTool
  * Studio, which isn't installed here, so the file it wrote says which plate went;
- * Save xTool Files saves a file for each plate; an empty plate added goes again.
+ * Save xTool Files saves a file for each plate; an empty plate added goes again; the
+ * parts made smaller, Nest lays them all onto the first plate, and the plates that it
+ * emptied go.
  */
 async function platesSteps(page, app) {
   const started = Date.now();
@@ -7945,6 +7947,46 @@ async function platesSteps(page, app) {
   await page.click("#plate-bar [data-plate-add]");
   await page.waitForSelector('#plate-bar [data-plate-remove="3"]');
   await page.click('#plate-bar [data-plate-remove="3"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 3,
+  );
+  // Smaller, the parts all fit onto the first plate: nested again, they go there, and
+  // the plates that the nesting emptied go with them.
+  const shrunk = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    return window.app.edit(
+      "Smaller parts",
+      Object.keys(shown.objects).map((id) => ({
+        type: "update-object",
+        id,
+        patch: {
+          width: Math.round(shown.artboard.width * 0.3),
+          height: Math.round(shown.artboard.height * 0.3),
+        },
+      })),
+    );
+  });
+  expect(!shrunk, `The smaller parts were refused: ${shrunk}.`);
+  await command("select-all");
+  await page.click('[data-panel="inspector"]');
+  await page.click('#panel-inspector [data-act="nest"]');
+  await page.waitForFunction(
+    () => document.querySelectorAll("#plate-bar .plate").length === 0,
+    null,
+    { timeout: 120_000 },
+  );
+  const together = await page.evaluate(async () => ({
+    plates: (await window.app.document()).plates ?? 1,
+    said: document
+      .querySelector('#panel-inspector [data-act="nest"]')
+      ?.getAttribute("title"),
+  }));
+  expect(
+    together.plates === 1 && /one plate|eine Platte/.test(together.said ?? ""),
+    `Nesting the smaller parts made ${JSON.stringify(together)}.`,
+  );
+  // Undo brings the three plates back, as what follows has them.
+  await page.evaluate(() => window.app.undo());
   await page.waitForFunction(
     () => document.querySelectorAll("#plate-bar .plate").length === 3,
   );

@@ -921,6 +921,7 @@ const EN = {
   "plates.next": "Next Plate",
   "plates.openOne": "Open Plate {at} in xTool Studio",
   "plates.nested": "Nested onto {plates} plates.",
+  "plates.nestedOne": "Nested onto one plate.",
   "templates.taken": "The library has a template {name} already.",
   "grid.title": "Material test",
   "grid.hint":
@@ -3341,6 +3342,7 @@ const DE: Record<MessageKey, string> = {
   "plates.next": "Nächste Platte",
   "plates.openOne": "Platte {at} in xTool Studio öffnen",
   "plates.nested": "Auf {plates} Platten verschachtelt.",
+  "plates.nestedOne": "Auf eine Platte verschachtelt.",
   "templates.taken": "Eine Vorlage „{name}“ gibt es schon.",
   "grid.title": "Materialtest",
   "grid.hint":

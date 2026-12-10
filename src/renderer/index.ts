@@ -2736,8 +2736,11 @@ async function nestLive(turn: boolean, act: HTMLElement) {
     const made = await window.app.nest(stillThere(start, selection), turn);
     if (made && made.left > 0) {
       act.title = text("inspector.nestLeft", { count: made.left });
-    } else if (made && made.plates > platesOf(start)) {
-      act.title = text("plates.nested", { plates: made.plates });
+    } else if (made && made.plates !== platesOf(start)) {
+      act.title =
+        made.plates > 1
+          ? text("plates.nested", { plates: made.plates })
+          : text("plates.nestedOne");
     }
   } finally {
     nesting = false;
