@@ -9,10 +9,13 @@ requests when there is none.
 
 ## [1.14.0](https://github.com/Dennis-Otto/promptline/compare/v1.13.0...v1.14.0) (2026-12-10)
 
+### Changed
 
-### Features
+- **The photo of the bed under any plate.** A photo of the X1, a detail photo, a measurement of the red dot and a scan of the C1 lie under the plate that the window shows, not always under the first, so a drawing of several plates goes to the laser in any order. The material that the camera found goes with the photo: the check of what lies off the material, nesting into it, its pieces and holders, *Place on material* and *Open in xTool Studio* go by that plate. Where the photo lies under another plate, the sheet of the laser says so, and a button lays it under the plate shown; the chat's `set_bed_photo` does too.
 
-* the photo of the bed, the material found and placing on it work under any plate ([#373](https://github.com/Dennis-Otto/promptline/issues/373)) ([e9326ea](https://github.com/Dennis-Otto/promptline/commit/e9326ea2dd9166a079bfd54c8341dd2cf4a7c453))
+### Fixed
+
+- **Escape in a picture of the chat's sheet after a download.** Escape went back to all the pictures only while the focus stayed in the sheet; after *Download* it could close the whole sheet. It goes back now, and the arrow keys go on after a download.
 
 ## [1.13.0](https://github.com/Dennis-Otto/promptline/compare/v1.12.0...v1.13.0) (2026-12-10)
 
