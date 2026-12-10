@@ -12290,6 +12290,19 @@ async function chatMediaSteps(page, app, saveTo) {
     back.open && back.tiles === sheet.tiles,
     `Escape in a picture of the sheet left ${JSON.stringify(back)}.`,
   );
+  // Escape goes back also when the focus has left the sheet.
+  await page.locator("#media-sheet .media-tile .media-view").first().click();
+  await page.waitForSelector("#media-sheet .media-big");
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press("Escape");
+  const unfocused = await page.evaluate(() => ({
+    open: document.querySelector("#media-sheet").open,
+    tiles: document.querySelectorAll("#media-sheet .media-tile").length,
+  }));
+  expect(
+    unfocused.open && unfocused.tiles === sheet.tiles,
+    `Escape in a picture of the sheet without the focus left ${JSON.stringify(unfocused)}.`,
+  );
   // Show in Chat closes the sheet and shows the picture in its slideshow, marked.
   await page.locator("#media-sheet .media-tile .media-view").nth(2).click();
   await page.click('#media-sheet [data-media-act="find"]');

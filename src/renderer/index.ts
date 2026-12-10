@@ -5027,6 +5027,15 @@ mediaSheet.addEventListener("keydown", (event) => {
   }
 });
 
+// Escape while a picture is shown goes back to all of them also when the focus has
+// left the sheet, as it does while its Download button is disabled.
+mediaSheet.addEventListener("cancel", (event) => {
+  if (mediaShown !== null) {
+    event.preventDefault();
+    showMediaGrid();
+  }
+});
+
 // Enter sends, Shift+Enter starts a new line; Enter that finishes a composed character
 // of an input method only finishes it.
 input.addEventListener("keydown", (event) => {
@@ -5514,9 +5523,20 @@ async function downloadFrom(
   button: HTMLButtonElement,
   asked: { file?: string; url?: string; name?: string },
 ) {
+  // A disabled button lets the focus go, so it takes it back when it is enabled again:
+  // the keys of the sheet of pictures would otherwise not reach the sheet.
+  const focused = document.activeElement === button;
   button.disabled = true;
   const done = await window.app.downloadFile(asked);
   button.disabled = done === "gone";
+  if (
+    focused &&
+    !button.disabled &&
+    (document.activeElement === null ||
+      document.activeElement === document.body)
+  ) {
+    button.focus();
+  }
   if (done === "cancelled") {
     return;
   }
