@@ -499,11 +499,10 @@ describe("startApp", () => {
       score: "55@co2",
       engrave: "20@blue",
     });
-    assert.equal(
-      (fake.handlers.get("settings")?.() as { engraveModule: string })
-        .engraveModule,
-      "20@blue",
-    );
+    const kept = fake.handlers.get("settings")?.() as
+      | { engraveModule: string }
+      | undefined;
+    assert.equal(kept?.engraveModule, "20@blue");
     // The red dot measures only on the button of the system's message box.
     fake.answer(0);
     assert.deepEqual(
