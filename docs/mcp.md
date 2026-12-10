@@ -41,6 +41,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `list_plates` | the plates of the drawing, sheets of the size of the artboard side by side, 20 mm apart, each with its name where it has one, its objects and how long the laser runs it |
 | `add_plate` | an empty plate after the last one, not while the drawing has variants |
 | `remove_plate` | an empty plate; the plates after it move one place to the left with what lies on them |
+| `set_laser_modules` | the module of the X1 that cuts, that scores and that engraves, as a setting for every project: `55@co2`, `20@blue` (the diode), `30@red` (fiber), `5@uv` or `60@red` (MOPA); the drawing takes it at once, each layer of those processes with its material's values for the module where Promptline knows them, and `kept` names the layers that keep theirs; without a module, the modules as they are |
 | `name_plate` | a plate gets a name besides its number, such as its material or whom it is for, shown as *Plate 2 · Oak* in the bar of the plates, over the plate, on the phone and in the names of the files for xTool Studio; an empty name takes it away |
 | `open_in_xtool` | the drawing in xTool Studio, as the menu File opens it: a drawing of several plates one plate at a time, the first unless another is named |
 | `save_xtool_files` | a file for xTool Studio for each plate that holds something, in a folder that the user chooses |
@@ -109,7 +110,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `add_sticker_sheet` | a sheet full of copies of a sticker at a gap, cut out one by one with a peel tab, a peel border or none, or kiss cut on it |
 | `add_peel_tabs` | closed shapes cut through with a round peel tab and a kiss cut across its base, or kiss cut with a border cut through around them |
 | `set_parameter` | a named parameter, a number or a formula of others; every field whose formula names it follows in the same step |
-| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock, kerf for the export of SVG and DXF, or the kiss or die cut of the C1; its place |
+| `add_layer`, `update_layer`, `move_layer` | a layer with its process; its name, process, visibility, lock, kerf for the export of SVG and DXF, the kiss or die cut of the C1, or a module of the X1 of its own; its place |
 | `remove_layer` | a layer removed: an empty one simply, one with objects with them deleted or moved onto another layer, the one below unless named, each keeping its process; a document keeps one layer. A layer that an agent made, such as that of a picture which was vectorized, goes by itself with the step that empties it; a layer of the user stays |
 | `set_artboard` | the size of the artboard, or the working area of a machine that the export and the check then go by |
 | `list_machines` | the machines of xTool and the user's own, with their working areas, finest details, lines per mm and processes, and the one that the artboard names |

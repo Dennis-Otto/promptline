@@ -319,11 +319,13 @@ describe("a project of xTool Studio", () => {
       "FILL_VECTOR_ENGRAVING",
       "VECTOR_CUTTING",
     ]);
+    // The X1 cuts with its CO2, as the settings choose unless told.
     assert.deepEqual(byType.VECTOR_CUTTING?.values, {
       power: 1,
       speed: 20,
       repeat: 1,
       processHead: "LASER",
+      laser: "55@co2",
     });
     const project = files["project.json"] as { activeCanvasId: string };
     const mode = (

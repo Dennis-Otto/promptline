@@ -10,8 +10,78 @@
  */
 
 import type { Surface } from "../camera/recognise.ts";
-import { type Document, DocumentError, type Process } from "./model.ts";
+import {
+  type Document,
+  DocumentError,
+  type Layer,
+  type Process,
+} from "./model.ts";
 import type { Operation } from "./operations.ts";
+
+/**
+ * The laser modules of the X1, as xTool Studio names them in its projects: the 55 W of
+ * CO2 that it has always, the diode of 20 W (blue), the fiber of 30 W, the UV of 5 W
+ * and the MOPA of 60 W (both red).
+ */
+export const LASER_MODULES = [
+  "55@co2",
+  "20@blue",
+  "30@red",
+  "5@uv",
+  "60@red",
+] as const;
+export type LaserModule = (typeof LASER_MODULES)[number];
+
+/** The module of the X1 where nothing says another: its CO2 of 55 W. */
+export const DEFAULT_MODULE: LaserModule = "55@co2";
+
+/** The names of the modules, the same in each language. */
+export const MODULE_NAMES: Readonly<Record<LaserModule, string>> = {
+  "55@co2": "CO₂ 55 W",
+  "20@blue": "Diode 20 W",
+  "30@red": "Fiber 30 W",
+  "5@uv": "UV 5 W",
+  "60@red": "MOPA 60 W",
+};
+
+/** The kinds of work that the settings choose a module for: to cut, to score, to engrave. */
+export const MODULE_KINDS = ["cut", "score", "engrave"] as const;
+export type ModuleKind = (typeof MODULE_KINDS)[number];
+
+/** The module of each kind of work, as the settings choose it. */
+export type ProcessModules = Readonly<Record<ModuleKind, LaserModule>>;
+
+export const DEFAULT_MODULES: ProcessModules = {
+  cut: DEFAULT_MODULE,
+  score: DEFAULT_MODULE,
+  engrave: DEFAULT_MODULE,
+};
+
+/** The kind of work of a process that a module does, or null for one that no laser does. */
+export function moduleKind(process: Process): ModuleKind | null {
+  return process === "cut" || process === "score"
+    ? process
+    : process === "engrave-vector" || process === "engrave-raster"
+      ? "engrave"
+      : null;
+}
+
+/** The module that runs a layer: its own, else the one of the settings for its process. */
+export function moduleOf(
+  layer: {
+    readonly process: Process;
+    readonly module?: LaserModule | undefined;
+  },
+  modules: ProcessModules,
+): LaserModule {
+  const kind = moduleKind(layer.process);
+  return layer.module ?? (kind ? modules[kind] : DEFAULT_MODULE);
+}
+
+/** Whether a value is a module of the X1. */
+export function isModule(value: unknown): value is LaserModule {
+  return LASER_MODULES.includes(value as LaserModule);
+}
 
 /** What the laser does on a layer: its power, its speed and how often it runs. */
 export interface Laser {
@@ -77,8 +147,12 @@ export interface Material {
   readonly name: { readonly en: string; readonly de: string };
   /** The thickness in mm, which the parameter thickness of a box can take. */
   readonly thickness: number;
-  /** The standard values of each process that the material has. */
+  /** The standard values of each process that the material has, for the CO2 of 55 W. */
   readonly laser: Partial<Record<Process, Laser>>;
+  /** The standard values of each process for the other modules, where it has them. */
+  readonly modules?: Partial<
+    Record<LaserModule, Partial<Record<Process, Laser>>>
+  >;
   /** The width in mm that the laser burns away where it cuts; none for one it doesn't cut. */
   readonly kerf?: number;
   /** The user's own presets of each process, besides the standard values. */
@@ -93,7 +167,23 @@ const at = (power: number, speed: number, passes = 1): Laser => ({
   passes,
 });
 
-/** The materials that Promptline knows, for the X1 of 55 W of CO2. */
+/**
+ * Where a soft plywood of 3 mm starts on the X1's diode of 20 W, as xTool's own project
+ * of the X1 (Tutorial-X1-Box-Blue) has it for basswood plywood: a line at 70 % and
+ * 120 mm/s, an area at 55 % and 550 mm/s, a cut at full power and 20 mm/s three times.
+ * xTool keeps the values of its other materials for the diode behind a login, so the
+ * others have none here: their layers keep their values, which a test grid checks.
+ */
+const DIODE_PLY_3 = {
+  "20@blue": {
+    cut: at(100, 20, 3),
+    score: at(70, 120),
+    "engrave-vector": at(55, 550),
+    "engrave-raster": at(55, 550),
+  },
+} as const;
+
+/** The materials that Promptline knows, for the X1 of 55 W of CO2, and for its diode where known. */
 export const MATERIALS: readonly Material[] = [
   {
     id: "plywood-3",
@@ -106,6 +196,7 @@ export const MATERIALS: readonly Material[] = [
       "engrave-vector": at(20, 300),
       "engrave-raster": at(25, 350),
     },
+    modules: DIODE_PLY_3,
   },
   {
     id: "plywood-6",
@@ -131,6 +222,7 @@ export const MATERIALS: readonly Material[] = [
       "engrave-vector": at(18, 320),
       "engrave-raster": at(22, 380),
     },
+    modules: DIODE_PLY_3,
   },
   {
     id: "poplar-4",
@@ -237,18 +329,30 @@ export const MATERIALS: readonly Material[] = [
   },
 ];
 
+/** The standard values of a material for a process on a module; none where it has none. */
+export function materialLaser(
+  material: Material,
+  process: Process,
+  module: LaserModule,
+): Laser | undefined {
+  return module === DEFAULT_MODULE
+    ? material.laser[process]
+    : material.modules?.[module]?.[process];
+}
+
 /**
  * The step that sets the laser of each layer for a material, by the process of the
- * layer, and the kerf of each layer to cut; a layer whose process the material has no
- * values for keeps its own. The document keeps which material it is, by its id and its
+ * layer and the module that runs it, and the kerf of each layer to cut; a layer whose
+ * process the material has no values for on its module keeps its own. The document keeps which material it is, by its id and its
  * name, so that the layers offer its presets.
  */
 export function materialEdit(
   document: Document,
   material: Material,
   locale: "en" | "de" = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { label: string; operations: Operation[] } {
-  const made = chooseMaterialEdit(document, material, locale);
+  const made = chooseMaterialEdit(document, material, locale, modules);
   if (made.layers.length === 0) {
     throw new DocumentError(
       `${material.name[locale]} has no values for the processes of the layers.`,
@@ -268,9 +372,12 @@ export function chooseMaterialEdit(
   document: Document,
   material: Material,
   locale: "en" | "de" = "en",
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { label: string; operations: Operation[]; layers: string[] } {
+  const valuesOf = (layer: Layer) =>
+    materialLaser(material, layer.process, moduleOf(layer, modules));
   const layers = document.layers.filter(
-    (layer) => material.laser[layer.process] !== undefined,
+    (layer) => valuesOf(layer) !== undefined,
   );
   return {
     label: `Set the material ${material.name.en}`,
@@ -280,7 +387,7 @@ export function chooseMaterialEdit(
           type: "update-layer",
           id: layer.id,
           patch: {
-            laser: material.laser[layer.process] as Laser,
+            laser: valuesOf(layer) as Laser,
             ...(layer.process === "cut" && material.kerf
               ? { kerf: material.kerf }
               : {}),

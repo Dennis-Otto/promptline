@@ -11,7 +11,13 @@ import { strFromU8, unzipSync } from "fflate";
 import { X1_ORIGIN } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { pictureSize } from "./image.ts";
-import { type Laser, laserProblem } from "./materials.ts";
+import {
+  DEFAULT_MODULE,
+  isModule,
+  type Laser,
+  type LaserModule,
+  laserProblem,
+} from "./materials.ts";
 import {
   type Artboard,
   checkObject,
@@ -297,6 +303,8 @@ interface Read {
   readonly object: Unplaced;
   readonly process: Process;
   readonly laser: Laser | undefined;
+  /** The module of the X1 that runs it where the project names another than the CO2. */
+  readonly module: LaserModule | undefined;
   /** The group of xTool Studio that it belongs to, by its tag. */
   readonly tag: string | undefined;
 }
@@ -397,6 +405,12 @@ export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
       object: made,
       process,
       laser: process === "none" ? undefined : laserOf(setting?.values ?? {}),
+      module:
+        process !== "none" &&
+        isModule(setting?.values.laser) &&
+        setting?.values.laser !== DEFAULT_MODULE
+          ? setting?.values.laser
+          : undefined,
       // The outermost group, as its tags go from the inside out.
       tag: [
         ...list(display.groupTags).map(String).reverse(),
@@ -561,6 +575,7 @@ function documentOf(
     key: string;
     process: Process;
     laser?: Laser;
+    module?: LaserModule;
     objects: Id[];
   }[] = [];
   const groupIds = new Map<string, Id>();
@@ -572,11 +587,17 @@ function documentOf(
     counts.set(prefix, count);
     return `${prefix}-${count}`;
   };
-  for (const { object, process, laser, tag } of reads) {
-    const key = `${process} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""}`;
+  for (const { object, process, laser, module, tag } of reads) {
+    const key = `${process} ${laser ? `${laser.power} ${laser.speed} ${laser.passes}` : ""} ${module ?? ""}`;
     let layer = layers.find((each) => each.key === key);
     if (!layer) {
-      layer = { key, process, objects: [], ...(laser ? { laser } : {}) };
+      layer = {
+        key,
+        process,
+        objects: [],
+        ...(laser ? { laser } : {}),
+        ...(module ? { module } : {}),
+      };
       layers.push(layer);
     }
     const id = next(object.kind);
@@ -618,6 +639,7 @@ function documentOf(
       locked: false,
       process: layer.process,
       ...(layer.laser ? { laser: layer.laser } : {}),
+      ...(layer.module ? { module: layer.module } : {}),
       objects: layer.objects,
     };
   });

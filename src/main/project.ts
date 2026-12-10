@@ -27,6 +27,10 @@ import {
   pictureSize,
 } from "../shared/document/image.ts";
 import {
+  DEFAULT_MODULES,
+  type ProcessModules,
+} from "../shared/document/materials.ts";
+import {
   createDocument,
   type Document,
   newId,
@@ -156,6 +160,8 @@ export class Project {
   readonly #work: Work;
   /** Counts the projects taken up, so that a save that ends after another was taken up leaves it be. */
   #taken = 0;
+  /** The module of the X1 for each kind of work, as the settings choose them, which the files for xTool Studio take. */
+  modules: () => ProcessModules = () => DEFAULT_MODULES;
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -546,6 +552,7 @@ export class Project {
       plates > 1 ? plateName : this.name,
       Date.now(),
       randomUUID,
+      this.modules(),
     );
     // The name and the time, so that each click opens a tab of its own.
     const name = `${plateName} ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}.xs`;
@@ -608,7 +615,13 @@ export class Project {
         return undone();
       }
       const name = this.#plateName(at, plates.length, names[at]);
-      const made = documentXs(document, name, Date.now(), randomUUID);
+      const made = documentXs(
+        document,
+        name,
+        Date.now(),
+        randomUUID,
+        this.modules(),
+      );
       left.push(...made.skipped);
       try {
         files.push(await this.#written(folder, name, made.bytes));

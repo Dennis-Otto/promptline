@@ -10,11 +10,20 @@
 import type { Surface } from "../camera/recognise.ts";
 import { documentMaterial } from "./look.ts";
 import {
+  DEFAULT_MODULE,
+  DEFAULT_MODULES,
+  LASER_MODULES,
   type Laser,
+  type LaserModule,
   laserProblem,
   MATERIALS,
   type Material,
+  type ModuleKind,
+  materialLaser,
+  moduleKind,
+  moduleOf,
   type Preset,
+  type ProcessModules,
   type Sample,
 } from "./materials.ts";
 import {
@@ -271,12 +280,32 @@ export function materialFrom(raw: unknown): Material | null {
       presets[process] = own;
     }
   }
+  // The values for the other modules than the CO2, each right one.
+  const modules: Partial<Record<LaserModule, Partial<Record<Process, Laser>>>> =
+    {};
+  const byModule = (material.modules ?? {}) as Record<string, unknown>;
+  for (const module of LASER_MODULES.filter(
+    (each) => each !== DEFAULT_MODULE,
+  )) {
+    const given = (byModule[module] ?? {}) as Record<string, unknown>;
+    const values: Partial<Record<Process, Laser>> = {};
+    for (const process of MATERIAL_PROCESSES) {
+      const value = laserFrom(given[process]);
+      if (value) {
+        values[process] = value;
+      }
+    }
+    if (Object.keys(values).length > 0) {
+      modules[module] = values;
+    }
+  }
   const samples = distinct(material.samples, sampleFrom, MAX_SAMPLES);
   return {
     id,
     name,
     thickness,
     laser,
+    ...(Object.keys(modules).length > 0 ? { modules } : {}),
     ...(kerfOk(kerf) ? { kerf } : {}),
     ...(Object.keys(presets).length > 0 ? { presets } : {}),
     ...(samples.length > 0 ? { samples } : {}),
@@ -315,8 +344,16 @@ export function libraryFrom(raw: unknown): StoredLibrary {
 export function libraryMaterials(stored: StoredLibrary): Material[] {
   const edited = new Map(stored.materials.map((each) => [each.id, each]));
   return [
+    // One edited before it had the values of the other modules takes Promptline's.
     ...MATERIALS.filter((each) => !stored.hidden.includes(each.id)).map(
-      (each) => edited.get(each.id) ?? each,
+      (each) => {
+        const mine = edited.get(each.id);
+        return mine
+          ? mine.modules || !each.modules
+            ? mine
+            : { ...mine, modules: each.modules }
+          : each;
+      },
     ),
     ...stored.materials.filter((each) => !builtIn(each.id)),
   ];
@@ -465,8 +502,9 @@ export interface ProcessPreset {
 export function presetsOf(
   material: Material,
   process: Process,
+  module: LaserModule = DEFAULT_MODULE,
 ): ProcessPreset[] {
-  const standard = material.laser[process];
+  const standard = materialLaser(material, process, module);
   return [
     ...(standard
       ? [
@@ -492,13 +530,14 @@ export function presetsOf(
 export function matchingPreset(
   material: Material,
   layer: Pick<Layer, "process" | "laser" | "kerf">,
+  module: LaserModule = DEFAULT_MODULE,
 ): ProcessPreset | null {
   const { laser } = layer;
   if (!laser) {
     return null;
   }
   return (
-    presetsOf(material, layer.process).find(
+    presetsOf(material, layer.process, module).find(
       (preset) =>
         preset.laser.power === laser.power &&
         preset.laser.speed === laser.speed &&
@@ -516,9 +555,10 @@ export function presetNamed(
   material: Material,
   process: Process,
   name: string,
+  module: LaserModule = DEFAULT_MODULE,
 ): ProcessPreset | undefined {
   const wanted = name.trim().toLowerCase();
-  return presetsOf(material, process).find(
+  return presetsOf(material, process, module).find(
     (preset) =>
       preset.id === wanted ||
       (preset.name ?? STANDARD).toLowerCase() === wanted,
@@ -531,14 +571,17 @@ export function presetEdit(
   layerId: string,
   material: Material,
   presetId: string,
+  modules: ProcessModules = DEFAULT_MODULES,
 ): { label: string; operations: Operation[] } {
   const layer = document.layers.find((each) => each.id === layerId);
   if (!layer) {
     throw new DocumentError(`The document has no layer ${layerId}.`);
   }
-  const preset = presetsOf(material, layer.process).find(
-    (each) => each.id === presetId,
-  );
+  const preset = presetsOf(
+    material,
+    layer.process,
+    moduleOf(layer, modules),
+  ).find((each) => each.id === presetId);
   if (!preset) {
     throw new DocumentError(
       `${material.name.en} has no preset ${presetId} for ${layer.process}, the process of ${layer.name}.`,
@@ -764,4 +807,100 @@ export function chosenMaterial(
     name: document.material?.name ?? known.name[locale],
     material,
   };
+}
+
+/**
+ * The step that has the layers of some kinds of work run on the modules that the
+ * settings choose for them, as the settings or the chat change them: a layer with a
+ * module of its own follows the settings again, and each takes the values of the
+ * drawing's material for its module where the material has them. Also the layers set,
+ * and those that keep values that the material has none for on their module; no
+ * operations where the drawing stays as it is.
+ */
+export function modulesEdit(
+  document: Document,
+  kinds: readonly ModuleKind[],
+  modules: ProcessModules,
+  library: readonly Material[] = MATERIALS,
+): {
+  label: string;
+  operations: Operation[];
+  layers: string[];
+  kept: string[];
+} {
+  const material = chosenMaterial(document, library)?.material ?? null;
+  const operations: Operation[] = [];
+  const layers: string[] = [];
+  const kept: string[] = [];
+  for (const layer of document.layers) {
+    const kind = moduleKind(layer.process);
+    if (!(kind && kinds.includes(kind))) {
+      continue;
+    }
+    const values = material
+      ? materialLaser(material, layer.process, modules[kind])
+      : undefined;
+    const patch: Record<string, unknown> = {};
+    if (layer.module !== undefined) {
+      patch.module = undefined;
+    }
+    if (values && !sameLaser(values, layer.laser)) {
+      patch.laser = values;
+    }
+    if (!values && layer.laser) {
+      kept.push(layer.id);
+    }
+    if (Object.keys(patch).length > 0) {
+      operations.push({ type: "update-layer", id: layer.id, patch });
+      layers.push(layer.id);
+    }
+  }
+  return { label: "Set the laser modules", operations, layers, kept };
+}
+
+/**
+ * The step that has a layer run on a module, as its select in the layers panel or the
+ * chat chooses it: its own where it differs from the settings, else as the settings
+ * say; with the values of the drawing's material for that module where it has them.
+ * Null where the layer stays as it is, or is gone.
+ */
+export function layerModuleEdit(
+  document: Document,
+  id: string,
+  module: LaserModule,
+  modules: ProcessModules,
+  library: readonly Material[] = MATERIALS,
+): { label: string; operations: Operation[] } | null {
+  const layer = document.layers.find((each) => each.id === id);
+  const kind = layer ? moduleKind(layer.process) : null;
+  if (!(layer && kind)) {
+    return null;
+  }
+  const own = module === modules[kind] ? undefined : module;
+  const material = chosenMaterial(document, library)?.material ?? null;
+  const values = material
+    ? materialLaser(material, layer.process, module)
+    : undefined;
+  const patch: Record<string, unknown> = {};
+  if (own !== layer.module) {
+    patch.module = own;
+  }
+  if (values && !sameLaser(values, layer.laser)) {
+    patch.laser = values;
+  }
+  return Object.keys(patch).length === 0
+    ? null
+    : {
+        label: `Run ${layer.name} on the module ${module}`,
+        operations: [{ type: "update-layer", id, patch }],
+      };
+}
+
+function sameLaser(one: Laser, two: Laser | undefined): boolean {
+  return (
+    two !== undefined &&
+    one.power === two.power &&
+    one.speed === two.speed &&
+    one.passes === two.passes
+  );
 }

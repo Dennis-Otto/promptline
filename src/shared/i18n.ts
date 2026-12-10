@@ -2333,6 +2333,19 @@ const EN = {
   "settings.welcomed": "Setup of the first start done",
   "takes.startMachine": "Takes the id of a machine, such as x1.",
   "takes.welcomed": "Takes on or off.",
+  "settings.laser": "Laser modules of the X1",
+  "settings.cutModule": "Cut with",
+  "settings.scoreModule": "Score with",
+  "settings.engraveModule": "Engrave with",
+  "settings.engraveModule.hint":
+    "The open drawing takes a module at once, with the values of its material for it where Promptline knows them; a layer may choose another in the layers panel.",
+  "takes.cutModule": "Takes a module of the X1, such as 55@co2.",
+  "takes.scoreModule": "Takes a module of the X1, such as 55@co2.",
+  "takes.engraveModule": "Takes a module of the X1, such as 20@blue.",
+  "layers.moduleOf": "The laser module that runs {name}",
+  "layers.moduleHint":
+    "The module of the X1 that runs the layer; the settings choose one for each process.",
+  "chat.tool.set_laser_modules": "Choose laser modules",
   "setup.title": "Welcome to Promptline",
   "setup.intro":
     "Everything is set to start; change what doesn't fit. You find it all again in the settings.",
@@ -4804,6 +4817,19 @@ const DE: Record<MessageKey, string> = {
   "settings.welcomed": "Einrichtung des ersten Starts erledigt",
   "takes.startMachine": "Erlaubt ist die Kennung einer Maschine, etwa x1.",
   "takes.welcomed": "Erlaubt sind an oder aus.",
+  "settings.laser": "Lasermodule des X1",
+  "settings.cutModule": "Schneiden mit",
+  "settings.scoreModule": "Ritzen mit",
+  "settings.engraveModule": "Gravieren mit",
+  "settings.engraveModule.hint":
+    "Die offene Zeichnung übernimmt ein Modul sofort, mit den Werten ihres Materials dafür, wo Promptline sie kennt; eine Ebene kann im Ebenen-Panel ein anderes wählen.",
+  "takes.cutModule": "Erlaubt ist ein Modul des X1, etwa 55@co2.",
+  "takes.scoreModule": "Erlaubt ist ein Modul des X1, etwa 55@co2.",
+  "takes.engraveModule": "Erlaubt ist ein Modul des X1, etwa 20@blue.",
+  "layers.moduleOf": "Das Lasermodul, das {name} bearbeitet",
+  "layers.moduleHint":
+    "Das Modul des X1, das die Ebene bearbeitet; die Einstellungen wählen eines je Vorgang.",
+  "chat.tool.set_laser_modules": "Lasermodule wählen",
   "setup.title": "Willkommen bei Promptline",
   "setup.intro":
     "Alles ist zum Loslegen eingestellt; ändere, was nicht passt. Du findest alles später in den Einstellungen wieder.",

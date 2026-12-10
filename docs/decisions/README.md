@@ -41,3 +41,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0360](0360-assembly-guides-and-downloads-in-the-chat.md) | Assembly guides as a PDF, and downloads in the chat | accepted |
 | [0364](0364-fuller-plates-waiting-messages-and-chat-search.md) | Each plate takes the most material, the phone shows messages written meanwhile, and the chat has a search and a sheet of its pictures and PDFs | accepted |
 | [0366](0366-plates-have-names-the-phone-numbers-them-and-a-sketch-takes-any-plate.md) | Plates have names, the phone numbers them, and a sketch takes any plate | accepted |
+| [0369](0369-the-x1-runs-each-layer-on-a-module-and-objects-of-no-process-stay-out-of-the-job.md) | The X1 runs each layer on a module, and objects of no process stay out of the job | accepted |

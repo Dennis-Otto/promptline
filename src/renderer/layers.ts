@@ -34,7 +34,16 @@ import {
   matchingPreset,
   presetsOf,
 } from "../shared/document/material-library.ts";
-import { MATERIALS, type Material } from "../shared/document/materials.ts";
+import {
+  DEFAULT_MODULES,
+  LASER_MODULES,
+  MATERIALS,
+  type Material,
+  MODULE_NAMES,
+  moduleKind,
+  moduleOf,
+  type ProcessModules,
+} from "../shared/document/materials.ts";
 import {
   CUT_MODES,
   type Document,
@@ -91,12 +100,14 @@ export function presetSelectHtml(
   layer: Layer,
   material: Material,
   text: Text,
+  modules: ProcessModules = DEFAULT_MODULES,
 ): string {
-  const presets = presetsOf(material, layer.process);
+  const module = moduleOf(layer, modules);
+  const presets = presetsOf(material, layer.process, module);
   if (presets.length === 0 && !layer.laser) {
     return "";
   }
-  const matched = matchingPreset(material, layer);
+  const matched = matchingPreset(material, layer, module);
   const option = (value: string, label: string) =>
     `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`;
   const actions = [
@@ -228,8 +239,11 @@ export function layerRows(
   state: TreeState = { selection: [], collapsed: new Set() },
   library: readonly Material[] = MATERIALS,
   trees = true,
+  modules: ProcessModules = DEFAULT_MODULES,
 ): string {
   const last = document.layers.length === 1;
+  // The X1 runs each layer on one of its modules, which a select chooses.
+  const x1 = document.artboard.machine === "x1";
   const material = chosenMaterial(document, library)?.material ?? null;
   return [...document.layers]
     .reverse()
@@ -271,7 +285,15 @@ export function layerRows(
         // The presets of the material for the process, which set what the laser does.
         (material &&
         (MATERIAL_PROCESSES as readonly Process[]).includes(layer.process)
-          ? presetSelectHtml(layer, material, text)
+          ? presetSelectHtml(layer, material, text, modules)
+          : "") +
+        (x1 && moduleKind(layer.process)
+          ? `<select class="module" data-act="module" aria-label="${escapeHtml(text("layers.moduleOf", { name: layer.name }))}" title="${escapeHtml(text("layers.moduleHint"))}">` +
+            LASER_MODULES.map(
+              (module) =>
+                `<option value="${module}"${module === moduleOf(layer, modules) ? " selected" : ""}>${escapeHtml(MODULE_NAMES[module])}</option>`,
+            ).join("") +
+            "</select>"
           : "") +
         // What the laser does on it: power, speed and passes, which go to xTool Studio.
         (layer.process === "none"
@@ -334,6 +356,9 @@ export function layerPatchEdit(
     laser: patch.laser
       ? `Set the laser of ${layer.name} to ${patch.laser.power} % at ${patch.laser.speed} mm/s`
       : `Take the laser of ${layer.name} away`,
+    module: patch.module
+      ? `Run ${layer.name} on the module ${patch.module}`
+      : `Run ${layer.name} as the settings say`,
     cutMode: patch.cutMode
       ? `Set the cut of ${layer.name} to ${patch.cutMode === "kiss" ? "a kiss cut" : "through the backing"}`
       : `Cut ${layer.name} as the material says`,

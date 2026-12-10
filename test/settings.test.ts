@@ -42,6 +42,9 @@ describe("the checks of the settings", () => {
       selfCheck: false,
       startMachine: "own-1",
       welcomed: true,
+      cutModule: "55@co2",
+      scoreModule: "5@uv",
+      engraveModule: "20@blue",
       machines: [
         {
           id: "own-1",
@@ -96,6 +99,9 @@ describe("the checks of the settings", () => {
       ],
       startMachine: "own-1",
       welcomed: true,
+      cutModule: "55@co2",
+      scoreModule: "5@uv",
+      engraveModule: "20@blue",
     });
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));
