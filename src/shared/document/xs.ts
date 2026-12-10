@@ -395,6 +395,9 @@ export function documentXs(
   // What the laser does on the layer of each object, by the id of its display, and how
   // it engraves each picture.
   const lasers = new Map<string, Laser>();
+  // The objects that no laser runs, which xTool Studio leaves out of the job, as its
+  // switch of the processing of an object does.
+  const ignored: string[] = [];
   const modes = new Map<string, string>();
   // How the knife of the C1 cuts each object, by its layer: a kiss cut is xTool
   // Studio's half cut, through the backing its full cut.
@@ -447,6 +450,9 @@ export function documentXs(
         displays.push(made);
         if (layer.laser) {
           lasers.set(made.id as string, layer.laser);
+        }
+        if (process === "none") {
+          ignored.push(made.id as string);
         }
         if (
           layer.cutMode &&
@@ -604,7 +610,7 @@ export function documentXs(
           activeMode: machine.mode,
           modes: {
             [machine.mode]: {
-              ignoredDisplayIds: [],
+              ignoredDisplayIds: ignored,
               data: {},
               profileRefs: profiles.map((profile) => profile.id),
               patches: {},

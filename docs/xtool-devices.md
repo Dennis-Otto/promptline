@@ -40,6 +40,8 @@ The button in the title bar names the device that the drawing is set up for, *xT
 
 The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which Promptline checks against xTool's root and pins at the pairing ([decision 0217](decisions/0217-promptline-links-to-the-x1-for-its-camera-only.md)). The sheet of the laser takes a photo with the fill light on, finds the material and the zone where objects belong, and aligns the camera with a test cross. Before the photo the camera measures the light that went on, as long as xTool Studio lets it: 3 s when the light goes on in the dark, 2 s when it gets brighter. A photo that still comes out more than 3 % blown to white is taken again, a second later, up to three times, and the least bright of them is kept.
 
+- **Nothing to process.** An object or a layer whose process is *—* goes to xTool Studio switched off for processing, as its own switch of an object does: it shows, and stays out of the job until you switch it on.
+
 After a photo, the largest piece of material suggests its preset, such as *Looks like poplar plywood · Use*.
 
 - **How.** Its mean hue, chroma and lightness and its texture, how much its grey changes half a millimetre on, lie nearest the look of light wood (poplar or birch), walnut, MDF, cardboard, card, white or black acrylic, leather or slate, or of an example photo that you keep of a material.
