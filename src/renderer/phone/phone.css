@@ -452,6 +452,29 @@ body[data-shown="chat"] .turn-bar .before {
 .message.agent {
   background: var(--agent);
 }
+/* A message written while the agent works, dashed until it reads it at its next step. */
+.steer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  max-width: 85%;
+  margin-left: auto;
+  padding: 8px 12px;
+  border: 1px dashed var(--accent);
+  border-radius: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.steer-state,
+.message.user .steer-note {
+  font-size: 12px;
+  opacity: 0.75;
+}
+.message.user .steer-note {
+  display: block;
+  margin-bottom: 2px;
+}
 .message.agent p,
 .message.agent ul,
 .message.agent ol {

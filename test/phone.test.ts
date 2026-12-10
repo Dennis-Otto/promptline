@@ -414,6 +414,13 @@ describe("what the phone sees", () => {
     ];
     const chat = phoneChat({ session: null, entries }, true);
     assert.equal(chat.working, true);
+    assert.equal("waiting" in chat, false);
+    // The messages written meanwhile go with it until the agent reads them.
+    const waiting = [{ prompt: "Rounder", chips: [{ name: "Star" }] }];
+    assert.deepEqual(
+      phoneChat({ session: null, entries }, true, waiting).waiting,
+      waiting,
+    );
     assert.equal(chat.entries.length, PHONE_ENTRIES);
     assert.deepEqual(chat.entries[0], { type: "text", text: "1" });
     assert.deepEqual(chat.entries.at(-1), {
@@ -751,12 +758,26 @@ describe("the server of the phone", () => {
       assert.deepEqual(page.parts[1], {
         chat: { entries: [{ type: "text", text: "Hi" }], working: true },
       });
-      set.locale("de");
+      // A message written meanwhile shows at once, before the agent reads it.
+      set.chat({
+        log: { session: null, entries: [{ type: "text", text: "Hi" }] },
+        working: true,
+        waiting: [{ prompt: "Rounder", chips: [] }],
+      });
       await page.next(3);
-      assert.deepEqual(page.parts[2], { locale: "de" });
-      set.document(withPhoto(startDocument()));
+      assert.deepEqual(page.parts[2], {
+        chat: {
+          entries: [{ type: "text", text: "Hi" }],
+          working: true,
+          waiting: [{ prompt: "Rounder", chips: [] }],
+        },
+      });
+      set.locale("de");
       await page.next(4);
-      assert.deepEqual(Object.keys(page.parts[3] as object), ["canvas"]);
+      assert.deepEqual(page.parts[3], { locale: "de" });
+      set.document(withPhoto(startDocument()));
+      await page.next(5);
+      assert.deepEqual(Object.keys(page.parts[4] as object), ["canvas"]);
       // Nothing changes: now and then a line that says the server is still there. It
       // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
       for (
@@ -1022,10 +1043,31 @@ describe("the page of the phone", () => {
         { type: "done", ok: false, text: "" },
         { type: "done", ok: false, text: "Out of turns" },
         { type: "picture", key: "kept-1" },
+        {
+          type: "user",
+          prompt: "Rounder",
+          chips: [],
+          steered: true,
+        },
       ],
       text,
+      [{ prompt: "And <red>", chips: [] }],
     );
     assert.match(html, /A &lt;star&gt;/);
+    // A message written while the agent worked says so, as in the window, and one that
+    // waits for its next step comes last.
+    assert.match(
+      html,
+      new RegExp(
+        `<li class="message user steered"><span class="steer-note">${text("chat.steered")}</span>Rounder`,
+      ),
+    );
+    assert.match(
+      html,
+      new RegExp(
+        `<li class="steer" data-steer="waiting-0"><span class="steer-text">And &lt;red&gt;</span><span class="steer-state">${text("chat.steerWaiting")}</span></li>$`,
+      ),
+    );
     assert.match(html, /<strong>Done<\/strong>/);
     // One row for each call, however often the agent names it.
     assert.equal(html.match(/<li class="tool/g)?.length, 2);

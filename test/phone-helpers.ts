@@ -18,6 +18,7 @@ import type {
   PhoneAction,
   PhoneCanvas,
   PhoneExtras,
+  PhoneWaiting,
 } from "../src/shared/phone.ts";
 
 /** What a phone may do besides, where there is nothing to. */
@@ -176,7 +177,11 @@ export async function served(
   const phones = new PairedPhones(null);
   const asked: string[] = [];
   let document = startDocument();
-  let chat: { log: ChatLog; working: boolean } = {
+  let chat: {
+    log: ChatLog;
+    working: boolean;
+    waiting?: readonly PhoneWaiting[];
+  } = {
     log: EMPTY_CHAT,
     working: false,
   };
@@ -251,7 +256,11 @@ export async function served(
       document: (next: Document) => {
         document = next;
       },
-      chat: (next: { log: ChatLog; working: boolean }) => {
+      chat: (next: {
+        log: ChatLog;
+        working: boolean;
+        waiting?: readonly PhoneWaiting[];
+      }) => {
         chat = next;
       },
       locale: (next: "en" | "de") => {

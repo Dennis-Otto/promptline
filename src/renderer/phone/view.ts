@@ -12,11 +12,17 @@ import {
   type PhoneEntry,
   type PhoneExtras,
   type PhoneShortcut,
+  type PhoneWaiting,
   pictureAddress,
 } from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
 import { escapeHtml } from "../html.ts";
-import { markdownHtml, toolLabel, userMessageHtml } from "../page.ts";
+import {
+  markdownHtml,
+  steerHtml,
+  toolLabel,
+  userMessageHtml,
+} from "../page.ts";
 import { repliesHtml } from "../quick-actions.ts";
 
 /** A point on the screen in CSS pixels. */
@@ -45,13 +51,27 @@ export function pictureTileHtml(
   return `<button type="button" class="chat-picture" data-picture="${escapeHtml(key)}" aria-label="${escapeHtml(label)}"><img src="${escapeHtml(pictureAddress(key, true))}" alt="" loading="lazy">${number === undefined ? "" : `<span class="slide-number">${number}</span>`}</button>`;
 }
 
-/** A message of the user, with the pictures that went with it as pictures to tap, and the other files and objects as chips. */
-function userHtml(prompt: string, chips: readonly LoggedChip[]): string {
+/**
+ * A message of the user, with the pictures that went with it as pictures to tap, and
+ * the other files and objects as chips; one written while the agent worked says so,
+ * as in the window.
+ */
+function userHtml(
+  prompt: string,
+  chips: readonly LoggedChip[],
+  steered: string | null = null,
+): string {
   const pictures = chips.filter((chip) => chip.key);
-  const html = userMessageHtml(
+  const plain = userMessageHtml(
     prompt,
     chips.filter((chip) => !chip.key),
   );
+  const html = steered
+    ? plain.replace(
+        '<li class="message user">',
+        `<li class="message user steered"><span class="steer-note">${escapeHtml(steered)}</span>`,
+      )
+    : plain;
   return pictures.length === 0
     ? html
     : html.replace(
@@ -91,17 +111,28 @@ function slidesHtml(
     .join("")}</div></li>`;
 }
 
-/** The chat as HTML: the messages, the tools that the agent called with how they ended, what failed, and the pictures. */
+/**
+ * The chat as HTML: the messages, the tools that the agent called with how they ended,
+ * what failed, and the pictures; at its end the messages written meanwhile that the
+ * agent reads at its next step.
+ */
 export function phoneChatHtml(
   entries: readonly PhoneEntry[],
   text: Text,
+  waiting: readonly PhoneWaiting[] = [],
 ): string {
   const rows: string[] = [];
   const calls = new Map<string, number>();
   for (const entry of entries) {
     switch (entry.type) {
       case "user":
-        rows.push(userHtml(entry.prompt, entry.chips));
+        rows.push(
+          userHtml(
+            entry.prompt,
+            entry.chips,
+            entry.steered ? text("chat.steered") : null,
+          ),
+        );
         break;
       case "text":
         rows.push(`<li class="message agent">${markdownHtml(entry.text)}</li>`);
@@ -146,6 +177,9 @@ export function phoneChatHtml(
         break;
     }
   }
+  waiting.forEach((said, at) => {
+    rows.push(steerHtml(`waiting-${at}`, said.prompt, text));
+  });
   return rows.join("");
 }
 

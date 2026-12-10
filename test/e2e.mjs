@@ -8999,6 +8999,135 @@ async function backgroundSteps(page, app) {
  * the server stays on this computer, in CI or with PROMPTLINE_PHONE_HOST=127.0.0.1,
  * so that no firewall asks on the computer of a developer.
  */
+/**
+ * Messages that the phone sends while the agent works: one that the agent reads at its
+ * next step goes into the chat of the phone as written while it worked; one that it
+ * doesn't read shows on the phone at once, dashed with Read at the next step, as over
+ * the field of the window, and goes when Stop ends the turn. A stand-in for Claude
+ * Code waits in a tool, reads a message there, and keeps one that says "hold" unread.
+ */
+async function phoneSteerSteps(page, phone) {
+  await page.waitForFunction(
+    () => !document.body.classList.contains("thinking"),
+    null,
+    { timeout: 20_000 },
+  );
+  const fakes = mkdtempSync(path.join(tmpdir(), "promptline-fake-claude-"));
+  const script = fileURLToPath(
+    new URL("./fixtures/fake-claude.mjs", import.meta.url),
+  );
+  const fakeClaude = path.join(
+    fakes,
+    process.platform === "win32" ? "fake-claude.cmd" : "fake-claude",
+  );
+  writeFileSync(
+    fakeClaude,
+    process.platform === "win32"
+      ? `@node "${script}" %*\r\n`
+      : `#!/bin/sh\nexec node "${script}" "$@"\n`,
+  );
+  chmodSync(fakeClaude, 0o755);
+  const kept = await page.evaluate(() => window.app.settings());
+  await page.evaluate(
+    (command) =>
+      window.app.setSettings({ claudeCommand: command, chatAgent: "claude" }),
+    fakeClaude,
+  );
+  const write = async (words) => {
+    await phone.fill('#composer textarea[name="prompt"]', words);
+    await phone.click("#composer .send");
+  };
+  const steers = () =>
+    phone.evaluate(() =>
+      [...document.querySelectorAll("#messages .steer")].map((steer) => ({
+        text: steer.querySelector(".steer-text")?.textContent,
+        state: steer.querySelector(".steer-state")?.textContent,
+      })),
+    );
+  try {
+    await write("Draw a frame");
+    await page.waitForSelector("#messages .tool:not([data-ok])", {
+      timeout: 20_000,
+    });
+    // One that the agent reads at its next step.
+    await write("Make it blue");
+    await phone.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .message.user.steered")].some(
+          (message) =>
+            message.textContent.includes("Make it blue") &&
+            /^(Written while the agent worked|Während der Arbeit geschrieben)$/.test(
+              message.querySelector(".steer-note")?.textContent ?? "",
+            ),
+        ) &&
+        [...document.querySelectorAll("#messages .message.agent")].some(
+          (reply) => reply.textContent.includes("Steered: Make it blue"),
+        ),
+      null,
+      { timeout: 20_000 },
+    );
+    await page.waitForFunction(
+      () => !document.body.classList.contains("thinking"),
+      null,
+      { timeout: 20_000 },
+    );
+    // One that it doesn't read: it shows on the phone at once, and goes when Stop on
+    // the phone ends the turn, back into the field of the window.
+    await write("Make it red");
+    await page.waitForSelector("#messages .tool:not([data-ok])", {
+      timeout: 20_000,
+    });
+    await write("hold on");
+    await phone
+      .waitForFunction(
+        () =>
+          [...document.querySelectorAll("#messages .steer")].some(
+            (steer) =>
+              steer.querySelector(".steer-text")?.textContent === "hold on" &&
+              /^(Read at the next step|Wird beim nächsten Schritt gelesen)$/.test(
+                steer.querySelector(".steer-state")?.textContent ?? "",
+              ),
+          ),
+        null,
+        { timeout: 10_000 },
+      )
+      .catch(async () => {
+        expect(
+          false,
+          `The phone waits with ${JSON.stringify(await steers())}.`,
+        );
+      });
+    expect(
+      (await steers()).length === 1,
+      `The phone waits with ${JSON.stringify(await steers())}.`,
+    );
+    await phone.click("#composer .stop");
+    await phone.waitForFunction(
+      () => document.querySelectorAll("#messages .steer").length === 0,
+      null,
+      { timeout: 20_000 },
+    );
+    await page.waitForFunction(
+      () =>
+        !document.body.classList.contains("thinking") &&
+        document.querySelector('.composer textarea[name="prompt"]').value ===
+          "hold on",
+      null,
+      { timeout: 20_000 },
+    );
+    await page.fill('.composer textarea[name="prompt"]', "");
+  } finally {
+    await page.evaluate(
+      (settings) =>
+        window.app.setSettings({
+          claudeCommand: settings.claudeCommand,
+          chatAgent: settings.chatAgent,
+        }),
+      kept,
+    );
+  }
+}
+
 async function phoneSteps(page, app) {
   if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
     console.log(
@@ -9124,6 +9253,7 @@ async function phoneSteps(page, app) {
     );
     await phone.click("#viewer .viewer-close");
     await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
+    await phoneSteerSteps(page, phone);
     // Taken off the list, the phone is asked to pair again.
     await page.click("#phone-form .phone-remove");
     await phone.waitForSelector("#pair:not([hidden])", { timeout: 10_000 });

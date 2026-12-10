@@ -179,7 +179,7 @@ function showChat() {
   }
   const atEnd =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
-  messages.innerHTML = phoneChatHtml(chat.entries, text);
+  messages.innerHTML = phoneChatHtml(chat.entries, text, chat.waiting);
   replies.innerHTML = phoneRepliesHtml(chat);
   working.hidden = !chat.working;
   stopButton.hidden = !chat.working;
