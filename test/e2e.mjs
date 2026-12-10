@@ -10261,14 +10261,46 @@ async function canvasSteps(page, app) {
       return [box.x + left + x * scale, box.y + top + y * scale];
     };
     /**
-     * The picture of the stars as the screen shows it, without the panels that float
-     * over the canvas beside them.
+     * The middle of the canvas, where nothing floats over it: the tools, the side
+     * panel, the rulers and the status bar lie over its edges.
+     */
+    const free = {
+      x: box.x + box.width * 0.25,
+      y: box.y + box.height * 0.25,
+      width: box.width * 0.35,
+      height: box.height * 0.5,
+    };
+    expect(
+      await page.evaluate(({ x, y, width, height }) => {
+        const canvas = document.querySelector("#canvas");
+        return [0, 0.5, 1].every((across) =>
+          [0, 0.5, 1].every(
+            (down) =>
+              document.elementFromPoint(
+                x + across * (width - 1),
+                y + down * (height - 1),
+              ) === canvas,
+          ),
+        );
+      }, free),
+      "Something lies over the middle of the canvas.",
+    );
+    /**
+     * The picture of the stars as the screen shows it, in the middle of the canvas:
+     * a zoom shows them larger than the window, whose panels then lie over them.
      */
     const stars = async () => {
       const [left, top] = await onPage(5, 5);
       const [right, bottom] = await onPage(605, 309);
+      const x = Math.max(left, free.x);
+      const y = Math.max(top, free.y);
       return page.screenshot({
-        clip: { x: left, y: top, width: right - left, height: bottom - top },
+        clip: {
+          x,
+          y,
+          width: Math.min(right, free.x + free.width) - x,
+          height: Math.min(bottom, free.y + free.height) - y,
+        },
       });
     };
     // The pointer rests on the canvas below the stars, where nothing lights up.
