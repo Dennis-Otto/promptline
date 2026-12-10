@@ -6,6 +6,7 @@ import {
   plateBarHtml,
   plateBox,
   plateEdges,
+  plateNameFieldHtml,
   plateTagAt,
   plateTagsHtml,
   plateWhat,
@@ -16,14 +17,18 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { phoneCanvas } from "../src/shared/phone.ts";
 
 const PLATES = [
-  { at: 0, objects: 4, seconds: 200 },
-  { at: 1, objects: 0, seconds: 0 },
-  { at: 2, objects: 1, seconds: 30 },
+  { at: 0, objects: 4, seconds: 200, name: "" },
+  { at: 1, objects: 0, seconds: 0, name: "" },
+  { at: 2, objects: 1, seconds: 30, name: "" },
 ];
 
 describe("the bar of the plates", () => {
   it("is the button that adds a plate alone for a drawing of one plate", () => {
-    const html = plateBarHtml([{ at: 0, objects: 3, seconds: 9 }], 0, "en");
+    const html = plateBarHtml(
+      [{ at: 0, objects: 3, seconds: 9, name: "" }],
+      0,
+      "en",
+    );
     assert.match(
       html,
       /^<button type="button" class="plate-add" data-plate-add/,
@@ -40,7 +45,7 @@ describe("the bar of the plates", () => {
     assert.equal(html.match(/class="plate"/g)?.length, 3);
     assert.match(
       html,
-      /data-plate="0" aria-pressed="false" title="Shows plate 1, which xTool Studio opens: 4 part\(s\) · 3 min 20 s"><b>Plate 1<\/b><span>4 part\(s\) · 3 min 20 s<\/span>/,
+      /data-plate="0" aria-pressed="false" title="Shows plate 1, which xTool Studio opens: 4 part\(s\) · 3 min 20 s. A double click names it."><b>Plate 1<\/b><span>4 part\(s\) · 3 min 20 s<\/span>/,
     );
     assert.match(html, /data-plate="2" aria-pressed="true"/);
     // Only the empty plate has the button that takes it away.
@@ -98,6 +103,30 @@ describe("the bar of the plates", () => {
     assert.equal(wheelAcross(0, 0), 0);
   });
 
+  it("shows the name of a plate beside its number, which a double click changes in a field", () => {
+    const html = plateBarHtml(
+      [
+        PLATES[0] as (typeof PLATES)[number],
+        { at: 1, objects: 1, seconds: 30, name: "Oak & <Ash>" },
+      ],
+      1,
+      "de",
+    );
+    assert.match(html, /data-plate="0"[^>]*><b>Platte 1<\/b>/);
+    assert.match(
+      html,
+      /data-plate="1"[^>]*Ein Doppelklick benennt sie\."><b>Platte 2 · Oak &amp; &lt;Ash&gt;<\/b>/,
+    );
+    assert.equal(
+      plateNameFieldHtml(1, 'Eiche "alt"', "de"),
+      '<input type="text" class="plate-name" data-plate-name="1" value="Eiche &quot;alt&quot;" maxlength="40" autocomplete="off" spellcheck="false" aria-label="Name von Platte 2" placeholder="Platte 2: ein Name, etwa Eiche">',
+    );
+    assert.match(
+      plateNameFieldHtml(0, "", "en"),
+      /placeholder="Plate 1: a name, such as Oak"/,
+    );
+  });
+
   it("says what lies on a plate", () => {
     assert.equal(
       plateWhat(PLATES[1] as (typeof PLATES)[number], "en"),
@@ -118,6 +147,10 @@ describe("the bar of the plates", () => {
     assert.equal(
       plateTagsHtml(2, "de"),
       '<span class="plate-tag" data-plate="0">Platte 1</span><span class="plate-tag" data-plate="1">Platte 2</span>',
+    );
+    assert.equal(
+      plateTagsHtml(3, "en", ["", "Oak"]),
+      '<span class="plate-tag" data-plate="0">Plate 1</span><span class="plate-tag" data-plate="1">Plate 2 · Oak</span><span class="plate-tag" data-plate="2">Plate 3</span>',
     );
     assert.deepEqual(plateTagAt(drawing, 2), [2 * (width + 20), 0]);
     assert.deepEqual(plateBox(drawing, 1), {
@@ -149,6 +182,10 @@ describe("the plates in the sheet of the laser", () => {
       " disabled",
     );
     assert.match(last, /<b>Platte 3 von 3<\/b> · leer/);
+    assert.match(
+      laserPlatesHtml({ at: 1, of: 3, what: "leer", name: "Eiche <1>" }, "de"),
+      /<b>Platte 2 von 3 · Eiche &lt;1&gt;<\/b> · leer/,
+    );
     assert.match(
       last,
       /data-laser="plate-open" class="laser-step-button" disabled>Platte 3 in xTool Studio öffnen/,

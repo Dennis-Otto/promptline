@@ -31,6 +31,7 @@ import {
   layerOf,
   objectOf,
   type Parameter,
+  plateNamesProblem,
   platesProblem,
   type RulerGuide,
 } from "./model.ts";
@@ -90,9 +91,14 @@ export type Operation =
       readonly bed: Bed | null;
     }
   | {
-      /** How many plates the drawing takes, side by side from the artboard. */
+      /**
+       * How many plates the drawing takes, side by side from the artboard, and the
+       * names of the plates where it gives them; without, the names stay, those of
+       * plates that go with them.
+       */
       readonly type: "set-plates";
       readonly plates: number;
+      readonly names?: readonly string[];
     }
   | {
       /** The material that the user chose for the drawing, or none. */
@@ -373,16 +379,41 @@ function applyWhole(
       };
     }
     case "set-plates": {
-      const problem = platesProblem(operation.plates);
+      const problem =
+        platesProblem(operation.plates) ??
+        (operation.names === undefined
+          ? null
+          : plateNamesProblem(operation.names));
       if (problem) {
         throw new DocumentError(`The plates are wrong: ${problem}.`);
       }
-      // One plate is what a document without the field has, so it keeps none.
-      const { plates: _plates, ...rest } = document;
+      // One plate is what a document without the field has, so it keeps none; and
+      // names only up to the last plate that has one.
+      const { plates: _plates, plateNames: _names, ...rest } = document;
+      const names = [
+        ...(operation.names ?? document.plateNames ?? []).slice(
+          0,
+          operation.plates,
+        ),
+      ];
+      while (names.length > 0 && names[names.length - 1] === "") {
+        names.pop();
+      }
       return {
-        document:
-          operation.plates === 1 ? rest : { ...rest, plates: operation.plates },
-        inverse: { type: "set-plates", plates: document.plates ?? 1 },
+        document: {
+          ...rest,
+          ...(operation.plates === 1 ? {} : { plates: operation.plates }),
+          ...(names.length > 0 ? { plateNames: names } : {}),
+        },
+        // The names come back with an undo where there were some, or some were given.
+        inverse:
+          document.plateNames === undefined && operation.names === undefined
+            ? { type: "set-plates", plates: document.plates ?? 1 }
+            : {
+                type: "set-plates",
+                plates: document.plates ?? 1,
+                names: document.plateNames ?? [],
+              },
       };
     }
     case "set-material": {

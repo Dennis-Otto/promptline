@@ -225,6 +225,8 @@ const field = (name: string) => FIELDS[name.toLowerCase()] ?? name;
 const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Add plate (\d+)$/, (a) => `Platte ${a} hinzufügen`],
   [/^Remove plate (\d+)$/, (a) => `Platte ${a} entfernen`],
+  [/^Name plate (\d+)$/, (a) => `Platte ${a} benennen`],
+  [/^Take the name of plate (\d+)$/, (a) => `Namen von Platte ${a} entfernen`],
   [
     // The count is German by then.
     /^Nest (\d+) Teil\(e\) onto (\d+) plates$/,

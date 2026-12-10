@@ -19,8 +19,10 @@ import {
   type Matrix,
   plateAt,
   plateLeft,
+  plateNameOf,
   plateStride,
   platesOf,
+  tidyPlateName,
   withOnly,
 } from "./model.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
@@ -117,7 +119,7 @@ export function plateDocument(document: Document, at: number): Document {
     only,
     movedAcross(only, ids, -plateLeft(document, at)),
   ).document;
-  const { plates: _plates, bed, ...alone } = moved;
+  const { plates: _plates, plateNames: _names, bed, ...alone } = moved;
   return at === 0 && bed ? { ...alone, bed } : alone;
 }
 
@@ -129,6 +131,8 @@ export interface PlateSummary {
   readonly objects: number;
   /** How long the laser runs it, in seconds. */
   readonly seconds: number;
+  /** The name that the user or the agent gave it; "" for none. */
+  readonly name: string;
 }
 
 const summaries = new WeakMap<Document, PlateSummary[]>();
@@ -145,6 +149,7 @@ export function plateSummaries(document: Document): PlateSummary[] {
       at,
       objects: Object.keys(plate.objects).length,
       seconds: jobTime(plate).seconds,
+      name: plateNameOf(document, at),
     };
   });
   summaries.set(document, all);
@@ -194,11 +199,53 @@ export function removePlateEdit(
     { length: plates - at - 1 },
     (_, k) => at + 1 + k,
   ).flatMap((each) => plateObjects(document, each));
+  // The names of the plates after it move along with them.
+  const names = document.plateNames;
   return {
     label: `Remove plate ${at + 1}`,
     operations: [
       ...movedAcross(document, after, -plateStride(document)),
-      { type: "set-plates", plates: plates - 1 },
+      names
+        ? {
+            type: "set-plates",
+            plates: plates - 1,
+            names: names.filter((_, each) => each !== at),
+          }
+        : { type: "set-plates", plates: plates - 1 },
+    ],
+  };
+}
+
+/**
+ * The step that names a plate, counted from 0, to tell it apart from the others, or
+ * takes its name away with ""; the name on one line and at most MAX_PLATE_NAME long.
+ * Null for a plate that doesn't exist and for the name that it has already.
+ */
+export function namePlateEdit(
+  document: Document,
+  at: number,
+  name: string,
+): PlatesEdit | null {
+  const plates = platesOf(document);
+  const tidy = tidyPlateName(name);
+  if (
+    !Number.isInteger(at) ||
+    at < 0 ||
+    at >= plates ||
+    tidy === plateNameOf(document, at)
+  ) {
+    return null;
+  }
+  return {
+    label: tidy ? `Name plate ${at + 1}` : `Take the name of plate ${at + 1}`,
+    operations: [
+      {
+        type: "set-plates",
+        plates,
+        names: Array.from({ length: plates }, (_, each) =>
+          each === at ? tidy : plateNameOf(document, each),
+        ),
+      },
     ],
   };
 }

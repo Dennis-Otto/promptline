@@ -23,6 +23,7 @@ import {
   type Group,
   type Layer,
   type Parameter,
+  plateNamesProblem,
   type RulerGuide,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
@@ -80,9 +81,18 @@ export function documentFrom(data: unknown): Document {
       guides: raw.guides as RulerGuide[],
     });
   }
-  // The plates of the drawing, side by side from the artboard.
-  if (raw.plates !== undefined) {
-    operations.push({ type: "set-plates", plates: raw.plates as number });
+  // The plates of the drawing, side by side from the artboard, and their names; names
+  // that are wrong only go, as the plates keep their objects without them.
+  const names =
+    raw.plateNames !== undefined && !plateNamesProblem(raw.plateNames)
+      ? (raw.plateNames as string[])
+      : undefined;
+  if (raw.plates !== undefined || names) {
+    operations.push({
+      type: "set-plates",
+      plates: (raw.plates ?? 1) as number,
+      ...(names ? { names } : {}),
+    });
   }
   // The material that the user chose; one that is wrong only goes, as it names the
   // material alone and the layers keep their values.

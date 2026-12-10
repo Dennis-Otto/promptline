@@ -393,6 +393,8 @@ export interface LaserPlate {
   readonly of: number;
   /** What lies on it, in words. */
   readonly what: string;
+  /** The name that the user or the agent gave it; none or "" for none. */
+  readonly name?: string;
 }
 
 /**
@@ -412,7 +414,7 @@ export function laserPlatesHtml(
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
   const last = plate.at + 1 >= plate.of;
   return (
-    `<div class="laser-step laser-plates"><p class="hint"><b>${say("plates.of", { at: plate.at + 1, of: plate.of })}</b> · ${escapeHtml(plate.what)}</p>` +
+    `<div class="laser-step laser-plates"><p class="hint"><b>${say("plates.of", { at: plate.at + 1, of: plate.of })}${plate.name ? ` · ${escapeHtml(plate.name)}` : ""}</b> · ${escapeHtml(plate.what)}</p>` +
     `<div class="laser-step-buttons"><button type="button" data-laser="plate-open" class="laser-step-button"${busy}>${say("plates.openOne", { at: plate.at + 1 })}</button>` +
     `<button type="button" data-laser="plate-next" class="laser-step-button"${last ? " disabled" : busy}>${say("plates.next")}</button></div></div>`
   );

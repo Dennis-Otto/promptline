@@ -7171,6 +7171,15 @@ body.sidebar-hidden #statusbar {
   font-weight: 600;
 }
 
+/* The field that names a plate, in place of its button. */
+#statusbar #plate-bar .plate-name {
+  width: 180px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
 /* Where the status bar is too narrow for all that it shows, as in a small window beside
    the sidebar, the place of the pointer gives way, and each plate shows only its name;
    where even that leaves no room for a whole plate, the zoom, and then the measure: the

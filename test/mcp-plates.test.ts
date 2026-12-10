@@ -311,6 +311,48 @@ describe("plates from the chat", () => {
     assert.throws(() => call("add_plate"), /No plate can be added/);
   });
 
+  it("names a plate, lists it with its name and takes the name away", async () => {
+    const { space, call } = workspace();
+    await call("add_plate");
+    await call("add_plate");
+    assert.deepEqual(
+      await call("name_plate", { plate: 2, name: " Oak  for Anna " }),
+      {
+        names: ["", "Oak for Anna", ""],
+      },
+    );
+    assert.equal(space.history.steps.at(-1)?.label, "Name plate 2");
+    const steps = space.history.steps.length;
+    // The same name again is no step.
+    assert.deepEqual(
+      await call("name_plate", { plate: 2, name: "Oak for Anna" }),
+      {
+        names: ["", "Oak for Anna", ""],
+      },
+    );
+    assert.equal(space.history.steps.length, steps);
+    const listed = (await call("list_plates")) as {
+      plates: { plate: number; name?: string }[];
+    };
+    assert.deepEqual(
+      listed.plates.map((plate) => [plate.plate, plate.name]),
+      [
+        [1, undefined],
+        [2, "Oak for Anna"],
+        [3, undefined],
+      ],
+    );
+    assert.deepEqual(await call("name_plate", { plate: 2, name: "" }), {
+      names: ["", "", ""],
+    });
+    assert.equal(space.history.steps.at(-1)?.label, "Take the name of plate 2");
+    assert.equal("plateNames" in space.history.document, false);
+    assert.throws(
+      () => call("name_plate", { plate: 4, name: "Ash" }),
+      /There is no plate 4: the drawing takes 3/,
+    );
+  });
+
   it("opens a plate in xTool Studio and saves the files, where the window does", async () => {
     const opened: number[] = [];
     const { call } = workspace(5, {

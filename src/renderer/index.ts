@@ -209,6 +209,7 @@ import {
   isReserved,
   MAX_KERF,
   PLATE_SPACE,
+  plateNameOf,
   topOpenLayer,
 } from "../shared/document/model.ts";
 import { normalizeEdit } from "../shared/document/normalize.ts";
@@ -231,6 +232,7 @@ import {
 } from "../shared/document/pieces.ts";
 import {
   addPlateEdit,
+  namePlateEdit,
   type PlateSummary,
   plateLeft,
   plateSummaries,
@@ -638,6 +640,7 @@ import {
   plateBarHtml,
   plateBox,
   plateEdges,
+  plateNameFieldHtml,
   plateTagAt,
   plateTagsHtml,
   plateWhat,
@@ -1526,9 +1529,10 @@ function showPlates(at: View, shown: Document) {
   }
   const tags = platesOf(shown);
   plateTags.hidden = tags <= 1;
-  if (plateTags.dataset.shown !== `${locale}:${tags}`) {
-    plateTags.innerHTML = plateTagsHtml(tags, locale);
-    plateTags.dataset.shown = `${locale}:${tags}`;
+  const tagKey = `${locale}:${tags}:${JSON.stringify(shown.plateNames ?? [])}`;
+  if (plateTags.dataset.shown !== tagKey) {
+    plateTags.innerHTML = plateTagsHtml(tags, locale, shown.plateNames);
+    plateTags.dataset.shown = tagKey;
   }
   const box = canvas.getBoundingClientRect();
   const across = box.width / canvas.width;
@@ -1696,6 +1700,51 @@ plateBar.addEventListener("click", (event) => {
       ? addPlateEdit(current)
       : removePlateEdit(current, Number(button.dataset.plateRemove)),
   );
+});
+// A double click on a plate names it in place, to tell it apart: Enter or leaving the
+// field keeps the name, an empty one takes it away, and Escape keeps the old one.
+plateBar.addEventListener("dblclick", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    "button[data-plate]",
+  );
+  if (!(button && current)) {
+    return;
+  }
+  const at = Number(button.dataset.plate);
+  const template = document.createElement("template");
+  template.innerHTML = plateNameFieldHtml(at, plateNameOf(current, at), locale);
+  const field = template.content.firstElementChild as HTMLInputElement;
+  button.replaceWith(field);
+  field.focus();
+  field.select();
+  let done = false;
+  const end = (keep: boolean) => {
+    if (done) {
+      return;
+    }
+    done = true;
+    const value = field.value;
+    // The bar anew, with the name or without.
+    delete plateBar.dataset.shown;
+    field.remove();
+    if (current) {
+      const edit = keep ? namePlateEdit(current, at, value) : null;
+      if (edit) {
+        void commit(edit);
+      } else if (view) {
+        showPlates(view, current);
+      }
+    }
+  };
+  field.addEventListener("keydown", (key) => {
+    key.stopPropagation();
+    if (key.key === "Enter") {
+      end(true);
+    } else if (key.key === "Escape") {
+      end(false);
+    }
+  });
+  field.addEventListener("blur", () => end(true));
 });
 /** The boxes of the objects on the layers that show, but those left out. */
 function shownBoxes(
@@ -12926,6 +12975,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
             plateSummaries(current)[plateShown] as PlateSummary,
             locale,
           ),
+          name: plateNameOf(current, plateShown),
         }
       : undefined,
     library.materials,
