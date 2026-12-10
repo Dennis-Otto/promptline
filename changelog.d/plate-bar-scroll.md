@@ -1,3 +1,0 @@
-### Fixed
-
-- **Many plates scroll, and the check keeps its shield.** With many plates the status bar squeezed its other buttons: the shield of *Check for the Machine* shrank to nothing, and the plates were cut off without a way to reach them. Now only the plates give way. They scroll by the mouse wheel or the arrows at the ends of their bar, which fade where more plates lie. The arrow keys show the plate before or after, and the button that adds a plate stays in sight. In a small window beside the sidebar, the place of the pointer gives way, then the zoom and the measure where needed, and each plate shows only its name, so a whole plate always shows and each one can be chosen.
