@@ -315,7 +315,7 @@ describe("the free sheet on the scan under the drawing", () => {
       busy: false,
     };
     const x1 = { ...c1, paired: false, ip: null, name: null };
-    const state = laserSheetState({ x1, c1 }, null, "c1");
+    const state = laserSheetState({ x1, c1, o1: x1 }, null, "c1");
     const html = laserSheetHtml(state, scanned().bed, "de");
     assert.match(
       html,

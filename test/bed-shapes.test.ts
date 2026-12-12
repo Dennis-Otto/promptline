@@ -590,7 +590,10 @@ describe("the window", () => {
       busy: false,
     };
     const unpaired = { ...paired, paired: false, ip: null, name: null };
-    const state = laserSheetState({ x1: paired, c1: unpaired }, null);
+    const state = laserSheetState(
+      { x1: paired, c1: unpaired, o1: unpaired },
+      null,
+    );
     const open = laserSheetHtml(state, BED, "de");
     assert.match(open, /2 Halter auf dem Foto/);
     assert.match(open, /data-laser="keep-holders"[^>]*>Halter freihalten</);

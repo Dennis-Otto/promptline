@@ -3,12 +3,14 @@ import { describe, it } from "node:test";
 import {
   ALL_PROCESSES,
   allMachines,
+  isO1,
   MACHINES,
   MAX_OWN_MACHINES,
   machineIdProblem,
   machineOf,
   machineProblem,
   newOwnMachine,
+  O1_PROCESSES,
   ownMachines,
 } from "../src/shared/document/machines.ts";
 
@@ -22,17 +24,34 @@ const shop = {
 };
 
 describe("the machines that a design is made for", () => {
-  it("knows the X1 and the C1 of xTool, with what each offers", () => {
+  it("knows the X1, the C1 and the O1 of xTool on its boards and round a cup, with what each offers", () => {
     assert.deepEqual(
       MACHINES.map(({ id, width, height }) => [id, width, height]),
       [
         ["x1", 615, 320],
         ["c1", 304.8, 304.8],
+        ["o1", 330, 420],
+        ["o1-small", 330, 122],
+        ["o1-rotary", 314.16, 150],
       ],
     );
-    const [x1, c1] = MACHINES;
+    const [x1, c1, o1, small, rotary] = MACHINES;
     assert.equal(x1?.processes.includes("print-and-cut"), false);
     assert.deepEqual(c1?.processes, ALL_PROCESSES);
+    // The O1 prints and cuts nothing.
+    for (const each of [o1, small, rotary]) {
+      assert.deepEqual(each?.processes, O1_PROCESSES);
+      assert.equal(each?.linesPerMm, 28);
+    }
+    assert.deepEqual(
+      MACHINES.filter((each) => each.rotary).map((each) => each.id),
+      ["o1-rotary"],
+    );
+    assert.deepEqual(
+      MACHINES.map((each) => isO1(each.id)),
+      [false, false, true, true, true],
+    );
+    assert.equal(isO1(undefined), false);
   });
 
   it("tells a right id of a machine from a wrong one", () => {
@@ -91,11 +110,11 @@ describe("the machines that a design is made for", () => {
     const [own] = ownMachines([shop]) ?? [];
     assert.deepEqual(
       allMachines([own as never]).map((each) => each.id),
-      ["x1", "c1", "own-1"],
+      ["x1", "c1", "o1", "o1-small", "o1-rotary", "own-1"],
     );
     assert.deepEqual(
       allMachines().map((each) => each.id),
-      ["x1", "c1"],
+      ["x1", "c1", "o1", "o1-small", "o1-rotary"],
     );
     assert.equal(
       machineOf({ width: 615, height: 320 })?.id,
@@ -103,13 +122,15 @@ describe("the machines that a design is made for", () => {
       "the X1's area without a name",
     );
     assert.equal(machineOf({ width: 320, height: 615 }), undefined);
-    // The O1, which Promptline doesn't support yet: a drawing set up for it, or of its
-    // size, has no machine.
+    // The O1 by its name or the size of a board; round a cup by its name alone, as
+    // the cup gives the size.
+    assert.equal(machineOf({ width: 330, height: 420 })?.id, "o1");
+    assert.equal(machineOf({ width: 330, height: 122 })?.id, "o1-small");
+    assert.equal(machineOf({ width: 314, height: 150 }), undefined);
     assert.equal(
-      machineOf({ width: 330, height: 420, machine: "o1" }),
-      undefined,
+      machineOf({ width: 251.3, height: 95, machine: "o1-rotary" })?.id,
+      "o1-rotary",
     );
-    assert.equal(machineOf({ width: 330, height: 420 }), undefined);
     assert.equal(
       machineOf({ width: 100, height: 100, machine: "c1" })?.id,
       "c1",

@@ -21,6 +21,8 @@ import {
   Focus,
   type IconNode,
   Plus,
+  Printer,
+  RectangleHorizontal,
   ScanLine,
   Scissors,
   SquareDashed,
@@ -45,10 +47,11 @@ import {
   BED_CAMERAS,
   type Bed,
   type BedCamera,
+  type BedSource,
   meanHeight,
   type Point,
 } from "../shared/document/bed.ts";
-import { MACHINES, type Machine } from "../shared/document/machines.ts";
+import { isO1, MACHINES, type Machine } from "../shared/document/machines.ts";
 import type { ChosenMaterial } from "../shared/document/material-library.ts";
 import {
   chooseMaterialEdit,
@@ -72,22 +75,44 @@ import { livePanelHtml, type SheetLive } from "./live-view.ts";
 import { materialPickerHtml } from "./material-picker.ts";
 import type { Edit } from "./tools/shapes.ts";
 
-/** The devices of the sheet: the X1 and its cameras, the C1 and its scanner. */
-export const SHEET_DEVICES = ["x1", "c1"] as const;
+/**
+ * The devices of the sheet: the X1 and its cameras, the C1 and its scanner, the O1 and
+ * the scans of its board that xTool Studio keeps.
+ */
+export const SHEET_DEVICES = ["x1", "c1", "o1"] as const;
 export type SheetDevice = (typeof SHEET_DEVICES)[number];
 
 /** The name of a device in the texts of the sheet. */
-export const DEVICE_NAMES: Record<SheetDevice, string> = { x1: "X1", c1: "C1" };
+export const DEVICE_NAMES: Record<SheetDevice, string> = {
+  x1: "X1",
+  c1: "C1",
+  o1: "O1",
+};
 
-/** The icon of each device in the list: the camera of the X1, the scanner of the C1. */
-const DEVICE_ICONS = { x1: Camera, c1: ScanLine } as const;
+/** The icon of each device in the list: the camera of the X1, the scanner of the C1, the printer O1. */
+const DEVICE_ICONS = { x1: Camera, c1: ScanLine, o1: Printer } as const;
 
-/** The kind that the C1 names itself by in the network; every other found is an X1. */
-const C1_CODE = "DQ003";
+/** The kinds that the C1 and the O1 name themselves by in the network; every other found is an X1. */
+const DEVICE_CODES: Readonly<Record<string, SheetDevice>> = {
+  DQ003: "c1",
+  DT002: "o1",
+};
 
 /** Which device a device found in the network is. */
 export function deviceOf(found: Pick<FoundLaser, "code">): SheetDevice {
-  return found.code === C1_CODE ? "c1" : "x1";
+  return DEVICE_CODES[found.code] ?? "x1";
+}
+
+/** The device of a machine by its id: the O1 on each of its boards; none for another. */
+export function machineDevice(
+  machine: string | undefined,
+): SheetDevice | undefined {
+  return isO1(machine) ? "o1" : SHEET_DEVICES.find((each) => each === machine);
+}
+
+/** The device whose photo of the bed comes from a source: the C1's scan, the O1's board, else the X1. */
+function sourceDevice(source: BedSource): SheetDevice {
+  return source === "scan" ? "c1" : source === "board" ? "o1" : "x1";
 }
 
 /** The status of each device, as the main process says it. */
@@ -197,7 +222,7 @@ export function openingDevice(
   last: SheetDevice | undefined,
 ): SheetDevice {
   return (
-    SHEET_DEVICES.find((each) => each === machine) ??
+    machineDevice(machine) ??
     last ??
     SHEET_DEVICES.find((each) => statuses[each].paired) ??
     "x1"
@@ -208,25 +233,30 @@ export function openingDevice(
 const USE_LABELS: Record<SheetDevice, string> = {
   x1: "Use the xTool X1",
   c1: "Use the xTool C1",
+  o1: "Use the xTool O1",
 };
 
 /**
- * The step that sets the drawing up for a device: the artboard its working area, and
- * a picture of the bed of the other device taken away, as it shows another bed; null
- * where the drawing is set up for it already.
+ * The step that sets the drawing up for a device: the artboard its working area, the
+ * O1's the board that it shows already, else its large board, and a picture of the bed
+ * of another device taken away, as it shows another bed; null where the drawing is set
+ * up for it already.
  */
 export function deviceEdit(
   document: Document,
   device: SheetDevice,
 ): Edit | null {
-  const machine = MACHINES.find(({ id }) => id === device) as Machine;
   const { artboard, bed } = document;
+  const id =
+    device === "o1" && isO1(artboard.machine) ? artboard.machine : device;
+  const machine = MACHINES.find((each) => each.id === id) as Machine;
   const operations: Operation[] = [];
-  if (
-    artboard.machine !== machine.id ||
-    artboard.width !== machine.width ||
-    artboard.height !== machine.height
-  ) {
+  // Round a cup, the artboard is the cup's, whatever its size.
+  const same =
+    artboard.machine === machine.id &&
+    (machine.rotary === true ||
+      (artboard.width === machine.width && artboard.height === machine.height));
+  if (!same) {
     operations.push({
       type: "set-artboard",
       artboard: {
@@ -236,12 +266,35 @@ export function deviceEdit(
       },
     });
   }
-  if (bed?.photo && (bed.photo.camera === "scan") !== (device === "c1")) {
+  if (bed?.photo && sourceDevice(bed.photo.camera) !== device) {
     operations.push({ type: "set-bed", bed: null });
   }
   return operations.length === 0
     ? null
     : { label: USE_LABELS[device], operations };
+}
+
+/** The step that makes the artboard a board of the O1, as the O1 says it lies in it; null where it is already. */
+export function boardEdit(document: Document, board: string): Edit | null {
+  const machine = MACHINES.find(({ id }) => id === board) as Machine;
+  const { artboard } = document;
+  return artboard.machine === board &&
+    artboard.width === machine.width &&
+    artboard.height === machine.height
+    ? null
+    : {
+        label: "Use the board in the xTool O1",
+        operations: [
+          {
+            type: "set-artboard",
+            artboard: {
+              width: machine.width,
+              height: machine.height,
+              machine: board,
+            },
+          },
+        ],
+      };
 }
 
 /**
@@ -303,10 +356,15 @@ export function laserProblemText(
 ): string {
   return answer.problem === "input"
     ? answer.message
-    : textOf(locale)(PROBLEM_KEYS[answer.problem], {
-        message: answer.message,
-        device: DEVICE_NAMES[device],
-      });
+    : textOf(locale)(
+        device === "o1" && answer.problem === "no-scan"
+          ? "laser.problemNoBoardScan"
+          : PROBLEM_KEYS[answer.problem],
+        {
+          message: answer.message,
+          device: DEVICE_NAMES[device],
+        },
+      );
 }
 
 /** What the last scan of the C1 put under the drawing, and the material found on it. */
@@ -328,6 +386,50 @@ export function scannedText(
       area: formatNumber(locale, Math.round(scanned.area / 10) / 10),
     },
   );
+}
+
+/**
+ * The name of a board of the O1 within a sentence, such as "small board": as its
+ * subject, or after "of", which German says otherwise.
+ */
+function boardName(board: string, locale: Locale, of = false): string {
+  const small = board === "o1-small";
+  return textOf(locale)(
+    of
+      ? small
+        ? "laser.boardSmallOf"
+        : "laser.boardLargeOf"
+      : small
+        ? "laser.boardSmall"
+        : "laser.boardLarge",
+  );
+}
+
+/** What the last scan of the O1's board put under the drawing, and the material found on it. */
+export function boardScannedText(
+  scanned: Parameters<typeof scannedText>[0] & { readonly board: string },
+  locale: Locale = "en",
+): string {
+  return textOf(locale)(
+    scanned.pieces.length === 0
+      ? "laser.boardScannedNone"
+      : "laser.boardScanned",
+    {
+      board: boardName(scanned.board, locale, true),
+      width: formatNumber(locale, scanned.width),
+      height: formatNumber(locale, scanned.height),
+      count: scanned.pieces.length,
+      area: formatNumber(locale, Math.round(scanned.area / 10) / 10),
+    },
+  );
+}
+
+/** What the O1 said lies in it, in a line: the board, or none that Promptline knows. */
+export function boardText(board: string | null, locale: Locale = "en"): string {
+  const text = textOf(locale);
+  return board === null
+    ? text("laser.o1BoardNone")
+    : text("laser.o1BoardDone", { board: boardName(board, locale) });
 }
 
 /** What cutting around the print of the last scan drew, in a line. */
@@ -385,7 +487,9 @@ export function deviceButtonText(
   const say = textOf(locale);
   return machine === "x1" || machine === "c1"
     ? say("laser.deviceNamed", { device: machine.toUpperCase() })
-    : say("laser.open");
+    : isO1(machine)
+      ? say("laser.deviceNamed", { device: "O1" })
+      : say("laser.open");
 }
 
 /** The plate that the sheet lasers, of a drawing of several: which, of how many, and what lies on it. */
@@ -533,6 +637,27 @@ const C1_ACTIONS: readonly LaserAction[] = [
 ];
 
 /**
+ * What the O1 does, nothing of it moving: the last scan of its board that xTool Studio
+ * keeps, which needs no pairing, and the board that lies in it, which the O1 says.
+ */
+const O1_ACTIONS: readonly LaserAction[] = [
+  {
+    action: "board-scan",
+    label: "laser.o1Scan",
+    icon: ScanLine,
+    tip: "laser.tipO1Scan",
+    hint: "laser.o1ScanHint",
+  },
+  {
+    action: "board",
+    label: "laser.o1Board",
+    icon: RectangleHorizontal,
+    tip: "laser.tipO1Board",
+    hint: "laser.o1BoardHint",
+  },
+];
+
+/**
  * The list of actions as HTML: a row for each, its button with its icon and its label,
  * the quiet tag of what is untried, a smaller button beside it, and its "?", which
  * shows its explanation under the row. The first is the main one, as a photo or a scan.
@@ -605,7 +730,10 @@ export function laserSheetHtml(
         : "";
   const rows = SHEET_DEVICES.map((each) => {
     const status = state.statuses[each];
-    const area = MACHINES.find(({ id }) => id === each) as Machine;
+    // The O1's board that the drawing is set up for, else its large one.
+    const area = MACHINES.find(
+      ({ id }) => id === (machineDevice(machine) === each ? machine : each),
+    ) as Machine;
     const size = say("laser.area", {
       width: formatNumber(locale, area.width),
       height: formatNumber(locale, area.height),
@@ -616,7 +744,7 @@ export function laserSheetHtml(
       ? escapeHtml(status.ip ?? "")
       : say("laser.notPaired");
     const used =
-      machine === each
+      machineDevice(machine) === each
         ? `<span class="device-used" title="${say("laser.inUse")}">${iconSvg(Check)}</span>`
         : "";
     const forget = status.paired
@@ -663,7 +791,25 @@ export function laserSheetHtml(
       `<div class="sheet-buttons">${button("back", say("laser.back"))}${button("pair-address", say("laser.pairAddress"))}${button("search", say("laser.search"), "primary")}</div>`
     );
   }
-  if (!state.statuses[state.device].paired) {
+  const paired = state.statuses[state.device].paired;
+  if (state.device === "o1") {
+    // xTool Studio's scan needs no pairing; the board in the O1 does.
+    const actions = paired
+      ? O1_ACTIONS
+      : O1_ACTIONS.filter((each) => each.action !== "board");
+    return (
+      list +
+      plates +
+      (paired ? "" : `<p class="hint">${say("laser.o1Unpaired")}</p>`) +
+      actionsHtml(actions, state, locale) +
+      shown +
+      message +
+      (paired
+        ? close
+        : `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}${button("add", say("laser.pair"))}</div>`)
+    );
+  }
+  if (!paired) {
     return (
       list +
       plates +

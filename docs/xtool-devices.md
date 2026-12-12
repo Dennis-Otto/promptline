@@ -29,13 +29,13 @@ The project file keeps how many plates the drawing takes and their names; a proj
 
 ## The sheet *xTool devices*
 
-The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1 and the C1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
+The button in the title bar names the device that the drawing is set up for, *xTool X1* for instance; it opens a list of the X1, the C1 and the O1, as *File › xTool Devices…* does. Each row shows the working area of the device and its IP address, or that it isn't paired; a check marks the device that the drawing is set up for.
 
-- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1 or the 304.8 mm mat of the C1, and a picture of the bed from the other device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
-- **Pairing.** *Pair a device* searches the network for both kinds at once, the X1 by its broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 there first, then an X1. The device then waits for its button, and once paired, the drawing uses it.
+- **Switching.** A click on a device uses it: the artboard takes the working area of that device, 615 × 320 mm for the X1, the 304.8 mm mat of the C1, or the large board of the O1 unless the drawing is on one of its boards or round a cup already, and a picture of the bed from another device goes. This is one step, which undo takes back ([decision 0247](decisions/0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
+- **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
-- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)* and *Align the camera* with *Add test cross*; on the C1 *Fetch last scan*, *Cut around print* and, under a scan, *Find free area*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real X1 yet has a small *Experimental* tag.
+- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)* and *Align the camera* with *Add test cross*; on the C1 *Fetch last scan*, *Cut around print* and, under a scan, *Find free area*; on the O1 *Fetch scan from xTool Studio* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real X1 yet has a small *Experimental* tag.
 
 ## X1
 
@@ -126,6 +126,30 @@ The photo lies where xTool Studio puts its own.
 - **How.** As ha-xtool does: a socket of its own for the video with its own heartbeat every 3 s, the camera started and stopped by name, a new start only once a stop has ended, and the H.264 parameter sets kept and put before every key picture. Promptline decodes the video in the window with WebCodecs and draws only the newest picture; the drawing itself isn't drawn again for a picture of the video.
 - **The chat.** `live_view` switches it on and off on the canvas, for the user to watch, or with `phone` on the paired phones, and says how it stands.
 - **Not yet tested** on an X1: the protocol follows ha-xtool, and the picture is assumed to cover what the camera's photo covers, so that the calibration of the photo lays it straight.
+
+## O1
+
+The O1 Omni Printer prints with UV ink, in colour and in white, on its small board, 330 × 122 mm, on its large board, 330 × 420 mm, and round cups on its rotary attachment. It cuts nothing. In Promptline it is three machines, one for each: *xTool O1 · large board*, *xTool O1 · small board* and *xTool O1 · rotary* in the inspector of the artboard, in the setup and in the settings, and `o1`, `o1-small` and `o1-rotary` in the chat.
+
+- **What prints.** A new drawing for the O1 starts with one layer, *Print*. A layer of *Print*, *Engrave* or *Raster* prints, its shapes filled as they are drawn, its pictures as they are; a layer that cuts or scores shows in xTool Studio but stays out of the job, and the check says that the O1 doesn't offer it.
+- **Open in xTool Studio.** The project opens in xTool Studio's mode *UV print* on the board of the artboard, as xTool's own projects of the O1 do: white under the colour, one layer of each, at 720 dpi. Set white, varnish and the quality there for the material; Studio prints. Lay the board in the O1 that the drawing is made for, as xTool Studio checks it before it prints.
+- **Projects of xTool Studio.** A project of the O1 opens on its board, its prints on a layer of *Print*, its pictures of *Raster*.
+- **DTF and DTG.** xTool Studio offers them only on an O1 that prints on textiles; Promptline doesn't write them.
+- **Only read.** Promptline never starts a scan, moves nothing of the O1 and prints nothing: xTool Studio does all of it ([decision 0381](decisions/0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md)).
+
+### The board under the drawing
+
+- **The scan from xTool Studio.** Each time xTool Studio shows the O1's board, it keeps the picture that it put together from the O1's scanner, 10 pixels per mm. *Fetch scan from xTool Studio* takes the newest of them, of the paired O1 where Studio keeps one of it, cut to the board: the artboard becomes the board that it shows, the scan lies under the drawing, and the material on it is found as on a scan of the C1, the board's own grey left out. This is one step, which undo takes back, and needs no pairing; `fetch_o1_scan` does the same in the chat. Scan the board in xTool Studio first: Promptline starts none.
+- **Pairing.** The O1 is found in the network as the X1 is and paired by its button. Paired, *Take the board in the O1* reads which board lies in it, the large or the small one, and makes the artboard that board; for the board for textiles it says so, and the board is chosen in the inspector.
+- **Printing on it.** Placed on the material, the drawing opens in xTool Studio on the same board, where the board lies as it was scanned.
+
+### Round a cup
+
+On its rotary attachment, the O1 prints round cups, tumblers and bottles. *O1 · Rotary* in the inspector of the artboard, or `set_cup` in the chat, makes the artboard the surface of the cup unrolled, as xTool Studio lays it out:
+
+- **Its size.** The inspector then shows the cup instead of the width: *⌀ top* and *⌀ bottom*, the diameters where the top and the bottom of the artboard lie on the cup standing upright, the same for a straight one, and *Handle*, the degrees round the cup that a handle takes, which nothing prints on. The artboard is as wide as the cup is round at its widest end, less the handle, and *H* is how long the print is along the cup. A cup of 100 mm without a handle is 314.16 mm wide, as xTool Studio starts before it measures one.
+- **A cup that tapers** prints narrower towards its narrow end: the inspector says by how much, such as *23 % narrower at its narrow end*. The export turns on xTool Studio's image correction for such a cup, which widens each object there so that it prints as drawn; turn it off in xTool Studio for a design that wraps all round.
+- **In xTool Studio** the project opens in the mode *Rotary*, its frame the artboard. Studio measures the cup on the O1 before it shows the preview, and prints.
 
 ## C1
 

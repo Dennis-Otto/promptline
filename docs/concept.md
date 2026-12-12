@@ -1,5 +1,5 @@
 ---
-description: "What Promptline is and how it is built: an AI-first vector editor for the X1 and the C1 of xTool, on Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, and which hands its designs to xTool Studio."
+description: "What Promptline is and how it is built: an AI-first vector editor for the X1, the O1 and the C1 of xTool, on Windows, macOS and Linux, whose chat with Claude Code or Codex draws on the canvas, and which hands its designs to xTool Studio."
 ---
 
 # The concept of Promptline
@@ -10,11 +10,12 @@ This page is the plan that the [decisions](decisions/README.md) and the mileston
 
 ## Who it is for
 
-First for its maintainer, who makes things with two machines of xTool:
+First for its maintainer, who makes things with three machines of xTool:
 
 | Machine | What it does | What Promptline gives it |
 | --- | --- | --- |
 | X1 | a modular laser: CO₂, with diode, UV, fiber and MOPA modules | paths to cut and score, areas to engrave, photos to engrave as rasters |
+| O1 Omni Printer | prints in colour and white with UV ink, on its small or large board and round cups | artwork in colour at its size in mm, on the board or unrolled round the cup |
 | C1 Color Cutter | prints, scans and cuts, 304.8 mm wide | artwork with a contour to cut around it, such as stickers |
 
 Promptline complements [xTool Studio](https://www.xtool.com/pages/xtool-studio-software-download), the successor of xTool Creative Space, as [decision 0031](decisions/0031-promptline-complements-xtool-studio.md) decides: Promptline designs and prepares, and Studio keeps the machine, the material with its power and speed, the camera and the job.
@@ -65,7 +66,7 @@ Everything is parametric, as in a program of CAD and as [decision 0040](decision
 
 - The document measures in **millimetres**, and its artboard can be the working area of a machine.
 - Each layer, or each object, has an **operation**: *cut*, *score*, *engrave* (vector or raster) or *print and cut*. Power, speed and passes belong to the material in xTool Studio.
-- **Device profiles** for the X1 and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
+- **Device profiles** for the X1, the O1 Omni Printer on its two boards and its rotary attachment, and the C1 Color Cutter come with the app: their working areas and the operations that they offer. You add your own.
 - **The handover to xTool Studio:** SVG in mm with every text as paths and a colour for each operation, DXF and PNG, each as Studio imports it without a step by hand, and Studio's project format, `.xs`, which *Open in xTool Studio* writes.
 - **And back:** a project of xTool Studio opens in Promptline, by *Open*, by *Import*, dropped onto the window or sent in the chat (`import_xs`). Its paths, lines, rectangles, circles, pictures and the outlines of its texts come in where Studio draws them, with a layer for each process and the power, speed and passes of its profiles, its groups and the working area of its machine; what Promptline doesn't read, such as a text without outlines, it names.
 - **Drawings from other programs:** an SVG filled by the rule of even and odd, in an attribute, a style or the rule of a class, keeps its holes open. Promptline turns each part inside an odd number of others against its outline, so that the canvas, the SVG and the project of xTool Studio, which fill by the winding, leave the holes open, and every inner outline stays a line to cut; a project of xTool Studio filled by even and odd comes in the same way. On a layer that cuts or scores, a drawing comes in as lines without a fill. *Clean Up Paths* in the context menu of paths, or `normalize_paths` in the chat, does the same for paths that are there already, joins open parts whose ends meet, and takes away lines that lie on others, so that the laser runs along each line once; right after it, it checks that none is left.

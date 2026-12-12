@@ -28,6 +28,7 @@ import {
   deleteLayerEdit,
   mergeLayerEdit,
 } from "../shared/document/layer-removal.ts";
+import { isO1, machineOf } from "../shared/document/machines.ts";
 import {
   chosenMaterial,
   MATERIAL_PROCESSES,
@@ -84,8 +85,19 @@ export function iconSvg(node: IconNode): string {
   return `<svg class="lucide" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${children}</svg>`;
 }
 
-function processOption(process: Process, chosen: Process, text: Text): string {
-  const label = process === "none" ? "—" : text(`process.${process}`);
+function processOption(
+  process: Process,
+  chosen: Process,
+  text: Text,
+  printer = false,
+): string {
+  // The O1 prints what Promptline prints and cuts, and cuts nothing.
+  const label =
+    process === "none"
+      ? "—"
+      : printer && process === "print-and-cut"
+        ? text("process.print")
+        : text(`process.${process}`);
   return `<option value="${process}"${process === chosen ? " selected" : ""}>${escapeHtml(label)}</option>`;
 }
 
@@ -251,6 +263,7 @@ export function layerRows(
   const last = document.layers.length === 1;
   // The X1 runs each layer on one of its modules, which a select chooses.
   const x1 = document.artboard.machine === "x1";
+  const printer = isO1(machineOf(document.artboard)?.id);
   const material = chosenMaterial(document, library)?.material ?? null;
   return [...document.layers]
     .reverse()
@@ -271,7 +284,7 @@ export function layerRows(
         `<span class="name" title="${escapeHtml(text("layers.rename"))}">${name}</span>` +
         `<select class="process process-${layer.process}" data-act="process" aria-label="${escapeHtml(text("layers.process", { name: layer.name }))}" title="${escapeHtml(text("layers.processHint"))}">` +
         PROCESSES.map((process) =>
-          processOption(process, layer.process, text),
+          processOption(process, layer.process, text, printer),
         ).join("") +
         "</select>" +
         // How the knife of the C1 cuts a layer that cuts: a kiss cut or through the

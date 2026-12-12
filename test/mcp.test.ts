@@ -212,6 +212,34 @@ describe("the tools", () => {
     assert.deepEqual(fresh.call("redo"), { redone: null });
   });
 
+  it("lay the artboard round a cup on the O1's rotary attachment", () => {
+    const { space, call } = workspace();
+    assert.deepEqual(
+      call("set_cup", { top: 86.89, bottom: 67.1, length: 135.656 }),
+      {
+        artboard: {
+          width: 272.97,
+          height: 135.66,
+          machine: "o1-rotary",
+          cup: { top: 86.89, bottom: 67.1, handle: 0 },
+        },
+        narrower: 23,
+      },
+    );
+    assert.equal(call("list_machines").artboard, "o1-rotary");
+    call("set_cup", { top: 80, length: 90, handle: 90 });
+    assert.deepEqual(space.history.document.artboard.cup, {
+      top: 80,
+      bottom: 80,
+      handle: 90,
+    });
+    assert.equal(space.history.document.artboard.width, 188.5);
+    assert.throws(
+      () => call("set_cup", { top: 400, length: 90 }),
+      /The cup is wrong: its top diameter is 10 to 300 mm[.]/,
+    );
+  });
+
   it("set the artboard to the working area of a machine, and list the machines", async () => {
     const { space, call } = workspace();
     assert.deepEqual(call("list_machines").artboard, null);
@@ -227,7 +255,7 @@ describe("the tools", () => {
     assert.equal(call("list_machines").artboard, "x1");
     assert.throws(
       () => call("set_artboard", { machine: "own-1" }),
-      /There is no machine own-1; list_machines names those there are: x1, c1[.]/,
+      /There is no machine own-1; list_machines names those there are: x1, c1, o1, o1-small, o1-rotary[.]/,
     );
     assert.throws(
       () => call("set_artboard", { width: 100 }),
@@ -254,7 +282,7 @@ describe("the tools", () => {
     };
     assert.deepEqual(
       listed.machines.map((each) => each.id),
-      ["x1", "c1", "own-1"],
+      ["x1", "c1", "o1", "o1-small", "o1-rotary", "own-1"],
     );
     assert.equal(listed.artboard, "own-1");
     // The welcome engraves, which the user's own machine here doesn't offer.

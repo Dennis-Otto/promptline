@@ -18,6 +18,7 @@ import {
 import type { CutterCalls } from "../main/c1/ipc.ts";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
+import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
@@ -424,6 +425,10 @@ export interface AppApi {
   readonly cutter: CutterCalls;
   /** Calls the listener when the C1 waits for its button to be pressed. */
   onCutterButton(listener: () => void): void;
+  /** The user's O1: found, paired by its button, the board in it, and xTool Studio's last scan of its board. */
+  readonly printer: PrinterCalls;
+  /** Calls the listener when the O1 waits for its button to be pressed. */
+  onPrinterButton(listener: () => void): void;
   /** The phone in the home network: whether it may reach the app, its QR code, and the phones paired. */
   readonly phone: PhoneCalls;
 }

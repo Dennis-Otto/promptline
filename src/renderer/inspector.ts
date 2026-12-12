@@ -42,6 +42,13 @@ import {
   selectedBox,
 } from "../shared/document/box.ts";
 import type { SideConstraint } from "../shared/document/constraints.ts";
+import {
+  CUP_RANGES,
+  cupArtboard,
+  cupOf,
+  cupProblem,
+  narrower,
+} from "../shared/document/cup.ts";
 import { boxAround, dimensionsOf } from "../shared/document/dimension.ts";
 import {
   HALFTONE_CELL,
@@ -78,6 +85,7 @@ import {
 } from "../shared/document/letters.ts";
 import {
   allMachines,
+  isO1,
   MACHINE_RANGES,
   MAX_OWN_MACHINES,
   type Machine,
@@ -86,6 +94,7 @@ import {
 } from "../shared/document/machines.ts";
 import { partsApart, roundSelected } from "../shared/document/measure.ts";
 import {
+  type Cup,
   type Document,
   type DrawObject,
   type Generated,
@@ -232,6 +241,9 @@ export type FieldKey =
   | "cardHeight"
   | "artboardWidth"
   | "artboardHeight"
+  | "cupTop"
+  | "cupBottom"
+  | "cupHandle"
   | "machineName"
   | "machineFinest"
   | "machineLines"
@@ -487,9 +499,25 @@ export function readRepeat(
   return repeatProblem(repeat, 1) ? textOf(locale)("refused.repeat") : repeat;
 }
 
+/**
+ * The name of a machine in the language of the window: the O1's with its board, said
+ * so; the others' as they are named.
+ */
+export function machineName(
+  machine: Machine,
+  text: Text = textOf("en"),
+): string {
+  return isO1(machine.id)
+    ? text(`machine.${machine.id}` as MessageKey)
+    : machine.name;
+}
+
 /** The name of a machine on its button: that of xTool's without the brand. */
-export function machineLabel(machine: Machine): string {
-  return machine.name.replace(/^xTool /, "");
+export function machineLabel(
+  machine: Machine,
+  text: Text = textOf("en"),
+): string {
+  return machineName(machine, text).replace(/^xTool /, "");
 }
 
 /** The margin around the content when the artboard fits it, in mm. */
@@ -577,6 +605,9 @@ const LABELS: Record<FieldKey, string> = {
   cardHeight: "Card height",
   artboardWidth: "Artboard width",
   artboardHeight: "Artboard height",
+  cupTop: "Top diameter",
+  cupBottom: "Bottom diameter",
+  cupHandle: "Handle",
   machineName: "Machine",
   machineFinest: "Finest detail",
   machineLines: "Lines per mm",
@@ -726,13 +757,26 @@ function artboardInspection(
   const machine = machineOf(document.artboard, own);
   const owned = own.find((each) => each.id === machine?.id);
   const size = { width: mm(width), height: mm(height) };
+  // Round a cup, the artboard is as wide as the cup is round: its diameters and its
+  // handle set the width, and the print's length along it the height.
+  const cup = machine?.rotary ? cupOf(document.artboard) : null;
+  const narrow = cup ? narrower(cup) : 0;
   return {
     title: text("inspector.artboard"),
     detail: machine
-      ? text("inspector.sizeOn", { ...size, machine: machine.name })
+      ? text("inspector.sizeOn", {
+          ...size,
+          machine: machineName(machine, text),
+        }) + (narrow > 0 ? text("inspector.cupNarrower", { narrow }) : "")
       : text("inspector.size", size),
     fields: [
-      field("artboardWidth", mm(width), "mm", text),
+      ...(cup
+        ? [
+            field("cupTop", mm(cup.top), "mm", text),
+            field("cupBottom", mm(cup.bottom), "mm", text),
+            field("cupHandle", formatNumber(locale, cup.handle), "deg", text),
+          ]
+        : [field("artboardWidth", mm(width), "mm", text)]),
       field("artboardHeight", mm(height), "mm", text),
       ...(owned
         ? [
@@ -752,9 +796,9 @@ function artboardInspection(
       // user lasers on them, never on a size of paper.
       ...allMachines(own).map((each) => ({
         act: `machine:${each.id}`,
-        label: machineLabel(each),
+        label: machineLabel(each, text),
         hint: text("hint.machine", {
-          name: each.name,
+          name: machineName(each, text),
           width: mm(each.width),
           height: mm(each.height),
         }),
@@ -772,12 +816,17 @@ function artboardInspection(
                 hint: text("hint.saveMachine"),
               },
             ]),
-      { act: "swap", label: text("inspector.swap") },
-      {
-        act: "fit",
-        label: text("inspector.fit", { margin: FIT_MARGIN }),
-        hint: text("hint.fit", { margin: FIT_MARGIN }),
-      },
+      // Round a cup, its size is the cup's.
+      ...(cup
+        ? []
+        : [
+            { act: "swap", label: text("inspector.swap") },
+            {
+              act: "fit",
+              label: text("inspector.fit", { margin: FIT_MARGIN }),
+              hint: text("hint.fit", { margin: FIT_MARGIN }),
+            },
+          ]),
     ],
     hint: text("inspector.artboardHint"),
     parameters: parameterRows(document, locale),
@@ -2028,14 +2077,51 @@ export function artboardEdit(
   ) {
     return null;
   }
+  // The cup stays round which the print grows longer or shorter.
+  const cup =
+    artboard.cup &&
+    machine === artboard.machine &&
+    size.width === artboard.width
+      ? { cup: artboard.cup }
+      : {};
   return {
     label: `Set the artboard to ${formatMm(size.width)} × ${formatMm(size.height)} mm`,
     operations: [
       {
         type: "set-artboard",
-        artboard: machine === null ? size : { ...size, machine },
+        artboard: machine === null ? size : { ...size, machine, ...cup },
       },
     ],
+  };
+}
+
+/**
+ * The step that lays the artboard round a cup on the O1's rotary attachment, the print
+ * as long as `length` along it; the refusal where the cup is wrong, and null where it
+ * stays.
+ */
+export function cupEdit(
+  document: Document,
+  cup: Cup,
+  length: number = document.artboard.height,
+  text: Text = textOf("en"),
+): Edit | string | null {
+  if (cupProblem(cup) !== null) {
+    const [low, high] = CUP_RANGES.diameter;
+    const [none, most] = CUP_RANGES.handle;
+    return text("refused.cup", { low, high, none, most });
+  }
+  const artboard = cupArtboard(cup, length);
+  if (JSON.stringify(artboard) === JSON.stringify(document.artboard)) {
+    return null;
+  }
+  const diameters =
+    artboard.cup?.top === artboard.cup?.bottom
+      ? formatMm(cup.top)
+      : `${formatMm(cup.top)}/${formatMm(cup.bottom)}`;
+  return {
+    label: `Lay the artboard round a cup of ${diameters} mm`,
+    operations: [{ type: "set-artboard", artboard }],
   };
 }
 
@@ -2564,6 +2650,23 @@ export function fieldEdit(
     key === "cell"
   ) {
     return null;
+  }
+  if (key === "cupTop" || key === "cupBottom" || key === "cupHandle") {
+    const value = parseMm(typed);
+    if (value === null) {
+      return text("refused.length", { example: formatNumber(locale, "12.5") });
+    }
+    const cup = cupOf(document.artboard);
+    return cupEdit(
+      document,
+      {
+        top: key === "cupTop" ? value : cup.top,
+        bottom: key === "cupBottom" ? value : cup.bottom,
+        handle: key === "cupHandle" ? value : cup.handle,
+      },
+      document.artboard.height,
+      text,
+    );
   }
   if (key === "artboardWidth" || key === "artboardHeight") {
     const value = parseMm(typed);

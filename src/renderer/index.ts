@@ -509,6 +509,9 @@ import {
 import {
   alignedText,
   bedToggled,
+  boardEdit,
+  boardScannedText,
+  boardText,
   chosenText,
   cutText,
   DEVICE_NAMES,
@@ -13076,13 +13079,18 @@ const laserForm = document.querySelector("#laser-form") as HTMLFormElement;
 let laserState: LaserSheetState | null = null;
 /** The calls of a device, by default of the one chosen. */
 function deviceCalls(device: SheetDevice = laserState?.device ?? "x1") {
-  return device === "c1" ? window.app.cutter : window.app.laser;
+  return device === "c1"
+    ? window.app.cutter
+    : device === "o1"
+      ? window.app.printer
+      : window.app.laser;
 }
 /** The status of each device, as the main process says it now. */
 async function deviceStatuses(): Promise<DeviceStatuses> {
-  const [x1, c1] = await Promise.all([
+  const [x1, c1, o1] = await Promise.all([
     window.app.laser.status(),
     window.app.cutter.status(),
+    window.app.printer.status(),
   ]);
   livePaired = x1.paired;
   if (!livePaired) {
@@ -13090,7 +13098,7 @@ async function deviceStatuses(): Promise<DeviceStatuses> {
     liveInSheet = false;
   }
   syncLive();
-  return { x1, c1 };
+  return { x1, c1, o1 };
 }
 /** The machine whose working area the artboard of the document is. */
 function documentMachine(): string | undefined {
@@ -13225,6 +13233,7 @@ async function searchDevices() {
         await Promise.all([
           window.app.laser.discover(addresses),
           window.app.cutter.discover(addresses),
+          window.app.printer.discover(addresses),
         ]),
       );
       if (!(answer.ok && laserState)) {
@@ -13276,6 +13285,9 @@ window.app.onLaserButton(() =>
 );
 window.app.onCutterButton(() =>
   showLaser({ message: text("laser.pressButton", { device: "C1" }) }),
+);
+window.app.onPrinterButton(() =>
+  showLaser({ message: text("laser.pressButton", { device: "O1" }) }),
 );
 // The live video of the X1, one camera at a time, under the drawing and in the sheet:
 // a worker decodes it and draws it, the units coming from the main process on a port
@@ -13668,6 +13680,29 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (action === "board-scan") {
+    // The scan of the O1's board from xTool Studio: the view shows all of the board.
+    void laserCall(
+      "laser.scanning",
+      () => window.app.printer.scan(),
+      (scanned) => boardScannedText(scanned, locale),
+    ).then((scanned) => {
+      if (scanned) {
+        fitArtboard();
+      }
+    });
+  } else if (action === "board") {
+    // The board that lies in the O1 becomes the artboard, as one step.
+    void laserCall(
+      "laser.o1Boarding",
+      () => window.app.printer.board(),
+      (board) => boardText(board, locale),
+    ).then((board) => {
+      const edit = board && current ? boardEdit(current, board) : null;
+      if (edit) {
+        void commit(edit).then(fitArtboard);
+      }
+    });
   } else if (action === "free") {
     // What of the sheet is still free: the canvas shows the zone that nesting fills.
     void laserCall(
@@ -13683,7 +13718,7 @@ laserForm.addEventListener("click", (event) => {
       void pairDevice(found, deviceOf(found));
     }
   } else if (action === "pair-address") {
-    // A C1 confirms itself at the address; otherwise it is an X1, as before.
+    // A C1 or an O1 confirms itself at the address; otherwise it is an X1, as before.
     const ip = laserFields().address?.trim() ?? "";
     if (!ip) {
       // Without an address, the field asks for one.
@@ -13692,21 +13727,27 @@ laserForm.addEventListener("click", (event) => {
     }
     void laserCall(
       "laser.searching",
-      () => window.app.cutter.discover([ip]),
+      async () =>
+        foundDevices(
+          await Promise.all([
+            window.app.cutter.discover([ip]),
+            window.app.printer.discover([ip]),
+          ]),
+        ),
       () => "",
       {},
       "c1",
-    ).then((c1s) => {
-      const device = c1s?.[0] ? "c1" : "x1";
+    ).then((found) => {
+      const confirmed = found?.[0];
       void pairDevice(
-        c1s?.[0] ?? {
+        confirmed ?? {
           ip,
           name: "xTool X1",
           serial: "",
           firmware: "",
           code: "",
         },
-        device,
+        confirmed ? deviceOf(confirmed) : "x1",
       );
     });
   } else if (action === "measure" || action === "measure-points") {

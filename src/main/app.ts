@@ -167,6 +167,8 @@ import {
   personalShown,
   threadOf,
 } from "./nesting.ts";
+import { printerHandlers } from "./o1/ipc.ts";
+import type { Printer } from "./o1/printer.ts";
 import { askPage } from "./page.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { phoneCertificate } from "./phone/certificate.ts";
@@ -755,6 +757,11 @@ export function startApp(
   // projects that a double click on their files opens.
   args: readonly string[] = [],
   folder: string = process.cwd(),
+  // The user's O1, for the board in it and xTool Studio's scans of its board.
+  printer?: Pick<
+    Printer,
+    "status" | "discover" | "pair" | "forget" | "board" | "lastScan" | "picture"
+  >,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -1433,6 +1440,7 @@ export function startApp(
           }
         : undefined,
       cutter,
+      printer,
       work,
       port: Number(environment.PROMPTLINE_MCP_PORT) || settings.mcpPort,
     }).catch((error: Error) => {
@@ -2106,6 +2114,11 @@ export function startApp(
         text,
         () => opened.plate,
       );
+    }
+    // The user's O1: found, paired by its button, the board in it, and the last scan
+    // of its board that xTool Studio keeps.
+    if (printer) {
+      printerHandlers(ipcMain, printer, history, changed, () => opened.plate);
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {

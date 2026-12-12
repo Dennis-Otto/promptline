@@ -420,7 +420,7 @@ describe("cutting around the print from the window and the chat", () => {
     };
     const x1 = { ...c1, paired: false, ip: null, name: null };
     const html = laserSheetHtml(
-      laserSheetState({ x1, c1 }, null, "c1"),
+      laserSheetState({ x1, c1, o1: x1 }, null, "c1"),
       undefined,
       "de",
     );

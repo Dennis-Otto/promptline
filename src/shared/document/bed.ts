@@ -1,5 +1,5 @@
 /**
- * The bed of the laser as its camera saw it, or the mat of the C1 as its scanner did: a
+ * The bed of the laser as its camera saw it, the mat of the C1 as its scanner did, or the
  * photo made straight onto the artboard in mm, which the canvas shows under the drawing
  * and no export writes, and the zone where
  * material lies, less a margin from its edges, its holes and its burns, where objects
@@ -15,8 +15,8 @@ export type Point = readonly [number, number];
 /** The cameras of the X1: the overview camera in its lid and the close one on its head. */
 export const BED_CAMERAS = ["far", "near"] as const;
 export type BedCamera = (typeof BED_CAMERAS)[number];
-/** What a photo of the bed comes from: a camera of the X1, or the scanner of the C1. */
-export const BED_SOURCES = [...BED_CAMERAS, "scan"] as const;
+/** What a photo of the bed comes from: a camera of the X1, the scanner of the C1, or the O1's scan of its board. */
+export const BED_SOURCES = [...BED_CAMERAS, "scan", "board"] as const;
 export type BedSource = (typeof BED_SOURCES)[number];
 
 /**

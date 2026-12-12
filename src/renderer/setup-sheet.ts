@@ -14,6 +14,7 @@ import {
 } from "../shared/i18n.ts";
 import type { Settings } from "../shared/settings.ts";
 import { escapeHtml } from "./html.ts";
+import { machineName } from "./inspector.ts";
 
 /** Not there, there but not signed in, or ready for the chat. */
 export type AgentState = "missing" | "signed-out" | "ready";
@@ -40,7 +41,7 @@ export function setupSheetHtml(
   const machines = MACHINES.map((machine) =>
     option(
       machine.id,
-      `${machine.name} · ${text(`setup.machine.${machine.id}` as MessageKey)}`,
+      `${machineName(machine, text).replace(/ · .*/, "")} · ${text(`setup.machine.${machine.id}` as MessageKey)}`,
       settings.startMachine,
     ),
   ).join("");

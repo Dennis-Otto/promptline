@@ -599,6 +599,61 @@ describe("the settings of a project of xTool Studio", () => {
     );
   });
 
+  it("reads a project of the O1 onto its board, or round a cup as large as xTool Studio measured it", () => {
+    const o1 = (mode: string, data: Record<string, unknown>) =>
+      readXs(
+        canvas([path({ id: "a" })], {
+          "project.json": { activeCanvasId: "c1", activeDeviceId: "DT002-1" },
+          "devices/device-DT002-1.json": {
+            deviceCode: "DT002",
+            extId: "DT002",
+            processing: {
+              c1: {
+                activeMode: mode,
+                modes: {
+                  [mode]: {
+                    data,
+                    bindings: [{ baseProfileId: "p1", displayIds: ["a"] }],
+                  },
+                },
+              },
+            },
+          },
+          "profiles.json": {
+            profiles: { p1: { processingType: "VECTOR_PRINT", values: {} } },
+          },
+        }),
+      ).document;
+    const large = o1("UV_PRINT", { meshSize: 1 });
+    assert.deepEqual(large.artboard, {
+      width: 330,
+      height: 420,
+      machine: "o1",
+    });
+    assert.deepEqual(
+      large.layers.map((layer) => layer.process),
+      ["print-and-cut"],
+    );
+    assert.deepEqual(o1("UV_PRINT", { meshSize: 2 }).artboard, {
+      width: 330,
+      height: 122,
+      machine: "o1-small",
+    });
+    assert.deepEqual(
+      o1("ROTATE_ATTACHMENT", { frameWidth: 272.97, frameHeight: 135.66 })
+        .artboard,
+      { width: 272.97, height: 135.66, machine: "o1-rotary" },
+    );
+    // Round a cup not yet measured, the frame that xTool Studio starts with.
+    assert.deepEqual(o1("ROTATE_ATTACHMENT", { frameWidth: -1 }).artboard, {
+      width: 314,
+      height: 150,
+      machine: "o1-rotary",
+    });
+    // A mode of the O1 that Promptline doesn't write, on the large board.
+    assert.equal(o1("DTF_PRINT", { meshSize: 1 }).artboard.machine, "o1");
+  });
+
   it("reads a project for a machine that Promptline doesn't know as one without", () => {
     const read = readXs(
       onDevice({ extId: "MF1" }, { bindings: "none" }, [path()]),

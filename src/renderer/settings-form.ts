@@ -85,6 +85,9 @@ export const SETTINGS_GROUPS: readonly Group[] = [
           options: [
             ["x1", { as: "xTool X1" }],
             ["c1", { as: "xTool C1" }],
+            ["o1", "machine.o1"],
+            ["o1-small", "machine.o1-small"],
+            ["o1-rotary", "machine.o1-rotary"],
           ],
         },
       },

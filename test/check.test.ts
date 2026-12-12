@@ -244,6 +244,16 @@ describe("the check for the machine", () => {
       checkListHtml(offered, laser, textOf("en")),
       /the process Print &amp; cut, which the xTool X1 doesn&#39;t offer/,
     );
+    // The O1 prints and cuts nothing.
+    const printed = on(plate("cut", [rect("part", 10, 10)]), {
+      width: 330,
+      height: 420,
+      machine: "o1",
+    });
+    assert.deepEqual(
+      checkDocument(printed).map(({ kind, process }) => [kind, process]),
+      [["not-offered", "cut"]],
+    );
     // A machine of the user's own, with its finest detail; a layer's kerf goes first.
     const own = [
       {

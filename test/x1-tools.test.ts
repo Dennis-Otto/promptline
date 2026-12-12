@@ -7,6 +7,7 @@ import { INSTRUCTIONS, startMcp } from "../src/main/mcp/server.ts";
 import {
   type BedCutter,
   type BedLaser,
+  type BedPrinter,
   isToolImage,
   TOOLS,
   type ToolImage,
@@ -194,6 +195,7 @@ function workspace(
   laser?: BedLaser,
   document: Document = createDocument({ width: 615, height: 320 }),
   cutter?: BedCutter,
+  printer?: BedPrinter,
 ) {
   const changes: Document[] = [];
   const space: Workspace = {
@@ -202,6 +204,7 @@ function workspace(
     changed: (changed) => changes.push(changed),
     laser,
     cutter,
+    printer,
   };
   // A tool that throws at once rejects as one that throws later.
   const call = async (
@@ -703,6 +706,7 @@ describe("the tools of the X1's bed", () => {
       holders: [],
       paired: false,
       c1Paired: false,
+      o1Paired: false,
     });
     const { call } = workspace(fakeLaser().laser);
     await call("capture_bed", { thickness: 3 });
@@ -984,6 +988,92 @@ describe("the tool of the C1's scan", () => {
       ).c1Paired,
       false,
     );
+  });
+});
+
+/** A fake O1, paired or not, whose last scan in xTool Studio is of a board, with a card on it or bare. */
+function fakePrinter(
+  board: "o1" | "o1-small",
+  paired = true,
+  bare = false,
+): BedPrinter {
+  return {
+    status: () => ({
+      paired,
+      ip: paired ? "192.168.1.40" : null,
+      name: paired ? "xTool O1" : null,
+      serial: paired ? "O" : null,
+      busy: false,
+    }),
+    lastScan: () => ({
+      photo: {
+        ...PHOTO,
+        width: 330,
+        height: board === "o1" ? 420 : 122,
+        camera: "board",
+        thickness: 0,
+      },
+      zone: bare ? [] : ZONE,
+      pieces: bare
+        ? []
+        : [
+            {
+              box: { x: 132, y: 26, width: 50, height: 70 },
+              area: 3500,
+              grey: 235,
+              holes: 0,
+            },
+          ],
+      board,
+    }),
+  };
+}
+
+describe("the tool of the O1's scan", () => {
+  it("puts xTool Studio's last scan under the drawing as one step, the artboard its board, paired or not", async () => {
+    const { space, changes, call } = workspace(
+      undefined,
+      undefined,
+      undefined,
+      fakePrinter("o1-small", false),
+    );
+    const image = await call("fetch_o1_scan");
+    assert.ok(isToolImage(image));
+    assert.match(
+      image.text,
+      /^The small board of the O1 \(machine o1-small\), 330 × 122 mm from 0, 0, scanned in xTool Studio/,
+    );
+    assert.match(
+      image.text,
+      /Material found: .*"grey":235.* 3000 mm² in 1 outline/,
+    );
+    assert.equal(changes.length, 1);
+    assert.equal(
+      space.history.steps.at(-1)?.label,
+      "Fetch the scan of the O1's board",
+    );
+    const { artboard, bed } = space.history.document;
+    assert.deepEqual(artboard, {
+      width: 330,
+      height: 122,
+      machine: "o1-small",
+    });
+    assert.equal(bed?.photo?.camera, "board");
+    assert.equal((await call("read_bed")).o1Paired, false);
+    const large = await workspace(
+      undefined,
+      undefined,
+      undefined,
+      fakePrinter("o1", true, true),
+    ).call("fetch_o1_scan");
+    assert.ok(isToolImage(large));
+    assert.match(large.text, /^The large board of the O1 \(machine o1\)/);
+    assert.match(large.text, /No material found: the board is bare/);
+    await assert.rejects(
+      workspace().call("fetch_o1_scan"),
+      /reads xTool Studio's scans of the O1/,
+    );
+    assert.equal((await workspace().call("read_bed")).o1Paired, false);
   });
 });
 

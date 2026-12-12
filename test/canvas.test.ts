@@ -1772,6 +1772,39 @@ describe("mount", () => {
       }),
     },
     onCutterButton: () => {},
+    printer: {
+      status: async () => ({
+        paired: false,
+        ip: null,
+        name: null,
+        serial: null,
+        busy: false,
+      }),
+      discover: async () => ({ ok: true as const, value: [] }),
+      pair: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+      forget: async () => ({
+        paired: false,
+        ip: null,
+        name: null,
+        serial: null,
+        busy: false,
+      }),
+      board: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+      scan: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+    },
+    onPrinterButton: () => {},
     phone: {
       status: async () => ({
         on: false,
@@ -1982,6 +2015,15 @@ describe("the page", () => {
       ),
     );
     assert.ok(rows.includes('<option value="engrave-vector" selected>Engrave'));
+    assert.ok(rows.includes('<option value="print-and-cut">Print &amp; cut'));
+    // On the O1, which only prints, what prints and cuts prints.
+    const onO1 = apply(document, {
+      type: "set-artboard",
+      artboard: { width: 330, height: 122 },
+    }).document;
+    assert.ok(
+      layerRows(onO1).includes('<option value="print-and-cut">Print</option>'),
+    );
     assert.ok(
       rows.includes(
         '<li class="layer hidden" data-layer="layer-1" draggable="true">',
