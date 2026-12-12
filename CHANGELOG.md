@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.15.0](https://github.com/Dennis-Otto/promptline/compare/v1.14.0...v1.15.0) (2026-12-12)
+
+
+### Features
+
+* a double click opens a project, and files go with a message written in between ([#378](https://github.com/Dennis-Otto/promptline/issues/378)) ([f0eb858](https://github.com/Dennis-Otto/promptline/commit/f0eb8582f3e1ec3c304b42cf2f733e14187b9b70))
+
 ## [1.14.0](https://github.com/Dennis-Otto/promptline/compare/v1.13.0...v1.14.0) (2026-12-10)
 
 ### Changed
