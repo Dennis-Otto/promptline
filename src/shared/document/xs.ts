@@ -74,6 +74,9 @@ const PICTURE_PROCESSING: Readonly<Record<string, string>> = {
   BITMAP_PRINT: "BITMAP_PRINT",
 };
 
+/** The processing types of the O1's prints, which its image correction takes. */
+const O1_IMAGES = { VECTOR_PRINT: true, BITMAP_PRINT: true } as const;
+
 /** How the O1 prints each process of Promptline: in colour and white, as it cuts nothing. */
 const O1_PROCESSING: Partial<Record<Process, string>> = {
   "engrave-vector": "VECTOR_PRINT",
@@ -712,6 +715,10 @@ export function documentXs(
     }),
   );
   const json = (value: unknown) => strToU8(JSON.stringify(value, null, 2));
+  const tapered =
+    machine?.rotary === true &&
+    artboard.cup !== undefined &&
+    artboard.cup.top !== artboard.cup.bottom;
   const files: Record<string, Uint8Array> = {
     ".format": strToU8("v2"),
     "project.json": json({
@@ -767,6 +774,11 @@ export function documentXs(
               ...(profile.mode ? { bitmapMode: profile.mode } : {}),
               // How deep the knife of the C1 cuts, where the layer says it.
               ...(profile.cut ? { cutMode: profile.cut } : {}),
+              // Round a cup that tapers, xTool Studio's image correction widens each
+              // object towards the narrow end, so that it prints as drawn.
+              ...(tapered && profile.type in O1_IMAGES
+                ? { imageCorrection: true }
+                : {}),
             },
           },
         ]),

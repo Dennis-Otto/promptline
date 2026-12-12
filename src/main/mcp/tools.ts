@@ -512,6 +512,7 @@ import type {
   MosaicResult,
 } from "../x1/laser.ts";
 import type { LiveRequest } from "../x1/live-ipc.ts";
+import { cupArtboard, cupProblem, narrower } from "../../shared/document/cup.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 const solverOf = sharedSolver;
@@ -8675,6 +8676,42 @@ export const TOOLS: readonly Tool[] = [
       const artboard = { ...size, ...(named ? { machine: named.id } : {}) };
       step(workspace, "Set the artboard", [{ type: "set-artboard", artboard }]);
       return { artboard };
+    },
+  }),
+  tool({
+    name: "set_cup",
+    title: "Lay the artboard round a cup",
+    description:
+      "Makes the artboard the surface of a cup, a tumbler or a bottle unrolled, which the O1 prints round on its rotary attachment (machine o1-rotary), as xTool Studio lays it out: as wide as the cup is round at its widest end, less the degrees that its handle takes, and as high as the print is long along the cup. top and bottom are the diameters where the top and the bottom of the artboard lie on the cup standing upright; give only top for a straight cylinder. A cup that tapers prints narrower towards its narrow end by the percent returned; the export turns on xTool Studio's image correction for it, which widens each object there. Place the design within the artboard; in xTool Studio the user measures the cup on the O1 before it prints.",
+    input: {
+      top: mm("The diameter at the top of the artboard").positive(),
+      bottom: mm(
+        "The diameter at its bottom; the top's for a straight cylinder",
+      )
+        .positive()
+        .optional(),
+      length: mm("How long the print is along the cup").positive(),
+      handle: z
+        .number()
+        .min(0)
+        .max(180)
+        .optional()
+        .describe(
+          "The degrees round the cup that its handle takes, which nothing prints on; 0 without one",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { top, bottom, length, handle }) => {
+      const cup = { top, bottom: bottom ?? top, handle: handle ?? 0 };
+      const problem = cupProblem(cup);
+      if (problem) {
+        throw new DocumentError(`The cup is wrong: ${problem}.`);
+      }
+      const artboard = cupArtboard(cup, length);
+      step(workspace, "Lay the artboard round a cup", [
+        { type: "set-artboard", artboard },
+      ]);
+      return { artboard, narrower: narrower(cup) };
     },
   }),
   tool({

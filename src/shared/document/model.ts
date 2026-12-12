@@ -9,6 +9,7 @@ import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
 import { type Code, codeProblem } from "./code-spec.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
+import { cupProblem } from "./cup.ts";
 import { type Raster, rasterProblem } from "./dither.ts";
 import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
@@ -400,6 +401,17 @@ export type CutMode = (typeof CUT_MODES)[number];
 /** The widest kerf that a layer takes, in mm. */
 export const MAX_KERF = 2;
 
+/**
+ * A cup that the O1 prints round on its rotary attachment, as the design stands on it:
+ * its diameter at the top of the artboard and at its bottom, in mm, the same for a
+ * straight one, and the degrees round it that its handle takes, 0 without one.
+ */
+export interface Cup {
+  readonly top: number;
+  readonly bottom: number;
+  readonly handle: number;
+}
+
 export interface Artboard {
   readonly width: number;
   readonly height: number;
@@ -408,6 +420,8 @@ export interface Artboard {
    * artboard of paper or of a size of the user's.
    */
   readonly machine?: string | undefined;
+  /** The cup that the artboard is the surface of, unrolled, on the O1's rotary attachment. */
+  readonly cup?: Cup | undefined;
 }
 
 export interface Document {
@@ -812,6 +826,12 @@ export function checkArtboard(artboard: Artboard): void {
       throw new DocumentError(
         `The machine of the artboard is ${String(artboard.machine)}; ${problem}.`,
       );
+    }
+  }
+  if (artboard.cup !== undefined) {
+    const problem = cupProblem(artboard.cup);
+    if (problem) {
+      throw new DocumentError(`The cup of the artboard is wrong: ${problem}.`);
     }
   }
 }

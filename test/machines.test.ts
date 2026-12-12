@@ -32,7 +32,7 @@ describe("the machines that a design is made for", () => {
         ["c1", 304.8, 304.8],
         ["o1", 330, 420],
         ["o1-small", 330, 122],
-        ["o1-rotary", 314, 150],
+        ["o1-rotary", 314.16, 150],
       ],
     );
     const [x1, c1, o1, small, rotary] = MACHINES;

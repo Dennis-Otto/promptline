@@ -48,8 +48,9 @@ export const ALL_PROCESSES: readonly Process[] = [
 /**
  * The machines of xTool that Promptline is made for, with their working areas as
  * xTool gives them: the X1's; the O1's on its large board, on its small board and round
- * a cup on its rotary attachment, there the size that xTool Studio starts with before
- * it measures the cup; and the 12-inch mat of the C1. The finest details are starting
+ * a cup on its rotary attachment, there a straight cup of 100 mm unrolled, about the
+ * size that xTool Studio starts with before it measures the cup; and the 12-inch mat of
+ * the C1. The finest details are starting
  * values: the kerf of the X1's CO2 laser of about 0.1 mm, the O1's ink at 720 dpi and
  * about 0.5 mm that the C1's blade still cuts cleanly. A test of the material tells
  * better.
@@ -65,7 +66,7 @@ export const O1_PROCESSES: readonly Process[] = [
 const O1_BOARDS: readonly Machine[] = [
   ["o1", "xTool O1", 330, 420],
   ["o1-small", "xTool O1 · small board", 330, 122],
-  ["o1-rotary", "xTool O1 · rotary", 314, 150],
+  ["o1-rotary", "xTool O1 · rotary", 314.16, 150],
 ].map(([id, name, width, height]) => ({
   id: id as string,
   name: name as string,

@@ -349,6 +349,74 @@ describe("a value typed into the inspector", () => {
     assert.equal(artboardEdit(welcome, 300.001, 200), null);
   });
 
+  it("lays the artboard round a cup on the O1's rotary attachment by its diameters and handle", () => {
+    const set = (act: string, document: Document = welcome) =>
+      applyAll(document, actionEdit(document, act, bounds)?.operations ?? [])
+        .document;
+    // The rotary attachment takes a straight cup of 100 mm until told otherwise.
+    const rotary = set("machine:o1-rotary");
+    assert.deepEqual(rotary.artboard, {
+      width: 314.16,
+      height: 150,
+      machine: "o1-rotary",
+    });
+    const shown = inspect(rotary, [], bounds, "de");
+    assert.deepEqual(
+      shown.fields.map((each) => [each.key, each.label, each.value]),
+      [
+        ["cupTop", "⌀ oben", "100"],
+        ["cupBottom", "⌀ unten", "100"],
+        ["cupHandle", "Griff", "0"],
+        ["artboardHeight", "H", "150"],
+      ],
+    );
+    // Its size is the cup's: no turn, no fit.
+    assert.ok(
+      !shown.actions?.some(
+        (action) => action.act === "swap" || action.act === "fit",
+      ),
+    );
+    const typed = (
+      document: Document,
+      key: "cupTop" | "cupBottom" | "cupHandle" | "artboardHeight",
+      value: string,
+    ) => fieldEdit(document, [], key, value, bounds, "de");
+    const tapered = after(typed(rotary, "cupBottom", "67,1"));
+    assert.deepEqual(tapered.artboard, {
+      width: 314.16,
+      height: 150,
+      machine: "o1-rotary",
+      cup: { top: 100, bottom: 67.1, handle: 0 },
+    });
+    assert.equal(
+      (typed(rotary, "cupBottom", "67,1") as Edit).label,
+      "Lay the artboard round a cup of 100/67.1 mm",
+    );
+    assert.match(
+      inspect(tapered, [], bounds, "de").detail ?? "",
+      /314,16 × 150 mm · xTool O1 · Drehaufsatz · am schmalen Ende 33 % schmaler/,
+    );
+    // A handle takes its part of the width; the length keeps the cup.
+    const mug = after(typed(tapered, "cupHandle", "90"));
+    assert.equal(mug.artboard.width, 235.62);
+    const longer = after(typed(mug, "artboardHeight", "95"));
+    assert.deepEqual(longer.artboard.cup, {
+      top: 100,
+      bottom: 67.1,
+      handle: 90,
+    });
+    assert.equal(longer.artboard.height, 95);
+    assert.equal(
+      (typed(rotary, "cupTop", "100") as Edit | null) === null,
+      false,
+    );
+    assert.equal(typed(tapered, "cupBottom", "67,1"), null);
+    assert.match(String(typed(rotary, "cupTop", "5")), /10 bis 300 mm/);
+    assert.match(String(typed(rotary, "cupHandle", "rund")), /Zahl/);
+    // Another machine leaves the cup behind.
+    assert.equal(set("machine:o1", longer).artboard.cup, undefined);
+  });
+
   it("turns the artboard, and takes no size of paper any more", () => {
     const set = (act: string, document: Document = welcome) =>
       applyAll(document, actionEdit(document, act, bounds)?.operations ?? [])

@@ -136,6 +136,14 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
 - **Projects of xTool Studio.** A project of the O1 opens on its board, its prints on a layer of *Print*, its pictures of *Raster*.
 - **DTF and DTG.** xTool Studio offers them only on an O1 that prints on textiles; Promptline doesn't write them.
 
+### Round a cup
+
+On its rotary attachment, the O1 prints round cups, tumblers and bottles. *O1 · Rotary* in the inspector of the artboard, or `set_cup` in the chat, makes the artboard the surface of the cup unrolled, as xTool Studio lays it out:
+
+- **Its size.** The inspector then shows the cup instead of the width: *⌀ top* and *⌀ bottom*, the diameters where the top and the bottom of the artboard lie on the cup standing upright, the same for a straight one, and *Handle*, the degrees round the cup that a handle takes, which nothing prints on. The artboard is as wide as the cup is round at its widest end, less the handle, and *H* is how long the print is along the cup. A cup of 100 mm without a handle is 314.16 mm wide, as xTool Studio starts before it measures one.
+- **A cup that tapers** prints narrower towards its narrow end: the inspector says by how much, such as *23 % narrower at its narrow end*. The export turns on xTool Studio's image correction for such a cup, which widens each object there so that it prints as drawn; turn it off in xTool Studio for a design that wraps all round.
+- **In xTool Studio** the project opens in the mode *Rotary*, its frame the artboard. Studio measures the cup on the O1 before it shows the preview, and prints.
+
 ## C1
 
 The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the binary messages of xTool Studio. The sheet *xTool devices* switches to it, and the chat fetches its scan with `fetch_c1_scan`.

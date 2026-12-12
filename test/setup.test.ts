@@ -191,7 +191,7 @@ describe("the machine of new documents", () => {
       [["Druck", "print-and-cut"]],
     );
     assert.deepEqual(startDocument("en", rotary).artboard, {
-      width: 314,
+      width: 314.16,
       height: 150,
       machine: "o1-rotary",
     });

@@ -369,6 +369,7 @@ describe("a project of xTool Studio", () => {
       width: number;
       height: number;
       machine?: string;
+      cup?: { top: number; bottom: number; handle: number };
     }) => {
       const document = applyAll(welcomeDocument(), [
         { type: "set-artboard", artboard },
@@ -500,6 +501,34 @@ describe("a project of xTool Studio", () => {
       [251.33, 95, undefined],
     );
     assert.equal(cup.data.fullWrapLayout, false);
+    // Straight, xTool Studio leaves its image correction off; round a cup that
+    // tapers, it widens each object towards the narrow end.
+    for (const profile of cup.profiles) {
+      assert.equal(profile.values.imageCorrection, false);
+    }
+    const tapered = on({
+      width: 272.97,
+      height: 135.66,
+      machine: "o1-rotary",
+      cup: { top: 86.89, bottom: 67.1, handle: 0 },
+    });
+    assert.deepEqual(
+      [tapered.data.frameWidth, tapered.data.frameHeight],
+      [272.97, 135.66],
+    );
+    for (const profile of tapered.profiles) {
+      assert.equal(profile.values.imageCorrection, true);
+    }
+    // A cup kept on an artboard of another machine says nothing.
+    assert.equal(
+      on({
+        width: 330,
+        height: 420,
+        machine: "o1",
+        cup: { top: 86.89, bottom: 67.1, handle: 0 },
+      }).profiles[0]?.values.imageCorrection,
+      false,
+    );
     // An artboard of the size that xTool Studio starts a cup with names no machine.
     assert.equal(on({ width: 314, height: 150 }).mode, undefined);
   });
