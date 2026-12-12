@@ -105,6 +105,8 @@ function fakeElectron(
     maximized = false;
     fullScreen = false;
     shown = false;
+    minimized = false;
+    focused = 0;
     size?: [number, number];
     /** Whether its page still loads, which leaves the alerts to the system. */
     loading = true;
@@ -137,6 +139,15 @@ function fakeElectron(
     }
     isMaximized() {
       return this.maximized;
+    }
+    isMinimized() {
+      return this.minimized;
+    }
+    restore() {
+      this.minimized = false;
+    }
+    focus() {
+      this.focused += 1;
     }
     isFullScreen() {
       return this.fullScreen;
@@ -4040,6 +4051,88 @@ describe("the project of the app", () => {
       left.map((each) => each.name),
       ["Alles"],
     );
+  });
+
+  it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
+    for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {
+      writeFileSync(
+        path.join(folder, `${name}.promptline`),
+        packProject(welcomeDocument(), "0.1.0"),
+      );
+    }
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      // The program, a switch of Chromium and a project in the folder it started in.
+      ["/opt/Promptline/promptline", "--no-sandbox", "Erste.promptline"],
+      folder,
+    );
+    const names = () =>
+      (
+        fake.handlers.get("tabs")?.() as
+          | { tabs: { name: string }[] }
+          | undefined
+      )?.tabs.map((tab) => tab.name);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+    // The projects open one after the other, each as fast as the disk reads it.
+    const opened = async (expected: readonly string[]) => {
+      await until(() => JSON.stringify(names()) === JSON.stringify(expected));
+      assert.deepEqual(names(), expected);
+    };
+    const prevented: string[] = [];
+    const openFile = (file: string) =>
+      fake.appListeners.get("open-file")?.(
+        ...([{ preventDefault: () => prevented.push(file) }, file] as never[]),
+      );
+    // macOS hands a file over before the app is ready; it waits with the first.
+    openFile(path.join(folder, "Zweite.promptline"));
+    assert.equal(prevented.length, 1);
+    assert.equal(fake.windows.length, 0);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    await settle();
+    assert.deepEqual(names(), ["Untitled"]);
+    // Once the page is there, each opens in a tab: the first in the new document.
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    await opened(["Erste", "Zweite"]);
+    // A second start while the app runs hands its command line over; the window
+    // comes to the front, minimized or not.
+    window.minimized = true;
+    fake.appListeners.get("second-instance")?.(
+      ...([
+        {},
+        ["/opt/Promptline/promptline", "Dritte.promptline"],
+        folder,
+      ] as never[]),
+    );
+    await opened(["Erste", "Zweite", "Dritte"]);
+    assert.equal(window.minimized, false);
+    assert.equal(window.focused, 1);
+    fake.appListeners.get("second-instance")?.(
+      ...([{}, ["promptline"], folder] as never[]),
+    );
+    assert.equal(window.focused, 2);
+    // On macOS the app may run without a window, which a project given opens again.
+    fake.windows.length = 0;
+    openFile(path.join(folder, "Vierte.promptline"));
+    await opened(["Erste", "Zweite", "Dritte", "Vierte"]);
+    assert.equal(fake.windows.length, 1);
   });
 
   it("opens a project dropped onto the window in a tab, and imports a drawing dropped onto it", async () => {

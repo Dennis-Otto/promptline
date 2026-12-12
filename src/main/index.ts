@@ -45,6 +45,14 @@ if (process.env.PROMPTLINE_USER_DATA) {
   app.setPath("userData", process.env.PROMPTLINE_USER_DATA);
 }
 
+// One Promptline a profile. A second start, as a double click on a project makes while
+// the app runs, hands its command line to the app that runs, which opens the project
+// in a tab of its window; it ends here, before it touches the processes of the agents
+// or the files of the first, which the lock of the profile's folder belongs to.
+if (!app.requestSingleInstanceLock()) {
+  process.exit(0);
+}
+
 /** A folder of its own for the agents, so that they read no CLAUDE.md of another project. */
 function agentFolder(): string {
   const folder = path.join(app.getPath("userData"), "agent");
@@ -283,4 +291,7 @@ startApp(
   new WorkThread(() => new Worker(new URL("./work/index.js", import.meta.url))),
   materials,
   x1Live(laser),
+  // The projects that a double click on their files gives the app to open.
+  process.argv,
+  process.cwd(),
 );

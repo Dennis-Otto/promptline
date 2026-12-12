@@ -160,4 +160,6 @@ The inspector shows the few buttons that the selection needs most, and *More…*
 
 4. When the design is ready, the button *Open in xTool Studio* in the title bar takes it over to xTool Studio.
 
+A project that you saved, a file `.promptline`, opens with a double click, as the files of any other app do. Where Promptline runs already, it opens in a tab of its own.
+
 xTool, xTool Studio, X1 and C1 are names of xTool; Promptline is not made or endorsed by xTool.

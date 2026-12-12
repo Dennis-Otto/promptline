@@ -43,3 +43,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0366](0366-plates-have-names-the-phone-numbers-them-and-a-sketch-takes-any-plate.md) | Plates have names, the phone numbers them, and a sketch takes any plate | accepted |
 | [0370](0370-the-x1-runs-each-layer-on-a-module-and-objects-of-no-process-stay-out-of-the-job.md) | The X1 runs each layer on a module, and objects of no process stay out of the job | accepted |
 | [0373](0373-the-photo-of-the-bed-lies-under-any-plate.md) | The photo of the bed lies under any plate | accepted |
+| [0377](0377-a-double-click-opens-a-project-in-the-promptline-that-runs.md) | A double click opens a project in the Promptline that runs | accepted |

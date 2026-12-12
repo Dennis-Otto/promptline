@@ -141,6 +141,7 @@ import {
   pageKerf,
   pagePicture,
 } from "./geometry.ts";
+import { GivenFiles, projectArgs } from "./given-files.ts";
 import { keptGuide } from "./guide-pdf.ts";
 import { iconLibrary } from "./icons.ts";
 import { inlayShown } from "./inlay.ts";
@@ -742,6 +743,10 @@ export function startApp(
   materials: MaterialStore = new MaterialStore(null),
   // The live video of the X1's cameras, which the window watches; none in most tests.
   live?: LiveHost,
+  // The command line of the app and the folder that it started in, which name the
+  // projects that a double click on their files opens.
+  args: readonly string[] = [],
+  folder: string = process.cwd(),
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -876,6 +881,39 @@ export function startApp(
     });
     void window.loadURL(START_URL);
   };
+
+  // The projects that the system gives the app, as a double click on their files
+  // does, which open each in a tab once the window can.
+  const given = new GivenFiles();
+  given.give(projectArgs(args, folder));
+  /** Whether the app is ready and opened its window, which a project given shows. */
+  let started = false;
+  const showWindow = () => {
+    if (!started) {
+      return;
+    }
+    const window = BrowserWindow.getAllWindows()[0];
+    if (!window) {
+      openWindow();
+      return;
+    }
+    if (window.isMinimized()) {
+      window.restore();
+    }
+    window.focus();
+  };
+  // macOS hands a file over by an event, also before the app is ready.
+  app.on("open-file", (event, file) => {
+    event.preventDefault();
+    given.give([file]);
+    showWindow();
+  });
+  // A second start, as a double click makes while the app runs, hands its command
+  // line over and ends.
+  app.on("second-instance", (_event, argv, workingDirectory) => {
+    given.give(projectArgs(argv, workingDirectory));
+    showWindow();
+  });
 
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-navigate", (event, address) => {
@@ -2867,28 +2905,41 @@ export function startApp(
     // changes are kept every two minutes from now on.
     const left = recovery?.load() ?? null;
     openWindow();
+    started = true;
+    // The projects given to open, once the page shows and a copy that a crash left
+    // was offered back, which would take the place of a project opened before.
+    const openGiven = () =>
+      given.ready((file) => tabbed.open(() => opened.open(file)));
     if (recovery && left) {
       BrowserWindow.getAllWindows()[0]?.webContents.once(
         "did-finish-load",
         () =>
-          void dialogs.recover().then(async (restore) => {
-            if (restore) {
-              try {
-                // Each tab with changes comes back in a tab of its own, read off
-                // the main process, as a large project takes long to read.
-                for (const [index, copy] of unpackTabs(left).entries()) {
-                  const restored = await work.run("unpack", copy);
-                  if (index > 0) {
-                    tabbed.add();
+          void dialogs
+            .recover()
+            .then(async (restore) => {
+              if (restore) {
+                try {
+                  // Each tab with changes comes back in a tab of its own, read off
+                  // the main process, as a large project takes long to read.
+                  for (const [index, copy] of unpackTabs(left).entries()) {
+                    const restored = await work.run("unpack", copy);
+                    if (index > 0) {
+                      tabbed.add();
+                    }
+                    opened.restore(restored.document, restored.chat);
                   }
-                  opened.restore(restored.document, restored.chat);
+                } catch (error) {
+                  console.warn("The copy of the changes was broken:", error);
                 }
-              } catch (error) {
-                console.warn("The copy of the changes was broken:", error);
               }
-            }
-            recovery.clear();
-          }),
+              recovery.clear();
+            })
+            .finally(openGiven),
+      );
+    } else {
+      BrowserWindow.getAllWindows()[0]?.webContents.once(
+        "did-finish-load",
+        openGiven,
       );
     }
     if (recovery) {
