@@ -9,10 +9,13 @@ requests when there is none.
 
 ## [1.15.0](https://github.com/Dennis-Otto/promptline/compare/v1.14.0...v1.15.0) (2026-12-12)
 
+### Added
 
-### Features
+- **A double click opens a project.** The installers of Windows, macOS and Linux tell the system that Promptline opens files `.promptline`, so a double click on one starts Promptline with it, as with any other app. Where Promptline runs already, the project opens in a tab of its own and the window comes to the front, instead of a second Promptline.
 
-* a double click opens a project, and files go with a message written in between ([#378](https://github.com/Dennis-Otto/promptline/issues/378)) ([f0eb858](https://github.com/Dennis-Otto/promptline/commit/f0eb8582f3e1ec3c304b42cf2f733e14187b9b70))
+### Fixed
+
+- **Files go with a message written in between.** A message sent while the agent works takes the files of the field along, as any message does; before, only its words went and the files waited for the next message. A message of files alone goes too. Claude Code sees the pictures, PDFs and texts with the message, and Codex gets the pictures as it goes on.
 
 ## [1.14.0](https://github.com/Dennis-Otto/promptline/compare/v1.13.0...v1.14.0) (2026-12-10)
 
