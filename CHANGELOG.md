@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.16.0](https://github.com/Dennis-Otto/promptline/compare/v1.15.0...v1.16.0) (2026-12-12)
+
+### Added
+
+- **The O1's board under the drawing.** The O1 is in the sheet *xTool devices* beside the X1 and the C1. *Fetch scan from xTool Studio* takes the last scan of its board that xTool Studio keeps: the artboard becomes that board, the scan lies under the drawing and the material on it is found, so that the chat places prints on it; `fetch_o1_scan` does the same in the chat. Paired by its button, the O1 says which board lies in it. Promptline only reads: it starts no scan, moves nothing and prints nothing.
+- **The xTool O1 Omni Printer.** The O1 is back as a machine, on its large board (330 × 420 mm) and its small board (330 × 122 mm): a new drawing for it starts with a layer to print, and *Open in xTool Studio* opens it in xTool Studio's UV print on that board, white under the colour as xTool's own projects of the O1 do. What cuts or scores stays out of its job, and projects of the O1 open on their board.
+- **Printing round a cup on the O1.** *O1 · Rotary* in the inspector of the artboard, or `set_cup` in the chat, makes the artboard the surface of a cup unrolled, as xTool Studio lays it out: its diameter at the top and at the bottom, the degrees that its handle takes, and the length of the print. A cup that tapers says how much narrower it prints at its narrow end, and opens in xTool Studio with its image correction on.
+
 ## [1.15.0](https://github.com/Dennis-Otto/promptline/compare/v1.14.0...v1.15.0) (2026-12-12)
 
 ### Added
