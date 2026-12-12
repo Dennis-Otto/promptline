@@ -12,6 +12,7 @@ import {
   safeName,
   withAttachments,
   withReferences,
+  withShownAttachments,
 } from "../src/shared/attachments.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
@@ -184,6 +185,26 @@ describe("files that go with a message of the chat", () => {
       withAttachments("Open it", ["/a/Probe.xs"]),
       /- \/a\/Probe\.xs\nImport the projects of xTool Studio \(\.xs\) with import_xs/,
     );
+  });
+
+  it("go with a message written meanwhile, the pictures and documents as parts of it", () => {
+    assert.equal(withShownAttachments("Look", [], 0), "Look");
+    assert.equal(
+      withShownAttachments("Look", ["/a/s.png"], 1),
+      "Look\n\nThe user attached these files:\n- /a/s.png\nThe picture or document among them comes with this message.",
+    );
+    assert.equal(
+      withShownAttachments("", ["/a/s.png", "/a/p.pdf"], 2),
+      "The user attached these files:\n- /a/s.png\n- /a/p.pdf\nThe 2 pictures and documents among them come with this message, in this order.",
+    );
+    // The SVG files and the projects of xTool Studio the tools read by their paths.
+    const tools = withShownAttachments("Place", ["/a/Star.svg", "/a/P.xs"], 0);
+    assert.match(
+      tools,
+      /^Place\n\nThe user attached these files:\n- \/a\/Star\.svg\n- \/a\/P\.xs\nFor the SVG files, read_svg shows/,
+    );
+    assert.match(tools, /with import_xs/);
+    assert.doesNotMatch(tools, /with this message|Read tool:/);
   });
 
   it("show in the chat as chips that wait, and with the message that took them", () => {

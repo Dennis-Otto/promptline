@@ -21,6 +21,7 @@ import {
   referencesOf,
   withAttachments,
   withReferences,
+  withShownAttachments,
 } from "../shared/attachments.ts";
 import {
   type ChatAgent,
@@ -108,7 +109,14 @@ import {
   codexModels,
 } from "./agents/codex-chat.ts";
 import { readiness } from "./agents/readiness.ts";
-import { Steering, steerPrompt } from "./agents/steer.ts";
+import {
+  isPicture,
+  type MessageBlock,
+  messageBlocks,
+  STEER_PIXELS,
+  Steering,
+  steerPrompt,
+} from "./agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
@@ -1612,6 +1620,8 @@ export function startApp(
     let steering: {
       readonly steers: Steering;
       readonly shown: Map<string, { prompt: string; chips: LoggedChip[] }>;
+      /** The agent of the message, which gets the files written meanwhile in its way. */
+      readonly agent: ChatAgent;
     } | null = null;
     // The messages written meanwhile that the agent hasn't read yet, by their ids, as
     // the phones show them; a new list at each change, which the phones look for.
@@ -1668,33 +1678,75 @@ export function startApp(
         prompt: unknown,
         pointed: unknown,
         picked: unknown,
+        raw: unknown,
       ) => {
+        const files = attachmentsOf(raw, text);
         if (
-          !steering ||
+          !(steering && agents) ||
           typeof id !== "string" ||
           typeof prompt !== "string" ||
-          !prompt.trim()
+          typeof files === "string" ||
+          (!prompt.trim() && files.length === 0)
         ) {
           return false;
         }
         const references = referencesOf(pointed);
         const chosen = chosenPicture(picked);
+        // The files, kept for the agent and the chat as those of a message are, the
+        // pictures by their keys, which the phone loads them by.
+        const paths = files.length > 0 ? agents.attachments(files) : [];
+        const keys = files.map((file) =>
+          isPicture(file.name) ? fileKey(file.data) : null,
+        );
+        paths.forEach((saved, at) => {
+          attached.add(saved);
+          const key = keys[at];
+          if (key) {
+            shownPictures.add(key, saved);
+          }
+        });
         const said = {
           prompt: prompt.trim(),
           chips: [
             ...references.map(({ name, kind }) => ({ name, kind })),
+            ...files.map(({ name, thumb }, at) => ({
+              name,
+              ...(thumb ? { thumb } : {}),
+              ...(keys[at] ? { key: keys[at] } : {}),
+            })),
             ...(chosen ? [chosen.chip] : []),
           ],
         };
         steering.shown.set(id, said);
         waiting = [...waiting, { id, ...said }];
-        const asked = withReferences(prompt.trim(), references);
+        // Claude Code sees the pictures, the PDFs and the texts with the message, as
+        // the tool Read may not be there; Codex reads them as those of a message, and
+        // gets the pictures as it goes on.
+        const blocks =
+          steering.agent === "claude"
+            ? messageBlocks(files, (bytes) => shrink(bytes, STEER_PIXELS))
+            : [];
+        const referred = withReferences(prompt.trim(), references);
+        const asked = withSketches(
+          steering.agent === "claude"
+            ? withShownAttachments(referred, paths, blocks.length)
+            : withAttachments(referred, paths),
+          files.flatMap((file, at) => {
+            const note = sketchNoteOf(file.sketch);
+            return note
+              ? [{ path: paths[at] as string, note, size: pngSize(file.data) }]
+              : [];
+          }),
+        );
+        const pictures = paths.filter(isPicture);
         steering.steers.add({
           id,
           prompt:
             (chosen ? withChoice(asked, chosen.choice, chosen.file) : asked) +
             languageNote(messageLanguage(prompt, locale)) +
             REPLIES_NOTE,
+          ...(blocks.length > 0 ? { blocks } : {}),
+          ...(pictures.length > 0 ? { images: pictures } : {}),
         });
         if (chosen) {
           chatLog = withChosen(chatLog, chosen.choice);
@@ -1785,7 +1837,7 @@ export function startApp(
           string,
           { prompt: string; chips: LoggedChip[] }
         >();
-        steering = { steers, shown };
+        steering = { steers, shown, agent };
         // A message that the user wrote meanwhile, in the chat where the agent read it.
         const steered = (id: string) => {
           const said = shown.get(id);
@@ -1841,6 +1893,9 @@ export function startApp(
             ? autoModel(asked)
             : settings.claudeModel;
         const model = quick && usual !== "" ? FAST_MODEL : usual;
+        // The files written meanwhile that go with the message of a turn after, as
+        // parts of it for Claude Code.
+        let blocks: MessageBlock[] = [];
         // The pictures of the message go with its first turn only.
         let images = [
           ...paths.filter((file) => /\.(png|jpe?g|gif|webp)$/i.test(file)),
@@ -1881,6 +1936,7 @@ export function startApp(
                 text,
                 signal,
                 steers,
+                blocks,
               );
         // Every message of the turn in the language that the user writes in, the last
         // with answers for the user to send next.
@@ -1962,7 +2018,8 @@ export function startApp(
               steered(steer.id);
             }
             message = steerPrompt(late.map((steer) => steer.prompt));
-            images = [];
+            images = late.flatMap((steer) => steer.images ?? []);
+            blocks = late.flatMap((steer) => steer.blocks ?? []);
             continue;
           }
           // Off the main process, as the check of a large design takes long.
@@ -1991,6 +2048,7 @@ export function startApp(
           });
           message = reviewPrompt(problems, history.document) + language;
           images = [];
+          blocks = [];
         }
         turn = null;
         steering = null;

@@ -607,27 +607,51 @@ describe("what the user writes while Codex works", () => {
       events.push(event);
       // While the tool runs, it goes on.
       if ((event as { type: string }).type === "tool") {
-        steering.add({ id: "s1", prompt: "Make it blue" });
+        steering.add({
+          id: "s1",
+          prompt: "Make it blue",
+          images: ["/agent/blue.png"],
+        });
+        steering.add({ id: "s2", prompt: "Thanks" });
         assert.equal(runs[0]?.run.killed, false);
       }
     }
     assert.equal(runs[0]?.run.killed, true);
     assert.deepEqual(
       events.map((event) => (event as { type: string }).type),
-      ["session", "tool", "tool-result", "steered", "session", "text", "done"],
+      [
+        "session",
+        "tool",
+        "tool-result",
+        "steered",
+        "steered",
+        "session",
+        "text",
+        "done",
+      ],
     );
     assert.deepEqual(events[3], { type: "steered", id: "s1" });
+    assert.deepEqual(events[4], { type: "steered", id: "s2" });
     assert.deepEqual(events.at(-1), { type: "done", ok: true, text: "" });
     // The call and its end keep one id, of this run.
     const [call, called] = events.slice(1, 3) as { id: string }[];
     assert.match(call?.id ?? "", /^[0-9a-f]{8}-c1$/);
     assert.equal(called?.id, call?.id);
-    // The second run goes on in the session, without the pictures of the first.
-    assert.deepEqual(seen[1]?.slice(0, 2), ["exec", "resume"]);
+    // The second run goes on in the session, without the pictures of the first, with
+    // those of the messages written meanwhile.
+    assert.deepEqual(seen[1]?.slice(0, 4), [
+      "exec",
+      "resume",
+      "--image",
+      "/agent/blue.png",
+    ]);
     assert.ok(seen[1]?.includes("thread-9"));
-    assert.ok(!seen[1]?.includes("--image"));
-    assert.ok(seen[0]?.includes("--image"));
-    assert.equal(runs[1]?.run.prompt, steerPrompt(["Make it blue"], true));
+    assert.ok(!seen[1]?.includes("/a.png"));
+    assert.ok(seen[0]?.includes("/a.png"));
+    assert.equal(
+      runs[1]?.run.prompt,
+      steerPrompt(["Make it blue", "Thanks"], true),
+    );
   });
 
   it("waits for its turn to start before it stops it for a message", async () => {

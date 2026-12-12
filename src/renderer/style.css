@@ -1027,8 +1027,10 @@ body.thinking .composer .stop {
 }
 
 /* While the agent works, Send comes back beside Stop once there is something to write
-   in between. */
-body.thinking .composer:has(textarea:placeholder-shown) [type="submit"] {
+   in between, or a file to give it. */
+body.thinking
+  .composer:has(textarea:placeholder-shown):not(:has(.pending-file))
+  [type="submit"] {
   display: none;
 }
 

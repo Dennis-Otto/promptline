@@ -2094,6 +2094,23 @@ async function steps(page, app) {
       working.send === "none",
     `The field while the agent works: ${JSON.stringify(working)}.`,
   );
+  // A picture goes with it, as with any message: Send comes back for it alone too.
+  await page.setInputFiles('.composer input[name="files"]', {
+    name: "Blau.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await page.waitForSelector(".pending-files .pending-file", {
+    timeout: 5_000,
+  });
+  const sendForFile = await page.$eval(
+    '.composer [type="submit"]',
+    (button) => getComputedStyle(button).display !== "none",
+  );
+  expect(sendForFile, "Send didn't come back for a file in between.");
   await page.fill(prompt, "Make it blue");
   const sendBack = await page.$eval(
     '.composer [type="submit"]',
@@ -2106,12 +2123,25 @@ async function steps(page, app) {
       document.querySelector("#messages .message.user.steered")?.dataset
         .prompt === "Make it blue" &&
       [...document.querySelectorAll("#messages .message.agent")].some(
-        (reply) => reply.dataset.text === "Steered: Make it blue",
+        (reply) => reply.dataset.text === "Steered: Make it blue with image",
       ) &&
       !document.body.classList.contains("thinking") &&
       document.querySelectorAll(".steers .steer").length === 0,
     null,
     { timeout: 20_000 },
+  );
+  // The picture went with it: the agent saw it, and the chat shows it with the message.
+  const steeredFiles = await page.evaluate(() => ({
+    sent: [
+      ...document.querySelectorAll(
+        "#messages .message.user.steered .sent-file .file-name",
+      ),
+    ].map((name) => name.textContent),
+    waiting: document.querySelectorAll(".pending-files .pending-file").length,
+  }));
+  expect(
+    steeredFiles.sent.join("|") === "Blau.png" && steeredFiles.waiting === 0,
+    `The picture of the message in between: ${JSON.stringify(steeredFiles)}.`,
   );
   const steeredNote = await page.textContent(
     "#messages .message.user.steered .steer-note",

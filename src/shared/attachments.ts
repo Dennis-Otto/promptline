@@ -221,13 +221,42 @@ export function withAttachments(
     return prompt;
   }
   const list = paths.map((path) => `- ${path}`).join("\n");
+  return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}${toolNotes(paths)}`.trimStart();
+}
+
+/** What the agent does with the SVG files and the projects of xTool Studio among the files of a message. */
+function toolNotes(paths: readonly string[]): string {
   const svg = paths.some((path) => /\.svg$/i.test(path))
     ? "\nFor the SVG files, read_svg shows what each holds, all of its markup in parts, where the Read tool cuts long lines: read them where you build on them, change or improve them. Place them with import_svg, with own_size to keep the size that a file gives, such as parts drawn to measure, rather than writing their paths out again, then change the shapes with the tools, such as join_paths, smooth_path, normalize_paths and update_object."
     : "";
   const xs = paths.some((path) => /\.xs$/i.test(path))
     ? "\nImport the projects of xTool Studio (.xs) with import_xs, which reads them; don't read them yourself."
     : "";
-  return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}${svg}${xs}`.trimStart();
+  return `${svg}${xs}`;
+}
+
+/**
+ * The message with the files that went with it as parts of it, as Claude Code gets
+ * those of a message written while it works: the pictures, the PDFs and the texts come
+ * with the message, in their order, `shown` of them; the SVG files and the projects of
+ * xTool Studio by their paths, which the tools of Promptline read.
+ */
+export function withShownAttachments(
+  prompt: string,
+  paths: readonly string[],
+  shown: number,
+): string {
+  if (paths.length === 0) {
+    return prompt;
+  }
+  const list = paths.map((path) => `- ${path}`).join("\n");
+  const parts =
+    shown === 0
+      ? ""
+      : shown === 1
+        ? "\nThe picture or document among them comes with this message."
+        : `\nThe ${shown} pictures and documents among them come with this message, in this order.`;
+  return `${prompt}\n\nThe user attached these files:\n${list}${parts}${toolNotes(paths)}`.trimStart();
 }
 
 /** The kind of what a message points to: an object of the document, or a group of them. */

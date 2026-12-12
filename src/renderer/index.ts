@@ -53,6 +53,7 @@ import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
 import {
+  type Attachment,
   admitted,
   leftOutLine,
   type ObjectReference,
@@ -5730,6 +5731,7 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   // A message that waited over the field goes into the chat where the agent read it.
   if (entry.type === "steered") {
     steerList.querySelector(`[data-steer="${CSS.escape(entry.id)}"]`)?.remove();
+    steerFiles.delete(entry.id);
   }
   if (entry.type === "delta") {
     showDelta(entry.kind, entry.text);
@@ -5945,15 +5947,15 @@ let lastMessage: {
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
   const prompt = input.value.trim();
-  // While the agent works, a message steers it, read at its next step: the objects
-  // referred to go with it, the files wait for the next message.
+  // While the agent works, a message steers it, read at its next step, with the files
+  // and the objects that go with it, as a message takes them.
   if (document.body.classList.contains("thinking")) {
-    if (prompt) {
-      input.value = "";
-      const objects = pending.filter((item) => "object" in item);
-      pending = pending.filter((item) => "file" in item);
+    if (prompt || pending.length > 0) {
+      const items = pending;
+      pending = [];
       showPending();
-      void steer(prompt, objects);
+      input.value = "";
+      void steer(prompt, items);
     }
     return;
   }
@@ -5972,9 +5974,10 @@ async function send(
   waiting: readonly Pending[],
   choice?: ChosenSlide,
 ) {
-  // A message of the palette, a quick action or a recipe steers the agent at work too.
+  // A message of the palette, a quick action, a recipe or the phone steers the agent
+  // at work too.
   if (document.body.classList.contains("thinking")) {
-    if (prompt.trim()) {
+    if (prompt.trim() || waiting.some((item) => "file" in item)) {
       void steer(prompt.trim(), waiting, choice);
     }
     return;
@@ -6002,40 +6005,60 @@ async function send(
   showWorking(true);
   let unreadIds: readonly string[] | undefined;
   try {
-    const sent = await Promise.all(
-      items.flatMap((item) =>
-        "file" in item
-          ? [
-              (async () => ({
-                name: item.file.name,
-                data: new Uint8Array(await item.file.arrayBuffer()),
-                thumb: item.thumb,
-                ...(item.sketch ? { sketch: item.sketch } : {}),
-              }))(),
-            ]
-          : [],
-      ),
+    unreadIds = await window.app.chat(
+      prompt,
+      await sentFiles(items),
+      references,
+      choice,
     );
-    unreadIds = await window.app.chat(prompt, sent, references, choice);
   } finally {
     document.body.classList.remove("thinking");
     showWorking(false);
     // What the agent didn't read, as the turn was stopped, goes back into the field:
     // those that the end of the turn names, as what the agent read just before may
     // reach the window only after it.
-    const unread = [...steerList.querySelectorAll<HTMLElement>(".steer")]
-      .filter(
-        (row) => !unreadIds || unreadIds.includes(row.dataset.steer ?? ""),
-      )
-      .map((row) => row.querySelector(".steer-text")?.textContent ?? "");
+    const rows = [...steerList.querySelectorAll<HTMLElement>(".steer")].filter(
+      (row) => !unreadIds || unreadIds.includes(row.dataset.steer ?? ""),
+    );
+    const unread = rows.map(
+      (row) => row.querySelector(".steer-text")?.textContent ?? "",
+    );
+    // Their files wait again for the next message.
+    const back = rows.flatMap(
+      (row) => steerFiles.get(row.dataset.steer ?? "") ?? [],
+    );
     steerList.replaceChildren();
+    steerFiles.clear();
     if (unread.length > 0) {
       input.value = [...unread, input.value.trim()].filter(Boolean).join("\n");
+    }
+    if (back.length > 0) {
+      pending = [...back, ...pending];
+      showPending();
     }
   }
 }
 
 let steers = 0;
+/** The files of the messages written meanwhile by their ids, until the agent read them. */
+const steerFiles = new Map<string, Pending[]>();
+/** The files of the items, as a message takes them, a sketch with its note. */
+function sentFiles(items: readonly Pending[]): Promise<Attachment[]> {
+  return Promise.all(
+    items.flatMap((item) =>
+      "file" in item
+        ? [
+            (async () => ({
+              name: item.file.name,
+              data: new Uint8Array(await item.file.arrayBuffer()),
+              thumb: item.thumb,
+              ...(item.sketch ? { sketch: item.sketch } : {}),
+            }))(),
+          ]
+        : [],
+    ),
+  );
+}
 /** The field while the agent works, which says that a message now steers it, or as it was. */
 function showWorking(working: boolean) {
   const key = working ? "chat.steerPlaceholder" : "chat.placeholder";
@@ -6043,9 +6066,9 @@ function showWorking(working: boolean) {
   input.placeholder = text(key);
 }
 /**
- * Gives the turn that runs a message, with the objects of the items that are still
- * there; files don't go with it. Where the turn ended just then, it goes as a message
- * of its own.
+ * Gives the turn that runs a message, with its files and the objects of the items that
+ * are still there. Where the turn ended just then, it goes as a message of its own;
+ * where it can't go, it comes back into the field, its files with it.
  */
 async function steer(
   prompt: string,
@@ -6054,20 +6077,34 @@ async function steer(
 ) {
   steers += 1;
   const id = `steer-${steers}`;
-  const objects = items.filter(
-    (item) => "object" in item && referenceOf(item.object.id),
+  const kept = items.filter(
+    (item) => "file" in item || referenceOf(item.object.id),
   );
-  const references = objects.flatMap((item) =>
+  const references = kept.flatMap((item) =>
     "object" in item ? [{ ...item.object, name: chipOf(item).name }] : [],
   );
-  steerList.insertAdjacentHTML("beforeend", steerHtml(id, prompt, text));
-  const taken = await window.app.steerChat(id, prompt, references, choice);
+  const files = kept.filter((item) => "file" in item);
+  steerList.insertAdjacentHTML(
+    "beforeend",
+    steerHtml(id, prompt, text, kept.map(chipOf)),
+  );
+  steerFiles.set(id, files);
+  const taken = await window.app.steerChat(
+    id,
+    prompt,
+    references,
+    choice,
+    await sentFiles(files),
+  );
   if (!taken) {
+    steerFiles.delete(id);
     steerList.querySelector(`[data-steer="${id}"]`)?.remove();
     if (document.body.classList.contains("thinking")) {
       input.value = [prompt, input.value.trim()].filter(Boolean).join("\n");
+      pending = [...files, ...pending];
+      showPending();
     } else {
-      void send(prompt, objects, choice);
+      void send(prompt, kept, choice);
     }
   }
 }
@@ -9705,15 +9742,7 @@ window.app.phone.onPrompt(async ({ prompt, files, objects, choice }) => {
     }),
   );
   showPanel("chat");
-  // While the agent works, the photos wait for the next message, as those of the field do.
-  if (document.body.classList.contains("thinking") && items.length > 0) {
-    pending.push(...items);
-    showPending();
-    if (prompt) {
-      void send(prompt, pointed);
-    }
-    return;
-  }
+  // While the agent works, the message steers it with its photos.
   void send(prompt, [...pointed, ...items]);
 });
 

@@ -18,7 +18,11 @@ import {
   userLine,
   withTreeKill,
 } from "../src/main/agents/claude.ts";
-import { Steering, steerPrompt } from "../src/main/agents/steer.ts";
+import {
+  type MessageBlock,
+  Steering,
+  steerPrompt,
+} from "../src/main/agents/steer.ts";
 
 const recording = readFileSync(
   "test/fixtures/claude-add-ellipse.jsonl",
@@ -909,6 +913,46 @@ describe("what the user writes while Claude Code works", () => {
     steering.add({ id: "s2", prompt: "Later" });
     assert.equal(made.written.length, 2);
     assert.equal(steering.waiting, 1);
+  });
+
+  it("gives it with its files as parts of it, as a message of a turn may come with them", async () => {
+    const picture: MessageBlock = {
+      type: "image",
+      source: { type: "base64", media_type: "image/jpeg", data: "/9g=" },
+    };
+    const note: MessageBlock = {
+      type: "document",
+      source: { type: "text", media_type: "text/plain", data: "a;b" },
+      title: "d.csv",
+    };
+    const steering = new Steering();
+    let rows = 0;
+    const made = liveProcess((row) => {
+      rows += 1;
+      return rows === 1
+        ? [INIT, replayOf(row), TOOL]
+        : [TOOL_DONE, replayOf(row), say("Seen."), RESULT];
+    });
+    const chat = new ClaudeChat(() => made.child);
+    for await (const event of chat.turn(
+      "Look at this",
+      TURN,
+      undefined,
+      undefined,
+      steering,
+      [picture],
+    )) {
+      if (event.type === "tool") {
+        steering.add({ id: "s1", prompt: "And this", blocks: [note] });
+      }
+    }
+    const contents = made.written.map(
+      (row) => (row.message as { content: unknown[] }).content,
+    );
+    assert.deepEqual(contents, [
+      [{ type: "text", text: "Look at this" }, picture],
+      [{ type: "text", text: steerPrompt(["And this"]) }, note],
+    ]);
   });
 
   it("goes on past a result that came before it read what the user wrote", async () => {
