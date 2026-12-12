@@ -8,7 +8,12 @@
  */
 
 import { type Text, textOf } from "../../shared/i18n.ts";
-import { type Steer, type Steering, steerPrompt } from "./steer.ts";
+import {
+  type MessageBlock,
+  type Steer,
+  type Steering,
+  steerPrompt,
+} from "./steer.ts";
 
 /** What the chat shows of a turn of an agent. */
 export type ChatEvent =
@@ -361,14 +366,25 @@ function ended(
   };
 }
 
-/** A message of the chat as a line of the input of Claude Code. */
-export function userLine(prompt: string): string {
+/** A message of the chat as a line of the input of Claude Code, with the files that go with it as parts of it. */
+export function userLine(
+  prompt: string,
+  blocks: readonly MessageBlock[] = [],
+): string {
   return `${JSON.stringify({
     type: "user",
-    message: { role: "user", content: [{ type: "text", text: prompt }] },
+    message: {
+      role: "user",
+      content: [{ type: "text", text: prompt }, ...blocks],
+    },
     parent_tool_use_id: null,
     session_id: "",
   })}\n`;
+}
+
+/** A message that the user wrote while Claude Code worked, as a line of its input, with its files. */
+function steerLine(steer: Steer): string {
+  return userLine(steerPrompt([steer.prompt]), steer.blocks);
 }
 
 /** What a message of the chat asks of Claude Code: its process, session, model and pace. */
@@ -466,6 +482,7 @@ export class ClaudeChat {
    * process that waited and ended before it said a word of the message, as one may
    * just when the message comes, hands it to a new one. What the user writes while it
    * works comes from `steering`, and the turn ends once Claude Code read all of it.
+   * The `blocks` are the files that go with the message as parts of it.
    */
   async *turn(
     prompt: string,
@@ -473,6 +490,7 @@ export class ClaudeChat {
     text: Text = textOf("en"),
     signal?: AbortSignal,
     steering?: Steering,
+    blocks: readonly MessageBlock[] = [],
   ): AsyncGenerator<ChatEvent> {
     if (signal?.aborted) {
       yield { type: "done", ok: false, text: "" };
@@ -484,7 +502,7 @@ export class ClaudeChat {
     this.#queue = promise;
     await before;
     try {
-      yield* this.#turn(prompt, turn, text, signal, steering);
+      yield* this.#turn(prompt, turn, text, signal, steering, blocks);
     } finally {
       steering?.listen(null);
       release();
@@ -497,6 +515,7 @@ export class ClaudeChat {
     text: Text,
     signal: AbortSignal | undefined,
     steering: Steering | undefined,
+    blocks: readonly MessageBlock[],
   ): AsyncGenerator<ChatEvent> {
     let live = await this.#ready(turn);
     // The messages of the user that Claude Code has on its input and didn't read yet.
@@ -507,10 +526,10 @@ export class ClaudeChat {
       asked.turns += 1;
       const stop = () => asked.child.kill();
       signal?.addEventListener("abort", stop, { once: true });
-      asked.child.stdin.write(userLine(prompt));
+      asked.child.stdin.write(userLine(prompt, blocks));
       // A new process gets again what the one before didn't read.
       for (const steer of unread) {
-        asked.child.stdin.write(userLine(steerPrompt([steer.prompt])));
+        asked.child.stdin.write(steerLine(steer));
       }
       // Whether Claude Code says each message again as it reads it, as it did with
       // the message of the turn: only then does what the user writes go to it at once,
@@ -520,7 +539,7 @@ export class ClaudeChat {
         if (replays) {
           for (const steer of steering?.take() ?? []) {
             unread.push(steer);
-            asked.child.stdin.write(userLine(steerPrompt([steer.prompt])));
+            asked.child.stdin.write(steerLine(steer));
           }
         }
       };

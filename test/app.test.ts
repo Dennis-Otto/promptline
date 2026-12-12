@@ -105,6 +105,8 @@ function fakeElectron(
     maximized = false;
     fullScreen = false;
     shown = false;
+    minimized = false;
+    focused = 0;
     size?: [number, number];
     /** Whether its page still loads, which leaves the alerts to the system. */
     loading = true;
@@ -137,6 +139,15 @@ function fakeElectron(
     }
     isMaximized() {
       return this.maximized;
+    }
+    isMinimized() {
+      return this.minimized;
+    }
+    restore() {
+      this.minimized = false;
+    }
+    focus() {
+      this.focused += 1;
     }
     isFullScreen() {
       return this.fullScreen;
@@ -1943,6 +1954,37 @@ describe("the chat of the app", () => {
     );
     const images = runs.at(-1)?.args ?? [];
     assert.equal(images[images.indexOf("--image") + 1], "/agent/fox.png");
+    // One written while it works goes on with its pictures, its files as those of a
+    // message.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean;
+    let steered = false;
+    const working = {
+      sender: {
+        send: () => {
+          if (!steered) {
+            steered = steer({}, "c1", "Like this", [], null, [
+              { name: "blue.png", data: new Uint8Array([2]) },
+              { name: "notes.txt", data: new Uint8Array([65]) },
+            ]);
+          }
+        },
+      },
+    };
+    const before = runs.length;
+    await chat?.(...([working, "Make it nicer"] as never[]));
+    assert.ok(steered);
+    const goneOn = runs.at(-1);
+    assert.equal(runs.length, before + 2);
+    assert.equal(
+      goneOn?.args[(goneOn?.args.indexOf("--image") ?? 0) + 1],
+      "/agent/blue.png",
+    );
+    assert.match(
+      goneOn?.prompt ?? "",
+      /Like this\n\nThe user attached these files for reference; read each with the Read tool:\n- \/agent\/blue\.png\n- \/agent\/notes\.txt/,
+    );
     // No pictures where the chat says so.
     set?.(...([{}, { pictureModel: "off" }] as never[]));
     assert.deepEqual(await fake.served[0]?.generate?.("a fox", 1, []), {
@@ -2871,10 +2913,13 @@ describe("the chat of the app", () => {
       });
     const result = line({ type: "result", subtype: "success", result: "ok" });
     const written: string[] = [];
+    // What goes with each beside its words: the files as parts of it.
+    const parts: unknown[][] = [];
     // A process of Claude Code that stays: a tool for the first message, then an answer
     // to each message after.
     const agents: AgentHost = {
-      attachments: () => [],
+      attachments: (files) =>
+        files.map((file) => `/agent/attachments/${file.name}`),
       configFile: () => "mcp.json",
       spawn: () => {
         const queue: string[] = [];
@@ -2888,6 +2933,11 @@ describe("the chat of the app", () => {
             write: (text: string) => {
               const prompt = said(text);
               written.push(prompt);
+              parts.push(
+                (
+                  JSON.parse(text) as { message: { content: unknown[] } }
+                ).message.content.slice(1),
+              );
               answer(
                 written.length === 1
                   ? [
@@ -2946,6 +2996,8 @@ describe("the chat of the app", () => {
     const steer = fake.handlers.get("chat-steer") as (
       ...args: unknown[]
     ) => boolean;
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const chip = "data:image/png;base64,iVBORw0KGgo=";
     // Nothing runs: the page sends it as a message of its own.
     assert.equal(steer({}, "s0", "Blue", []), false);
     const sent: unknown[][] = [];
@@ -2959,16 +3011,38 @@ describe("the chat of the app", () => {
           if (chat.type === "tool") {
             assert.equal(steer({}, 1, "Blue", []), false);
             assert.equal(steer({}, "s1", "  ", []), false);
+            // A file that can't go keeps the message back.
             assert.equal(
-              steer({}, "s1", " Make it blue ", [
-                { id: "frame", name: "Frame", kind: "rect" },
+              steer({}, "s1", "Look", [], null, [
+                { name: "x.exe", data: new Uint8Array() },
               ]),
+              false,
+            );
+            assert.equal(
+              steer(
+                {},
+                "s1",
+                " Make it blue ",
+                [{ id: "frame", name: "Frame", kind: "rect" }],
+                null,
+                [
+                  { name: "Blue.png", data: png, thumb: chip },
+                  { name: "Star.svg", data: new Uint8Array([60]) },
+                ],
+              ),
               true,
             );
           }
           if (chat.type === "done" && late) {
             late = false;
-            assert.equal(steer({}, "s2", "And round", []), true);
+            // Files alone go too, a sketch with its note.
+            assert.equal(
+              steer({}, "s2", "", [], null, [
+                { name: "Round.pdf", data: new Uint8Array([37]) },
+                { name: "Skizze.png", data: png, sketch: { frame: null } },
+              ]),
+              true,
+            );
           }
         },
       },
@@ -2986,10 +3060,34 @@ describe("the chat of the app", () => {
       /^The user wrote this while you were working; take it into account from now on:\n\nMake it blue/,
     );
     assert.match(written[1] ?? "", /Frame/);
+    // Its files as those of a message: the picture as a part of it, which Claude Code
+    // sees without the tool Read, the SVG for read_svg by its path.
+    assert.match(
+      written[1] ?? "",
+      /The user attached these files:\n- \/agent\/attachments\/Blue\.png\n- \/agent\/attachments\/Star\.svg\nThe picture or document among them comes with this message\.\nFor the SVG files, read_svg/,
+    );
+    assert.deepEqual(parts[1], [
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: "iVBORw==" },
+      },
+    ]);
+    // After the end of the turn, it goes with the message that goes on.
     assert.match(
       written[2] ?? "",
-      /^The user wrote this while you were working; take it into account from now on:\n\nAnd round/,
+      /^The user wrote this while you were working; take it into account from now on:\n\nThe user attached these files:\n- \/agent\/attachments\/Round\.pdf\n- \/agent\/attachments\/Skizze\.png\nThe 2 pictures and documents among them come with this message, in this order\.\n\nThe user drew this sketch by hand/,
     );
+    assert.deepEqual(parts[2], [
+      {
+        type: "document",
+        source: { type: "base64", media_type: "application/pdf", data: "JQ==" },
+        title: "Round.pdf",
+      },
+      {
+        type: "image",
+        source: { type: "base64", media_type: "image/png", data: "iVBORw==" },
+      },
+    ]);
     const steered = sent.filter(
       ([channel, chat]) =>
         channel === "chat-event" &&
@@ -3002,12 +3100,24 @@ describe("the chat of the app", () => {
           type: "steered",
           id: "s1",
           prompt: "Make it blue",
-          chips: [{ name: "Frame", kind: "rect" }],
+          chips: [
+            { name: "Frame", kind: "rect" },
+            { name: "Blue.png", thumb: chip, key: fileKey(png) },
+            { name: "Star.svg" },
+          ],
         },
       ],
       [
         "chat-event",
-        { type: "steered", id: "s2", prompt: "And round", chips: [] },
+        {
+          type: "steered",
+          id: "s2",
+          prompt: "",
+          chips: [
+            { name: "Round.pdf" },
+            { name: "Skizze.png", key: fileKey(png) },
+          ],
+        },
       ],
     ]);
     // The chat of the file keeps each where the agent read it.
@@ -3018,7 +3128,7 @@ describe("the chat of the app", () => {
       [
         ["Draw a frame", false],
         ["Make it blue", true],
-        ["And round", true],
+        ["", true],
       ],
     );
     const order = log.entries.map((entry) =>
@@ -4040,6 +4150,88 @@ describe("the project of the app", () => {
       left.map((each) => each.name),
       ["Alles"],
     );
+  });
+
+  it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
+    for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {
+      writeFileSync(
+        path.join(folder, `${name}.promptline`),
+        packProject(welcomeDocument(), "0.1.0"),
+      );
+    }
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      // The program, a switch of Chromium and a project in the folder it started in.
+      ["/opt/Promptline/promptline", "--no-sandbox", "Erste.promptline"],
+      folder,
+    );
+    const names = () =>
+      (
+        fake.handlers.get("tabs")?.() as
+          | { tabs: { name: string }[] }
+          | undefined
+      )?.tabs.map((tab) => tab.name);
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+    // The projects open one after the other, each as fast as the disk reads it.
+    const opened = async (expected: readonly string[]) => {
+      await until(() => JSON.stringify(names()) === JSON.stringify(expected));
+      assert.deepEqual(names(), expected);
+    };
+    const prevented: string[] = [];
+    const openFile = (file: string) =>
+      fake.appListeners.get("open-file")?.(
+        ...([{ preventDefault: () => prevented.push(file) }, file] as never[]),
+      );
+    // macOS hands a file over before the app is ready; it waits with the first.
+    openFile(path.join(folder, "Zweite.promptline"));
+    assert.equal(prevented.length, 1);
+    assert.equal(fake.windows.length, 0);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    await settle();
+    assert.deepEqual(names(), ["Untitled"]);
+    // Once the page is there, each opens in a tab: the first in the new document.
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    await opened(["Erste", "Zweite"]);
+    // A second start while the app runs hands its command line over; the window
+    // comes to the front, minimized or not.
+    window.minimized = true;
+    fake.appListeners.get("second-instance")?.(
+      ...([
+        {},
+        ["/opt/Promptline/promptline", "Dritte.promptline"],
+        folder,
+      ] as never[]),
+    );
+    await opened(["Erste", "Zweite", "Dritte"]);
+    assert.equal(window.minimized, false);
+    assert.equal(window.focused, 1);
+    fake.appListeners.get("second-instance")?.(
+      ...([{}, ["promptline"], folder] as never[]),
+    );
+    assert.equal(window.focused, 2);
+    // On macOS the app may run without a window, which a project given opens again.
+    fake.windows.length = 0;
+    openFile(path.join(folder, "Vierte.promptline"));
+    await opened(["Erste", "Zweite", "Dritte", "Vierte"]);
+    assert.equal(fake.windows.length, 1);
   });
 
   it("opens a project dropped onto the window in a tab, and imports a drawing dropped onto it", async () => {

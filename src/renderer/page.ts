@@ -201,13 +201,14 @@ export interface AppApi {
   chatPicture(file: string): Promise<string | null>;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
-   * with the objects that go with it; false where no turn runs.
+   * with the objects and the files that go with it; false where no turn runs.
    */
   steerChat(
     id: string,
     prompt: string,
     references?: readonly ObjectReference[],
     choice?: ChosenSlide,
+    files?: readonly Attachment[],
   ): Promise<boolean>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
@@ -613,6 +614,13 @@ function chipClass(base: string, chip: ChatChip): string {
   return chip.kind ? `${base} object` : base;
 }
 
+/** The files and the objects that went with a message, under its words; nothing for none. */
+function sentFilesHtml(chips: readonly ChatChip[]): string {
+  return chips.length
+    ? `<ul class="sent-files">${chips.map((chip) => `<li class="${chipClass("sent-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span></li>`).join("")}</ul>`
+    : "";
+}
+
 /**
  * A message of the user in the chat, with the files and the objects that went with it;
  * one that was `steered` says that it was written while the agent worked.
@@ -623,9 +631,7 @@ export function userMessageHtml(
   text?: Text,
   steered = false,
 ): string {
-  const list = chips.length
-    ? `<ul class="sent-files">${chips.map((chip) => `<li class="${chipClass("sent-file", chip)}">${chipIcon(chip)}<span class="file-name">${escapeHtml(chip.name)}</span></li>`).join("")}</ul>`
-    : "";
+  const list = sentFilesHtml(chips);
   // With the texts of the window, a message keeps itself as a recipe on a click, and
   // copies itself, as a reply of the agent does.
   const keep =
@@ -643,14 +649,15 @@ export function userMessageHtml(
 
 /**
  * A message written while the agent works, which waits over the field until the agent
- * reads it at its next step, by its id.
+ * reads it at its next step, by its id, with the files and the objects that go with it.
  */
 export function steerHtml(
   id: string,
   prompt: string,
   text: Text = ENGLISH,
+  chips: readonly ChatChip[] = [],
 ): string {
-  return `<li class="steer" data-steer="${escapeHtml(id)}"><span class="steer-text">${escapeHtml(prompt)}</span><span class="steer-state">${escapeHtml(text("chat.steerWaiting"))}</span></li>`;
+  return `<li class="steer" data-steer="${escapeHtml(id)}"><span class="steer-text">${escapeHtml(prompt)}</span>${sentFilesHtml(chips)}<span class="steer-state">${escapeHtml(text("chat.steerWaiting"))}</span></li>`;
 }
 
 /** The files and the objects waiting to go with the next message, each with a button that takes it off. */

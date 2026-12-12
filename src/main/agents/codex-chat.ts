@@ -208,7 +208,8 @@ export function progressOf(
  * What the user writes while it works comes from `steering`: as Codex reads its input
  * only once, it stops at the next step where no tool of Promptline runs, so that no
  * change is cut in half, and goes on in its session with what the user wrote, all
- * that it did before kept. What comes after its turn ended waits in `steering`.
+ * that it did before kept, with the pictures that went with it. What comes after its
+ * turn ended waits in `steering`.
  */
 export async function* askCodex(
   spawn: (args: readonly string[]) => AgentProcess,
@@ -286,8 +287,12 @@ export async function* askCodex(
       steers.map((steer) => steer.prompt),
       true,
     );
-    // The pictures went with the first message only.
-    asked = { ...asked, session, images: [] };
+    // The pictures of the first message went with it; those written meanwhile go now.
+    asked = {
+      ...asked,
+      session,
+      images: steers.flatMap((steer) => steer.images ?? []),
+    };
   }
 }
 

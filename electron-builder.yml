@@ -14,8 +14,18 @@ files:
   - package.json
   # The page bundles CanvasKit into dist/renderer/, so its package stays out.
   - "!node_modules/canvaskit-wasm/**"
+# A double click on a project opens it in Promptline, as with any other app: each
+# installer tells the system that the app opens files .promptline, which then show
+# its icon. Each system names the type its own way, so each has its own entry.
 win:
   target: nsis
+  # The installer registers the type for the user who installs it, and the
+  # uninstaller takes it back. Windows keeps it under the class Promptline.Project,
+  # and Explorer shows the description.
+  fileAssociations:
+    - ext: promptline
+      name: Promptline.Project
+      description: Promptline project
 nsis:
   oneClick: false
   perMachine: false
@@ -26,9 +36,20 @@ mac:
     - dmg
     - zip
   category: public.app-category.productivity
+  # The type of document that the app owns, which Finder shows as its kind.
+  fileAssociations:
+    - ext: promptline
+      name: Promptline project
+      role: Editor
+      rank: Owner
 linux:
   target: AppImage
   category: Utility
+  # The type of the file in the app's desktop entry, where the desktop installs it.
+  fileAssociations:
+    - ext: promptline
+      name: Promptline project
+      mimeType: application/x-promptline
 # Where an installed app looks for its updates; the release workflow uploads the
 # installers, so electron-builder itself publishes nothing.
 publish:

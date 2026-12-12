@@ -21,6 +21,7 @@ import {
   referencesOf,
   withAttachments,
   withReferences,
+  withShownAttachments,
 } from "../shared/attachments.ts";
 import {
   type ChatAgent,
@@ -108,7 +109,14 @@ import {
   codexModels,
 } from "./agents/codex-chat.ts";
 import { readiness } from "./agents/readiness.ts";
-import { Steering, steerPrompt } from "./agents/steer.ts";
+import {
+  isPicture,
+  type MessageBlock,
+  messageBlocks,
+  STEER_PIXELS,
+  Steering,
+  steerPrompt,
+} from "./agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
@@ -141,6 +149,7 @@ import {
   pageKerf,
   pagePicture,
 } from "./geometry.ts";
+import { GivenFiles, projectArgs } from "./given-files.ts";
 import { keptGuide } from "./guide-pdf.ts";
 import { iconLibrary } from "./icons.ts";
 import { inlayShown } from "./inlay.ts";
@@ -742,6 +751,10 @@ export function startApp(
   materials: MaterialStore = new MaterialStore(null),
   // The live video of the X1's cameras, which the window watches; none in most tests.
   live?: LiveHost,
+  // The command line of the app and the folder that it started in, which name the
+  // projects that a double click on their files opens.
+  args: readonly string[] = [],
+  folder: string = process.cwd(),
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -876,6 +889,39 @@ export function startApp(
     });
     void window.loadURL(START_URL);
   };
+
+  // The projects that the system gives the app, as a double click on their files
+  // does, which open each in a tab once the window can.
+  const given = new GivenFiles();
+  given.give(projectArgs(args, folder));
+  /** Whether the app is ready and opened its window, which a project given shows. */
+  let started = false;
+  const showWindow = () => {
+    if (!started) {
+      return;
+    }
+    const window = BrowserWindow.getAllWindows()[0];
+    if (!window) {
+      openWindow();
+      return;
+    }
+    if (window.isMinimized()) {
+      window.restore();
+    }
+    window.focus();
+  };
+  // macOS hands a file over by an event, also before the app is ready.
+  app.on("open-file", (event, file) => {
+    event.preventDefault();
+    given.give([file]);
+    showWindow();
+  });
+  // A second start, as a double click makes while the app runs, hands its command
+  // line over and ends.
+  app.on("second-instance", (_event, argv, workingDirectory) => {
+    given.give(projectArgs(argv, workingDirectory));
+    showWindow();
+  });
 
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-navigate", (event, address) => {
@@ -1574,6 +1620,8 @@ export function startApp(
     let steering: {
       readonly steers: Steering;
       readonly shown: Map<string, { prompt: string; chips: LoggedChip[] }>;
+      /** The agent of the message, which gets the files written meanwhile in its way. */
+      readonly agent: ChatAgent;
     } | null = null;
     // The messages written meanwhile that the agent hasn't read yet, by their ids, as
     // the phones show them; a new list at each change, which the phones look for.
@@ -1630,33 +1678,75 @@ export function startApp(
         prompt: unknown,
         pointed: unknown,
         picked: unknown,
+        raw: unknown,
       ) => {
+        const files = attachmentsOf(raw, text);
         if (
-          !steering ||
+          !(steering && agents) ||
           typeof id !== "string" ||
           typeof prompt !== "string" ||
-          !prompt.trim()
+          typeof files === "string" ||
+          (!prompt.trim() && files.length === 0)
         ) {
           return false;
         }
         const references = referencesOf(pointed);
         const chosen = chosenPicture(picked);
+        // The files, kept for the agent and the chat as those of a message are, the
+        // pictures by their keys, which the phone loads them by.
+        const paths = files.length > 0 ? agents.attachments(files) : [];
+        const keys = files.map((file) =>
+          isPicture(file.name) ? fileKey(file.data) : null,
+        );
+        paths.forEach((saved, at) => {
+          attached.add(saved);
+          const key = keys[at];
+          if (key) {
+            shownPictures.add(key, saved);
+          }
+        });
         const said = {
           prompt: prompt.trim(),
           chips: [
             ...references.map(({ name, kind }) => ({ name, kind })),
+            ...files.map(({ name, thumb }, at) => ({
+              name,
+              ...(thumb ? { thumb } : {}),
+              ...(keys[at] ? { key: keys[at] } : {}),
+            })),
             ...(chosen ? [chosen.chip] : []),
           ],
         };
         steering.shown.set(id, said);
         waiting = [...waiting, { id, ...said }];
-        const asked = withReferences(prompt.trim(), references);
+        // Claude Code sees the pictures, the PDFs and the texts with the message, as
+        // the tool Read may not be there; Codex reads them as those of a message, and
+        // gets the pictures as it goes on.
+        const blocks =
+          steering.agent === "claude"
+            ? messageBlocks(files, (bytes) => shrink(bytes, STEER_PIXELS))
+            : [];
+        const referred = withReferences(prompt.trim(), references);
+        const asked = withSketches(
+          steering.agent === "claude"
+            ? withShownAttachments(referred, paths, blocks.length)
+            : withAttachments(referred, paths),
+          files.flatMap((file, at) => {
+            const note = sketchNoteOf(file.sketch);
+            return note
+              ? [{ path: paths[at] as string, note, size: pngSize(file.data) }]
+              : [];
+          }),
+        );
+        const pictures = paths.filter(isPicture);
         steering.steers.add({
           id,
           prompt:
             (chosen ? withChoice(asked, chosen.choice, chosen.file) : asked) +
             languageNote(messageLanguage(prompt, locale)) +
             REPLIES_NOTE,
+          ...(blocks.length > 0 ? { blocks } : {}),
+          ...(pictures.length > 0 ? { images: pictures } : {}),
         });
         if (chosen) {
           chatLog = withChosen(chatLog, chosen.choice);
@@ -1747,7 +1837,7 @@ export function startApp(
           string,
           { prompt: string; chips: LoggedChip[] }
         >();
-        steering = { steers, shown };
+        steering = { steers, shown, agent };
         // A message that the user wrote meanwhile, in the chat where the agent read it.
         const steered = (id: string) => {
           const said = shown.get(id);
@@ -1803,6 +1893,9 @@ export function startApp(
             ? autoModel(asked)
             : settings.claudeModel;
         const model = quick && usual !== "" ? FAST_MODEL : usual;
+        // The files written meanwhile that go with the message of a turn after, as
+        // parts of it for Claude Code.
+        let blocks: MessageBlock[] = [];
         // The pictures of the message go with its first turn only.
         let images = [
           ...paths.filter((file) => /\.(png|jpe?g|gif|webp)$/i.test(file)),
@@ -1843,6 +1936,7 @@ export function startApp(
                 text,
                 signal,
                 steers,
+                blocks,
               );
         // Every message of the turn in the language that the user writes in, the last
         // with answers for the user to send next.
@@ -1924,7 +2018,8 @@ export function startApp(
               steered(steer.id);
             }
             message = steerPrompt(late.map((steer) => steer.prompt));
-            images = [];
+            images = late.flatMap((steer) => steer.images ?? []);
+            blocks = late.flatMap((steer) => steer.blocks ?? []);
             continue;
           }
           // Off the main process, as the check of a large design takes long.
@@ -1953,6 +2048,7 @@ export function startApp(
           });
           message = reviewPrompt(problems, history.document) + language;
           images = [];
+          blocks = [];
         }
         turn = null;
         steering = null;
@@ -2867,28 +2963,41 @@ export function startApp(
     // changes are kept every two minutes from now on.
     const left = recovery?.load() ?? null;
     openWindow();
+    started = true;
+    // The projects given to open, once the page shows and a copy that a crash left
+    // was offered back, which would take the place of a project opened before.
+    const openGiven = () =>
+      given.ready((file) => tabbed.open(() => opened.open(file)));
     if (recovery && left) {
       BrowserWindow.getAllWindows()[0]?.webContents.once(
         "did-finish-load",
         () =>
-          void dialogs.recover().then(async (restore) => {
-            if (restore) {
-              try {
-                // Each tab with changes comes back in a tab of its own, read off
-                // the main process, as a large project takes long to read.
-                for (const [index, copy] of unpackTabs(left).entries()) {
-                  const restored = await work.run("unpack", copy);
-                  if (index > 0) {
-                    tabbed.add();
+          void dialogs
+            .recover()
+            .then(async (restore) => {
+              if (restore) {
+                try {
+                  // Each tab with changes comes back in a tab of its own, read off
+                  // the main process, as a large project takes long to read.
+                  for (const [index, copy] of unpackTabs(left).entries()) {
+                    const restored = await work.run("unpack", copy);
+                    if (index > 0) {
+                      tabbed.add();
+                    }
+                    opened.restore(restored.document, restored.chat);
                   }
-                  opened.restore(restored.document, restored.chat);
+                } catch (error) {
+                  console.warn("The copy of the changes was broken:", error);
                 }
-              } catch (error) {
-                console.warn("The copy of the changes was broken:", error);
               }
-            }
-            recovery.clear();
-          }),
+              recovery.clear();
+            })
+            .finally(openGiven),
+      );
+    } else {
+      BrowserWindow.getAllWindows()[0]?.webContents.once(
+        "did-finish-load",
+        openGiven,
       );
     }
     if (recovery) {

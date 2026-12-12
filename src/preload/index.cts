@@ -75,14 +75,15 @@ contextBridge.exposeInMainWorld("app", {
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
     // Ends the try of the turn that hangs, which then sends its message once more.
     retryChat: (): Promise<void> => ipcRenderer.invoke("chat-retry"),
-    // A message for the turn that runs, which its agent reads at its next step.
+    // A message for the turn that runs, with its files, which its agent reads at its next step.
     steerChat: (
         id: string,
         prompt: string,
         references: readonly unknown[] = [],
         choice: unknown = null,
+        files: readonly unknown[] = [],
     ): Promise<boolean> =>
-        ipcRenderer.invoke("chat-steer", id, prompt, references, choice),
+        ipcRenderer.invoke("chat-steer", id, prompt, references, choice, files),
     // The chat of the project, which its file keeps, and the chat of one opened or new.
     chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
     onChatReplaced: (listener: (log: unknown) => void): void => {

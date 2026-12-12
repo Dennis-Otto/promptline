@@ -3,6 +3,7 @@
 // scripts/check.sh, and with --installed in the checks of the installers. It gets the
 // page of the first window and the app of Playwright.
 
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -2093,6 +2094,23 @@ async function steps(page, app) {
       working.send === "none",
     `The field while the agent works: ${JSON.stringify(working)}.`,
   );
+  // A picture goes with it, as with any message: Send comes back for it alone too.
+  await page.setInputFiles('.composer input[name="files"]', {
+    name: "Blau.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await page.waitForSelector(".pending-files .pending-file", {
+    timeout: 5_000,
+  });
+  const sendForFile = await page.$eval(
+    '.composer [type="submit"]',
+    (button) => getComputedStyle(button).display !== "none",
+  );
+  expect(sendForFile, "Send didn't come back for a file in between.");
   await page.fill(prompt, "Make it blue");
   const sendBack = await page.$eval(
     '.composer [type="submit"]',
@@ -2105,12 +2123,25 @@ async function steps(page, app) {
       document.querySelector("#messages .message.user.steered")?.dataset
         .prompt === "Make it blue" &&
       [...document.querySelectorAll("#messages .message.agent")].some(
-        (reply) => reply.dataset.text === "Steered: Make it blue",
+        (reply) => reply.dataset.text === "Steered: Make it blue with image",
       ) &&
       !document.body.classList.contains("thinking") &&
       document.querySelectorAll(".steers .steer").length === 0,
     null,
     { timeout: 20_000 },
+  );
+  // The picture went with it: the agent saw it, and the chat shows it with the message.
+  const steeredFiles = await page.evaluate(() => ({
+    sent: [
+      ...document.querySelectorAll(
+        "#messages .message.user.steered .sent-file .file-name",
+      ),
+    ].map((name) => name.textContent),
+    waiting: document.querySelectorAll(".pending-files .pending-file").length,
+  }));
+  expect(
+    steeredFiles.sent.join("|") === "Blau.png" && steeredFiles.waiting === 0,
+    `The picture of the message in between: ${JSON.stringify(steeredFiles)}.`,
   );
   const steeredNote = await page.textContent(
     "#messages .message.user.steered .steer-note",
@@ -5576,6 +5607,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await speedSteps(page, app);
   await historySteps(page);
   await canvasSteps(page, app);
+  await givenFilesSteps(page, app);
   await materialsSteps(page, app);
   await materialPickerSteps(page, app);
   await sizesSteps(page, app);
@@ -10183,6 +10215,105 @@ function starsProject(count) {
     session: null,
     entries: [],
   });
+}
+
+/**
+ * A double click on a project, as the system gives it to the app. A second start of
+ * the app with the project on its command line, as Windows and Linux make, hands it to
+ * the app that runs and ends at once; the app opens it in a tab of its own. macOS hands
+ * a project over by the event open-file. The installed app of macOS names the type of
+ * the file in its Info.plist, so that Finder opens a project with it.
+ */
+async function givenFilesSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-given-"));
+  try {
+    for (const name of ["Doppelklick", "Finder"]) {
+      writeFileSync(
+        path.join(folder, `${name}.promptline`),
+        packProject(welcomeDocument(), "0.0.0", { session: null, entries: [] }),
+      );
+    }
+    const started = await app.evaluate(({ app }) => ({
+      program: process.execPath,
+      folder: app.getAppPath(),
+      packaged: app.isPackaged,
+      data: app.getPath("userData"),
+      resources: process.resourcesPath,
+    }));
+    const shown = (name) =>
+      page.waitForFunction(
+        (name) =>
+          document.querySelector("#doc-tabs [aria-selected=true] .doc-name")
+            ?.textContent === name,
+        name,
+        { timeout: 30_000 },
+      );
+    // The second start, in the folder of the project, which it names by its name alone.
+    const second = spawn(
+      started.program,
+      [...(started.packaged ? [] : [started.folder]), "Doppelklick.promptline"],
+      {
+        cwd: folder,
+        env: { ...process.env, PROMPTLINE_USER_DATA: started.data },
+        stdio: "ignore",
+      },
+    );
+    const ended = await new Promise((resolve) => {
+      const timer = setTimeout(() => resolve("still running"), 30_000);
+      second.on("exit", (code) => {
+        clearTimeout(timer);
+        resolve(code);
+      });
+    });
+    if (ended === "still running") {
+      if (process.platform === "win32") {
+        execFileSync("taskkill", ["/pid", String(second.pid), "/T", "/F"]);
+      } else {
+        second.kill("SIGKILL");
+      }
+    }
+    expect(
+      ended === 0,
+      `The second start of the app, with a project to open, ended with ${ended}.`,
+    );
+    await shown("Doppelklick");
+    // macOS gives a project to the app that runs by an event.
+    await app.evaluate(
+      ({ app }, file) => app.emit("open-file", { preventDefault() {} }, file),
+      path.join(folder, "Finder.promptline"),
+    );
+    await shown("Finder");
+    if (started.packaged && process.platform === "darwin") {
+      const info = readFileSync(
+        path.join(started.resources, "..", "Info.plist"),
+        "utf8",
+      );
+      expect(
+        /CFBundleDocumentTypes[\s\S]*<string>promptline<\/string>/.test(info),
+        "The installed app names no files .promptline in its Info.plist.",
+      );
+    }
+    // Both tabs go again.
+    await page.evaluate(async () => {
+      for (const tab of document.querySelectorAll("#doc-tabs [data-tab]")) {
+        const name = tab.querySelector(".doc-name")?.textContent;
+        if (name === "Doppelklick" || name === "Finder") {
+          await window.app.closeTab(Number(tab.dataset.tab));
+        }
+      }
+    });
+    await page.waitForFunction(
+      () =>
+        ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+          (each) =>
+            each.textContent === "Doppelklick" || each.textContent === "Finder",
+        ),
+      null,
+      { timeout: 10_000 },
+    );
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 /**
