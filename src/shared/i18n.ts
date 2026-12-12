@@ -275,6 +275,7 @@ const EN = {
   "chat.tool.capture_detail_photo": "Take a detail photo with the close camera",
   "chat.tool.measure_height": "Measure the height with the red dot",
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
+  "chat.tool.fetch_o1_scan": "Fetch the scan of the O1's board",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
   "chat.tool.cut_scan": "Cut around the print on the scan",
@@ -566,7 +567,8 @@ const EN = {
   "inspector.objects": "{count} objects",
   "inspector.size": "{width} × {height} mm",
   "inspector.sizeOn": "{width} × {height} mm · {machine}",
-  "inspector.cupNarrower": " · {narrow} % narrower at its narrow end, which xTool Studio's image correction evens out",
+  "inspector.cupNarrower":
+    " · {narrow} % narrower at its narrow end, which xTool Studio's image correction evens out",
   "inspector.sizeApart": "{width} × {height} mm · {gap} mm apart",
   "inspector.sizeOverlap": "{width} × {height} mm · overlapping",
   "inspector.saveMachine": "Save as my machine",
@@ -606,7 +608,8 @@ const EN = {
   "refused.stroke": "A stroke is 0 mm wide or more.",
   "refused.corners": "Corners are 0 mm round or more.",
   "refused.size": "A size is more than 0 mm.",
-  "refused.cup": "A cup is {low} to {high} mm across, and its handle takes {none} to {most} degrees.",
+  "refused.cup":
+    "A cup is {low} to {high} mm across, and its handle takes {none} to {most} degrees.",
   // The context menu.
   "menu.undo": "Undo",
   "menu.redo": "Redo",
@@ -1734,6 +1737,32 @@ const EN = {
   "laser.back": "Back",
   "laser.c1Unpaired":
     "Pair your C1 to fetch its last scan of the mat: the chat then places your parts on the material that lies on it.",
+  "laser.o1Unpaired":
+    "Pair your O1 by its button, and Promptline reads which board lies in it. The last scan of its board comes from xTool Studio, paired or not.",
+  "laser.o1Scan": "Fetch scan from xTool Studio",
+  "laser.tipO1Scan": "Fetch the last scan of the board from xTool Studio",
+  "laser.o1ScanHint":
+    "Promptline takes the last scan of the board that xTool Studio keeps and starts none: scan the board in xTool Studio first. The artboard becomes that board, and the chat places your prints on the material that lies on it. You print in xTool Studio.",
+  "laser.o1Board": "Take the board in the O1",
+  "laser.tipO1Board":
+    "Read which board lies in the O1 and make the artboard that board",
+  "laser.o1BoardHint":
+    "The O1 says which board lies in it, the large or the small one; Promptline only reads it, and nothing moves.",
+  "laser.o1Boarding": "Reading the board …",
+  "laser.o1BoardDone":
+    "The {board} lies in the O1: the artboard is that board.",
+  "laser.o1BoardNone":
+    "The O1 says no board that Promptline knows, such as the one for textiles: choose the board in the inspector.",
+  "laser.boardLarge": "large board",
+  "laser.boardSmall": "small board",
+  "laser.boardLargeOf": "large board",
+  "laser.boardSmallOf": "small board",
+  "laser.boardScanned":
+    "The scan of the {board} lies under the drawing, {width} × {height} mm. Found {count} piece(s) of material: {area} cm² to print on.",
+  "laser.boardScannedNone":
+    "The scan of the {board} lies under the drawing, {width} × {height} mm. No material found: tell the chat where it lies.",
+  "laser.problemNoBoardScan":
+    "xTool Studio keeps no scan of the O1's board yet: scan the board in xTool Studio, then fetch it.",
   "laser.scanHint":
     "Promptline fetches the last scan that the C1 keeps and starts none, as a scan pulls the mat through: scan at the C1 or in xTool Studio first.",
   "laser.scan": "Fetch last scan",
@@ -2753,6 +2782,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.capture_detail_photo": "Detailfoto mit der Nahkamera aufnehmen",
   "chat.tool.measure_height": "Höhe mit dem roten Punkt messen",
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
+  "chat.tool.fetch_o1_scan": "Scan der Platte des O1 holen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
   "chat.tool.cut_scan": "Um den Druck des Scans schneiden",
@@ -3042,7 +3072,8 @@ const DE: Record<MessageKey, string> = {
   "inspector.objects": "{count} Objekte",
   "inspector.size": "{width} × {height} mm",
   "inspector.sizeOn": "{width} × {height} mm · {machine}",
-  "inspector.cupNarrower": " · am schmalen Ende {narrow} % schmaler, was die Bildkorrektur von xTool Studio ausgleicht",
+  "inspector.cupNarrower":
+    " · am schmalen Ende {narrow} % schmaler, was die Bildkorrektur von xTool Studio ausgleicht",
   "inspector.sizeApart": "{width} × {height} mm · {gap} mm Abstand",
   "inspector.sizeOverlap": "{width} × {height} mm · überlappend",
   "inspector.saveMachine": "Als meine Maschine sichern",
@@ -3082,7 +3113,8 @@ const DE: Record<MessageKey, string> = {
   "refused.stroke": "Eine Kontur ist 0 mm breit oder mehr.",
   "refused.corners": "Ecken sind 0 mm rund oder mehr.",
   "refused.size": "Eine Größe ist mehr als 0 mm.",
-  "refused.cup": "Ein Becher misst {low} bis {high} mm im Durchmesser, und sein Griff nimmt {none} bis {most} Grad ein.",
+  "refused.cup":
+    "Ein Becher misst {low} bis {high} mm im Durchmesser, und sein Griff nimmt {none} bis {most} Grad ein.",
   "menu.undo": "Rückgängig",
   "menu.redo": "Wiederholen",
   "menu.cut": "Ausschneiden",
@@ -4229,6 +4261,32 @@ const DE: Record<MessageKey, string> = {
   "laser.back": "Zurück",
   "laser.c1Unpaired":
     "Kopple deinen C1, um seinen letzten Scan der Matte zu holen: Der Chat platziert deine Teile dann auf dem Material darauf.",
+  "laser.o1Unpaired":
+    "Kopple deinen O1 über seine Taste, dann liest Promptline, welche Platte darin liegt. Den letzten Scan seiner Platte holt Promptline aus xTool Studio, gekoppelt oder nicht.",
+  "laser.o1Scan": "Scan aus xTool Studio holen",
+  "laser.tipO1Scan": "Den letzten Scan der Platte aus xTool Studio holen",
+  "laser.o1ScanHint":
+    "Promptline nimmt den letzten Scan der Platte, den xTool Studio hat, und startet selbst keinen: Scanne die Platte zuerst in xTool Studio. Die Zeichenfläche wird zu dieser Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird in xTool Studio.",
+  "laser.o1Board": "Eingelegte Platte übernehmen",
+  "laser.tipO1Board":
+    "Lesen, welche Platte im O1 liegt, und die Zeichenfläche zu dieser Platte machen",
+  "laser.o1BoardHint":
+    "Der O1 sagt, welche Platte in ihm liegt, die große oder die kleine; Promptline liest das nur, und nichts bewegt sich.",
+  "laser.o1Boarding": "Lese die Platte …",
+  "laser.o1BoardDone":
+    "Im O1 liegt die {board}: Die Zeichenfläche ist jetzt diese Platte.",
+  "laser.o1BoardNone":
+    "Der O1 meldet keine Platte, die Promptline kennt, etwa die für Textilien: Wähle die Platte im Inspektor.",
+  "laser.boardLarge": "große Platte",
+  "laser.boardSmall": "kleine Platte",
+  "laser.boardLargeOf": "großen Platte",
+  "laser.boardSmallOf": "kleinen Platte",
+  "laser.boardScanned":
+    "Der Scan der {board} liegt unter der Zeichnung, {width} × {height} mm. {count} Materialstück(e) gefunden: {area} cm² zum Bedrucken.",
+  "laser.boardScannedNone":
+    "Der Scan der {board} liegt unter der Zeichnung, {width} × {height} mm. Kein Material gefunden: Sag dem Chat, wo es liegt.",
+  "laser.problemNoBoardScan":
+    "xTool Studio hat noch keinen Scan der Platte des O1: Scanne die Platte in xTool Studio, dann hol ihn.",
   "laser.scanHint":
     "Promptline holt den letzten Scan, den der C1 hat, und startet selbst keinen, weil ein Scan die Matte durchzieht: Scanne zuerst am C1 oder in xTool Studio.",
   "laser.scan": "Letzten Scan holen",

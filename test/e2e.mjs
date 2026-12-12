@@ -372,7 +372,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -802,6 +802,104 @@ async function steps(page, app) {
     JSON.stringify(undone) === JSON.stringify(artboard),
     `Undo left the artboard ${JSON.stringify(undone)}, not ${JSON.stringify(artboard)}.`,
   );
+  // The O1 chosen in the list sets the artboard to its large board. Unpaired, it fetches
+  // the last scan of its board that xTool Studio keeps, here a small board drawn for the
+  // test with a white card on it: the artboard becomes the small board, the scan lies
+  // under the drawing and the card is found, as one step that undo takes back.
+  const printerCalls = await page.evaluate(() =>
+    Object.keys(globalThis.app.printer).sort().join(),
+  );
+  expect(
+    printerCalls === "board,discover,forget,pair,scan,status",
+    `The page reaches more of the O1 than its calls: ${printerCalls}`,
+  );
+  await page.click('#laser-sheet [data-laser="use:o1"]');
+  await page.waitForSelector(
+    '#laser-sheet [data-laser="use:o1"][aria-current="true"] .device-used',
+    { timeout: 15_000 },
+  );
+  await deviceButton("xTool O1");
+  const onO1 = await page.evaluate(
+    async () => (await window.app.document()).artboard,
+  );
+  expect(
+    onO1.machine === "o1" && onO1.width === 330 && onO1.height === 420,
+    `Choosing the O1 made the artboard ${JSON.stringify(onO1)}.`,
+  );
+  const studio = mkdtempSync(path.join(tmpdir(), "promptline-studio-"));
+  const shownBoard = path.join(
+    studio,
+    "DT002/diagnostic/O1/backup/board-background/small-board/UV_PRINT/02_UV_PRINT_getACBSImage/output",
+  );
+  mkdirSync(shownBoard, { recursive: true });
+  // At 2 pixels per mm, 5 mm beyond the board's edges, the card 50 × 70 mm at 132, 26.
+  const boardJpeg = await app.evaluate(({ nativeImage }) => {
+    const [width, height] = [680, 264];
+    const bitmap = Buffer.alloc(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const [u, v] = [x / 2 - 5, y / 2 - 5];
+        const board = u >= 0 && v >= 0 && u < 330 && v < 122;
+        const card = u >= 132 && v >= 26 && u < 182 && v < 96;
+        const grey = card ? 235 : board ? 84 : 20;
+        bitmap.writeUInt32LE(
+          ((255 << 24) | (grey << 16) | (grey << 8) | grey) >>> 0,
+          (y * width + x) * 4,
+        );
+      }
+    }
+    return nativeImage
+      .createFromBitmap(bitmap, { width, height })
+      .toJPEG(95)
+      .toString("base64");
+  });
+  writeFileSync(
+    path.join(shownBoard, "1.jpeg"),
+    Buffer.from(boardJpeg, "base64"),
+  );
+  await app.evaluate((_, folder) => {
+    process.env.PROMPTLINE_STUDIO_STAND_IN = folder;
+  }, studio);
+  await page.click('#laser-sheet [data-laser="board-scan"]:not([disabled])');
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent.includes("small board lies under the drawing"),
+    null,
+    { timeout: 15_000 },
+  );
+  const scannedBoard = await page.evaluate(async () => {
+    const { artboard, bed } = await window.app.document();
+    return {
+      artboard,
+      camera: bed?.photo?.camera,
+      pieces: bed?.pieces?.length,
+      said: document.querySelector('#laser-sheet [role="status"]').textContent,
+    };
+  });
+  expect(
+    scannedBoard.artboard.machine === "o1-small" &&
+      scannedBoard.artboard.height === 122 &&
+      scannedBoard.camera === "board" &&
+      scannedBoard.pieces === 1 &&
+      scannedBoard.said.includes("Found 1 piece(s)"),
+    `The scan of the O1's board gave ${JSON.stringify(scannedBoard)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await deviceButton("xTool X1");
+  const beforeO1 = await page.evaluate(
+    async () => (await window.app.document()).artboard,
+  );
+  expect(
+    JSON.stringify(beforeO1) === JSON.stringify(artboard),
+    `Undo left the artboard ${JSON.stringify(beforeO1)} after the O1's scan.`,
+  );
+  await app.evaluate(() => {
+    delete process.env.PROMPTLINE_STUDIO_STAND_IN;
+  });
+  rmSync(studio, { recursive: true, force: true });
   await page.waitForSelector(
     '#laser-sheet[open] [data-laser="close"]:not([disabled])',
     { timeout: 15_000 },
@@ -1326,16 +1424,24 @@ async function steps(page, app) {
   // says so where it finds nothing else.
   const discovered = (devices) =>
     app.evaluate(({ ipcMain }, devices) => {
-      for (const channel of ["laser-discover", "cutter-discover"]) {
+      for (const channel of [
+        "laser-discover",
+        "cutter-discover",
+        "printer-discover",
+      ]) {
         ipcMain.removeHandler(channel);
       }
       ipcMain.handle("laser-discover", () => ({
         ok: true,
-        value: devices.filter((each) => each.code !== "DQ003"),
+        value: devices.filter((each) => each.code === "JS001"),
       }));
       ipcMain.handle("cutter-discover", () => ({
         ok: true,
         value: devices.filter((each) => each.code === "DQ003"),
+      }));
+      ipcMain.handle("printer-discover", () => ({
+        ok: true,
+        value: devices.filter((each) => each.code === "DT002"),
       }));
     }, devices);
   const pairedX1 = {
@@ -1352,7 +1458,14 @@ async function steps(page, app) {
     firmware: "",
     code: "DQ003",
   };
-  await discovered([pairedX1, newC1]);
+  const newO1 = {
+    ip: "192.0.2.12",
+    name: "xTool O1",
+    serial: "O",
+    firmware: "",
+    code: "DT002",
+  };
+  await discovered([pairedX1, newC1, newO1]);
   await page.click('#laser-sheet [data-laser="add"]:not([disabled])');
   await page.waitForSelector("#laser-sheet .laser-found li", {
     timeout: 15_000,
@@ -1362,7 +1475,9 @@ async function steps(page, app) {
     (rows) => rows.map((row) => row.textContent),
   );
   expect(
-    offered.length === 1 && offered[0].includes("192.0.2.11"),
+    offered.length === 2 &&
+      offered[0].includes("192.0.2.11") &&
+      offered[1] === "xTool O1 · 192.0.2.12",
     `The search offers ${JSON.stringify(offered)} to pair, with the X1 paired already.`,
   );
   await discovered([pairedX1]);

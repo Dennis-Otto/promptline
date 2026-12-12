@@ -498,11 +498,18 @@ import {
   mosaicArea,
 } from "../../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
+import {
+  cupArtboard,
+  cupProblem,
+  narrower,
+} from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
+import { boardScanOperations } from "../o1/ipc.ts";
+import type { BoardScan } from "../o1/printer.ts";
 import type {
   Alignment,
   Capture,
@@ -512,7 +519,6 @@ import type {
   MosaicResult,
 } from "../x1/laser.ts";
 import type { LiveRequest } from "../x1/live-ipc.ts";
-import { cupArtboard, cupProblem, narrower } from "../../shared/document/cup.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 const solverOf = sharedSolver;
@@ -617,6 +623,8 @@ export interface Workspace {
   readonly confirmMove?: ((move: HeadMove) => Promise<boolean>) | undefined;
   /** The user's C1, for the scans of its mat; without it, the client fetches none. */
   readonly cutter?: BedCutter | undefined;
+  /** The user's O1, for xTool Studio's scans of its board; without it, the client fetches none. */
+  readonly printer?: BedPrinter | undefined;
   /**
    * The pictures that are made in the background, so that generate_pictures answers
    * at once; without them, it waits for its pictures.
@@ -1220,6 +1228,12 @@ export interface BedCutter {
   lastScan(): Promise<MatScan>;
   /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
   picture(src: string): Rgba | null;
+}
+
+/** The O1 as the tools reach it: its status, and the last scan of its board that xTool Studio keeps. */
+export interface BedPrinter {
+  status(): LaserStatus;
+  lastScan(): BoardScan;
 }
 
 /** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
@@ -5422,6 +5436,41 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "fetch_o1_scan",
+    title: "Fetch the scan of the O1's board",
+    description:
+      "Fetches the last scan of the board of the user's xTool O1 that xTool Studio keeps, the board seen from above, and puts it under the drawing as one step, the artboard the board that it is of (o1 the large one, o1-small the small one), so that prints can be placed on the material that lies on it. Starts no scan and moves nothing: the user scans the board in xTool Studio first, where they start the print too. Finds the material on the board and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the board's own grey isn't found: then ask the user where it lies and set it with set_material_zone.",
+    input: {},
+    readOnly: false,
+    run: (workspace) => {
+      if (!workspace.printer) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which reads xTool Studio's scans of the O1.",
+        );
+      }
+      const scan = workspace.printer.lastScan();
+      step(
+        workspace,
+        "Fetch the scan of the O1's board",
+        boardScanOperations(
+          workspace.history.document,
+          scan,
+          shownPlate(workspace),
+        ),
+      );
+      const { photo, zone, pieces, board } = scan;
+      return {
+        image: dataBytes(photo.src),
+        type: "image/jpeg",
+        text: `The ${board === "o1" ? "large" : "small"} board of the O1 (machine ${board}), ${photo.width} × ${photo.height} mm from 0, 0, scanned in xTool Studio at ${photo.taken}. ${
+          pieces.length === 0
+            ? "No material found: the board is bare, or the material has its grey; ask the user where it lies."
+            : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
+        }`,
+      } satisfies ToolImage;
+    },
+  }),
+  tool({
     name: "read_bed",
     title: "Read the bed",
     description:
@@ -5436,6 +5485,7 @@ export const TOOLS: readonly Tool[] = [
         ...bedSummary(workspace.history.document),
         paired: workspace.laser?.status().paired ?? false,
         c1Paired: workspace.cutter?.status().paired ?? false,
+        o1Paired: workspace.printer?.status().paired ?? false,
       };
       if (photo && bed?.photo) {
         const { src } = bed.photo;

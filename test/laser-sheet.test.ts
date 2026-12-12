@@ -4,6 +4,9 @@ import type { LaserStatus } from "../src/main/x1/laser.ts";
 import {
   alignedText,
   bedToggled,
+  boardEdit,
+  boardScannedText,
+  boardText,
   chosenText,
   type DeviceStatuses,
   deviceButtonText,
@@ -17,6 +20,7 @@ import {
   laserProblemText,
   laserSheetHtml,
   laserSheetState,
+  machineDevice,
   measuredChanges,
   measuredShotChanges,
   measuredShotText,
@@ -67,7 +71,7 @@ const BED: Bed = {
   },
 };
 
-const NONE: DeviceStatuses = { x1: UNPAIRED, c1: UNPAIRED };
+const NONE: DeviceStatuses = { x1: UNPAIRED, c1: UNPAIRED, o1: UNPAIRED };
 const C1: LaserStatus = {
   paired: true,
   ip: "192.168.1.30",
@@ -75,8 +79,8 @@ const C1: LaserStatus = {
   serial: "C",
   busy: false,
 };
-const X1_ONLY: DeviceStatuses = { x1: PAIRED, c1: UNPAIRED };
-const BOTH: DeviceStatuses = { x1: PAIRED, c1: C1 };
+const X1_ONLY: DeviceStatuses = { x1: PAIRED, c1: UNPAIRED, o1: UNPAIRED };
+const BOTH: DeviceStatuses = { x1: PAIRED, c1: C1, o1: UNPAIRED };
 
 describe("the list of the xTool devices", () => {
   it("names in the title bar the device that the drawing is set up for", () => {
@@ -114,7 +118,11 @@ describe("the list of the xTool devices", () => {
     assert.equal(openingDevice("c1", X1_ONLY, "x1"), "c1");
     assert.equal(openingDevice("shop-laser", X1_ONLY, "c1"), "c1");
     assert.equal(
-      openingDevice(undefined, { x1: UNPAIRED, c1: C1 }, undefined),
+      openingDevice(
+        undefined,
+        { x1: UNPAIRED, c1: C1, o1: UNPAIRED },
+        undefined,
+      ),
       "c1",
     );
     assert.equal(openingDevice(undefined, NONE, undefined), "x1");
@@ -127,8 +135,8 @@ describe("the list of the xTool devices", () => {
     // The X1, paired; the C1, paired; a device not paired yet.
     for (const [statuses, device] of [
       [X1_ONLY, "x1"],
-      [{ x1: UNPAIRED, c1: C1 }, "c1"],
-      [{ x1: UNPAIRED, c1: UNPAIRED }, "x1"],
+      [{ x1: UNPAIRED, c1: C1, o1: UNPAIRED }, "c1"],
+      [{ x1: UNPAIRED, c1: UNPAIRED, o1: UNPAIRED }, "x1"],
     ] as const) {
       const state = {
         ...laserSheetState(statuses, null),
@@ -239,6 +247,7 @@ describe("the list of the xTool devices", () => {
     assert.match(found, /<p class="hint" role="status">Durchsuche/);
     assert.match(found, />Zurück</);
     assert.equal(deviceOf({ code: "DQ003" }), "c1");
+    assert.equal(deviceOf({ code: "DT002" }), "o1");
     assert.equal(deviceOf({ code: "JS001" }), "x1");
     assert.equal(deviceOf({ code: "" }), "x1");
   });
@@ -296,20 +305,27 @@ describe("the list of the xTool devices", () => {
     const c1 = found("192.168.1.30", "C", "DQ003");
     // The X1 paired, known by its serial number even at another address.
     const moved = found("192.168.1.40", "S");
-    assert.deepEqual(unpaired([x1, c1, moved], { x1: PAIRED, c1: UNPAIRED }), [
-      c1,
-    ]);
+    assert.deepEqual(
+      unpaired([x1, c1, moved], { x1: PAIRED, c1: UNPAIRED, o1: UNPAIRED }),
+      [c1],
+    );
     // Another device at the paired one's old address still shows.
     const other = found("192.168.1.20", "T");
-    assert.deepEqual(unpaired([other], { x1: PAIRED, c1: UNPAIRED }), [other]);
+    assert.deepEqual(
+      unpaired([other], { x1: PAIRED, c1: UNPAIRED, o1: UNPAIRED }),
+      [other],
+    );
     // A paired device that keeps no serial number is known by its address.
     const c1Paired = { ...PAIRED, ip: "192.168.1.30", serial: null };
-    assert.deepEqual(unpaired([x1, c1], { x1: PAIRED, c1: c1Paired }), []);
+    assert.deepEqual(
+      unpaired([x1, c1], { x1: PAIRED, c1: c1Paired, o1: UNPAIRED }),
+      [],
+    );
     // Nothing paired: all of them.
-    assert.deepEqual(unpaired([x1, c1], { x1: UNPAIRED, c1: UNPAIRED }), [
-      x1,
-      c1,
-    ]);
+    assert.deepEqual(
+      unpaired([x1, c1], { x1: UNPAIRED, c1: UNPAIRED, o1: UNPAIRED }),
+      [x1, c1],
+    );
   });
 
   it("sets the drawing up for the device chosen, its artboard and its picture", () => {
@@ -362,10 +378,162 @@ describe("the list of the xTool devices", () => {
   });
 });
 
+describe("the O1 in the list of the xTool devices", () => {
+  const O1: LaserStatus = {
+    paired: true,
+    ip: "192.168.1.40",
+    name: "xTool O1",
+    serial: "O",
+    busy: false,
+  };
+  const paper = createDocument({ width: 100, height: 60 });
+  const on = (machine: string, width: number, height: number) => ({
+    ...paper,
+    artboard: { width, height, machine },
+  });
+  const boardBed: Bed = {
+    ...BED,
+    photo: { ...(BED.photo as BedPhoto), camera: "board" },
+  };
+
+  it("is the device of each of its boards, and opens on it", () => {
+    for (const board of ["o1", "o1-small", "o1-rotary"]) {
+      assert.equal(machineDevice(board), "o1");
+      assert.equal(openingDevice(board, NONE, "x1"), "o1");
+    }
+    assert.equal(machineDevice("c1"), "c1");
+    assert.equal(machineDevice("shop-laser"), undefined);
+  });
+
+  it("sets the drawing up for the O1, keeping the board or the cup that it shows", () => {
+    assert.deepEqual(deviceEdit(paper, "o1"), {
+      label: "Use the xTool O1",
+      operations: [
+        {
+          type: "set-artboard",
+          artboard: { width: 330, height: 420, machine: "o1" },
+        },
+      ],
+    });
+    assert.equal(deviceEdit(on("o1-small", 330, 122), "o1"), null);
+    const cup = {
+      ...paper,
+      artboard: {
+        width: 272.97,
+        height: 135.66,
+        machine: "o1-rotary",
+        cup: { top: 86.89, bottom: 67.1, handle: 0 },
+      },
+    };
+    assert.equal(deviceEdit(cup, "o1"), null);
+    // The photo of the X1's bed lies elsewhere than the O1's board, and the other way.
+    assert.deepEqual(deviceEdit({ ...cup, bed: BED }, "o1")?.operations, [
+      { type: "set-bed", bed: null },
+    ]);
+    assert.equal(
+      deviceEdit({ ...on("o1", 330, 420), bed: boardBed }, "o1"),
+      null,
+    );
+    assert.deepEqual(
+      deviceEdit({ ...on("x1", 615, 320), bed: boardBed }, "x1")?.operations,
+      [{ type: "set-bed", bed: null }],
+    );
+    // The board that the O1 says lies in it.
+    assert.deepEqual(boardEdit(paper, "o1-small"), {
+      label: "Use the board in the xTool O1",
+      operations: [
+        {
+          type: "set-artboard",
+          artboard: { width: 330, height: 122, machine: "o1-small" },
+        },
+      ],
+    });
+    assert.equal(boardEdit(on("o1-small", 330, 122), "o1-small"), null);
+    assert.notEqual(boardEdit(on("o1-small", 122, 330), "o1-small"), null);
+    assert.notEqual(boardEdit(on("o1", 330, 122), "o1-small"), null);
+  });
+
+  it("fetches xTool Studio's scan unpaired, and reads the board in it once paired", () => {
+    const statuses = { x1: UNPAIRED, c1: UNPAIRED, o1: UNPAIRED };
+    const unpairedHtml = laserSheetHtml(
+      { ...laserSheetState(statuses, null, "o1"), adding: false },
+      undefined,
+      "de",
+      "o1-small",
+    );
+    assert.match(unpairedHtml, /Kopple deinen O1 über seine Taste/);
+    assert.match(
+      unpairedHtml,
+      /data-laser="board-scan" class="laser-action-button" title="Den letzten Scan der Platte aus xTool Studio holen">[\s\S]*?Scan aus xTool Studio holen</,
+    );
+    assert.doesNotMatch(unpairedHtml, /data-laser="board"/);
+    assert.match(unpairedHtml, /data-laser="add">Koppeln</);
+    // The row of the O1: its board in use, its size.
+    assert.match(
+      unpairedHtml,
+      /data-laser="use:o1" aria-current="true">[\s\S]*?330 × 122 mm[\s\S]*?device-used/,
+    );
+    const paired = laserSheetHtml(
+      {
+        ...laserSheetState({ ...statuses, o1: O1 }, null, "o1"),
+        help: "board",
+      },
+      boardBed,
+      "en",
+      "x1",
+    );
+    assert.doesNotMatch(paired, /Pair your O1/);
+    assert.match(
+      paired,
+      /data-laser="board" [^>]*>[\s\S]*?Take the board in the O1</,
+    );
+    assert.match(paired, /Promptline only reads it, and nothing moves/);
+    assert.match(paired, /name="shown"/);
+    assert.match(
+      paired,
+      /data-laser="use:o1" aria-current="true">[\s\S]*?330 × 420 mm · 192\.168\.1\.40/,
+    );
+  });
+
+  it("says what the scan and the board were, and why there is no scan", () => {
+    const scanned = { width: 330, height: 122, pieces: [{}], area: 3550 };
+    assert.equal(
+      boardScannedText({ ...scanned, board: "o1-small" }, "de"),
+      "Der Scan der kleinen Platte liegt unter der Zeichnung, 330 × 122 mm. 1 Materialstück(e) gefunden: 35,5 cm² zum Bedrucken.",
+    );
+    assert.equal(
+      boardScannedText(
+        { ...scanned, height: 420, pieces: [], board: "o1" },
+        "en",
+      ),
+      "The scan of the large board lies under the drawing, 330 × 420 mm. No material found: tell the chat where it lies.",
+    );
+    assert.equal(
+      boardText("o1-small"),
+      "The small board lies in the O1: the artboard is that board.",
+    );
+    assert.equal(
+      boardText("o1", "de"),
+      "Im O1 liegt die große Platte: Die Zeichenfläche ist jetzt diese Platte.",
+    );
+    assert.match(boardText(null, "de"), /etwa die für Textilien/);
+    const none = {
+      ok: false as const,
+      problem: "no-scan" as const,
+      message: "",
+    };
+    assert.match(
+      laserProblemText(none, "en", "o1"),
+      /^xTool Studio keeps no scan of the O1's board yet/,
+    );
+    assert.match(laserProblemText(none, "en", "c1"), /^The C1 has no scan yet/);
+  });
+});
+
 describe("the sheet of the X1", () => {
   it("asks to pair an X1 chosen that isn't paired yet", () => {
     const html = laserSheetHtml(
-      laserSheetState({ x1: UNPAIRED, c1: C1 }, null),
+      laserSheetState({ x1: UNPAIRED, c1: C1, o1: UNPAIRED }, null),
       undefined,
     );
     assert.match(html, /Pair your X1 to photograph its bed/);
@@ -395,7 +563,11 @@ describe("the sheet of the X1", () => {
     const plain = laserSheetHtml(
       {
         ...laserSheetState(
-          { x1: { ...PAIRED, name: null, ip: null }, c1: UNPAIRED },
+          {
+            x1: { ...PAIRED, name: null, ip: null },
+            c1: UNPAIRED,
+            o1: UNPAIRED,
+          },
           null,
         ),
         camera: "near",
@@ -1155,7 +1327,11 @@ describe("the sheet of the C1", () => {
     assert.doesNotMatch(html, /name="camera"/);
     assert.doesNotMatch(html, /measure-bed/);
     const plain = laserSheetHtml(
-      laserSheetState({ x1: UNPAIRED, c1: { ...C1, name: null } }, null, "c1"),
+      laserSheetState(
+        { x1: UNPAIRED, c1: { ...C1, name: null }, o1: UNPAIRED },
+        null,
+        "c1",
+      ),
       undefined,
       "de",
     );

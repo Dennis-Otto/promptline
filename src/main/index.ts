@@ -30,6 +30,7 @@ import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
 import { MaterialStore } from "./material-store.ts";
+import { o1Printer } from "./o1/index.ts";
 import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
 import type { Updater } from "./updates.ts";
@@ -294,4 +295,5 @@ startApp(
   // The projects that a double click on their files gives the app to open.
   process.argv,
   process.cwd(),
+  o1Printer(app.getPath("userData"), codec),
 );

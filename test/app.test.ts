@@ -495,6 +495,30 @@ describe("startApp", () => {
       }),
       picture: () => null,
     };
+    // The O1, whose scans come from xTool Studio.
+    const printer = {
+      status: () => status,
+      discover: async () => [],
+      pair: async () => status,
+      forget: () => {},
+      board: async () => "o1-small" as const,
+      lastScan: () => ({
+        photo: {
+          src: "data:image/png;base64,AAAA",
+          x: 0,
+          y: 0,
+          width: 330,
+          height: 122,
+          taken: "2026-12-12T12:00:00.000Z",
+          camera: "board" as const,
+          thickness: 0,
+        },
+        zone: [],
+        pieces: [],
+        board: "o1-small" as const,
+      }),
+      picture: () => null,
+    };
     startApp(
       fake.electron,
       paths,
@@ -507,8 +531,21 @@ describe("startApp", () => {
       laser,
       undefined,
       cutter,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      printer,
     );
     await fake.becomeReady();
+    assert.deepEqual(fake.handlers.get("printer-status")?.(), status);
+    assert.equal(fake.served[0]?.printer, printer);
+    const boardScanned = (await fake.handlers.get("printer-scan")?.(
+      ...([{}] as never[]),
+    )) as { ok: boolean };
+    assert.equal(boardScanned.ok, true);
     assert.deepEqual(fake.handlers.get("laser-status")?.(), status);
     assert.equal(fake.served[0]?.laser, laser);
     // The C1 too, for the window and the agent.
@@ -582,6 +619,7 @@ describe("startApp", () => {
     await bare.becomeReady();
     assert.equal(bare.handlers.get("laser-status"), undefined);
     assert.equal(bare.handlers.get("cutter-status"), undefined);
+    assert.equal(bare.handlers.get("printer-status"), undefined);
   });
 
   it("shows the X1's live video in the windows, lets the chat switch it, and ends it with the app", async () => {

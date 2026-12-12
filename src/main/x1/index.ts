@@ -11,7 +11,7 @@ import { MessageChannelMain, nativeImage, safeStorage } from "electron";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Material } from "../../shared/document/materials.ts";
 import type { Udp } from "./discovery.ts";
-import { Laser, type LaserRecord, type LaserStore } from "./laser.ts";
+import { Laser, type LaserRecord } from "./laser.ts";
 import { type Clock, X1Link } from "./link.ts";
 import { LiveVideo } from "./live.ts";
 import { LiveAudience } from "./live-audience.ts";
@@ -45,7 +45,7 @@ uSipDgcomMw4dbIrCKG+V7/i
 const certificateFailed = (error: unknown) =>
   /CERT|SIGNATURE|ISSUER/.test(String((error as { code?: unknown }).code));
 
-const clock: Clock = {
+export const clock: Clock = {
   now: () => Date.now(),
   wait: (ms) =>
     new Promise((resolve) => {
@@ -59,7 +59,7 @@ const clock: Clock = {
 };
 
 /** A link to the X1 at an address, whose sockets share the id of one client. */
-function link(ip: string, pinned: string | null) {
+export function link(ip: string, pinned: string | null) {
   const id = randomUUID();
   let seen: string | null = null;
   const open = (channel: string) =>
@@ -109,7 +109,7 @@ function link(ip: string, pinned: string | null) {
   return { link: new X1Link(open, clock, timezone), fingerprint: () => seen };
 }
 
-function udp(): Udp {
+export function udp(): Udp {
   const socket = createSocket({ type: "udp4", reuseAddr: true });
   socket.on("error", () => socket.close());
   socket.bind(0);
@@ -155,11 +155,13 @@ export const codec = {
 };
 
 /** The record in a file, its token encrypted where the system can, otherwise not kept. */
-function store(file: string): LaserStore {
+export function store<Kept extends { readonly token: string }>(
+  file: string,
+): { read(): Kept | null; write(record: Kept | null): void } {
   return {
     read() {
       try {
-        const raw = JSON.parse(readFileSync(file, "utf8")) as LaserRecord & {
+        const raw = JSON.parse(readFileSync(file, "utf8")) as Kept & {
           secret?: string;
         };
         const token =
@@ -167,7 +169,7 @@ function store(file: string): LaserStore {
             ? safeStorage.decryptString(Buffer.from(raw.secret, "base64"))
             : "";
         const { secret: _secret, ...record } = raw;
-        return { ...record, token };
+        return { ...record, token } as unknown as Kept;
       } catch {
         return null;
       }
@@ -232,7 +234,7 @@ export function x1Laser(
     link,
     udp,
     clock,
-    store: store(path.join(userData, "x1.json")),
+    store: store<LaserRecord>(path.join(userData, "x1.json")),
     codec,
     studioFile,
     now: () => new Date(),

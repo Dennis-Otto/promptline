@@ -15,6 +15,7 @@ import {
   type Point,
   readingOrder,
 } from "../document/bed.ts";
+import { boardColour } from "./board.ts";
 import type { Rgba } from "./lens.ts";
 import {
   type Area,
@@ -174,10 +175,30 @@ export function onBed(
 }
 
 /**
+ * What a scan of the O1's board shows, cut to the board, at `scale` pixels per mm, its
+ * corner at a point of the artboard: the material without the bare board's grey, and no
+ * holders, as on a scan of the C1.
+ */
+export function onBoard(
+  image: Rgba,
+  scale: number,
+  corner: Point = [0, 0],
+): OnBed {
+  return onBed(
+    withoutMat(image, boardColour(image, scale)),
+    scale,
+    corner,
+    undefined,
+    { bed: false },
+  );
+}
+
+/**
  * What the photo of the bed under the drawing shows, found again from its pixels: on a
  * photo of the X1, the material within the reach of its laser, the artboard of a size
  * from 0, 0; on a scan of the C1, the material without the bare mat and no holders, as
- * the C1's own scans find it. Null where its pixels can't be read.
+ * the C1's own scans find it; on a scan of the O1's board, the same without its board.
+ * Null where its pixels can't be read.
  */
 export function foundAgain(
   photo: BedPhoto,
@@ -190,6 +211,9 @@ export function foundAgain(
   }
   const scale = image.width / photo.width;
   const corner: Point = [photo.x, photo.y];
+  if (photo.camera === "board") {
+    return onBoard(image, scale, corner);
+  }
   if (photo.camera === "scan") {
     const colour = matColour(image, scale);
     return onBed(

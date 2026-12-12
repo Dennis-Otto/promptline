@@ -1772,6 +1772,39 @@ describe("mount", () => {
       }),
     },
     onCutterButton: () => {},
+    printer: {
+      status: async () => ({
+        paired: false,
+        ip: null,
+        name: null,
+        serial: null,
+        busy: false,
+      }),
+      discover: async () => ({ ok: true as const, value: [] }),
+      pair: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+      forget: async () => ({
+        paired: false,
+        ip: null,
+        name: null,
+        serial: null,
+        busy: false,
+      }),
+      board: async () => ({
+        ok: false as const,
+        problem: "pairing" as const,
+        message: "",
+      }),
+      scan: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+    },
+    onPrinterButton: () => {},
     phone: {
       status: async () => ({
         on: false,

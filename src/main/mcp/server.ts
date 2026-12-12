@@ -77,6 +77,8 @@ export interface McpOptions {
   /** The live video of the X1 on the canvas of the window, for live_view. */
   readonly liveView?: Workspace["liveView"];
   readonly cutter?: Workspace["cutter"];
+  /** The user's O1, for fetch_o1_scan. */
+  readonly printer?: Workspace["printer"];
   /** What a nesting tries while it searches, for the window to show. */
   readonly progress?: Workspace["progress"];
   /** The nestings beside the main process, for nest_objects and import_svg. */
@@ -268,6 +270,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       confirmMove: options.confirmMove,
       liveView: options.liveView,
       cutter: options.cutter,
+      printer: options.printer,
       progress: options.progress,
       nesting: options.nesting,
       icons: options.icons,

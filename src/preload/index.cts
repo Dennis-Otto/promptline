@@ -374,6 +374,21 @@ contextBridge.exposeInMainWorld("app", {
     onCutterButton: (listener: () => void): void => {
         ipcRenderer.on("cutter-button", () => listener());
     },
+    // The user's O1: found, paired by its button, the board in it, and the last scan
+    // of its board that xTool Studio keeps. Nothing of it moves or prints.
+    printer: {
+        status: (): Promise<unknown> => ipcRenderer.invoke("printer-status"),
+        discover: (addresses: readonly string[]): Promise<unknown> =>
+            ipcRenderer.invoke("printer-discover", addresses),
+        pair: (o1: unknown): Promise<unknown> =>
+            ipcRenderer.invoke("printer-pair", o1),
+        forget: (): Promise<unknown> => ipcRenderer.invoke("printer-forget"),
+        board: (): Promise<unknown> => ipcRenderer.invoke("printer-board"),
+        scan: (): Promise<unknown> => ipcRenderer.invoke("printer-scan"),
+    },
+    onPrinterButton: (listener: () => void): void => {
+        ipcRenderer.on("printer-button", () => listener());
+    },
 });
 
 // The port of the units of the live video, which no bridge passes: it goes to the page
