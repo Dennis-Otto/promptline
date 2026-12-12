@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.16.0](https://github.com/Dennis-Otto/promptline/compare/v1.15.0...v1.16.0) (2026-12-12)
+
+
+### Features
+
+* the xTool O1: its boards, a cup on its rotary attachment, and its board scan from xTool Studio ([#381](https://github.com/Dennis-Otto/promptline/issues/381)) ([84f8b76](https://github.com/Dennis-Otto/promptline/commit/84f8b7609629a86bd720472251b4e8ce17d66a42))
+
 ## [1.15.0](https://github.com/Dennis-Otto/promptline/compare/v1.14.0...v1.15.0) (2026-12-12)
 
 ### Added
