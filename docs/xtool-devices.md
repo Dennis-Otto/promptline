@@ -127,6 +127,15 @@ The photo lies where xTool Studio puts its own.
 - **The chat.** `live_view` switches it on and off on the canvas, for the user to watch, or with `phone` on the paired phones, and says how it stands.
 - **Not yet tested** on an X1: the protocol follows ha-xtool, and the picture is assumed to cover what the camera's photo covers, so that the calibration of the photo lays it straight.
 
+## O1
+
+The O1 Omni Printer prints with UV ink, in colour and in white, on its small board, 330 × 122 mm, on its large board, 330 × 420 mm, and round cups on its rotary attachment. It cuts nothing. In Promptline it is three machines, one for each: *xTool O1 · large board*, *xTool O1 · small board* and *xTool O1 · rotary* in the inspector of the artboard, in the setup and in the settings, and `o1`, `o1-small` and `o1-rotary` in the chat.
+
+- **What prints.** A new drawing for the O1 starts with one layer, *Print*. A layer of *Print*, *Engrave* or *Raster* prints, its shapes filled as they are drawn, its pictures as they are; a layer that cuts or scores shows in xTool Studio but stays out of the job, and the check says that the O1 doesn't offer it.
+- **Open in xTool Studio.** The project opens in xTool Studio's mode *UV print* on the board of the artboard, as xTool's own projects of the O1 do: white under the colour, one layer of each, at 720 dpi. Set white, varnish and the quality there for the material; Studio prints. Lay the board in the O1 that the drawing is made for, as xTool Studio checks it before it prints.
+- **Projects of xTool Studio.** A project of the O1 opens on its board, its prints on a layer of *Print*, its pictures of *Raster*.
+- **DTF and DTG.** xTool Studio offers them only on an O1 that prints on textiles; Promptline doesn't write them.
+
 ## C1
 
 The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the binary messages of xTool Studio. The sheet *xTool devices* switches to it, and the chat fetches its scan with `fetch_c1_scan`.

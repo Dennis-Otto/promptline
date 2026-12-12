@@ -181,6 +181,21 @@ describe("the machine of new documents", () => {
       machine: "own-falcon",
     });
     assert.deepEqual(startDocument().artboard, { width: 615, height: 320 });
+    // The O1 prints, on a layer of its own; round a cup it names its machine, as the
+    // cup gives the size.
+    const [, , o1, , rotary] = MACHINES;
+    const onO1 = startDocument("de", o1);
+    assert.deepEqual(onO1.artboard, { width: 330, height: 420 });
+    assert.deepEqual(
+      onO1.layers.map((layer) => [layer.name, layer.process]),
+      [["Druck", "print-and-cut"]],
+    );
+    assert.deepEqual(startDocument("en", rotary).artboard, {
+      width: 314,
+      height: 150,
+      machine: "o1-rotary",
+    });
+    assert.equal(startDocument("en", rotary).layers[0]?.name, "Print");
   });
 });
 
@@ -195,6 +210,10 @@ describe("the setup of the first start", () => {
     assert.match(
       asking,
       /<option value="c1" selected>xTool C1 · Schneideplotter<\/option>/,
+    );
+    assert.match(
+      asking,
+      /<option value="o1-small">xTool O1 · Drucker, kleine Platte<\/option>/,
     );
     assert.match(
       asking,

@@ -364,6 +364,146 @@ describe("a project of xTool Studio", () => {
     assert.equal(on(320, 615, "x1").extId, "X1");
   });
 
+  it("has the O1 on its board or round a cup, printing what it can, as xTool's own projects of the O1 do", () => {
+    const on = (artboard: {
+      width: number;
+      height: number;
+      machine?: string;
+    }) => {
+      const document = applyAll(welcomeDocument(), [
+        { type: "set-artboard", artboard },
+        // A shape of the layer that prints, and a picture.
+        {
+          type: "update-layer",
+          id: "engrave",
+          patch: { process: "print-and-cut" },
+        },
+        {
+          type: "add-object",
+          layer: "engrave",
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Photo",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 10,
+            height: 5,
+            src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+          },
+        },
+      ]).document;
+      const files = unpack(documentXs(document, "Cup", 1000, ids).bytes);
+      const project = files["project.json"] as {
+        activeCanvasId: string;
+        activeDeviceId: string;
+      };
+      const device = files[`devices/device-${project.activeDeviceId}.json`] as
+        | undefined
+        | {
+            extId: string;
+            extName: string;
+            power: number[];
+            processing: Record<
+              string,
+              {
+                activeMode: string;
+                modes: Record<
+                  string,
+                  { data: Record<string, unknown>; ignoredDisplayIds: string[] }
+                >;
+              }
+            >;
+          };
+      const canvas = device?.processing[project.activeCanvasId];
+      const mode = canvas?.modes[canvas.activeMode];
+      const displays = (
+        files[`canvases/${project.activeCanvasId}/displays-0.json`] as {
+          displays: {
+            id: string;
+            name: string;
+            isFill?: boolean;
+            customData: { processingType?: string };
+          }[];
+        }
+      ).displays;
+      const profiles = (
+        files["profiles.json"] as {
+          profiles: Record<
+            string,
+            { processingType: string; values: Record<string, unknown> }
+          >;
+        }
+      ).profiles;
+      return {
+        device: [project.activeDeviceId, device?.extId, device?.extName],
+        power: device?.power,
+        mode: canvas?.activeMode,
+        data: mode?.data ?? {},
+        types: Object.fromEntries(
+          displays.map((each) => [
+            each.name,
+            each.customData.processingType ?? "none",
+          ]),
+        ),
+        filled: displays
+          .filter((each) => each.isFill)
+          .map((each) => each.name)
+          .sort(),
+        ignored: displays
+          .filter((each) => mode?.ignoredDisplayIds.includes(each.id))
+          .map((each) => each.name),
+        profiles: Object.values(profiles),
+      };
+    };
+    const large = on({ width: 330, height: 420 });
+    assert.deepEqual(large.device, ["DT002-1", "DT002", "O1 omni printer"]);
+    assert.deepEqual(large.power, [0]);
+    assert.equal(large.mode, "UV_PRINT");
+    // The shapes print filled where they have a fill; the frame, which the O1 can't
+    // cut, shows but stays out of the job.
+    assert.deepEqual(large.types, {
+      Frame: "none",
+      Photo: "BITMAP_PRINT",
+      Star: "VECTOR_PRINT",
+      Circle: "VECTOR_PRINT",
+      Title: "VECTOR_PRINT",
+    });
+    assert.deepEqual(large.ignored, ["Frame"]);
+    assert.ok(large.filled.includes("Star"));
+    assert.deepEqual(
+      [large.data.meshSize, large.data.frameWidth, large.data.frameHeight],
+      [1, 330, 420],
+    );
+    assert.equal(large.data.dpiAndPassNum, "720_720");
+    // White under the colour, as xTool's projects of the O1 start.
+    assert.deepEqual(large.profiles.map((each) => each.processingType).sort(), [
+      "BITMAP_PRINT",
+      "VECTOR_PRINT",
+    ]);
+    for (const profile of large.profiles) {
+      assert.equal(profile.values.inkMode, "WC");
+      assert.equal(profile.values["inkLayer-1"], 1);
+    }
+    const small = on({ width: 330, height: 122 });
+    assert.deepEqual(
+      [small.data.meshSize, small.data.frameWidth, small.data.frameHeight],
+      [2, 330, 122],
+    );
+    // Round a cup: the frame is the cup unrolled, as the artboard has it.
+    const cup = on({ width: 251.33, height: 95, machine: "o1-rotary" });
+    assert.equal(cup.mode, "ROTATE_ATTACHMENT");
+    assert.deepEqual(
+      [cup.data.frameWidth, cup.data.frameHeight, cup.data.meshSize],
+      [251.33, 95, undefined],
+    );
+    assert.equal(cup.data.fullWrapLayout, false);
+    // An artboard of the size that xTool Studio starts a cup with names no machine.
+    assert.equal(on({ width: 314, height: 150 }).mode, undefined);
+  });
+
   it("places what lies on the X1's bed where xTool Studio shows the same spot of its photo", () => {
     const square = applyAll(
       { ...createDocument({ width: 615, height: 320 }), layers: [] },

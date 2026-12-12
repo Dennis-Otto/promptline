@@ -1,5 +1,5 @@
 /**
- * The machines that a design is made for: the X1 and the C1 of xTool, which
+ * The machines that a design is made for: the X1, the O1 and the C1 of xTool, which
  * Promptline knows, and those of the user's own, which the settings keep. Each has its
  * working area, the finest detail that it makes and the lines per mm at which it
  * engraves a picture. An artboard names the machine whose working area it is, so that
@@ -9,7 +9,10 @@
 import type { Artboard, Process } from "./model.ts";
 
 export interface Machine {
-  /** "x1" and "c1" for those of xTool, "own-…" for one of the user's own. */
+  /**
+   * "x1", "c1" and the O1's "o1", "o1-small" and "o1-rotary" for those of xTool,
+   * "own-…" for one of the user's own.
+   */
   readonly id: string;
   readonly name: string;
   /** The working area, in mm, as the machine lies before the user: its width from left to right. */
@@ -25,6 +28,12 @@ export interface Machine {
   readonly linesPerMm: number;
   /** What it does: the processes that it offers, as xTool Studio maps them for it. */
   readonly processes: readonly Process[];
+  /**
+   * Whether it prints round an object that turns, such as a cup: its working area is
+   * then the surface of that object unrolled, which the artboard takes, so that no
+   * size of an artboard says that machine.
+   */
+  readonly rotary?: true;
 }
 
 /** Every process that a machine of the user's own offers: all, as Promptline can't tell. */
@@ -38,10 +47,42 @@ export const ALL_PROCESSES: readonly Process[] = [
 
 /**
  * The machines of xTool that Promptline is made for, with their working areas as
- * xTool gives them: the X1's and the 12-inch mat of the C1. The finest details are
- * starting values: the kerf of the X1's CO2 laser of about 0.1 mm, and about 0.5 mm
- * that the C1's blade still cuts cleanly. A test of the material tells better.
+ * xTool gives them: the X1's; the O1's on its large board, on its small board and round
+ * a cup on its rotary attachment, there the size that xTool Studio starts with before
+ * it measures the cup; and the 12-inch mat of the C1. The finest details are starting
+ * values: the kerf of the X1's CO2 laser of about 0.1 mm, the O1's ink at 720 dpi and
+ * about 0.5 mm that the C1's blade still cuts cleanly. A test of the material tells
+ * better.
  */
+/** What the O1 does: it prints, in colour and white; it cuts nothing. */
+export const O1_PROCESSES: readonly Process[] = [
+  "engrave-vector",
+  "engrave-raster",
+  "print-and-cut",
+];
+
+/** The O1 on each of its boards, as xTool Studio sizes them, and on its rotary attachment. */
+const O1_BOARDS: readonly Machine[] = [
+  ["o1", "xTool O1", 330, 420],
+  ["o1-small", "xTool O1 · small board", 330, 122],
+  ["o1-rotary", "xTool O1 · rotary", 314, 150],
+].map(([id, name, width, height]) => ({
+  id: id as string,
+  name: name as string,
+  width: width as number,
+  height: height as number,
+  finest: 0.1,
+  // 720 dpi, as xTool Studio prints by default.
+  linesPerMm: 28,
+  processes: O1_PROCESSES,
+  ...(id === "o1-rotary" ? { rotary: true as const } : {}),
+}));
+
+/** Whether a machine is the O1, on any of its boards. */
+export function isO1(machine: string | undefined): boolean {
+  return machine === "o1" || machine === "o1-small" || machine === "o1-rotary";
+}
+
 export const MACHINES: readonly Machine[] = [
   {
     id: "x1",
@@ -63,6 +104,7 @@ export const MACHINES: readonly Machine[] = [
     // A blade, a pen that presses a line, and ink.
     processes: ALL_PROCESSES,
   },
+  ...O1_BOARDS,
 ];
 
 /** The most machines of the user's own that the settings keep. */
@@ -158,7 +200,10 @@ export function machineOf(
     return allMachines(own).find((each) => each.id === artboard.machine);
   }
   return MACHINES.find(
-    (each) => each.width === artboard.width && each.height === artboard.height,
+    (each) =>
+      !each.rotary &&
+      each.width === artboard.width &&
+      each.height === artboard.height,
   );
 }
 

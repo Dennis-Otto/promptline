@@ -289,6 +289,9 @@ describe("a value typed into the inspector", () => {
       [
         ["machine:x1", false],
         ["machine:c1", false],
+        ["machine:o1", false],
+        ["machine:o1-small", false],
+        ["machine:o1-rotary", false],
         ["save-machine", undefined],
         ["swap", undefined],
         ["fit", undefined],
@@ -300,6 +303,12 @@ describe("a value typed into the inspector", () => {
       /<div class="actions"><button type="button" data-act="machine:x1" title="Die Zeichenfläche zum Arbeitsbereich des xTool X1 machen: 615 × 320 mm[^"]*" aria-pressed="false">X1<\/button>/,
     );
     assert.match(html, /data-act="machine:c1"[^>]*>C1<\/button>/);
+    // The O1 by its board, in the language of the window.
+    assert.match(
+      html,
+      /data-act="machine:o1-small" title="Die Zeichenfläche zum Arbeitsbereich des xTool O1 · kleine Platte machen: 330 × 122 mm[^"]*" aria-pressed="false">O1 · kleine Platte<\/button>/,
+    );
+    assert.match(html, /data-act="machine:o1-rotary"[^>]*>O1 · Drehaufsatz</);
     assert.doesNotMatch(html, /preset:|>A4<|>A3</);
     assert.match(
       html,
@@ -382,6 +391,9 @@ describe("a value typed into the inspector", () => {
       [
         ["machine:x1", true],
         ["machine:c1", false],
+        ["machine:o1", false],
+        ["machine:o1-small", false],
+        ["machine:o1-rotary", false],
       ],
     );
     assert.ok(!shown.actions?.some((action) => action.act === "save-machine"));
@@ -423,6 +435,9 @@ describe("a value typed into the inspector", () => {
       [
         ["machine:x1", false],
         ["machine:c1", false],
+        ["machine:o1", false],
+        ["machine:o1-small", false],
+        ["machine:o1-rotary", false],
         ["machine:own-1", true],
         ["remove-machine", undefined],
         ["swap", undefined],

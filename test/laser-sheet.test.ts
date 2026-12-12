@@ -82,6 +82,9 @@ describe("the list of the xTool devices", () => {
   it("names in the title bar the device that the drawing is set up for", () => {
     assert.equal(deviceButtonText("x1"), "xTool X1");
     assert.equal(deviceButtonText("c1", "de"), "xTool C1");
+    for (const board of ["o1", "o1-small", "o1-rotary"]) {
+      assert.equal(deviceButtonText(board), "xTool O1");
+    }
     // An artboard of no xTool device, or of a machine of the user's own.
     assert.equal(deviceButtonText(undefined), "xTool devices");
     assert.equal(deviceButtonText("shop-laser", "de"), "xTool-Geräte");

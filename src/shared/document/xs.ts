@@ -70,7 +70,65 @@ const PICTURE_PROCESSING: Readonly<Record<string, string>> = {
   FILL_VECTOR_ENGRAVING: "BITMAP_ENGRAVING",
   BITMAP_ENGRAVING: "BITMAP_ENGRAVING",
   INK_PRINT: "INK_PRINT",
+  VECTOR_PRINT: "BITMAP_PRINT",
+  BITMAP_PRINT: "BITMAP_PRINT",
 };
+
+/** How the O1 prints each process of Promptline: in colour and white, as it cuts nothing. */
+const O1_PROCESSING: Partial<Record<Process, string>> = {
+  "engrave-vector": "VECTOR_PRINT",
+  "engrave-raster": "BITMAP_PRINT",
+  "print-and-cut": "VECTOR_PRINT",
+};
+
+/**
+ * What the O1 prints by on its boards, as xTool's own projects of the O1 save it: a
+ * layer of white under the colour, at 720 dpi, the ink cured by the UV lamp at half its
+ * power. xTool Studio takes the board from `meshSize`, 1 the large one and 2 the small
+ * one, which must be the board that lies in the O1 when it prints.
+ */
+const O1_DATA = {
+  direction: 0,
+  curingDirection: 2,
+  curingPower: 50,
+  whiteEdgeReduction: 0.05,
+  whiteMixChannel: "WV",
+  whiteFixSliceNum: 1,
+  renderingIntent: "PERCEPTION",
+  optionalIccFileName: "default",
+  dpiAndPassNum: "720_720",
+  isSplit720dpi: true,
+  feathering: 100,
+  inkSavingMode: "cmyk",
+  paramTemplate: "official",
+  halfToningType: "FLOYD_TYPE",
+  highSpeedPrint: false,
+  imagePrinting: false,
+  zAxisSink: 2,
+  zAxisSinkDistant: 0.032,
+} as const;
+
+/**
+ * What a print of the O1 starts with, as in xTool's own projects: white, then colour,
+ * one layer of each, of hard white, with the varnish's finish that xTool Studio
+ * chooses; the user sets white and varnish there for the material.
+ */
+const O1_START = {
+  imageCorrection: false,
+  inkMode: "WC",
+  inkModeGroup: "normal",
+  fluorInkMode: "Vr",
+  whiteInkType: "HW",
+  printThickness: 0.5,
+  isRaised: false,
+  edgeChamfer: "vertical",
+  edgeWidth: 0.2,
+  cutAngle: 45,
+  glossType: "sandBlasting",
+  dynamicFields: {},
+  "inkLayer-1": 1,
+  "inkLayer-2": 1,
+} as const;
 
 /**
  * The machines of xTool whose working area the artboard presets have, as xTool Studio
@@ -104,18 +162,28 @@ export const XS_VALUES: Readonly<Record<string, Record<string, unknown>>> = {
     colorDensity: 100,
     processHead: "PRINTER",
   },
+  VECTOR_PRINT: O1_START,
+  BITMAP_PRINT: O1_START,
 };
 
-export const XS_MACHINES: readonly {
+export interface XsMachine {
   /** The id of the machine in Promptline, as an artboard names it. */
   readonly machine: string;
   readonly width: number;
   readonly height: number;
   readonly code: string;
   readonly extId: string;
+  /** The name of its extension in xTool Studio, where it isn't its id. */
+  readonly extName?: string;
   readonly mode: string;
   readonly processing: Partial<Record<Process, string>>;
-}[] = [
+  /** What its mode prints by, beside the size of its frame; none for the others. */
+  readonly data?: Readonly<Record<string, unknown>>;
+  /** Whether it prints round a cup, its frame the size of the artboard. */
+  readonly rotary?: true;
+}
+
+export const XS_MACHINES: readonly XsMachine[] = [
   {
     machine: "x1",
     width: 615,
@@ -140,7 +208,89 @@ export const XS_MACHINES: readonly {
       "print-and-cut": "INK_PRINT",
     },
   },
+  {
+    machine: "o1",
+    width: 330,
+    height: 420,
+    code: "DT002",
+    extId: "DT002",
+    extName: "O1 omni printer",
+    mode: "UV_PRINT",
+    processing: O1_PROCESSING,
+    data: { ...O1_DATA, meshSize: 1 },
+  },
+  {
+    machine: "o1-small",
+    width: 330,
+    height: 122,
+    code: "DT002",
+    extId: "DT002",
+    extName: "O1 omni printer",
+    mode: "UV_PRINT",
+    processing: O1_PROCESSING,
+    data: { ...O1_DATA, meshSize: 2 },
+  },
+  {
+    machine: "o1-rotary",
+    width: 314,
+    height: 150,
+    code: "DT002",
+    extId: "DT002",
+    extName: "O1 omni printer",
+    mode: "ROTATE_ATTACHMENT",
+    processing: O1_PROCESSING,
+    data: {
+      ...O1_DATA,
+      fullWrapLayout: false,
+      rotaryPrintExpandTop: 0,
+      rotaryPrintExpandBottom: 0,
+    },
+    rotary: true,
+  },
 ];
+
+/**
+ * The machine of xTool that an artboard is made for: the one that it names, or, where
+ * it names none, the one of its size, as an artboard of an older Promptline names
+ * none; round a cup only where named, as the cup gives the size.
+ */
+export function xsMachineOf(artboard: {
+  readonly width: number;
+  readonly height: number;
+  readonly machine?: string | undefined;
+}): XsMachine | undefined {
+  return artboard.machine === undefined
+    ? XS_MACHINES.find(
+        (each) =>
+          !each.rotary &&
+          each.width === artboard.width &&
+          each.height === artboard.height,
+      )
+    : XS_MACHINES.find((each) => each.machine === artboard.machine);
+}
+
+/**
+ * The machine of xTool of a project of xTool Studio, by its device and the mode of its
+ * canvas: the O1 by its board, or round a cup on its rotary attachment.
+ */
+export function xsMachineFrom(
+  device: { readonly extId?: unknown; readonly deviceCode?: unknown },
+  mode: unknown,
+  data: { readonly meshSize?: unknown },
+): XsMachine | undefined {
+  const all = XS_MACHINES.filter(
+    (each) => each.extId === device.extId || each.code === device.deviceCode,
+  );
+  return (
+    all.find((each) => each.mode === mode && each.rotary) ??
+    all.find(
+      (each) =>
+        each.mode === mode &&
+        (each.data?.meshSize ?? data.meshSize) === data.meshSize,
+    ) ??
+    all[0]
+  );
+}
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 
@@ -278,6 +428,10 @@ function display(
   id: string,
   processing: Partial<Record<Process, string>>,
 ): Record<string, unknown> | null {
+  // What the O1 prints, it prints filled as it is drawn, as an engraving of a fill.
+  const fills =
+    process === "engrave-vector" ||
+    (processing === O1_PROCESSING && process === "print-and-cut");
   const outlines = object.tabs
     ? tabbedPolylines(object, object.tabs)
     : polylines(object);
@@ -311,7 +465,7 @@ function display(
     .join(" ");
   // A filled engraving has the colour of its fill, which xTool Studio fills with the
   // colour of its line; any other the colour of its stroke.
-  const filled = process === "engrave-vector" && object.style.fill !== null;
+  const filled = fills && object.style.fill !== null;
   const color =
     (filled ? object.style.fill : object.style.stroke) ??
     object.style.fill ??
@@ -320,9 +474,7 @@ function display(
   // An engraving without a fill is a line, as xTool Studio engraves its outline.
   const typed = processing[process];
   const processingType =
-    typed && !filled && process === "engrave-vector"
-      ? (OUTLINED[typed] ?? typed)
-      : typed;
+    typed && !filled && fills ? (OUTLINED[typed] ?? typed) : typed;
   return {
     id,
     name: object.name,
@@ -406,12 +558,7 @@ export function documentXs(
   // objects only with a machine.
   const { artboard } = document;
   const machine =
-    (artboard.machine === undefined
-      ? XS_MACHINES.find(
-          (each) =>
-            each.width === artboard.width && each.height === artboard.height,
-        )
-      : XS_MACHINES.find((each) => each.machine === artboard.machine)) ??
+    xsMachineOf(artboard) ??
     (document.layers.some((layer) => layer.visible && layer.laser)
       ? XS_MACHINES[0]
       : undefined);
@@ -493,7 +640,9 @@ export function documentXs(
             moduleOf({ process, module: layer.module }, modules),
           );
         }
-        if (process === "none") {
+        // What a machine doesn't do, such as a cut on the O1, which prints only, stays
+        // out of the job, as nothing processes it.
+        if (process === "none" || (machine?.data && !processing[process])) {
           ignored.push(made.id as string);
         }
         if (
@@ -659,12 +808,15 @@ export function documentXs(
       id: deviceId,
       deviceCode: machine.code,
       extId: machine.extId,
-      extName: machine.extId,
-      // The X1 names the watts of its modules, as xTool Studio's own projects do.
+      extName: machine.extName ?? machine.extId,
+      // The X1 names the watts of its modules, as xTool Studio's own projects do; the
+      // O1 none, as its own do.
       power:
         machine.machine === "x1"
           ? LASER_MODULES.map((module) => Number.parseInt(module, 10))
-          : [],
+          : machine.data
+            ? [0]
+            : [],
       processing: {
         [canvasId]: {
           id: canvasId,
@@ -672,7 +824,16 @@ export function documentXs(
           modes: {
             [machine.mode]: {
               ignoredDisplayIds: ignored,
-              data: {},
+              // The frame of the O1, its board's or that of the cup unrolled.
+              data: machine.data
+                ? {
+                    ...machine.data,
+                    frameWidth: machine.rotary ? artboard.width : machine.width,
+                    frameHeight: machine.rotary
+                      ? artboard.height
+                      : machine.height,
+                  }
+                : {},
               profileRefs: profiles.map((profile) => profile.id),
               patches: {},
               bindings: profiles.map((profile) => ({

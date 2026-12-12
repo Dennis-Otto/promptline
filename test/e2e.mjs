@@ -4143,14 +4143,16 @@ async function steps(page, app) {
       document.querySelector("#panel-inspector .inspect-head span")
         ?.textContent === "321.5 × 320 mm",
   );
-  // Only the working areas of the X1 and the C1 stand as buttons, no sizes of paper.
+  // Only the working areas of the X1, the C1 and the O1's boards and cup stand as
+  // buttons, no sizes of paper.
   const artboardActions = await page.evaluate(() =>
     [...document.querySelectorAll("#panel-inspector [data-act]")]
       .map((button) => button.dataset.act)
       .filter((act) => /^(preset|machine):/.test(act)),
   );
   expect(
-    artboardActions.join() === "machine:x1,machine:c1",
+    artboardActions.join() ===
+      "machine:x1,machine:c1,machine:o1,machine:o1-small,machine:o1-rotary",
     `The artboard offers ${artboardActions.join()}`,
   );
   // The working area of the xTool C1, then of the X1, which the artboard then names;

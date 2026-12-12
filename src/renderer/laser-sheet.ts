@@ -48,7 +48,7 @@ import {
   meanHeight,
   type Point,
 } from "../shared/document/bed.ts";
-import { MACHINES, type Machine } from "../shared/document/machines.ts";
+import { isO1, MACHINES, type Machine } from "../shared/document/machines.ts";
 import type { ChosenMaterial } from "../shared/document/material-library.ts";
 import {
   chooseMaterialEdit,
@@ -385,7 +385,9 @@ export function deviceButtonText(
   const say = textOf(locale);
   return machine === "x1" || machine === "c1"
     ? say("laser.deviceNamed", { device: machine.toUpperCase() })
-    : say("laser.open");
+    : isO1(machine)
+      ? say("laser.deviceNamed", { device: "O1" })
+      : say("laser.open");
 }
 
 /** The plate that the sheet lasers, of a drawing of several: which, of how many, and what lies on it. */

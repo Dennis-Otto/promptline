@@ -1982,6 +1982,15 @@ describe("the page", () => {
       ),
     );
     assert.ok(rows.includes('<option value="engrave-vector" selected>Engrave'));
+    assert.ok(rows.includes('<option value="print-and-cut">Print &amp; cut'));
+    // On the O1, which only prints, what prints and cuts prints.
+    const onO1 = apply(document, {
+      type: "set-artboard",
+      artboard: { width: 330, height: 122 },
+    }).document;
+    assert.ok(
+      layerRows(onO1).includes('<option value="print-and-cut">Print</option>'),
+    );
     assert.ok(
       rows.includes(
         '<li class="layer hidden" data-layer="layer-1" draggable="true">',

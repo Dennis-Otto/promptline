@@ -78,6 +78,7 @@ import {
 } from "../shared/document/letters.ts";
 import {
   allMachines,
+  isO1,
   MACHINE_RANGES,
   MAX_OWN_MACHINES,
   type Machine,
@@ -487,9 +488,25 @@ export function readRepeat(
   return repeatProblem(repeat, 1) ? textOf(locale)("refused.repeat") : repeat;
 }
 
+/**
+ * The name of a machine in the language of the window: the O1's with its board, said
+ * so; the others' as they are named.
+ */
+export function machineName(
+  machine: Machine,
+  text: Text = textOf("en"),
+): string {
+  return isO1(machine.id)
+    ? text(`machine.${machine.id}` as MessageKey)
+    : machine.name;
+}
+
 /** The name of a machine on its button: that of xTool's without the brand. */
-export function machineLabel(machine: Machine): string {
-  return machine.name.replace(/^xTool /, "");
+export function machineLabel(
+  machine: Machine,
+  text: Text = textOf("en"),
+): string {
+  return machineName(machine, text).replace(/^xTool /, "");
 }
 
 /** The margin around the content when the artboard fits it, in mm. */
@@ -729,7 +746,10 @@ function artboardInspection(
   return {
     title: text("inspector.artboard"),
     detail: machine
-      ? text("inspector.sizeOn", { ...size, machine: machine.name })
+      ? text("inspector.sizeOn", {
+          ...size,
+          machine: machineName(machine, text),
+        })
       : text("inspector.size", size),
     fields: [
       field("artboardWidth", mm(width), "mm", text),
@@ -752,9 +772,9 @@ function artboardInspection(
       // user lasers on them, never on a size of paper.
       ...allMachines(own).map((each) => ({
         act: `machine:${each.id}`,
-        label: machineLabel(each),
+        label: machineLabel(each, text),
         hint: text("hint.machine", {
-          name: each.name,
+          name: machineName(each, text),
           width: mm(each.width),
           height: mm(each.height),
         }),

@@ -37,20 +37,26 @@ import {
 import type { Operation } from "./operations.ts";
 import { transformedPath } from "./path-data.ts";
 import { evenOdd } from "./winding.ts";
-import { XS_MACHINES } from "./xs.ts";
+import { type XsMachine, xsMachineFrom } from "./xs.ts";
 
 /**
  * The process of Promptline of each processing type of xTool Studio: those that
- * documentXs writes for the X1 and the C1, back to what they came from. A
- * print of the C1 is an engraving of Promptline, as documentXs makes it.
+ * documentXs writes for the X1, the O1 and the C1, back to what they came from. A
+ * print of the C1 is an engraving of Promptline, as documentXs makes it; a print of
+ * the O1, of a texture or a relief too, a print, of a bitmap a raster.
  */
 export const XS_PROCESSES: Readonly<Record<string, Process>> = {
   VECTOR_CUTTING: "cut",
   VECTOR_ENGRAVING: "score",
   FILL_VECTOR_ENGRAVING: "engrave-vector",
   BITMAP_ENGRAVING: "engrave-raster",
-  VECTOR_PRINT: "engrave-vector",
+  VECTOR_PRINT: "print-and-cut",
   BITMAP_PRINT: "engrave-raster",
+  VECTOR_TEXTURE_PRINT: "print-and-cut",
+  VECTOR_RELIEF_PRINT: "print-and-cut",
+  BITMAP_TEXTURE_PRINT: "engrave-raster",
+  BITMAP_RELIEF_PRINT: "engrave-raster",
+  APPAREL_PRINT: "print-and-cut",
   DQ_FINE_CUT: "cut",
   DQ_PRESS_LINE: "score",
   INK_PRINT: "engrave-vector",
@@ -106,6 +112,13 @@ function number(value: unknown, fallback = 0): number {
 }
 
 /** A string that isn't empty, or undefined. */
+/** A positive number of mm, or undefined. */
+function positive(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
@@ -390,9 +403,12 @@ export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
           /^devices\/device-.+\.json$/.test(name),
         );
   const device = (deviceName && read(files, deviceName)) || {};
-  const machine = XS_MACHINES.find(
-    (each) => each.extId === device.extId || each.code === device.deviceCode,
+  // The mode of the canvas, which says the board of the O1 or its rotary attachment.
+  const processing = record(record(device.processing)[canvasId]);
+  const data = record(
+    record(record(processing.modes)[String(processing.activeMode)]).data,
   );
+  const machine = xsMachineFrom(device, processing.activeMode, data);
   const { settings, ignored } = settingsOf(files, device, canvasId);
   // xTool Studio's canvas of the X1 begins where its overview camera's frame does.
   const [ox, oy] = machine?.machine === "x1" ? X1_ORIGIN : [0, 0];
@@ -453,7 +469,7 @@ export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
     take(display);
   }
   return {
-    document: documentOf(reads, canvas, machine, names),
+    document: documentOf(reads, canvas, machine, names, data),
     skipped: [...new Set(skipped)].map((kind) => {
       const count = skipped.filter((each) => each === kind).length;
       return count > 1 ? `${count} × ${kind}` : kind;
@@ -598,8 +614,10 @@ function objectOf(
 function documentOf(
   reads: readonly Read[],
   canvas: Json,
-  machine: (typeof XS_MACHINES)[number] | undefined,
+  machine: XsMachine | undefined,
   names: XsNames,
+  // The data of the mode of the canvas, with the frame round a cup.
+  frame: Json,
 ): Document {
   const objects: Record<Id, DrawObject> = {};
   const layers: {
@@ -676,9 +694,10 @@ function documentOf(
   });
   let artboard: Artboard;
   if (machine) {
+    // Round a cup, the frame that xTool Studio measured it as.
     artboard = {
-      width: machine.width,
-      height: machine.height,
+      width: (machine.rotary && positive(frame.frameWidth)) || machine.width,
+      height: (machine.rotary && positive(frame.frameHeight)) || machine.height,
       machine: machine.machine,
     };
   } else {
