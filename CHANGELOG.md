@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.22.0](https://github.com/Dennis-Otto/promptline/compare/v1.21.1...v1.22.0) (2026-12-13)
+
+
+### Features
+
+* zoom in the pictures that the phone shows large ([#430](https://github.com/Dennis-Otto/promptline/issues/430)) ([d4c977e](https://github.com/Dennis-Otto/promptline/commit/d4c977e50833991fa8f986d184dfc6c0860cd93e))
+
 ## [1.21.1](https://github.com/Dennis-Otto/promptline/compare/v1.21.0...v1.21.1) (2026-12-13)
 
 ### Bug fixes
