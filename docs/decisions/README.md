@@ -47,3 +47,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0381](0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md) | The O1 is only read, and its board comes from xTool Studio | accepted |
 | [0384](0384-promptline-builds-the-plates-in-3d-in-solidcraft.md) | Promptline builds the plates in 3D in SolidCraft, checks the model against them, and reads changes back | accepted |
 | [0440](0440-the-photo-and-the-material-found-show-by-two-toggles-and-a-removal-takes-them-out.md) | The photo and the material found on it show by two toggles of the window, and a removal takes them out | accepted |
+| [0453](0453-an-answer-of-the-agent-goes-back-as-one-step-with-what-came-after-it.md) | An answer of the agent goes back as one step, with what came after it | accepted |
