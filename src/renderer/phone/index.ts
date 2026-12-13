@@ -47,6 +47,7 @@ import {
   plateInView,
   plateNamePlaces,
   plateNamesHtml,
+  plateView,
   projectsHtml,
   type Spot,
   savedPictureName,
@@ -59,6 +60,7 @@ import {
   typedCode,
   type View,
   type Viewed,
+  viewBetween,
   viewBoxOf,
   zoomView,
 } from "./view.ts";
@@ -80,6 +82,10 @@ const drawing = $<SVGSVGElement>("#drawing");
 const plateNames = $<HTMLElement>("#canvas .plate-names");
 /** The canvas whose plates the names over it are of, which they stand over as it zooms. */
 let named: PhoneCanvas | null = null;
+/** The plate, counted from 0, that the window shows, whose name the phone marks. */
+let platePicked = 0;
+/** Counts the glides of the view, so that a newer one, or a finger, ends the one before. */
+let gliding = 0;
 const replies = $<HTMLElement>("#replies");
 const pairSection = $<HTMLElement>("#pair");
 const pairForm = $<HTMLFormElement>("#pair-form");
@@ -346,7 +352,43 @@ function placeCanvas() {
 /** The names of the plates of a canvas over it, or none, as while it shows how it looks lasered. */
 function showPlateNames(shown: PhoneCanvas | null) {
   named = shown;
-  plateNames.innerHTML = shown ? plateNamesHtml(shown, text) : "";
+  plateNames.innerHTML = shown ? plateNamesHtml(shown, text, platePicked) : "";
+}
+
+/**
+ * The view glides to the plate that the window shows, as it does in the window when
+ * the user or the agent chooses another, so that the user watches it on the phone too.
+ */
+function glideToPlate(at: number) {
+  const size = box();
+  if (!canvas || !view || size.width === 0 || (canvas.plates ?? 1) <= at) {
+    return;
+  }
+  const from = view;
+  const to = plateView(size, canvas, at);
+  gliding += 1;
+  const mine = gliding;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    view = to;
+    placeCanvas();
+    showPicks();
+    return;
+  }
+  const start = performance.now();
+  const step = (now: number) => {
+    if (mine !== gliding) {
+      return;
+    }
+    const share = Math.min(1, (now - start) / 260);
+    view = viewBetween(from, to, share);
+    placeCanvas();
+    if (share < 1) {
+      requestAnimationFrame(step);
+    } else {
+      showPicks();
+    }
+  };
+  requestAnimationFrame(step);
 }
 
 function take(part: Partial<PhoneState>) {
@@ -370,9 +412,20 @@ function take(part: Partial<PhoneState>) {
     }
   }
   if (part.extras) {
+    const first = extras === null;
     extras = part.extras;
     showTurn();
     liveView.take(extras.live);
+    // Another plate shown in the window: its name marked, and the view glides to it.
+    const plate = extras.plate ?? 0;
+    if (plate !== platePicked) {
+      platePicked = plate;
+      showPlateNames(named);
+      placeCanvas();
+      if (!first) {
+        glideToPlate(plate);
+      }
+    }
   }
   if (part.canvas) {
     const resized =
@@ -1309,6 +1362,8 @@ const spotOf = (event: MouseEvent): Spot => {
   return [event.clientX - rect.left, event.clientY - rect.top];
 };
 drawing.addEventListener("pointerdown", (event) => {
+  // A finger takes the view: it ends a glide to a plate.
+  gliding += 1;
   drawing.setPointerCapture(event.pointerId);
   touching.set(event.pointerId, spotOf(event));
   start = view ? { view, spots: new Map(touching) } : null;
@@ -1378,6 +1433,7 @@ drawing.addEventListener(
   "wheel",
   (event) => {
     event.preventDefault();
+    gliding += 1;
     if (view) {
       view = zoomView(view, spotOf(event), Math.exp(-event.deltaY / 300));
       placeCanvas();

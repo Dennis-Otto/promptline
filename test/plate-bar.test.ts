@@ -7,6 +7,8 @@ import {
   plateInView,
   plateNamePlaces,
   plateNamesHtml,
+  plateView,
+  viewBetween,
 } from "../src/renderer/phone/view.ts";
 import {
   plateBarHtml,
@@ -18,7 +20,7 @@ import {
   plateWhat,
   wheelAcross,
 } from "../src/renderer/plate-bar.ts";
-import { plateSpaces } from "../src/shared/document/model.ts";
+import { plateCorner, plateSpaces } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -260,7 +262,7 @@ describe("the plates on the phone", () => {
     const { across, down } = plateSpaces(drawing.artboard);
     assert.equal(
       plateNamesHtml(canvas, textOf("de")),
-      '<span class="plate-tag">Platte 1</span><span class="plate-tag">Platte 2 · Oak &lt;1&gt;</span><span class="plate-tag">Platte 3</span><span class="plate-tag">Platte 4</span>',
+      '<span class="plate-tag" aria-current="true">Platte 1</span><span class="plate-tag">Platte 2 · Oak &lt;1&gt;</span><span class="plate-tag">Platte 3</span><span class="plate-tag">Platte 4</span>',
     );
     // In pixels of the canvas on the screen: each at the corner of its plate, as wide
     // as the plate and the space beside it.
@@ -295,5 +297,50 @@ describe("the plates on the phone", () => {
     assert.equal(at(width / 2, height / 2), 0);
     assert.equal(at(width + across + 10, 10), 1);
     assert.equal(at(10, height + down + 10), 3);
+  });
+});
+
+describe("the plate that the window shows, on the phone", () => {
+  const drawing = applyAll(welcomeDocument(), [
+    { type: "set-plates", plates: 5, names: ["", "Oak"] },
+  ]).document;
+  const canvas = phoneCanvas(drawing);
+
+  it("marks the name of the plate that the window shows", () => {
+    const tags = plateNamesHtml(canvas, textOf("en"), 1);
+    assert.equal(tags.match(/aria-current/g)?.length, 1);
+    assert.match(
+      tags,
+      /<span class="plate-tag" aria-current="true">Plate 2 · Oak<\/span>/,
+    );
+  });
+
+  it("glides to the plate shown, whole in the middle with room for its name", () => {
+    const box = { width: 400, height: 300 };
+    const { width, height } = drawing.artboard;
+    const view = plateView(box, canvas, 4);
+    const [left, top] = plateCorner(drawing.artboard, 4);
+    // The plate fills the box but the margins and the room above for its name.
+    assert.equal(
+      view.scale,
+      Math.min((400 - 32) / width, (300 - 32 - 16) / height),
+    );
+    const onScreen = {
+      x: view.x + left * view.scale,
+      y: view.y + top * view.scale,
+    };
+    assert.ok(Math.abs(onScreen.x * 2 + width * view.scale - 400) < 1e-9);
+    assert.ok(Math.abs(onScreen.y * 2 + height * view.scale - 316) < 1e-9);
+    // On its way fast at first, its zoom by the same factor each moment; there at the end.
+    const from = { scale: 1, x: 0, y: 0 };
+    const to = { scale: 4, x: -100, y: 40 };
+    assert.deepEqual(viewBetween(from, to, 0), from);
+    assert.deepEqual(viewBetween(from, to, 1), to);
+    assert.deepEqual(viewBetween(from, to, 2), to);
+    assert.deepEqual(viewBetween(from, to, -1), from);
+    const half = viewBetween(from, to, 0.5);
+    assert.equal(half.scale, 4 ** 0.875);
+    assert.equal(half.x, -87.5);
+    assert.equal(half.y, 35);
   });
 });

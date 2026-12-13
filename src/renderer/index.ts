@@ -1727,17 +1727,20 @@ function seePlates(shown: Document) {
 /**
  * Shows a plate, which xTool Studio then opens, and the view glides to it; or, from
  * its name over the canvas, makes it the plate shown where the view stays, so that a
- * second click of a double click finds the name where it was.
+ * second click of a double click finds the name where it was. A plate that the agent
+ * showed, the main process knows already, and its tool moved the photo of the bed.
  */
-function showPlate(at: number, glideTo = true) {
+function showPlate(at: number, glideTo = true, byAgent = false) {
   if (!current) {
     return;
   }
   plateShown = Math.min(Math.max(at, 0), platesOf(current) - 1);
-  void window.app.plate(plateShown);
+  if (!byAgent) {
+    void window.app.plate(plateShown);
+  }
   // The photo of the bed or the scan, with what was found on it, follows the plate
   // chosen, as the material for it lies in the laser; the live picture does by itself.
-  if (current.bed && bedPlate(current) !== plateShown) {
+  if (!byAgent && current.bed && bedPlate(current) !== plateShown) {
     void commit({
       label: `Move the bed photo to plate ${plateShown + 1}`,
       operations: [
@@ -1763,6 +1766,26 @@ function showPlate(at: number, glideTo = true) {
     );
   }
   repaint();
+}
+// A plate that the agent shows, as the user's click on it does: the view glides to it,
+// so that the user watches where the agent works. One that the drawing doesn't take
+// yet waits for the step that adds it.
+let plateComing: number | null = null;
+window.app.onPlateShown((at) => {
+  if (current && at < platesOf(current)) {
+    plateComing = null;
+    showPlate(at, true, true);
+  } else {
+    plateComing = at;
+  }
+});
+/** The plate that the agent showed before the step that adds it came, once it came. */
+function showPlateComing(shown: Document) {
+  if (plateComing !== null && plateComing < platesOf(shown)) {
+    const at = plateComing;
+    plateComing = null;
+    showPlate(at, true, true);
+  }
 }
 plateBar.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>("button");
@@ -2300,6 +2323,7 @@ function paint(shown: Document) {
   current = shown;
   seeVariants(shown);
   seePlates(shown);
+  showPlateComing(shown);
   showDeviceButton();
   if (pendingText && shown.objects[pendingText]) {
     selection = [pendingText];

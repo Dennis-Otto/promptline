@@ -172,6 +172,12 @@ export interface PhoneExtras {
   };
   /** The recipes of the chat and the user's templates, which a tap runs. */
   readonly shortcuts: readonly PhoneShortcut[];
+  /**
+   * The plate, counted from 0, that the window shows, which the phone marks and
+   * glides to as it changes, by a click in the window or by the agent; the first
+   * where it says none.
+   */
+  readonly plate?: number;
 }
 
 /** A recipe of the chat or a template of the library, with the fields that it asks for and their values where it has some. */
