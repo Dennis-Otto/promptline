@@ -6552,6 +6552,8 @@ describe("the pictures of the chat in the app", () => {
             ),
           ),
       );
+      // A phone that comes while it runs sees its row.
+      assert.equal((await phone.extras()).jobs?.[0]?.id, id);
       assert.deepEqual(await act({ type: "cancel-pictures", id }), {
         ok: true,
       });

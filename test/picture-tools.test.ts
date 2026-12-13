@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  PLACEHOLDER_URL,
+  TOOLS,
+  type Workspace,
+} from "../src/main/mcp/tools.ts";
 import { PictureJobs } from "../src/main/picture-jobs.ts";
 import type { PictureOptions } from "../src/main/pictures.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -419,6 +423,42 @@ describe("the tools of the pictures of the chat", () => {
     assert.equal(first?.from.length, 2);
     assert.equal(first?.from[1], url(png(2, 2)));
     assert.match(first?.prompt ?? "", /a woodcut fox|style/i);
+  });
+
+  it("fill the placeholder with the first draft that comes, while the others still run", async () => {
+    const history = withPicture();
+    const pictureJobs = new PictureJobs(() => {});
+    let later: (() => void) | undefined;
+    const workspace: Workspace = {
+      history,
+      client: "codex",
+      changed: () => {},
+      pictureJobs,
+      attachment: chat({
+        "/codex/one.png": png(6, 4),
+        "/codex/two.png": png(6, 4),
+      }),
+      generate: (_prompt, _count, _from, _framed, options) =>
+        new Promise((resolve) => {
+          options?.run?.landed(["/codex/one.png"]);
+          later = () =>
+            resolve({ files: ["/codex/one.png", "/codex/two.png"] });
+        }),
+    };
+    const { job, placeholder } = (await run(workspace, "generate_pictures", {
+      prompt: "two foxes",
+      count: 2,
+      place: { x: 0, y: 0, width: 60 },
+    })) as { job: string; placeholder: string };
+    // The first draft is there: the placeholder shows it, before the job ends.
+    const shown = history.document.objects[placeholder];
+    assert.ok(shown?.kind === "image");
+    assert.notEqual(shown.src, PLACEHOLDER_URL);
+    assert.equal(shown.src, url(png(6, 4)));
+    later?.();
+    assert.deepEqual(await pictureJobs.wait(job), {
+      files: ["/codex/one.png", "/codex/two.png"],
+    });
   });
 
   it("make a picture larger and sharp through the window, as one step", async () => {
