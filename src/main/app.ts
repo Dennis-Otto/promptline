@@ -89,7 +89,12 @@ import {
   type Settings,
   startMachineOf,
 } from "../shared/settings.ts";
-import { pngSize, sketchNoteOf, withSketches } from "../shared/sketch.ts";
+import {
+  pngSize,
+  type SentSketch,
+  sketchNoteOf,
+  withSketches,
+} from "../shared/sketch.ts";
 import { pageView } from "./agent-view.ts";
 import {
   autoModel,
@@ -1661,6 +1666,30 @@ export function startApp(
     // The chat of the project, which its file keeps: each message and each event of the
     // agent, and the session of Claude Code to go on with.
     let chatLog: ChatLog = EMPTY_CHAT;
+    /**
+     * The sketches drawn in the chat among the files of a message, each by the path
+     * that the agent reads it at: its note, its size in pixels, and the picture of the
+     * chat that it marks up, as the chat names it.
+     */
+    const sketchesOf = (
+      files: readonly Attachment[],
+      paths: readonly string[],
+    ): SentSketch[] =>
+      files.flatMap((file, at) => {
+        const note = sketchNoteOf(file.sketch);
+        if (!note) {
+          return [];
+        }
+        const picture = shownPictures.named(note.picture, chatLog);
+        return [
+          {
+            path: paths[at] as string,
+            note,
+            size: pngSize(file.data),
+            ...(picture ? { picture } : {}),
+          },
+        ];
+      });
     // The steps of the last turn of the agent and its client, which the window or a
     // phone keeps or takes back; none once the chat goes on, or goes with its tab.
     let openTurn: { count: number; client: "Claude Code" | "Codex" } | null =
@@ -1915,12 +1944,7 @@ export function startApp(
           steering.agent === "claude"
             ? withShownAttachments(referred, paths, blocks.length)
             : withAttachments(referred, paths),
-          files.flatMap((file, at) => {
-            const note = sketchNoteOf(file.sketch);
-            return note
-              ? [{ path: paths[at] as string, note, size: pngSize(file.data) }]
-              : [];
-          }),
+          sketchesOf(files, paths),
         );
         const pictures = paths.filter(isPicture);
         steering.steers.add({
@@ -2126,13 +2150,9 @@ export function startApp(
         // with answers for the user to send next.
         const language =
           languageNote(messageLanguage(prompt, locale)) + REPLIES_NOTE;
-        // The sketches drawn in the chat, with where each lies on the artboard.
-        const sketches = files.flatMap((file, at) => {
-          const note = sketchNoteOf(file.sketch);
-          return note
-            ? [{ path: own[at] as string, note, size: pngSize(file.data) }]
-            : [];
-        });
+        // The sketches drawn in the chat, with where each lies on the artboard or
+        // which picture of the chat it marks up.
+        const sketches = sketchesOf(files, own);
         let message =
           missed +
           withLinks(
