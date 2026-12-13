@@ -15836,7 +15836,8 @@ async function depthSteps(page, app) {
  * rows need all of them.
  */
 async function wholeChat(page) {
-  await page.click('[data-panel="chat"]');
+  // By the page, as a sheet such as that of the phone may lie over the tab.
+  await page.$eval('[data-panel="chat"]', (tab) => tab.click());
   const drawn = await page.evaluate(async () => {
     const messages = document.querySelector("#messages");
     const first = () =>
