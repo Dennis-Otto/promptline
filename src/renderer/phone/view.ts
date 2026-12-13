@@ -408,6 +408,19 @@ export function plateFrame(canvas: PhoneCanvas, at: number): SketchFrame {
   return { x, y, width: canvas.width, height: canvas.height };
 }
 
+/** The plate that the photo of the bed lies under, counted from 0, by its middle; the first without a photo. */
+export function photoPlate(canvas: PhoneCanvas): number {
+  const { photo } = canvas;
+  return photo
+    ? plateUnder(
+        canvas,
+        canvas.plates ?? 1,
+        photo.x + photo.width / 2,
+        photo.y + photo.height / 2,
+      )
+    : 0;
+}
+
 /** The plate that the middle of the view shows, counted from 0, which a sketch takes first. */
 export function plateInView(
   view: View,

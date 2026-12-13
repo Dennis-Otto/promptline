@@ -387,6 +387,11 @@ export class GifPlayer {
     return this.#at;
   }
 
+  /** How many frames the animation has. */
+  get frames(): number {
+    return this.#gif.frames.length;
+  }
+
   get playing(): boolean {
     return this.#playing;
   }

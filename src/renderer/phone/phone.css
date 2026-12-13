@@ -1284,6 +1284,7 @@ body[data-paired="false"] .tabs {
 }
 
 .viewer-find,
+.viewer-draw,
 .viewer-save {
   display: inline-flex;
   align-items: center;
@@ -1529,6 +1530,30 @@ body[data-paired="false"] .tabs {
   height: auto;
   touch-action: none;
 }
+/* The field of a text or of the value of a dimension, where it is typed on the paper. */
+.sketch-type {
+  position: absolute;
+  min-width: 9em;
+  margin: 0;
+  padding: 2px 6px;
+  border: 1.5px solid var(--accent);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 92%);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  transform: translateY(-50%);
+  field-sizing: content;
+}
+.sketch-type.centred {
+  transform: translate(-50%, -50%);
+}
+.sketch-type::placeholder {
+  color: #8e8e93;
+}
+.sketch-type[hidden] {
+  display: none;
+}
 .sketch-foot {
   display: flex;
   flex-wrap: wrap;
@@ -1545,7 +1570,7 @@ body[data-paired="false"] .tabs {
   color: var(--text);
   font: inherit;
 }
-/* Which plate shows behind the sketch, of a drawing of several. */
+/* What shows behind the sketch: a plate of several, the photo of the bed, or a picture of the chat. */
 .sketch-place {
   height: 34px;
   max-width: 100%;
