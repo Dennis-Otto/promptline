@@ -1,6 +1,12 @@
 /* The look of the window, after Apple's Human Interface Guidelines
    (docs/decisions/0028-the-window-follows-apples-human-interface-guidelines.md):
-   the canvas as the content, and controls of a translucent material above it. */
+   the canvas as the content, and controls of a translucent material above it.
+
+   The rules for one kind of element, such as a button inside something, come lighter
+   first, as Biome's noDescendingSpecificity asks: a state or a condition, such as
+   :hover, :disabled or :not(), or the element inside a :has(), goes in :where(),
+   which weighs nothing, so that the rule weighs what the other rules of its part do
+   and wins by coming after them. */
 
 :root {
   color-scheme: light dark;
@@ -96,15 +102,6 @@ body {
 #canvas-software,
 #canvas-picture {
   pointer-events: none;
-}
-
-/*
- * Once software draws on its layer, the canvas below still shows the last picture that
- * WebGL drew, which would cover the live video where the drawing leaves its frame clear:
- * the canvas shows nothing then, and still takes every event of the pointer.
- */
-#canvas:has(~ #canvas-software) {
-  opacity: 0;
 }
 
 /* A failure as the page starts, above the canvas that couldn't start. */
@@ -203,8 +200,8 @@ button:where(:disabled) {
   text-align: left;
 }
 
-:where(.variables-menu) button:hover,
-:where(.variables-menu) button:focus-visible,
+:where(.variables-menu) button:where(:hover),
+:where(.variables-menu) button:where(:focus-visible),
 :where(.variables-menu) button[aria-selected="true"] {
   background: var(--accent);
   color: white;
@@ -238,7 +235,7 @@ button:where(:disabled) {
   text-align: left;
 }
 
-:where(.font-menu) button:hover,
+:where(.font-menu) button:where(:hover),
 :where(.font-menu) button[aria-selected="true"] {
   background: var(--fill);
 }
@@ -504,6 +501,13 @@ body.sidebar-hidden #sidebar {
 .segmented button[aria-selected="true"] {
   background: var(--material-solid);
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+/* A name that is too long for its tab ends in an ellipsis rather than leaving it. */
+.segmented :where(button) span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .panel {
@@ -1227,6 +1231,12 @@ body.thinking .working {
   outline-offset: -1px;
 }
 
+/* In a field of the inspector, at its right edge, in room that the field keeps. */
+.field:has(> .stepper) {
+  position: relative;
+  padding-right: 24px;
+}
+
 .field-color,
 .field:has(input[name="strokeWidth"]) {
   grid-column: 1 / -1;
@@ -1676,7 +1686,7 @@ body[data-guide-drag="x"] {
   font-weight: 500;
 }
 
-:is(#alert, #confirm) .alert-buttons button.default:hover {
+:is(#alert, #confirm) .alert-buttons button.default:where(:hover) {
   filter: brightness(1.08);
 }
 
@@ -1914,7 +1924,7 @@ body[data-guide-drag="x"] {
 }
 
 #panel-inspector .gradient-kind button,
-#panel-inspector .gradient-tools button:not(.swatch) {
+#panel-inspector .gradient-tools button:where(:not(.swatch)) {
   height: 26px;
   padding: 0 10px;
   background: var(--fill);
@@ -2071,11 +2081,11 @@ body[data-guide-drag="x"] {
 }
 
 /* The words of a text take the full width of the inspector. */
-#panel-inspector .field:has(input[name="text"]) {
+#panel-inspector .field:has([name="text"]:where(input)) {
   grid-column: 1 / -1;
 }
 
-#panel-inspector .field:has(input[name="x"]) {
+#panel-inspector .field:has([name="x"]:where(input)) {
   grid-column: 1;
 }
 
@@ -2410,8 +2420,8 @@ dialog.previews {
   color: var(--text);
 }
 
-#icon-sheet .icon-grid button:hover,
-#icon-sheet .icon-grid button:focus-visible {
+#icon-sheet .icon-grid button:where(:hover),
+#icon-sheet .icon-grid button:where(:focus-visible) {
   background: var(--accent);
   color: white;
 }
@@ -2532,7 +2542,7 @@ dialog.previews {
   color: white;
 }
 
-#template-sheet .alert-buttons button:disabled {
+#template-sheet .alert-buttons button:where(:disabled) {
   opacity: 0.5;
 }
 
@@ -2579,7 +2589,7 @@ dialog.previews {
   border-color: var(--accent);
 }
 
-#template-sheet .template-tile > span:not(.template-actions),
+#template-sheet .template-tile > span:where(:not(.template-actions)),
 #template-sheet .template-tile > input {
   min-width: 0;
   overflow: hidden;
@@ -2676,7 +2686,7 @@ dialog.previews {
   color: var(--text-secondary);
 }
 
-#panel-inspector .align button:hover {
+#panel-inspector .align button:where(:hover) {
   background: var(--fill);
   color: var(--text);
 }
@@ -2907,8 +2917,8 @@ body.resizing-sidebar {
 }
 
 /* The total stands out, under a line. */
-#panel-inspector .price dt:last-of-type,
-#panel-inspector .price dd:last-of-type {
+#panel-inspector .price dt:where(:last-of-type),
+#panel-inspector .price dd:where(:last-of-type) {
   padding-top: 4px;
   border-top: 1px solid var(--separator);
   font-weight: 600;
@@ -2939,13 +2949,6 @@ body.resizing-sidebar {
   white-space: nowrap;
   pointer-events: none;
   translate: -50% -50%;
-}
-
-/* A name that is too long for its tab ends in an ellipsis rather than leaving it. */
-.segmented button span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* A sidebar of the usual width names the open tab alone, the others by their icons. */
@@ -3018,8 +3021,8 @@ body.resizing-sidebar {
   text-align: start;
 }
 
-#history .step button:hover,
-#history .checkpoint button:hover {
+#history .step button:where(:hover),
+#history .checkpoint button:where(:hover) {
   background: var(--fill);
 }
 
@@ -3094,7 +3097,7 @@ body.resizing-sidebar {
   text-align: start;
 }
 
-#features.list .feature button:hover {
+#features.list .feature button:where(:hover) {
   background: var(--fill);
 }
 
@@ -3208,7 +3211,7 @@ body.resizing-sidebar {
   color: var(--text-secondary);
 }
 
-.composer .attach:hover {
+.composer .attach:where(:hover) {
   background: var(--fill-hover);
 }
 
@@ -4542,8 +4545,8 @@ body.resizing-sidebar {
   transition: opacity 0.15s ease;
 }
 
-#panel-chat .picture:hover .picture-download,
 #panel-chat .picture-download:focus-visible,
+#panel-chat .picture:hover .picture-download,
 #panel-chat .picture-download[data-done] {
   opacity: 1;
 }
@@ -5046,8 +5049,8 @@ svg.start-icon {
   opacity: 0;
 }
 
-#start-page .start-list li:hover .start-remove,
-#start-page .start-remove:focus-visible {
+#start-page .start-remove:focus-visible,
+#start-page .start-list li:hover .start-remove {
   opacity: 1;
 }
 
@@ -5196,8 +5199,8 @@ body.thinking .quick-actions {
   opacity: 0;
 }
 
-.message.user:hover .save-recipe,
-.message .save-recipe:focus-visible {
+.message .save-recipe:focus-visible,
+.message.user:hover .save-recipe {
   opacity: 1;
 }
 
@@ -5434,7 +5437,7 @@ body.thinking .quick-actions {
   display: none;
 }
 
-#series-sheet .series-option > span:first-child {
+#series-sheet .series-option > span:where(:first-child) {
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -6137,6 +6140,43 @@ body.thinking .quick-actions {
   line-height: 1.35;
 }
 
+/* The adjustments of an engraved picture: a row for each, its name, its slider and its
+   number to type, and Reset below. */
+#panel-inspector .adjust {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+#panel-inspector .adjust .title {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .adjust-field {
+  display: grid;
+  grid-template-columns: 6.5em 1fr 3.5em;
+  gap: 8px;
+}
+
+#panel-inspector .adjust-field input[type="range"] {
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#panel-inspector .adjust-field input:not([type="range"]) {
+  min-width: 0;
+}
+
+#panel-inspector .adjust .actions {
+  margin-top: 0;
+}
+
+#panel-inspector .adjust .actions button:disabled {
+  opacity: 0.45;
+}
+
 /* The MCP clients below the settings: a row each, the token of a new one shown once. */
 #settings #mcp-clients .mcp-hint {
   margin: 0 0 8px;
@@ -6495,43 +6535,6 @@ body.thinking .quick-actions {
   max-height: 240px;
 }
 
-/* The adjustments of an engraved picture: a row for each, its name, its slider and its
-   number to type, and Reset below. */
-#panel-inspector .adjust {
-  display: grid;
-  gap: 6px;
-  margin-top: 12px;
-}
-
-#panel-inspector .adjust .title {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
-#panel-inspector .adjust-field {
-  display: grid;
-  grid-template-columns: 6.5em 1fr 3.5em;
-  gap: 8px;
-}
-
-#panel-inspector .adjust-field input[type="range"] {
-  min-width: 0;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-#panel-inspector .adjust-field input:not([type="range"]) {
-  min-width: 0;
-}
-
-#panel-inspector .adjust .actions {
-  margin-top: 0;
-}
-
-#panel-inspector .adjust .actions button:disabled {
-  opacity: 0.45;
-}
-
 /* The sheet Compare: the methods side by side in tiles, four in a row where the window
    is wide enough, each with its name below and a ring until it is ready. */
 #compare-sheet {
@@ -6813,12 +6816,6 @@ body.confirm-window {
   opacity: 0.5;
 }
 
-/* In a field of the inspector, at its right edge, in room that the field keeps. */
-.field:has(> .stepper) {
-  position: relative;
-  padding-right: 24px;
-}
-
 .field > .stepper {
   position: absolute;
   top: 0;
@@ -6945,6 +6942,15 @@ svg.sheet-font-icon {
 #canvas:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/*
+ * Once software draws on its layer, the canvas below still shows the last picture that
+ * WebGL drew, which would cover the live video where the drawing leaves its frame clear:
+ * the canvas shows nothing then, and still takes every event of the pointer.
+ */
+#canvas:has(~ #canvas-software) {
+  opacity: 0;
 }
 
 /* The sheet of the phone: whether phones of the home network reach the app, the QR
@@ -7464,8 +7470,8 @@ body.sidebar-hidden #statusbar {
   color: white;
 }
 
-.material-button:disabled,
-.material-add-preset:disabled {
+.material-button:where(:disabled),
+.material-add-preset:where(:disabled) {
   opacity: 0.5;
 }
 
@@ -8403,14 +8409,14 @@ button.live-camera[aria-pressed="true"] {
     visibility 0.15s;
 }
 
+#panel-chat .chat-to-end:hover {
+  background: var(--fill-hover);
+}
+
 #panel-chat .chat-end[data-shown] .chat-to-end {
   opacity: 1;
   visibility: visible;
   translate: -50% 0;
-}
-
-#panel-chat .chat-to-end:hover {
-  background: var(--fill-hover);
 }
 
 #panel-chat .chat-to-end .lucide-arrow-down {
