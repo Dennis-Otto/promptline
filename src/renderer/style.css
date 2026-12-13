@@ -1646,6 +1646,11 @@ body[data-guide-drag="x"] {
   color: var(--text-secondary);
 }
 
+/* A detail of several lines, as the differences of a 3D model, keeps its lines. */
+#alert-detail {
+  white-space: pre-line;
+}
+
 .alert-buttons {
   display: flex;
   gap: 8px;
@@ -4237,6 +4242,70 @@ body.resizing-sidebar {
 /* The new pictures of Codex in the chat: a heading that asks to choose one, one large
    over its numbered thumbnails, with arrows, Use This One, and quieter buttons that
    place it as it is or keep it. Once chosen, it folds to the picture chosen. */
+/* Views of the 3D model: what they show, then each picture or animation, whole. */
+.messages .views {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.views .views-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.views .view {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+.views .view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The tempo under an animation, in the chat and large in the sheet of the pictures:
+   Play or Pause, the slider from ¼× to 4×, and the tempo it plays at. */
+.gif-tempo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 640px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.gif-tempo .gif-play {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.gif-tempo .gif-speed {
+  flex: 1;
+  min-width: 60px;
+  max-width: 220px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.gif-tempo .gif-factor {
+  min-width: 2.6em;
+  font-variant-numeric: tabular-nums;
+}
+
+#media-sheet .gif-tempo {
+  justify-content: center;
+  margin: 8px auto 0;
+}
+
 .messages .slideshow {
   display: grid;
   gap: 8px;
@@ -7070,6 +7139,61 @@ svg.sheet-font-icon {
   flex-shrink: 0;
 }
 
+#plate-tags {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The name over each plate, whole, in lines as wide as the plate and the space beside
+   it: a click makes it the plate shown, a double click names it, in a field in its
+   place. */
+#plate-tags .plate-tag,
+#plate-tags .plate-name {
+  position: absolute;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  translate: 0 calc(-100% - 4px);
+  pointer-events: auto;
+}
+
+#plate-tags .plate-tag span {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+/* The highlight of a name around it, so that it stands where it stood without one. */
+#plate-tags .plate-tag {
+  text-align: left;
+  padding: 1px 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--text-secondary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+#plate-tags .plate-tag:hover {
+  background: var(--fill-hover);
+  box-shadow: 0 0 0 4px var(--fill-hover);
+  color: var(--text);
+}
+
+#plate-tags .plate-tag[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+#plate-tags .plate-name {
+  width: 220px;
+  padding: 1px 4px;
+  margin-left: -4px;
+}
+
 #statusbar > #plate-bar {
   display: flex;
   flex: 0 1 auto;
@@ -7219,21 +7343,6 @@ body.sidebar-hidden #statusbar {
 }
 
 /* The name of each plate over its corner, as the canvas moves and zooms. */
-#plate-tags {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-#plate-tags .plate-tag {
-  position: absolute;
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  translate: 0 calc(-100% - 4px);
-}
 
 /* The sheet of the materials: the library as a list on the left with its buttons below
    it, the details of the one chosen on the right, which scroll, and the buttons of the
@@ -7752,6 +7861,129 @@ button.live-camera[aria-pressed="true"] {
 
 #laser-sheet .live-badge b {
   color: #ff6b6b;
+}
+
+/* The frame of the sheet's picture, which zooms it by a transform of its own and moves
+   it by a drag; its buttons show in the corner on hover, on focus and while it is
+   zoomed. Over the whole screen it lies on black, with the live mark or the line why
+   there is no picture over it. */
+.live-frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline-offset: -3px;
+  touch-action: none;
+  user-select: none;
+}
+
+.live-frame[data-zoomed] {
+  cursor: grab;
+}
+
+.live-frame[data-zoomed][data-dragging] {
+  cursor: grabbing;
+}
+
+.live-zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+}
+
+#laser-sheet .live-zoom canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.live-frame:fullscreen {
+  background: black;
+}
+
+.live-frame:not(.showing) .live-zoom {
+  visibility: hidden;
+}
+
+/* Out of the sheet on its way to full screen and back, the frame shows nowhere. */
+#laser-sheet > .live-frame:not(:fullscreen) {
+  visibility: hidden;
+}
+
+.live-frame-note {
+  display: none;
+}
+
+.live-frame:fullscreen .live-frame-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+#laser-sheet .live-frame:fullscreen .live-badge {
+  top: 16px;
+  left: 16px;
+  padding: 4px 8px;
+}
+
+#laser-sheet .live-frame:fullscreen .live-note {
+  color: rgb(255 255 255 / 75%);
+  font-size: 14px;
+}
+
+.live-zoom-tools {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 55%);
+  color: white;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.live-frame:hover .live-zoom-tools,
+.live-frame:focus-within .live-zoom-tools,
+.live-frame[data-zoomed] .live-zoom-tools,
+.live-frame:fullscreen .live-zoom-tools {
+  opacity: 1;
+}
+
+.live-zoom-tools .live-tool {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 6px;
+  color: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.live-zoom-tools .live-tool:hover {
+  background: rgb(255 255 255 / 18%);
+}
+
+.live-frame:fullscreen .live-zoom-tools {
+  right: 16px;
+  bottom: 16px;
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.live-frame:fullscreen .live-tool {
+  min-width: 32px;
+  height: 32px;
+  font-size: 13px;
 }
 
 #laser-sheet .live-still {

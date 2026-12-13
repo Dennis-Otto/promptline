@@ -216,8 +216,10 @@ import {
   canvasBed,
   isReserved,
   MAX_KERF,
-  PLATE_SPACE,
+  plateCorner,
   plateNameOf,
+  plateSpaces,
+  platesSize,
   topOpenLayer,
 } from "../shared/document/model.ts";
 import { normalizeEdit } from "../shared/document/normalize.ts";
@@ -242,7 +244,7 @@ import {
   addPlateEdit,
   namePlateEdit,
   type PlateSummary,
-  plateLeft,
+  plateMiddle,
   plateSummaries,
   platesOf,
   removePlateEdit,
@@ -465,6 +467,7 @@ import { DocumentStream } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
+import { gifTempo } from "./gif-tempo/index.ts";
 import {
   barColors,
   gradientEdit,
@@ -557,7 +560,7 @@ import {
   removeLayerEdit,
   typedLaser,
 } from "./layers.ts";
-import { type LiveStats, layerSize, NO_STATS } from "./live-frame.ts";
+import { type LiveStats, layerSize, NO_STATS, PICTURE } from "./live-frame.ts";
 import type { LiveAnswer, LiveMessage } from "./live-player.ts";
 import {
   fpsText,
@@ -567,9 +570,12 @@ import {
   liveBarHtml,
   liveHole,
   livePanelHtml,
+  livePictureNote,
   liveThickness,
+  liveZoomToolsHtml,
   type SheetLive,
 } from "./live-view.ts";
+import { containBox, zoomed, zoomText } from "./live-zoom.ts";
 import { localize } from "./localize.ts";
 import {
   type ConstraintMark,
@@ -816,6 +822,7 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
 // empty. opentype.js, which reads fonts and is the largest of all, loads after the
@@ -1484,9 +1491,10 @@ variantPicks.addEventListener("click", (event) => {
     void commit(made);
   }
 });
-// The plates of the drawing side by side: the bar in the status bar shows each with
+// The plates of the drawing in rows of three: the bar in the status bar shows each with
 // what lies on it, and a click shows that plate, which xTool Studio then opens; the
-// name of each stands over its corner. When more plates come, the view shows them all.
+// name of each stands over its corner, whole. When more plates come, the view shows
+// them all.
 const plateBar = document.querySelector("#plate-bar") as HTMLElement;
 const plateTags = document.querySelector("#plate-tags") as HTMLElement;
 /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
@@ -1496,20 +1504,20 @@ let platesSeen: number | null = 1;
 /** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
 function wholeArea(shown: Document) {
   const area = shownArea(shown.artboard, canvasBed(shown));
-  const right = Math.max(
-    area.x + area.width,
-    plateLeft(shown, platesOf(shown) - 1) + shown.artboard.width,
-  );
-  return { ...area, width: right - area.x };
+  const plates = platesSize(shown.artboard, platesOf(shown));
+  const right = Math.max(area.x + area.width, plates.width);
+  const bottom = Math.max(area.y + area.height, plates.height);
+  return { ...area, width: right - area.x, height: bottom - area.y };
 }
-/** Where the plate shown begins on the canvas, in mm: the laser's places on it lie that far right. */
-function plateShownLeft(): number {
-  return current ? plateLeft(current, plateShown) : 0;
+/** Where the plate shown begins on the canvas, its left and top edge in mm: the laser's places on it lie that far away. */
+function plateShownCorner(): readonly [number, number] {
+  return current ? plateCorner(current.artboard, plateShown) : [0, 0];
 }
 
 /** A box on the canvas in mm on the plate shown, as the laser takes it; null stays null. */
 function onPlateShown(box: Box | null): Box | null {
-  return box && { ...box, x: box.x - plateShownLeft() };
+  const [left, top] = plateShownCorner();
+  return box && { ...box, x: box.x - left, y: box.y - top };
 }
 
 function showPlates(at: View, shown: Document) {
@@ -1564,10 +1572,20 @@ function showPlates(at: View, shown: Document) {
   const box = canvas.getBoundingClientRect();
   const across = box.width / canvas.width;
   const down = box.height / canvas.height;
-  for (const tag of plateTags.querySelectorAll<HTMLElement>("[data-plate]")) {
-    const [x, y] = plateTagAt(shown, Number(tag.dataset.plate));
+  for (const tag of plateTags.querySelectorAll<HTMLElement>(
+    "[data-plate], [data-plate-name]",
+  )) {
+    const plate = Number(tag.dataset.plate ?? tag.dataset.plateName);
+    const [x, y] = plateTagAt(shown, plate);
     tag.style.left = `${box.left + (x * at.scale + at.offsetX) * across}px`;
     tag.style.top = `${box.top + (y * at.scale + at.offsetY) * down}px`;
+    if (tag.tagName === "BUTTON") {
+      tag.setAttribute("aria-pressed", String(plate === plateShown));
+      // Whole, in lines over its plate as wide as the plate and the space beside it,
+      // so that the names of plates side by side don't overlap.
+      (tag.firstElementChild as HTMLElement).style.maxWidth =
+        `${Math.max(96, (shown.artboard.width + plateSpaces(shown.artboard).across) * at.scale * across - 12)}px`;
+    }
   }
 }
 /** The track of the plates, which scrolls where they are many; none for one plate. */
@@ -1684,24 +1702,44 @@ function seePlates(shown: Document) {
     fitArtboard();
   }
 }
-/** Shows a plate, which xTool Studio then opens, and the view glides to it. */
-function showPlate(at: number) {
+/**
+ * Shows a plate, which xTool Studio then opens, and the view glides to it; or, from
+ * its name over the canvas, makes it the plate shown where the view stays, so that a
+ * second click of a double click finds the name where it was.
+ */
+function showPlate(at: number, glideTo = true) {
   if (!current) {
     return;
   }
   plateShown = Math.min(Math.max(at, 0), platesOf(current) - 1);
   void window.app.plate(plateShown);
+  // The photo of the bed or the scan, with what was found on it, follows the plate
+  // chosen, as the material for it lies in the laser; the live picture does by itself.
+  if (current.bed && bedPlate(current) !== plateShown) {
+    void commit({
+      label: `Move the bed photo to plate ${plateShown + 1}`,
+      operations: [
+        { type: "set-bed", bed: bedOnPlate(current.bed, plateShown) },
+      ],
+    }).then(() => {
+      if (laserSheet.open) {
+        showLaser();
+      }
+    });
+  }
   if (laserSheet.open) {
     showLaser();
   }
-  glide(
-    fitBox(
-      plateBox(current, plateShown),
-      canvas.width,
-      canvas.height,
-      insets(),
-    ),
-  );
+  if (glideTo) {
+    glide(
+      fitBox(
+        plateBox(current, plateShown),
+        canvas.width,
+        canvas.height,
+        insets(),
+      ),
+    );
+  }
   repaint();
 }
 plateBar.addEventListener("click", (event) => {
@@ -1728,19 +1766,21 @@ plateBar.addEventListener("click", (event) => {
       : removePlateEdit(current, Number(button.dataset.plateRemove)),
   );
 });
-// A double click on a plate names it in place, to tell it apart: Enter or leaving the
-// field keeps the name, an empty one takes it away, and Escape keeps the old one.
-plateBar.addEventListener("dblclick", (event) => {
-  const button = (event.target as Element).closest<HTMLElement>(
-    "button[data-plate]",
-  );
-  if (!(button && current)) {
+/**
+ * Names a plate in place of its button, in the bar or over the canvas, to tell it
+ * apart: Enter or leaving the field keeps the name, an empty one takes it away, and
+ * Escape keeps the old one.
+ */
+function namePlateIn(button: HTMLElement, holder: HTMLElement) {
+  if (!current) {
     return;
   }
   const at = Number(button.dataset.plate);
   const template = document.createElement("template");
   template.innerHTML = plateNameFieldHtml(at, plateNameOf(current, at), locale);
   const field = template.content.firstElementChild as HTMLInputElement;
+  field.style.left = button.style.left;
+  field.style.top = button.style.top;
   button.replaceWith(field);
   field.focus();
   field.select();
@@ -1751,8 +1791,8 @@ plateBar.addEventListener("dblclick", (event) => {
     }
     done = true;
     const value = field.value;
-    // The bar anew, with the name or without.
-    delete plateBar.dataset.shown;
+    // The bar and the names anew, with the name or without.
+    delete holder.dataset.shown;
     field.remove();
     if (current) {
       const edit = keep ? namePlateEdit(current, at, value) : null;
@@ -1772,6 +1812,32 @@ plateBar.addEventListener("dblclick", (event) => {
     }
   });
   field.addEventListener("blur", () => end(true));
+}
+plateBar.addEventListener("dblclick", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    "button[data-plate]",
+  );
+  if (button) {
+    namePlateIn(button, plateBar);
+  }
+});
+// The name of a plate over the canvas: a click makes it the plate shown, a double
+// click names it there.
+plateTags.addEventListener("click", (event) => {
+  const tag = (event.target as Element).closest<HTMLElement>(
+    "button[data-plate]",
+  );
+  if (tag) {
+    showPlate(Number(tag.dataset.plate), false);
+  }
+});
+plateTags.addEventListener("dblclick", (event) => {
+  const tag = (event.target as Element).closest<HTMLElement>(
+    "button[data-plate]",
+  );
+  if (tag) {
+    namePlateIn(tag, plateTags);
+  }
 });
 /** The boxes of the objects on the layers that show, but those left out. */
 function shownBoxes(
@@ -1822,7 +1888,10 @@ const accent = accentOf(appearance);
 /** The parts of the canvas that the title bar, the tools and the sidebar cover, in pixels of the canvas. */
 function insets(): Insets {
   const ratio = window.devicePixelRatio;
-  const edge = (selector: string, side: "bottom" | "right" | "left") => {
+  const edge = (
+    selector: string,
+    side: "top" | "bottom" | "right" | "left",
+  ) => {
     const element = document.querySelector<HTMLElement>(selector);
     if (!element || element.getClientRects().length === 0) {
       return 0;
@@ -1830,15 +1899,18 @@ function insets(): Insets {
     const box = element.getBoundingClientRect();
     return side === "left"
       ? innerWidth - box.left
-      : side === "right"
-        ? box.right
-        : box.bottom;
+      : side === "top"
+        ? innerHeight - box.top
+        : side === "right"
+          ? box.right
+          : box.bottom;
   };
   return {
     top: edge("#ruler-x", "bottom") * ratio,
     left: edge("#tools", "right") * ratio,
     right: edge("#sidebar", "left") * ratio,
-    bottom: 0,
+    // The bar at the foot floats over the canvas: plates in rows reach down to it.
+    bottom: edge("#statusbar", "top") * ratio,
   };
 }
 
@@ -2451,7 +2523,7 @@ function liveHoleNow(): LiveHole | null {
     liveOnCanvas && !materialView,
     liveStatus,
     liveDrawn,
-    plateShownLeft(),
+    plateShownCorner(),
   );
   if (JSON.stringify(hole) !== JSON.stringify(liveFrame)) {
     liveFrame = hole;
@@ -2467,7 +2539,7 @@ function placeLiveLayer(shown: View, ratio: number) {
     return;
   }
   const size = layerSize(place);
-  const transform = layerTransform(place, shown, ratio, plateShownLeft());
+  const transform = layerTransform(place, shown, ratio, plateShownCorner());
   const style = `${size.width} ${size.height} ${transform}`;
   if (style !== liveLayerShown) {
     liveLayerShown = style;
@@ -4713,7 +4785,8 @@ let found: Range[] = [];
 let foundAt = -1;
 /**
  * The pieces of text of a row of the chat that its search reads: not those of its
- * buttons, its icons, what it hides, or a thought that is folded.
+ * buttons, its icons, what it hides, the tempo under an animation, or a thought that
+ * is folded.
  */
 function findableText(row: Element): globalThis.Text[] {
   const pieces: globalThis.Text[] = [];
@@ -4721,7 +4794,7 @@ function findableText(row: Element): globalThis.Text[] {
     acceptNode: (node) => {
       const parent = node.parentElement;
       const left = parent?.closest(
-        "button, svg, select, textarea, [hidden], .slide-files, details:not([open]) > :not(summary)",
+        "button, svg, select, textarea, [hidden], .slide-files, .gif-tempo, details:not([open]) > :not(summary)",
       );
       return left && row.contains(left)
         ? NodeFilter.FILTER_REJECT
@@ -4856,10 +4929,23 @@ let mediaShown: number | null = null;
 function chatMedia(): ChatMediaRow[] {
   const rows = [
     ...messages.querySelectorAll<HTMLElement>(
-      ":scope > .slideshow, :scope > .message.download",
+      ":scope > .slideshow, :scope > .message.download, :scope > .message.views",
     ),
   ].reverse();
   return rows.flatMap((row): ChatMediaRow[] => {
+    if (row.classList.contains("views")) {
+      return [...row.querySelectorAll<HTMLImageElement>("img.view")].map(
+        (view, slide) => ({
+          item: {
+            kind: "picture",
+            file: view.dataset.path ?? "",
+            src: view.src,
+          },
+          row,
+          slide,
+        }),
+      );
+    }
     if (row.classList.contains("slideshow")) {
       return [
         ...row.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
@@ -4888,6 +4974,67 @@ function chatMedia(): ChatMediaRow[] {
     ];
   });
 }
+/**
+ * A view of the 3D model large in the sheet of the pictures, by a click or Enter on it,
+ * or on the canvas that plays it at the tempo of its bar (gif-tempo/index.ts).
+ */
+function openView(event: Event) {
+  const view = (event.target as Element).closest<HTMLElement>(".view");
+  if (!view) {
+    return;
+  }
+  if (event instanceof KeyboardEvent && event.key !== "Enter") {
+    return;
+  }
+  event.preventDefault();
+  openMediaSheet();
+  const at = mediaPictures().findIndex(
+    (each) =>
+      each.item.kind === "picture" && each.item.file === view.dataset.path,
+  );
+  if (at >= 0) {
+    showMediaPicture(at);
+  }
+}
+messages.addEventListener("click", openView);
+messages.addEventListener("keydown", openView);
+/**
+ * The views of the 3D model in the chat whole, as their files are: the chat keeps a small
+ * still of each, where an animation moves.
+ */
+function showWholeViews() {
+  for (const view of messages.querySelectorAll<HTMLImageElement>(
+    "img.view[data-path]:not([data-whole])",
+  )) {
+    view.dataset.whole = "";
+    void window.app.chatPicture(view.dataset.path ?? "").then((whole) => {
+      if (whole) {
+        view.src = whole;
+      }
+    });
+  }
+}
+// An animation plays at the tempo of the slider under it, in the chat and large in the
+// sheet of the pictures, one tempo for both; docs/mcp.md.
+const gifTexts = { text: () => text, locale: () => locale };
+gifTempo(
+  messages,
+  { pictures: "img.view", key: (view) => view.dataset.path },
+  gifTexts,
+);
+gifTempo(
+  mediaBody,
+  {
+    pictures: "img.media-big",
+    key: () => {
+      const shown =
+        mediaShown === null ? undefined : mediaPictures()[mediaShown]?.item;
+      return shown?.kind === "picture" && shown.file ? shown.file : undefined;
+    },
+    bar: (bar, canvas) => canvas.closest(".media-stage")?.after(bar),
+  },
+  gifTexts,
+);
 /** Opens the sheet with each picture and PDF of the chat as it is now. */
 function openMediaSheet() {
   media = chatMedia();
@@ -5802,6 +5949,7 @@ function showPendingChat() {
   }
   pendingChat = null;
   messages.innerHTML = chatLogHtml(log.entries, text);
+  showWholeViews();
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
   // The search goes on in the chat shown now, as the media of its sheet.
@@ -7234,6 +7382,9 @@ async function run(command: MenuCommand) {
       return;
     case "materials":
       openMaterialsSheet();
+      return;
+    case "solidcraft":
+      void buildInSolidcraft();
       return;
     case "finger-box":
       openBoxSheet();
@@ -9557,12 +9708,7 @@ function showOrderPlates(plates: number) {
   const room = insets();
   glide(
     fitBox(
-      {
-        x: 0,
-        y: 0,
-        width: plates * (current.artboard.width + PLATE_SPACE) - PLATE_SPACE,
-        height: current.artboard.height,
-      },
+      { x: 0, y: 0, ...platesSize(current.artboard, plates) },
       canvas.width,
       canvas.height,
       {
@@ -13314,6 +13460,46 @@ let livePanelShown = "";
 const liveBar = document.querySelector("#live-bar") as HTMLElement;
 let liveBarShown = "";
 const liveButton = document.querySelector("#toggle-live") as HTMLButtonElement;
+/**
+ * The frame of the sheet's picture, which moves into each new drawing of the sheet with
+ * it: the wheel, a pinch, a drag and the buttons in its corner zoom and move the
+ * picture by a transform of its own, and full screen shows the frame over the whole
+ * screen, out of the sheet's form, which draws itself anew meanwhile, until Esc or the
+ * button ends it. The zoom stays as it is on entering and leaving full screen.
+ */
+const liveViewer = document.createElement("div");
+liveViewer.className = "live-frame";
+liveViewer.tabIndex = 0;
+liveViewer.innerHTML =
+  '<div class="live-zoom"></div><div class="live-frame-note"></div><div class="live-zoom-tools" role="group"></div>';
+(liveViewer.firstElementChild as HTMLElement).append(livePicture);
+/** What the frame shows: its buttons, in the language and the state they are in, and its note. */
+let liveToolsShown = "";
+let liveNoteShown = "";
+/** Whether the worker draws the sheet's picture as large as the camera's own. */
+let liveSharp = false;
+/** Whether the frame is on its way to full screen, so that the sheet doesn't take it back meanwhile. */
+let liveLifting = false;
+const liveFull = () => document.fullscreenElement === liveViewer;
+const liveZoom = zoomable(
+  liveViewer,
+  liveViewer.firstElementChild as HTMLElement,
+  {
+    picture: () =>
+      liveStats.camera === "near"
+        ? { width: liveStats.height, height: liveStats.width }
+        : liveStats,
+    // The picture lies in the middle of its 16:9, which lies in the middle of the frame.
+    frame: (size, picture) => ({
+      size,
+      content: containBox(
+        picture,
+        containBox(PICTURE, { x: 0, y: 0, ...size }),
+      ),
+    }),
+    changed: () => showLiveFrame(),
+  },
+);
 
 /** The worker of the live video, made at the first video, with the canvases it draws on. */
 function liveWorkerOf(): Worker {
@@ -13325,6 +13511,7 @@ function liveWorkerOf(): Worker {
     const picture = livePicture.transferControlToOffscreen();
     post({ kind: "bed", canvas: bed }, [bed]);
     post({ kind: "picture", canvas: picture }, [picture]);
+    post({ kind: "sharp", on: liveSharp });
     post({ kind: "place", place: liveStatus.place ?? null });
     worker.onmessage = (event: MessageEvent<LiveAnswer>) =>
       liveAnswered(event.data);
@@ -13366,14 +13553,91 @@ function liveSheet(): SheetLive | null {
 /** Puts the picture of the sheet into its place in the sheet, with its pictures a second. */
 function mountLivePicture() {
   const slot = laserForm.querySelector(".live-slot");
-  if (slot && livePicture.parentElement !== slot) {
-    slot.append(livePicture);
+  if (liveLifting || liveFull()) {
+    // Over the whole screen it stays, until the sheet no longer shows the video.
+    if (!slot) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+  } else if (!slot) {
+    liveViewer.remove();
+  } else if (liveViewer.parentElement !== slot) {
+    slot.append(liveViewer);
   }
-  const fps = laserForm.querySelector(".live-fps");
-  if (fps) {
+  const live = liveSheet();
+  if (live) {
+    const note = livePictureNote(live, locale);
+    liveViewer.classList.toggle("showing", note.showing);
+    if (note.html !== liveNoteShown) {
+      liveNoteShown = note.html;
+      (liveViewer.children[1] as HTMLElement).innerHTML = note.html;
+    }
+    liveZoom.refresh();
+  }
+  showLiveFrame();
+  for (const fps of laserSheet.querySelectorAll(".live-fps")) {
     fps.textContent = ` ${fpsText(liveStats, locale)}`;
   }
 }
+
+/** The buttons of the frame, the factor of its zoom, and the picture drawn large while it is zoomed or over the screen. */
+function showLiveFrame() {
+  const full = liveFull();
+  const zoom = liveZoom.zoom();
+  const tools = `${locale} ${full}`;
+  if (tools !== liveToolsShown) {
+    liveToolsShown = tools;
+    const group = liveViewer.children[2] as HTMLElement;
+    group.innerHTML = liveZoomToolsHtml(locale, full, zoom);
+    group.setAttribute("aria-label", text("live.zoom"));
+    liveViewer.setAttribute("aria-label", text("live.zoomHint"));
+  }
+  (liveViewer.querySelector(".live-level") as HTMLElement).textContent =
+    zoomText(zoom, locale);
+  const sharp = full || zoomed(zoom);
+  if (sharp !== liveSharp) {
+    liveSharp = sharp;
+    postLive({ kind: "sharp", on: sharp });
+  }
+}
+
+liveViewer.addEventListener("click", (event) => {
+  const act = (event.target as Element).closest<HTMLElement>("[data-zoom]")
+    ?.dataset.zoom;
+  if (act === "in" || act === "out") {
+    liveZoom.step(act === "in" ? 1 : -1);
+  } else if (act === "fit") {
+    liveZoom.fit();
+  } else if (act === "full" && liveFull()) {
+    void document.exitFullscreen().catch(() => undefined);
+  } else if (act === "full") {
+    // Out of the sheet's form, which draws itself anew while the picture fills the screen.
+    liveLifting = true;
+    laserSheet.append(liveViewer);
+    void liveViewer
+      .requestFullscreen()
+      .then(() => liveViewer.focus({ preventScroll: true }))
+      .catch(() => undefined)
+      .finally(() => {
+        liveLifting = false;
+        mountLivePicture();
+      });
+  }
+});
+// Back from full screen, by Esc or the button, the frame goes back into the sheet.
+document.addEventListener("fullscreenchange", () => mountLivePicture());
+// Esc ends the full screen of the picture, not the sheet under it: the window's full
+// screen leaves Esc to the page.
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && liveFull()) {
+    event.preventDefault();
+    void document.exitFullscreen().catch(() => undefined);
+  }
+});
+laserSheet.addEventListener("cancel", (event) => {
+  if (liveFull()) {
+    event.preventDefault();
+  }
+});
 
 /** The status bar's button, the bar of the canvas and the sheet's picture, as the video stands. */
 function showLiveControls() {
@@ -13540,6 +13804,9 @@ liveBar.addEventListener("click", (event) => {
 });
 laserSheet.addEventListener("close", () => {
   liveInSheet = false;
+  if (liveFull()) {
+    void document.exitFullscreen().catch(() => undefined);
+  }
   syncLive();
 });
 // Hidden or minimised, the window shows no video, and the X1 sends none.
@@ -13843,10 +14110,12 @@ laserForm.addEventListener("click", (event) => {
     } else if (action === "capture-measured") {
       // The photo and the height in one go: the main process asks before the head
       // moves; where nothing is measured, the photo stays, straight for the height
-      // measured last or else for the field's thickness.
+      // measured last or else for the field's thickness. The red dot aims at the
+      // middle of the design on the plate shown, where it lies on the material.
+      const aim = current ? plateMiddle(current, plateShown) : null;
       void laserCall(
         "laser.capturingMeasured",
-        () => window.app.laser.captureMeasured(thickness),
+        () => window.app.laser.captureMeasured(thickness, aim),
         (shot) => measuredShotText(shot, locale),
       ).then((shot) => {
         if (shot) {
@@ -13992,7 +14261,10 @@ function measureAt(points: readonly Point[]) {
     "laser.measuring",
     () =>
       window.app.laser.measure(
-        points.map(([x, y]): Point => [x - plateShownLeft(), y]),
+        points.map(([x, y]): Point => {
+          const [left, top] = plateShownCorner();
+          return [x - left, y - top];
+        }),
       ),
     (value) => {
       measured = value;
@@ -14379,6 +14651,43 @@ function peelNames(): PeelNames {
   };
 }
 
+/**
+ * The design built in 3D in SolidCraft's window, which the user watches there; the page
+ * says only what went wrong: SolidCraft missing, refusing the design, or parts of it.
+ */
+async function buildInSolidcraft() {
+  const built = await window.app.solidcraft();
+  if (!built.ok) {
+    tell(
+      text(
+        built.problem === "missing"
+          ? "solidcraft.missing"
+          : "solidcraft.failed",
+      ),
+      built.problem === "missing"
+        ? text("solidcraft.missingDetail")
+        : built.detail,
+    );
+  } else if (built.refused.length > 0 || built.problems.length > 0) {
+    tell(
+      text(
+        built.refused.length > 0 ? "solidcraft.failed" : "solidcraft.checked",
+      ),
+      [
+        ...(built.refused.length > 0
+          ? [
+              text("solidcraft.refused", {
+                parts: String(built.parts),
+                names: built.refused.join(", "),
+              }),
+            ]
+          : []),
+        ...built.problems,
+      ].join("\n"),
+    );
+  }
+}
+
 /** A note of the page that what it was asked can't be done, as an alert with OK. */
 function tell(message: string, detail: string) {
   alertSheet.innerHTML = alertHtml({
@@ -14662,11 +14971,14 @@ function seeInlayPlates(shown: Document) {
     fitBox(
       {
         ...whole,
-        width:
-          Math.max(
-            whole.x + whole.width,
-            plateLeft(shown, platesOf(shown)) + shown.artboard.width,
-          ) - whole.x,
+        ...(() => {
+          // With the plate that the inserts take after the last.
+          const plates = platesSize(shown.artboard, platesOf(shown) + 1);
+          return {
+            width: Math.max(whole.x + whole.width, plates.width) - whole.x,
+            height: Math.max(whole.y + whole.height, plates.height) - whole.y,
+          };
+        })(),
       },
       canvas.width,
       canvas.height,

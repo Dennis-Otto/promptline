@@ -287,6 +287,8 @@ async function started(
     undefined,
     [],
     process.cwd(),
+    // No O1.
+    undefined,
     solid,
   );
   await fake.becomeReady();
