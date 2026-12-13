@@ -12,6 +12,7 @@ import {
 } from "../src/renderer/icon-sheet.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  absoluteStart,
   GERMAN_WORDS,
   ICON_SIZE,
   type Icon,
@@ -88,6 +89,37 @@ describe("the icons of the library", () => {
         `${icon.name} moves`,
       );
     }
+  });
+
+  it("keep each of their paths where it is, so that an icon stays in its box", () => {
+    for (const icon of icons) {
+      const parts = parsePath(iconPaths(icon.nodes).lines) ?? [];
+      const points = parts.flatMap((part) => part.anchors.map((a) => a.at));
+      const xs = points.map(([x]) => x);
+      const ys = points.map(([, y]) => y);
+      assert.ok(
+        Math.min(...xs) >= -1 &&
+          Math.max(...xs) <= 25 &&
+          Math.min(...ys) >= -1 &&
+          Math.max(...ys) <= 25,
+        `${icon.name} stays in its box of 24`,
+      );
+    }
+    // The snowflake of Lucide starts each of its arms with a relative move.
+    const snowflake = parsePath(iconPaths(named("snowflake").nodes).lines);
+    assert.deepEqual(
+      snowflake?.[0]?.anchors.map((a) => a.at),
+      [
+        [10, 20],
+        [8.75, 17.5],
+        [6, 18],
+      ],
+    );
+    assert.deepEqual(snowflake?.[2]?.anchors[0]?.at, [14, 20]);
+    assert.equal(absoluteStart("m4 10 1.5 2L4 14"), "M4 10 l1.5 2L4 14");
+    assert.equal(absoluteStart(" m4,10L4 14"), "M4 10L4 14");
+    assert.equal(absoluteStart("m4"), "m4");
+    assert.equal(absoluteStart("M4 10 2 2"), "M4 10 2 2");
   });
 
   it("know the popular motifs and the German words by the names of Lucide", () => {

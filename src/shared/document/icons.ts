@@ -166,10 +166,31 @@ function pointsData(points: string | number | undefined, closed: boolean) {
 }
 
 /** The path data of one element of an icon; "" for one that draws nothing. */
+/** A number of path data, after the spaces or the comma before it. */
+const NUMBER = /^[\s,]*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/;
+
+/**
+ * Path data whose first move is absolute: a path of its own starts its relative `m`
+ * at its numbers, while joined after another it would start where that one ends,
+ * and the icon would come apart and grow. The pairs after it stay relative lines.
+ */
+export function absoluteStart(d: string): string {
+  const start = /^\s*m/.exec(d);
+  const x = start && NUMBER.exec(d.slice(start[0].length));
+  const y = start && x && NUMBER.exec(d.slice(start[0].length + x[0].length));
+  if (!start || !x || !y) {
+    return d;
+  }
+  const rest = d.slice(start[0].length + x[0].length + y[0].length);
+  return NUMBER.test(rest)
+    ? `M${x[1]} ${y[1]} l${rest.replace(/^[\s,]*/, "")}`
+    : `M${x[1]} ${y[1]}${rest}`;
+}
+
 function nodeData([tag, attributes]: IconNode): string {
   switch (tag) {
     case "path":
-      return String(attributes.d ?? "");
+      return absoluteStart(String(attributes.d ?? ""));
     case "circle": {
       const r = numberOf(attributes.r);
       return ellipseData(
