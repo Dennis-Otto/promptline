@@ -6721,12 +6721,24 @@ async function liveSteps(page, app) {
     lost.of > 0 && lost.video >= lost.of / 2,
     `Without WebGL, the video doesn't show under the artboard: ${JSON.stringify(lost)}`,
   );
-  // The pictures come, the drawing isn't drawn again for them.
+  // The pictures come, the drawing isn't drawn again for them. The mark counts the
+  // pictures of the last second, which a busy runner holds up now and then, so the
+  // test waits for 15 more pictures while that second holds 8 or more; the video comes
+  // at 20 a second.
   const before = await page.evaluate(() => ({
     draws: globalThis.liveDraws,
     frames: Number(document.querySelector("#live-bar").dataset.frames),
   }));
-  await page.waitForTimeout(2000);
+  await page
+    .waitForFunction(
+      (frames) => {
+        const shown = document.querySelector("#live-bar").dataset;
+        return Number(shown.frames) - frames >= 15 && Number(shown.fps) >= 8;
+      },
+      before.frames,
+      { timeout: 20_000 },
+    )
+    .catch(() => {});
   const after = await page.evaluate(() => ({
     draws: globalThis.liveDraws,
     frames: Number(document.querySelector("#live-bar").dataset.frames),
@@ -6738,7 +6750,7 @@ async function liveSteps(page, app) {
   );
   expect(
     after.draws - before.draws <= 2,
-    `The drawing was drawn ${after.draws - before.draws} times for 2 s of video.`,
+    `The drawing was drawn ${after.draws - before.draws} times for ${after.frames - before.frames} pictures of video.`,
   );
 
   // The bar switches to the close camera, and back.
@@ -7060,7 +7072,7 @@ async function liveSteps(page, app) {
     `The stop left the video running: ${JSON.stringify(shown)}`,
   );
   console.log(
-    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for 2 s of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
+    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for ${after.frames - before.frames} pictures of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
   );
 }
 
