@@ -146,6 +146,7 @@ import {
 } from "./document-tabs.ts";
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
+import { pageView } from "./agent-view.ts";
 import {
   pageCompare,
   pageGeometry,
@@ -1380,6 +1381,8 @@ export function startApp(
       drawn: livePause,
       geometry: askGeometry,
       picture: askPicture,
+      // The view of the window, which the agent reads and sets as the user's clicks do.
+      view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
       compare: pageCompare(ipcMain, pageWindow),
       attachment: attached.read,
@@ -1403,6 +1406,11 @@ export function startApp(
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
+      // The user's own machines, kept in the settings as the inspector keeps them.
+      keepMachines: (machines) => {
+        changeSettings({ machines });
+        return settings.machines;
+      },
       // The modules of the X1 for each kind of work, which the chat chooses too.
       modules: {
         get: () => modulesOf(settings),
@@ -1491,6 +1499,11 @@ export function startApp(
       // A plate into xTool Studio, and a file for each, as the menu File does.
       openInXtool: (plate) => opened.openInXtool(plate),
       shownPlate: () => opened.plate,
+      // The project saved as the menu File saves it, the dialog first where it asks.
+      saveProject: async (as) => ({
+        saved: await opened.run(as ? "save-as" : "save"),
+        file: opened.file,
+      }),
       saveXtool: async () => {
         const files = await opened.saveXtool();
         if (files) {

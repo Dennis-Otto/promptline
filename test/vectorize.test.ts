@@ -563,7 +563,7 @@ describe("vectorizing from the chat", () => {
     const saved: string[][] = [];
     const { call, asked } = space(drawing, {
       saveSvg: async (ids) => {
-        saved.push([...ids]);
+        saved.push([...(ids ?? [])]);
         return true;
       },
     });
