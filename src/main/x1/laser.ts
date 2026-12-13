@@ -44,6 +44,7 @@ import {
   type BedCamera,
   type BedOutlines,
   type BedPhoto,
+  inZone,
   MAX_HEIGHTS,
   type Point,
   X1_ORIGIN,
@@ -414,6 +415,68 @@ function deepestPoint(piece: Piece, corner: Point): Point | null {
     reaches([x + corner[0], y + corner[1]]),
   );
   return point && [round(point[0] + corner[0]), round(point[1] + corner[1])];
+}
+
+/** How far inside the edges, holes and burns of its piece a point that the red dot measures lies at least, in mm. */
+export const MEASURE_CLEAR = 5;
+
+/** The distance of a point from a segment, in mm. */
+function segmentDistance([x, y]: Point, [ax, ay]: Point, [bx, by]: Point) {
+  const [dx, dy] = [bx - ax, by - ay];
+  const length = dx * dx + dy * dy;
+  const along =
+    length === 0
+      ? 0
+      : Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / length));
+  return Math.hypot(x - ax - along * dx, y - ay - along * dy);
+}
+
+/** Whether a point, in mm from the corner of the photo, lies on a piece at least MEASURE_CLEAR from its edges. */
+function wellInside(piece: Piece, point: Point): boolean {
+  return (
+    inZone(piece.loops, point) &&
+    piece.loops.every((loop) =>
+      loop.every(
+        (from, at) =>
+          segmentDistance(point, from, loop[(at + 1) % loop.length] as Point) >=
+          MEASURE_CLEAR,
+      ),
+    )
+  );
+}
+
+/**
+ * Where the red dot measures the material of a photo, in mm from the laser's origin:
+ * at the point aimed at, the middle of the design, where it lies well inside a piece;
+ * else at the middle of the largest piece, where that lies well inside it, as the
+ * middle of a board or of a coaster does; else at the point deepest inside the
+ * largest piece; each only where the dot reaches it. Null without a piece, or where
+ * the dot reaches none of it. The pieces lie in mm from the corner of the photo.
+ */
+export function measurePoint(
+  pieces: readonly Piece[],
+  corner: Point,
+  aim: Point | null = null,
+): Point | null {
+  const largest = pieces[0];
+  if (!largest) {
+    return null;
+  }
+  const onPhoto = ([x, y]: Point): Point => [x - corner[0], y - corner[1]];
+  const fits = (point: Point, on: readonly Piece[]) =>
+    reaches(point) && on.some((piece) => wellInside(piece, onPhoto(point)));
+  if (aim && fits(aim, pieces)) {
+    return [round(aim[0]), round(aim[1])];
+  }
+  const { box } = largest;
+  const middle: Point = [
+    box.x + box.width / 2 + corner[0],
+    box.y + box.height / 2 + corner[1],
+  ];
+  if (fits(middle, [largest])) {
+    return [round(middle[0]), round(middle[1])];
+  }
+  return deepestPoint(largest, corner);
 }
 
 /** What the test cross found: how many crosses, and the alignment it changed to. */
@@ -1056,10 +1119,11 @@ export class Laser {
 
   /**
    * A photo of the bed by the overview camera and the height of its material in one
-   * go, as xTool Studio's smart measurement: the photo, the largest piece found on it,
-   * the red dot at the point deepest inside that piece that the dot reaches, once `ask`
-   * lets the head move, and the same photo made straight again at the height that the
-   * dot found, without a second shot. Where no piece is found, the head may not move,
+   * go, as xTool Studio's smart measurement: the photo, the pieces found on it, the red
+   * dot at the point `aim` where it lies well on a piece, else at the middle of the
+   * largest piece, else at the point deepest inside it (measurePoint), once `ask` lets
+   * the head move, and the same photo made straight again at the height that the dot
+   * found, without a second shot. Where no piece is found, the head may not move,
    * or the dot fails, the photo stays straight at the height given, else for the
    * thickness, and the answer says why. The head goes home as after any measurement.
    */
@@ -1067,13 +1131,13 @@ export class Laser {
     thickness: number,
     ask: () => Promise<boolean>,
     height?: number,
+    aim: Point | null = null,
   ): Promise<MeasuredCapture> {
     return this.#alone(() =>
       this.#session(async (link, record) => {
         const shot = await this.#shoot(link, record, "far");
         const first = this.#captured(shot, record, thickness, height);
-        const largest = first.pieces[0];
-        const at = largest ? deepestPoint(largest, shot.corner) : null;
+        const at = measurePoint(first.pieces, shot.corner, aim);
         if (!at) {
           return { ...first.capture, measured: { result: "no-piece" } };
         }

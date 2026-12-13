@@ -102,9 +102,13 @@ export interface LaserCalls {
   /**
    * A photo by the overview camera and the height of its material in one go, the
    * height measured before, else the thickness given, where nothing is measured; the
-   * main process asks before the head moves.
+   * main process asks before the head moves. The red dot aims at the middle of the
+   * design on the plate shown, in mm, where it lies on the material.
    */
-  captureMeasured(thickness: number): Promise<LaserAnswer<MeasuredShot>>;
+  captureMeasured(
+    thickness: number,
+    aim?: Point | null,
+  ): Promise<LaserAnswer<MeasuredShot>>;
   /**
    * A detail photo of an area of the bed in mm, of the whole bed for null, by the
    * close camera as the head moves over it; the main process asks first and says how
@@ -233,6 +237,16 @@ export function pointIn(x: unknown, y: unknown): Point {
     throw new InputError("The point is two numbers in mm.");
   }
   return [x, y];
+}
+
+/** Where the window aims the red dot, in mm; null for none, as for nothing drawn. */
+export function aimIn(raw: unknown): Point | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  return Array.isArray(raw) && raw.length === 2
+    ? pointIn(raw[0], raw[1])
+    : pointIn(undefined, undefined);
 }
 
 /** The points of the bed where the red dot measures, 1 to MAX_HEIGHTS, in mm. */
@@ -384,13 +398,14 @@ export function laserHandlers(
   // The photo with its height: the main process asks before the head moves, as for a
   // measurement; without a yes, the photo stays at the height measured before, else
   // straight for the thickness given.
-  ipcMain.handle("laser-capture-measured", (_event, thickness) =>
+  ipcMain.handle("laser-capture-measured", (_event, thickness, aim) =>
     answered(async (): Promise<MeasuredShot> => {
       const before = measuredHeights();
       const capture = await laser.captureMeasured(
         thicknessIn(thickness),
         measuring,
         heightOf(before),
+        aimIn(aim),
       );
       const { measured } = capture;
       const heights =
