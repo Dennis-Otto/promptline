@@ -89,6 +89,8 @@ export type PhoneEntry =
       readonly name: string;
       readonly size: number;
       readonly link: string;
+      /** When it was made, in milliseconds since 1970, where the chat knows it. */
+      readonly made?: number;
     }
   | {
       readonly type: "pictures";
@@ -376,6 +378,7 @@ export function phoneChat(
           name: entry.name,
           size: entry.size,
           link: link(entry.file, entry.name),
+          ...(entry.made === undefined ? {} : { made: entry.made }),
         };
       }
       if (entry.type === "picture") {

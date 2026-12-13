@@ -25,7 +25,7 @@ import { lastReplies } from "../../shared/replies.ts";
 import type { SketchFrame } from "../../shared/sketch.ts";
 import { escapeHtml } from "../html.ts";
 import {
-  fileSizeText,
+  fileLine,
   iconOfSize,
   markdownHtml,
   steerHtml,
@@ -147,11 +147,11 @@ export function downloadCardHtml(
     readonly name: string;
     readonly size: number;
     readonly link: string;
+    readonly made?: number;
   },
   text: Text,
 ): string {
   const pdf = /\.pdf$/i.test(entry.name);
-  const size = fileSizeText(entry.size, text);
   const open =
     pdf && entry.link
       ? `<a class="download-open" href="${escapeHtml(entry.link)}" target="_blank" rel="noopener">${escapeHtml(text("chat.openFile"))}</a>`
@@ -159,7 +159,7 @@ export function downloadCardHtml(
   const save = entry.link
     ? `<a class="download-save" href="${escapeHtml(`${entry.link}?save=1`)}" download="${escapeHtml(entry.name)}">${iconOfSize(Download, 16)}${escapeHtml(text("chat.download"))}</a>`
     : "";
-  return `<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(entry.name)}</b><small class="download-size">${escapeHtml(pdf ? text("chat.guideFile", { size }) : size)}</small></div><div class="download-actions">${open}${save}</div></div></li>`;
+  return `<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(entry.name)}</b><small class="download-size">${escapeHtml(fileLine(entry, text))}</small></div><div class="download-actions">${open}${save}</div></div></li>`;
 }
 
 /**

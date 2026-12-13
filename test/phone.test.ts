@@ -76,7 +76,7 @@ import {
   listen,
   NO_EXTRAS,
   served,
-  wait,
+  until,
   withPhoto,
 } from "./phone-helpers.ts";
 
@@ -428,6 +428,25 @@ describe("what the phone sees", () => {
     const offered: ChatEntry[] = [
       { type: "download", file: "/guides/Box.pdf", name: "Box.pdf", size: 12 },
     ];
+    // With when it was made, where the chat knows it.
+    assert.deepEqual(
+      phoneChat(
+        {
+          session: null,
+          entries: [
+            {
+              type: "download",
+              file: "/guides/Box.pdf",
+              name: "Box.pdf",
+              size: 12,
+              made: 7,
+            },
+          ],
+        },
+        false,
+      ).entries[0],
+      { type: "download", name: "Box.pdf", size: 12, link: "", made: 7 },
+    );
     assert.deepEqual(
       phoneChat(
         { session: null, entries: offered },
@@ -806,22 +825,20 @@ describe("the server of the phone", () => {
       assert.deepEqual(Object.keys(page.parts[4] as object), ["canvas"]);
       // Nothing changes: now and then a line that says the server is still there. It
       // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
-      for (
-        let waited = 0;
-        waited < 2_000 && !page.raw().includes(": still here");
-        waited += 20
-      ) {
-        await wait(20);
-      }
-      assert.match(page.raw(), /: still here/);
+      await until(
+        () => page.raw().includes(": still here"),
+        "The line that says the server is still there",
+      );
       // A second page of the same phone, then both close.
       const second = await listen(running.port, cookie);
       await second.next(1);
       assert.equal(running.connected(), 2);
       page.close();
       second.close();
-      await wait(50);
-      assert.equal(running.connected(), 0);
+      await until(
+        () => running.connected() === 0,
+        "The server hearing of both pages that closed",
+      );
       assert.ok(asked.filter((each) => each === "changed").length >= 5);
     } finally {
       await running.close();
@@ -1187,8 +1204,20 @@ describe("the page of the phone", () => {
           link: "/file/k/u/Plan.svg",
         },
         { type: "download", name: "Gone.pdf", size: 1, link: "" },
+        {
+          type: "download",
+          name: "Box <1>.pdf",
+          size: 5_872_026,
+          link: "/file/k/v/Box.pdf",
+          made: new Date(2026, 11, 13, 9, 46).getTime(),
+        },
       ],
       text,
+    );
+    // The guide made again tells when, as in the window, so that the newest is plain.
+    assert.match(
+      card,
+      /<small class="download-size">PDF · 5\.6 MB · 13\/12\/2026, 09:46<\/small>/,
     );
     assert.match(
       card,
@@ -1199,7 +1228,7 @@ describe("the page of the phone", () => {
       /<a class="download-open" href="\/file\/k\/t\/Box\.pdf" target="_blank" rel="noopener">Open<\/a><a class="download-save" href="\/file\/k\/t\/Box\.pdf\?save=1" download="Box &lt;1&gt;\.pdf">/,
     );
     // Any other file downloads only, and one without a link has nothing to tap.
-    assert.equal(card.match(/download-open/g)?.length, 1);
+    assert.equal(card.match(/download-open/g)?.length, 2);
     assert.match(card, /<small class="download-size">2 KB<\/small>/);
     assert.match(card, /Gone\.pdf.*<div class="download-actions"><\/div>/);
     // A message written while the agent worked says so, as in the window, and one that

@@ -4,13 +4,15 @@
  * marks of a message cut it into, without regard to case; the chat jumps from one place
  * to the next. The sheet of the pictures and PDFs shows each as a tile, the newest
  * first: a picture large on a click, to download or to find in the chat, a PDF to
- * open, to download, or to find in the chat.
+ * open, to download, or to find in the chat. The PDFs of one name, as the guides that
+ * the chat made again, show as one, the newest with when it was made, the older ones
+ * under it to open where the user unfolds them.
  */
 
 import { Download, FileText } from "lucide";
 import type { Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
-import { iconOfSize } from "./page.ts";
+import { fileLine, iconOfSize } from "./page.ts";
 
 /** A place in the text of a message: the piece of text, and where in it. */
 export interface TextPoint {
@@ -96,8 +98,10 @@ export type ChatMedia =
       readonly kind: "file";
       readonly file: string;
       readonly name: string;
-      /** Its size, as the chat says it. */
-      readonly size: string;
+      /** Its size in bytes. */
+      readonly size: number;
+      /** When it was made, in milliseconds since 1970; null where the chat doesn't know. */
+      readonly made: number | null;
     };
 
 /** Whether a file of the chat is a PDF, which opens in the program of the system. */
@@ -113,9 +117,31 @@ export function pictureName(file: string, text: Text): string {
 const DOWNLOAD = iconOfSize(Download, 14);
 
 /**
+ * The files of the chat by their names, each name once where it comes first, the newest
+ * first as the list has them: each with its place in the list, its newest first.
+ */
+export function fileVersions(
+  items: readonly ChatMedia[],
+): { readonly at: number; readonly item: ChatMedia & { kind: "file" } }[][] {
+  const named = new Map<
+    string,
+    { readonly at: number; readonly item: ChatMedia & { kind: "file" } }[]
+  >();
+  items.forEach((item, at) => {
+    if (item.kind === "file") {
+      const versions = named.get(item.name) ?? [];
+      versions.push({ at, item });
+      named.set(item.name, versions);
+    }
+  });
+  return [...named.values()];
+}
+
+/**
  * The tiles of the pictures and PDFs of the chat, each by its place in the list: the
- * pictures in a grid, then the files in a list, each with its button to download;
- * a word that the chat made none yet where it made none.
+ * pictures in a grid, then the files in a list, each with its button to download,
+ * the older ones of a name folded under its newest; a word that the chat made none yet
+ * where it made none.
  */
 export function mediaHtml(items: readonly ChatMedia[], text: Text): string {
   if (items.length === 0) {
@@ -129,13 +155,16 @@ export function mediaHtml(items: readonly ChatMedia[], text: Text): string {
         ]
       : [],
   );
-  const files = items.flatMap((item, at) =>
-    item.kind === "file"
-      ? [
-          `<li class="media-file" data-media="${at}"><button type="button" class="media-view"><span class="media-kind" aria-hidden="true">${iconOfSize(FileText, 18)}</span><span class="media-name">${escapeHtml(item.name)}</span><small class="media-size">${escapeHtml(item.size)}</small></button><button type="button" class="media-file-download" data-media-download="${at}" title="${download}" aria-label="${download}">${DOWNLOAD}</button></li>`,
-        ]
-      : [],
-  );
+  const fileHtml = (at: number, item: ChatMedia & { kind: "file" }) =>
+    `<li class="media-file" data-media="${at}"><button type="button" class="media-view"><span class="media-kind" aria-hidden="true">${iconOfSize(FileText, 18)}</span><span class="media-name">${escapeHtml(item.name)}</span><small class="media-size">${escapeHtml(fileLine({ name: item.name, size: item.size, ...(item.made === null ? {} : { made: item.made }) }, text))}</small></button><button type="button" class="media-file-download" data-media-download="${at}" title="${download}" aria-label="${download}">${DOWNLOAD}</button></li>`;
+  const files = fileVersions(items).map(([newest, ...older]) => {
+    const { at, item } = newest as (typeof older)[number];
+    const fold =
+      older.length === 0
+        ? ""
+        : `<li class="media-older"><details><summary>${escapeHtml(older.length === 1 ? text("chat.mediaOlderOne") : text("chat.mediaOlder", { count: older.length }))}</summary><ul class="media-files">${older.map((each) => fileHtml(each.at, each.item)).join("")}</ul></details></li>`;
+    return fileHtml(at, item) + fold;
+  });
   return (
     (pictures.length > 0
       ? `<h3 class="media-heading">${escapeHtml(text("chat.mediaPictures", { count: pictures.length }))}</h3><ul class="media-grid">${pictures.join("")}</ul>`

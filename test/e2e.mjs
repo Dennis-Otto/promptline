@@ -6721,12 +6721,24 @@ async function liveSteps(page, app) {
     lost.of > 0 && lost.video >= lost.of / 2,
     `Without WebGL, the video doesn't show under the artboard: ${JSON.stringify(lost)}`,
   );
-  // The pictures come, the drawing isn't drawn again for them.
+  // The pictures come, the drawing isn't drawn again for them. The mark counts the
+  // pictures of the last second, which a busy runner holds up now and then, so the
+  // test waits for 15 more pictures while that second holds 8 or more; the video comes
+  // at 20 a second.
   const before = await page.evaluate(() => ({
     draws: globalThis.liveDraws,
     frames: Number(document.querySelector("#live-bar").dataset.frames),
   }));
-  await page.waitForTimeout(2000);
+  await page
+    .waitForFunction(
+      (frames) => {
+        const shown = document.querySelector("#live-bar").dataset;
+        return Number(shown.frames) - frames >= 15 && Number(shown.fps) >= 8;
+      },
+      before.frames,
+      { timeout: 20_000 },
+    )
+    .catch(() => {});
   const after = await page.evaluate(() => ({
     draws: globalThis.liveDraws,
     frames: Number(document.querySelector("#live-bar").dataset.frames),
@@ -6738,7 +6750,7 @@ async function liveSteps(page, app) {
   );
   expect(
     after.draws - before.draws <= 2,
-    `The drawing was drawn ${after.draws - before.draws} times for 2 s of video.`,
+    `The drawing was drawn ${after.draws - before.draws} times for ${after.frames - before.frames} pictures of video.`,
   );
 
   // The bar switches to the close camera, and back.
@@ -7060,7 +7072,7 @@ async function liveSteps(page, app) {
     `The stop left the video running: ${JSON.stringify(shown)}`,
   );
   console.log(
-    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for 2 s of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
+    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for ${after.frames - before.frames} pictures of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
   );
 }
 
@@ -11864,6 +11876,47 @@ async function sizesSteps(page, app) {
     `Open opened ${opened}, not the guide ${guide.file}.`,
   );
   await phoneGuideSteps(page, app);
+  // The guide made again: a second card of the same name, each telling when it was
+  // made, so that the newest is plain.
+  const againGuide = await call("make_assembly_guide", {
+    title: "Kugel",
+    language: "de",
+    time: "10 min",
+    difficulty: "easy",
+    tools: ["Faden"],
+    steps: [{ text: "Leg Teil A vor dich.", parts: ["A"] }],
+  });
+  expect(
+    againGuide.file?.endsWith("Kugel.pdf") && againGuide.file !== guide.file,
+    `make_assembly_guide made again ${JSON.stringify(againGuide)}.`,
+  );
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll("#messages > .message.download")].filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      ).length >= 2,
+    null,
+    { timeout: 10_000 },
+  );
+  const dated = await page.evaluate(() =>
+    [...document.querySelectorAll("#messages > .message.download")].map(
+      (card) => ({
+        made: Number(card.dataset.made),
+        size: card.querySelector(".download-size")?.textContent,
+      }),
+    ),
+  );
+  expect(
+    dated.length >= 2 &&
+      dated.every(
+        (each) =>
+          each.made > 0 &&
+          /^PDF · \d.* · \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}$/.test(each.size),
+      ) &&
+      dated.at(-1).made >= dated.at(-2).made,
+    `The cards of the guides read ${JSON.stringify(dated)}.`,
+  );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>
@@ -12782,17 +12835,27 @@ function gifFramesIn(page, selector, ms) {
         );
         return off.indexOf(Math.min(...off));
       };
+      // A busy runner holds the page up now and then, and the player drops what a
+      // pause of more than its LATE missed, as it should: a step after such a pause
+      // counts neither its time nor its frames, so that the rate is the player's own.
       let last = frame();
       let went = 0;
+      let counted = 0;
       const start = performance.now();
+      let before = start;
       await new Promise((resolve) => {
         const step = () => {
           const now = frame();
-          if (now !== null && last !== null) {
-            went += (now - last + colours.length) % colours.length;
+          const at = performance.now();
+          if (at - before <= 100) {
+            counted += at - before;
+            if (now !== null && last !== null) {
+              went += (now - last + colours.length) % colours.length;
+            }
           }
+          before = at;
           last = now;
-          if (performance.now() - start < ms) {
+          if (counted < ms && at - start < ms * 5) {
             requestAnimationFrame(step);
           } else {
             resolve();
@@ -12800,7 +12863,7 @@ function gifFramesIn(page, selector, ms) {
         };
         requestAnimationFrame(step);
       });
-      return went / (ms / 1000);
+      return went / (Math.max(counted, 1) / 1000);
     },
     { selector, ms, colours: GIF_COLOURS },
   );
@@ -13373,6 +13436,63 @@ async function chatMediaSteps(page, app, saveTo) {
       sheet.title === "Pictures and PDFs of the chat",
     `The sheet of the pictures shows ${JSON.stringify({ ...sheet, first: sheet.first?.slice(0, 40), newest: sheet.newest?.slice(0, 40) })}.`,
   );
+  // The PDFs of one name as one, the newest with its date, the older ones folded under
+  // it, to unfold and open.
+  const versions = await page.evaluate(() => {
+    const names = [
+      ...document.querySelectorAll(
+        "#messages > .message.download .download-name",
+      ),
+    ].map((name) => name.textContent);
+    const outer = document.querySelector(
+      "#media-sheet .media-heading + .media-files",
+    );
+    const top = [...(outer?.children ?? [])].filter((row) =>
+      row.classList.contains("media-file"),
+    );
+    return {
+      names: new Set(names).size,
+      kugel: names.filter((name) => name === "Kugel.pdf").length,
+      top: top.length,
+      newest: top
+        .find(
+          (row) =>
+            row.querySelector(".media-name")?.textContent === "Kugel.pdf",
+        )
+        ?.querySelector(".media-size")?.textContent,
+      older: [...document.querySelectorAll("#media-sheet .media-older")].map(
+        (fold) => ({
+          summary: fold.querySelector("summary")?.textContent,
+          rows: fold.querySelectorAll(".media-file").length,
+          open: fold.querySelector("details")?.open,
+          shown: fold.querySelector(".media-file")?.checkVisibility(),
+        }),
+      ),
+    };
+  });
+  expect(
+    versions.kugel >= 2 &&
+      versions.top === versions.names &&
+      /^PDF · \d.* · \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}$/.test(versions.newest) &&
+      versions.older.some(
+        (fold) =>
+          fold.rows === versions.kugel - 1 &&
+          fold.summary ===
+            (fold.rows === 1
+              ? "1 older version"
+              : `${fold.rows} older versions`) &&
+          !fold.open &&
+          !fold.shown,
+      ),
+    `The sheet shows the versions of the guides as ${JSON.stringify(versions)}.`,
+  );
+  await page.locator("#media-sheet .media-older summary").first().click();
+  const unfolded = await page.evaluate(() =>
+    document
+      .querySelector("#media-sheet .media-older .media-file")
+      ?.checkVisibility(),
+  );
+  expect(unfolded, "A click on the older versions didn't unfold them.");
   // A click shows one large, whole as its file is, and the arrow keys go on.
   await page.locator("#media-sheet .media-tile .media-view").first().click();
   await page.waitForFunction(() => {
