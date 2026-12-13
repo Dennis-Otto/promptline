@@ -92,8 +92,8 @@ export interface GuidePart {
 export interface GuideStep {
   readonly text: string;
   readonly parts: readonly string[];
-  /** A picture as a data URL, such as a photo or a picture of the chat. */
-  readonly picture?: string | undefined;
+  /** One or more pictures as data URLs, such as photos or 3D pictures of the parts so far. */
+  readonly pictures: readonly string[];
   readonly tip?: string | undefined;
   readonly warning?: string | undefined;
 }
@@ -229,7 +229,7 @@ section.need { break-after: page; }
 .use { display: flex; align-items: center; gap: 2mm; padding: 1.5mm 2.5mm 1.5mm 1.5mm; border-radius: 2mm; background: #f4f5f7; }
 .use .shape { display: flex; width: 16mm; height: 12mm; align-items: center; justify-content: center; }
 .use .shape svg { max-width: 100%; max-height: 100%; }
-.step .picture { margin: 2mm 0 3mm; }
+.step .pictures { display: grid; grid-template-columns: repeat(auto-fit, minmax(55mm, 1fr)); gap: 3mm; margin: 2mm 0 3mm; }
 .step .picture img { display: block; max-width: 100%; max-height: 95mm; border-radius: 2mm; }
 .note { display: flex; gap: 2.5mm; margin-top: 2mm; padding: 2.5mm 3.5mm; border-radius: 2mm; }
 .note b { flex: none; }
@@ -285,7 +285,7 @@ export function guideHtml(guide: Guide, text: Text): string {
             `<div class="use"><span class="letter">${part.letter}</span><div class="shape">${part.picture}</div><span>${escaped(part.name)}${part.count > 1 ? ` (${part.count}×)` : ""}</span></div>`,
         )
         .join("");
-      return `<div class="step"><div class="number">${at + 1}</div><div><h3>${escaped(text("guide.step", { n: at + 1 }))}</h3>${paragraphs(step.text)}${uses ? `<div class="uses">${uses}</div>` : ""}${step.picture ? `<div class="picture"><img src="${escaped(step.picture)}" alt=""></div>` : ""}${step.tip ? `<div class="note tip"><b>${escaped(text("guide.tip"))}</b><span>${escaped(step.tip)}</span></div>` : ""}${step.warning ? `<div class="note warning"><b>${escaped(text("guide.warning"))}</b><span>${escaped(step.warning)}</span></div>` : ""}</div></div>`;
+      return `<div class="step"><div class="number">${at + 1}</div><div><h3>${escaped(text("guide.step", { n: at + 1 }))}</h3>${paragraphs(step.text)}${uses ? `<div class="uses">${uses}</div>` : ""}${step.pictures.length > 0 ? `<div class="pictures">${step.pictures.map((picture) => `<div class="picture"><img src="${escaped(picture)}" alt=""></div>`).join("")}</div>` : ""}${step.tip ? `<div class="note tip"><b>${escaped(text("guide.tip"))}</b><span>${escaped(step.tip)}</span></div>` : ""}${step.warning ? `<div class="note warning"><b>${escaped(text("guide.warning"))}</b><span>${escaped(step.warning)}</span></div>` : ""}</div></div>`;
     })
     .join("");
   const finish = guide.finish

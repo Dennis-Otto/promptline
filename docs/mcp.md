@@ -236,7 +236,7 @@ Asked for assembly instructions, the agent makes them with `make_assembly_guide`
 
 - **a cover** with the title, a picture (one of the chat, such as a generated photo of the finished piece, else the whole design), how long it takes, how hard it is, and how many parts and steps;
 - **what you need:** the tools and material as a list to tick off, and the parts, each with a letter, its outline, its count and its size in mm;
-- **the steps,** numbered, each one plain action with the parts that it takes by their letters and outlines, a picture of the chat where it helps, and a tip or a caution;
+- **the steps,** numbered, each one plain action with the parts that it takes by their letters and outlines, one or more pictures of the chat side by side, which every step has (the tool refuses a step without one), and a tip or a caution;
 - **a last word,** such as how to care for the piece, and the page numbers at the foot of each page.
 
 Without parts named, each group of the design is a part, else each object on a layer that is cut. A hidden window that runs no script prints the page as the PDF. The chat then shows the file on a card: **Download** saves it where the user chooses, and **Open** opens it in the program of the system. Pictures of the chat download the same way, from the slideshow and from a picture chosen. [Decision 0360](decisions/0360-assembly-guides-and-downloads-in-the-chat.md) says why.

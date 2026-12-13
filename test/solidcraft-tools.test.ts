@@ -821,6 +821,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
         },
       },
     );
+    const photo = "/chat/5/Photo.png";
     const guide = (pictures: { cover?: string; step?: string }) =>
       call("make_assembly_guide", {
         title: "Box",
@@ -828,7 +829,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
         steps: [
           {
             text: "Glue the hook into the lid.",
-            ...(pictures.step ? { picture: pictures.step } : {}),
+            pictures: [photo, ...(pictures.step ? [pictures.step] : [])],
           },
         ],
       });
@@ -840,7 +841,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
     await assert.rejects(guide({ step: "/tmp/guide-1/still.jpg" }), refusal);
     await assert.rejects(guide({ cover: "/tmp/guide-1/still.jpg" }), refusal);
     // A picture that isn't a view of the model, such as a photo, says nothing of it.
-    await guide({ step: "/chat/5/Photo.png" });
+    await guide({});
     // Placed since and built anew, the layer that the user hid stays out rightly.
     await call("show_3d", { title: "Step 1", parts: 1 });
     await guide({
@@ -910,7 +911,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
     await assert.rejects(
       call("make_assembly_guide", {
         title: "Box",
-        steps: [{ text: "Done.", picture: "/tmp/guide-5/still.jpg" }],
+        steps: [{ text: "Done.", pictures: ["/tmp/guide-5/still.jpg"] }],
       }),
       /lacks what the user makes, as the check of its build says: Plate 7: 2 engravings lie on no built part/,
     );

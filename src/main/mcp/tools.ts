@@ -4956,7 +4956,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, a picture of the chat where it helps, such as a photo, a generated picture, or a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Returns its file.",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Returns its file.",
     input: {
       title: z
         .string()
@@ -5014,11 +5014,12 @@ export const TOOLS: readonly Tool[] = [
               .max(26)
               .optional()
               .describe("The letters of the parts that the step takes"),
-            picture: z
-              .string()
-              .optional()
+            pictures: z
+              .array(z.string().min(1))
+              .min(1)
+              .max(4)
               .describe(
-                "The path of a picture of the chat that shows the step",
+                "The paths of one or more pictures of the chat that show the step, which every step has: a 3D picture of the parts so far from show_3d, a photo or a generated picture",
               ),
             tip: z.string().max(500).optional(),
             warning: z.string().max(500).optional(),
@@ -5058,7 +5059,18 @@ export const TOOLS: readonly Tool[] = [
           `The steps name parts that the guide hasn't: ${[...new Set(unknown)].join(", ")}; its parts are ${[...letters].join(", ") || "none"}.`,
         );
       }
-      noLackingViews([args.picture, ...args.steps.map((step) => step.picture)]);
+      const bare = args.steps.flatMap((step, at) =>
+        step.pictures?.length ? [] : [at + 1],
+      );
+      if (bare.length > 0) {
+        throw new DocumentError(
+          `Step ${bare.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`,
+        );
+      }
+      noLackingViews([
+        args.picture,
+        ...args.steps.flatMap((step) => step.pictures),
+      ]);
       const whole = Object.keys(document.objects);
       const design = partsPicture(document, whole);
       const html = guideHtml(
@@ -5078,9 +5090,9 @@ export const TOOLS: readonly Tool[] = [
           steps: args.steps.map((step) => ({
             text: step.text,
             parts: step.parts ?? [],
-            picture: step.picture
-              ? chatPicture(workspace, step.picture).url
-              : undefined,
+            pictures: step.pictures.map(
+              (picture) => chatPicture(workspace, picture).url,
+            ),
             tip: step.tip,
             warning: step.warning,
           })),
