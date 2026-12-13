@@ -1759,6 +1759,7 @@ const EN = {
     "The material doesn't say how thick it is: shown {mm} mm thick.",
   "model3d.loading": "Loading the 3D model…",
   "model3d.failed": "The 3D view can't start: {reason}",
+  "model3d.noWebgl": "this system gives it no WebGL to draw with.",
   "solidcraft.menu": "Build in SolidCraft (3D)",
   "solidcraft.missing": "SolidCraft isn't installed",
   "solidcraft.missingDetail":
@@ -4419,6 +4420,7 @@ const DE: Record<MessageKey, string> = {
     "Das Material sagt seine Dicke nicht: {mm} mm dick gezeigt.",
   "model3d.loading": "3D-Modell wird geladen…",
   "model3d.failed": "Die 3D-Ansicht startet nicht: {reason}",
+  "model3d.noWebgl": "Dieses System gibt ihr kein WebGL zum Zeichnen.",
   "solidcraft.menu": "In SolidCraft bauen (3D)",
   "solidcraft.missing": "SolidCraft ist nicht installiert",
   "solidcraft.missingDetail":

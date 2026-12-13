@@ -34,6 +34,7 @@ three.js, from Promptline's own data, beside SolidCraft rather than instead of i
 ## Consequences
 
 - The user turns the model without SolidCraft, on the phone too, and the agent can offer it after each change of how the parts go together.
+- A system without WebGL gets no view, but a note that says why, while the canvas still draws without it.
 - The view checks nothing: fit, collisions and how far a joint goes stay SolidCraft's.
 - three.js adds some 690 kB to the files of the phone (180 kB packed) and 1.2 MB to those of the window, each loaded only when the view opens.
 - Measured in the e2e test, a row of five boxes, 30 parts, turns at 60 frames a second on the page of the phone, also with its CPU four times as slow, in 3 to 5 ms a frame.

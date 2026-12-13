@@ -139,13 +139,18 @@ export function mountModel(
 ): ModelView {
   const canvas = document.createElement("canvas");
   canvas.className = "model3d-canvas";
-  stage.replaceChildren(canvas);
-  const renderer = new WebGLRenderer({
-    canvas,
+  // A system without WebGL, as a server without a graphics card, gets a reason in words.
+  const attributes: WebGLContextAttributes = {
     antialias: true,
     alpha: true,
     powerPreference: "high-performance",
-  });
+  };
+  const context = canvas.getContext("webgl2", attributes);
+  if (!context) {
+    throw new Error(options.text("model3d.noWebgl"));
+  }
+  stage.replaceChildren(canvas);
+  const renderer = new WebGLRenderer({ canvas, context, ...attributes });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 1, 1000);

@@ -11027,6 +11027,25 @@ async function model3dSteps(page, app) {
     const entry = page.locator("#messages .model3d-entry").last();
     await entry.waitFor({ timeout: 10_000 });
     await entry.locator(".model3d-open").click();
+    // A system without WebGL, as a server of the CI without a graphics card, says why.
+    const webgl = await page.evaluate(() =>
+      Boolean(document.createElement("canvas").getContext("webgl2")),
+    );
+    if (!webgl) {
+      await page.waitForFunction(
+        () =>
+          /WebGL/.test(
+            document.querySelector("#model-sheet .model3d-note")?.textContent ??
+              "",
+          ),
+        null,
+        { timeout: 20_000 },
+      );
+      console.log("3D view: this system has no WebGL, and the view says so.");
+      await page.click('#model-sheet .sheet-buttons [type="submit"]');
+      await page.waitForSelector("#model-sheet", { state: "hidden" });
+      return;
+    }
     const sheet = "#model-sheet .model3d-stage";
     const ready = (target, selector) =>
       target.waitForFunction(
@@ -11226,13 +11245,13 @@ async function model3dSteps(page, app) {
     expect(windowSpeed.fps > 0, "The window drew no frame while turning.");
     await page.click('#model-sheet .sheet-buttons [type="submit"]');
     await page.waitForSelector("#model-sheet", { state: "hidden" });
-    expect(
-      await page.evaluate(
-        () =>
-          document.querySelector("#model-sheet .model3d-stage").model3d ===
-          undefined,
-      ),
-      "The 3D view stayed after its sheet closed.",
+    // The view goes as the sheet's close event comes, a moment after it hides.
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#model-sheet .model3d-stage").model3d ===
+        undefined,
+      null,
+      { timeout: 5_000 },
     );
 
     // The phone, as large as a phone: the entry opens the same model, one finger turns
