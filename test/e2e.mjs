@@ -6841,9 +6841,16 @@ async function liveSteps(page, app) {
   );
   await fullScreenSettled(page);
   await page.keyboard.press("Escape");
-  await page.waitForFunction(() => !document.fullscreenElement, null, {
-    timeout: 15_000,
-  });
+  // Out of full screen, the frame goes back into the sheet at the event that says so.
+  await page.waitForFunction(
+    () =>
+      !document.fullscreenElement &&
+      document
+        .querySelector("#laser-sheet .live-frame")
+        ?.parentElement?.classList.contains("live-slot"),
+    null,
+    { timeout: 15_000 },
+  );
   const back = await zoomOf();
   expect(
     back.open && back.inSlot && /^1[.,]5×$/.test(back.level),
