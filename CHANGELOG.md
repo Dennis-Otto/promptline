@@ -7,6 +7,23 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.18.0](https://github.com/Dennis-Otto/promptline/compare/v1.17.1...v1.18.0) (2026-12-13)
+
+
+### Features
+
+* parts glued on others move with them in 3D ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+* the 3D check names missing parts and hidden layers, and place_parts leaves parts out with why ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+
+
+### Bug fixes
+
+* joints stay when parts are placed again ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+* no false alarms of the 3D check for number wheels ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+* the 3D pictures of an assembly guide each show their own step, as SolidCraft builds and shows one after another ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+* the 3D views show the model of the last build, not an earlier tab of it ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+* the picture on the outside of a lid shows in 3D, as the check names the part whose back it is ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+
 ## [1.17.1](https://github.com/Dennis-Otto/promptline/compare/v1.17.0...v1.17.1) (2026-12-13)
 
 ### Changed
