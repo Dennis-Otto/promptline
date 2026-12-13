@@ -3,14 +3,14 @@
 # Change one only with `copier update --defaults --vcs-ref=:current: --data name=value`,
 # on a branch and merged in a pull request, as the FAQ of the blueprint shows:
 # https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/faq.md#how-do-i-change-an-answer-later
-_commit: v1.28.3
+_commit: v1.28.9
 _src_path: gh:Dennis-Otto/repo-blueprint
 author: Dennis Otto
 copyright: 2026 Dennis Otto
-description: 'Desktop app for the xTool X1 laser and the C1 cutter: an AI-first vector
-    editor whose chat with Claude Code or Codex draws parametric designs in mm, checks
-    them for the machine and opens them in xTool Studio with the power and speed of
-    each layer. For Windows, macOS and Linux.'
+description: 'Desktop app for the xTool X1 laser, the O1 printer and the C1 cutter:
+    an AI-first vector editor whose chat with Claude Code or Codex draws parametric
+    designs in mm, checks them for the machine, builds them in 3D and opens them in
+    xTool Studio with the settings of each layer, on Windows, macOS and Linux.'
 discussions: true
 homepage: https://dennis-otto.github.io/promptline/
 issue_assistant_ai: true

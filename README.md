@@ -4,7 +4,7 @@
 
 # Promptline
 
-**The AI-first design app for xTool lasers and cutters. Describe the part, and the chat draws it: parametric, in millimetres, checked for the machine and ready for xTool Studio.**
+**The AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter: describe the part, and the chat with Claude Code or Codex draws it, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio.**
 
 [![Latest release](https://img.shields.io/github/v/release/Dennis-Otto/promptline?label=release)](https://github.com/Dennis-Otto/promptline/releases/latest)
 [![Documentation](https://img.shields.io/badge/docs-website-526cfe?logo=materialformkdocs&logoColor=white)](https://dennis-otto.github.io/promptline/)
@@ -17,7 +17,7 @@
 [![issues: triaged by issue assistant](https://img.shields.io/badge/issues-triaged%20by%20issue%20assistant-blue)](https://dennis-otto.github.io/issue-assistant/)
 [![Sponsor](https://img.shields.io/badge/sponsor-%E2%99%A5-db61a2?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Dennis-Otto)
 
-[**Download**](https://github.com/Dennis-Otto/promptline/releases/latest) · [**Documentation**](https://dennis-otto.github.io/promptline/) · [xTool devices](docs/xtool-devices.md) · [Parametric design](docs/parametric.md) · [Agents over MCP](docs/mcp.md) · [Changelog](CHANGELOG.md) · [💛 Sponsor](https://github.com/sponsors/Dennis-Otto)
+[**Download**](https://github.com/Dennis-Otto/promptline/releases/latest) · [**Documentation**](https://dennis-otto.github.io/promptline/) · [xTool devices](docs/xtool-devices.md) · [Parametric design](docs/parametric.md) · [3D in SolidCraft](docs/mcp.md#3d-in-solidcraft) · [On your phone](docs/phone.md) · [Agents over MCP](docs/mcp.md) · [Changelog](CHANGELOG.md) · [💛 Sponsor](https://github.com/sponsors/Dennis-Otto)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/clock.dark.gif">
@@ -34,16 +34,24 @@
 
 ## Why Promptline
 
-xTool Studio drives the machine. Promptline is where the design comes from: you say what you want to make, Claude Code or Codex draws it on the canvas with the tools of Promptline, and you keep working by hand. What it hands to xTool Studio is ready to cut.
+xTool Studio drives the machine. Promptline is where the design comes from: you say what you want to make, in words, with a photo or with a sketch, and Claude Code or Codex draws it on the canvas with the tools of Promptline, while you keep working by hand. What it hands to xTool Studio is ready for the machine.
 
-- **Made for xTool.** The artboard is the working area of your X1, O1 or C1, and each layer says what the machine does: cut, score, engrave as lines, engrave in greys, or print and cut. A material sets the power, the speed, the passes and the kerf of each layer, as the X1 starts on it; add your own materials, keep values that work as presets such as *Dark*, and teach the camera your material by an example photo. *Open in xTool Studio* hands the design over as a project of xTool Studio, with a profile for each process, and a project of xTool Studio opens in Promptline too, dropped onto the window or sent in the chat, with its layers, its values and its machine.
-- **The chat draws, you decide.** Claude Code or Codex runs with your own plan and only with the tools of Promptline; Promptline stores no key of an AI service. Every step of the agent is one step of the history, and after a turn you keep all its steps or take them back at once. Ask for variants, and it lays two or three side by side: a click on the one you like keeps it, and the others go.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/diagrams/from-a-message-to-the-machine.dark.svg">
+  <img src="docs/images/diagrams/from-a-message-to-the-machine.svg" alt="From a message to the machine: You describe the part in the chat, in words, with a photo or with a sketch, on the computer or on the phone. Claude Code or Codex, with your own plan, draws it on the canvas of Promptline with its tools, parametric and in millimetres, and you keep working by hand. The check for the machine finds what would go wrong, and the agent fixes it. When you ask, SolidCraft builds the plates in 3D as the piece that they make. Open in xTool Studio hands over each plate with the process and the settings of each layer, and xTool Studio runs the job on the X1, the O1 or the C1.">
+</picture>
+
+- **Made for xTool.** The artboard is the working area of your machine: the bed of the X1 laser, a board of the O1 printer or a cup on its rotary attachment, or the mat of the C1 cutter. Each layer says what the machine does: cut, score, engrave as lines, engrave in greys, print, or print and cut, and on the X1 with which of its laser modules, such as the diode for engraving and the CO2 laser for cutting. *Open in xTool Studio* hands each plate over as a project of xTool Studio, with a profile for each process, and a project of xTool Studio opens in Promptline too, dropped onto the window or sent in the chat, with its layers, its values and its machine.
+- **Materials that remember what works.** A material sets the power, the speed, the passes and the kerf of each layer. Add your own materials, keep values that work as presets such as *Dark*, and teach the camera your material by an example photo.
+- **The chat draws, you decide.** Claude Code or Codex runs with your own plan and only with the tools of Promptline; Promptline stores no key of an AI service. Send it words, photos, PDFs or a sketch by hand, and write in between while it works, to steer its next step. Every step of the agent is one step of the history, and after a turn you keep all its steps or take them back at once. Ask for variants, and it lays two or three side by side: a click on the one you like keeps it, and the others go. Its answers end with buttons for what you'll likely say next, a search finds any word of a long chat, and the pictures and PDFs that it made wait in one sheet.
 - **Parametric, like a CAD program.** Parameters such as `thickness = 4 mm`, formulas in every field, constraints between shapes, a feature tree, and parametric parts: boxes with finger joints, involute gears, living hinges, dovetails, T-slots, slots and kerf test combs. *Make it for 6 mm poplar* changes one parameter, and every finger follows.
-- **Checked before it burns.** The check of the machine finds open outlines to cut, lines that two objects share and the laser would follow twice, parts whose outlines cross, details finer than the machine makes, and anything beyond its working area. After each turn, the agent gets what it broke back, to fix it.
-- **Made for small production.** A series makes a copy for each name of a list or each row of a table of orders; *Prepare an Order* takes a CSV with a quantity per row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio per plate; nesting packs the parts by their real outlines, turned by the degree where they may, keeps the largest rest of the sheet for the next job and shows each layout as it tries it, and what doesn't fit on one plate goes onto the next, side by side on the canvas, where the bar of the plates says what lies on each and how long it takes, and xTool Studio opens one plate after the other; the inspector says how long the laser runs and what a job costs per piece.
-- **Pictures that engrave well.** Raster engraving at the lines per mm of the machine with Floyd–Steinberg, Jarvis–Judice–Ninke or Stucki, vectorizing for the laser, pictures generated by ChatGPT through Codex, and stickers with a cut contour and registration marks for the C1.
-- **Your devices in your network.** A photo of the bed of the X1 and the last scan of the mat of the C1 lie under the drawing in millimetres, so that you place the design on the material. Promptline never starts a job: the machine stays with xTool Studio.
-- **A library at hand.** The free icons of Lucide, found by a word in English or German, such as *Herz*, come in as outlines to cut or engrave. Your own designs, such as a door sign, stay there as templates, and come back into any drawing with their fields filled in: the name for `{Name}`, the width for a parameter.
+- **Checked before it burns.** The check of the machine finds open outlines to cut, lines that two objects share and the laser would follow twice, parts whose outlines cross or lie too close to cut apart, details finer than the machine makes, and anything beyond its working area. A click on a finding shows its places on the canvas. After each turn, the agent gets what it broke back, to fix it.
+- **In 3D before you cut.** The chat builds the plates as the piece that they make, in SolidCraft, a free CAD app, as you watch: each part exactly as the laser cuts it, as thick as the material, with its engravings on its faces, and lids that turn on their hinges. Promptline checks the model against the plates, shows it in the chat as pictures and animations, makes assembly guides as a PDF with a picture of each step, and takes what you change in 3D back into the plates.
+- **Made for small production.** A series makes a copy for each name of a list or each row of a table of orders. *Prepare an Order* takes a CSV with a quantity per row, lays the copies out on as many plates as they need, says the laser time and the price, and saves one file for xTool Studio per plate. Nesting packs the parts by their real outlines, turned by the degree where they may, onto as many plates as they need, keeps the largest rest of the sheet for the next job and shows each layout as it tries it. The plates lie in rows on the canvas, each with its number and a name of your own, such as *Oak*, and the bar of the plates says what lies on each and how long it takes.
+- **Pictures that engrave well.** Raster engraving at the lines per mm of the machine with Floyd–Steinberg, Jarvis–Judice–Ninke or Stucki, every method side by side before you choose; vectorizing for the laser, backgrounds made clear, depth maps for relief engraving, pictures cut into layers to stack, pictures generated by ChatGPT through Codex, and stickers with a cut contour and registration marks for the C1.
+- **Your devices in your network.** A photo of the bed of the X1 lies under the drawing in millimetres, with each piece of material and each clamp on it found, and the live video of its cameras plays under the design. The last scan of the mat of the C1, and the scan of the board of the O1 that xTool Studio keeps, lie under the drawing the same way, so that you place the design on the material. Promptline never starts a job: the machine stays with xTool Studio.
+- **On your phone.** Promptline Lite puts the chat, the canvas and the live video of the X1 into the browser of your phone, in your home network, paired by a QR code, and onto its home screen as an app: write to the agent from the sofa, with photos from its camera, keep or discard its steps, and hear when it is done. There is nothing to install from a store and nothing in the cloud.
+- **A library at hand.** The + menu adds QR codes, DataMatrix and barcodes, material tests and kerf tests, and the free icons of Lucide, found by a word in English or German, such as *Herz*. Your own designs, such as a door sign, stay there as templates, and come back into any drawing with their fields filled in: the name for `{Name}`, the width for a parameter. A right click on a shape makes a rubber stamp of it, or an inlay whose insert fits its pocket.
 - **Your other agents too.** Promptline runs an MCP server: Claude Code in a terminal, Claude Desktop or Cursor use the same tools as the chat, each with a token of its own.
 
 ## See it work
@@ -109,22 +117,31 @@ The button in the title bar names the device that the drawing is set up for. A c
 
 A grid of every power with every speed around the values of your material, each cell on a layer of its own with its values, labelled, which xTool Studio takes over as it is. Lasered there, a click on the best cell and *Save as Preset…* keep its values as a preset of the material, such as *Dark*; a kerf test does the same for the kerf.
 
+### Every command at hand
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/palette.dark.png">
+  <img src="docs/images/screenshots/palette.png" alt="The search of commands over the sample project, opened with Ctrl+K: the commands, recipes and panels that match nest, and the question to the chat with the selection." width="1280">
+</picture>
+
+Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, finds every command that runs on the selection, from the menus, the +, the inspector and the context menu, by its name in English or German or another word for it, such as *QR*, *Stamp* or *depth map*. Enter runs it, and what names no command goes to the chat.
+
 ## Promptline and xTool Studio
 
 | Promptline | xTool Studio |
 | --- | --- |
-| designing with the AI and by hand, parametric parts, tracing, pictures | driving the machine, its camera and the alignment on the material |
-| the process of each layer: cut, score, engrave, print and cut | power, speed and passes of each material, fine-tuned |
+| designing with the AI and by hand, parametric parts, tracing, pictures, the model in 3D | driving the machine, its camera and the alignment on the material |
+| the process of each layer: cut, score, engrave, print, print and cut, and the module of the X1 | power, speed and passes of each material, fine-tuned, and the white and the varnish of the O1 |
 | the check for the machine: kerf, open outlines, the working area | the preview, the focus and the start of the job |
-| the handover: a project of xTool Studio, or SVG and DXF in mm | the import, the material, the job |
+| the handover: a project of xTool Studio for each plate, or SVG and DXF in mm | the import, the material, the job |
 
 [Decision 0031](docs/decisions/0031-promptline-complements-xtool-studio.md) records why Promptline leaves the job to xTool Studio.
 
 ## Installation
 
-Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest): the `.exe` for Windows, the `.dmg` for macOS or the `.AppImage` for Linux. The installed app updates itself from every new release; [docs/releases.md](docs/releases.md) says what each file is for and how to open an unsigned installer.
+Download the installer of your system from the [latest release](https://github.com/Dennis-Otto/promptline/releases/latest): the `.exe` for Windows, the `.dmg` for macOS on Apple silicon or on Intel, or the `.AppImage` for Linux. The installed app updates itself from every new release; [docs/releases.md](docs/releases.md) says what each file is for and how to open an unsigned installer.
 
-The chat needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex), installed and signed in with your own plan. Promptline starts them with its own tools only; the [concept](docs/concept.md) explains how.
+The chat needs [Claude Code](https://docs.anthropic.com/en/docs/claude-code) or [Codex](https://github.com/openai/codex), installed and signed in with your own plan. Promptline starts them with its own tools only; the [concept](docs/concept.md) explains how. For the plates in 3D, install SolidCraft, a free CAD app, beside it; Promptline starts it when the chat builds a model.
 
 To run it from the code, in a window of Electron:
 
@@ -133,14 +150,44 @@ npm ci --ignore-scripts
 npm start
 ```
 
+## First steps
+
+1. Start Promptline. At the first start, one sheet sets it up with everything chosen already: the language, your machine, and whether Claude Code or Codex is ready.
+2. A new tab asks *What do you want to make?*: type it into the chat, or take one of the ideas. *Open the sample project* shows a finished design.
+
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/start.dark.png">
+      <img src="docs/images/screenshots/start.png" alt="A new tab of Promptline on the working area of the X1: the start page asks What do you want to make?, with a field for the message, ideas such as Name plate, Coasters, Box, Sticker from a photo, Key rings and Christmas ornament, and buttons that open the sample project or start empty; the chat waits on the right." width="1280">
+    </picture>
+
+3. Talk to the chat until the design is right, and change it by hand where you like. Pair your machine in the sheet *xTool devices* to lay a photo or a scan of the material under the drawing.
+4. When the design is ready, *Open in xTool Studio* in the title bar takes it over to xTool Studio, where you start the job.
+
+A project that you saved, a file `.promptline`, opens with a double click, as the files of any other app do. To write to the agent from your phone, choose **File > Phone…** and scan the QR code, as [On your phone](docs/phone.md) shows.
+
+## What's new
+
+The latest releases brought, among much else:
+
+- **[1.17](https://github.com/Dennis-Otto/promptline/releases/tag/v1.17.0):** the plates in 3D in SolidCraft, checked against the plates, with hinges and slides, pictures and animations of the model in the chat, assembly guides with a 3D picture of each step, and changes in 3D taken back into the plates; the live video of the X1 full screen and zoomed; plates in rows, each with its whole name.
+- **[1.16](https://github.com/Dennis-Otto/promptline/releases/tag/v1.16.0):** the xTool O1 printer on its large and its small board, the scan of its board from xTool Studio under the drawing, and printing round a cup on its rotary attachment.
+- **[1.15](https://github.com/Dennis-Otto/promptline/releases/tag/v1.15.0):** a double click opens a project.
+- **[1.13](https://github.com/Dennis-Otto/promptline/releases/tag/v1.13.0):** the laser modules of the X1, with the values of each module.
+- **[1.11](https://github.com/Dennis-Otto/promptline/releases/tag/v1.11.0) and [1.12](https://github.com/Dennis-Otto/promptline/releases/tag/v1.12.0):** a search of the chat, its pictures and PDFs in one sheet, and names for the plates.
+- **[1.10](https://github.com/Dennis-Otto/promptline/releases/tag/v1.10.0):** assembly guides as a PDF from the chat.
+
+[CHANGELOG.md](CHANGELOG.md) lists every change of every release.
+
 ## Documentation
 
 The [website](https://dennis-otto.github.io/promptline/) has every guide:
 
 - [Concept](docs/concept.md): what Promptline is for and how it is built
 - [Parametric design](docs/parametric.md): parameters, formulas, parts and constraints
-- [xTool devices](docs/xtool-devices.md): the X1, the O1 and the C1 in your network
-- [Agents over MCP](docs/mcp.md): Claude Code, Claude Desktop and Cursor with the tools of Promptline
+- [xTool devices](docs/xtool-devices.md): the X1, the O1 and the C1 in your network, and the plates of a drawing
+- [Agents over MCP](docs/mcp.md): the tools of the chat, the plates [in 3D in SolidCraft](docs/mcp.md#3d-in-solidcraft), and Claude Code, Claude Desktop and Cursor with the tools of Promptline
+- [The check and the chat](docs/check-and-chat.md): the findings of the check with their places, areas kept free, and how the chat checks the work of the agent
+- [On your phone](docs/phone.md): Promptline Lite, the chat, the canvas and the live video in the browser of your phone
 - [Releases and installers](docs/releases.md) and the [security design](docs/security.md)
 
 ## Development
@@ -151,7 +198,7 @@ Every change goes through a pull request whose title follows [Conventional Commi
 bash scripts/check.sh
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains the set-up and the rules. The pictures of this README come from the app itself: `bash scripts/screenshots.sh` builds it in a container and lets a stand-in for Claude Code draw with the real tools, as [test/pictures/](test/pictures/demo-agent.mjs) shows.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the set-up and the rules. The screenshots of this README come from the app itself: `bash scripts/screenshots.sh` builds it in a container and lets a stand-in for Claude Code draw with the real tools, as [test/pictures/](test/pictures/demo-agent.mjs) shows. The diagram is a picture of its Mermaid source in [docs/diagrams/](docs/diagrams/from-a-message-to-the-machine.mmd), which `bash scripts/diagrams.sh` draws.
 
 ## Releases
 
