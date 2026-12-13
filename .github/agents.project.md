@@ -1,6 +1,6 @@
 # Notes of this project for coding agents
 
-Promptline: An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes.
+Promptline: Desktop app for the xTool X1 laser, the O1 printer and the C1 cutter: an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine, builds them in 3D and opens them in xTool Studio with the settings of each layer, on Windows, macOS and Linux.
 
 This file belongs to the project: the blueprint wrote it once, and its updates leave it alone. It adds to `AGENTS.md` what a coding agent needs to know about this project alone, such as its architecture, the commands of its own checks and what to watch for in its tests.
 
