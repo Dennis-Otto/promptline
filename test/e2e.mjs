@@ -11864,6 +11864,47 @@ async function sizesSteps(page, app) {
     `Open opened ${opened}, not the guide ${guide.file}.`,
   );
   await phoneGuideSteps(page, app);
+  // The guide made again: a second card of the same name, each telling when it was
+  // made, so that the newest is plain.
+  const againGuide = await call("make_assembly_guide", {
+    title: "Kugel",
+    language: "de",
+    time: "10 min",
+    difficulty: "easy",
+    tools: ["Faden"],
+    steps: [{ text: "Leg Teil A vor dich.", parts: ["A"] }],
+  });
+  expect(
+    againGuide.file?.endsWith("Kugel.pdf") && againGuide.file !== guide.file,
+    `make_assembly_guide made again ${JSON.stringify(againGuide)}.`,
+  );
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll("#messages > .message.download")].filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      ).length >= 2,
+    null,
+    { timeout: 10_000 },
+  );
+  const dated = await page.evaluate(() =>
+    [...document.querySelectorAll("#messages > .message.download")].map(
+      (card) => ({
+        made: Number(card.dataset.made),
+        size: card.querySelector(".download-size")?.textContent,
+      }),
+    ),
+  );
+  expect(
+    dated.length >= 2 &&
+      dated.every(
+        (each) =>
+          each.made > 0 &&
+          /^PDF · \d.* · \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}$/.test(each.size),
+      ) &&
+      dated.at(-1).made >= dated.at(-2).made,
+    `The cards of the guides read ${JSON.stringify(dated)}.`,
+  );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>
@@ -13373,6 +13414,63 @@ async function chatMediaSteps(page, app, saveTo) {
       sheet.title === "Pictures and PDFs of the chat",
     `The sheet of the pictures shows ${JSON.stringify({ ...sheet, first: sheet.first?.slice(0, 40), newest: sheet.newest?.slice(0, 40) })}.`,
   );
+  // The PDFs of one name as one, the newest with its date, the older ones folded under
+  // it, to unfold and open.
+  const versions = await page.evaluate(() => {
+    const names = [
+      ...document.querySelectorAll(
+        "#messages > .message.download .download-name",
+      ),
+    ].map((name) => name.textContent);
+    const outer = document.querySelector(
+      "#media-sheet .media-heading + .media-files",
+    );
+    const top = [...(outer?.children ?? [])].filter((row) =>
+      row.classList.contains("media-file"),
+    );
+    return {
+      names: new Set(names).size,
+      kugel: names.filter((name) => name === "Kugel.pdf").length,
+      top: top.length,
+      newest: top
+        .find(
+          (row) =>
+            row.querySelector(".media-name")?.textContent === "Kugel.pdf",
+        )
+        ?.querySelector(".media-size")?.textContent,
+      older: [...document.querySelectorAll("#media-sheet .media-older")].map(
+        (fold) => ({
+          summary: fold.querySelector("summary")?.textContent,
+          rows: fold.querySelectorAll(".media-file").length,
+          open: fold.querySelector("details")?.open,
+          shown: fold.querySelector(".media-file")?.checkVisibility(),
+        }),
+      ),
+    };
+  });
+  expect(
+    versions.kugel >= 2 &&
+      versions.top === versions.names &&
+      /^PDF · \d.* · \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}$/.test(versions.newest) &&
+      versions.older.some(
+        (fold) =>
+          fold.rows === versions.kugel - 1 &&
+          fold.summary ===
+            (fold.rows === 1
+              ? "1 older version"
+              : `${fold.rows} older versions`) &&
+          !fold.open &&
+          !fold.shown,
+      ),
+    `The sheet shows the versions of the guides as ${JSON.stringify(versions)}.`,
+  );
+  await page.locator("#media-sheet .media-older summary").first().click();
+  const unfolded = await page.evaluate(() =>
+    document
+      .querySelector("#media-sheet .media-older .media-file")
+      ?.checkVisibility(),
+  );
+  expect(unfolded, "A click on the older versions didn't unfold them.");
   // A click shows one large, whole as its file is, and the arrow keys go on.
   await page.locator("#media-sheet .media-tile .media-view").first().click();
   await page.waitForFunction(() => {

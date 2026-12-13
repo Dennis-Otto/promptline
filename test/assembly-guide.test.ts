@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import { attachedFiles } from "../src/main/attached.ts";
 import {
   downloadChatFile,
   downloadOf,
+  fileMade,
   openChatFile,
 } from "../src/main/chat-download.ts";
 import {
@@ -24,7 +26,9 @@ import {
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import {
   chatEventHtml,
+  fileLine,
   fileSizeText,
+  madeText,
   slideshowHtml,
 } from "../src/renderer/page.ts";
 import {
@@ -35,7 +39,7 @@ import {
   partLetter,
   partsPicture,
 } from "../src/shared/assembly-guide.ts";
-import { entryFrom } from "../src/shared/chat-log.ts";
+import { datedDownloads, entryFrom } from "../src/shared/chat-log.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -614,13 +618,73 @@ describe("a file that the chat offers to download", () => {
     const html = chatEventHtml(offered, de) ?? "";
     assert.match(
       html,
-      /^<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true"><svg [^>]*width="20" height="20"[^>]*>[\s\S]*?<\/svg><\/span><div class="download-text"><b class="download-name">Box &quot;Mia&quot;\.pdf<\/b><small class="download-size">PDF · 1,5 MB<\/small><\/div><div class="download-actions"><button type="button" class="download-open" data-file="\/chat\/guide\/Box\.pdf">Öffnen<\/button><button type="button" class="primary download-save" data-file="\/chat\/guide\/Box\.pdf" data-name="Box &quot;Mia&quot;\.pdf"><svg [^>]*width="14" height="14"[^>]*>[\s\S]*?<\/svg>Herunterladen<\/button><\/div><\/div><\/li>$/,
+      /^<li class="message download" data-size="1572864"><div class="download-card"><span class="download-kind" aria-hidden="true"><svg [^>]*width="20" height="20"[^>]*>[\s\S]*?<\/svg><\/span><div class="download-text"><b class="download-name">Box &quot;Mia&quot;\.pdf<\/b><small class="download-size">PDF · 1,5 MB<\/small><\/div><div class="download-actions"><button type="button" class="download-open" data-file="\/chat\/guide\/Box\.pdf">Öffnen<\/button><button type="button" class="primary download-save" data-file="\/chat\/guide\/Box\.pdf" data-name="Box &quot;Mia&quot;\.pdf"><svg [^>]*width="14" height="14"[^>]*>[\s\S]*?<\/svg>Herunterladen<\/button><\/div><\/div><\/li>$/,
     );
     const picture =
       chatEventHtml({ ...offered, name: "Fox.png", size: 2048 }) ?? "";
     assert.match(picture, /<small class="download-size">2 KB<\/small>/);
     assert.doesNotMatch(picture, /download-open/);
     assert.match(picture, />Download<\/button>/);
+  });
+
+  it("tells when it was made, as a date and a time where the user is, as the language writes it", () => {
+    const made = new Date(2026, 11, 13, 9, 46).getTime();
+    const html = chatEventHtml({ ...offered, made }, de) ?? "";
+    assert.match(
+      html,
+      new RegExp(
+        `^<li class="message download" data-size="1572864" data-made="${made}">`,
+      ),
+    );
+    assert.match(
+      html,
+      /<small class="download-size">PDF · 1,5 MB · 13\.12\.2026, 09:46<\/small>/,
+    );
+    assert.equal(madeText(made, en), "13/12/2026, 09:46");
+    assert.equal(
+      madeText(new Date(2027, 0, 5, 18, 2).getTime(), de),
+      "05.01.2027, 18:02",
+    );
+    assert.equal(
+      fileLine({ name: "Plan.svg", size: 2048, made }, en),
+      "2 KB · 13/12/2026, 09:46",
+    );
+    assert.equal(fileLine({ name: "Box.PDF", size: 2048 }, de), "PDF · 2 KB");
+    // The chat of the project keeps it; a wrong time is left out, the file kept.
+    assert.deepEqual(entryFrom({ ...offered, made }), { ...offered, made });
+    for (const wrong of [-1, 1.5, "7", null]) {
+      assert.deepEqual(entryFrom({ ...offered, made: wrong }), offered);
+    }
+  });
+
+  it("takes the time of its file in a chat of before, where the file is there", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-made-test-"));
+    const kept = path.join(folder, "Box.pdf");
+    writeFileSync(kept, "%PDF");
+    const when = new Date(2026, 11, 12, 18, 2, 30);
+    utimesSync(kept, when, when);
+    assert.equal(fileMade(kept), when.getTime());
+    // A folder or a file that is gone has none.
+    assert.equal(fileMade(folder), null);
+    assert.equal(fileMade(path.join(folder, "gone.pdf")), null);
+    const log = {
+      session: "s",
+      entries: [
+        { type: "text", text: "Here it is." },
+        { ...offered, file: kept },
+        { ...offered, file: path.join(folder, "gone.pdf") },
+        { ...offered, file: kept, made: 5 },
+      ],
+    } as const;
+    assert.deepEqual(datedDownloads(log, fileMade), {
+      session: "s",
+      entries: [
+        log.entries[0],
+        { ...offered, file: kept, made: when.getTime() },
+        log.entries[2],
+        log.entries[3],
+      ],
+    });
   });
 
   it("tells its size in KB below a MB, else in MB with a tenth, as the language writes it", () => {
