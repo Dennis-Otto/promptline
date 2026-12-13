@@ -95,6 +95,11 @@ export type ChatEntry =
   | { readonly type: "error"; readonly message: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
   | { readonly type: "picture"; readonly src: string }
+  /**
+   * The steps that an answer of the agent made in the drawing, by the id of the answer,
+   * which the history marks them with, so that the chat takes them back as one.
+   */
+  | { readonly type: "changes"; readonly turn: string; readonly count: number }
   /** A file that the chat offered to download, such as an assembly guide as a PDF. */
   | {
       readonly type: "download";
@@ -305,6 +310,13 @@ export function entryFrom(raw: unknown): ChatEntry | null {
       const message = text(entry.message);
       return message === null ? null : { type: "error", message };
     }
+    case "changes":
+      return typeof entry.turn === "string" &&
+        /^[\w-]{1,100}$/.test(entry.turn) &&
+        Number.isSafeInteger(entry.count) &&
+        (entry.count as number) > 0
+        ? { type: "changes", turn: entry.turn, count: entry.count as number }
+        : null;
     case "picture":
       return typeof entry.src === "string" &&
         entry.src.length <= MAX_PICTURE_URL &&

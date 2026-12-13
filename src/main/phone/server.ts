@@ -360,9 +360,18 @@ export function actionOf(raw: unknown): PhoneAction | null {
   const body = raw as { type?: unknown } | null;
   switch (body?.type) {
     case "keep":
-    case "discard":
     case "bed-photo":
       return { type: body.type };
+    case "undo-answer":
+    case "redo-answer": {
+      const { turn, all } = raw as { turn?: unknown; all?: unknown };
+      if (typeof turn !== "string" || !/^[\w-]{1,100}$/.test(turn)) {
+        return null;
+      }
+      return body.type === "undo-answer"
+        ? { type: "undo-answer", turn, all: all === true }
+        : { type: "redo-answer", turn };
+    }
     case "tab": {
       const id = (raw as { id?: unknown }).id;
       return Number.isInteger(id) ? { type: "tab", id: id as number } : null;

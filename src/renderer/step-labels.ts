@@ -10,6 +10,7 @@ import type { Locale } from "../shared/i18n.ts";
 /** Names of steps that are always the same. */
 const EXACT: Record<string, string> = {
   Welcome: "Willkommen",
+  "Changes of the answer": "Änderungen der Antwort",
   "Write a text": "Text schreiben",
   "Draw a path": "Pfad zeichnen",
   "Draw a rectangle": "Rechteck zeichnen",

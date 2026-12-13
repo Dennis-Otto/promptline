@@ -1986,9 +1986,9 @@ describe("mount", () => {
     chatPicture: async () => null,
     steerChat: async () => true,
     copyText: async () => true,
-    undoTurn: async () => 0,
-    turnKeep: async () => {},
-    onTurnClosed: () => {},
+    undoTurn: async () => ({ undone: 0, later: 0 }),
+    redoTurn: async () => false,
+    onTurnsChanged: () => {},
     turnBefore: async () => document,
     onChatReplaced: () => {},
   });

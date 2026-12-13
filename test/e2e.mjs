@@ -374,7 +374,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -2125,48 +2125,6 @@ async function steps(page, app) {
   expect(
     spacing.scrolls && spacing.below <= 1 && spacing.gap >= 8,
     `The newest reply touches the dots of the agent at work: ${JSON.stringify(spacing)}`,
-  );
-  // After a turn, its steps are kept or taken back at once; with no step of the agent
-  // on top, nothing of the user's goes.
-  const turn = () =>
-    app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
-        type: "changes",
-        count: 2,
-      }),
-    );
-  await turn();
-  // Through the page, as a long message above may cover a button of a narrow window.
-  await page.$eval("#messages .turn-row:last-child .discard", (button) =>
-    button.click(),
-  );
-  await page.waitForFunction(
-    () =>
-      document.querySelector("#messages .turn-row.done")?.textContent ===
-      "Steps taken back: 0",
-    null,
-    { timeout: 5_000 },
-  );
-  await turn();
-  // Before, held down, shows the drawing before the turn, and lets go of it after.
-  await page.hover("#messages .turn-row:not(.done) .before");
-  await page.mouse.down();
-  await page.waitForSelector(
-    '#messages .turn-row:not(.done) .before[aria-pressed="true"]',
-    { timeout: 5_000 },
-  );
-  await page.mouse.up();
-  await page.waitForSelector(
-    '#messages .turn-row:not(.done) .before[aria-pressed="false"]',
-    { timeout: 5_000 },
-  );
-  await page.$eval("#messages .turn-row:not(.done) .keep", (button) =>
-    button.click(),
-  );
-  await page.waitForFunction(
-    () => document.querySelectorAll("#messages .turn-row").length === 1,
-    null,
-    { timeout: 5_000 },
   );
   // While the agent works, a message steers it: Send comes back beside Stop, the
   // message waits over the field, and goes into the chat where the agent read it, at
@@ -5777,6 +5735,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await batchSteps(page);
+  await answerUndoSteps(page, app);
   await materialTestSteps(page, app);
   await photoSteps(page);
   await codesSteps(page, app);
@@ -15119,6 +15078,297 @@ async function wholeChat(page) {
     return first() ?? "0";
   });
   expect(drawn === "0", `The chat drew back only to entry ${drawn}.`);
+}
+
+/**
+ * An answer of the agent taken back as a whole, as a user goes: a stand-in for Claude
+ * Code draws three parts in three steps of one answer, which the window draws as they
+ * come. The row under the answer offers Before, held to see the drawing without them,
+ * and Undo This Answer's Changes, which takes all three back in one step, the canvas
+ * following at once; Bring Them Back brings them back as one step, and undo and redo
+ * take that step as any other. With a step of the user after the answer, the window
+ * asks first, then both go back in one step. On the phone the row under the answer
+ * offers the same. In German, whose words are longest.
+ */
+async function answerUndoSteps(page, app) {
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "Undo of an answer goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-answer-"));
+  const restore = await useEchoAgent(page, home, "steps-claude");
+  const { selfCheck, language } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({ selfCheck: false, language: "de" }),
+  );
+  const parts = () =>
+    page.evaluate(async () =>
+      Object.values((await window.app.document()).objects)
+        .map((object) => object.name)
+        .filter((name) => /^Teil \d$/.test(name))
+        .sort(),
+    );
+  const drawnParts = () =>
+    page.$eval("#canvas", (canvas) => Number(canvas.dataset.objects));
+  const history = () =>
+    page.evaluate(async () => {
+      const { done, undone } = await window.app.history();
+      return {
+        done: done.length,
+        last: done.at(-1)?.label,
+        undone: undone.length,
+        next: undone[0]?.label,
+      };
+    });
+  /** The row under the newest answer: its words, its buttons, and whether they fit. */
+  const row = (where) =>
+    where.evaluate(() => {
+      const rows = document.querySelectorAll("#messages .turn-row");
+      const last = rows[rows.length - 1];
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      const buttons = [...(last?.querySelectorAll("button") ?? [])];
+      return {
+        count: last?.dataset.count,
+        buttons: buttons.map((button) => button.textContent),
+        undone: last?.querySelector(".turn-undone")?.textContent ?? null,
+        fits: buttons.every((button) => {
+          const box = button.getBoundingClientRect();
+          return (
+            button.scrollWidth <= button.clientWidth + 1 &&
+            box.left >= frame.left - 1 &&
+            box.right <= frame.right + 1
+          );
+        }),
+      };
+    });
+  try {
+    const cleared = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("Empty drawing", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        ...(shown.plates ? [{ type: "set-plates", plates: 1 }] : []),
+      ]);
+    });
+    expect(!cleared, `The drawing wasn't emptied: ${cleared}.`);
+    const before = await history();
+    await page.click('[data-panel="chat"]');
+    await page.fill('.composer textarea[name="prompt"]', "Zeichne drei Teile");
+    await page.press('.composer textarea[name="prompt"]', "Enter");
+    await agentSays(page, "Drei Teile gezeichnet.");
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .turn-row")].at(-1)?.dataset
+          .count === "3" &&
+        document.querySelector("#messages .turn-row:last-child .undo-answer"),
+      null,
+      { timeout: 10_000 },
+    );
+    const made = {
+      row: await row(page),
+      parts: await parts(),
+      drawn: await drawnParts(),
+      history: await history(),
+    };
+    expect(
+      made.row.buttons.join("|") ===
+        "Vorher|Änderungen dieser Antwort zurücknehmen" &&
+        made.row.fits &&
+        made.parts.join("|") === "Teil 1|Teil 2|Teil 3" &&
+        made.drawn === 3 &&
+        made.history.done === before.done + 3,
+      `The answer of three steps shows ${JSON.stringify(made)}.`,
+    );
+    // Before, held down, shows the drawing without the answer, and lets go of it after.
+    await page.hover("#messages .turn-row:last-child .before");
+    await page.mouse.down();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#messages .turn-row:last-child .before")
+          ?.getAttribute("aria-pressed") === "true" &&
+        document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.mouse.up();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#messages .turn-row:last-child .before")
+          ?.getAttribute("aria-pressed") === "false" &&
+        document.querySelector("#canvas").dataset.objects === "3",
+      null,
+      { timeout: 5_000 },
+    );
+    // The whole answer back in one step; the canvas follows at once.
+    const undoStarted = performance.now();
+    await page.click("#messages .turn-row:last-child .undo-answer");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
+    const undoTime = performance.now() - undoStarted;
+    await page.waitForSelector("#messages .turn-row:last-child .redo-answer");
+    const undone = {
+      row: await row(page),
+      parts: await parts(),
+      history: await history(),
+    };
+    expect(
+      undone.row.undone === "Änderungen zurückgenommen" &&
+        undone.row.buttons.join("|") === "Wiederherstellen" &&
+        undone.row.fits &&
+        undone.parts.length === 0 &&
+        undone.history.done === before.done &&
+        undone.history.undone === 1 &&
+        undone.history.next === "Changes of the answer",
+      `Undo of the answer left ${JSON.stringify(undone)}.`,
+    );
+    // Brought back as one step, which undo and redo take as any other.
+    await page.click("#messages .turn-row:last-child .redo-answer");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas").dataset.objects === "3" &&
+        document.querySelector("#messages .turn-row:last-child .undo-answer"),
+      null,
+      { timeout: 5_000 },
+    );
+    const redone = await history();
+    await page.evaluate(() => window.app.undo());
+    await page.waitForSelector("#messages .turn-row:last-child .redo-answer");
+    const keyUndone = await parts();
+    await page.evaluate(() => window.app.redo());
+    await page.waitForSelector("#messages .turn-row:last-child .undo-answer");
+    expect(
+      redone.done === before.done + 1 &&
+        redone.last === "Changes of the answer" &&
+        redone.undone === 0 &&
+        keyUndone.length === 0 &&
+        (await parts()).length === 3,
+      `Redo of the answer left ${JSON.stringify({ redone, keyUndone })}.`,
+    );
+    // A step of the user after the answer: asked first, then both go back as one.
+    await page.evaluate(() =>
+      window.app.edit("Mine", [
+        {
+          type: "update-layer",
+          id: "engrave",
+          patch: { visible: false },
+        },
+      ]),
+    );
+    await page.click("#messages .turn-row:last-child .undo-answer");
+    await page.waitForSelector("#alert[open] #alert-title");
+    const asked = await page.evaluate(() => ({
+      title: document.querySelector("#alert-title")?.textContent,
+      detail: document.querySelector("#alert-detail")?.textContent,
+      buttons: [...document.querySelectorAll("#alert button[data-answer]")].map(
+        (button) => button.textContent,
+      ),
+    }));
+    expect(
+      asked.title === "Auch die späteren Änderungen zurücknehmen?" &&
+        asked.detail?.startsWith("Weitere Schritte nach dieser Antwort: 1.") &&
+        asked.buttons[0] === "Alles zurücknehmen",
+      `Undo of an answer with a later step asked ${JSON.stringify(asked)}.`,
+    );
+    await page.click('#alert button[data-answer="0"]');
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
+    const both = await page.evaluate(async () => ({
+      engrave: (await window.app.document()).layers.find(
+        (layer) => layer.id === "engrave",
+      )?.visible,
+      undone: (await window.app.history()).undone.length,
+    }));
+    expect(
+      both.engrave === true && both.undone === 1,
+      `Undo of the answer and the step after it left ${JSON.stringify(both)}.`,
+    );
+    await page.click("#messages .turn-row:last-child .redo-answer");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.objects === "3",
+      null,
+      { timeout: 5_000 },
+    );
+    // On the phone, the row under the answer offers the same, and the window follows.
+    const phone = await pairPhone(page, app);
+    if (!phone) {
+      console.log(
+        "Undo of an answer on the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+      );
+    } else {
+      try {
+        await phone.click('[data-tab="chat"]');
+        await phone.waitForSelector(
+          "#messages .turn-row:last-of-type .undo-answer",
+          { timeout: 10_000 },
+        );
+        // A step of the user lies after the answer: the phone asks too.
+        phone.once("dialog", (dialog) => void dialog.accept());
+        await phone.click("#messages .turn-row:last-of-type .undo-answer");
+        await page.waitForFunction(
+          () =>
+            document.querySelector("#canvas").dataset.objects === "0" &&
+            document.querySelector(
+              "#messages .turn-row:last-child .redo-answer",
+            ),
+          null,
+          { timeout: 10_000 },
+        );
+        await phone.waitForSelector(
+          "#messages .turn-row:last-of-type .redo-answer",
+          { timeout: 10_000 },
+        );
+        const onPhone = await row(phone);
+        await phone.click("#messages .turn-row:last-of-type .redo-answer");
+        await page.waitForFunction(
+          () => document.querySelector("#canvas").dataset.objects === "3",
+          null,
+          { timeout: 10_000 },
+        );
+        expect(
+          onPhone.undone === "Änderungen zurückgenommen" &&
+            onPhone.buttons.join("|") === "Wiederherstellen" &&
+            onPhone.fits,
+          `The phone shows the row under the answer as ${JSON.stringify(onPhone)}.`,
+        );
+      } finally {
+        await unpairPhone(page, phone);
+      }
+    }
+    console.log(
+      `Undo of an answer of 3 steps: the canvas followed in ${Math.round(undoTime)} ms.`,
+    );
+  } finally {
+    await page.evaluate(async () => {
+      const shown = await window.app.document();
+      await window.app.edit("Clear the parts", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        { type: "update-layer", id: "engrave", patch: { visible: true } },
+      ]);
+    });
+    await page.evaluate((restored) => window.app.setSettings(restored), {
+      ...restore,
+      selfCheck,
+      language,
+    });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 /**

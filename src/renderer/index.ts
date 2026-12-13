@@ -147,7 +147,7 @@ import { type Fits, fitSteps } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
-import type { HistoryList } from "../shared/document/history.ts";
+import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import {
   type Icon,
   type IconGeometry,
@@ -641,6 +641,7 @@ import {
   thoughtHtml,
   toolForKey,
   toolRowHtml,
+  turnStateHtml,
   typesText,
   userMessageHtml,
   writingHtml,
@@ -4860,9 +4861,10 @@ function drawOlder() {
     messages.scrollTop += anchor.getBoundingClientRect().top - top;
   }
 }
-/** What follows rows drawn: the views whole and the search. */
+/** What follows rows drawn: the views whole, the steps of each answer, and the search. */
 function drawn() {
   showWholeViews();
+  markTurns();
   if (findInput.value.trim()) {
     findChat(false, false);
   }
@@ -6091,6 +6093,9 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   if (html) {
     show(html);
   }
+  if (entry.type === "changes") {
+    markTurns();
+  }
 }
 /**
  * The chat of a project, from its start: that of the tab chosen or the file opened, or
@@ -6116,6 +6121,7 @@ function showPendingChat() {
   drawnFrom = chatRows.blockStart(chatRows.count);
   messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
   showWholeViews();
+  markTurns();
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
   fillChat();
@@ -6151,27 +6157,45 @@ window.app.onChatEvent((event) => {
     );
   }
 });
-// The steps of the turn kept or taken back on a phone: the row of the chat as if it
-// was clicked here.
-window.app.onTurnClosed(({ undone }) => {
-  showPendingChat();
-  const rows = messages.querySelectorAll<HTMLElement>(".turn-row:not(.done)");
-  const row = rows[rows.length - 1];
-  if (!row) {
-    return;
+// The row under each answer that changed the drawing follows the history: what it
+// offers as its steps are done, taken back, or gone, here or on a phone.
+let turnStates: Readonly<Record<string, TurnState>> = {};
+function markTurns() {
+  for (const row of messages.querySelectorAll<HTMLElement>(
+    ":scope > .turn-row[data-turn]",
+  )) {
+    const state = turnStates[row.dataset.turn as string];
+    const shown = JSON.stringify(state ?? null);
+    const place = row.querySelector(".turn-state");
+    if (place && row.dataset.state !== shown) {
+      row.dataset.state = shown;
+      place.innerHTML = turnStateHtml(state, text);
+    }
   }
-  if (undone === null) {
-    row.remove();
-    return;
-  }
-  row.replaceChildren(
-    Object.assign(document.createElement("span"), {
-      textContent: text("chat.discarded", { count: undone }),
-    }),
-  );
-  row.classList.add("done");
+}
+window.app.onTurnsChanged((turns) => {
+  turnStates = turns;
+  markTurns();
 });
-// While Before is held, the canvas shows the drawing as it was before the turn.
+/**
+ * Takes back the steps of an answer as one step: where steps came after it, once the
+ * user said that they go too.
+ */
+async function undoAnswer(turn: string) {
+  const { undone, later } = await window.app.undoTurn(turn, false);
+  if (
+    undone === 0 &&
+    later > 0 &&
+    (await askPage(
+      text("chat.undoLaterTitle"),
+      text("chat.undoLater", { count: later }),
+      text("chat.undoLaterButton"),
+    ))
+  ) {
+    await window.app.undoTurn(turn, true);
+  }
+}
+// While Before is held, the canvas shows the drawing as taking the answer back would.
 let showingBefore = false;
 messages.addEventListener("pointerdown", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(".before");
@@ -6182,7 +6206,7 @@ messages.addEventListener("pointerdown", (event) => {
   showingBefore = true;
   button.setPointerCapture(event.pointerId);
   button.setAttribute("aria-pressed", "true");
-  void window.app.turnBefore(Number(row.dataset.count)).then((before) => {
+  void window.app.turnBefore(row.dataset.turn ?? "").then((before) => {
     if (showingBefore) {
       draw(before);
     }
@@ -6214,22 +6238,14 @@ messages.addEventListener("click", (event) => {
     });
     return;
   }
-  // The steps of a turn of the agent: kept as they are, or taken back at once.
-  const turnRow = target.closest<HTMLElement>(".turn-row");
-  if (turnRow && target.closest(".keep")) {
-    turnRow.remove();
-    void window.app.turnKeep();
+  // The steps of an answer of the agent taken back as one, or brought back.
+  const turn = target.closest<HTMLElement>(".turn-row")?.dataset.turn;
+  if (turn && target.closest(".undo-answer")) {
+    void undoAnswer(turn);
     return;
   }
-  if (turnRow && target.closest(".discard")) {
-    void window.app.undoTurn(Number(turnRow.dataset.count)).then((undone) => {
-      turnRow.replaceChildren(
-        Object.assign(document.createElement("span"), {
-          textContent: text("chat.discarded", { count: undone }),
-        }),
-      );
-      turnRow.classList.add("done");
-    });
+  if (turn && target.closest(".redo-answer")) {
+    void window.app.redoTurn(turn);
     return;
   }
   // A turn that hangs goes again, or stops.

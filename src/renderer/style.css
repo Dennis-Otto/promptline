@@ -3484,6 +3484,7 @@ body.resizing-sidebar {
 /* After a turn that changed the drawing: its steps, kept or taken back at once. */
 .turn-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   color: var(--text-secondary);
@@ -3491,21 +3492,27 @@ body.resizing-sidebar {
   list-style: none;
 }
 
+.turn-row .turn-state {
+  display: contents;
+}
+
 .turn-row .before,
-.turn-row .keep,
-.turn-row .discard {
+.turn-row .undo-answer,
+.turn-row .redo-answer {
   padding: 3px 9px;
   border-radius: 8px;
   background: var(--fill);
   font: inherit;
 }
 
-.turn-row .keep {
-  color: var(--text);
+.turn-row .undo-answer,
+.turn-row .redo-answer {
+  color: var(--accent);
 }
 
-.turn-row .discard {
-  color: var(--accent);
+.turn-row .turn-undone {
+  color: var(--text-secondary);
+  font-style: italic;
 }
 
 .turn-row .before {

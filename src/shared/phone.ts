@@ -7,6 +7,7 @@
  */
 import type { ChatEntry, ChatLog, LoggedChip } from "./chat-log.ts";
 import type { BedCamera } from "./document/bed.ts";
+import type { TurnState } from "./document/history.ts";
 import type { Document } from "./document/model.ts";
 import { canvasBed } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
@@ -123,8 +124,9 @@ export interface PhoneChat {
   readonly waiting?: readonly PhoneWaiting[];
 }
 
-/** The steps of the last turn of the agent, which the user keeps or takes back. */
+/** The steps of the last answer of the agent, by its id, which the user keeps or takes back. */
 export interface PhoneTurn {
+  readonly turn: string;
   readonly count: number;
 }
 
@@ -157,6 +159,11 @@ export interface PhoneLiveState {
 export interface PhoneExtras {
   /** The turn whose steps wait to be kept or taken back; null for none. */
   readonly turn: PhoneTurn | null;
+  /**
+   * Where the steps of each answer of the chat stand in the history, by its id, which
+   * the row under each answer follows; none for an answer whose steps are gone.
+   */
+  readonly turns?: Readonly<Record<string, TurnState>>;
   /** Whether an X1 is paired, whose far camera takes a photo of the bed. */
   readonly laser: boolean;
   /** The X1's live video; null where Promptline has none. */
@@ -215,7 +222,14 @@ export interface PhoneState {
 /** What the phone asks the app to do besides a message. */
 export type PhoneAction =
   | { readonly type: "keep" }
-  | { readonly type: "discard" }
+  /** The steps of an answer taken back as one, with those after it where `all` says so. */
+  | {
+      readonly type: "undo-answer";
+      readonly turn: string;
+      readonly all: boolean;
+    }
+  /** The steps of an answer taken back brought back. */
+  | { readonly type: "redo-answer"; readonly turn: string }
   | { readonly type: "bed-photo" }
   | { readonly type: "tab"; readonly id: number }
   /** A picture of a slideshow of the chat chosen, by its key, which the chat goes on with. */
@@ -231,6 +245,8 @@ export type PhoneAction =
 export interface PhoneActed {
   readonly ok: boolean;
   readonly message?: string;
+  /** The steps after an answer that held back taking it back, which the user is asked about. */
+  readonly later?: number;
 }
 
 /**

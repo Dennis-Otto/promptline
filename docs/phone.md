@@ -42,7 +42,10 @@ The views of the 3D model come whole, so an animation plays in the chat. A slide
 
 A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
 
-After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** keeps them, **Discard** takes them back at once, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The window does the same as you tap, and a choice in the window closes the bar on the phone.
+After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** closes the bar and keeps them, **Discard** takes them back in one step, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The bar closes too once the steps went back, in the window or on the phone.
+
+Under each answer that changed the drawing, the chat of the phone has the row of the window ([Taking an answer back](mcp.md#taking-an-answer-back)): **Undo This Answer's Changes** takes all its steps back in one step, also of an older answer, and **Bring Them Back** brings them back. Where steps came after the answer, the phone asks first, as the window does. The canvas of the window and of the phone follows at once.
+
 
 Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, under the plate that the window shows, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm.
 

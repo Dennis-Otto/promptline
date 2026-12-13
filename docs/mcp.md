@@ -257,6 +257,15 @@ Promptline builds the plates of a design as the piece that they make, in SolidCr
 
 [Decision 0384](decisions/0384-promptline-builds-the-plates-in-3d-in-solidcraft.md) says why.
 
+### Taking an answer back
+
+Under each answer of the agent that changed the drawing, a row says how many steps it made, such as *Steps of the agent: 3*, with two buttons:
+
+- **Before**, held down, shows the drawing as it was before the answer, and lets go of it after.
+- **Undo This Answer's Changes** takes back all the steps of the answer in one step, which the canvas follows at once. The row then says *Changes taken back*, and **Bring Them Back** brings them back as one step. Undo and redo take that step like any other.
+
+The row stays under every answer whose steps the history still holds, also under older ones. Steps that came after an answer, by you or by a later answer, can't stay without it: Promptline asks first, *Undo the later changes too?*, and **Undo All** takes the answer and everything after it back in one step, which **Bring Them Back** brings back as a whole. In a project opened again, the row only says how many steps the answer made, as the history starts anew with the file. The phone shows the same row ([Promptline on the phone](phone.md)).
+
 ### Searching the chat and its pictures
 
 A long chat opens fast, also one of thousands of entries with hundreds of pictures: the window draws its newest part first and the older parts as you scroll up, while the message you read stays where it is. The search and **Pictures and PDFs** cover the whole chat all the same, and a place or a picture further back draws its part of the chat and shows there.
