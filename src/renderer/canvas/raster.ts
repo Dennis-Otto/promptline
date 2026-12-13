@@ -56,7 +56,7 @@ export function rasterize(
     drawDocument(
       kit,
       canvas,
-      bed ? { ...document, bed: { ...document.bed, shown: true } } : document,
+      document,
       { scale, offsetX: -region.x * scale, offsetY: -region.y * scale },
       { ...LIGHT, background: "#ffffff", artboard: "#ffffff", edge: "#ffffff" },
       null,

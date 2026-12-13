@@ -87,6 +87,8 @@ const EXACT: Record<string, string> = {
   "Use the xTool X1": "xTool X1 verwenden",
   "Use the xTool C1": "xTool C1 verwenden",
   "Change the bed photo": "Bettfoto ändern",
+  "Remove the bed photo": "Bettfoto entfernen",
+  "Remove the scan": "Scan entfernen",
   "Set the material zone": "Materialbereich setzen",
   "Clear the material zone": "Materialbereich entfernen",
   "Add the test cross": "Testkreuz hinzufügen",

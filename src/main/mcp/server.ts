@@ -63,6 +63,8 @@ export interface McpOptions {
   readonly machines?: Workspace["machines"];
   /** The modules of the X1 for each kind of work, which set_laser_modules chooses. */
   readonly modules?: Workspace["modules"];
+  /** What the canvas shows of the bed, the toggles of the status bar, which set_bed_photo turns. */
+  readonly bedView?: Workspace["bedView"];
   /** Saving objects as an SVG file where the user chooses, for vectorize_picture. */
   readonly saveSvg?: Workspace["saveSvg"];
   /** Opening a plate in xTool Studio, for open_in_xtool. */
@@ -270,6 +272,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       rates: options.rates,
       machines: options.machines,
       modules: options.modules,
+      bedView: options.bedView,
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
       openInXtool: options.openInXtool,
