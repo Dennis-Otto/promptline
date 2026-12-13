@@ -6,12 +6,14 @@
 
 import {
   Bookmark,
+  Brush,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
   FileText,
+  Palette,
   Paperclip,
   X,
 } from "lucide";
@@ -246,6 +248,19 @@ export interface AppApi {
   pickPicture(file: string, place: boolean): Promise<boolean>;
   /** Cancels a job of pictures that runs: whether there was one. */
   cancelPictures(job: string): Promise<boolean>;
+  /** Remakes one region of a picture of the chat, the rest kept: its job, or why none. */
+  regionEdit(ask: {
+    file: string;
+    mask: Uint8Array;
+    prompt: string;
+  }): Promise<{ job: string } | { problem: string }>;
+  /**
+   * Changes the style reference of the project: another picture of the chat, on or off
+   * for new pictures, or taken away. Whether it changed.
+   */
+  styleReference(
+    change: { file: string } | { use: boolean } | { remove: true },
+  ): Promise<boolean>;
   /** The tabs of the documents and the one worked on. */
   tabs(): Promise<TabList>;
   /** Works on the document of another tab; false while an agent works. */
@@ -1127,6 +1142,9 @@ export function slideshowHtml(
     `<div class="slide-more"><button type="button" class="slide-quiet" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button>` +
     `<button type="button" class="slide-quiet" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +
     `<button type="button" class="slide-quiet slide-download" data-pick="download">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div>` +
+    // Under the chosen picture: one spot of it changed, or its style for the project.
+    `<div class="slide-after"><button type="button" class="slide-quiet" data-pick="region">${iconOfSize(Brush, 14)}${escapeHtml(text("chat.regionEdit"))}</button>` +
+    `<button type="button" class="slide-quiet" data-pick="style">${iconOfSize(Palette, 14)}${escapeHtml(text("chat.styleReferenceSet"))}</button></div>` +
     "</li>"
   );
 }

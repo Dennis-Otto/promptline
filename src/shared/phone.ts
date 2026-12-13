@@ -250,9 +250,17 @@ export type PhoneAction =
       readonly style: PictureStyle | "";
       readonly clear: boolean;
     }
-  /** The style reference turned on or off for new pictures, or taken away. */
+  /** The style reference turned on or off for new pictures, taken away, or a picture of a slideshow made it. */
   | { readonly type: "style-reference"; readonly use: boolean }
   | { readonly type: "style-reference"; readonly remove: true }
+  | { readonly type: "style-reference"; readonly key: string }
+  /** One spot of a picture of a slideshow remade: its mask as a PNG in base64, and what changes. */
+  | {
+      readonly type: "region-edit";
+      readonly key: string;
+      readonly mask: string;
+      readonly prompt: string;
+    }
   | {
       readonly type: "run";
       readonly kind: PhoneShortcut["kind"];

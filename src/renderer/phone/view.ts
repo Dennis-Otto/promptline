@@ -18,6 +18,7 @@ import {
   type PhoneDownload,
   type PhoneEntry,
   type PhoneExtras,
+  type PhoneJob,
   type PhoneMedia,
   type PhoneShortcut,
   type PhoneWaiting,
@@ -29,6 +30,7 @@ import { escapeHtml } from "../html.ts";
 import {
   fileLine,
   iconOfSize,
+  jobTime,
   markdownHtml,
   steerHtml,
   toolLabel,
@@ -210,6 +212,8 @@ export function phoneChatHtml(
   entries: readonly PhoneEntry[],
   text: Text,
   waiting: readonly PhoneWaiting[] = [],
+  jobs: readonly PhoneJob[] = [],
+  now = 0,
 ): string {
   const rows: string[] = [];
   const calls = new Map<string, number>();
@@ -265,6 +269,9 @@ export function phoneChatHtml(
       case "pictures":
         rows.push(slidesHtml(entry.keys, text, entry.chosen));
         break;
+      case "note":
+        rows.push(`<li class="message note">${escapeHtml(entry.text)}</li>`);
+        break;
       case "views":
         rows.push(viewsHtml(entry.title, entry.keys, text));
         break;
@@ -273,10 +280,25 @@ export function phoneChatHtml(
         break;
     }
   }
+  for (const job of jobs) {
+    rows.push(jobRowHtml(job, text, now));
+  }
   waiting.forEach((said, at) => {
     rows.push(steerHtml(`waiting-${at}`, said.prompt, text));
   });
   return rows.join("");
+}
+
+/**
+ * A job of pictures that runs, as the window shows it: its ring, how many are there,
+ * the time it runs, and the button that cancels it.
+ */
+export function jobRowHtml(job: PhoneJob, text: Text, now: number): string {
+  const said =
+    job.ready > 0
+      ? text("chat.pictureJobReady", { ready: job.ready, count: job.count })
+      : text("chat.pictureJob", { count: job.count });
+  return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state"></span><span class="job-said">${escapeHtml(said)}</span><span class="job-time">${jobTime(Math.max(0, now - job.started))}</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
 }
 
 /**

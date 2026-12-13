@@ -205,6 +205,7 @@ import {
   standInPictures,
 } from "./pictures.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
+import { regionAskOf, startRegionEdit } from "./region-job.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
@@ -1371,6 +1372,23 @@ export function startApp(
     ipcMain.handle("style-reference", (_event, raw: unknown) =>
       changeStyle(raw),
     );
+    // One region of a picture of the chat remade, in the window or on the phone: a job
+    // of the picture model, whose new pictures keep the rest exactly.
+    const changeRegion = (raw: unknown) => {
+      const ask = regionAskOf(raw);
+      return ask
+        ? startRegionEdit(
+            {
+              read: attached.read,
+              generate,
+              start: (count, make, hooks) =>
+                pictureJobs.start(count, make, hooks),
+            },
+            ask,
+          )
+        : { problem: "mask" as const };
+    };
+    ipcMain.handle("region-edit", (_event, raw: unknown) => changeRegion(raw));
     // The user's templates, for the sheet of the library and the agents alike.
     const templates = new TemplateLibrary(paths.templates ?? null);
     // New pictures from the picture model that the user chose, none where it is off;
@@ -2752,7 +2770,27 @@ export function startApp(
             return { ok: true };
           }
           if (action.type === "style-reference") {
+            if ("key" in action) {
+              const slide = slideOf(chatLog, { key: action.key });
+              return { ok: slide ? changeStyle({ file: slide.path }) : false };
+            }
             return { ok: changeStyle(action) };
+          }
+          // One spot of a picture of a slideshow remade, as under the chosen one in the
+          // window: a job of the picture model, which the chat shows.
+          if (action.type === "region-edit") {
+            const slide = slideOf(chatLog, { key: action.key });
+            if (!slide) {
+              return { ok: false, message: text("region.gone") };
+            }
+            const started = changeRegion({
+              file: slide.path,
+              mask: new Uint8Array(Buffer.from(action.mask, "base64")),
+              prompt: action.prompt,
+            });
+            return "job" in started
+              ? { ok: true }
+              : { ok: false, message: text(`region.${started.problem}`) };
           }
           // A picture of a slideshow chosen on the phone: the window sends the choice
           // as if it was clicked there.

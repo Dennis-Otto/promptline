@@ -41,6 +41,7 @@ import {
 } from "../../shared/phone.ts";
 import { isPictureStyle } from "../../shared/picture-styles.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
+import { MAX_REGION_PROMPT } from "../region-job.ts";
 import type { PhoneCertificate } from "./certificate.ts";
 import {
   COOKIE,
@@ -137,6 +138,12 @@ export function keptFor(
 
 /** The largest message with its photos, in bytes of JSON. */
 export const MAX_BODY = 40 * 1024 * 1024;
+
+/** The most bytes of what the phone asks besides a message, with the mask of a region. */
+export const MAX_ACT = 2 * 1024 * 1024;
+
+/** The longest mask of a region in base64 that the phone sends. */
+export const MAX_MASK_TEXT = MAX_ACT - 8 * 1024;
 /** The longest message, and the most files with it. */
 export const MAX_PROMPT = 20_000;
 export const MAX_FILES = 6;
@@ -389,12 +396,37 @@ export function actionOf(raw: unknown): PhoneAction | null {
         : null;
     }
     case "style-reference": {
-      const { use, remove } = raw as { use?: unknown; remove?: unknown };
+      const { use, remove, key } = raw as {
+        use?: unknown;
+        remove?: unknown;
+        key?: unknown;
+      };
+      const picture = key === undefined ? null : pictureKeyOf(key);
       return remove === true
         ? { type: "style-reference", remove: true }
         : typeof use === "boolean"
           ? { type: "style-reference", use }
-          : null;
+          : picture !== null
+            ? { type: "style-reference", key: picture }
+            : null;
+    }
+    case "region-edit": {
+      const { key, mask, prompt } = raw as {
+        key?: unknown;
+        mask?: unknown;
+        prompt?: unknown;
+      };
+      const picture = pictureKeyOf(key);
+      return picture !== null &&
+        typeof mask === "string" &&
+        mask.length > 0 &&
+        mask.length <= MAX_MASK_TEXT &&
+        /^[A-Za-z0-9+/]+={0,2}$/.test(mask) &&
+        typeof prompt === "string" &&
+        prompt.trim().length > 0 &&
+        prompt.length <= MAX_REGION_PROMPT
+        ? { type: "region-edit", key: picture, mask, prompt: prompt.trim() }
+        : null;
     }
     default:
       return null;
@@ -835,7 +867,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         return answer(response, 204);
       }
       case "POST /api/act": {
-        const action = actionOf(await bodyOf(request, 64 * 1024));
+        const action = actionOf(await bodyOf(request, MAX_ACT));
         if (!action) {
           return answer(response, 400, { error: "action" });
         }

@@ -120,6 +120,14 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("picture-pick", file, place),
     cancelPictures: (job: string): Promise<boolean> =>
         ipcRenderer.invoke("picture-cancel", job),
+    regionEdit: (ask: {
+      file: string;
+      mask: Uint8Array;
+      prompt: string;
+    }): Promise<{ job: string } | { problem: string }> =>
+      ipcRenderer.invoke("region-edit", ask),
+    styleReference: (change: unknown): Promise<boolean> =>
+      ipcRenderer.invoke("style-reference", change),
     // A file of the chat, such as a guide or a picture, saved where the user chooses.
     downloadFile: (asked: {
         file?: string;

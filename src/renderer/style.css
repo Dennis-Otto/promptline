@@ -4666,27 +4666,27 @@ body.resizing-sidebar {
 
 /* The sketch of the chat: a sheet with the bar of its tools over the paper, which
    stays white in the dark too, as a sheet of paper does, and its buttons below. */
-#sketch-sheet {
+:is(#sketch-sheet, #region-sheet) {
   max-width: calc(100vw - 48px);
   padding: 0 20px 18px;
   color: inherit;
 }
 
-#sketch-sheet::backdrop {
+:is(#sketch-sheet, #region-sheet)::backdrop {
   background: rgb(0 0 0 / 25%);
 }
 
-#sketch-sheet header {
+:is(#sketch-sheet, #region-sheet) header {
   padding: 16px 0 10px;
 }
 
-#sketch-sheet h2 {
+:is(#sketch-sheet, #region-sheet) h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
 }
 
-#sketch-sheet .sketch-bar {
+:is(#sketch-sheet, #region-sheet) .sketch-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4694,7 +4694,7 @@ body.resizing-sidebar {
   margin-bottom: 10px;
 }
 
-#sketch-sheet .sketch-group {
+:is(#sketch-sheet, #region-sheet) .sketch-group {
   display: flex;
   gap: 2px;
   padding: 2px;
@@ -4702,7 +4702,7 @@ body.resizing-sidebar {
   background: var(--fill);
 }
 
-#sketch-sheet .sketch-button {
+:is(#sketch-sheet, #region-sheet) .sketch-button {
   display: grid;
   place-items: center;
   width: 28px;
@@ -4712,48 +4712,48 @@ body.resizing-sidebar {
   color: inherit;
 }
 
-#sketch-sheet .sketch-button:hover {
+:is(#sketch-sheet, #region-sheet) .sketch-button:hover {
   background: var(--fill-hover);
 }
 
-#sketch-sheet .sketch-button[aria-pressed="true"],
-#sketch-sheet .sketch-choice[aria-pressed="true"] {
+:is(#sketch-sheet, #region-sheet) .sketch-button[aria-pressed="true"],
+:is(#sketch-sheet, #region-sheet) .sketch-choice[aria-pressed="true"] {
   background: var(--material-solid);
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 
-#sketch-sheet .sketch-button[aria-pressed="true"] {
+:is(#sketch-sheet, #region-sheet) .sketch-button[aria-pressed="true"] {
   color: var(--accent);
 }
 
-#sketch-sheet .sketch-icon {
+:is(#sketch-sheet, #region-sheet) .sketch-icon {
   width: 16px;
   height: 16px;
 }
 
 /* The widths as dots of their size, the colours as round swatches. */
-#sketch-sheet .sketch-dot {
+:is(#sketch-sheet, #region-sheet) .sketch-dot {
   display: block;
   border-radius: 50%;
   background: currentColor;
 }
 
-#sketch-sheet .sketch-dot-1 {
+:is(#sketch-sheet, #region-sheet) .sketch-dot-1 {
   width: 3px;
   height: 3px;
 }
 
-#sketch-sheet .sketch-dot-2 {
+:is(#sketch-sheet, #region-sheet) .sketch-dot-2 {
   width: 6px;
   height: 6px;
 }
 
-#sketch-sheet .sketch-dot-3 {
+:is(#sketch-sheet, #region-sheet) .sketch-dot-3 {
   width: 11px;
   height: 11px;
 }
 
-#sketch-sheet .sketch-swatch {
+:is(#sketch-sheet, #region-sheet) .sketch-swatch {
   display: block;
   width: 16px;
   height: 16px;
@@ -4761,13 +4761,13 @@ body.resizing-sidebar {
   box-shadow: inset 0 0 0 0.5px rgb(128 128 128 / 50%);
 }
 
-#sketch-sheet .sketch-button[aria-pressed="true"] .sketch-swatch {
+:is(#sketch-sheet, #region-sheet) .sketch-button[aria-pressed="true"] .sketch-swatch {
   box-shadow:
     0 0 0 2px var(--material-solid),
     0 0 0 3.5px var(--accent);
 }
 
-#sketch-sheet .sketch-black {
+:is(#sketch-sheet, #region-sheet) .sketch-black {
   background: #1d1d1f;
 }
 
@@ -4778,20 +4778,20 @@ body.resizing-sidebar {
   }
 }
 
-#sketch-sheet .sketch-red {
+:is(#sketch-sheet, #region-sheet) .sketch-red {
   background: #ff3b30;
 }
 
-#sketch-sheet .sketch-blue {
+:is(#sketch-sheet, #region-sheet) .sketch-blue {
   background: #007aff;
 }
 
-#sketch-sheet .sketch-green {
+:is(#sketch-sheet, #region-sheet) .sketch-green {
   background: #34c759;
 }
 
 /* The paper: the background below, the strokes over it, as wide as the pad. */
-#sketch-sheet .sketch-paper {
+:is(#sketch-sheet, #region-sheet) .sketch-paper {
   position: relative;
   width: var(--sketch-width, 480px);
   max-width: 100%;
@@ -4801,25 +4801,25 @@ body.resizing-sidebar {
   box-shadow: 0 0 0 0.5px var(--border);
 }
 
-#sketch-sheet .sketch-paper canvas {
+:is(#sketch-sheet, #region-sheet) .sketch-paper canvas {
   display: block;
   width: 100%;
 }
 
-#sketch-sheet .sketch-back {
+:is(#sketch-sheet, #region-sheet) .sketch-back {
   position: absolute;
   inset: 0;
   height: 100%;
 }
 
-#sketch-sheet .sketch-ink {
+:is(#sketch-sheet, #region-sheet) .sketch-ink {
   position: relative;
   height: auto;
   cursor: var(--cursor-cross);
   touch-action: none;
 }
 
-#sketch-sheet .sketch-foot {
+:is(#sketch-sheet, #region-sheet) .sketch-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4827,35 +4827,108 @@ body.resizing-sidebar {
   margin-top: 14px;
 }
 
-#sketch-sheet .sketch-foot .alert-buttons {
+:is(#sketch-sheet, #region-sheet) .sketch-foot .alert-buttons {
   margin: 0 0 0 auto;
 }
 
-#sketch-sheet .sketch-ground {
+:is(#sketch-sheet, #region-sheet) .sketch-ground {
   margin: 0;
 }
 
 /* Which part of the drawing shows behind the sketch, of a drawing of several plates. */
-#sketch-sheet .sketch-place {
+:is(#sketch-sheet, #region-sheet) .sketch-place {
   width: auto;
   max-width: 240px;
   height: 28px;
 }
 
-#sketch-sheet .sketch-action {
+:is(#sketch-sheet, #region-sheet) .sketch-action {
   min-width: 88px;
   height: 28px;
   padding: 0 14px;
   background: var(--fill);
 }
 
-#sketch-sheet .sketch-action.default {
+:is(#sketch-sheet, #region-sheet) .sketch-action.default {
   background: var(--accent);
   color: white;
 }
 
-#sketch-sheet .sketch-action:disabled {
+:is(#sketch-sheet, #region-sheet) .sketch-action:disabled {
   opacity: 0.4;
+}
+
+/* The sheet of "Change only this": the picture with the marks over it, half
+   transparent, the hint above, and the field that says what changes below. */
+#region-sheet {
+  width: min(720px, calc(100vw - 48px));
+}
+
+#region-sheet .region-paper {
+  margin: 0 auto;
+}
+
+#region-sheet .region-ink {
+  opacity: 0.5;
+}
+
+#region-sheet .region-hint {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#region-sheet .region-prompt {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 10px;
+  resize: vertical;
+  font: inherit;
+}
+
+#region-sheet .region-problem {
+  margin: 6px 0 0;
+  color: var(--red, #ff3b30);
+  font-size: 12px;
+}
+
+/* Under the chosen picture of a slideshow: one spot of it changed, or its style taken
+   for the project. */
+.slideshow .slide-after {
+  display: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.slideshow[data-chosen]:not(.open) .slide-after,
+.slideshow.picked .slide-after {
+  display: flex;
+}
+
+#panel-chat .slideshow .slide-after .slide-quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#panel-chat .slideshow .slide-after .slide-quiet[data-done] {
+  color: var(--accent);
+}
+
+/* The button that cancels a job of pictures, quiet at the end of its row. */
+.picture-job .job-cancel {
+  height: 22px;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.picture-job .job-cancel:hover {
+  background: var(--fill-hover);
+  color: var(--text);
 }
 
 /* The material of the document, beside the button of a new layer. */
@@ -6538,6 +6611,99 @@ body.thinking .quick-actions {
 .chat-models #chat-effort {
   flex: 0 0 auto;
   width: auto;
+}
+
+/* Without background, a switch as small as the lists beside it, in the accent while on. */
+.chat-models .chat-toggle {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 8px;
+  border: 0.5px solid var(--border);
+  border-radius: 7px;
+  background: var(--material-solid);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chat-models .chat-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-models [hidden] {
+  display: none;
+}
+
+/* The style of the project: its picture small beside the lists, faint while it is off. */
+.chat-models .style-reference {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  overflow: hidden;
+  border: 0.5px solid var(--border);
+  border-radius: 7px;
+  background: var(--material-solid);
+}
+
+.chat-models .style-reference img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat-models .style-reference.off img {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+/* Its menu above it: the picture, what it does, the switch and the removal. */
+.style-menu[popover] {
+  inset: auto;
+  width: 240px;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  font-size: 12px;
+}
+
+.style-menu .style-menu-title {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
+.style-menu .style-menu-picture {
+  display: block;
+  width: 100%;
+  max-height: 160px;
+  border-radius: 6px;
+  object-fit: contain;
+  background: var(--fill);
+}
+
+.style-menu .style-menu-hint {
+  margin: 8px 0;
+  color: var(--text-secondary);
+}
+
+.style-menu .style-menu-use {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.style-menu .style-menu-remove {
+  margin-top: 8px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--fill);
+  color: var(--text);
 }
 
 /* A job of pictures in the background: its ring, its words and the time it runs. */

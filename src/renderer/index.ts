@@ -442,6 +442,8 @@ import {
   chatModelOptions,
   type ListedModel,
   pictureModelOptions,
+  pictureStyleOptions,
+  styleMenuHtml,
   workingText,
 } from "./chat-models.ts";
 import {
@@ -698,6 +700,8 @@ import {
   typedText,
 } from "./size-tag.ts";
 import { openPad, type SketchPad } from "./sketch/index.ts";
+import { openRegionPad, type RegionPad } from "./region/index.ts";
+import { regionSheetHtml } from "./region-sheet.ts";
 import { sketchSheetHtml } from "./sketch-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
 import { TabPictures } from "./tab-pictures.ts";
@@ -5597,6 +5601,102 @@ sketchSheet.addEventListener("close", () => {
   sketchPad?.close();
   sketchPad = null;
 });
+// "Change only this" under a chosen picture of the chat: the user marks the spot and
+// says what changes there; a job of the picture model remakes that spot alone, and the
+// rest of the picture stays exactly as it was.
+const regionSheet = document.querySelector(
+  "#region-sheet",
+) as HTMLDialogElement;
+const regionForm = regionSheet.querySelector("form") as HTMLFormElement;
+let regionPad: RegionPad | null = null;
+let regionFile = "";
+async function openRegion(file: string, url: string) {
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+  } catch {
+    return;
+  }
+  regionFile = file;
+  regionForm.innerHTML = regionSheetHtml(text);
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement;
+  const ready = () => {
+    send.disabled = !regionPad || regionPad.empty() || !field.value.trim();
+  };
+  regionPad?.close();
+  regionPad = null;
+  regionPad = openRegionPad(regionForm, {
+    picture: image,
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+    room: {
+      width: Math.min(680, innerWidth - 96),
+      height: Math.max(200, innerHeight - 340),
+    },
+    changed: ready,
+  });
+  field.addEventListener("input", ready);
+  regionSheet.showModal();
+}
+function closeRegion() {
+  regionPad?.close();
+  regionPad = null;
+  regionSheet.close();
+}
+regionForm.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-region="cancel"]')) {
+    closeRegion();
+  }
+});
+regionForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const pad = regionPad;
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement | null;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement | null;
+  const problem = regionForm.querySelector(
+    ".region-problem",
+  ) as HTMLElement | null;
+  if (!(pad && send && field && problem)) {
+    return;
+  }
+  send.disabled = true;
+  const say = (why: string) => {
+    problem.textContent = text(`region.${why}` as MessageKey);
+    problem.hidden = false;
+    send.disabled = false;
+  };
+  void pad.mask().then(async (mask) => {
+    if (!mask) {
+      say("empty");
+      return;
+    }
+    const started = await window.app.regionEdit({
+      file: regionFile,
+      mask,
+      prompt: field.value,
+    });
+    if ("problem" in started) {
+      say(started.problem);
+      return;
+    }
+    closeRegion();
+    showPanel("chat");
+  });
+});
+regionSheet.addEventListener("close", () => {
+  regionPad?.close();
+  regionPad = null;
+});
 input.addEventListener("paste", (event) => {
   const files = event.clipboardData?.files;
   if (files && files.length > 0) {
@@ -5910,6 +6010,24 @@ messages.addEventListener("click", (event) => {
     }
     if (pick.dataset.pick === "choose") {
       void chooseSlide(file);
+      return;
+    }
+    // One spot of the picture changed, the rest kept.
+    if (pick.dataset.pick === "region") {
+      void openRegion(file, files[now]?.dataset.url ?? "");
+      return;
+    }
+    // The picture as the style of the project, which new pictures take.
+    if (pick.dataset.pick === "style") {
+      void window.app.styleReference({ file }).then((done) => {
+        if (done) {
+          pick.dataset.done = "";
+          const label = pick.lastChild;
+          if (label) {
+            label.textContent = text("chat.styleReference");
+          }
+        }
+      });
       return;
     }
     slideshow.classList.add("picked");
@@ -9172,11 +9290,28 @@ const pictureModelSelect = document.querySelector(
 const chatEffortSelect = document.querySelector(
   "#chat-effort",
 ) as HTMLSelectElement;
+const pictureStyleSelect = document.querySelector(
+  "#picture-style",
+) as HTMLSelectElement;
+const pictureClearButton = document.querySelector(
+  "#picture-clear",
+) as HTMLButtonElement;
+const styleReferenceButton = document.querySelector(
+  "#style-reference",
+) as HTMLButtonElement;
+const styleMenu = document.querySelector("#style-menu") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
 function showChatModels() {
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
   chatEffortSelect.innerHTML = chatEffortOptions(settings, locale);
+  // How new pictures come shows only while a picture model makes them.
+  const pictures = settings.pictureModel !== "off";
+  pictureStyleSelect.innerHTML = pictureStyleOptions(settings, locale);
+  pictureStyleSelect.hidden = !pictures;
+  pictureClearButton.hidden = !pictures;
+  pictureClearButton.setAttribute("aria-pressed", String(settings.pictureClear));
+  showStyleReference();
   const working = document.querySelector(
     ".working [data-i18n='chat.thinking']",
   ) as HTMLElement | null;
@@ -9193,6 +9328,62 @@ chatModelSelect.addEventListener("change", () => {
 pictureModelSelect.addEventListener("change", () => {
   void window.app.setSettings({ pictureModel: pictureModelSelect.value });
 });
+pictureStyleSelect.addEventListener("change", () => {
+  void window.app.setSettings({ pictureStyle: pictureStyleSelect.value });
+});
+pictureClearButton.addEventListener("click", () => {
+  void window.app.setSettings({ pictureClear: !settings.pictureClear });
+});
+// The style of the project under the chat: its picture small, a click shows what it
+// does, the switch that uses it for new pictures and the button that takes it away.
+function showStyleReference() {
+  const reference = current?.styleReference;
+  styleReferenceButton.hidden = !reference || settings.pictureModel === "off";
+  styleReferenceButton.classList.toggle("off", reference?.off === true);
+  const image = styleReferenceButton.querySelector("img") as HTMLImageElement;
+  if (reference && image.getAttribute("src") !== reference.src) {
+    image.src = reference.src;
+  }
+  if (styleMenu.matches(":popover-open")) {
+    if (reference) {
+      styleMenu.innerHTML = styleMenuHtml(reference, locale);
+    } else {
+      styleMenu.hidePopover();
+    }
+  }
+}
+styleReferenceButton.addEventListener("click", () => {
+  if (styleMenu.matches(":popover-open")) {
+    styleMenu.hidePopover();
+    return;
+  }
+  styleMenu.innerHTML = styleMenuHtml(current?.styleReference, locale);
+  const box = styleReferenceButton.getBoundingClientRect();
+  styleMenu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 268))}px`;
+  styleMenu.style.bottom = `${Math.max(8, innerHeight - box.top + 6)}px`;
+  styleMenu.showPopover();
+});
+styleMenu.addEventListener("toggle", () => {
+  styleReferenceButton.setAttribute(
+    "aria-expanded",
+    String(styleMenu.matches(":popover-open")),
+  );
+});
+styleMenu.addEventListener("change", (event) => {
+  const use = (event.target as Element).closest<HTMLInputElement>(
+    "[data-style-use]",
+  );
+  if (use) {
+    void window.app.styleReference({ use: use.checked });
+  }
+});
+styleMenu.addEventListener("click", (event) => {
+  if ((event.target as Element).closest("[data-style-remove]")) {
+    styleMenu.hidePopover();
+    void window.app.styleReference({ remove: true });
+  }
+});
+window.app.onDocumentChanged(() => queueMicrotask(showStyleReference));
 chatEffortSelect.addEventListener("change", () => {
   void window.app.setSettings({ chatEffort: chatEffortSelect.value });
 });

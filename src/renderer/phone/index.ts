@@ -22,7 +22,11 @@ import {
   type SketchNote,
 } from "../../shared/sketch.ts";
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
+import { pictureStyleOptions, styleMenuHtml } from "../chat-models.ts";
 import { gifTempo } from "../gif-tempo/index.ts";
+import { jobTime } from "../page.ts";
+import { openRegionPad, type RegionPad } from "../region/index.ts";
+import { regionSheetHtml } from "../region-sheet.ts";
 import { openPad, type SketchPad } from "../sketch/index.ts";
 import { sketchSheetHtml } from "../sketch-sheet.ts";
 import { phoneLiveView } from "./live/index.ts";
@@ -176,9 +180,22 @@ function localize() {
     [".media-title", "chat.mediaTitle"],
     [".viewer-find", "chat.showInChat"],
     [".viewer-save span", "chat.download"],
+    [".viewer-region", "chat.regionEdit"],
+    [".viewer-style", "chat.styleReferenceSet"],
+    [".picture-clear", "chat.pictureClear"],
+    [".region-title", "region.title"],
+    [".style-sheet-close", "phone.close"],
   ] as const) {
     $<HTMLElement>(selector).textContent = text(key);
   }
+  for (const [selector, key] of [
+    [".picture-style", "chat.pictureStyle"],
+    [".style-reference", "chat.styleReference"],
+  ] as const) {
+    $<HTMLElement>(selector).setAttribute("aria-label", text(key));
+  }
+  $<HTMLElement>(".picture-clear").title = text("chat.pictureClearHint");
+  showPictureOptions();
   showMedia(true);
   $<HTMLElement>(".turn-bar .before").title = text("chat.beforeHint");
   showTurn();
@@ -216,7 +233,13 @@ function showChat() {
   }
   const atEnd =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
-  messages.innerHTML = phoneChatHtml(chat.entries, text, chat.waiting);
+  messages.innerHTML = phoneChatHtml(
+    chat.entries,
+    text,
+    chat.waiting,
+    extras?.jobs,
+    Date.now(),
+  );
   if (marked && Date.now() < marked.until) {
     pictureInChat(marked.key)?.classList.add("found");
   }
@@ -413,7 +436,13 @@ function take(part: Partial<PhoneState>) {
   }
   if (part.extras) {
     const first = extras === null;
+    const jobsBefore = JSON.stringify(extras?.jobs ?? []);
     extras = part.extras;
+    // A job of pictures that started, grew or ended shows in the chat at once.
+    if (JSON.stringify(extras.jobs ?? []) !== jobsBefore) {
+      showChat();
+    }
+    showPictureOptions();
     showTurn();
     liveView.take(extras.live);
     // Another plate shown in the window: its name marked, and the view glides to it.
@@ -879,6 +908,10 @@ let choosing = false;
 // Whether it shows the pictures of Pictures and PDFs, which Show in Chat finds in the chat.
 let fromMedia = false;
 const viewerChoose = $<HTMLButtonElement>(".viewer-choose");
+const viewerRegion = $<HTMLButtonElement>(".viewer-region");
+const viewerStyle = $<HTMLButtonElement>(".viewer-style");
+// The picture chosen of the slideshow that the viewer shows, which can change in one spot.
+let viewedChosen: string | null = null;
 const viewerFind = $<HTMLButtonElement>(".viewer-find");
 const viewerSave = $<HTMLAnchorElement>(".viewer-save");
 /** The newest place in the chat that shows a picture; none for one older than the chat of the phone. */
@@ -909,6 +942,12 @@ function showViewed() {
   }
   viewerChoose.hidden = !choosing;
   viewerChoose.textContent = text("chat.choosePicture");
+  // Under the chosen picture: one spot of it changed, or its style for the project.
+  const chosen = choosing && key === viewedChosen;
+  viewerRegion.hidden = !chosen;
+  viewerStyle.hidden = !chosen;
+  viewerStyle.disabled = false;
+  viewerStyle.textContent = text("chat.styleReferenceSet");
 }
 messages.addEventListener("click", (event) => {
   const tile = (event.target as Element).closest<HTMLElement>("[data-picture]");
@@ -919,6 +958,8 @@ messages.addEventListener("click", (event) => {
   choosing = Boolean(slides);
   fromMedia = false;
   const keys = slides?.dataset.slides?.split(" ") ?? [tile.dataset.picture];
+  const chosenAt = slides?.dataset.chosen;
+  viewedChosen = chosenAt === undefined ? null : (keys[Number(chosenAt)] ?? null);
   viewed = { keys, at: Math.max(0, keys.indexOf(tile.dataset.picture)) };
   showViewed();
   viewer.showModal();
@@ -982,6 +1023,237 @@ viewerChoose.addEventListener("click", () => {
       viewerChoose.disabled = false;
     });
 });
+// A job of pictures in the chat: the time it runs, every second, and its button that
+// cancels it, as in the window.
+window.setInterval(() => {
+  for (const time of messages.querySelectorAll<HTMLElement>(
+    ".picture-job .job-time",
+  )) {
+    const row = time.closest<HTMLElement>(".picture-job");
+    time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
+  }
+}, 1000);
+messages.addEventListener("click", (event) => {
+  const cancel = (event.target as Element).closest<HTMLButtonElement>(
+    "[data-cancel-job]",
+  );
+  if (!cancel?.dataset.cancelJob) {
+    return;
+  }
+  cancel.disabled = true;
+  void post("/api/act", { type: "cancel-pictures", id: cancel.dataset.cancelJob });
+});
+
+// How new pictures come, under the field as in the window: a style for the laser,
+// with or without background, and the style of the project, its picture small.
+const pictureOptions = $<HTMLElement>(".picture-options");
+const pictureStyle = $<HTMLSelectElement>(".picture-style");
+const pictureClear = $<HTMLButtonElement>(".picture-clear");
+const styleButton = $<HTMLButtonElement>(".style-reference");
+const styleSheet = $<HTMLDialogElement>("#style-sheet");
+const styleBody = $<HTMLElement>(".style-sheet-body");
+function showPictureOptions() {
+  const pictures = extras?.pictures;
+  pictureOptions.hidden = !pictures;
+  if (!pictures) {
+    return;
+  }
+  // Not while the user chooses.
+  if (document.activeElement !== pictureStyle) {
+    pictureStyle.innerHTML = pictureStyleOptions(
+      { pictureStyle: pictures.style },
+      locale,
+    );
+  }
+  pictureClear.setAttribute("aria-pressed", String(pictures.clear));
+  const reference = pictures.reference;
+  styleButton.hidden = !reference;
+  styleButton.classList.toggle("off", reference?.on === false);
+  const image = styleButton.querySelector("img") as HTMLImageElement;
+  if (reference && image.getAttribute("src") !== reference.src) {
+    image.src = reference.src;
+  }
+  if (styleSheet.open) {
+    if (reference) {
+      showStyleSheet();
+    } else {
+      styleSheet.close();
+    }
+  }
+}
+function pictureChoice(changes: { style?: string; clear?: boolean }) {
+  const pictures = extras?.pictures;
+  if (!pictures) {
+    return;
+  }
+  void post("/api/act", {
+    type: "picture-style",
+    style: changes.style ?? pictures.style,
+    clear: changes.clear ?? pictures.clear,
+  });
+}
+pictureStyle.addEventListener("change", () =>
+  pictureChoice({ style: pictureStyle.value }),
+);
+pictureClear.addEventListener("click", () => {
+  const clear = pictureClear.getAttribute("aria-pressed") !== "true";
+  pictureClear.setAttribute("aria-pressed", String(clear));
+  pictureChoice({ clear });
+});
+function showStyleSheet() {
+  const reference = extras?.pictures?.reference;
+  styleBody.innerHTML = styleMenuHtml(
+    reference
+      ? { src: reference.src, ...(reference.on ? {} : { off: true as const }) }
+      : undefined,
+    locale,
+  );
+}
+styleButton.addEventListener("click", () => {
+  showStyleSheet();
+  styleSheet.showModal();
+});
+$<HTMLButtonElement>(".style-sheet-close").addEventListener("click", () =>
+  styleSheet.close(),
+);
+styleBody.addEventListener("change", (event) => {
+  const use = (event.target as Element).closest<HTMLInputElement>(
+    "[data-style-use]",
+  );
+  if (use) {
+    void post("/api/act", { type: "style-reference", use: use.checked });
+  }
+});
+styleBody.addEventListener("click", (event) => {
+  if ((event.target as Element).closest("[data-style-remove]")) {
+    styleSheet.close();
+    void post("/api/act", { type: "style-reference", remove: true });
+  }
+});
+
+// The chosen picture as the style of the project, from the viewer.
+viewerStyle.addEventListener("click", () => {
+  const key = viewed?.keys[viewed.at];
+  if (!key) {
+    return;
+  }
+  viewerStyle.disabled = true;
+  void post("/api/act", { type: "style-reference", key })
+    .then((answer) => answer.json() as Promise<PhoneActed>)
+    .then((acted) => {
+      if (acted.ok) {
+        viewerStyle.textContent = text("chat.styleReference");
+      } else {
+        viewerStyle.disabled = false;
+      }
+    });
+});
+
+// Change only this, from the viewer: the picture with the spot marked by finger, and
+// what changes there; a job of the picture model remakes the spot alone.
+const regionSheet = $<HTMLDialogElement>("#region");
+const regionForm = $<HTMLFormElement>("#region-form");
+let regionPad: RegionPad | null = null;
+let regionKey = "";
+/** The longest side of the marks that the phone sends, in pixels; the app scales them up. */
+const REGION_SIDE = 1024;
+viewerRegion.addEventListener("click", async () => {
+  const key = viewed?.keys[viewed.at];
+  if (!key) {
+    return;
+  }
+  const image = new Image();
+  image.src = pictureAddress(key, false);
+  try {
+    await image.decode();
+  } catch {
+    return;
+  }
+  regionKey = key;
+  regionForm.innerHTML = regionSheetHtml(text);
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement;
+  const ready = () => {
+    send.disabled = !regionPad || regionPad.empty() || !field.value.trim();
+  };
+  const scale = Math.min(
+    1,
+    REGION_SIDE / Math.max(image.naturalWidth, image.naturalHeight),
+  );
+  regionPad?.close();
+  regionPad = null;
+  regionPad = openRegionPad(regionForm, {
+    picture: image,
+    width: Math.max(1, Math.round(image.naturalWidth * scale)),
+    height: Math.max(1, Math.round(image.naturalHeight * scale)),
+    room: { width: innerWidth - 24, height: Math.max(160, innerHeight - 300) },
+    changed: ready,
+  });
+  field.addEventListener("input", ready);
+  viewer.close();
+  regionSheet.showModal();
+});
+function closeRegion() {
+  regionPad?.close();
+  regionPad = null;
+  regionSheet.close();
+}
+regionForm.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-region="cancel"]')) {
+    closeRegion();
+  }
+});
+regionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement | null;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement | null;
+  const problem = regionForm.querySelector(
+    ".region-problem",
+  ) as HTMLElement | null;
+  if (!(regionPad && send && field && problem)) {
+    return;
+  }
+  send.disabled = true;
+  const say = (message: string) => {
+    problem.textContent = message;
+    problem.hidden = false;
+    send.disabled = false;
+  };
+  const mask = await regionPad.mask();
+  if (!mask) {
+    say(text("region.empty"));
+    return;
+  }
+  try {
+    const answer = await post("/api/act", {
+      type: "region-edit",
+      key: regionKey,
+      mask: base64Of(mask),
+      prompt: field.value,
+    });
+    const acted = (await answer.json()) as PhoneActed;
+    if (acted.ok) {
+      closeRegion();
+    } else {
+      say(acted.message || text("region.mask"));
+    }
+  } catch {
+    say(text("phone.chooseFailed"));
+  }
+});
+regionSheet.addEventListener("close", () => {
+  regionPad?.close();
+  regionPad = null;
+});
+
 // Two fingers zoom the picture, a double tap takes it in close and back whole, one finger
 // moves it while it is large, a wheel zooms; unzoomed, a swipe goes to the next one. The
 // zoom belongs to the stage, so an animation plays on under it: src/renderer/phone/zoom.ts.
