@@ -9,10 +9,16 @@ import {
   fitsWrong,
   type PartFit,
   partFits,
+  SQUARE_SHARE,
+  squareShare,
 } from "../src/shared/solid/fit.ts";
 import {
+  type BuiltGlue,
   type BuiltJoint,
+  buildGlues,
   buildJoints,
+  glueName,
+  glueStep,
   groundSteps,
   JOINT_TOLERANCE,
   jointStep,
@@ -141,6 +147,25 @@ describe("the fit of the assembled parts", () => {
     assert.equal(far[0]?.touches, false);
   });
 
+  it("finds no slots on a round part, as a wheel: the corners of its box are none", () => {
+    const circle = Array.from({ length: 64 }, (_, at): [number, number] => [
+      10 + 10 * Math.cos((at / 64) * 2 * Math.PI),
+      10 + 10 * Math.sin((at / 64) * 2 * Math.PI),
+    ]);
+    const wheel: SolidPart = {
+      ...BASE,
+      name: "Wheel",
+      box: { x: 0, y: 0, width: 20, height: 20 },
+      outline: circle,
+      holeLines: [],
+    };
+    assert.ok(squareShare(circle) < SQUARE_SHARE);
+    assert.equal(squareShare(BASE.outline), 1);
+    const [fit] = partFits([chosen(wheel, BASE_PLACED)], 3);
+    assert.equal(fit?.slots, 0);
+    assert.equal(fit?.empty, 0);
+  });
+
   it("takes the name that the build gives a part", () => {
     const [fit] = partFits([chosen(BASE, BASE_PLACED, "Base 2")], 3);
     assert.equal(fit?.name, "Base 2");
@@ -212,8 +237,8 @@ describe("the joints that the build makes", () => {
   it("take the names of their parts, and a part that stays for the world", () => {
     const { built, left } = buildJoints({ hinge: HINGE, slide: SLIDE }, CHOSEN);
     assert.deepEqual(built, [
-      { name: "hinge", joint: HINGE, part: "Lid", base: "Wall" },
-      { name: "slide", joint: SLIDE, part: "Wall", base: "Base" },
+      { name: "hinge", joint: HINGE, part: "Lid", base: "Wall", glued: [] },
+      { name: "slide", joint: SLIDE, part: "Wall", base: "Base", glued: [] },
     ]);
     assert.deepEqual(left, []);
   });
@@ -388,5 +413,101 @@ describe("where a joint stops", () => {
         JSON.stringify(stopped_by),
       );
     }
+  });
+});
+
+describe("the parts glued on others", () => {
+  /** A hook glued on the lid, a block glued on the hook, and the lid hinged on the wall. */
+  const HOOK: SolidPart = { ...WALL, id: "hook", name: "Hook" };
+  const BLOCK: SolidPart = { ...WALL, id: "block", name: "Block" };
+  const GLUED: readonly ChosenPart[] = [
+    chosen(BASE, BASE_PLACED),
+    chosen(HOOK, { at: [10, 10, 40], facing: "front", turn: 0, on: "lid" }),
+    chosen(WALL, WALL_PLACED),
+    chosen(LID, { at: [0, 50, 46], facing: "up", turn: 0 }),
+    chosen(BLOCK, { at: [10, 16, 40], facing: "down", turn: 0, on: "hook" }),
+  ];
+
+  it("hold each by a joint of its own name, on the part that it is glued on", () => {
+    const { built, left } = buildGlues(GLUED);
+    assert.deepEqual(built, [
+      { name: "Glued Hook", part: "Hook", base: "Lid" },
+      { name: "Glued Block", part: "Block", base: "Hook" },
+    ]);
+    assert.deepEqual(left, []);
+    assert.equal(glueName("Hook"), "Glued Hook");
+    assert.deepEqual(glueStep(built[0] as BuiltGlue), {
+      command: "joint.as_built",
+      params: {
+        type: "rigid",
+        a: "Lid:1",
+        b: "Hook:1",
+        name: "Glued Hook",
+        quiet: true,
+      },
+    });
+  });
+
+  it("leave out a part glued on a part that isn't built, or on itself", () => {
+    const { built, left } = buildGlues([
+      chosen(BASE, { ...BASE_PLACED, on: "shelf" }),
+      chosen(LID, { at: [0, 50, 46], facing: "up", turn: 0, on: "lid" }),
+    ]);
+    assert.deepEqual(built, []);
+    assert.deepEqual(left, [{ name: "Glued Base" }, { name: "Glued Lid" }]);
+  });
+
+  it("move with the part that a joint moves, and stay free of the ground", () => {
+    const glues = buildGlues(GLUED).built;
+    const { built } = buildJoints(
+      { hinge: HINGE, slide: { ...SLIDE, part: "base" } },
+      GLUED,
+      glues,
+    );
+    const [hinge, slide] = built as [BuiltJoint, BuiltJoint];
+    // The parts glued on the lid, and on those in turn.
+    assert.deepEqual(hinge.glued, ["Hook", "Block"]);
+    // The base moves on the world: the wall stays for it, not a glued part.
+    assert.equal(slide.base, "Wall");
+    assert.deepEqual(slide.glued, []);
+    assert.deepEqual(
+      groundSteps(GLUED, built, glues).map((step) => step.params.grounded),
+      [false, false, true, false, false],
+    );
+    // The lid sweeps with what is glued on it, against the others.
+    const [sweep] = sweepSteps(hinge, ["Base", "Hook", "Wall", "Lid", "Block"]);
+    assert.deepEqual(sweep?.step.params.occurrences, [
+      "Lid:1",
+      "Hook:1",
+      "Block:1",
+    ]);
+    assert.deepEqual(sweep?.step.params.against, ["Base:1", "Wall:1"]);
+    // What a glued part runs into stops the lid.
+    assert.deepEqual(
+      jointStop(hinge, "max", {
+        stopped_at: 3,
+        stopped_by: { a: "Hook:1", b: "Wall:1" },
+      }),
+      { side: "max", reached: 3, by: "Wall" },
+    );
+  });
+
+  it("make no rings of their own, glued round on each other", () => {
+    const ring = buildGlues([
+      chosen(HOOK, { at: [0, 0, 0], facing: "up", turn: 0, on: "block" }),
+      chosen(BLOCK, { at: [0, 0, 0], facing: "up", turn: 0, on: "hook" }),
+      chosen(LID, { at: [0, 50, 46], facing: "up", turn: 0 }),
+    ]).built;
+    const { built } = buildJoints(
+      { hinge: { ...HINGE, part: "hook", base: null } },
+      [
+        chosen(HOOK, { at: [0, 0, 0], facing: "up", turn: 0, on: "block" }),
+        chosen(BLOCK, { at: [0, 0, 0], facing: "up", turn: 0, on: "hook" }),
+        chosen(LID, { at: [0, 50, 46], facing: "up", turn: 0 }),
+      ],
+      ring,
+    );
+    assert.deepEqual(built[0]?.glued, ["Block"]);
+    assert.equal(built[0]?.base, "Lid");
   });
 });

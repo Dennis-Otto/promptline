@@ -505,12 +505,14 @@ import {
   FACINGS,
   FLIPS,
   frameOf,
+  gluedRoot,
   JOINT_KINDS,
   type Joint,
   MAX_ASSEMBLY_PARTS,
   MAX_ASSEMBLY_THICKNESS,
   MAX_JOINT_NAME,
   MAX_JOINTS,
+  MAX_LEFT_REASON,
   worldBox,
   worldPoint,
 } from "../../shared/document/assembly.ts";
@@ -5028,7 +5030,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "list_parts",
     title: "List the parts to build in 3D",
-    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon.`,
+    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon.`,
     input: {
       plate: z
         .number()
@@ -5042,6 +5044,7 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const thickness = buildThickness(document, libraryOf(workspace));
       const placed = document.assembly?.parts ?? {};
+      const left = document.assembly?.left ?? {};
       const round = (value: number) => Math.round(value * 100) / 100;
       return {
         thickness,
@@ -5098,6 +5101,7 @@ export const TOOLS: readonly Tool[] = [
                     },
                   }
                 : {}),
+              ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
             };
           }),
       };
@@ -5106,7 +5110,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Parts not placed stay out of the build, such as a test plate; until a part is placed, the build lays all of them flat as on their plates. One step of the history. Returns each placed part with its box in the world, min and max.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, and the parts left out with why.`,
     input: {
       parts: z
         .array(
@@ -5152,6 +5156,12 @@ export const TOOLS: readonly Tool[] = [
               .describe(
                 "Where the engravings of its back are drawn: another plate, which holds the part turned over",
               ),
+            on: z
+              .string()
+              .optional()
+              .describe(
+                "The id of the part that it is glued or fixed on, so that it moves with it, as a hook glued on a lid turns with the lid, or a knob on a latch slides with it",
+              ),
           }),
         )
         .max(MAX_ASSEMBLY_PARTS)
@@ -5159,14 +5169,36 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The parts to place, each where it lies; one placed already moves",
         ),
+      leave_out: z
+        .array(
+          z.object({
+            id: z.string().describe("The id of a part, as list_parts gives it"),
+            why: z
+              .string()
+              .min(1)
+              .max(MAX_LEFT_REASON)
+              .describe(
+                "Why it doesn't belong to the build, such as a spare or a jig, in the user's language",
+              ),
+          }),
+        )
+        .max(MAX_ASSEMBLY_PARTS)
+        .optional()
+        .describe(
+          "Parts that stay out of the build on purpose; one placed leaves its place",
+        ),
       remove: z
         .array(z.string())
         .optional()
-        .describe("The ids of parts that leave the assembly"),
+        .describe(
+          "The ids of parts that leave the assembly, placed or left out, as undecided",
+        ),
       clear: z
         .boolean()
         .optional()
-        .describe("Whether all placed parts leave the assembly first"),
+        .describe(
+          "Whether all placed parts, the parts left out and the joints leave the assembly first",
+        ),
       thickness: mm(
         "The thickness of the material, where the material of the drawing doesn't say it, or another",
       )
@@ -5175,24 +5207,43 @@ export const TOOLS: readonly Tool[] = [
         .optional(),
     },
     readOnly: false,
-    run: (workspace, { parts = [], remove = [], clear, thickness }) => {
+    run: (
+      workspace,
+      { parts = [], leave_out = [], remove = [], clear, thickness },
+    ) => {
       const document = workspace.history.document;
       const known = new Map(
         solidParts(document).map((part) => [part.id, part]),
       );
-      const unknown = [...parts.map((part) => part.id), ...remove].filter(
-        (id) => !known.has(id),
-      );
+      const unknown = [
+        ...parts.flatMap((part) =>
+          part.on === undefined ? [part.id] : [part.id, part.on],
+        ),
+        ...leave_out.map((part) => part.id),
+        ...remove,
+      ].filter((id) => !known.has(id));
       if (unknown.length > 0) {
         throw new DocumentError(
           `No part has the id ${unknown.join(", ")}: list_parts gives the ids of the parts.`,
         );
       }
       const kept = clear ? {} : { ...(document.assembly?.parts ?? {}) };
+      // The parts left out that the design still cuts.
+      const left: Record<string, string> = Object.fromEntries(
+        Object.entries(clear ? {} : (document.assembly?.left ?? {})).filter(
+          ([id]) => known.has(id),
+        ),
+      );
       for (const id of remove) {
         delete kept[id];
+        delete left[id];
+      }
+      for (const part of leave_out) {
+        delete kept[part.id];
+        left[part.id] = part.why;
       }
       for (const part of parts) {
+        delete left[part.id];
         kept[part.id] = {
           at: part.at,
           facing: part.facing,
@@ -5206,23 +5257,65 @@ export const TOOLS: readonly Tool[] = [
                 },
               }
             : {}),
+          ...(part.on === undefined ? {} : { on: part.on }),
         };
       }
+      // A part glued on another stays glued on it while both stay placed, never round in a ring.
+      for (const [id, placement] of Object.entries(kept)) {
+        if (placement.on !== undefined && !kept[placement.on]) {
+          const { on: _, ...free } = placement;
+          kept[id] = free;
+        }
+      }
+      const ring = Object.keys(kept).filter(
+        (id) => gluedRoot(kept, id) === null,
+      );
+      if (ring.length > 0) {
+        throw new DocumentError(
+          `The parts ${ring.join(", ")} are glued on each other round in a ring: glue each on a part that it moves with, and one of them on none.`,
+        );
+      }
+      const moved = new Set(
+        Object.values(clear ? {} : (document.assembly?.joints ?? {})).map(
+          (joint) => joint.part,
+        ),
+      );
+      const both = parts
+        .filter((part) => part.on !== undefined && moved.has(part.id))
+        .map((part) => part.id);
+      if (both.length > 0) {
+        throw new DocumentError(
+          `The parts ${both.join(", ")} move by joints of their own: a part is glued on another or moves by a joint, not both; set_joints takes the joint away.`,
+        );
+      }
       const keptThickness = thickness ?? document.assembly?.thickness;
+      // The joints whose parts stay placed, as a part placed anew keeps its joint.
+      const joints = Object.fromEntries(
+        Object.entries(clear ? {} : (document.assembly?.joints ?? {})).filter(
+          ([, joint]) =>
+            kept[joint.part] && (joint.base === null || kept[joint.base]),
+        ),
+      );
       const assembly =
-        Object.keys(kept).length > 0 || keptThickness !== undefined
+        Object.keys(kept).length > 0 ||
+        Object.keys(left).length > 0 ||
+        keptThickness !== undefined
           ? {
               parts: kept,
               ...(keptThickness === undefined
                 ? {}
                 : { thickness: keptThickness }),
+              ...(Object.keys(joints).length > 0 ? { joints } : {}),
+              ...(Object.keys(left).length > 0 ? { left } : {}),
             }
           : null;
       const after = step(
         workspace,
         parts.length > 0
           ? `Place ${parts.length} part${parts.length === 1 ? "" : "s"} in 3D`
-          : "Change the parts in 3D",
+          : leave_out.length > 0
+            ? `Leave ${leave_out.length} part${leave_out.length === 1 ? "" : "s"} out of 3D`
+            : "Change the parts in 3D",
         [{ type: "set-assembly", assembly }],
       );
       const built = buildThickness(after, libraryOf(workspace)) ?? 0;
@@ -5235,6 +5328,11 @@ export const TOOLS: readonly Tool[] = [
             box: worldBox(placement, (known.get(id) as SolidPart).box, built),
           }),
         ),
+        left: Object.entries(after.assembly?.left ?? {}).map(([id, why]) => ({
+          id,
+          name: (known.get(id) as SolidPart).name,
+          why,
+        })),
       };
     },
   }),
@@ -5242,7 +5340,7 @@ export const TOOLS: readonly Tool[] = [
     name: "build_in_solidcraft",
     title: "Build the design in SolidCraft",
     description:
-      "Builds the design in 3D in SolidCraft, the open CAD app, in its window as the user watches, part by part: each part that place_parts placed, where it lies, or while none is placed every part flat as on its plates. Each part is as thick as the material, its outline exactly as the laser cuts it, coloured as wood, with what is engraved, scored or printed on its faces as pictures, exactly as the plates show them, turned with the part: on its laser side, and on its back where place_parts gave one. Each build is a design in a tab of its own, which replaces the tab of the last build where the user didn't change it, saved beside the project as a file .sc, or in a folder of Promptline's own while the project has no file. Then Promptline checks the model against the plates by what SolidCraft made: each part there, as large and where it was placed, not mirrored; each picture there, on its face, where it lies on the plate, not turned or stretched; no engraving that lies on no part, as the back of a part that place_parts didn't give; no engraved side facing in where its plate is named outside, or out where named inside, nor the other way than those of the other parts; texts and pictures on the walls upright, not on their heads or sides; fingers in their slots, no part below the floor or touching none; no two parts running into each other; each joint of set_joints made, and moving as far as it should before its part runs into another. Mend each problem with place_parts and build again until there are none, before you show the model to the user; say any that you can't mend. Starts SolidCraft where it doesn't run; where it isn't installed, say so to the user. Returns how many parts it built, the file, the parts that SolidCraft refused with its words, the problems of the check, and a picture of SolidCraft's window.",
+      "Builds the design in 3D in SolidCraft, the open CAD app, in its window as the user watches, part by part: each part that place_parts placed, where it lies, or while none is placed every part flat as on its plates. Each part is as thick as the material, its outline exactly as the laser cuts it, coloured as wood, with what is engraved, scored or printed on its faces as pictures, exactly as the plates show them, turned with the part: on its laser side, and on its back where place_parts gave one. Each build is a design in a tab of its own, which replaces the tab of the last build where the user didn't change it, saved beside the project as a file .sc, or in a folder of Promptline's own while the project has no file. Hidden layers stay out of the model as out of the laser's job: never hide layers for the model or its views, which show the engravings and pictures as the laser makes them. Then Promptline checks the model against the plates by what SolidCraft made: each part that the laser cuts in the model, unless its plate or its name says a test, a sample, a spare or a jig, or place_parts left it out; no hidden layer with objects on the plates; each part there, as large and where it was placed, not mirrored; each picture there, on its face, where it lies on the plate, not turned or stretched; no engraving that lies on no part, as the back of a part that place_parts didn't give, where the check names the part whose back the plate's name says and where that back lies; no engraved side facing in where its plate is named outside, or out where named inside, nor the other way than those of the other parts; texts and pictures on the walls upright, not on their heads or sides; fingers in their slots, no part below the floor or touching none; no two parts running into each other; each joint of set_joints made, and moving as far as it should before its part runs into another. Mend each problem with place_parts and build again until there are none, before you show the model to the user; say any that you can't mend. Starts SolidCraft where it doesn't run; where it isn't installed, say so to the user. Returns how many parts it built, the file, the parts that SolidCraft refused with its words, the problems of the check, and a picture of SolidCraft's window.",
     input: {},
     readOnly: true,
     run: async (workspace) => {
@@ -5330,6 +5428,14 @@ export const TOOLS: readonly Tool[] = [
       if (unplaced.length > 0) {
         throw new DocumentError(
           `No placed part has the id ${[...new Set(unplaced)].join(", ")}: list_parts gives the ids, place_parts places the parts.`,
+        );
+      }
+      const glued = joints
+        .map((joint) => joint.part)
+        .filter((id) => placed[id]?.on !== undefined);
+      if (glued.length > 0) {
+        throw new DocumentError(
+          `The parts ${[...new Set(glued)].join(", ")} are glued on others and move with them: a joint moves the part that they are glued on, or place_parts frees them without on.`,
         );
       }
       const kept: Record<string, Joint> = clear

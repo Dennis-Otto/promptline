@@ -9,6 +9,7 @@ import {
   FLIPS,
   faceFrame,
   frameOf,
+  gluedRoot,
   JOINT_KINDS,
   type Joint,
   jointProblem,
@@ -17,6 +18,8 @@ import {
   MAX_ASSEMBLY_THICKNESS,
   MAX_JOINT_NAME,
   MAX_JOINTS,
+  MAX_LEFT_REASON,
+  MAX_PART_ID,
   MAX_REACH,
   type Placement,
   placementProblem,
@@ -325,6 +328,36 @@ describe("the problems of a placement", () => {
     }
   });
 
+  it("say what is wrong with the part that it is glued on", () => {
+    assert.equal(placementProblem({ ...FLAT, on: "lid" }), null);
+    for (const on of ["", "x".repeat(MAX_PART_ID + 1), 5, null]) {
+      assert.equal(
+        placementProblem({ ...FLAT, on }),
+        `the part that it is glued on is an id of 1 to ${MAX_PART_ID} characters`,
+        String(on),
+      );
+    }
+  });
+
+  it("follow the parts that a part is glued on to the one glued on none", () => {
+    const parts: Record<string, Placement> = {
+      lid: FLAT,
+      hook: { ...FLAT, on: "lid" },
+      block: { ...FLAT, on: "hook" },
+      loose: { ...FLAT, on: "shelf" },
+      a: { ...FLAT, on: "b" },
+      b: { ...FLAT, on: "a" },
+      self: { ...FLAT, on: "self" },
+    };
+    assert.equal(gluedRoot(parts, "lid"), "lid");
+    assert.equal(gluedRoot(parts, "block"), "lid");
+    // Glued on a part that isn't placed: it holds on its own.
+    assert.equal(gluedRoot(parts, "loose"), "loose");
+    assert.equal(gluedRoot(parts, "a"), null);
+    assert.equal(gluedRoot(parts, "self"), null);
+    assert.equal(gluedRoot(parts, "none"), "none");
+  });
+
   it("say what is wrong with its back", () => {
     const plate = "the plate of its back is a whole number from 0";
     for (const back of [
@@ -570,6 +603,50 @@ describe("the problems of an assembly", () => {
       }),
       "the joint drawer is wrong: min is at most 0 and max at least 0, within 360 degrees",
     );
+  });
+
+  it("say what is wrong with the parts that it leaves out", () => {
+    assert.equal(
+      assemblyProblem({ ...right, left: { spare: "Ersatzteil" } }),
+      null,
+    );
+    assert.equal(
+      assemblyProblem({
+        ...right,
+        left: { ["x".repeat(200)]: "y".repeat(200) },
+      }),
+      null,
+    );
+    for (const left of [null, "spare", ["spare"]]) {
+      assert.equal(
+        assemblyProblem({ ...right, left }),
+        "it leaves parts out by their ids",
+        JSON.stringify(left),
+      );
+    }
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_ASSEMBLY_PARTS + 1 }, (_, at) => [
+        `p${at}`,
+        "spare",
+      ]),
+    );
+    assert.equal(
+      assemblyProblem({ ...right, left: many }),
+      "it leaves out at most 2000 parts",
+    );
+    for (const id of ["", "x".repeat(201)]) {
+      assert.equal(
+        assemblyProblem({ ...right, left: { [id]: "spare" } }),
+        "the id of each part is 1 to 200 characters",
+      );
+    }
+    for (const why of [3, " ", "y".repeat(MAX_LEFT_REASON + 1)]) {
+      assert.equal(
+        assemblyProblem({ ...right, left: { spare: why } }),
+        "the part spare stays out with why, in 1 to 200 characters",
+        JSON.stringify(why),
+      );
+    }
   });
 });
 

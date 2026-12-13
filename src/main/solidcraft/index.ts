@@ -83,15 +83,18 @@ async function open(
   };
 }
 
-/** The link to SolidCraft on this computer. */
-export function solidcraft(): Solidcraft {
-  return new Solidcraft({
-    programs: () =>
-      solidcraftPrograms(process.platform, process.env, existsSync),
-    listening,
-    launch: (program, args) =>
-      spawn(program, [...args], { detached: true, stdio: "ignore" }).unref(),
-    open,
-    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  });
+/** The link to SolidCraft on this computer, by the port of its window, unless another is given. */
+export function solidcraft(port?: number): Solidcraft {
+  return new Solidcraft(
+    {
+      programs: () =>
+        solidcraftPrograms(process.platform, process.env, existsSync),
+      listening,
+      launch: (program, args) =>
+        spawn(program, [...args], { detached: true, stdio: "ignore" }).unref(),
+      open,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    },
+    port,
+  );
 }

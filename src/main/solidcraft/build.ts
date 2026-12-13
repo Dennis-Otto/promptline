@@ -25,7 +25,9 @@ import {
   type PlannedPart,
 } from "../../shared/solid/check.ts";
 import {
+  buildGlues,
   buildJoints,
+  glueStep,
   groundSteps,
   jointStep,
   jointStop,
@@ -234,21 +236,34 @@ export async function buildInSolidcraft(
     await link.command("file.save", { path: design });
     canvases = designCanvases(options.read(design));
   }
-  // The joints: the parts that stay grounded, each joint holding its part as built.
+  // The joints: the parts that stay grounded, each part glued on another held to it,
+  // and each joint holding its part as built.
   const assembled = Object.keys(document.assembly?.parts ?? {}).length > 0;
+  const glued = assembled
+    ? buildGlues(chosen)
+    : { built: [], left: [] as { name: string }[] };
   const { built: joints, left } = assembled
-    ? buildJoints(document.assembly?.joints ?? {}, chosen)
+    ? buildJoints(document.assembly?.joints ?? {}, chosen, glued.built)
     : { built: [], left: [] };
-  const jointProblems: BuildProblem[] = left.map(({ name }) => ({
-    kind: "joint-left",
-    joint: name,
-  }));
+  const jointProblems: BuildProblem[] = [...glued.left, ...left].map(
+    ({ name }) => ({ kind: "joint-left", joint: name }),
+  );
   const made: typeof joints = [];
-  if (joints.length > 0) {
+  if (joints.length > 0 || glued.built.length > 0) {
     await link.call("batch", {
-      commands: groundSteps(chosen, joints),
+      commands: groundSteps(chosen, joints, glued.built),
       verbose: false,
     });
+    for (const glue of glued.built) {
+      const step = glueStep(glue);
+      await link.command(step.command, step.params).catch((error: Error) => {
+        jointProblems.push({
+          kind: "joint-failed",
+          joint: glue.name,
+          why: error.message,
+        });
+      });
+    }
     for (const joint of joints) {
       const step = jointStep(joint);
       try {
@@ -318,6 +333,11 @@ export async function buildInSolidcraft(
         .then((view) => view.still)
         .catch(() => null)
     : null;
+  if (options.codec) {
+    // The picture moved the camera and hid parts, which marks the design changed though
+    // it is as built: saved again, the next build closes its tab as one the user didn't change.
+    await link.command("file.save", { path: design });
+  }
   return {
     parts: chosen.length - refused.length,
     thickness,
@@ -375,20 +395,64 @@ export function viewPoses(
   return { pose: resolved(ask.pose), moves: ask.moves.map(resolved) };
 }
 
-/** Whether SolidCraft still has a design open, which then shows in its window. */
+/** The tabs of SolidCraft that have a design open, by its file. */
+async function openDesigns(
+  link: Pick<Solidcraft, "command">,
+  file: string,
+): Promise<
+  { readonly id: string; readonly dirty: boolean; readonly active: boolean }[]
+> {
+  const listed = await link.command("document.list").catch(() => null);
+  const documents = ((listed?.data as { documents?: unknown[] } | null)
+    ?.documents ?? []) as {
+    document_id?: string;
+    path?: unknown;
+    dirty?: boolean;
+    active?: boolean;
+  }[];
+  return documents.flatMap((each) =>
+    sameFile(each.path, file) && each.document_id
+      ? [
+          {
+            id: each.document_id,
+            dirty: each.dirty === true,
+            active: each.active === true,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * The tab of a build that was just made: the one in front with its file, else the last
+ * with it, as a new tab comes last; null where SolidCraft names none.
+ */
+async function builtDesign(
+  link: Pick<Solidcraft, "command">,
+  file: string,
+): Promise<string | null> {
+  const open = await openDesigns(link, file);
+  return (open.find((each) => each.active) ?? open.at(-1))?.id ?? null;
+}
+
+/**
+ * Whether SolidCraft still has a design open, which then shows in its window: the tab of
+ * the build where its id is known, not an earlier one of the same file that the user
+ * changed and kept; with whether it was changed since it was saved.
+ */
 async function shownDesign(
   link: Pick<Solidcraft, "command">,
   file: string,
-): Promise<boolean> {
-  const listed = await link.command("document.list").catch(() => null);
-  const documents = ((listed?.data as { documents?: unknown[] } | null)
-    ?.documents ?? []) as { document_id?: string; path?: unknown }[];
-  const open = documents.find((each) => sameFile(each.path, file));
-  if (!open?.document_id) {
-    return false;
+  id: string | null = null,
+): Promise<{ readonly dirty: boolean } | null> {
+  const open = (await openDesigns(link, file)).find(
+    (each) => id === null || each.id === id,
+  );
+  if (!open) {
+    return null;
   }
-  await link.command("document.activate", { document_id: open.document_id });
-  return true;
+  await link.command("document.activate", { document_id: open.id });
+  return { dirty: open.dirty };
 }
 
 /** SolidCraft as the app uses it: whether it is there, a build of a design, and views of it. */
@@ -420,78 +484,111 @@ export interface SolidcraftHost {
   ): Promise<ReadBack>;
 }
 
-/** SolidCraft as the app uses it, its files in a folder of their own. */
+/**
+ * SolidCraft as the app uses it, its files in a folder of their own: one build, view or
+ * reading back at a time, in the order asked, as each moves the joints and the camera
+ * of the one window, shows and hides its parts and takes its pictures. Views that the
+ * chat asks for all at once, as the steps of a guide, would else take each other's
+ * parts, poses and cameras.
+ */
 export function solidcraftHost(
   link: Pick<Solidcraft, "status" | "call" | "command">,
   folder: string,
   files: Pick<BuildOptions, "write" | "read" | "codec">,
 ): SolidcraftHost {
-  let last: { document: Document; result: BuildResult } | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const done = queue.then(work);
+    queue = done.catch(() => undefined);
+    return done;
+  };
+  let last: {
+    document: Document;
+    result: BuildResult;
+    id: string | null;
+  } | null = null;
   const build: SolidcraftHost["build"] = async (document, project) => {
     const result = await buildInSolidcraft(link, document, {
       ...project,
       folder,
       ...files,
     });
-    last = { document, result };
+    last = { document, result, id: await builtDesign(link, result.file) };
     return result;
   };
   return {
     status: () => link.status(),
-    build,
-    view: async (document, project, ask) => {
-      const codec = files.codec;
-      if (!codec) {
-        throw new DocumentError(
-          "This takes the window of Promptline, which draws the views.",
-        );
-      }
-      const { pose, moves } = viewPoses(document, ask);
-      const kept = last as { document: Document; result: BuildResult } | null;
-      const fresh =
-        kept !== null &&
-        kept.document === document &&
-        (await shownDesign(link, kept.result.file));
-      const built = fresh ? null : await build(document, project);
-      const result = (built ?? kept?.result) as BuildResult;
-      const request = { ...ask, pose, moves };
-      // A view that takes more frames than a few hundred would take minutes.
-      if (viewFrames(request, result.views.length).length > MAX_FRAMES) {
-        throw new DocumentError(
-          `A view takes at most ${MAX_FRAMES} frames: fewer moves or fewer seconds.`,
-        );
-      }
-      return {
-        view: await captureView(link, codec, request, result.views),
-        built,
-      };
-    },
-    readBack: async (document, project) => {
-      const kept = (last as { result: BuildResult } | null)?.result.file;
-      const saved = project.file ?? null;
-      const shown =
-        (kept !== undefined && (await shownDesign(link, kept))) ||
-        (saved !== null &&
-          ((await shownDesign(link, saved)) ||
-            (await link
-              .command("doc.open", { path: saved, new_tab: true })
-              .then(
-                () => true,
-                () => false,
-              ))));
-      if (!shown) {
-        throw new DocumentError(
-          "SolidCraft has no build of this design: build_in_solidcraft builds it, then the user changes it there.",
-        );
-      }
-      const thickness = buildThickness(document, project.library);
-      if (thickness === null) {
-        throw new DocumentError(
-          "The design has no thickness: place_parts gives it, or a material of the drawing.",
-        );
-      }
-      return readBack(link, document, thickness);
-    },
+    build: (document, project) => inTurn(() => build(document, project)),
+    view: (document, project, ask) =>
+      inTurn(async () => {
+        const codec = files.codec;
+        if (!codec) {
+          throw new DocumentError(
+            "This takes the window of Promptline, which draws the views.",
+          );
+        }
+        const { pose, moves } = viewPoses(document, ask);
+        const kept = last as {
+          document: Document;
+          result: BuildResult;
+          id: string | null;
+        } | null;
+        const open =
+          kept !== null && kept.document === document
+            ? await shownDesign(link, kept.result.file, kept.id)
+            : null;
+        const built = open ? null : await build(document, project);
+        const result = (built ?? kept?.result) as BuildResult;
+        const request = { ...ask, pose, moves };
+        // A view that takes more frames than a few hundred would take minutes.
+        if (viewFrames(request, result.views.length).length > MAX_FRAMES) {
+          throw new DocumentError(
+            `A view takes at most ${MAX_FRAMES} frames: fewer moves or fewer seconds.`,
+          );
+        }
+        try {
+          return {
+            view: await captureView(link, codec, request, result.views),
+            built,
+          };
+        } finally {
+          // The view puts all back as built, yet marks the design changed: one that was
+          // saved before is saved again, so that the next build closes its tab.
+          if (built !== null || open?.dirty === false) {
+            await link
+              .command("file.save", { path: result.file })
+              .catch(() => undefined);
+          }
+        }
+      }),
+    readBack: (document, project) =>
+      inTurn(async () => {
+        const kept = last as { result: BuildResult; id: string | null } | null;
+        const saved = project.file ?? null;
+        const shown =
+          (kept !== null &&
+            (await shownDesign(link, kept.result.file, kept.id)) !== null) ||
+          (saved !== null &&
+            ((await shownDesign(link, saved)) !== null ||
+              (await link
+                .command("doc.open", { path: saved, new_tab: true })
+                .then(
+                  () => true,
+                  () => false,
+                ))));
+        if (!shown) {
+          throw new DocumentError(
+            "SolidCraft has no build of this design: build_in_solidcraft builds it, then the user changes it there.",
+          );
+        }
+        const thickness = buildThickness(document, project.library);
+        if (thickness === null) {
+          throw new DocumentError(
+            "The design has no thickness: place_parts gives it, or a material of the drawing.",
+          );
+        }
+        return readBack(link, document, thickness);
+      }),
   };
 }
 

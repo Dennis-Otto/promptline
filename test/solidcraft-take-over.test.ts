@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Joint } from "../src/shared/document/assembly.ts";
+import type { Assembly, Joint } from "../src/shared/document/assembly.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   DEFAULT_STYLE,
@@ -15,7 +15,12 @@ import {
   THICKNESS_TOLERANCE,
   takeOver,
 } from "../src/shared/solid/take-over.ts";
-import { assembledBox, boxDocument, LID_JOINT } from "./solidcraft-fakes.ts";
+import {
+  assembledBox,
+  BOX_PARTS,
+  boxDocument,
+  LID_JOINT,
+} from "./solidcraft-fakes.ts";
 
 /** A rectangle of a size from 0, 0, as SolidCraft's outline gives it. */
 function square(width: number, height: number) {
@@ -160,7 +165,38 @@ describe("the changes from SolidCraft taken into the plates", () => {
       takeOver(placed, [SHORTER], [], 3, "SolidCraft").operations,
     );
     assert.equal("joints" in (plain.assembly ?? {}), false);
+    assert.equal("left" in (plain.assembly ?? {}), false);
     assert.ok(plain.assembly?.parts["path-1"]);
+    // A part left out stays left out under its new id.
+    const { lid: _lid, ...others } = placed.assembly?.parts ?? {};
+    const spare = {
+      ...placed,
+      assembly: { parts: others, left: { lid: "Ersatzteil", front: "Probe" } },
+    };
+    const kept = after(
+      spare,
+      takeOver(spare, [SHORTER], [], 3, "SolidCraft").operations,
+    );
+    assert.deepEqual(kept.assembly?.left, {
+      "path-1": "Ersatzteil",
+      front: "Probe",
+    });
+    // A part glued on it stays glued on it under its new id.
+    const glued = {
+      ...placed,
+      assembly: {
+        parts: {
+          ...placed.assembly?.parts,
+          front: { ...BOX_PARTS.front, on: "lid" },
+        } as Assembly["parts"],
+      },
+    };
+    const held = after(
+      glued,
+      takeOver(glued, [SHORTER], [], 3, "SolidCraft").operations,
+    );
+    assert.equal(held.assembly?.parts.front?.on, "path-1");
+    assert.equal("on" in (held.assembly?.parts["path-1"] ?? {}), false);
   });
 
   it("leaves alone a part as it was, one without an outline, one it doesn't know, and one whose path holds another part", () => {
