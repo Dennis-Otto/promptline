@@ -65,7 +65,7 @@ on:
     branches: [main, "v*"]
     types: [completed]
   schedule:
-    - cron: "25 1 * * *"
+    - cron: "52 1 * * *"
   workflow_dispatch:
     inputs:
       run:

@@ -31,7 +31,7 @@ on:
   # Every page each week, in case something that no commit changes finds a violation; a
   # run of the schedule publishes nothing.
   schedule:
-    - cron: "1 6 * * 4"
+    - cron: "28 6 * * 0"
   workflow_dispatch:
 
 permissions: {}

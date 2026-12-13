@@ -37,7 +37,7 @@ on:
       - blueprint/outage.py
       - blueprint/settings.py
   schedule:
-    - cron: "42 6 * * 2"
+    - cron: "10 6 * * 5"
   workflow_dispatch:
 
 permissions: {}
