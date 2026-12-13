@@ -575,6 +575,11 @@ const solverOf = sharedSolver;
 export interface Workspace {
   readonly history: History;
   /**
+   * While run_tools runs: the layers of the agent that its calls left empty, which go
+   * only at its end, as a later call of it may still put objects on them.
+   */
+  readonly emptied?: Set<string> | undefined;
+  /**
    * Saves objects as an SVG file where the user chooses, as the menu File exports the
    * selection; whether it was saved. Without it, the client saves no file.
    */
@@ -1960,11 +1965,17 @@ function step(
     author: { kind: "agent", client: workspace.client },
     operations,
   };
+  const emptied = emptiedByStep(workspace.history, transaction);
+  for (const id of emptied) {
+    workspace.emptied?.add(id);
+  }
   const document = workspace.history.commit({
     ...transaction,
     operations: [
       ...operations,
-      ...emptiedByStep(workspace.history, transaction),
+      ...(workspace.emptied
+        ? []
+        : emptied.map((id): Operation => ({ type: "remove-layer", id }))),
     ],
   });
   workspace.changed(document);
@@ -1976,10 +1987,7 @@ function step(
  * empty, as a layer of a picture that was vectorized: they go with the step, which
  * undo brings back with them. Only a step that takes objects away or moves them can.
  */
-function emptiedByStep(
-  history: History,
-  transaction: Transaction,
-): Operation[] {
+function emptiedByStep(history: History, transaction: Transaction): string[] {
   const { operations } = transaction;
   if (
     !operations.some(
@@ -2001,10 +2009,7 @@ function emptiedByStep(
   } catch {
     return [];
   }
-  return emptiedLayers(before, after, made).map((id) => ({
-    type: "remove-layer",
-    id,
-  }));
+  return emptiedLayers(before, after, made);
 }
 
 /** The id of a layer that a call names by its id or its name. */
@@ -2047,7 +2052,16 @@ function sourceStep(
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
 function targetLayer(document: Document, id: string | undefined): string {
   if (id) {
-    return id;
+    // A layer by its id, or by its name, as a later call of run_tools names a layer
+    // that an earlier one made, whose id it can't know yet.
+    const wanted = id.trim().toLowerCase();
+    const named = document.layers.filter(
+      (layer) => layer.name.trim().toLowerCase() === wanted,
+    );
+    return document.layers.some((layer) => layer.id === id) ||
+      named.length !== 1
+      ? id
+      : (named[0] as Document["layers"][number]).id;
   }
   const open = topOpenLayer(document);
   if (!open) {
@@ -2306,7 +2320,7 @@ export const TOOLS: readonly Tool[] = [
           "The holders that the photo of the bed found, instead of a rectangle: true for every one that no area covers yet, or their numbers from 1 as read_bed lists them",
         ),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { x, y, width, height, ids, holders, name, layer }) => {
@@ -2499,7 +2513,7 @@ export const TOOLS: readonly Tool[] = [
       radiusY: mm("The vertical radius of an ellipse").positive().optional(),
       d: z.string().optional().describe("The SVG path data of a path, in mm"),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
       ...shapeStyle,
     },
     readOnly: false,
@@ -4111,7 +4125,7 @@ export const TOOLS: readonly Tool[] = [
         .describe("The id or name of a part whose numbers change"),
       x: mm("Where it goes across").optional(),
       y: mm("Where it goes down").optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { type, numbers, id, x, y, layer }) => {
@@ -6035,7 +6049,7 @@ export const TOOLS: readonly Tool[] = [
       ...topperInput,
       x: mm("The left edge").optional(),
       y: mm("The top edge").optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { x, y, layer, ...wanted }) => {
@@ -7024,7 +7038,7 @@ export const TOOLS: readonly Tool[] = [
       label: z.boolean().optional(),
       invert: z.boolean().optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
       id: z
         .string()
         .optional()
@@ -8777,7 +8791,7 @@ export const TOOLS: readonly Tool[] = [
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, args) => {
@@ -9222,7 +9236,7 @@ export const TOOLS: readonly Tool[] = [
       x: mm("The horizontal position").optional(),
       y: mm("The vertical position").optional(),
       size: mm("The width and the height").positive().max(1000).optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: async (workspace, args) => {
@@ -9286,7 +9300,7 @@ export const TOOLS: readonly Tool[] = [
       fontFamily,
       ...textLayout,
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
       ...shapeStyle,
     },
     readOnly: false,
@@ -9429,7 +9443,7 @@ export const TOOLS: readonly Tool[] = [
       x: mm("The left edge of the row of panels").optional(),
       y: mm("The top edge of the row of panels").optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { x, y, name, layer: chosen, ...size }) => {
@@ -9798,7 +9812,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

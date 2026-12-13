@@ -7,6 +7,7 @@ import {
   deleteLayerEdit,
   emptiedLayers,
   mergeLayerEdit,
+  stillEmpty,
 } from "../src/shared/document/layer-removal.ts";
 import {
   createDocument,
@@ -135,6 +136,12 @@ describe("a layer that goes", () => {
     // A layer empty before, or not made by an agent, stays.
     assert.deepEqual(emptiedLayers(emptied, emptied, new Set(["engrave"])), []);
     assert.deepEqual(emptiedLayers(welcome, emptied, new Set()), []);
+    // At the end of run_tools, the layers left empty go, never every layer.
+    assert.deepEqual(stillEmpty(emptied, new Set(["engrave", "layer-1"])), [
+      "engrave",
+    ]);
+    assert.deepEqual(stillEmpty(emptied, new Set(["engrave"])), ["engrave"]);
+    assert.deepEqual(stillEmpty(welcome, new Set(["engrave"])), []);
     // A layer that the step adds empty, as add_layer does, stays.
     const added = applyAll(welcome, [
       {
