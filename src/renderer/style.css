@@ -8294,6 +8294,30 @@ button.live-camera[aria-pressed="true"] {
   padding: 0;
 }
 
+/* The older PDFs of a name, folded under the newest: a line to unfold them, then each
+   as a row of its own, a little in. */
+#media-sheet .media-older summary {
+  width: fit-content;
+  margin: -2px 0 0 46px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#media-sheet .media-older summary:hover {
+  color: var(--text);
+}
+
+#media-sheet .media-older .media-files {
+  margin: 6px 0 2px 36px;
+}
+
+#media-sheet .media-older .media-file .media-view {
+  background: color-mix(in srgb, var(--fill) 60%, transparent);
+}
+
 #media-sheet .media-stage {
   position: relative;
   display: grid;

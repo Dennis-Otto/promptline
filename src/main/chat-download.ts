@@ -4,7 +4,7 @@
  * holds it, and else a picture by its data URL, such as one chosen in a chat of
  * before. A PDF of the chat also opens in the program of the system. docs/mcp.md
  */
-import { writeFileSync } from "node:fs";
+import { statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { ElectronApi } from "./app.ts";
 
@@ -101,4 +101,20 @@ export async function openChatFile(
     return false;
   }
   return (await electron.shell.openPath(path.resolve(file))) === "";
+}
+
+/**
+ * When a file of the chat was made, in milliseconds since 1970, as its own time says:
+ * for a chat of before, which kept no time of its files; null where it is gone.
+ */
+export function fileMade(
+  file: string,
+  stat: (file: string) => { isFile(): boolean; mtimeMs: number } = statSync,
+): number | null {
+  try {
+    const found = stat(file);
+    return found.isFile() ? Math.round(found.mtimeMs) : null;
+  } catch {
+    return null;
+  }
 }

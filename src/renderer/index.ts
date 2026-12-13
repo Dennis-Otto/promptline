@@ -4960,13 +4960,15 @@ function chatMedia(): ChatMediaRow[] {
       }));
     }
     const save = row.querySelector<HTMLElement>(".download-save");
+    const made = Number(row.dataset.made);
     return [
       {
         item: {
           kind: "file",
           file: save?.dataset.file ?? "",
           name: save?.dataset.name ?? "",
-          size: row.querySelector(".download-size")?.textContent ?? "",
+          size: Number(row.dataset.size) || 0,
+          made: row.dataset.made && Number.isFinite(made) ? made : null,
         },
         row,
         slide: 0,
