@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   dependencies,
+  GlyphMatrix,
   isPdf,
   MAX_PDF_PAGES,
   noPdf,
@@ -15,6 +16,7 @@ import {
 import { PDF_OPS } from "../src/shared/document/pdf-draw.ts";
 import { pageObjects } from "../src/shared/document/pdf-import.ts";
 import {
+  bitmapGlyphPdf,
   clippedPdf,
   colouredPdf,
   curvePdf,
@@ -218,6 +220,29 @@ describe("a PDF read with pdf.js", () => {
     assert.equal(squares.length, 2);
     assert.equal(squares[0]?.style.fill, "#00ff00");
     near((squares[0] as { width: number }).width, (10 * 25.4) / 72);
+  });
+
+  it("draws a glyph of Type 3 that is a bitmap as its outline, through a matrix of its own", async () => {
+    const [page] = (await readPdf(bitmapGlyphPdf())).pages;
+    const [glyph] = pageObjects(page as never).shapes as readonly {
+      d: string;
+    }[];
+    // The top left and the bottom right pixel, each 10 pt / 2 = 1.7639 mm wide.
+    assert.equal(
+      glyph?.d,
+      "M10 36.4722 L10 38.2361 L11.7639 38.2361 L11.7639 40 L13.5278 40 L13.5278 38.2361 L11.7639 38.2361 L11.7639 36.4722 L10 36.4722",
+    );
+    assert.equal(page?.drawing.loose.length, 0);
+    const scaled = new GlyphMatrix().scaleSelf(2).translateSelf(1);
+    assert.deepEqual(
+      [scaled.a, scaled.b, scaled.c, scaled.d, scaled.e, scaled.f],
+      [2, 0, 0, 2, 2, 0],
+    );
+    const both = new GlyphMatrix().scaleSelf(0.5, -0.25).translateSelf(0, -4);
+    assert.deepEqual(
+      [both.a, both.b, both.c, both.d, both.e, both.f],
+      [0.5, 0, -0, -0.25, 0, 1],
+    );
   });
 
   it("takes pictures, inline ones and masks, and clips them", async () => {

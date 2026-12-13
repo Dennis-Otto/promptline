@@ -374,6 +374,31 @@ export function type3Pdf(): Uint8Array {
   );
 }
 
+/**
+ * A text in a font of Type 3 whose glyph is a bitmap of 2 × 2 pixels, as old TeX
+ * fonts draw theirs: the top left and the bottom right pixel inked, 10 pt each.
+ */
+export function bitmapGlyphPdf(): Uint8Array {
+  return pagesPdf(
+    [
+      {
+        width: 50,
+        height: 50,
+        content: `BT /T3 1 Tf 1 0 0 1 ${n(10)} ${n(10)} Tm (a) Tj ET`,
+        resources: `/Font << /T3 ${ref(0)} >>`,
+      },
+    ],
+    [
+      `<< /Type /Font /Subtype /Type3 /FontBBox [0 0 10 10] /FontMatrix [1 0 0 1 0 0] /CharProcs << /a ${ref(1)} >> /Encoding << /Type /Encoding /Differences [97 /a] >> /FirstChar 97 /LastChar 97 /Widths [12] >>`,
+      {
+        dict: "",
+        stream:
+          "12 0 0 0 10 10 d1 q 10 0 0 10 0 0 cm BI /W 2 /H 2 /IM true /BPC 1 /F /AHx ID 7FBF> EI Q",
+      },
+    ],
+  );
+}
+
 /** A PDF locked by a password, of the standard security of 40 bits, which the empty password doesn't open. */
 export function lockedPdf(): Uint8Array {
   const hex = (byte: number) => byte.toString(16).padStart(2, "0").repeat(32);

@@ -140,11 +140,45 @@ export function sourceOf(
   };
 }
 
+/**
+ * The one matrix of the DOM that pdf.js takes to read, not to draw: where a glyph of a
+ * font of Type 3 is a bitmap, it makes an outline of it, through a matrix that it only
+ * scales and moves. Node has no DOMMatrix, and the canvas from which pdf.js would take
+ * one stays out of the installers, as Promptline draws nothing with it; so this one
+ * stands in, in the tests as in the app.
+ */
+export class GlyphMatrix {
+  a = 1;
+  b = 0;
+  c = 0;
+  d = 1;
+  e = 0;
+  f = 0;
+
+  /** The matrix scaled after it, as DOMMatrix.scaleSelf does. */
+  scaleSelf(x: number, y = x): this {
+    this.a *= x;
+    this.b *= x;
+    this.c *= y;
+    this.d *= y;
+    return this;
+  }
+
+  /** The matrix moved after it, as DOMMatrix.translateSelf does. */
+  translateSelf(x: number, y = 0): this {
+    this.e += this.a * x + this.c * y;
+    this.f += this.b * x + this.d * y;
+    return this;
+  }
+}
+
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 let library: Promise<PdfJs> | null = null;
 
-/** pdf.js, loaded the first time a PDF comes. */
+/** pdf.js, loaded the first time a PDF comes, with a matrix for its glyphs of bitmaps. */
 function pdfjs(): Promise<PdfJs> {
+  const global = globalThis as { DOMMatrix?: unknown };
+  global.DOMMatrix ??= GlyphMatrix;
   library ??= import("pdfjs-dist/legacy/build/pdf.mjs");
   return library;
 }
