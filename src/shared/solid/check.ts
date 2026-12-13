@@ -17,6 +17,7 @@ import {
   worldBox,
   worldPoint,
 } from "../document/assembly.ts";
+import { boxOf } from "../document/check.ts";
 import type { Document, DrawObject } from "../document/model.ts";
 import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
@@ -609,6 +610,54 @@ function markTop(object: DrawObject): readonly [number, number] | null {
   return [-c, -d];
 }
 
+/** How close to the way from the middle of a face a mark's top points, to read as a dial's: within 30°. */
+const DIAL_ALIGN = Math.cos(Math.PI / 6);
+
+/**
+ * The marks of a face that go round its middle as on a dial, such as the digits of a
+ * number wheel: three or more on a ring about the middle whose tops point away from
+ * it, or towards it, and not all the same way. Those stand on their heads or on their sides
+ * by design, as the wheel turns.
+ */
+export function dialMarks(
+  document: Document,
+  ids: readonly string[],
+  box: { x: number; y: number; width: number; height: number },
+): ReadonlySet<string> {
+  const middle = [box.x + box.width / 2, box.y + box.height / 2];
+  const near = Math.min(box.width, box.height) / 10;
+  const round: {
+    id: string;
+    top: readonly [number, number];
+    far: number;
+  }[] = [];
+  for (const id of ids) {
+    const object = document.objects[id] as DrawObject;
+    const top = markTop(object);
+    const at = boxOf(object);
+    if (!top || !at) {
+      continue;
+    }
+    const out = [
+      at.x + at.width / 2 - (middle[0] as number),
+      at.y + at.height / 2 - (middle[1] as number),
+    ] as const;
+    const far = Math.hypot(out[0], out[1]);
+    const along =
+      (top[0] * out[0] + top[1] * out[1]) / (Math.hypot(...top) * far);
+    if (far > near && Math.abs(along) >= DIAL_ALIGN) {
+      round.push({ id, top, far });
+    }
+  }
+  // On a ring: about as far from the middle as the middle one of them.
+  const ring = median(round.map(({ far }) => far));
+  const on = round.filter(({ far }) => Math.abs(far - ring) <= ring / 4);
+  const apart = on.some(({ top: a }) =>
+    on.some(({ top: b }) => a[0] * b[0] + a[1] * b[1] < 0),
+  );
+  return new Set(on.length >= 3 && apart ? on.map(({ id }) => id) : []);
+}
+
 /**
  * The texts and pictures on the walls of the assembly that don't stand upright: each
  * one whose top points down, or to the side, shows a wall turned or upside down, as
@@ -645,10 +694,12 @@ export function uprightProblems(
       "mark-sideways": [] as string[],
     };
     for (const { area, turn } of faces) {
-      for (const id of faceObjects(document, area)) {
+      const ids = faceObjects(document, area);
+      const dial = dialMarks(document, ids, area.box);
+      for (const id of ids) {
         const object = document.objects[id] as DrawObject;
         const top = markTop(object);
-        if (!top) {
+        if (!top || dial.has(id)) {
           continue;
         }
         const [x, y] = turn(top[0], top[1]) as [number, number];

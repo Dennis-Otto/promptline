@@ -4,7 +4,8 @@
  * fingers of another part fill and the fingers that go into the slots of another. A slot
  * with nothing in it, a finger inside another part, a part below the floor or one that
  * touches nothing shows a part that lies wrong: turned, mirrored, the wrong way up or in
- * the wrong place, before the user sees it.
+ * the wrong place, before the user sees it. Only a part whose outline runs mostly along
+ * the sides of its box has slots: a wheel or a disc has none.
  *
  * Plain functions, so that the check and the tests take the same fit.
  */
@@ -27,6 +28,28 @@ export const FIT_LENGTH = 3;
 
 /** The share of a part's slots that may stay empty, as the ends of a slot round off. */
 export const FIT_SHARE = 0.1;
+
+/**
+ * The share of a part's outline that runs along the sides of its box, from which on
+ * its edges have fingers and slots: a round part, as a wheel or a disc, has none, and
+ * the corners of its box, empty with material behind them, are no slots.
+ */
+export const SQUARE_SHARE = 0.8;
+
+/** The share of an outline that runs along the sides of its box, across or down the plate. */
+export function squareShare(outline: readonly Point[]): number {
+  let all = 0;
+  let square = 0;
+  outline.forEach((point, at) => {
+    const next = outline[(at + 1) % outline.length] as Point;
+    const across = Math.abs(next[0] - point[0]);
+    const down = Math.abs(next[1] - point[1]);
+    const length = Math.hypot(across, down);
+    all += length;
+    square += Math.min(across, down) <= length / 100 ? length : 0;
+  });
+  return square / all;
+}
 
 /** How a part fits among the others. */
 export interface PartFit {
@@ -131,6 +154,7 @@ export function partFits(
     let slots = 0;
     let empty = 0;
     let inside = 0;
+    const jointed = squareShare(chosen.part.outline) >= SQUARE_SHARE;
     const deep = edgePoints(chosen, thickness * 1.5);
     edgePoints(chosen, thickness / 2).forEach((edge, side) => {
       edge.forEach((point, at) => {
@@ -138,7 +162,9 @@ export function partFits(
         // A slot: no material where the fingers of another part go in, but material
         // behind it, as a finger is as long as the material is thick.
         const slot =
-          !solid && material(chosen, (deep[side] as Point[])[at] as Point);
+          jointed &&
+          !solid &&
+          material(chosen, (deep[side] as Point[])[at] as Point);
         if (slot) {
           slots += FIT_STEP;
           empty += filled(point) ? 0 : FIT_STEP;

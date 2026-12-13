@@ -17,6 +17,7 @@ import {
   checkBuild,
   culprits,
   designCanvases,
+  dialMarks,
   faceSides,
   fitProblems,
   hiddenLayers,
@@ -948,6 +949,79 @@ describe("the faces, the letters and the fit of the assembled parts", () => {
     const kept = culprits(fits);
     assert.deepEqual(kept, fits);
     assert.notEqual(kept, fits);
+  });
+
+  it("take the digits round a dial as they are, but not marks that all point one way", () => {
+    // Six digits round the middle of the front, each top pointing out, as on a number wheel.
+    const digit = (id: string, angle: number, radius = 12): DrawObject => {
+      const [ux, uy] = [Math.sin(angle), -Math.cos(angle)];
+      const [a, b, c, d] = [-uy, ux, -ux, -uy];
+      const [x, y] = [60 + radius * ux, 100 + radius * uy];
+      return text(id, x - (a * 2 + c * 2), y - (b * 2 + d * 2), 4, 4, [
+        a,
+        b,
+        c,
+        d,
+        x - (a * 2 + c * 2),
+        y - (b * 2 + d * 2),
+      ]);
+    };
+    const digits = Array.from({ length: 6 }, (_, at) =>
+      digit(`Z${at}`, (at / 6) * 2 * Math.PI),
+    );
+    const dialled = boxDocument({}, digits);
+    const front = planOf(dialled, ASSEMBLED).planned.filter(
+      (each) => each.name === "Front",
+    );
+    assert.deepEqual(uprightProblems(dialled, front, true), []);
+    const box = { x: 10, y: 80, width: 100, height: 40 };
+    assert.deepEqual(
+      [
+        ...dialMarks(
+          dialled,
+          [...digits.map((each) => each.id), "Hello", "ring"],
+          box,
+        ),
+      ],
+      // Hello stands upright right over the middle, on the ring, so it reads as one of
+      // it; the ring, an ellipse, has no top.
+      ["Z0", "Z1", "Z2", "Z3", "Z4", "Z5", "Hello"],
+    );
+    // Three upside down below the middle point out too, but all one way: a wall turned over.
+    const turned = [0, 1, 2].map((at) => digit(`T${at}`, Math.PI, 8 + at * 4));
+    const upsideDown = boxDocument({}, turned);
+    assert.deepEqual(
+      [
+        ...dialMarks(
+          upsideDown,
+          turned.map((each) => each.id),
+          box,
+        ),
+      ],
+      [],
+    );
+    assert.deepEqual(
+      uprightProblems(
+        upsideDown,
+        planOf(upsideDown, ASSEMBLED).planned.filter(
+          (each) => each.name === "Front",
+        ),
+        true,
+      ),
+      [{ kind: "mark-upside-down", part: "Front", marks: "T0, T1, T2" }],
+    );
+    // A mark in the middle points nowhere; two are no dial.
+    const middle = digit("M", 0, 0);
+    assert.deepEqual(
+      [
+        ...dialMarks(
+          boxDocument({}, [middle, ...digits.slice(0, 2)]),
+          ["M", "Z0", "Z1"],
+          box,
+        ),
+      ],
+      [],
+    );
   });
 
   it("show nothing of the fit or the letters while the parts lie flat or alone", () => {

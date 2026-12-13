@@ -9,6 +9,8 @@ import {
   fitsWrong,
   type PartFit,
   partFits,
+  SQUARE_SHARE,
+  squareShare,
 } from "../src/shared/solid/fit.ts";
 import {
   type BuiltJoint,
@@ -139,6 +141,25 @@ describe("the fit of the assembled parts", () => {
     assert.equal(near[0]?.touches, true);
     const far = fits(BASE_PLACED, { ...WALL_PLACED, at: [50.3, 0, 43] });
     assert.equal(far[0]?.touches, false);
+  });
+
+  it("finds no slots on a round part, as a wheel: the corners of its box are none", () => {
+    const circle = Array.from({ length: 64 }, (_, at): [number, number] => [
+      10 + 10 * Math.cos((at / 64) * 2 * Math.PI),
+      10 + 10 * Math.sin((at / 64) * 2 * Math.PI),
+    ]);
+    const wheel: SolidPart = {
+      ...BASE,
+      name: "Wheel",
+      box: { x: 0, y: 0, width: 20, height: 20 },
+      outline: circle,
+      holeLines: [],
+    };
+    assert.ok(squareShare(circle) < SQUARE_SHARE);
+    assert.equal(squareShare(BASE.outline), 1);
+    const [fit] = partFits([chosen(wheel, BASE_PLACED)], 3);
+    assert.equal(fit?.slots, 0);
+    assert.equal(fit?.empty, 0);
   });
 
   it("takes the name that the build gives a part", () => {
