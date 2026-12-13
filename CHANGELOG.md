@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.24.0](https://github.com/Dennis-Otto/promptline/compare/v1.23.0...v1.24.0) (2026-12-13)
+
+
+### Features
+
+* hide or remove the photo or scan and the material detection ([#440](https://github.com/Dennis-Otto/promptline/issues/440)) ([a614a2e](https://github.com/Dennis-Otto/promptline/commit/a614a2e8a3700e667561838b3b8a90856f27cf92))
+
 ## [1.23.0](https://github.com/Dennis-Otto/promptline/compare/v1.22.0...v1.23.0) (2026-12-13)
 
 ### Features
