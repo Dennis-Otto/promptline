@@ -38,10 +38,10 @@ import {
 } from "../shared/document/plates.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
+import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
 import { documentXs } from "../shared/document/xs.ts";
 import {
   MAX_XS,
-  readXs,
   type XsNames,
   type XsRead,
   xsImportEdit,
@@ -78,8 +78,8 @@ export interface Dialogs {
 /** The largest file that an import reads, in bytes; a project of xTool Studio may have more, MAX_XS. */
 export const MAX_IMPORT = 20 * 1024 * 1024;
 
-/** A project of xTool Studio, by the ending of its file. */
-const XS_FILE = /\.xs$/i;
+/** A project of xTool Studio, or one of xTool Creative Space, by the ending of its file. */
+const XS_FILE = XTOOL_PROJECT;
 
 /**
  * How a project without a file is named: the sample, in the language of the window,
@@ -321,8 +321,8 @@ export class Project {
   /**
    * Imports the shapes of an SVG file onto a new layer on top, named after the file,
    * as one step that undo takes back; says what the file had that Promptline can't
-   * draw yet. A picture comes onto a layer of its own, a project of xTool Studio with
-   * its layers. The file given, such as one dropped onto the window, or one that the
+   * draw yet. A picture comes onto a layer of its own, a project of xTool Studio or of
+   * xTool Creative Space with its layers. The file given, such as one dropped onto the window, or one that the
    * user chooses.
    */
   async import(given?: string): Promise<boolean> {
@@ -432,7 +432,7 @@ export class Project {
     };
   }
 
-  /** A project of xTool Studio read from its file; null where it can't be, which `fail` says. */
+  /** A project of xTool Studio or of xTool Creative Space read from its file; null where it can't be, which `fail` says. */
   async #readXs(
     file: string,
     fail: (why: string) => Promise<boolean>,
@@ -447,7 +447,11 @@ export class Project {
           await fail(`${Math.round(size / 1024 / 1024)} MB > 100 MB`);
           return null;
         }
-        return readXs(new Uint8Array(await handle.readFile()), this.#xsNames());
+        return readXtool(
+          file,
+          new Uint8Array(await handle.readFile()),
+          this.#xsNames(),
+        );
       } finally {
         await handle.close();
       }
@@ -878,7 +882,7 @@ export class Project {
   }
 
   /**
-   * Opens a project of xTool Studio as a document without a file, named after it, so
+   * Opens a project of xTool Studio, or of xTool Creative Space, as a document without a file, named after it, so
    * that saving asks where the project of Promptline goes and the file stays as xTool
    * Studio wrote it; says what it left out.
    */

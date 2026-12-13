@@ -72,9 +72,9 @@ export function isPicture(name: string): boolean {
   return /\.(png|jpe?g|gif|webp)$/i.test(name);
 }
 
-/** Whether a tool of Promptline reads a file of this name by its path: an SVG or a project of xTool Studio. */
+/** Whether a tool of Promptline reads a file of this name by its path: an SVG or a project of xTool Studio or xTool Creative Space. */
 export function readByTool(name: string): boolean {
-  return /\.(svg|xs)$/i.test(name);
+  return /\.(svg|xc?s)$/i.test(name);
 }
 
 /**
@@ -82,7 +82,8 @@ export function readByTool(name: string): boolean {
  * sees them without the tool Read, which a turn started without files doesn't have:
  * each picture small, as `shrink` makes it a JPEG, or as it is where it can't and it
  * isn't too large; a PDF as it is; the text of any other file, cut after
- * MAX_TEXT_CHARACTERS. The SVG files and the projects of xTool Studio stay out, as the
+ * MAX_TEXT_CHARACTERS. The SVG files and the projects of xTool Studio and xTool
+ * Creative Space stay out, as the
  * tools of Promptline read them by their paths. Past MAX_BLOCK_BYTES, the rest stays
  * out too, and a picture too large for the model.
  */

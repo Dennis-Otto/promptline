@@ -441,7 +441,8 @@ import {
   weedingEdit,
 } from "../../shared/document/weeding.ts";
 import { whyNothing } from "../../shared/document/why-nothing.ts";
-import { readXs, xsImportEdit } from "../../shared/document/xs-import.ts";
+import { readXtool, XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
+import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
@@ -8950,13 +8951,13 @@ export const TOOLS: readonly Tool[] = [
     name: "import_xs",
     title: "Import an xTool Studio project",
     description:
-      "Imports a project of xTool Studio, a file .xs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as it is a zip that this tool reads. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, which you tell the user.",
+      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, which you tell the user.",
     input: {
       file: z
         .string()
         .min(1)
         .describe(
-          "The path of the file .xs, as the message of the chat names it",
+          "The path of the file .xs or .xcs, as the message of the chat names it",
         ),
     },
     readOnly: false,
@@ -8967,12 +8968,12 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const name = args.file.split(/[\\/]/).pop() as string;
-      if (!/\.xs$/i.test(name)) {
+      if (!XTOOL_PROJECT.test(name)) {
         throw new DocumentError(
-          `${name} is no project of xTool Studio, whose file ends in .xs.`,
+          `${name} is no project of xTool Studio or xTool Creative Space, whose file ends in .xs or .xcs.`,
         );
       }
-      const read = readXs(workspace.attachment(args.file));
+      const read = readXtool(name, workspace.attachment(args.file));
       const objects = Object.keys(read.document.objects).length;
       if (objects === 0) {
         throw new DocumentError(
@@ -8982,7 +8983,7 @@ export const TOOLS: readonly Tool[] = [
       const edit = xsImportEdit(
         workspace.history.document,
         read.document,
-        name.replace(/\.xs$/i, ""),
+        name.replace(XTOOL_PROJECT, ""),
       );
       sourceStep(workspace, edit.label, edit.operations);
       return { layers: edit.layers, objects, skipped: read.skipped };

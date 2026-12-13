@@ -318,6 +318,45 @@ describe("reading a project of xTool Studio", () => {
     assert.deepEqual(read.skipped, ["2 × STAR", "RECT"]);
   });
 
+  it("reads the long paths that xTool Studio keeps apart from their displays, also inside another one", () => {
+    const kept = (id: string, hash: string) =>
+      path({
+        id,
+        name: id,
+        dPath: undefined,
+        vectorRef: {
+          vectorHash: hash,
+          bucketType: "svg",
+          originalField: "dPath",
+        },
+      });
+    const read = readXs(
+      canvas(
+        [
+          kept("outer", "h1"),
+          { id: "g", type: "GROUP", children: [kept("inner", "h2")] },
+          kept("gone", "h9"),
+        ],
+        {
+          "vectors/svg/index.json": { bucketType: "svg", entryCount: 2 },
+          "vectors/svg/data-0.json": {
+            bucketType: "svg",
+            entries: { h1: "M0 0 L4 0 L4 2 Z", h3: 5 },
+          },
+          "vectors/svg/data-1.json": { entries: { h2: "M0 0 L1 0 L1 3 Z" } },
+        },
+      ),
+    );
+    assert.deepEqual(read.skipped, ["PATH"]);
+    const sizes = Object.fromEntries(
+      Object.values(read.document.objects).map((object) => [
+        object.name,
+        box(object),
+      ]),
+    );
+    assert.deepEqual(sizes, { outer: [10, 20, 4, 2], inner: [10, 20, 1, 3] });
+  });
+
   it("leaves out an object whose numbers are out of reach of a document", () => {
     const read = readXs(
       canvas([

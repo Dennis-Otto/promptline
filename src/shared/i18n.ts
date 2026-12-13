@@ -1713,7 +1713,7 @@ const EN = {
   "file.shortcuts": "Keyboard Shortcuts",
   "file.quit": "Quit",
   "file.kind": "Promptline project",
-  "file.openKind": "Promptline and xTool Studio projects",
+  "file.openKind": "Promptline, xTool Studio and xTool Creative Space projects",
   "file.unsaved": "Do you want to save the changes to {name}?",
   "file.lost": "Your changes are lost if you don't save them.",
   "file.saveButton": "Save",
@@ -2096,7 +2096,8 @@ const EN = {
   "file.textsWhy":
     "These texts have no outline, as an older Promptline left them: write them again with the text tool: {names}.",
   "file.import": "Import…",
-  "file.importKind": "Drawings, pictures and xTool Studio projects",
+  "file.importKind":
+    "Drawings, pictures, xTool Studio and xTool Creative Space projects",
   "xs.group": "Group",
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
@@ -4336,7 +4337,8 @@ const DE: Record<MessageKey, string> = {
   "file.shortcuts": "Tastenkürzel",
   "file.quit": "Beenden",
   "file.kind": "Promptline-Projekt",
-  "file.openKind": "Promptline- und xTool-Studio-Projekte",
+  "file.openKind":
+    "Promptline-, xTool-Studio- und xTool-Creative-Space-Projekte",
   "file.unsaved": "Möchtest du die Änderungen an „{name}“ speichern?",
   "file.lost": "Deine Änderungen gehen verloren, wenn du sie nicht speicherst.",
   "file.saveButton": "Speichern",
@@ -4722,7 +4724,8 @@ const DE: Record<MessageKey, string> = {
   "file.textsWhy":
     "Diese Texte haben keine Kontur, wie ein älteres Promptline sie hinterließ: Schreibe sie mit dem Text-Werkzeug neu: {names}.",
   "file.import": "Importieren …",
-  "file.importKind": "Zeichnungen, Bilder und xTool-Studio-Projekte",
+  "file.importKind":
+    "Zeichnungen, Bilder, xTool-Studio- und xTool-Creative-Space-Projekte",
   "xs.group": "Gruppe",
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
