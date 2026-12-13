@@ -293,7 +293,7 @@ describe("the parts to build in 3D, from the chat", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Change the parts in 3D");
     assert.equal(space.history.document.assembly, undefined);
     // The material's thickness, as no part is placed.
-    assert.deepEqual(cleared, { thickness: 3, placed: [] });
+    assert.deepEqual(cleared, { thickness: 3, placed: [], left: [] });
     // A thickness alone keeps an assembly without parts.
     await call("place_parts", { thickness: 6 });
     assert.deepEqual(space.history.document.assembly, {
@@ -314,18 +314,110 @@ describe("the parts to build in 3D, from the chat", () => {
     });
   });
 
+  it("leaves parts out with why, and keeps the joints whose parts stay placed", async () => {
+    const { space, call } = workspace({
+      ...assembledBox(),
+      assembly: {
+        parts: BOX_PARTS,
+        joints: LID_JOINT,
+        // A part that the design no longer cuts goes with the next step.
+        left: { gone: "Alt" },
+      },
+    });
+    // The lid placed anew keeps its hinge; the front leaves its place.
+    const left = await call("place_parts", {
+      parts: [{ id: "lid", at: [0, 60, 46], facing: "up" }],
+      leave_out: [{ id: "front", why: "Ersatzteil" }],
+    });
+    assert.equal(space.history.steps.at(-1)?.label, "Place 1 part in 3D");
+    assert.deepEqual(left.left, [
+      { id: "front", name: "Front", why: "Ersatzteil" },
+    ]);
+    assert.deepEqual(space.history.document.assembly, {
+      parts: { bottom: BOX_PARTS.bottom, lid: BOX_PARTS.lid },
+      joints: LID_JOINT,
+      left: { front: "Ersatzteil" },
+    });
+    // list_parts says why.
+    const listed = (await call("list_parts")) as {
+      parts: { id: string; left?: string }[];
+    };
+    assert.equal(
+      listed.parts.find((part) => part.id === "front")?.left,
+      "Ersatzteil",
+    );
+    assert.equal(
+      "left" in (listed.parts.find((part) => part.id === "lid") ?? {}),
+      false,
+    );
+    // Left out alone, one step of its own.
+    await call("place_parts", { leave_out: [{ id: "bottom", why: "Probe" }] });
+    assert.equal(space.history.steps.at(-1)?.label, "Leave 1 part out of 3D");
+    // Placed again, a part is no longer left out; removed, it is undecided.
+    await call("place_parts", {
+      parts: [{ id: "front", at: [0, 0, 43], facing: "front" }],
+      remove: ["bottom"],
+    });
+    assert.deepEqual(space.history.document.assembly, {
+      parts: { lid: BOX_PARTS.lid, front: BOX_PARTS.front },
+      joints: LID_JOINT,
+    });
+    // The lid removed, its hinge goes with it.
+    await call("place_parts", { remove: ["lid"] });
+    assert.deepEqual(space.history.document.assembly, {
+      parts: { front: BOX_PARTS.front },
+    });
+  });
+
+  it("drops a joint whose base leaves, and all joints and parts left out where it clears", async () => {
+    const based = {
+      Lid: {
+        ...(LID_JOINT.Lid as NonNullable<typeof LID_JOINT.Lid>),
+        base: "bottom",
+      },
+    };
+    const { space, call } = workspace({
+      ...assembledBox(based),
+      assembly: { parts: BOX_PARTS, joints: based, left: { front: "Probe" } },
+    });
+    await call("place_parts", {
+      parts: [{ id: "front", at: [0, 0, 43], facing: "front" }],
+    });
+    assert.deepEqual(space.history.document.assembly?.joints, based);
+    await call("place_parts", { remove: ["bottom"] });
+    assert.equal("joints" in (space.history.document.assembly ?? {}), false);
+    // Cleared, only what it places and leaves out stays, without its joints.
+    const fresh = workspace(assembledBox());
+    await fresh.call("place_parts", {
+      clear: true,
+      leave_out: [
+        { id: "lid", why: "Muster" },
+        { id: "front", why: "Muster" },
+      ],
+    });
+    assert.equal(
+      fresh.space.history.steps.at(-1)?.label,
+      "Leave 2 parts out of 3D",
+    );
+    assert.deepEqual(fresh.space.history.document.assembly, {
+      parts: {},
+      left: { lid: "Muster", front: "Muster" },
+    });
+  });
+
   it("refuses an id that no part has", () => {
     const { space, call } = workspace();
     assert.throws(
       () =>
         call("place_parts", {
           parts: [{ id: "door", at: [0, 0, 0], facing: "up" }],
+          leave_out: [{ id: "shelf", why: "Ersatz" }],
           remove: ["lid", "hinge"],
         }),
       {
         name: "DocumentError",
         message:
-          "No part has the id door, hinge: list_parts gives the ids of the parts.",
+          "No part has the id door, shelf, hinge: list_parts gives the ids of the parts.",
       },
     );
     assert.equal(space.history.steps.length, 0);

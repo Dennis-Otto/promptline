@@ -18,6 +18,7 @@ import {
   worldPoint,
 } from "../document/assembly.ts";
 import type { Document, DrawObject } from "../document/model.ts";
+import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
 import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits } from "./fit.ts";
@@ -101,6 +102,19 @@ export type BuildProblem =
       readonly kind: "loose-marks";
       readonly plate: number;
       readonly plateName: string;
+      readonly count: number;
+    }
+  | {
+      readonly kind: "parts-missing";
+      readonly plate: number;
+      readonly plateName: string;
+      readonly count: number;
+      /** The names of the parts, the first few. */
+      readonly parts: string;
+    }
+  | {
+      readonly kind: "layer-hidden";
+      readonly layer: string;
       readonly count: number;
     }
   | {
@@ -403,6 +417,10 @@ export function checkBuild(
       count: loose.ids.length,
     });
   }
+  problems.push(
+    ...missingParts(document, parts, planned, assembled),
+    ...hiddenLayers(document, planned),
+  );
   const sides = faceSides(planned, thickness, assembled);
   // The engraved parts whose plates say no side, each by the way its laser side faces,
   // as a back faces the other way by design: where most face out, one that faces in is
@@ -662,6 +680,103 @@ export function uprightProblems(
 
 /** How many marks a problem names, before it says that there are more. */
 const MARKS_NAMED = 3;
+
+/** How many parts a problem names, before it says that there are more. */
+const PARTS_NAMED = 16;
+
+/**
+ * The words of a plate or a part that the laser cuts for itself, not for the build:
+ * tests and samples, spares and jigs, in English and German.
+ */
+const OUT_OF_BUILD =
+  /test|probe|prüf|pruef|muster|sample|versuch|kalibr|calibr|kerf|ersatz|spare|reserve|schablone|template|jig/i;
+
+/** Whether a plate or a part says by its name that it stays out of the build, as a test. */
+export function outOfBuild(name: string): boolean {
+  return OUT_OF_BUILD.test(name);
+}
+
+/**
+ * The parts that the laser cuts but the assembly leaves out, plate by plate: none while
+ * no part is placed, as then all lie flat. A part that the assembly leaves out with why,
+ * or whose plate or own name says a test, a sample, a spare or a jig, stays out rightly.
+ */
+export function missingParts(
+  document: Document,
+  parts: readonly SolidPart[],
+  planned: readonly ChosenPart[],
+  assembled: boolean,
+): BuildProblem[] {
+  if (!assembled) {
+    return [];
+  }
+  const built = new Set(planned.map((each) => each.part.id));
+  const left = document.assembly?.left ?? {};
+  const missing = new Map<number, string[]>();
+  for (const part of parts) {
+    if (
+      built.has(part.id) ||
+      left[part.id] !== undefined ||
+      outOfBuild(document.plateNames?.[part.plate] ?? "") ||
+      outOfBuild(part.name)
+    ) {
+      continue;
+    }
+    missing.set(part.plate, [
+      ...(missing.get(part.plate) ?? []),
+      part.name.trim() || part.id,
+    ]);
+  }
+  return [...missing.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([plate, names]) => ({
+      kind: "parts-missing",
+      plate,
+      plateName: plateName(document, plate),
+      count: names.length,
+      parts:
+        names.slice(0, PARTS_NAMED).join(", ") +
+        (names.length > PARTS_NAMED ? ", …" : ""),
+    }));
+}
+
+/**
+ * The hidden layers that hold what the laser would make on the plates of the build,
+ * each with how many objects: as the laser's job, the model leaves them out, so the
+ * engravings of a hidden layer miss on the parts, and the parts of a hidden layer
+ * that cuts miss altogether.
+ */
+export function hiddenLayers(
+  document: Document,
+  planned: readonly ChosenPart[],
+): BuildProblem[] {
+  const plates = new Set(
+    planned.flatMap((each) => [
+      each.part.plate,
+      ...(each.placement.back ? [each.placement.back.plate] : []),
+    ]),
+  );
+  const on = new Set(
+    [...plates].flatMap((plate) => plateObjects(document, plate)),
+  );
+  return document.layers.flatMap((layer): BuildProblem[] => {
+    if (layer.visible || layer.process === "none") {
+      return [];
+    }
+    const count = layer.objects.filter((id) => {
+      const object = document.objects[id];
+      return (
+        object !== undefined &&
+        on.has(id) &&
+        !object.helper &&
+        (object.process ?? layer.process) !== "none"
+      );
+    }).length;
+    return count === 0
+      ? []
+      : [{ kind: "layer-hidden", layer: layer.name, count }];
+  });
+}
 
 /**
  * The problems of the fit and of upright marks, the parts that lie wrong first: where

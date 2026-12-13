@@ -17,6 +17,7 @@ import {
   MAX_ASSEMBLY_THICKNESS,
   MAX_JOINT_NAME,
   MAX_JOINTS,
+  MAX_LEFT_REASON,
   MAX_REACH,
   type Placement,
   placementProblem,
@@ -570,6 +571,50 @@ describe("the problems of an assembly", () => {
       }),
       "the joint drawer is wrong: min is at most 0 and max at least 0, within 360 degrees",
     );
+  });
+
+  it("say what is wrong with the parts that it leaves out", () => {
+    assert.equal(
+      assemblyProblem({ ...right, left: { spare: "Ersatzteil" } }),
+      null,
+    );
+    assert.equal(
+      assemblyProblem({
+        ...right,
+        left: { ["x".repeat(200)]: "y".repeat(200) },
+      }),
+      null,
+    );
+    for (const left of [null, "spare", ["spare"]]) {
+      assert.equal(
+        assemblyProblem({ ...right, left }),
+        "it leaves parts out by their ids",
+        JSON.stringify(left),
+      );
+    }
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_ASSEMBLY_PARTS + 1 }, (_, at) => [
+        `p${at}`,
+        "spare",
+      ]),
+    );
+    assert.equal(
+      assemblyProblem({ ...right, left: many }),
+      "it leaves out at most 2000 parts",
+    );
+    for (const id of ["", "x".repeat(201)]) {
+      assert.equal(
+        assemblyProblem({ ...right, left: { [id]: "spare" } }),
+        "the id of each part is 1 to 200 characters",
+      );
+    }
+    for (const why of [3, " ", "y".repeat(MAX_LEFT_REASON + 1)]) {
+      assert.equal(
+        assemblyProblem({ ...right, left: { spare: why } }),
+        "the part spare stays out with why, in 1 to 200 characters",
+        JSON.stringify(why),
+      );
+    }
   });
 });
 

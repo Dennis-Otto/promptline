@@ -19,8 +19,11 @@ import {
   designCanvases,
   faceSides,
   fitProblems,
+  hiddenLayers,
+  missingParts,
   namedSide,
   oddSides,
+  outOfBuild,
   type PlannedPart,
   problemText,
   type StoredCanvas,
@@ -481,6 +484,178 @@ describe("the check of a build of a box against its plates", () => {
   });
 });
 
+describe("the parts that the build leaves out, and the hidden layers", () => {
+  /** The box without some of its panels placed. */
+  const without = (...ids: string[]): Assembly => ({
+    parts: Object.fromEntries(
+      Object.entries(PLACED).filter(([id]) => !ids.includes(id)),
+    ),
+  });
+
+  /** The problems of the parts left out, as the slots that they leave empty show too. */
+  const missingOf = (document: Document, assembly: Assembly) =>
+    problemsOf(document, assembly).filter(
+      (problem) => problem.kind === "parts-missing",
+    );
+
+  it("names the parts that the laser cuts but the model misses, plate by plate", () => {
+    assert.deepEqual(missingOf(NAMED, without("right", "left")), [
+      {
+        kind: "parts-missing",
+        plate: 0,
+        plateName: "Außen",
+        count: 2,
+        parts: "Left, Right",
+      },
+    ]);
+    // None while the parts lie flat, as then the build takes all of them.
+    const flat = planOf(NAMED, undefined);
+    assert.deepEqual(missingParts(NAMED, flat.parts, flat.planned, false), []);
+  });
+
+  it("names a few of many, and a part without a name by its id", () => {
+    const many = boxDocument({
+      objects: {
+        ...boxDocument().objects,
+        right: { ...(boxDocument().objects.right as DrawObject), name: " " },
+      },
+    });
+    const one = planOf(many, { parts: { bottom: PLACED.bottom } });
+    assert.deepEqual(missingParts(many, one.parts, one.planned, true), [
+      {
+        kind: "parts-missing",
+        plate: 0,
+        plateName: "1",
+        count: 5,
+        parts: "Lid, Front, Back, Left, right",
+      },
+    ]);
+    // Plate by plate, the first plate first, whichever comes first in the drawing.
+    const shelf = {
+      ...(one.parts[1] as (typeof one.parts)[number]),
+      id: "shelf",
+      name: "Shelf",
+      plate: 1,
+    };
+    assert.deepEqual(
+      missingParts(many, [shelf, ...one.parts], one.planned, true).map(
+        (problem) => (problem as { plate: number }).plate,
+      ),
+      [0, 1],
+    );
+    // Four times over, 20 parts miss: the first 16 by name.
+    const many4 = [...one.parts, ...one.parts, ...one.parts, ...one.parts];
+    const named = missingParts(many, many4, one.planned, true)[0] as {
+      count: number;
+      parts: string;
+    };
+    assert.equal(named.count, 20);
+    assert.equal(
+      named.parts,
+      `${"Lid, Front, Back, Left, right, ".repeat(3)}Lid, …`,
+    );
+  });
+
+  it("weighs tests, samples, spares and jigs, and the parts left out with why, as rightly out", () => {
+    for (const name of [
+      "Schloss-Test (zuerst)",
+      "Kerf test",
+      "Ersatzteile",
+      "Probe 3 mm",
+    ]) {
+      const named = boxDocument({ plateNames: [name] });
+      assert.deepEqual(missingOf(named, without("right", "left")), [], name);
+    }
+    const spare = boxDocument({
+      objects: {
+        ...boxDocument().objects,
+        right: {
+          ...(boxDocument().objects.right as DrawObject),
+          name: "Right spare",
+        },
+      },
+    });
+    assert.deepEqual(missingOf(spare, without("right")), []);
+    const leftOut: Assembly = {
+      ...without("right", "left"),
+      left: { right: "Ersatzteil", left: "Schablone zum Kleben" },
+    };
+    assert.deepEqual(missingOf({ ...NAMED, assembly: leftOut }, leftOut), []);
+    assert.deepEqual(
+      ["Schloss-Test", "Muster", "Kalibrierung", "calibration jig", "Teil"].map(
+        outOfBuild,
+      ),
+      [true, true, true, true, false],
+    );
+  });
+
+  it("names the hidden layers whose objects lie on the plates of the build", () => {
+    const hidden = (...ids: string[]) =>
+      boxDocument({
+        layers: boxDocument().layers.map((layer) =>
+          ids.includes(layer.id) ? { ...layer, visible: false } : layer,
+        ),
+      });
+    // The picture's layer hidden: the picture misses on the right, and the check says so.
+    assert.deepEqual(
+      problemsOf(hidden("raster"), ASSEMBLED).filter(
+        (problem) => problem.kind === "layer-hidden",
+      ),
+      [{ kind: "layer-hidden", layer: "raster", count: 1 }],
+    );
+    // Only the objects on the plates that the build takes: the backs lie on the second.
+    const { planned } = planOf(hidden("engrave"), {
+      parts: { bottom: PLACED.bottom },
+    });
+    assert.deepEqual(hiddenLayers(hidden("engrave"), planned), [
+      { kind: "layer-hidden", layer: "engrave", count: 7 },
+    ]);
+    // With the backs of the lid and the front, the second plate counts too.
+    assert.deepEqual(
+      hiddenLayers(
+        hidden("engrave"),
+        planOf(hidden("engrave"), ASSEMBLED).planned,
+      ),
+      [{ kind: "layer-hidden", layer: "engrave", count: 9 }],
+    );
+    // A layer that the laser doesn't work on, helpers and objects that it doesn't make count not.
+    const idle = boxDocument({
+      layers: [
+        ...hidden("raster").layers,
+        {
+          id: "notes",
+          name: "notes",
+          visible: false,
+          locked: false,
+          process: "none",
+          objects: ["note"],
+        },
+      ],
+      objects: {
+        ...boxDocument().objects,
+        photo: { ...(boxDocument().objects.photo as DrawObject), helper: true },
+        note: { ...(boxDocument().objects.ring as DrawObject), id: "note" },
+        ring: {
+          ...(boxDocument().objects.ring as DrawObject),
+          process: "none",
+        },
+      },
+    });
+    const idleHidden = {
+      ...idle,
+      layers: idle.layers.map((layer) =>
+        layer.id === "engrave"
+          ? { ...layer, objects: ["ring"], visible: false }
+          : layer,
+      ),
+    };
+    assert.deepEqual(
+      hiddenLayers(idleHidden, planOf(idleHidden, ASSEMBLED).planned),
+      [],
+    );
+  });
+});
+
 describe("the words of a problem of a build", () => {
   /** One problem of each kind, which the types keep complete. */
   const EACH: { [K in BuildProblem["kind"]]: BuildProblem & { kind: K } } = {
@@ -530,6 +705,14 @@ describe("the words of a problem of a build", () => {
       plateName: "Innen",
       count: 2,
     },
+    "parts-missing": {
+      kind: "parts-missing",
+      plate: 1,
+      plateName: "Schlossteile",
+      count: 2,
+      parts: "Haken, Achse",
+    },
+    "layer-hidden": { kind: "layer-hidden", layer: "Bilder", count: 4 },
     "side-in": { kind: "side-in", part: "Lid", plateName: "Außen" },
     "side-out": { kind: "side-out", part: "Lid", plateName: "Innen" },
     "side-odd": { kind: "side-odd", part: "Lid", plateName: "1" },
@@ -597,6 +780,10 @@ describe("the words of a problem of a build", () => {
     assert.equal(
       problemText(EACH["side-in"], en),
       "Lid: its engraved side faces in, but the plate Außen says outside.",
+    );
+    assert.equal(
+      problemText(EACH["parts-missing"], en),
+      "2 parts of the plate Schlossteile are cut but not in the model (Haken, Achse). Place them, as where they are glued on, unless they don't belong to the build, as spares.",
     );
     assert.equal(
       problemText(EACH["joint-blocked"], en),

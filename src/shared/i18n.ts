@@ -1762,6 +1762,10 @@ const EN = {
     "{part}: the picture {picture} is turned by {degrees}° or mirrored against the plate.",
   "solidcraft.problem.loose-marks":
     "Plate {plate}: {count} engravings lie on no built part, as on a back that no part takes yet.",
+  "solidcraft.problem.parts-missing":
+    "{count} parts of the plate {plateName} are cut but not in the model ({parts}). Place them, as where they are glued on, unless they don't belong to the build, as spares.",
+  "solidcraft.problem.layer-hidden":
+    "The layer {layer} is hidden: its {count} objects on the plates stay out of the model, as out of the laser's job.",
   "solidcraft.problem.side-in":
     "{part}: its engraved side faces in, but the plate {plateName} says outside.",
   "solidcraft.problem.side-out":
@@ -4369,6 +4373,10 @@ const DE: Record<MessageKey, string> = {
     "{part}: Das Bild {picture} ist gegenüber der Platte um {degrees}° gedreht oder gespiegelt.",
   "solidcraft.problem.loose-marks":
     "Platte {plate}: {count} Gravuren liegen auf keinem gebauten Teil, etwa auf einer Rückseite, die noch keinem Teil zugeordnet ist.",
+  "solidcraft.problem.parts-missing":
+    "{count} Teile der Platte „{plateName}“ werden gelasert, fehlen aber im Modell ({parts}). Sie gehören an ihren Platz, etwa dort, wo sie angeklebt werden, außer sie gehören nicht zum Bau, wie Ersatzteile.",
+  "solidcraft.problem.layer-hidden":
+    "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekte auf den Platten fehlen im Modell, genauso wie beim Lasern.",
   "solidcraft.problem.side-in":
     "{part}: Die gravierte Seite zeigt nach innen, laut Platte „{plateName}“ gehört sie nach außen.",
   "solidcraft.problem.side-out":

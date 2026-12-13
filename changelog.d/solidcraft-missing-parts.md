@@ -1,0 +1,3 @@
+### Added
+
+- **The 3D check finds missing parts and hidden layers.** After each build in SolidCraft, the check names the parts that the laser cuts but the model leaves out, plate by plate, such as a hook glued into the lid or the axles of a lock, so the chat places them. Parts of a plate named as a test, a sample, a spare or a jig, such as *Schloss-Test*, stay out rightly, and the chat can leave out others on purpose, each with why, which `list_parts` shows. It also names a hidden layer with objects on the plates, as its engravings miss on the model as they would on the wood; the chat no longer hides layers of pictures for the model, so the engraved pictures show in 3D.

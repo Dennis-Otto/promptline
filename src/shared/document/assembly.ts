@@ -64,6 +64,12 @@ export interface Assembly {
   readonly thickness?: number;
   /** How parts move, as hinges and slides, by their names. */
   readonly joints?: Readonly<Record<string, Joint>>;
+  /**
+   * The parts that stay out of the assembly on purpose, such as spares or a jig, each by
+   * its id with why, so that the check of a build doesn't miss them; the parts of a test
+   * stay out by the names of their plates without this.
+   */
+  readonly left?: Readonly<Record<string, string>>;
 }
 
 /** The most parts that an assembly places. */
@@ -74,6 +80,9 @@ export const MAX_REACH = 100_000;
 
 /** The thickest material that an assembly takes, in mm. */
 export const MAX_ASSEMBLY_THICKNESS = 500;
+
+/** The longest reason why a part stays out of the assembly. */
+export const MAX_LEFT_REASON = 200;
 
 /**
  * The directions of a part that faces a way: that of its x to the right on the plate,
@@ -425,5 +434,32 @@ export function assemblyProblem(raw: unknown): string | null {
   ) {
     return `its thickness is more than 0 and at most ${MAX_ASSEMBLY_THICKNESS} mm`;
   }
-  return jointsProblem(assembly.joints);
+  return jointsProblem(assembly.joints) ?? leftProblem(assembly.left);
+}
+
+/** What is wrong with the parts left out of an assembly; null for none or where all is right. */
+function leftProblem(raw: unknown): string | null {
+  if (raw === undefined) {
+    return null;
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return "it leaves parts out by their ids";
+  }
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > MAX_ASSEMBLY_PARTS) {
+    return `it leaves out at most ${MAX_ASSEMBLY_PARTS} parts`;
+  }
+  for (const [id, why] of entries) {
+    if (id === "" || id.length > 200) {
+      return "the id of each part is 1 to 200 characters";
+    }
+    if (
+      typeof why !== "string" ||
+      why.trim() === "" ||
+      why.length > MAX_LEFT_REASON
+    ) {
+      return `the part ${id} stays out with why, in 1 to ${MAX_LEFT_REASON} characters`;
+    }
+  }
+  return null;
 }

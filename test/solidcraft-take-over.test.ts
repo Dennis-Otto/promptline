@@ -160,7 +160,22 @@ describe("the changes from SolidCraft taken into the plates", () => {
       takeOver(placed, [SHORTER], [], 3, "SolidCraft").operations,
     );
     assert.equal("joints" in (plain.assembly ?? {}), false);
+    assert.equal("left" in (plain.assembly ?? {}), false);
     assert.ok(plain.assembly?.parts["path-1"]);
+    // A part left out stays left out under its new id.
+    const { lid: _lid, ...others } = placed.assembly?.parts ?? {};
+    const spare = {
+      ...placed,
+      assembly: { parts: others, left: { lid: "Ersatzteil", front: "Probe" } },
+    };
+    const kept = after(
+      spare,
+      takeOver(spare, [SHORTER], [], 3, "SolidCraft").operations,
+    );
+    assert.deepEqual(kept.assembly?.left, {
+      "path-1": "Ersatzteil",
+      front: "Probe",
+    });
   });
 
   it("leaves alone a part as it was, one without an outline, one it doesn't know, and one whose path holds another part", () => {
