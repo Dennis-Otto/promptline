@@ -864,7 +864,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       layer: "Pictures",
       count: 2,
     };
-    const { call } = workspace(
+    const { space, call } = workspace(
       assembledBox(),
       {
         rebuilt: true,
@@ -895,16 +895,36 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
           },
         ],
       });
-    await call("show_3d", { title: "Step 1", parts: 1 });
+    const view = await call("show_3d", { title: "Step 1", parts: 1 });
+    const lacks = problemText(lacking[0] as BuildProblem, textOf("en"));
+    const mend =
+      "place_parts places each missing part, on the part that it is glued on, or leaves out with why what doesn't belong in the finished piece, such as a test cut or a spare; update_layer shows a hidden layer again; place_parts gives a part the back that the check names.";
+    // The view says at once that it can't go into a guide.
+    assert.equal(
+      JSON.parse(view.text as string).guide,
+      `This view can't go into a guide, as the model lacks what the user makes: ${lacks} Mend it first: ${mend}`,
+    );
     const refusal = {
       name: "DocumentError",
-      message: `The 3D pictures of the guide show a model that lacks what the user makes, as the check of its build says: ${problemText(lacking[0] as BuildProblem, textOf("en"))} Mend it first: place_parts places each missing part, on the part that it is glued on, or leaves out with why what doesn't belong in the finished piece, such as a test cut or a spare; update_layer shows a hidden layer again; place_parts gives a part the back that the check names. Then take the pictures anew with show_3d.`,
+      message: `The 3D pictures of the guide show a model that lacks what the user makes, as the check of its build says: ${lacks} Mend it first: ${mend} Then take these pictures anew with show_3d: /tmp/guide-1/still.jpg.`,
     };
     await assert.rejects(guide({ step: "/tmp/guide-1/still.jpg" }), refusal);
     await assert.rejects(guide({ cover: "/tmp/guide-1/still.jpg" }), refusal);
     // A picture that isn't a view of the model, such as a photo, says nothing of it.
     await guide({});
+    // Another view of the same design would lack the same: none is taken.
+    await assert.rejects(call("show_3d", { title: "Step 1", parts: 1 }), {
+      name: "DocumentError",
+      message: `The last build of this design lacks what the user makes, as its check says: ${lacks} A view of it can't go into a guide, and the user wants the model whole. Mend it first: ${mend} Then build again, or take the view, which builds anew.`,
+    });
     // Placed since and built anew, the layer that the user hid stays out rightly.
+    space.history.commit({
+      label: "Rename the layer",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { name: "Gravur" } },
+      ],
+    });
     await call("show_3d", { title: "Step 1", parts: 1 });
     await guide({
       cover: "/tmp/guide-2/still.jpg",
@@ -935,12 +955,16 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       name: "DocumentError",
       message: `A view ${rest}`,
     });
+    // Each reason at once, so that one call mends them all.
     await assert.rejects(
       call("make_assembly_guide", {
         title: "Box",
         steps: [{ text: "Done.", pictures: ["/chat/5/Photo.png"] }],
       }),
-      { name: "DocumentError", message: `The guide ${rest}` },
+      {
+        name: "DocumentError",
+        message: `The guide waits for 2 things, which all need mending before you call it again: (1) The guide ${rest} (2) Only a PNG or a JPEG can be placed.`,
+      },
     );
     assert.deepEqual(asked, []);
     // Left out with why, it stays out rightly.
@@ -1047,7 +1071,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
     assert.equal(asked.length, 2);
   });
 
-  it("takes the check of the last build for a view that builds nothing anew", async () => {
+  it("takes no view of a design whose last build lacks what the user makes", async () => {
     const { call } = workspace(
       assembledBox(),
       {
@@ -1072,13 +1096,10 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
     // Without a build of its SolidCraft yet, a view knows no problems.
     await call("show_3d", { title: "Before" });
     await call("build_in_solidcraft");
-    await call("show_3d", { title: "After" });
+    // The same design would show without the back of its lid: the view waits.
     await assert.rejects(
-      call("make_assembly_guide", {
-        title: "Box",
-        steps: [{ text: "Done.", pictures: ["/tmp/guide-5/still.jpg"] }],
-      }),
-      /lacks what the user makes, as the check of its build says: Plate 7: 2 engravings lie on no built part/,
+      call("show_3d", { title: "After" }),
+      /The last build of this design lacks what the user makes, as its check says: Plate 7: 2 engravings lie on no built part/,
     );
   });
 });
