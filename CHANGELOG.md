@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.21.0](https://github.com/Dennis-Otto/promptline/compare/v1.20.0...v1.21.0) (2026-12-13)
+
+
+### Features
+
+* open the projects of xTool Creative Space (.xcs) ([#425](https://github.com/Dennis-Otto/promptline/issues/425)) ([79aa30b](https://github.com/Dennis-Otto/promptline/commit/79aa30b0332859d176521fb20fe2fc34608d66e0))
+
 ## [1.20.0](https://github.com/Dennis-Otto/promptline/compare/v1.19.1...v1.20.0) (2026-12-13)
 
 ### Features
