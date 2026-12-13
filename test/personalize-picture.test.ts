@@ -196,6 +196,7 @@ describe("the rules for the agent", () => {
       /personalize_picture/,
       /acknowledge_findings/,
       /render_preview and a region around it/,
+      /The length of a word, a name or a line of letters is its width/,
     ]) {
       assert.match(INSTRUCTIONS, rule);
     }

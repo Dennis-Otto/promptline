@@ -19,6 +19,7 @@ import {
   type DrawObject,
   type Id,
   type Layer,
+  noSuchLayer,
   type Process,
   plateCorner,
   type Style,
@@ -178,7 +179,7 @@ function layerFor(
       (each) => each.id === layer || each.name === layer,
     );
     if (!named) {
-      throw new DocumentError(`The document has no layer ${layer}.`);
+      throw noSuchLayer(document, layer);
     }
     if (named.locked) {
       throw new DocumentError(`The layer ${named.name} is locked.`);

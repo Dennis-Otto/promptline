@@ -11,6 +11,7 @@ import {
   TOOLS,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
+import { LATE } from "../src/main/page.ts";
 import type { BedPhoto } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
@@ -144,6 +145,16 @@ describe("a preview of the canvas for the agent", () => {
         ),
       ),
       /The window drew no picture: it is closed\./,
+    );
+    // One that took too long was busy: the agent asks again, never the user.
+    await assert.rejects(
+      Promise.resolve(
+        preview.run(
+          { ...bare, picture: async () => ({ unavailable: LATE }) },
+          {} as never,
+        ),
+      ),
+      /The window drew no picture: the window is busy, as with a 3D view, .* Ask again yourself in a moment, one picture at a time; never ask the user to free the window/,
     );
   });
 

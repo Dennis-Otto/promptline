@@ -3,12 +3,13 @@ import { describe, it } from "node:test";
 import type * as Electron from "electron";
 import {
   GEOMETRY_TIMEOUT,
+  PICTURE_TIMEOUT,
   pageCompare,
   pageGeometry,
   pagePicture,
 } from "../src/main/geometry.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
-import { PAGE_TIMEOUT } from "../src/main/page.ts";
+import { LATE, PAGE_TIMEOUT } from "../src/main/page.ts";
 import {
   COMPARE_MODES,
   type CompareAnswer,
@@ -108,6 +109,16 @@ describe("the geometry of the window", () => {
   it("gives the window a minute for geometry, as detailed shapes take CanvasKit some seconds", () => {
     assert.equal(GEOMETRY_TIMEOUT, 60_000);
     assert.ok(GEOMETRY_TIMEOUT > PAGE_TIMEOUT);
+  });
+
+  it("gives the window half a minute for a picture, as one over a large photo of the bed takes seconds", async () => {
+    assert.equal(PICTURE_TIMEOUT, 30_000);
+    assert.ok(PICTURE_TIMEOUT > PAGE_TIMEOUT);
+    const silent = fakePage();
+    assert.deepEqual(
+      await pagePicture(silent.ipc, () => silent.page, 5)(document, 300),
+      { unavailable: LATE },
+    );
   });
 });
 

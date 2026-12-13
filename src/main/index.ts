@@ -133,12 +133,19 @@ function spawnClaude(
   command: string,
   environment: Readonly<Record<string, string>> = {},
 ): AgentProcess {
-  // A tool of Promptline may take minutes, such as the pictures that Codex makes;
-  // Codex in the chat gets the token of the server here, not on the command line.
+  // A tool of Promptline may take minutes, such as the pictures that Codex makes or a
+  // view of a large model in SolidCraft, which sends nothing until it is done: Claude
+  // Code would give up on a tool that is quiet for 5 minutes. Codex in the chat gets the
+  // token of the server here, not on the command line.
   const options = {
     cwd: agentFolder(),
     stdio: "pipe" as const,
-    env: { ...process.env, MCP_TOOL_TIMEOUT: "900000", ...environment },
+    env: {
+      ...process.env,
+      MCP_TOOL_TIMEOUT: "900000",
+      CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: "900000",
+      ...environment,
+    },
   };
   const child =
     process.platform === "win32"
