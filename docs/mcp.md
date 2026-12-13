@@ -254,7 +254,7 @@ Promptline builds the plates of a design as the piece that they make, in SolidCr
 - **The way back.** `read_from_solidcraft` reads the model as the user changed it in SolidCraft: a part whose outline changed, such as by a new hole, one that is gone, and a new body. With `apply` it takes them into the plates in one step, which undo takes back: the new outline in place of the old, the engravings as they are, a new part on a new plate.
 - **Assembly guides.** `show_3d` with `parts` shows the parts of the first steps, and with `focus` the parts that a step adds, as a guide to assembling furniture shows them. The camera aims at them by itself: from the corner where they show best, measured from the boxes of the bodies in SolidCraft, ray by ray from each face of the new parts toward the camera; close to them with what lies round them; and where walls hide them, such as a lock inside the closed box, it looks through those walls, which show see-through, their pictures hidden. A blue outline marks the new parts, their outer edge only. `make_assembly_guide` takes each still as the picture of its step.
 
-[Decision 0383](decisions/0383-promptline-builds-the-plates-in-3d-in-solidcraft.md) says why.
+[Decision 0384](decisions/0384-promptline-builds-the-plates-in-3d-in-solidcraft.md) says why.
 
 ### Searching the chat and its pictures
 
