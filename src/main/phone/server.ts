@@ -37,6 +37,7 @@ import {
   phoneCanvas,
   phoneChat,
   phoneMedia,
+  phoneOlder,
   photoKey,
 } from "../../shared/phone.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
@@ -156,11 +157,15 @@ export interface PhoneOptions {
   /** The bytes of a file of the page, such as phone.js; null for one that is missing. */
   readonly asset: (name: string) => Uint8Array | null;
   readonly document: () => Document;
-  /** The chat, whether the agent works, and the messages that wait for its next step. */
+  /**
+   * The chat, whether the agent works, and the messages that wait for its next step;
+   * with a number that changes as another chat takes its place, as of another tab.
+   */
   readonly chat: () => {
     readonly log: ChatLog;
     readonly working: boolean;
     readonly waiting?: readonly PhoneWaiting[];
+    readonly epoch?: number;
   };
   readonly locale: () => Locale;
   /** The photo of the bed by its key, as the canvas of the phone asks for it. */
@@ -536,7 +541,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   /** What changed since the last look, sent to every page that listens. */
   const look = () => {
     const document = options.document();
-    const { log, working, waiting } = options.chat();
+    const { log, working, waiting, epoch } = options.chat();
     const locale = options.locale();
     const extras = options.extras();
     const shownExtras = JSON.stringify(extras);
@@ -549,7 +554,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       working !== seen.working ||
       waiting !== seen.waiting
     ) {
-      part.chat = phoneChat(log, working, waiting, fileLink);
+      part.chat = phoneChat(log, working, waiting, fileLink, epoch);
     }
     if (locale !== seen.locale) {
       part.locale = locale;
@@ -583,12 +588,12 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     });
     // The whole of it first, then each part as it changes.
     const document = options.document();
-    const { log, working, waiting } = options.chat();
+    const { log, working, waiting, epoch } = options.chat();
     const extras = options.extras();
     write(response, {
       build: pageBuild(options.asset),
       locale: options.locale(),
-      chat: phoneChat(log, working, waiting, fileLink),
+      chat: phoneChat(log, working, waiting, fileLink, epoch),
       canvas: phoneCanvas(document),
       extras,
     });
@@ -788,6 +793,19 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       // The pictures and the files of the whole chat, for Pictures and PDFs of the phone.
       case "GET /api/media":
         return answer(response, 200, phoneMedia(options.chat().log, fileLink));
+      // A block of older entries of the chat, before a place, as the phone is scrolled
+      // up: of the chat that the phone shows, else none.
+      case "GET /api/older": {
+        const { log, epoch = 0 } = options.chat();
+        const before = Number(url.searchParams.get("before"));
+        if (
+          !Number.isSafeInteger(before) ||
+          Number(url.searchParams.get("chat")) !== epoch
+        ) {
+          return answer(response, 409, { error: "chat" });
+        }
+        return answer(response, 200, phoneOlder(log, before, fileLink, epoch));
+      }
       case "POST /api/chat": {
         const message = messageOf(await bodyOf(request, MAX_BODY));
         if (!message) {

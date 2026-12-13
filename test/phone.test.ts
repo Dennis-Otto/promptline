@@ -792,7 +792,13 @@ describe("the server of the phone", () => {
         canvas: { svg: string };
       };
       assert.equal(first.locale, "en");
-      assert.deepEqual(first.chat, { entries: [], working: false });
+      assert.deepEqual(first.chat, {
+        entries: [],
+        working: false,
+        chat: 0,
+        start: 0,
+        first: 0,
+      });
       assert.ok(first.canvas.svg.length > 0);
       assert.equal(running.connected(), 1);
       set.chat({
@@ -801,13 +807,21 @@ describe("the server of the phone", () => {
       });
       await page.next(2);
       assert.deepEqual(page.parts[1], {
-        chat: { entries: [{ type: "text", text: "Hi" }], working: true },
+        chat: {
+          entries: [{ type: "text", text: "Hi" }],
+          working: true,
+          chat: 0,
+          start: 0,
+          first: 0,
+        },
       });
-      // A message written meanwhile shows at once, before the agent reads it.
+      // A message written meanwhile shows at once, before the agent reads it; the
+      // chat of another tab comes with its own number.
       set.chat({
         log: { session: null, entries: [{ type: "text", text: "Hi" }] },
         working: true,
         waiting: [{ prompt: "Rounder", chips: [] }],
+        epoch: 3,
       });
       await page.next(3);
       assert.deepEqual(page.parts[2], {
@@ -815,6 +829,9 @@ describe("the server of the phone", () => {
           entries: [{ type: "text", text: "Hi" }],
           working: true,
           waiting: [{ prompt: "Rounder", chips: [] }],
+          chat: 3,
+          start: 0,
+          first: 0,
         },
       });
       set.locale("de");
@@ -1369,12 +1386,14 @@ describe("the page of the phone", () => {
         replies: ["Round", "Square <b>"],
       },
     ];
-    const html = phoneRepliesHtml({ entries, working: false });
+    const chat = { chat: 0, start: 0, first: 0 };
+    const html = phoneRepliesHtml({ ...chat, entries, working: false });
     assert.match(html, /data-reply="0"[^>]*>Round<\/button>/);
     assert.match(html, /Square &lt;b&gt;/);
-    assert.equal(phoneRepliesHtml({ entries, working: true }), "");
+    assert.equal(phoneRepliesHtml({ ...chat, entries, working: true }), "");
     assert.equal(
       phoneRepliesHtml({
+        ...chat,
         entries: [...entries, { type: "user", prompt: "Round", chips: [] }],
         working: false,
       }),

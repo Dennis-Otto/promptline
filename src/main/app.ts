@@ -1610,6 +1610,9 @@ export function startApp(
     // The chat of the project, which its file keeps: each message and each event of the
     // agent, and the session of Claude Code to go on with.
     let chatLog: ChatLog = EMPTY_CHAT;
+    // Counts the chats that took the place of the one before, as of another tab: a
+    // phone loads older entries only of the chat that it shows.
+    let chatEpoch = 0;
     // The last answer of the agent that changed the drawing, by its id, with its steps,
     // which a phone keeps or takes back from its bar; none once the chat goes on, or
     // goes with its tab.
@@ -1645,6 +1648,7 @@ export function startApp(
         // The files of a chat of before with the time when each was made, which
         // tells the newest guide of a name from the others.
         chatLog = datedDownloads(log, fileMade);
+        chatEpoch += 1;
         openTurn = null;
         told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
@@ -2542,6 +2546,7 @@ export function startApp(
           log: chatLog,
           working: turn !== null,
           waiting,
+          epoch: chatEpoch,
         }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),

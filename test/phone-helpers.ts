@@ -196,6 +196,7 @@ export async function served(
     log: ChatLog;
     working: boolean;
     waiting?: readonly PhoneWaiting[];
+    epoch?: number;
   } = {
     log: EMPTY_CHAT,
     working: false,
@@ -280,6 +281,7 @@ export async function served(
         log: ChatLog;
         working: boolean;
         waiting?: readonly PhoneWaiting[];
+        epoch?: number;
       }) => {
         chat = next;
       },

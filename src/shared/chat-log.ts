@@ -144,6 +144,12 @@ export interface ChatLog {
   readonly session: string | null;
   readonly codexSession?: string | null;
   readonly entries: readonly ChatEntry[];
+  /**
+   * How many entries went off its start since it was read, past the most that it
+   * keeps, so that the place of an entry counted from there stays the same while the
+   * chat goes on: a phone loads the older entries by it. Not kept in the file.
+   */
+  readonly dropped?: number;
 }
 
 /** Words as the user writes them and as an agent gives them back: small, the spaces one. */
@@ -394,12 +400,16 @@ export function chatLogFrom(raw: unknown): ChatLog {
 /** The chat with an entry more at its end, the oldest gone past the most it keeps. */
 export function logged(log: ChatLog, raw: unknown): ChatLog {
   const entry = entryFrom(raw);
-  return entry
-    ? {
-        ...log,
-        entries: [...log.entries, entry].slice(-MAX_CHAT_ENTRIES),
-      }
-    : log;
+  if (!entry) {
+    return log;
+  }
+  const entries = [...log.entries, entry];
+  const over = Math.max(0, entries.length - MAX_CHAT_ENTRIES);
+  return {
+    ...log,
+    entries: entries.slice(over),
+    ...(over > 0 ? { dropped: (log.dropped ?? 0) + over } : {}),
+  };
 }
 
 /**
