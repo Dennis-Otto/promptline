@@ -2303,6 +2303,96 @@ describe("the chat of the app", () => {
       Object.keys(options?.history.document.objects ?? {}).length,
       before + 1,
     );
+    // A picture drawn for a part goes onto that part, cut by the window, which
+    // still loads here: it stays in the chat alone.
+    options?.history.commit({
+      label: "A part",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-layer",
+          layer: {
+            id: "cuts",
+            name: "Cut",
+            visible: true,
+            locked: false,
+            process: "cut",
+            objects: [],
+          },
+          index: 0,
+        },
+        {
+          type: "add-object",
+          layer: "cuts",
+          index: 0,
+          object: {
+            id: "frame",
+            kind: "rect",
+            name: "Frame",
+            transform: [1, 0, 0, 1, 20, 20],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 20,
+            height: 20,
+            cornerRadius: 0,
+          },
+        },
+      ],
+    });
+    const parted = Object.keys(options?.history.document.objects ?? {}).length;
+    await options?.generate?.("metal", 1, [], {
+      frame: {
+        part: "frame",
+        x: -2,
+        y: -2,
+        width: 24,
+        height: 24,
+        box: { width: 20, height: 20 },
+      },
+      shape: "square",
+    });
+    assert.equal(await pick(picture, true), true);
+    assert.equal(
+      Object.keys(options?.history.document.objects ?? {}).length,
+      parted,
+    );
+    // Once the window is ready, it cuts the picture, which lies on the part.
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const picked = pick(picture, true);
+    type Asked = [
+      string,
+      { id: number; request: { kind: string; ids: string[] } },
+    ];
+    const cut = () =>
+      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+    await until(() => cut().length === 1);
+    const [, { id: asking, request }] = cut()[0] as Asked;
+    assert.equal(request.kind, "clip");
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asking,
+        {
+          label: "Cut",
+          operations: [
+            {
+              type: "update-object",
+              id: request.ids[0],
+              patch: { clip: "frame" },
+            },
+          ],
+        },
+      ] as never[]),
+    );
+    assert.equal(await picked, true);
+    const onPart = options?.history.document.objects[request.ids[0] as string];
+    assert.equal(onPart?.kind === "image" && onPart.clip, "frame");
+    assert.match(options?.history.steps.at(-1)?.label ?? "", / on Frame$/);
+    // The pictures that the tools show the agent are kept as files of the chat.
+    const kept = options?.keep?.(new Uint8Array([1]), "image/png") ?? "";
+    assert.equal(path.basename(kept), "picture-1.png");
     // An assembly guide as a PDF in the chat, which its card downloads and opens.
     const asked = Date.now();
     const guide =

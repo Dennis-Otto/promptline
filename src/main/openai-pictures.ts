@@ -6,11 +6,19 @@
  */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import type { PictureShape } from "../shared/document/clip.ts";
 
 /** The model of the API that makes the pictures. */
 export const OPENAI_MODEL = "gpt-image-1";
 
 const API = "https://api.openai.com/v1/images";
+
+/** The size of a picture of the API in each shape that it makes. */
+export const OPENAI_SIZES: Record<PictureShape, string> = {
+  square: "1024x1024",
+  landscape: "1536x1024",
+  portrait: "1024x1536",
+};
 
 /** A request over the network, as fetch or Electron's net.fetch makes it. */
 export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
@@ -33,10 +41,13 @@ export async function openaiPictures(
     readonly prompt: string;
     readonly count: number;
     readonly from: readonly string[];
+    /** The shape of the pictures, square unless given. */
+    readonly shape?: PictureShape;
   },
   folder: string,
 ): Promise<{ files: string[] } | { why: string }> {
   const authorization = `Bearer ${key}`;
+  const size = OPENAI_SIZES[request.shape ?? "square"];
   let response: Response;
   try {
     if (request.from.length === 0) {
@@ -47,7 +58,7 @@ export async function openaiPictures(
           model: OPENAI_MODEL,
           prompt: request.prompt,
           n: request.count,
-          size: "1024x1024",
+          size,
         }),
       });
     } else {
@@ -56,7 +67,7 @@ export async function openaiPictures(
       form.append("model", OPENAI_MODEL);
       form.append("prompt", request.prompt);
       form.append("n", String(request.count));
-      form.append("size", "1024x1024");
+      form.append("size", size);
       request.from.forEach((url, at) => {
         form.append("image[]", ...referenceOf(url, at));
       });

@@ -96,6 +96,7 @@ import {
 } from "../shared/document/bed-shapes.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding, Place } from "../shared/document/check.ts";
+import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
 import type {
@@ -381,6 +382,7 @@ import {
 import {
   type Compared,
   clearedPicture,
+  clippedPicture,
   compareEngravings,
   croppedPicture,
   depthMade,
@@ -4121,6 +4123,35 @@ function backgroundStep(
       )
     : null;
   return backgroundEdit(shown, id, cleared.src, engraved);
+}
+/**
+ * The step that cuts a picture to the outlines of a part or a shape, engraved again
+ * where it was engraved; null where nothing of it would be left, or CanvasKit can't.
+ */
+function clipStep(
+  shown: Document,
+  request: Extract<GeometryRequest, { kind: "clip" }>,
+): Edit | null {
+  const id = request.ids[0] as string;
+  const picture = shown.objects[id];
+  const clipped =
+    picture?.kind === "image"
+      ? clippedPicture(kit, picture, request.loops)
+      : null;
+  if (!(picture?.kind === "image" && clipped && clipped.shown > 0)) {
+    return null;
+  }
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({ ...rest, src: clipped.src }))(
+          picture,
+        ),
+        picture.raster,
+        machineLines(shown),
+      )
+    : null;
+  return clipEdit(shown, id, request, clipped.src, engraved);
 }
 function cropTo(from: [number, number], to: [number, number]) {
   const picture = current && cropping ? current.objects[cropping] : undefined;
@@ -12046,6 +12077,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
+  } else if (request.kind === "clip") {
+    edit = clipStep(asked, request);
   } else if (request.kind === "background") {
     edit = backgroundStep(
       asked,

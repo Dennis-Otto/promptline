@@ -6,6 +6,7 @@
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Framed } from "../shared/document/clip.ts";
 import { pictureMm, pictureSize } from "../shared/document/image.ts";
 import type { Generated } from "../shared/document/model.ts";
 import type { AgentProcess } from "./agents/claude.ts";
@@ -15,6 +16,37 @@ import {
   OPENAI_MODEL,
   openaiPictures,
 } from "./openai-pictures.ts";
+
+/** What a picture was asked for, with the frame over its part where it was drawn from one. */
+function originOf(
+  prompt: string,
+  provider: string,
+  framed: Framed | undefined,
+  model?: string,
+): Generated {
+  return {
+    prompt,
+    provider,
+    ...(model ? { model } : {}),
+    ...(framed ? { frame: framed.frame } : {}),
+  };
+}
+
+/** The pictures that new ones start from, as files in a folder, each of its own kind. */
+function referenceFiles(folder: string, from: readonly string[]): string[] {
+  return from.map((url, at) => {
+    const jpeg = url.startsWith("data:image/jpeg");
+    const file = path.join(folder, `from-${at + 1}.${jpeg ? "jpg" : "png"}`);
+    writeFileSync(
+      file,
+      Buffer.from(url.slice(url.indexOf(",") + 1), "base64"),
+      {
+        mode: 0o600,
+      },
+    );
+    return file;
+  });
+}
 
 /** A picture as the chat shows it: its file, and its data as a data URL. */
 export interface ShownPicture {
@@ -60,6 +92,7 @@ export async function chatPictures(
   prompt: string,
   count: number,
   from: readonly string[],
+  framed?: Framed,
 ): Promise<{ files: string[] } | { why: string }> {
   const program = await host.program();
   if (!program || !host.spawn) {
@@ -71,18 +104,7 @@ export async function chatPictures(
   const folder =
     host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
   // The pictures that the new ones start from, as files that Codex is given.
-  const references = from.map((url, at) => {
-    const jpeg = url.startsWith("data:image/jpeg");
-    const file = path.join(folder, `from-${at + 1}.${jpeg ? "jpg" : "png"}`);
-    writeFileSync(
-      file,
-      Buffer.from(url.slice(url.indexOf(",") + 1), "base64"),
-      {
-        mode: 0o600,
-      },
-    );
-    return file;
-  });
+  const references = referenceFiles(folder, from);
   const made = await generatePictures(
     (args) => spawn(args, program),
     { prompt, count, references },
@@ -90,7 +112,7 @@ export async function chatPictures(
     host.home,
   );
   if ("files" in made) {
-    shown(host, made.files, { prompt, provider: "chatgpt" });
+    shown(host, made.files, originOf(prompt, "chatgpt", framed));
   }
   return made;
 }
@@ -123,6 +145,7 @@ export async function keyPictures(
   prompt: string,
   count: number,
   from: readonly string[],
+  framed?: Framed,
 ): Promise<{ files: string[] } | { why: string }> {
   if (!key) {
     return {
@@ -134,15 +157,11 @@ export async function keyPictures(
   const made = await openaiPictures(
     fetcher,
     key,
-    { prompt, count, from },
+    { prompt, count, from, ...(framed ? { shape: framed.shape } : {}) },
     folder,
   );
   if ("files" in made) {
-    shown(host, made.files, {
-      prompt,
-      provider: "openai",
-      model: OPENAI_MODEL,
-    });
+    shown(host, made.files, originOf(prompt, "openai", framed, OPENAI_MODEL));
   }
   return made;
 }
@@ -151,14 +170,19 @@ export async function keyPictures(
  * A picture file that stands in for the picture model, as the end-to-end test names
  * one in PROMPTLINE_PICTURE_STAND_IN, so that no test asks a real one, whose pictures
  * cost the user: a copy of it as the one new picture, shown as the chat shows new ones.
+ * The pictures that it was to start from lie beside it as the model would get them, so
+ * that a test sees them.
  */
 export async function standInPictures(
   host: PictureHost,
   file: string,
   prompt: string,
+  from: readonly string[] = [],
+  framed?: Framed,
 ): Promise<{ files: string[] } | { why: string }> {
   const folder =
     host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+  referenceFiles(folder, from);
   const copy = path.join(folder, path.basename(file));
   try {
     copyFileSync(file, copy);
@@ -167,7 +191,7 @@ export async function standInPictures(
       why: `The picture ${file} that stands in for the picture model isn't there.`,
     };
   }
-  shown(host, [copy], { prompt, provider: "stand-in" });
+  shown(host, [copy], originOf(prompt, "stand-in", framed));
   return { files: [copy] };
 }
 

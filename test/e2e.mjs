@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { unzipSync } from "fflate";
 import { gifOf } from "../src/main/solidcraft/views.ts";
 import { codePayload } from "../src/shared/document/code-spec.ts";
 import { packProject } from "../src/shared/document/file.ts";
@@ -5757,6 +5758,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
   await backgroundSteps(page, app);
+  await pictureOnPartSteps(page, app);
   await reviewSteps(page);
   await previewSteps(page);
   await stallSteps(page, app);
@@ -10401,6 +10403,200 @@ async function backgroundSteps(page, app) {
     ]);
   });
   expect(!clearRefused, `Clearing the sticker was refused: ${clearRefused}.`);
+}
+
+/**
+ * A texture for a part, as a user asks the chat for one: generate_pictures draws the
+ * part, a plate with a round hole, framed with a margin, as the picture to start from,
+ * which a stand-in for the picture model answers with a texture; put_picture_on_part
+ * lays it exactly over the frame in one step and cuts it to the outline, clear round
+ * the plate and in its hole, in the window and in the file for xTool Studio, its
+ * engraving too. A picture of a part is refused by add_picture.
+ */
+async function pictureOnPartSteps(page, app) {
+  const client = await mcpClient(page, "e2e-clip");
+  if (!client) {
+    console.log(
+      "A picture put on a part goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-clip-"));
+  // A texture of 3:2 in squares of grey, as a picture model might draw brushed steel.
+  const texture = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 300;
+    canvas.height = 200;
+    const context = canvas.getContext("2d");
+    for (let x = 0; x < 300; x += 10) {
+      for (let y = 0; y < 200; y += 10) {
+        context.fillStyle = (x + y) % 20 ? "#303030" : "#a0a0a0";
+        context.fillRect(x, y, 10, 10);
+      }
+    }
+    return canvas.toDataURL("image/png");
+  });
+  const file = path.join(folder, "steel.png");
+  writeFileSync(
+    file,
+    Buffer.from(texture.slice(texture.indexOf(",") + 1), "base64"),
+  );
+  const was = await app.evaluate((_electron, file) => {
+    const before = process.env.PROMPTLINE_PICTURE_STAND_IN;
+    process.env.PROMPTLINE_PICTURE_STAND_IN = file;
+    return before;
+  }, file);
+  try {
+    const shown = await page.evaluate(() => window.app.document());
+    const layer =
+      shown.layers.find((each) => each.process === "cut" && !each.locked)?.id ??
+      (await callTool(client, "add_layer", { name: "Cut", process: "cut" })).id;
+    // A plate of 60 × 40 mm with a round hole of 16 mm in its middle.
+    await callTool(client, "add_shape", {
+      kind: "rect",
+      x: 20,
+      y: 20,
+      width: 60,
+      height: 40,
+      name: "Plate",
+      layer,
+    });
+    await callTool(client, "add_shape", {
+      kind: "ellipse",
+      x: 50,
+      y: 40,
+      radiusX: 8,
+      radiusY: 8,
+      name: "Hole",
+      layer,
+    });
+    const asked = await callTool(client, "generate_pictures", {
+      prompt: "Brushed steel",
+      count: 1,
+      from: ["Plate"],
+    });
+    expect(
+      asked.part !== undefined && existsSync(asked.reference ?? ""),
+      `generate_pictures from the plate answered ${JSON.stringify(asked)}.`,
+    );
+    const { files } = await callTool(client, "wait_for_pictures", {
+      job: asked.job,
+    });
+    // The picture of the plate that the picture model started from: 3:2, as the plate
+    // and its margin fit best, about 1024 pixels wide.
+    const from = readFileSync(path.join(path.dirname(files[0]), "from-1.png"));
+    const [width, height] = [from.readUInt32BE(16), from.readUInt32BE(20)];
+    expect(
+      Math.abs(width / height - 1.5) < 0.01 && width > 900 && width <= 1024,
+      `The picture of the plate for the picture model is ${width} × ${height} pixels.`,
+    );
+    const placed = await client.callTool({
+      name: "add_picture",
+      arguments: { file: files[0], x: 0, y: 0 },
+    });
+    expect(
+      placed.isError &&
+        /put_picture_on_part/.test(
+          placed.content.find((each) => each.type === "text")?.text ?? "",
+        ),
+      "add_picture placed a picture drawn for a part.",
+    );
+    const put = await callTool(client, "put_picture_on_part", {
+      picture: files[0],
+      part: "Plate",
+    });
+    // The frame: the plate and a margin of 2.4 mm, widened to 3:2.
+    expect(
+      put.framed === true &&
+        Math.abs(put.x - 16.4) < 0.01 &&
+        Math.abs(put.y - 17.6) < 0.01 &&
+        Math.abs(put.width - 67.2) < 0.01 &&
+        put.engraved !== undefined,
+      `put_picture_on_part answered ${JSON.stringify(put)}.`,
+    );
+    const picture = await page.evaluate(
+      async (id) => (await window.app.document()).objects[id],
+      put.id,
+    );
+    // Beside the plate, on it, and in its hole, in mm, as parts of the picture.
+    const points = [
+      [18, 19],
+      [30, 30],
+      [50, 40],
+    ].map(([x, y]) => [(x - put.x) / put.width, (y - put.y) / put.height]);
+    const cut = await alphasAt(page, picture.original, points);
+    expect(
+      picture.clip === put.part &&
+        cut.alphas[0] === 0 &&
+        cut.alphas[1] === 255 &&
+        cut.alphas[2] === 0,
+      `The picture cut to the plate has the alphas ${cut.alphas.join(", ")} beside it, on it and in its hole.`,
+    );
+    const engraved = await alphasAt(page, picture.src, points);
+    expect(
+      engraved.alphas[0] === 0 && engraved.alphas[2] === 0,
+      `The engraving of the picture burns beside the plate or in its hole: ${engraved.alphas.join(", ")}.`,
+    );
+    // The file for xTool Studio holds the engraving as it is, clear where it is.
+    const after = await page.evaluate(() => window.app.document());
+    let xsId = 0;
+    const zipped = unzipSync(
+      documentXs(after, "Clip", 0, () => {
+        xsId += 1;
+        return `clip-${xsId}`;
+      }).bytes,
+    );
+    const bitmaps = Object.keys(zipped).filter((name) =>
+      /^resources\/[^/]+\.png$/.test(name),
+    );
+    expect(
+      bitmaps.length === 1,
+      `The file for xTool Studio holds the pictures ${JSON.stringify(bitmaps)}.`,
+    );
+    const exported = await alphasAt(
+      page,
+      `data:image/png;base64,${Buffer.from(zipped[bitmaps[0]]).toString("base64")}`,
+      points,
+    );
+    expect(
+      exported.alphas[0] === 0 && exported.alphas[2] === 0,
+      `The picture in the file for xTool Studio has the alphas ${exported.alphas.join(", ")} beside the plate and in its hole.`,
+    );
+    // One step, which Undo takes back whole.
+    const label = await page.evaluate(
+      async () => (await window.app.history()).done.at(-1)?.label,
+    );
+    expect(
+      /^Put .+ on Plate$/.test(label ?? ""),
+      `The last step is ${label}, not the picture put on the plate.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    const undone = await page.evaluate(
+      async (id) => (await window.app.document()).objects[id],
+      put.id,
+    );
+    expect(!undone, "Undo left the picture on the plate.");
+  } finally {
+    await client.close();
+    await app.evaluate((_electron, was) => {
+      if (was === undefined) {
+        delete process.env.PROMPTLINE_PICTURE_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_PICTURE_STAND_IN = was;
+      }
+    }, was);
+    const clearRefused = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("Clear the plate", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+      ]);
+    });
+    expect(!clearRefused, `Clearing the plate was refused: ${clearRefused}.`);
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 /**

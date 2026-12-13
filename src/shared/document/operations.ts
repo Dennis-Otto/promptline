@@ -879,7 +879,7 @@ class Draft {
           object.kind === "path"
         ) &&
         !(
-          (key === "original" || key === "raster") &&
+          (key === "original" || key === "raster" || key === "clip") &&
           object.kind === "image"
         ) &&
         !(

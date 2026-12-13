@@ -342,6 +342,34 @@ describe("the pictures of Codex", () => {
       ),
       [path.join(folder, "from-1.png"), path.join(folder, "from-2.jpg")],
     );
+    // Drawn from a picture of a part, the new ones keep where they lie over it.
+    const frame = {
+      part: "frame",
+      x: -2,
+      y: -2,
+      width: 24,
+      height: 24,
+      box: { width: 20, height: 20 },
+    };
+    const origins: unknown[] = [];
+    const framedRun = codex([started]);
+    await chatPictures(
+      {
+        ...host,
+        spawn: (args) => framedRun.spawn(args),
+        attached: {
+          ...host.attached,
+          add: (_file: string, origin?: unknown) => origins.push(origin),
+        },
+      },
+      "metal",
+      1,
+      [],
+      { frame, shape: "square" },
+    );
+    assert.deepEqual(origins, [
+      { prompt: "metal", provider: "chatgpt", frame },
+    ]);
     // Without Codex, or a way to start it, the chat says so.
     assert.match(
       (

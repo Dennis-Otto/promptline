@@ -287,6 +287,47 @@ describe("pictures from the API of OpenAI", () => {
       model: OPENAI_MODEL,
     });
     assert.match(shown[0]?.[0]?.url ?? "", /^data:image\/png;base64,/);
+    // Drawn from a picture of a part: in the shape of its frame, which it keeps.
+    const frame = {
+      part: "frame",
+      x: -12,
+      y: -88,
+      width: 324,
+      height: 216,
+      box: { width: 300, height: 40 },
+    };
+    const wide = api(() => pictures(1));
+    const framed = await keyPictures(
+      host,
+      "sk-1",
+      wide.fetcher,
+      "metal",
+      1,
+      ["data:image/png;base64,AAAA"],
+      { frame, shape: "landscape" },
+    );
+    assert.ok("files" in framed);
+    assert.equal(
+      (wide.asked[0]?.init.body as FormData | undefined)?.get("size"),
+      "1536x1024",
+    );
+    assert.deepEqual(attached.origin(framed.files[0] as string), {
+      prompt: "metal",
+      provider: "openai",
+      model: OPENAI_MODEL,
+      frame,
+    });
+    const tall = api(() => pictures(1));
+    await openaiPictures(
+      tall.fetcher,
+      "sk-1",
+      { prompt: "x", count: 1, from: [], shape: "portrait" },
+      folder(),
+    );
+    assert.equal(
+      JSON.parse(String(tall.asked[0]?.init.body)).size,
+      "1024x1536",
+    );
     // A refusal shows nothing.
     const where = folder();
     await keyPictures(
@@ -297,7 +338,7 @@ describe("pictures from the API of OpenAI", () => {
       1,
       [],
     );
-    assert.equal(shown.length, 1);
+    assert.equal(shown.length, 2);
   });
 });
 

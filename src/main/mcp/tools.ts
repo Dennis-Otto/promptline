@@ -75,6 +75,16 @@ import {
   leanDocument,
 } from "../../shared/document/check.ts";
 import {
+  type ClipShape,
+  type Framed,
+  frameArea,
+  framePrompt,
+  objectsShape,
+  partShape,
+  placeOnPart,
+  referenceFrame,
+} from "../../shared/document/clip.ts";
+import {
   CODE_TYPES,
   CONTACT_FIELDS,
   type Code,
@@ -262,6 +272,7 @@ import {
   MAX_PLATE_NAME,
   newId,
   type Path,
+  type Picture,
   PROCESSES,
   type Process,
   plateAt,
@@ -691,20 +702,28 @@ export interface Workspace {
   /** What a picture of the chat was generated from; undefined for one that the user sent. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /**
+   * Keeps a picture that a tool shows the agent, such as one of render_preview, as a
+   * file of the chat, whose path the tools of pictures then take: its path. Without it,
+   * the pictures of tools stay pictures that the agent sees only.
+   */
+  readonly keep?: ((bytes: Uint8Array, type: string) => string) | undefined;
+  /**
    * A picture made small for the agent to see, a JPEG at most AGENT_PIXELS on its
    * longer side; null for one that can't be read. Without it, the tools show none.
    */
   readonly preview?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   /**
    * New pictures from Codex: what they show, how many, and the pictures, as data URLs,
-   * that they start from; their files, which the chat shows to choose from, or why
-   * there are none. Without it, the client generates no picture.
+   * that they start from, with the frame over its part where one is a picture of a
+   * part; their files, which the chat shows to choose from, or why there are none.
+   * Without it, the client generates no picture.
    */
   readonly generate?:
     | ((
         prompt: string,
         count: number,
         from: readonly string[],
+        framed?: Framed,
       ) => Promise<{ files: string[] } | { why: string }>)
     | undefined;
   /** The user's X1, for photos of its bed; without it, the client takes none. */
@@ -1466,6 +1485,11 @@ export interface ToolImage {
     readonly image: Uint8Array;
     readonly type?: "image/png" | "image/jpeg";
   }[];
+  /**
+   * The files of the chat that the pictures are, where they are some already, such as
+   * new ones of generate_pictures; else the server keeps them as files of the chat.
+   */
+  readonly files?: readonly string[];
 }
 
 /** The user's X1, as the tools use it: its photos of the bed, and the test cross. */
@@ -1543,6 +1567,7 @@ function previewed(
     ? {
         ...first,
         ...(more.length > 0 ? { more } : {}),
+        files,
         text: JSON.stringify(said),
       }
     : said;
@@ -1905,6 +1930,100 @@ async function templatePicture(
     );
   }
   return `data:image/png;base64,${Buffer.from(picture).toString("base64")}`;
+}
+
+/** The most pixels on the longer side of a picture of a part that new pictures start from. */
+export const REFERENCE_PIXELS = 1024;
+
+/**
+ * The shape that a call names: a part of list_parts by its id or its name, else the
+ * closed outlines of objects, a group or a layer by their ids or names; null where it
+ * names none of them. A DocumentError where it names something without a closed
+ * outline, such as a picture or an open line.
+ */
+function shapeNamed(document: Document, ref: string): ClipShape | null {
+  const part = partShape(document, ref);
+  if (part) {
+    return part;
+  }
+  let ids: string[];
+  try {
+    ids = idsOf(document, [ref], true);
+  } catch {
+    return null;
+  }
+  const objects = ids.map((id) => document.objects[id] as DrawObject);
+  const only = objects.length === 1 ? (objects[0] as DrawObject) : null;
+  const shape = objectsShape(
+    objects,
+    only ? only.id : ref,
+    only ? only.name : ref,
+  );
+  if (!shape) {
+    throw new DocumentError(
+      `${ref} has no closed outline that a picture could be cut to: name a part of list_parts, or a closed shape such as a rectangle, an ellipse or a closed path.`,
+    );
+  }
+  return shape;
+}
+
+/** The objects of the drawing that lie on a shape, within its box, and those that draw it. */
+function onShape(document: Document, shape: ClipShape): string[] {
+  const { x, y, width, height } = shape.box;
+  const near = 0.5;
+  const on = Object.values(document.objects).flatMap((object) => {
+    const box = boxOf(object);
+    return box &&
+      box.x >= x - near &&
+      box.y >= y - near &&
+      box.x + box.width <= x + width + near &&
+      box.y + box.height <= y + height + near
+      ? [object.id]
+      : [];
+  });
+  return [...new Set([...shape.objects, ...on])];
+}
+
+/**
+ * A picture of a part, or of a shape, and what lies on it, as the window draws it, for
+ * the picture model to start from: framed with a margin in a shape of picture that the
+ * model makes, so that the new picture lies exactly over the part again.
+ */
+async function partPicture(
+  workspace: Workspace,
+  shape: ClipShape,
+): Promise<{ bytes: Uint8Array; framed: Framed }> {
+  if (!workspace.picture) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which draws the part as a picture.",
+    );
+  }
+  const document = workspace.history.document;
+  const framed = referenceFrame(shape.part, shape.box);
+  const region = frameArea(shape.box, framed.frame);
+  const bytes = await workspace.picture(
+    withOnly(document, onShape(document, shape)),
+    Math.min(
+      MAX_PREVIEW_DPI,
+      (REFERENCE_PIXELS * 25.4) / Math.max(region.width, region.height),
+    ),
+    false,
+    { region },
+  );
+  if (!(bytes instanceof Uint8Array)) {
+    throw new DocumentError(
+      `The window drew no picture of ${shape.name}: ${bytes.unavailable}.`,
+    );
+  }
+  return { bytes, framed };
+}
+
+/** A picture of the drawing by its id or its name; undefined where none has it. */
+function drawingPicture(document: Document, ref: string): Picture | undefined {
+  const object = Object.hasOwn(document.objects, ref)
+    ? document.objects[ref]
+    : Object.values(document.objects).find((each) => each.name === ref);
+  return object?.kind === "image" ? object : undefined;
 }
 
 /** A light grey square that holds the place of a picture that is still being made. */
@@ -5929,6 +6048,7 @@ export const TOOLS: readonly Tool[] = [
       return {
         image: shown.view.still,
         type: "image/jpeg",
+        files: [shown.still],
         text: JSON.stringify({
           shown: shown.view.kind,
           frames: shown.view.frames,
@@ -8489,7 +8609,7 @@ export const TOOLS: readonly Tool[] = [
     name: "generate_pictures",
     title: "Generate pictures",
     description:
-      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths: those that the user sent, that generate_pictures made, and those that your tools showed you, such as render_preview and show_3d, which they keep as files of the chat and name. from may also name one part of list_parts, or a closed shape or group, by its id or name, for a picture made for that part, such as a realistic texture of metal or wood on the side of a plane: Promptline draws the part and what lies on it as the picture to start from, framed with a margin, and the new pictures then lie exactly over the part with put_picture_on_part, which cuts them to its outline; never place such a picture with add_picture. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
     input: {
       prompt: z
         .string()
@@ -8501,7 +8621,7 @@ export const TOOLS: readonly Tool[] = [
         .max(4)
         .optional()
         .describe(
-          "Ids or names of pictures of the drawing, or paths of pictures of the chat, that the new ones start from",
+          "Ids or names of pictures of the drawing, paths of pictures of the chat, or the id or name of one part or closed shape, that the new ones start from",
         ),
       place: z
         .object({
@@ -8522,25 +8642,42 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      const sources = (from ?? []).map((each) => {
-        const id = Object.hasOwn(document.objects, each)
-          ? each
-          : Object.values(document.objects).find(
-              (object) => object.name === each,
-            )?.id;
-        const object = id ? document.objects[id] : undefined;
-        if (object) {
-          if (object.kind !== "image") {
+      // Pictures of the drawing and of the chat as they are, and a part drawn as a
+      // picture, framed, which the new pictures lie over again.
+      const sources: string[] = [];
+      let framed: Framed | undefined;
+      let reference: string | undefined;
+      for (const each of from ?? []) {
+        const picture = drawingPicture(document, each);
+        const shape = picture ? null : shapeNamed(document, each);
+        if (picture) {
+          sources.push(picture.src);
+        } else if (shape) {
+          if (framed) {
             throw new DocumentError(
-              `${object.name} is no picture; only pictures start new ones.`,
+              "Give one part at a time: each new picture is laid onto the part that it was drawn from.",
             );
           }
-          return object.src;
+          if (place) {
+            throw new DocumentError(
+              "A picture of a part goes onto the part with put_picture_on_part once the user chose it, cut to its outline: leave place out.",
+            );
+          }
+          const drawn = await partPicture(workspace, shape);
+          framed = drawn.framed;
+          sources.push(
+            `data:image/png;base64,${Buffer.from(drawn.bytes).toString("base64")}`,
+          );
+          reference = workspace.keep?.(drawn.bytes, "image/png");
+        } else {
+          sources.push(chatPicture(workspace, each).url);
         }
-        return chatPicture(workspace, each).url;
-      });
+      }
       const generate = workspace.generate;
-      const make = () => generate(prompt, count ?? 1, sources);
+      const asked = framed
+        ? `${prompt}\n\n${framePrompt(framed.shape)}`
+        : prompt;
+      const make = () => generate(asked, count ?? 1, sources, framed);
       // A placeholder holds the place of the first picture until it is there.
       let placeholder: string | undefined;
       if (place) {
@@ -8559,7 +8696,11 @@ export const TOOLS: readonly Tool[] = [
           fillPlaceholder(workspace, placeholder, made);
         }
       };
-      const held = placeholder ? { placeholder } : {};
+      const held = {
+        ...(placeholder ? { placeholder } : {}),
+        ...(framed ? { part: framed.frame.part } : {}),
+        ...(reference ? { reference } : {}),
+      };
       if (workspace.pictureJobs) {
         return {
           job: workspace.pictureJobs.start(count ?? 1, make, ready),
@@ -8858,6 +8999,11 @@ export const TOOLS: readonly Tool[] = [
           `${picture.name} is no picture; only a picture is replaced.`,
         );
       }
+      if (picture.clip) {
+        throw new DocumentError(
+          `${picture.name} is cut to the outline of ${picture.clip}: put the new picture on with put_picture_on_part, part ${picture.clip}, which lays it over the part and cuts it to the outline again.`,
+        );
+      }
       const next = chatPicture(workspace, file);
       const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
       const height = (picture.width * natural.height) / natural.width;
@@ -8942,6 +9088,153 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "put_picture_on_part",
+    title: "Put a picture on a part",
+    description:
+      "Lays a picture onto a part and cuts it to the part's outline, in one step: it covers the part edge to edge, and nothing of it reaches the parts beside it, clear outside the outline and in its holes, in the window, on the phone and in the files for xTool Studio. The picture is a picture of the chat by its path, such as one that generate_pictures drew from a picture of the part, or a picture of the drawing by its id or name. The part is a part of list_parts by its id or name, or any closed shape by its id or name, such as a rectangle, an ellipse, a closed path or a group of them. A picture that generate_pictures drew from a picture of this part lies exactly where the part was in it; any other covers the part and a margin round it, in its own proportions, in the middle. With keep_place, a picture of the drawing stays where it is and is only cut. Unless engrave is false, Promptline engraves it in dots, optimized as engrave_picture with optimize does, which xTool Studio takes as they are, so that the laser burns nothing outside the outline; an engraved picture keeps its engraving. Leave engrave false for a print of the O1, which prints nothing where the picture is clear. Returns the id of the picture, its layer, the part, whether it lay over the frame that it was drawn in, its place and size in mm and how it is engraved.",
+    input: {
+      picture: z
+        .string()
+        .min(1)
+        .describe(
+          "The path of a picture of the chat, or the id or the name of a picture of the drawing",
+        ),
+      part: z
+        .string()
+        .min(1)
+        .describe(
+          "The id or the name of a part of list_parts, or of a closed shape or a group",
+        ),
+      keep_place: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether a picture of the drawing stays where it is and is only cut, false unless given",
+        ),
+      engrave: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether Promptline engraves it in dots, true unless given; false for a print",
+        ),
+      name: z
+        .string()
+        .optional()
+        .describe("The name of a new picture of the chat on the drawing"),
+    },
+    readOnly: false,
+    run: async (workspace, { picture, part, keep_place, engrave, name }) => {
+      const document = workspace.history.document;
+      const shape = shapeNamed(document, part);
+      if (!shape) {
+        throw new DocumentError(
+          `There is no part or shape ${part}: list_parts names the parts by their ids.`,
+        );
+      }
+      if (!workspace.geometry) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which cuts the picture.",
+        );
+      }
+      const drawn = drawingPicture(document, picture);
+      if (keep_place && !drawn) {
+        throw new DocumentError(
+          "keep_place keeps a picture of the drawing where it is; a picture of the chat has no place yet.",
+        );
+      }
+      const operations: Operation[] = [];
+      let id: string;
+      let generated: Generated | undefined;
+      let ratio: number;
+      let pictureName: string;
+      if (drawn) {
+        id = drawn.id;
+        generated = drawn.generated;
+        ratio = drawn.width / drawn.height;
+        pictureName = drawn.name;
+      } else {
+        const chat = chatPicture(workspace, picture);
+        const natural = pictureMm(pictureSize(chat.bytes) as PictureSize);
+        generated = workspace.origin?.(picture);
+        ratio = natural.width / natural.height;
+        pictureName = name ?? freePictureName(document);
+        checkFreeName(document, pictureName, "");
+        const placed = pictureOperations(document, {
+          name: pictureName,
+          x: 0,
+          y: 0,
+          width: natural.width,
+          height: natural.height,
+          src: chat.url,
+          generated,
+        });
+        id = placed.id;
+        operations.push(...placed.operations);
+      }
+      const place = keep_place
+        ? null
+        : placeOnPart(shape, ratio, generated?.frame);
+      if (place) {
+        operations.push({
+          type: "update-object",
+          id,
+          patch: {
+            transform: [1, 0, 0, 1, place.x, place.y],
+            width: place.width,
+            height: place.height,
+          },
+        });
+      }
+      // Engraved by Promptline unless it is or the call says not, so that the cut
+      // engraving goes to xTool Studio dot by dot.
+      const raster =
+        drawn?.raster ?? (engrave === false ? undefined : engravingRaster());
+      if (raster && !drawn?.raster) {
+        operations.push({ type: "update-object", id, patch: { raster } });
+      }
+      const asked = applyAll(document, operations).document;
+      const answer = await workspace.geometry(
+        {
+          kind: "clip",
+          ids: [id],
+          loops: shape.loops,
+          part: shape.part,
+          name: shape.name,
+        },
+        asked,
+      );
+      if (answer && "unavailable" in answer) {
+        throw new DocumentError(
+          `The picture can't be cut: ${answer.unavailable}.`,
+        );
+      }
+      if (!answer) {
+        throw new DocumentError(
+          `Nothing of ${pictureName} lies on ${shape.name}, so nothing of it would be left: leave keep_place out to lay it over the part.`,
+        );
+      }
+      const after = step(
+        workspace,
+        place ? `Put ${pictureName} on ${shape.name}` : answer.label,
+        [...operations, ...answer.operations],
+      );
+      const made = after.objects[id] as Picture;
+      const [, , , , x, y] = made.transform;
+      return {
+        id,
+        layer: (after.layers.find((each) => each.objects.includes(id)) as Layer)
+          .id,
+        part: shape.part,
+        framed: place?.framed ?? false,
+        x,
+        y,
+        width: made.width,
+        height: made.height,
+        engraved: made.raster?.mode ?? "none",
+      };
+    },
+  }),
+  tool({
     name: "add_picture",
     title: "Place a picture",
     description:
@@ -8971,6 +9264,11 @@ export const TOOLS: readonly Tool[] = [
       const size = pictureSize(picture.bytes) as PictureSize;
       // A generated picture keeps its prompt and its provider.
       const generated = workspace.origin?.(args.file);
+      if (generated?.frame) {
+        throw new DocumentError(
+          `This picture was drawn from a picture of the part ${generated.frame.part}, to lie on it: put it on with put_picture_on_part, which lays it exactly over the part and cuts it to its outline, so that nothing of it reaches the parts beside it.`,
+        );
+      }
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
         /\.(png|jpe?g)$/i,

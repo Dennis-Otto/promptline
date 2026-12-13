@@ -39,6 +39,7 @@ import {
 import type { DepthLook } from "../shared/depth-look.ts";
 import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
+import type { Framed } from "../shared/document/clip.ts";
 import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
@@ -1271,12 +1272,13 @@ export function startApp(
       prompt: string,
       count: number,
       from: readonly string[],
+      framed?: Framed,
     ) => {
       const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
       return settings.pictureModel === "off"
         ? { why: text("pictures.off") }
         : standIn
-          ? standInPictures(pictureHost, standIn, prompt)
+          ? standInPictures(pictureHost, standIn, prompt, from, framed)
           : settings.pictureModel === "openai"
             ? keyPictures(
                 pictureHost,
@@ -1285,8 +1287,9 @@ export function startApp(
                 prompt,
                 count,
                 from,
+                framed,
               )
-            : chatPictures(pictureHost, prompt, count, from);
+            : chatPictures(pictureHost, prompt, count, from, framed);
     };
     // The model of depth maps, downloaded at the first one; each window shows how a
     // depth map comes along, above its canvas.
@@ -1405,6 +1408,8 @@ export function startApp(
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
+      // The pictures that the tools show the agent, as files of the chat.
+      keep: attached.keep,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,
@@ -1672,6 +1677,30 @@ export function startApp(
         chatLog = logged(chatLog, { type: "picture", src });
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-event", { type: "picture", src });
+        }
+        // A picture drawn for a part goes onto that part, cut to its outline.
+        const frame = attached.origin(file)?.frame;
+        if (place === true && frame) {
+          const tool = TOOLS.find(
+            (each) => each.name === "put_picture_on_part",
+          ) as (typeof TOOLS)[number];
+          try {
+            await tool.run(
+              {
+                history,
+                client: "Promptline",
+                changed,
+                geometry: askGeometry,
+                attachment: attached.read,
+                origin: attached.origin,
+              },
+              { picture: file, part: frame.part } as never,
+            );
+          } catch {
+            // The part is gone: the picture stays in the chat, where the agent hears
+            // of the choice and puts it where the user wants it.
+          }
+          return true;
         }
         const spot =
           place === true ? pickedPlace(bytes, history.document.artboard) : null;
