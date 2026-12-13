@@ -10162,8 +10162,8 @@ async function phoneSteps(page, app) {
       null,
       { timeout: 10_000 },
     );
-    await phone.click("#viewer .viewer-close");
-    await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
+    // A photo zooms as an animation does, and the viewer closes from there.
+    await viewerZoomSteps(phone, false);
     await phoneSteerSteps(page, phone);
     // Taken off the list, the phone is asked to pair again.
     await page.click("#phone-form .phone-remove");
@@ -12992,6 +12992,116 @@ async function phoneMediaSteps(page, phone) {
 }
 
 /**
+ * The zoom of the viewer of the phone, as fingers and a wheel use it: two fingers
+ * spread the picture, which stays as large while an animation plays on under it; one
+ * finger moves it and goes to no other picture; a double tap makes it whole, the wheel
+ * zooms where it points, and the viewer closed comes whole the next time. The fingers
+ * are pointer events on the picture, as a phone sends them.
+ */
+async function viewerZoomSteps(phone, animated) {
+  const picture = animated
+    ? "#viewer canvas.viewer-picture"
+    : "#viewer img.viewer-picture";
+  const zoom = () =>
+    phone.$eval(picture, (each) => {
+      const matrix = new DOMMatrix(getComputedStyle(each).transform);
+      return { scale: matrix.a, x: matrix.e };
+    });
+  const fingers = (steps) =>
+    phone.evaluate(
+      ({ picture, steps }) => {
+        const target = document.querySelector(picture);
+        const box = document
+          .querySelector("#viewer .viewer-stage")
+          .getBoundingClientRect();
+        for (const [type, id, x, y] of steps) {
+          target.dispatchEvent(
+            new PointerEvent(type, {
+              pointerId: id,
+              clientX: box.left + box.width * x,
+              clientY: box.top + box.height * y,
+              pointerType: "touch",
+              isPrimary: id === 1,
+              bubbles: true,
+            }),
+          );
+        }
+      },
+      { picture, steps },
+    );
+  const count = () =>
+    phone.$eval("#viewer .viewer-count", (each) => each.textContent);
+  const shown = await count();
+  // Two fingers from a tenth of the stage apart to three tenths: three times as large.
+  await fingers([
+    ["pointerdown", 1, 0.4, 0.5],
+    ["pointerdown", 2, 0.5, 0.5],
+    ["pointermove", 2, 0.6, 0.5],
+    ["pointermove", 2, 0.7, 0.5],
+    ["pointerup", 2, 0.7, 0.5],
+    ["pointerup", 1, 0.4, 0.5],
+  ]);
+  const spread = await zoom();
+  expect(
+    Math.abs(spread.scale - 3) < 0.01,
+    `Two fingers on the viewer of the phone zoom it ${JSON.stringify(spread)}, not 3 times.`,
+  );
+  if (animated) {
+    const playing = await gifFramesIn(phone, picture, 1000);
+    const still = await zoom();
+    expect(
+      playing > 3 && still.scale === spread.scale && still.x === spread.x,
+      `The animation zoomed in the viewer of the phone plays ${playing} frames a second, its zoom ${JSON.stringify(still)}, not ${JSON.stringify(spread)}.`,
+    );
+  }
+  // One finger moves the large picture, and goes to no other.
+  await fingers([
+    ["pointerdown", 1, 0.6, 0.5],
+    ["pointermove", 1, 0.5, 0.5],
+    ["pointermove", 1, 0.4, 0.5],
+    ["pointerup", 1, 0.4, 0.5],
+  ]);
+  const moved = await zoom();
+  const after = await count();
+  expect(
+    moved.scale === spread.scale && moved.x < spread.x && after === shown,
+    `One finger on the zoomed picture of the phone moved it to ${JSON.stringify(moved)} from ${JSON.stringify(spread)}, showing ${after}, not ${shown}.`,
+  );
+  // A double tap: whole again.
+  await fingers([
+    ["pointerdown", 1, 0.5, 0.5],
+    ["pointerup", 1, 0.5, 0.5],
+    ["pointerdown", 1, 0.5, 0.5],
+    ["pointerup", 1, 0.5, 0.5],
+  ]);
+  const whole = await zoom();
+  expect(
+    whole.scale === 1 && whole.x === 0,
+    `A double tap on the zoomed picture of the phone left it ${JSON.stringify(whole)}.`,
+  );
+  // The wheel zooms where it points; the viewer closed comes whole the next time.
+  const stage = await phone.locator("#viewer .viewer-stage").boundingBox();
+  await phone.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  await phone.mouse.wheel(0, -300);
+  await phone.waitForFunction(
+    (picture) =>
+      new DOMMatrix(getComputedStyle(document.querySelector(picture)).transform)
+        .a > 1.5,
+    picture,
+    { timeout: 5000 },
+  );
+  await phone.click("#viewer .viewer-close");
+  await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
+  const closed = await phone.$eval("#viewer .viewer-stage", (stage) =>
+    stage.style.getPropertyValue("--zoom"),
+  );
+  expect(
+    closed === "1",
+    `The viewer of the phone closed keeps the zoom ${closed}.`,
+  );
+}
+
+/**
  * How many frames the canvas of an animation of the probe GIF of gifTempoSteps went on
  * a second, read from the colour of its square at the top left, which each frame has
  * its own, at each frame of the page.
@@ -13478,7 +13588,8 @@ async function gifTempoMoving(page, app) {
         "4×" && inViewer > 32,
       `The viewer of the phone plays ${inViewer} frames a second, not 40.`,
     );
-    await phone.click(".viewer-close");
+    // Zoomed, it plays on: the viewer closes from there.
+    await viewerZoomSteps(phone, true);
     // The chat drawn anew plays on at once, at its tempo.
     const again = await phone.evaluate(async (row) => {
       const canvas = document.querySelector(`${row} canvas`);
