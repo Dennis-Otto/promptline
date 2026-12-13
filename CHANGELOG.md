@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.17.1](https://github.com/Dennis-Otto/promptline/compare/v1.17.0...v1.17.1) (2026-12-13)
+
+
+### Bug fixes
+
+* **icons:** keep the bicycle among the popular icons with Lucide 1.88 ([#391](https://github.com/Dennis-Otto/promptline/issues/391)) ([55a714d](https://github.com/Dennis-Otto/promptline/commit/55a714d41a396f7e4a31413e26f1f2ecc1c9f54e))
+
 ## [1.17.0](https://github.com/Dennis-Otto/promptline/compare/v1.16.0...v1.17.0) (2026-12-13)
 
 ### Added
