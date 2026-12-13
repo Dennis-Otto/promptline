@@ -5774,6 +5774,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
   await gifTempoSteps(page, app);
+  await model3dSteps(page, app);
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await batchSteps(page);
@@ -10904,6 +10905,458 @@ async function phoneGuideSteps(page, app) {
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
 }
 
+/**
+ * The 3D view of Promptline itself, without SolidCraft, as a user turns a box: an agent
+ * draws five boxes of six panels, 30 parts, a mark engraved on the first lid, places
+ * them with hinged lids and offers the model in the chat. In the window its entry opens
+ * the view: the engraving shows on top of the lid, where its plate has it, not mirrored;
+ * a drag turns, the wheel zooms, Reset brings the view back, the slider takes the parts
+ * apart with the engraving on its lid, and the lid's slider opens it, its back to the
+ * front, its engraving to the back. On a phone of 375 × 812 the entry opens the same
+ * model, its code loaded only then; a finger turns, two zoom, the slider takes it apart.
+ * Both measure how fast it turns, the phone also with a CPU four times as slow.
+ */
+async function model3dSteps(page, app) {
+  const client = await mcpClient(page, "e2e-3d");
+  if (!client) {
+    return;
+  }
+  const call = (name, input) => callTool(client, name, input);
+  const layers = [];
+  try {
+    await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit(
+        "Empty for 3D",
+        Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+      );
+    });
+    await call("place_parts", { clear: true });
+    const cut = await call("add_layer", { name: "3D cut", process: "cut" });
+    const engrave = await call("add_layer", {
+      name: "3D engrave",
+      process: "engrave-raster",
+    });
+    layers.push(cut.id, engrave.id);
+    // Five boxes of six panels each, 30 parts, as a typical box of many parts.
+    const boxes = [];
+    for (let at = 0; at < 5; at += 1) {
+      boxes.push(
+        await call("add_finger_box", {
+          width: 40,
+          depth: 30,
+          height: 25,
+          thickness: 3,
+          lid: true,
+          outer: true,
+          x: 10,
+          y: 10 + at * 40,
+          name: `3D box ${at + 1}`,
+          layer: cut.id,
+        }),
+      );
+    }
+    const listed = await call("list_parts", {});
+    const partOf = (panel) =>
+      listed.parts.find((part) => part.id.split(":")[0] === panel);
+    expect(
+      listed.parts.length === 30 &&
+        boxes.every((box) => box.panels.every((panel) => partOf(panel))),
+      `The boxes make ${listed.parts.length} parts.`,
+    );
+    const [bottom0, front0] = boxes[0].panels.map(partOf);
+    const [W, D, H] = [bottom0.width, bottom0.height, front0.height];
+    const GAP = 20;
+    const parts = [];
+    const joints = [];
+    boxes.forEach((box, at) => {
+      const [bottom, front, back, left, right, lid] = box.panels.map(partOf);
+      const x0 = at * (W + GAP);
+      parts.push(
+        { id: bottom.id, at: [x0, 0, 0], facing: "down" },
+        { id: front.id, at: [x0, 0, H], facing: "front" },
+        { id: back.id, at: [x0 + W, D, H], facing: "back" },
+        { id: left.id, at: [x0, D, H], facing: "left" },
+        { id: right.id, at: [x0 + W, 0, H], facing: "right" },
+        { id: lid.id, at: [x0, D, H], facing: "up" },
+      );
+      joints.push({
+        name: `Lid ${at + 1}`,
+        kind: "hinge",
+        part: lid.id,
+        from: [x0 + W, D, H],
+        to: [x0, D, H],
+        min: 0,
+        max: 110,
+      });
+    });
+    // A mark engraved at the back left of the first lid, as its plate shows it.
+    const lid = partOf(boxes[0].panels[5]);
+    await call("add_shape", {
+      kind: "rect",
+      x: lid.x + lid.width * 0.1,
+      y: lid.y + lid.height * 0.1,
+      width: lid.width * 0.3,
+      height: lid.height * 0.3,
+      fill: "#000000",
+      stroke: "#000000",
+      strokeWidth: 0,
+      layer: engrave.id,
+    });
+    await call("place_parts", { parts, thickness: 3 });
+    await call("set_joints", { joints });
+    const offered = await call("offer_3d_view", { title: "Five boxes" });
+    expect(
+      offered.offered === "Five boxes" &&
+        offered.parts === 30 &&
+        offered.assembled === true &&
+        offered.joints.length === 5 &&
+        offered.marked.some(
+          (mark) => mark.face === "laser side" && mark.facing === "up",
+        ),
+      `offer_3d_view answered ${JSON.stringify(offered).slice(0, 400)}.`,
+    );
+    // The engraving in the world: at its middle, and where a mirror would put it.
+    const mark = [W * 0.25, D - lid.height * 0.25, H];
+    const mirror = [W * 0.75, D - lid.height * 0.25, H];
+    const dark = ([r, g, b]) => r + g + b < 200;
+    const wood = ([r, , b]) => r > 140 && r > b + 30;
+
+    // The window: the entry of the chat opens the view.
+    await page.click('[data-panel="chat"]');
+    const entry = page.locator("#messages .model3d-entry").last();
+    await entry.waitFor({ timeout: 10_000 });
+    await entry.locator(".model3d-open").click();
+    const sheet = "#model-sheet .model3d-stage";
+    const ready = (target, selector) =>
+      target.waitForFunction(
+        (selector) => {
+          const stage = document.querySelector(selector);
+          const state = stage?.model3d?.state();
+          return (
+            stage?.dataset.parts === "30" &&
+            state?.loading === 0 &&
+            state.pictures > 0 &&
+            state.frames > 0
+          );
+        },
+        selector,
+        { timeout: 20_000 },
+      );
+    await ready(page, sheet);
+    const frame = (target) =>
+      target.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+    await frame(page);
+
+    const state = (target, selector) =>
+      target.evaluate(
+        (s) => document.querySelector(s).model3d.state(),
+        selector,
+      );
+    /** The colours of the view at points of the world. */
+    const sample = async (target, selector, points) => {
+      await frame(target);
+      const element = target.locator(selector);
+      const box = await element.boundingBox();
+      const png = (await element.screenshot()).toString("base64");
+      const at = await target.evaluate(
+        ({ selector, points }) =>
+          points.map((point) =>
+            document.querySelector(selector).model3d.project(point),
+          ),
+        { selector, points },
+      );
+      return coloursAt(
+        target,
+        png,
+        at.map(([x, y]) => [x / box.width, y / box.height]),
+      );
+    };
+    const [onMark, onMirror] = await sample(page, sheet, [mark, mirror]);
+    expect(
+      dark(onMark) && wood(onMirror),
+      `The engraving shows on top of the first lid, not mirrored: ${onMark} at it, ${onMirror} across.`,
+    );
+    // A drag turns the model, the wheel zooms, Reset brings the view back.
+    const first = await state(page, sheet);
+    const stage = await page.locator(sheet).boundingBox();
+    const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    for (let step = 1; step <= 10; step += 1) {
+      await page.mouse.move(cx + step * 10, cy + step * 2);
+    }
+    await page.mouse.up();
+    await page.mouse.wheel(0, -300);
+    await frame(page);
+    const turned = await state(page, sheet);
+    expect(
+      Math.abs(turned.yaw - first.yaw - 100 * 0.008) < 0.02 &&
+        Math.abs(turned.pitch - first.pitch - 20 * 0.008) < 0.02 &&
+        turned.distance < first.distance,
+      `A drag and the wheel left the view at ${JSON.stringify(turned)}, from ${JSON.stringify(first)}.`,
+    );
+    await page.click("#model-sheet [data-reset]");
+    await page.waitForFunction(
+      ({ selector, yaw, distance }) => {
+        const now = document.querySelector(selector).model3d.state();
+        return (
+          Math.abs(now.yaw - yaw) < 1e-6 &&
+          Math.abs(now.distance - distance) < 1e-6
+        );
+      },
+      { selector: sheet, yaw: first.yaw, distance: first.distance },
+      { timeout: 5_000 },
+    );
+    // The slider takes the model apart: the lid goes up and back, its engraving on it.
+    const slide = (target, selector, value) =>
+      target.evaluate(
+        ({ selector, value }) => {
+          const input = document.querySelector(selector);
+          input.value = String(value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          return input.parentElement.querySelector("output")?.textContent ?? "";
+        },
+        { selector, value },
+      );
+    await slide(page, "#model-sheet [data-apart]", 100);
+    const middle = [(5 * (W + GAP) - GAP) / 2, D / 2, H / 2];
+    const lidMiddle = [W / 2, D / 2, H - 1.5];
+    const apartMark = mark.map(
+      (value, axis) => value + (lidMiddle[axis] - middle[axis]) * 1.2,
+    );
+    const [apartOn] = await sample(page, sheet, [apartMark]);
+    expect(
+      (await state(page, sheet)).apart === 1 && dark(apartOn),
+      `Taken apart, the lid shows ${apartOn} where its engraving went.`,
+    );
+    await slide(page, "#model-sheet [data-apart]", 0);
+    // The lid opens by its joint: from the front, its back shows, without the engraving;
+    // turned round, the engraving shows on its laser side.
+    const said = await slide(page, '#model-sheet [data-joint="Lid 1"]', 90);
+    const opened = [W * 0.25, D, H + lid.height * 0.25];
+    const [fromFront] = await sample(page, sheet, [opened]);
+    const turnStart = await state(page, sheet);
+    await page.mouse.move(cx - 200, cy);
+    await page.mouse.down();
+    for (let step = 1; step <= 20; step += 1) {
+      await page.mouse.move(cx - 200 + step * (Math.PI / 0.008 / 20), cy);
+    }
+    await page.mouse.up();
+    const [fromBack] = await sample(page, sheet, [opened]);
+    const turnedRound = await state(page, sheet);
+    expect(
+      said === "90°" &&
+        wood(fromFront) &&
+        dark(fromBack) &&
+        Math.abs(turnedRound.yaw - turnStart.yaw - Math.PI) < 0.02,
+      `The open lid shows ${fromFront} from the front and ${fromBack} from the back (${said}).`,
+    );
+    // How fast it turns: a turn at each frame for two seconds.
+    const speed = (target, selector, touch) =>
+      target.evaluate(
+        async ({ selector, touch }) => {
+          const stage = document.querySelector(selector);
+          const canvas = stage.querySelector("canvas");
+          const box = canvas.getBoundingClientRect();
+          const pointerType = touch ? "touch" : "mouse";
+          const before = stage.model3d.state();
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              pointerId: 71,
+              pointerType,
+              button: 0,
+              clientX: x,
+              clientY: y,
+              bubbles: true,
+            }),
+          );
+          const started = performance.now();
+          let ticks = 0;
+          await new Promise((resolve) => {
+            const tick = (now) => {
+              ticks += 1;
+              canvas.dispatchEvent(
+                new PointerEvent("pointermove", {
+                  pointerId: 71,
+                  pointerType,
+                  clientX: x + Math.sin(ticks / 10) * 100,
+                  clientY: y,
+                  bubbles: true,
+                }),
+              );
+              if (now - started < 2000) {
+                requestAnimationFrame(tick);
+              } else {
+                resolve();
+              }
+            };
+            requestAnimationFrame(tick);
+          });
+          canvas.dispatchEvent(
+            new PointerEvent("pointerup", {
+              pointerId: 71,
+              pointerType,
+              bubbles: true,
+            }),
+          );
+          const after = stage.model3d.state();
+          const seconds = (performance.now() - started) / 1000;
+          const frames = after.frames - before.frames;
+          return {
+            fps: Math.round((frames / seconds) * 10) / 10,
+            ticks: Math.round((ticks / seconds) * 10) / 10,
+            drawMs:
+              Math.round(((after.drawMs - before.drawMs) / frames) * 100) / 100,
+            width: Math.round(box.width),
+            height: Math.round(box.height),
+            ratio: window.devicePixelRatio,
+          };
+        },
+        { selector, touch },
+      );
+    const windowSpeed = await speed(page, sheet, false);
+    console.log(`3D view in the window: ${JSON.stringify(windowSpeed)}`);
+    expect(windowSpeed.fps > 0, "The window drew no frame while turning.");
+    await page.click('#model-sheet .sheet-buttons [type="submit"]');
+    await page.waitForSelector("#model-sheet", { state: "hidden" });
+    expect(
+      await page.evaluate(
+        () =>
+          document.querySelector("#model-sheet .model3d-stage").model3d ===
+          undefined,
+      ),
+      "The 3D view stayed after its sheet closed.",
+    );
+
+    // The phone, as large as a phone: the entry opens the same model, one finger turns
+    // it, two zoom, the slider takes it apart; and it turns fast with a phone's CPU.
+    const phone = await pairPhone(page, app, { width: 375, height: 812 });
+    if (phone) {
+      try {
+        const phoneEntry = phone.locator("#messages .model3d-entry").last();
+        await phoneEntry.waitFor({ timeout: 10_000 });
+        const scriptBefore = await phone.evaluate(() =>
+          performance
+            .getEntriesByType("resource")
+            .some((entry) => entry.name.includes("/model3d.js")),
+        );
+        await phoneEntry.locator(".model3d-open").click();
+        const phoneStage = "#model3d .model3d-stage";
+        await ready(phone, phoneStage);
+        const scriptAfter = await phone.evaluate(() =>
+          performance
+            .getEntriesByType("resource")
+            .some((entry) => entry.name.includes("/model3d.js")),
+        );
+        expect(
+          !scriptBefore && scriptAfter,
+          `The phone loaded the 3D code ${scriptBefore ? "before" : "not even after"} it opened.`,
+        );
+        const [phoneMark, phoneMirror] = await sample(phone, phoneStage, [
+          mark,
+          mirror,
+        ]);
+        expect(
+          dark(phoneMark) && wood(phoneMirror),
+          `On the phone the engraving shows ${phoneMark}, across ${phoneMirror}.`,
+        );
+        const touches = (moves) =>
+          phone.evaluate(
+            ({ selector, moves }) => {
+              const canvas = document.querySelector(`${selector} canvas`);
+              const box = canvas.getBoundingClientRect();
+              for (const [type, id, x, y] of moves) {
+                canvas.dispatchEvent(
+                  new PointerEvent(type, {
+                    pointerId: id,
+                    pointerType: "touch",
+                    clientX: box.x + x,
+                    clientY: box.y + y,
+                    bubbles: true,
+                  }),
+                );
+              }
+            },
+            { selector: phoneStage, moves },
+          );
+        const phoneFirst = await state(phone, phoneStage);
+        await touches([
+          ["pointerdown", 1, 100, 150],
+          ["pointermove", 1, 130, 150],
+          ["pointermove", 1, 160, 150],
+          ["pointerup", 1, 160, 150],
+        ]);
+        await frame(phone);
+        const phoneTurned = await state(phone, phoneStage);
+        await touches([
+          ["pointerdown", 1, 100, 200],
+          ["pointerdown", 2, 200, 200],
+          ["pointermove", 2, 300, 200],
+          ["pointerup", 2, 300, 200],
+          ["pointerup", 1, 100, 200],
+        ]);
+        await frame(phone);
+        const phoneZoomed = await state(phone, phoneStage);
+        await slide(phone, "#model3d [data-apart]", 100);
+        await frame(phone);
+        const phoneApart = await state(phone, phoneStage);
+        expect(
+          Math.abs(phoneTurned.yaw - phoneFirst.yaw - 60 * 0.008) < 0.02 &&
+            Math.abs(phoneZoomed.distance / phoneTurned.distance - 0.5) <
+              0.01 &&
+            phoneApart.apart === 1,
+          `On the phone a finger, two fingers and the slider left ${JSON.stringify({ phoneFirst, phoneTurned, phoneZoomed, phoneApart })}.`,
+        );
+        await slide(phone, "#model3d [data-apart]", 0);
+        const phoneSpeed = await speed(phone, phoneStage, true);
+        console.log(`3D view on the phone: ${JSON.stringify(phoneSpeed)}`);
+        expect(phoneSpeed.fps > 0, "The phone drew no frame while turning.");
+        // With the CPU four times as slow, as a phone of the middle class.
+        let session = null;
+        try {
+          session = await phone.context().newCDPSession(phone);
+          await session.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+          const slowSpeed = await speed(phone, phoneStage, true);
+          console.log(
+            `3D view on the phone, CPU 4× slower: ${JSON.stringify(slowSpeed)}`,
+          );
+        } catch (error) {
+          console.log(
+            `The CPU of the phone can't be slowed here: ${error.message}`,
+          );
+        } finally {
+          await session
+            ?.send("Emulation.setCPUThrottlingRate", { rate: 1 })
+            .catch(() => {});
+        }
+        await phone.click("#model3d .model3d-close");
+        await phone.waitForSelector("#model3d", { state: "hidden" });
+      } finally {
+        await unpairPhone(page, phone);
+      }
+    }
+  } finally {
+    await page.evaluate(() => {
+      const sheet = document.querySelector("#model-sheet");
+      if (sheet.open) {
+        sheet.close();
+      }
+    });
+    await call("place_parts", { clear: true }).catch(() => {});
+    for (const id of layers) {
+      await call("remove_layer", { id, objects: "delete" }).catch(() => {});
+    }
+    await client.close();
+  }
+}
+
 /** A PNG of noise, which packs as badly as a photo does, from a seed. */
 function noisePng(width, height, seed) {
   let state = seed;
@@ -13167,7 +13620,7 @@ async function nestLiveSteps(page, app) {
  * of the window, which it leaves open; the window of the page, or null where the
  * phone goes untested.
  */
-async function pairPhone(page, app) {
+async function pairPhone(page, app, size = { width: 390, height: 844 }) {
   if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
     return null;
   }
@@ -13180,10 +13633,13 @@ async function pairPhone(page, app) {
   const status = await page.evaluate(() => window.app.phone.status());
   const [phone] = await Promise.all([
     app.waitForEvent("window"),
-    app.evaluate(({ BrowserWindow }, address) => {
-      const window = new BrowserWindow({ width: 390, height: 844 });
-      void window.loadURL(address);
-    }, `http://127.0.0.1:${status.port}/#${status.code}`),
+    app.evaluate(
+      ({ BrowserWindow }, { address, size }) => {
+        const window = new BrowserWindow(size);
+        void window.loadURL(address);
+      },
+      { address: `http://127.0.0.1:${status.port}/#${status.code}`, size },
+    ),
   ]);
   await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
   return phone;

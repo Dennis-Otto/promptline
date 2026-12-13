@@ -40,6 +40,8 @@ The chat of the phone shows the pictures that the window shows: the photos and p
 
 The views of the 3D model come whole, so an animation plays in the chat. A slider under it sets how fast it plays, from ¼× to 4×, and the button beside it pauses it; a tap on the animation shows it large, at the same tempo, with a slider of its own.
 
+**Turn in 3D** under the views, or under the model that the agent offers, opens the model over the page to turn with your fingers: one finger turns it, two fingers zoom and move it, **Apart** takes the parts apart, and a slider for each joint moves its parts, such as a lid on its hinge. **Reset View** brings the view back, and the cross closes it. The phone loads the 3D view only then, and it follows the design while it stays open ([3D in Promptline](mcp.md#3d-in-promptline)).
+
 A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
 
 After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** keeps them, **Discard** takes them back at once, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The window does the same as you tap, and a choice in the window closes the bar on the phone.

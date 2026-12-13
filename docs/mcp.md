@@ -52,6 +52,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `set_joints` | the hinges and slides of placed parts, by name: the part that moves, the part it moves on, its axis and how far it may move; a joint that can't move, 0 to 0, is refused, as a part that holds fast is glued with `on` of `place_parts` |
 | `build_in_solidcraft` | the design in 3D in SolidCraft, part by part, the material as thick as it is, the engravings as pictures on the faces; then the check against the plates and of each joint |
 | `show_3d` | a picture or a GIF of the model in the chat, in the window and on the phone: from a corner or a side, with joints posed or moving, once round the model, apart, or the parts one after another; as fast as the user wants; for a step of a guide aimed at its new parts, see-through where walls hide them, and outlined; no view of a design whose last build lacks a part or the back of one, and a view whose build finds that says so, as the guide would refuse it |
+| `offer_3d_view` | the model in the chat to turn in Promptline itself, in the window and on the phone, without SolidCraft: each part as thick as the material with its marks on its faces, apart by a slider, each joint by a slider of its own; answers what the user sees ([3D in Promptline](#3d-in-promptline)) |
 | `read_from_solidcraft` | what the user changed in SolidCraft, against the plates: parts changed, gone and new; with `apply`, the changes in the plates in one step |
 | `count_fits` | how many more copies of a part, or of a group, fit onto the free material by their shapes, beside what lies there: the zone of the material found on the bed, else the artboard less its margin; at most 200, and with `place` placed there as one step; the window shows each copy as it is laid |
 | `make_series` | a series of a design, such as a name plate for each name of a list or each order of a table or a CSV of the chat: where its texts say `{Name}` or another column, each copy says the values of its line, a group of its own, nested on the artboard; with `onPieces`, each goes onto a piece of its own that the camera of the X1 found on the bed instead, in the order that a reader goes, in its middle, turned with it and smaller where it must be, and the lines that found no piece are named |
@@ -258,6 +259,19 @@ Promptline builds the plates of a design as the piece that they make, in SolidCr
 - **Assembly guides.** `show_3d` with `parts` shows the parts of the first steps, and with `focus` the parts that a step adds, as a guide to assembling furniture shows them. The camera aims at them by itself: from the corner where they show best, measured from the boxes of the bodies in SolidCraft, ray by ray from each face of the new parts toward the camera; close to them with what lies round them; and where walls hide them, such as a lock inside the closed box, it looks through those walls, which show see-through, their pictures hidden. A blue outline marks the new parts, their outer edge only. `make_assembly_guide` takes each still as a picture of its step.
 
 [Decision 0384](decisions/0384-promptline-builds-the-plates-in-3d-in-solidcraft.md) says why.
+
+### 3D in Promptline
+
+The model also turns in Promptline itself, without SolidCraft: in the window and on the phone, live with the design.
+
+- **Opening it.** Once the agent placed or built the parts, `offer_3d_view` puts the model in the chat, with **Turn in 3D**. Each view of `show_3d` has the same button under it, and **Turn the Model in 3D** of the menu opens it at any time.
+- **What it shows.** Each part that the laser cuts, where `place_parts` placed it, or flat as on its plates while none is placed: its outline with its holes, as thick as the material, and what is engraved, scored or printed on its faces as the plates show it, on its laser side and, where `place_parts` gave one, on its back. The walls are dark, as the laser burns them. A note says where the parts lie flat, or where the material doesn't say how thick it is.
+- **Turning it.** A drag turns the model, the wheel zooms, a right drag moves it; on the phone one finger turns it, two fingers zoom and move it. **Apart** takes the parts apart from the middle, each joint of `set_joints` has a slider that moves its part with the parts glued on it, and **Reset View** brings the view back.
+- **Live.** While it stays open, it follows the design as it changes.
+- **Light.** three.js (MIT) draws it with WebGL, only while something moves. The window and the phone load it only when the view opens, some 180 kB packed on the phone. A row of five boxes, 30 parts, turns at 60 frames a second on the phone's page, also with its CPU four times as slow, in 3 to 5 ms a frame.
+- **What the agent hears.** `offer_3d_view` answers what the user sees: how many parts, assembled or flat, the size, the thickness, each face with marks and which way it faces, and the joints with how far each moves and the parts that it moves.
+
+[Decision 0NNN](decisions/0NNN-promptline-turns-the-model-in-3d-itself-with-three-js.md) says why.
 
 ### Searching the chat and its pictures
 
