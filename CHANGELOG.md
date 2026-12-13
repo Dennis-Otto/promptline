@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.20.0](https://github.com/Dennis-Otto/promptline/compare/v1.19.1...v1.20.0) (2026-12-13)
+
+
+### Features
+
+* the phone shows every picture and PDF of the chat ([#420](https://github.com/Dennis-Otto/promptline/issues/420)) ([e71500e](https://github.com/Dennis-Otto/promptline/commit/e71500ed954ff870408b8ba734aa7fdbfce5bfef))
+
 ## [1.19.1](https://github.com/Dennis-Otto/promptline/compare/v1.19.0...v1.19.1) (2026-12-13)
 
 ### Fixed
