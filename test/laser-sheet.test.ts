@@ -556,6 +556,20 @@ describe("the sheet of the X1", () => {
     assert.doesNotMatch(html, /<option value="">Other/);
     assert.match(html, /name="shown" checked/);
     assert.match(html, /name="kept">/);
+    // The boxes show the photo as the toggle of the status bar does, beside the button
+    // that removes it; what was found has its box where there is any.
+    assert.match(
+      laserSheetHtml(state, BED, "en", undefined, undefined, undefined, null, {
+        photo: false,
+        found: true,
+      }),
+      /name="shown">/,
+    );
+    assert.doesNotMatch(html, /name="found"/);
+    assert.match(
+      html,
+      /class="bed-remove" data-laser="remove-photo"><svg[^>]*>[\s\S]*?<\/svg><span>Remove the photo or scan<\/span>/,
+    );
     assert.match(
       html,
       /<p class="refusal" role="status">The X1 doesn&#39;t answer/,
@@ -581,7 +595,7 @@ describe("the sheet of the X1", () => {
     );
     assert.match(plain, /<option value="" selected>Anderes/);
     assert.match(plain, /<option value="near" selected>/);
-    assert.doesNotMatch(plain, /name="shown"/);
+    assert.doesNotMatch(plain, /name="shown"|remove-photo/);
     // What the X1 does, as a calm list of buttons in the order a user goes: the photo,
     // the photo with its height, the design onto the material, the height, the detail
     // photo, the alignment. Each has its tooltip and its "?", no paragraph of text.
@@ -859,10 +873,14 @@ describe("the sheet of the X1", () => {
       { at: [10, 20], text: "1", pending: true },
       { at: [30, 40], text: "2", pending: true },
     ]);
-    // A bed that the canvas hides, or none, marks only the points chosen.
-    assert.deepEqual(
-      heightMarks({ ...several, shown: false }, [[5, 6]], "en", true),
-      [{ at: [5, 6], text: "1", pending: true }],
+    // A photo that the toggle of the status bar hides, or none, marks only the points
+    // chosen, whatever an older drawing said.
+    assert.deepEqual(heightMarks(several, [[5, 6]], "en", true, false), [
+      { at: [5, 6], text: "1", pending: true },
+    ]);
+    assert.equal(
+      heightMarks({ ...several, shown: false }, null, "en", true).length,
+      2,
     );
     assert.deepEqual(heightMarks(undefined, [[5, 6]], "en", true), [
       { at: [5, 6], text: "1", pending: true },
@@ -1252,7 +1270,9 @@ describe("the sheet of the X1", () => {
     assert.equal(presetThickness("plywood-6"), "6");
     assert.equal(presetThickness(""), null);
     assert.deepEqual(bedToggled(BED, "kept", true), { ...BED, kept: true });
-    assert.equal(bedToggled(BED, "shown", true), null);
+    // Showing the photo is the toggle of the status bar, no step of the drawing.
+    assert.equal(bedToggled(BED, "shown", false), null);
+    assert.equal(bedToggled(BED, "kept", false), null);
     assert.equal(bedToggled(BED, "thickness", true), null);
     assert.equal(bedToggled(undefined, "shown", false), null);
     assert.deepEqual(
