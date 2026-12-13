@@ -400,7 +400,9 @@ describe("what the phone sees", () => {
       width: 300,
       height: 200,
     });
-    assert.equal(phoneCanvas(withPhoto(document, false)).photo, null);
+    // As the toggle Photo/Scan of the window shows it, whatever the drawing said once.
+    assert.equal(phoneCanvas(withPhoto(document), false).photo, null);
+    assert.notEqual(phoneCanvas(withPhoto(document, false)).photo, null);
     assert.notEqual(photoKey(JPEG, "a"), photoKey(JPEG, "b"));
     assert.notEqual(photoKey(JPEG, "a"), photoKey(`${JPEG}AAAA`, "a"));
   });
@@ -775,6 +777,27 @@ describe("the server of the phone", () => {
         404,
       );
       assert.equal(phones.list()[0]?.name, "Browser");
+    } finally {
+      await running.close();
+    }
+  });
+
+  it("follows the toggle Photo/Scan of the window, the drawing the same", async () => {
+    let shown = false;
+    const { running, pair, set } = await served({ photoShown: () => shown });
+    try {
+      set.document(withPhoto(startDocument()));
+      const cookie = await pair();
+      const page = await listen(running.port, cookie);
+      await page.next(1);
+      const first = page.parts[0] as { canvas: { photo: unknown } };
+      assert.equal(first.canvas.photo, null);
+      shown = true;
+      await page.next(2);
+      const second = page.parts[1] as { canvas: { photo: unknown } };
+      assert.deepEqual(Object.keys(page.parts[1] as object), ["canvas"]);
+      assert.notEqual(second.canvas.photo, null);
+      page.close();
     } finally {
       await running.close();
     }

@@ -7,6 +7,29 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.24.1](https://github.com/Dennis-Otto/promptline/compare/v1.24.0...v1.24.1) (2026-12-13)
+
+### Bug fixes
+
+- **The 3D model and its guide, mended at once.** A guide that the chat can't make yet now names every reason at once, with each 3D picture to take anew, instead of one reason per try. The agent no longer takes views of a model whose last build lacked a part or the back of one, which the guide would refuse; a view that finds it says so right away. Rounded corners of a part no longer count as empty slots, a hinge that can't move is refused with a pointer to gluing, a part that the design no longer cuts leaves the assembly without an error, and Claude Code waits up to 15 minutes for a long 3D view instead of giving up after 5.
+- **Icons keep their shape.** Many icons of the library, the snowflake among them, came apart and grew, as each of their lines started where the one before ended; they now come in as drawn, in the window and from the chat. The agent names the icon and the new object apart, and a search of several words, such as *christmas tree*, finds the icons that fit some of them.
+- **No part on a clamp.** Opening in xTool Studio from the chat waits until the clamps and other holders that the photo of the bed found are kept free and no part lies on one or nearer than the gap. Nesting turns parts a few degrees askew only for a clear gain, and a name that you want 10 cm long is made 10 cm wide.
+- **Materials and layer settings the agent knows.** Where a material of Promptline's was deleted from your library, the agent now says so, names the materials just as thick, and restores the library only with your yes. The agent also knows that a layer takes the dot duration and the dpi, and no longer sends you to xTool Studio for them.
+- **Pictures in the chat.** A picture that the agent puts in place of an engraved one is now engraved anew with the same settings; before, the engraving went on showing the old picture. The placeholder of a picture still being made is as high as the picture will be. The pictures and assembly guides of a chat stay usable after Promptline starts again. A preview that the busy window draws late now has half a minute, and the agent asks again itself instead of asking you whether the window is free.
+- **The agent's batches keep their work.** Many calls of the agent in one go no longer lose everything over a preview that came late: the run goes on and names the call that failed. A layer that the agent empties on the way stays until the end of the run, so a later call can still put things on it. Layers are found by their names too, and a wrong layer or material names those there are.
+
+## [1.24.0](https://github.com/Dennis-Otto/promptline/compare/v1.23.0...v1.24.0) (2026-12-13)
+
+### Features
+
+- **Hide or remove the photo or scan, and the material detection.** Two new toggles in the status
+  bar, beside the grid, show and hide the photo of the X1 or the scan of the O1 or the C1, and the
+  outlines of the material found on it, each by itself; the settings keep them, and nothing hidden
+  changes the export or the job. **Remove the Photo/Scan**, in the menu of a right click on the
+  canvas or in the sheet of the laser, takes the photo with all found on it out of the drawing as
+  one step that undo takes back. The chat does both with `set_bed_photo`, and the phone follows the
+  toggle of the photo.
+
 ## [1.23.0](https://github.com/Dennis-Otto/promptline/compare/v1.22.0...v1.23.0) (2026-12-13)
 
 ### Features

@@ -372,8 +372,14 @@ export function photoKey(src: string, taken: string): string {
   return `${taken.replace(/[^0-9A-Za-z]/g, "")}-${src.length}-${hash.toString(36)}`;
 }
 
-/** The canvas of a document for the phone. */
-export function phoneCanvas(document: Document): PhoneCanvas {
+/**
+ * The canvas of a document for the phone, with the photo of the bed where the window
+ * shows it, as the toggle Photo/Scan of its status bar says.
+ */
+export function phoneCanvas(
+  document: Document,
+  photoShown = true,
+): PhoneCanvas {
   const { width, height } = document.artboard;
   const { svg } = documentSvg(document);
   const inside = svg.slice(
@@ -382,7 +388,7 @@ export function phoneCanvas(document: Document): PhoneCanvas {
   );
   // The photo where it lies on the canvas, under the plate that it belongs to.
   const bed = canvasBed(document);
-  const photo = bed?.shown !== false ? bed?.photo : undefined;
+  const photo = photoShown ? bed?.photo : undefined;
   const plates = document.plates ?? 1;
   return {
     width,

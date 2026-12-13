@@ -11,6 +11,7 @@ import {
   DocumentError,
   type Id,
   newId,
+  noSuchLayer,
   topOpenLayer,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
@@ -165,10 +166,31 @@ function pointsData(points: string | number | undefined, closed: boolean) {
 }
 
 /** The path data of one element of an icon; "" for one that draws nothing. */
+/** A number of path data, after the spaces or the comma before it. */
+const NUMBER = /^[\s,]*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/;
+
+/**
+ * Path data whose first move is absolute: a path of its own starts its relative `m`
+ * at its numbers, while joined after another it would start where that one ends,
+ * and the icon would come apart and grow. The pairs after it stay relative lines.
+ */
+export function absoluteStart(d: string): string {
+  const start = /^\s*m/.exec(d);
+  const x = start && NUMBER.exec(d.slice(start[0].length));
+  const y = start && x && NUMBER.exec(d.slice(start[0].length + x[0].length));
+  if (!start || !x || !y) {
+    return d;
+  }
+  const rest = d.slice(start[0].length + x[0].length + y[0].length);
+  return NUMBER.test(rest)
+    ? `M${x[1]} ${y[1]} l${rest.replace(/^[\s,]*/, "")}`
+    : `M${x[1]} ${y[1]}${rest}`;
+}
+
 function nodeData([tag, attributes]: IconNode): string {
   switch (tag) {
     case "path":
-      return String(attributes.d ?? "");
+      return absoluteStart(String(attributes.d ?? ""));
     case "circle": {
       const r = numberOf(attributes.r);
       return ellipseData(
@@ -355,7 +377,7 @@ export function searchIcons(
     .trim()
     .split(/[\s,]+/)
     .filter(Boolean);
-  const scored = icons.flatMap((icon) => {
+  const rated = icons.map((icon) => {
     const fits = words.map((word) => fit(icon, word));
     const popular = POPULAR_ICONS.indexOf(icon.name);
     // Without words, the popular icons count by their place in the list.
@@ -364,8 +386,14 @@ export function searchIcons(
       : popular < 0
         ? 0
         : POPULAR_ICONS.length - popular;
-    return fits.every((each) => each > 0) ? [{ icon, score }] : [];
+    return { icon, score, fits };
   });
+  const every = rated.filter(({ fits }) => fits.every((each) => each > 0));
+  // Where no icon fits all the words, those that fit some, the most first.
+  const scored =
+    every.length > 0 || words.length < 2
+      ? every
+      : rated.filter(({ fits }) => fits.some((each) => each > 0));
   scored.sort(
     (one, two) =>
       two.score - one.score ||
@@ -433,7 +461,7 @@ export function iconEdit(
     throw new DocumentError(
       layerId === undefined
         ? "Every layer is locked; name a layer, or unlock one first."
-        : `The document has no layer ${layerId}.`,
+        : noSuchLayer(document, layerId).message,
     );
   }
   const scale = place.size / ICON_BOX;

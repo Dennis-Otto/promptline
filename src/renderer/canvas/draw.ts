@@ -4,7 +4,11 @@
  * its transform, filled and stroked as its style says.
  */
 
-import type { Bed } from "../../shared/document/bed.ts";
+import {
+  BED_SHOWN,
+  type Bed,
+  type BedView,
+} from "../../shared/document/bed.ts";
 import { polylines } from "../../shared/document/dxf.ts";
 import {
   type Gradient,
@@ -229,9 +233,10 @@ export function zonePath(
 export const BED_VEIL = 0.35;
 
 /**
- * The bed under the drawing: the photo of the X1's camera in its place, all of it as
- * xTool Studio shows it, beyond the artboard under a veil of the canvas's colour; over
- * it the outline of the zone where objects belong, and those of the holders.
+ * The bed under the drawing, as the toggles of the status bar show it: the photo of
+ * the X1's camera in its place, all of it as xTool Studio shows it, beyond the artboard
+ * under a veil of the canvas's colour; over it what was found, the outline of the zone
+ * where objects belong and those of the holders.
  */
 function drawBed(
   kit: Kit,
@@ -240,8 +245,9 @@ function drawBed(
   board: ReturnType<Kit["XYWHRect"]>,
   scale: number,
   veil: string,
+  shown: BedView,
 ): void {
-  const { photo } = bed;
+  const photo = shown.photo ? bed.photo : undefined;
   if (photo) {
     canvas.save();
     canvas.concat(rows([1, 0, 0, 1, photo.x, photo.y]));
@@ -259,6 +265,9 @@ function drawBed(
     canvas.restore();
   }
   // Over it, the holders that the photo found, which are no material.
+  if (!shown.found) {
+    return;
+  }
   for (const [loops, colour] of [
     [bed.zone, ZONE_COLOR],
     [bed.holders?.flat(), HOLDER_COLOR],
@@ -452,7 +461,8 @@ export type DrawPart =
  * Draws the document in the view onto the canvas, and says what it drew; in the outline
  * view each shape as its hairline, in its own colour or, by "process", in the colour of
  * its process. With a part, only those objects: those that a drag moves come without
- * the artboard under them, over the picture of the rest. With a line width, in pixels
+ * the artboard under them, over the picture of the rest. With the bed, its photo and
+ * what was found on it under the drawing, or as the toggles show them. With a line width, in pixels
  * of the canvas, no line shows thinner, as on the phone: a cut of 0.1 mm stays a clear
  * line at any zoom; made of its material, a line keeps its own width.
  */
@@ -465,7 +475,7 @@ export function drawDocument(
   grid: Grid | null = null,
   outline: boolean | "process" = false,
   look: Look | null = null,
-  bed = false,
+  bed: boolean | BedView = false,
   plates = 1,
   part: DrawPart | null = null,
   hole: Hole | null = null,
@@ -699,7 +709,7 @@ function drawBackdrop(
   colors: CanvasColors,
   grid: Grid | null,
   look: Look | null,
-  bed: boolean,
+  bed: boolean | BedView,
   plates: number,
 ): void {
   canvas.clear(kit.parseColorString(colors.background));
@@ -744,14 +754,23 @@ function drawBackdrop(
     canvas.drawPath(grain, lines);
     lines.delete();
   }
-  // The window shows the bed of the laser under the drawing, as the user chose; the
-  // pictures of the artboard and its look as made of its material never.
+  // The window shows the bed of the laser under the drawing, as the toggles show it;
+  // the pictures of the artboard and its look as made of its material never.
   // It lies under its plate, the one shown when the photo was taken.
-  if (bed && !look && document.bed?.shown) {
+  const shown = bed === true ? BED_SHOWN : bed;
+  if (shown && !look && document.bed) {
     canvas.save();
     const [left, top] = plateCorner(document.artboard, bedPlate(document));
     canvas.concat(rows([1, 0, 0, 1, left, top]));
-    drawBed(kit, canvas, document.bed, board, view.scale, colors.background);
+    drawBed(
+      kit,
+      canvas,
+      document.bed,
+      board,
+      view.scale,
+      colors.background,
+      shown,
+    );
     canvas.restore();
   }
   canvas.restore();

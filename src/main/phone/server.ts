@@ -157,6 +157,8 @@ export interface PhoneOptions {
   /** The bytes of a file of the page, such as phone.js; null for one that is missing. */
   readonly asset: (name: string) => Uint8Array | null;
   readonly document: () => Document;
+  /** Whether the window shows the photo of the bed, which the phone follows; shown without it. */
+  readonly photoShown?: () => boolean;
   /**
    * The chat, whether the agent works, and the messages that wait for its next step;
    * with a number that changes as another chat takes its place, as of another tab.
@@ -523,8 +525,11 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   const fileLink = (file: string, name: string) =>
     chatFileLink(fileSecret, file, name);
   const listening = new Set<{ phone: PairedPhone; response: ServerResponse }>();
+  const photoShown = () => options.photoShown?.() ?? true;
   let seen: {
     document?: Document;
+    /** Whether the canvas sent showed the photo of the bed. */
+    photo?: boolean;
     log?: ChatLog;
     working?: boolean;
     waiting?: readonly PhoneWaiting[] | undefined;
@@ -541,13 +546,14 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   /** What changed since the last look, sent to every page that listens. */
   const look = () => {
     const document = options.document();
+    const photo = photoShown();
     const { log, working, waiting, epoch } = options.chat();
     const locale = options.locale();
     const extras = options.extras();
     const shownExtras = JSON.stringify(extras);
     const part: { -readonly [K in keyof PhoneState]?: PhoneState[K] } = {};
-    if (document !== seen.document) {
-      part.canvas = phoneCanvas(document);
+    if (document !== seen.document || photo !== seen.photo) {
+      part.canvas = phoneCanvas(document, photo);
     }
     if (
       log !== seen.log ||
@@ -562,7 +568,15 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     if (shownExtras !== seen.extras) {
       part.extras = extras;
     }
-    seen = { document, log, working, waiting, locale, extras: shownExtras };
+    seen = {
+      document,
+      photo,
+      log,
+      working,
+      waiting,
+      locale,
+      extras: shownExtras,
+    };
     quiet += every;
     const changed = Object.keys(part).length > 0;
     for (const { response } of listening) {
@@ -594,7 +608,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       build: pageBuild(options.asset),
       locale: options.locale(),
       chat: phoneChat(log, working, waiting, fileLink, epoch),
-      canvas: phoneCanvas(document),
+      canvas: phoneCanvas(document, photoShown()),
       extras,
     });
     const listener = { phone, response };
@@ -602,6 +616,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     if (!timer) {
       seen = {
         document,
+        photo: photoShown(),
         log,
         working,
         locale: options.locale(),

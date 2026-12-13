@@ -48,7 +48,7 @@ Under each answer that changed the drawing, the chat of the phone has the row of
 
 The chat of the phone holds the newest 200 entries of the chat. Scrolled to its top, it loads the 200 before them from Promptline, and so on back to the start of the chat, while the message you read stays where it is; **Load Older Messages** at the top does the same. A new message, such as the next answer of the agent, keeps the older entries loaded and the place you read.
 
-Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, under the plate that the window shows, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm.
+Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, under the plate that the window shows, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm. Where the toggle **Photo/Scan** in the status bar of the window hides the photo, the phone hides it too.
 
 The drop button of the canvas shows the drawing as it will look lasered, in the material that its layers say, as **Material Preview** does in the window. The window draws it, so it comes a moment after each change; a second tap shows the plain drawing again, where you can tap objects.
 
