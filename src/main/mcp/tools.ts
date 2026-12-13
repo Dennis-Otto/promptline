@@ -234,6 +234,7 @@ import {
   presetsOf,
   renamedPreset,
   withoutPreset,
+  withoutSample,
   withPreset,
 } from "../../shared/document/material-library.ts";
 import {
@@ -2296,6 +2297,13 @@ function unselectable(document: Document, ids: readonly string[]): string[] {
     });
 }
 
+/** The numbers of each parametric shape of add_shape, which update_shape changes. */
+const SHAPE_NUMBERS = {
+  polygon: ["sides", "radius"],
+  star: ["points", "outer", "inner"],
+  hinge: ["slit", "bridge", "spacing"],
+} as const;
+
 /** The names of objects for a message, the first few and how many more. */
 function namesOf(document: Document, ids: readonly string[]): string {
   const names = ids
@@ -3561,7 +3569,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_material_sample",
     title: "Keep an example photo of a material",
     description:
-      "Keeps an example photo of a material of the library, which the recognition of a photo of the bed compares with from then on, so that it suggests the user's own material: from the photo of the bed under the drawing, the rectangle given in mm on the artboard, else the zone where material was found, else the whole photo; or from a picture file that the user sent with a message of the chat, its middle. A photo of the bed under the fill light is the better example. Returns how many the material has.",
+      "Keeps an example photo of a material of the library, which the recognition of a photo of the bed compares with from then on, so that it suggests the user's own material: from the photo of the bed under the drawing, the rectangle given in mm on the artboard, else the zone where material was found, else the whole photo; or from a picture file that the user sent with a message of the chat, its middle. A photo of the bed under the fill light is the better example. Returns how many the material has. With remove, it deletes the example photo of that number instead, counted from 1 in the order that the library shows them, the oldest first, as its button in the library does; list_materials says how many a material has.",
     input: {
       material: z.string().describe("The id of the material"),
       file: z
@@ -3572,10 +3580,37 @@ export const TOOLS: readonly Tool[] = [
       y: mm("The top edge").optional(),
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),
+      remove: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "The number of an example photo to delete, from 1, the oldest first",
+        ),
     },
     readOnly: false,
-    run: (workspace, { material, file, x, y, width, height }) => {
+    run: (workspace, { material, file, x, y, width, height, remove }) => {
       const library = changingLibrary(workspace);
+      if (remove !== undefined) {
+        if ([file, x, y, width, height].some((each) => each !== undefined)) {
+          throw new DocumentError(
+            "remove deletes an example photo: name no file or part of the bed with it.",
+          );
+        }
+        const kept = materialById(workspace, material);
+        const samples = kept.samples ?? [];
+        const sample = samples[remove - 1];
+        if (!sample) {
+          throw new DocumentError(
+            samples.length === 0
+              ? `${material} has no example photo to delete.`
+              : `${material} has ${samples.length} example photo(s): remove takes a number from 1 to ${samples.length}.`,
+          );
+        }
+        const left = library.save(withoutSample(kept, sample.id));
+        return { material, samples: left.samples?.length ?? 0 };
+      }
       let made: Material;
       if (file) {
         if (!workspace.attachment) {
@@ -4339,6 +4374,90 @@ export const TOOLS: readonly Tool[] = [
         setup: cents(price.setup),
         each: cents(price.each),
         total: cents(price.total),
+      };
+    },
+  }),
+  tool({
+    name: "update_shape",
+    title: "Change the numbers of a shape",
+    description:
+      "Changes the numbers of a parametric polygon, star or living hinge that add_shape made, as its fields in the inspector do, and draws its outline again from them, as one step: sides and radius of a polygon; points, outer and inner of a star; slit, bridge and spacing of a hinge. It refuses numbers that the shape doesn't have and numbers that it can't be drawn from, an object that is no such shape (update_object changes those, add_part and add_puzzle the parts) and one that is locked or lies on a locked layer. Returns its numbers and the box of what it draws after.",
+    input: {
+      id: z.string().describe("The id or name of the shape"),
+      sides: z
+        .number()
+        .int()
+        .min(3)
+        .optional()
+        .describe("The corners of a polygon"),
+      radius: mm("The radius of the corners of a polygon")
+        .positive()
+        .optional(),
+      points: z
+        .number()
+        .int()
+        .min(3)
+        .optional()
+        .describe("The points of a star"),
+      outer: mm("The radius of the points of a star").positive().optional(),
+      inner: mm("The radius of the inner corners of a star")
+        .positive()
+        .optional(),
+      slit: mm("How long a slit of a hinge is").positive().optional(),
+      bridge: mm("How much material stays between two slits of a hinge")
+        .positive()
+        .optional(),
+      spacing: mm("How far the columns of slits of a hinge lie apart")
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, ...asked }) => {
+      const document = workspace.history.document;
+      const object = document.objects[objectId(document, id)] as DrawObject;
+      const generator = object.kind === "path" ? object.generator : undefined;
+      const names =
+        generator &&
+        SHAPE_NUMBERS[generator.type as keyof typeof SHAPE_NUMBERS];
+      if (!(generator && names)) {
+        throw new DocumentError(
+          `${object.name} is no polygon, star or hinge of numbers: update_object changes it, add_part and add_puzzle change a part.`,
+        );
+      }
+      if (object.locked === true || layerHolding(document, object.id).locked) {
+        throw new DocumentError(
+          `${object.name} is locked or lies on a locked layer: unlock it first.`,
+        );
+      }
+      const numbers = definedOf(asked);
+      const given = Object.keys(numbers);
+      const foreign = given.filter(
+        (name) => !(names as readonly string[]).includes(name),
+      );
+      if (given.length === 0 || foreign.length > 0) {
+        throw new DocumentError(
+          `${given.length === 0 ? "Name the numbers to change" : `A ${generator.type} has no ${foreign.join(", ")}`}: those of a ${generator.type} are ${names.join(", ")}.`,
+        );
+      }
+      const next = { ...generator, ...numbers } as Generator;
+      const problem = generatorProblem(next);
+      if (problem) {
+        throw new DocumentError(`The ${generator.type} is wrong: ${problem}.`);
+      }
+      const after = step(workspace, `Change the ${generator.type}`, [
+        {
+          type: "update-object",
+          id: object.id,
+          patch: { generator: next, d: generatorPath(next) },
+        },
+      ]);
+      return {
+        id: object.id,
+        type: generator.type,
+        numbers: Object.fromEntries(
+          names.map((name) => [name, (next as Record<string, unknown>)[name]]),
+        ),
+        ...boxAfter(after, [object.id]),
       };
     },
   }),
@@ -7021,18 +7140,46 @@ export const TOOLS: readonly Tool[] = [
     name: "measure_height",
     title: "Measure the height with the red dot",
     description:
-      "Measures the height of the material on the bed of the user's X1 with its red dot, at 1 to 9 points of the artboard in mm, as xTool Studio does: once the user lets the head move in a window of Promptline, the head goes to each point, measures roughly, raises the bed where the material lies low and measures precisely, then goes home and lowers the bed. A height counts from the red dot's zero, as xTool Studio shows it: 49.3 for 3 mm plywood on the honeycomb of an X1 as it came, not the thickness. The heights become one step of the history: the canvas marks each point with its height, and the overview camera's photos lie at their mean, the last one made straight again where the X1 still has it. Several points on warped material show how far it bends. Returns the heights and their mean, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+      "Measures the height of the material on the bed of the user's X1 with its red dot, at 1 to 9 points of the artboard in mm, as xTool Studio does: once the user lets the head move in a window of Promptline, the head goes to each point, measures roughly, raises the bed where the material lies low and measures precisely, then goes home and lowers the bed. A height counts from the red dot's zero, as xTool Studio shows it: 49.3 for 3 mm plywood on the honeycomb of an X1 as it came, not the thickness. The heights become one step of the history: the canvas marks each point with its height, and the overview camera's photos lie at their mean, the last one made straight again where the X1 still has it. Several points on warped material show how far it bends. Returns the heights and their mean, or that the user didn't let the head move. The user pairs the X1 in the window first. With forget, it forgets the heights measured for the document instead, as the button of the sheet of the devices does, without the X1: the next photos lie for the thickness of the material again.",
     input: {
       points: z
         .array(z.tuple([z.number(), z.number()]))
         .min(1)
         .max(MAX_HEIGHTS)
+        .optional()
         .describe(
           "The points to measure at, [x, y] in mm on the canvas, all on one plate, inside the material and away from its edges; the photo of the bed goes under that plate",
         ),
+      forget: z
+        .boolean()
+        .optional()
+        .describe("Forgets the heights measured for the document instead"),
     },
     readOnly: false,
-    run: async (workspace, { points }) => {
+    run: async (workspace, { points, forget }) => {
+      if (forget === true) {
+        const bed = workspace.history.document.bed;
+        if (points) {
+          throw new DocumentError(
+            "forget forgets the heights measured: name no points with it.",
+          );
+        }
+        if (!bed?.heights) {
+          throw new DocumentError(
+            "No height is measured for the document: there is nothing to forget.",
+          );
+        }
+        const { heights, ...rest } = bed;
+        step(workspace, "Forget the measured height", [
+          { type: "set-bed", bed: rest },
+        ]);
+        return { forgotten: heights.length };
+      }
+      if (!points) {
+        throw new DocumentError(
+          "Name the points to measure at, or forget the heights measured.",
+        );
+      }
       const laser = pairedLaser(workspace);
       const allowed =
         (await workspace.confirmMove?.({ kind: "measure" })) ?? false;
