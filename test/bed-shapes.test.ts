@@ -44,6 +44,7 @@ import {
   createDocument,
   DEFAULT_STYLE,
   type Document,
+  type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import {
@@ -705,6 +706,71 @@ describe("the tools of the chat", () => {
       async () => call(workspace, "outline_pieces", { pieces: [2] }),
       /2 is no number of a piece/,
     );
+  });
+
+  it("send no job to xTool Studio while a holder isn't kept free or a part lies on one", async () => {
+    const opened: number[] = [];
+    const base = documentOn();
+    // A part to cut right on the clamp at the top edge of the first piece.
+    const part: DrawObject = {
+      id: "part",
+      name: "Lid",
+      kind: "rect",
+      transform: [1, 0, 0, 1, 40, 12],
+      width: 20,
+      height: 20,
+      cornerRadius: 0,
+      style: DEFAULT_STYLE,
+      process: null,
+    } as DrawObject;
+    const history = new History({
+      ...base,
+      layers: base.layers.map((layer) => ({
+        ...layer,
+        process: "cut",
+        objects: ["part"],
+      })),
+      objects: { part },
+    });
+    const workspace: Workspace = {
+      history,
+      client: "Test agent",
+      changed: () => {},
+      openInXtool: async (plate) => {
+        opened.push(plate);
+        return true;
+      },
+    };
+    await assert.rejects(
+      async () => call(workspace, "open_in_xtool"),
+      /which no area keeps free: holder 1, holder 2\. Keep them free with reserve_area and holders: true first/,
+    );
+    await call(workspace, "reserve_area", { holders: true });
+    for (const each of [workspace, { ...workspace, machines: () => [] }]) {
+      await assert.rejects(
+        async () => call(each, "open_in_xtool"),
+        /Parts lie on an area kept free, such as a clamp, or nearer to it than 1 mm: Lid\. Move them off first/,
+      );
+    }
+    assert.deepEqual(opened, []);
+    // Moved off the clamp, the job goes.
+    history.commit({
+      label: "Move",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "part",
+          patch: { transform: [1, 0, 0, 1, 30, 60] },
+        },
+      ],
+    });
+    assert.deepEqual(await call(workspace, "open_in_xtool"), {
+      opened: true,
+      plate: 1,
+      plates: 1,
+    });
+    assert.deepEqual(opened, [0]);
   });
 
   it("find the material again on the photo under the drawing", async () => {

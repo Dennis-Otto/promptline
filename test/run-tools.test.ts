@@ -347,6 +347,136 @@ describe("run_tools", () => {
     assert.equal(changes.length, 0);
   });
 
+  it("goes on past a call that only reads and fails, which changed nothing, and says why", async () => {
+    const late = (thrown: Error) => ({
+      ...fakeTool("late_picture", () => {
+        throw thrown;
+      }),
+      readOnly: true,
+    });
+    const { space } = workspace();
+    const answer = (await runTools(
+      space,
+      {
+        label: "Move and look",
+        calls: [
+          { tool: "move_star", args: {} },
+          { tool: "late_picture" },
+          { tool: "move_again", args: {} },
+        ],
+      },
+      [
+        fakeTool("move_star", starMoved(10)),
+        late(new DocumentError("The window drew no picture.")),
+        fakeTool("move_again", starMoved(20)),
+      ],
+      isToolImage,
+    )) as RunAnswer;
+    assert.deepEqual(answer.results, [
+      { tool: "move_star", result: { moved: 10 } },
+      {
+        tool: "late_picture",
+        result: null,
+        failed: "The window drew no picture.",
+      },
+      { tool: "move_again", result: { moved: 20 } },
+    ]);
+    assert.equal(answer.steps, 1);
+    // A failure that is no refusal, or a reading call that changed the drawing, still
+    // takes all back.
+    for (const tool of [
+      late(new Error("Broken")),
+      {
+        ...fakeTool("late_picture", (changing) => {
+          starMoved(30)(changing);
+          throw new DocumentError("Too late.");
+        }),
+        readOnly: true,
+      },
+    ]) {
+      const again = workspace();
+      await assert.rejects(
+        runTools(
+          again.space,
+          { label: "Look", calls: [{ tool: "late_picture" }] },
+          [tool],
+          isToolImage,
+        ),
+        /Call 1 of 1, late_picture, failed/,
+      );
+      assert.equal(again.space.history.steps.length, 0);
+    }
+  });
+
+  it("keeps a layer that a call left empty until its end, for a later call to fill, and then takes it where it stays empty", async () => {
+    const { space, call } = workspace(createDocument());
+    const layers = space.history.document.layers.length;
+    await call("run_tools", {
+      label: "Holes",
+      calls: [
+        { tool: "add_layer", args: { name: "Holes", process: "cut" } },
+        {
+          tool: "add_shape",
+          args: {
+            kind: "rect",
+            x: 0,
+            y: 0,
+            width: 5,
+            height: 5,
+            layer: "holes",
+            name: "Hole 1",
+          },
+        },
+        { tool: "remove_objects", args: { ids: ["Hole 1"] } },
+        {
+          tool: "add_shape",
+          args: {
+            kind: "rect",
+            x: 9,
+            y: 9,
+            width: 5,
+            height: 5,
+            layer: "Holes",
+            name: "Hole 2",
+          },
+        },
+      ],
+    });
+    const holes = space.history.document.layers.find(
+      (layer) => layer.name === "Holes",
+    );
+    assert.equal(holes?.objects.length, 1);
+    assert.equal(space.history.steps.length, 1);
+    await call("run_tools", {
+      label: "Gone",
+      calls: [
+        { tool: "add_layer", args: { name: "Spare", process: "cut" } },
+        {
+          tool: "add_shape",
+          args: {
+            kind: "rect",
+            x: 0,
+            y: 0,
+            width: 5,
+            height: 5,
+            layer: "Spare",
+            name: "Spare 1",
+          },
+        },
+        { tool: "remove_objects", args: { ids: ["Spare 1"] } },
+      ],
+    });
+    assert.equal(space.history.document.layers.length, layers + 1);
+    assert.equal(
+      space.history.document.layers.some((layer) => layer.name === "Spare"),
+      false,
+    );
+    // One step, which undo takes back with the layer.
+    assert.equal(space.history.steps.length, 2);
+    space.history.undo();
+    assert.equal(space.history.document.layers.length, layers + 1);
+  });
+
   it("keeps a step that the user made meanwhile, its own steps around it each one step", async () => {
     let space: Workspace | null = null;
     const byHand = fakeTool("by_hand", async () => {

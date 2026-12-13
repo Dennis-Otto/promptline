@@ -707,7 +707,7 @@ async function steps(page, app) {
     });
     const added = await iconAgent.callTool({
       name: "add_icon",
-      arguments: { name: "Herz", size: 40 },
+      arguments: { icon: "Herz", name: "Herz innen", size: 40 },
     });
     await iconAgent.close();
     const foundIcons = JSON.parse(found.content[0].text).icons;
@@ -718,6 +718,7 @@ async function steps(page, app) {
       foundIcons[0]?.name === "heart" &&
         addedIcon.icon === "heart" &&
         heart?.kind === "path" &&
+        heart.name === "Herz innen" &&
         heart.style.fill === "#000000",
       `The agent's heart didn't come in: ${JSON.stringify({ foundIcons, addedIcon })}`,
     );

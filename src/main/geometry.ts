@@ -17,7 +17,7 @@ import type {
   GeometryRequest,
   PictureView,
 } from "../shared/geometry-request.ts";
-import { askPage, LATE, PAGE_TIMEOUT, type Unavailable } from "./page.ts";
+import { askPage, LATE, type Unavailable } from "./page.ts";
 import type { MakeUpForKerf } from "./project.ts";
 
 /** Asks the window; the step, null where nothing changes, or why the window can't. */
@@ -79,10 +79,17 @@ export type AskPicture = (
   view?: PictureView,
 ) => Promise<Uint8Array | Unavailable>;
 
+/**
+ * How long the page has to draw a picture, in milliseconds: one as it looks made in its
+ * material over a large photo of the bed takes it up to ten seconds, and pictures asked
+ * at once wait for each other.
+ */
+export const PICTURE_TIMEOUT = 30_000;
+
 export function pagePicture(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
-  timeout: number = PAGE_TIMEOUT,
+  timeout: number = PICTURE_TIMEOUT,
 ): AskPicture {
   const ask = askPage<
     { document: Document; dpi: number; look: boolean; view?: PictureView },

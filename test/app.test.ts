@@ -4325,6 +4325,56 @@ describe("the project of the app", () => {
     );
   });
 
+  it("gives back the pictures and the guides of a chat opened again, which its cards and the agent take", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-again-"));
+    const guide = path.join(folder, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
+    writeFileSync(
+      path.join(folder, "Box.promptline"),
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [{ type: "download", file: guide, name: "Box.pdf", size: 8 }],
+      }),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ["/opt/Promptline/promptline", "Box.promptline"],
+      folder,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    // Once the page is there, the project opens.
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    for (
+      let wait = 0;
+      wait < 1000 &&
+      (call("chat-log") as { entries: unknown[] }).entries.length === 0;
+      wait += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // The guide of the chat of before downloads again, as after a start of the app.
+    assert.equal(await call("chat-download", { file: guide }), "cancelled");
+  });
+
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
     for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {

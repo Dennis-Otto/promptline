@@ -26,6 +26,7 @@ import {
 import {
   type ChatAgent,
   type ChatLog,
+  chatFiles,
   datedDownloads,
   EMPTY_CHAT,
   type LoggedChip,
@@ -1765,6 +1766,11 @@ export function startApp(
         // The files of a chat of before with the time when each was made, which
         // tells the newest guide of a name from the others.
         chatLog = datedDownloads(log, fileMade);
+        // Its pictures and guides stay files of the chat, which the agent places or
+        // puts in a guide again and the user downloads, after a start of the app too.
+        for (const file of chatFiles(log)) {
+          attached.add(file);
+        }
         openTurn = null;
         told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
