@@ -9150,9 +9150,8 @@ export const TOOLS: readonly Tool[] = [
       const [, , , , x, y] = made.transform;
       return {
         id,
-        layer: (
-          after.layers.find((each) => each.objects.includes(id)) as Layer
-        ).id,
+        layer: (after.layers.find((each) => each.objects.includes(id)) as Layer)
+          .id,
         part: shape.part,
         framed: place?.framed ?? false,
         x,
