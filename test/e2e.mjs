@@ -373,7 +373,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -7713,10 +7713,33 @@ async function reviewSteps(page) {
   );
   await page.click("#check");
   await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
+  // The check runs a moment after the last change: until then the list may still
+  // name what the steps before left.
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelector("#check-list .finding")?.textContent ===
+        "2 part(s) lie on each other.",
+      null,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
   const listed = await page.textContent("#check-list .finding");
+  const lying =
+    listed === "2 part(s) lie on each other."
+      ? []
+      : await page.evaluate(async () => {
+          const shown = await window.app.document();
+          return shown.layers.flatMap((layer) =>
+            layer.objects.map(
+              (id) =>
+                `${id} (${shown.objects[id]?.kind}, ${layer.process}, plate count ${shown.plates ?? 1})`,
+            ),
+          );
+        });
   expect(
     listed === "2 part(s) lie on each other.",
-    `The check lists "${listed}".`,
+    `The check lists "${listed}"; the drawing holds ${JSON.stringify(lying)}.`,
   );
   await page.click("#check-list .finding");
   await page.waitForFunction(
@@ -8491,6 +8514,18 @@ async function bedUnderPlateSteps(page, command) {
   await page.evaluate(() =>
     window.app.edit("Remove the bed photo", [{ type: "set-bed", bed: null }]),
   );
+  // The third plate shown again and the sheet open, as the steps after expect them.
+  await page.click('#plate-bar [data-plate="2"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="2"][aria-pressed="true"]',
+  );
+  await command("devices");
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="back"]');
+  await page.waitForSelector('#laser-sheet[open] [data-laser="close"]');
 }
 
 async function platesSteps(page, app) {
@@ -8643,8 +8678,9 @@ async function platesSteps(page, app) {
       );
     globalThis.besideKept = dialog.showSaveDialog;
     globalThis.besideAsked = [];
-    dialog.showSaveDialog = async (options) => {
-      globalThis.besideAsked.push(options.title);
+    // With a window, the dialog takes it first and its options after it.
+    dialog.showSaveDialog = async (...given) => {
+      globalThis.besideAsked.push(given.at(-1)?.title);
       return {
         canceled: false,
         filePath: process
@@ -9791,15 +9827,16 @@ async function backgroundSteps(page, app) {
       `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
     );
   }
-  await page.evaluate(async () => {
+  const clearRefused = await page.evaluate(async () => {
     const shown = await window.app.document();
-    await window.app.edit("Clear the sticker", [
+    return window.app.edit("Clear the sticker", [
       ...Object.keys(shown.objects).map((id) => ({
         type: "remove-object",
         id,
       })),
     ]);
   });
+  expect(!clearRefused, `Clearing the sticker was refused: ${clearRefused}.`);
 }
 
 /**
@@ -12706,9 +12743,21 @@ async function chatPictureSteps(page, app) {
 function gifFramesIn(page, selector, ms) {
   return page.evaluate(
     async ({ selector, ms, colours }) => {
-      const context = document.querySelector(selector).getContext("2d");
+      // The canvas is looked for again at each step: a chat drawn anew brings a new
+      // one, which plays on where the old one was. A canvas not yet drawn counts not.
+      let canvas = null;
       const frame = () => {
-        const [r, g, b] = context.getImageData(10, 10, 1, 1).data;
+        const now = document.querySelector(selector);
+        if (now !== canvas) {
+          canvas = now;
+          return null;
+        }
+        const [r, g, b, a] = canvas
+          .getContext("2d")
+          .getImageData(10, 10, 1, 1).data;
+        if (a === 0) {
+          return null;
+        }
         const off = colours.map(
           ([cr, cg, cb]) => (cr - r) ** 2 + (cg - g) ** 2 + (cb - b) ** 2,
         );
@@ -12720,7 +12769,9 @@ function gifFramesIn(page, selector, ms) {
       await new Promise((resolve) => {
         const step = () => {
           const now = frame();
-          went += (now - last + colours.length) % colours.length;
+          if (now !== null && last !== null) {
+            went += (now - last + colours.length) % colours.length;
+          }
           last = now;
           if (performance.now() - start < ms) {
             requestAnimationFrame(step);
@@ -12758,6 +12809,55 @@ const GIF_COLOURS = [
  * and large in the viewer at the same tempo; the chat drawn anew plays on at once.
  */
 async function gifTempoSteps(page, app) {
+  // The run goes without motion, where an animation waits for Play.
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.click('[data-panel="chat"]');
+  const still = gifOf(
+    GIF_COLOURS.slice(0, 2).map((colour) => ({
+      pixels: Uint8Array.from({ length: 64 * 64 * 4 }, (_, at) =>
+        at % 4 === 3 ? 255 : colour[at % 4],
+      ),
+      time: 100,
+    })),
+    64,
+    64,
+  );
+  await app.evaluate(
+    ({ BrowserWindow }, url) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+        type: "views",
+        title: "Without motion",
+        pictures: [{ path: "e2e-still.gif", key: "e2e-still", url }],
+      });
+    },
+    `data:image/gif;base64,${Buffer.from(still).toString("base64")}`,
+  );
+  const waiting = "#messages .views:last-child";
+  await page.waitForSelector(`${waiting} canvas.view.gif-frame`, {
+    timeout: 10_000,
+  });
+  const resting = await page.$eval(waiting, (row) =>
+    row.querySelector(".gif-play")?.getAttribute("aria-label"),
+  );
+  const restingFrames = await gifFramesIn(
+    page,
+    `${waiting} canvas.view.gif-frame`,
+    600,
+  );
+  expect(
+    resting === "Play" && restingFrames === 0,
+    `Without motion, the animation waits as "${resting}" and played ${restingFrames} frames a second.`,
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  try {
+    await gifTempoMoving(page, app);
+  } finally {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  }
+}
+
+/** The tempo of an animated view, with motion, in the window and on the phone. */
+async function gifTempoMoving(page, app) {
   const width = 320;
   const height = 200;
   const gif = gifOf(
@@ -12945,6 +13045,7 @@ async function gifTempoSteps(page, app) {
     });
     await callTool(client, "wait_for_pictures", { job });
     phone = await pairPhone(page, app);
+    await phone.emulateMedia({ reducedMotion: "no-preference" });
     const tile = "#messages [data-slides] [data-picture]";
     await phone.waitForSelector(tile, { timeout: 15_000 });
     const key = await phone.$$eval(
@@ -12952,42 +13053,147 @@ async function gifTempoSteps(page, app) {
       (tiles) => tiles[tiles.length - 1].dataset.picture,
     );
     // The row of a view, as phone/view.ts writes it, which comes again each time the
-    // chat of the phone is drawn anew, as a view of the chat would.
+    // chat of the phone is drawn anew, as a view of the chat would. It is marked: the
+    // chat of the phone shows the views of the steps before as well.
     await phone.evaluate((key) => {
       const messages = document.querySelector("#messages");
-      const row = `<li class="message views"><p class="views-title">The bar goes round</p><button type="button" class="chat-picture view" data-picture="${key}" aria-label="View 1: The bar goes round"><img src="/api/picture?key=${encodeURIComponent(key)}" alt="" loading="lazy"></button></li>`;
+      const row = `<li class="message views" data-e2e="tempo"><p class="views-title">The bar goes round</p><button type="button" class="chat-picture view" data-picture="${key}" aria-label="View 1: The bar goes round"><img src="/api/picture?key=${encodeURIComponent(key)}" alt="" loading="lazy"></button></li>`;
+      // Put back, it shows again in the middle of the chat, as a user keeps it there.
       const ensure = () => {
-        if (!messages.querySelector(".message.views")) {
+        if (!messages.querySelector('.message.views[data-e2e="tempo"]')) {
           messages.insertAdjacentHTML("beforeend", row);
+          messages
+            .querySelector('.message.views[data-e2e="tempo"]')
+            .scrollIntoView({ block: "center" });
         }
       };
       new MutationObserver(ensure).observe(messages, { childList: true });
       ensure();
-      messages.querySelector(".message.views").scrollIntoView();
     }, key);
-    const small = "#messages .views .chat-picture canvas.gif-frame";
+    const tempoRow = '#messages .views[data-e2e="tempo"]';
+    const small = `${tempoRow} .chat-picture canvas.gif-frame`;
     await phone.waitForSelector(small, { timeout: 10_000 });
+    // A view plays while it shows: in the middle of the chat, as a user scrolls to it.
+    await phone.$eval(small, (canvas) =>
+      canvas.scrollIntoView({ block: "center" }),
+    );
+    await phone.waitForTimeout(200);
     const onPhone = await gifFramesIn(phone, small, 2000);
+    const howPhone =
+      onPhone > 8 && onPhone < 12
+        ? null
+        : await phone.evaluate(
+            async ({ small, colours }) => {
+              const seen = [];
+              let ticks = 0;
+              let canvas = null;
+              const start = performance.now();
+              await new Promise((done) => {
+                const step = () => {
+                  ticks += 1;
+                  const at = Math.round(performance.now() - start);
+                  const now = document.querySelector(small);
+                  if (now !== canvas) {
+                    canvas = now;
+                    const box = now?.getBoundingClientRect();
+                    seen.push([
+                      at,
+                      "canvas",
+                      document.querySelectorAll(small).length,
+                      box && [box.top, box.height, innerHeight].map(Math.round),
+                    ]);
+                  }
+                  if (now) {
+                    const [r, g, b] = now
+                      .getContext("2d")
+                      .getImageData(10, 10, 1, 1).data;
+                    const off = colours.map(
+                      ([cr, cg, cb]) =>
+                        (cr - r) ** 2 + (cg - g) ** 2 + (cb - b) ** 2,
+                    );
+                    const index = off.indexOf(Math.min(...off));
+                    if (seen.at(-1)?.[1] !== index) {
+                      seen.push([at, index]);
+                    }
+                  }
+                  if (performance.now() - start < 1000) {
+                    requestAnimationFrame(step);
+                  } else {
+                    done();
+                  }
+                };
+                requestAnimationFrame(step);
+              });
+              const row = document.querySelector(small)?.closest(".views");
+              const shown = document.querySelector(small);
+              const boxes = [];
+              for (
+                let each = shown?.parentElement;
+                each;
+                each = each.parentElement
+              ) {
+                const style = getComputedStyle(each);
+                if (
+                  /auto|scroll|hidden|clip/.test(style.overflowY) ||
+                  style.display === "none" ||
+                  style.visibility === "hidden"
+                ) {
+                  const box = each.getBoundingClientRect();
+                  boxes.push([
+                    `${each.tagName}#${each.id}.${[...each.classList].join(".")}`,
+                    style.overflowY,
+                    Math.round(box.top),
+                    Math.round(box.bottom),
+                    each.scrollTop,
+                    each.scrollHeight,
+                    each.clientHeight,
+                  ]);
+                }
+              }
+              const box = shown?.getBoundingClientRect();
+              const over = box
+                ? document.elementFromPoint(box.left + 10, box.top + 10)
+                : null;
+              return {
+                boxes,
+                over: over
+                  ? `${over.tagName}#${over.id}.${[...over.classList].join(".")}`
+                  : null,
+                body: document.body.className,
+                ticks,
+                seen,
+                visible: document.visibilityState,
+                still: matchMedia("(prefers-reduced-motion: reduce)").matches,
+                play: row
+                  ?.querySelector(".gif-play")
+                  ?.getAttribute("aria-label"),
+                factor: row?.querySelector(".gif-factor")?.textContent,
+                rows: document.querySelectorAll("#messages .views").length,
+                src: row?.querySelector("img")?.getAttribute("src"),
+              };
+            },
+            { small, colours: GIF_COLOURS },
+          );
     expect(
-      onPhone > 8 && onPhone < 12,
-      `The phone plays the view ${onPhone} frames a second at 1×, not 10.`,
+      howPhone === null,
+      `The phone plays the view ${onPhone} frames a second at 1×, not 10: ${JSON.stringify(howPhone)}.`,
     );
-    const slider = await phone
-      .locator("#messages .views .gif-speed")
-      .boundingBox();
-    await phone.mouse.click(
-      slider.x + slider.width - 3,
-      slider.y + slider.height / 2,
-    );
+    const slider = phone.locator(`${tempoRow} .gif-speed`);
+    const sliderBox = await slider.boundingBox();
+    await slider.click({
+      position: { x: sliderBox.width - 3, y: sliderBox.height / 2 },
+    });
     const phoneFast = await gifFramesIn(phone, small, 2000);
+    const tapped = await phone.evaluate(
+      (row) => ({
+        factor: document.querySelector(`${row} .gif-factor`)?.textContent,
+        viewer: document.querySelector("#viewer").open,
+      }),
+      tempoRow,
+    );
     expect(
-      (await phone.$eval(
-        "#messages .views .gif-factor",
-        (each) => each.textContent,
-      )) === "4×" &&
-        phoneFast > 32 &&
-        !(await phone.evaluate(() => document.querySelector("#viewer").open)),
-      `A tap on the phone's slider played ${phoneFast} frames a second, or opened the viewer.`,
+      tapped.factor === "4×" && phoneFast > 32 && !tapped.viewer,
+      `A tap on the phone's slider played ${phoneFast} frames a second: ${JSON.stringify(tapped)}.`,
     );
     await phone.click(small);
     await phone.waitForSelector(
@@ -13008,17 +13214,16 @@ async function gifTempoSteps(page, app) {
     );
     await phone.click(".viewer-close");
     // The chat drawn anew plays on at once, at its tempo.
-    const again = await phone.evaluate(async () => {
-      const messages = document.querySelector("#messages");
-      const canvas = messages.querySelector(".views canvas");
-      messages.querySelector(".message.views").remove();
+    const again = await phone.evaluate(async (row) => {
+      const canvas = document.querySelector(`${row} canvas`);
+      document.querySelector(row).remove();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const next = messages.querySelector(".views canvas");
+      const next = document.querySelector(`${row} canvas`);
       return {
         anew: Boolean(next) && next !== canvas,
-        factor: messages.querySelector(".views .gif-factor")?.textContent,
+        factor: document.querySelector(`${row} .gif-factor`)?.textContent,
       };
-    });
+    }, tempoRow);
     expect(
       again.anew && again.factor === "4×",
       `The chat of the phone drawn anew shows the view as ${JSON.stringify(again)}.`,
@@ -15229,10 +15434,12 @@ async function inlaySteps(page, app) {
     const [one, two] = [
       ...document.querySelectorAll("#plate-tags .plate-tag"),
     ].map((tag) => tag.getBoundingClientRect().left);
+    // The space beside a plate is a tenth of its width, at least 20 mm, by 5 mm.
+    const across = Math.max(20, Math.round(artboard.width / 10 / 5) * 5);
     const plateRight =
       two === undefined
         ? Number.POSITIVE_INFINITY
-        : two + ((two - one) * artboard.width) / (artboard.width + 20);
+        : two + ((two - one) * artboard.width) / (artboard.width + across);
     // Each label of a setting shows whole, without being cut short.
     const cut = [...form.querySelectorAll(".setting > span:first-child")]
       .filter((label) => label.scrollWidth > label.clientWidth + 1)
@@ -15335,7 +15542,10 @@ async function inlaySteps(page, app) {
     const groups = Object.values(shown.groups ?? {}).filter(
       (group) => group.inlay,
     );
-    const stride = shown.artboard.width + 20;
+    // The second plate begins a tenth of the width beside the first, at least 20 mm.
+    const stride =
+      shown.artboard.width +
+      Math.max(20, Math.round(shown.artboard.width / 10 / 5) * 5);
     const inserts = groups.filter((group) => group.inlay.part === "insert");
     return {
       looks: globalThis.inlayLooks,
