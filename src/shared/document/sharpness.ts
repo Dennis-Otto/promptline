@@ -5,8 +5,9 @@
  * print of the O1. The inspector warns of a picture that is too coarse and offers to
  * make it larger, and the check of the design lists it.
  */
+import { pictureSize } from "./image.ts";
 import { isO1, MACHINES } from "./machines.ts";
-import type { Document, Picture } from "./model.ts";
+import { type Document, type Picture, processOf } from "./model.ts";
 
 /** The pixels per inch that a print of the O1 needs for a sharp picture. */
 export const PRINT_DPI = 300;
@@ -45,7 +46,10 @@ export function srcPixels(
   const head = src.slice(comma + 1, comma + 1 + 96_000);
   const read = (data: string) =>
     size(Uint8Array.from(atob(data), (char) => char.charCodeAt(0)));
-  return read(head.slice(0, head.length - (head.length % 4))) ?? read(src.slice(comma + 1));
+  return (
+    read(head.slice(0, head.length - (head.length % 4))) ??
+    read(src.slice(comma + 1))
+  );
 }
 
 /**
@@ -84,4 +88,24 @@ export function pictureSharpness(
     factor: coarse ? (dpi * 2 >= needed * COARSE_SHARE ? 2 : 4) : 1,
     print,
   };
+}
+
+/**
+ * How sharp a picture of the drawing is, by its id: its own pixels, before an
+ * engraving made them into dots, at its size and for the process of its layer; null
+ * for anything else.
+ */
+export function objectSharpness(
+  document: Document,
+  id: string,
+): Sharpness | null {
+  const picture = document.objects[id];
+  return picture?.kind === "image"
+    ? pictureSharpness(
+        document,
+        picture,
+        processOf(document, id),
+        srcPixels(picture.original ?? picture.src, pictureSize),
+      )
+    : null;
 }

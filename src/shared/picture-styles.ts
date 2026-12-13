@@ -68,7 +68,9 @@ const MODULE_WORDS: Readonly<Record<StyleModule, string>> = {
 };
 
 /** The material of a drawing, as its name or id reads, where it is one that a style knows. */
-export function styleMaterialOf(name: string | undefined): StyleMaterial | null {
+export function styleMaterialOf(
+  name: string | undefined,
+): StyleMaterial | null {
   const words = (name ?? "").toLowerCase();
   if (
     /wood|holz|plywood|sperrholz|birch|birke|walnut|nuss|maple|ahorn|mdf|bamboo|bambus|oak|eiche|cherry|kirsch|pine|kiefer|basswood|linde/.test(

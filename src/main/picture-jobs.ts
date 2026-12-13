@@ -180,7 +180,12 @@ export class PictureJobs {
       } else {
         this.#tell(
           "files" in made
-            ? { type: "picture-job", id, state: "done", count: made.files.length }
+            ? {
+                type: "picture-job",
+                id,
+                state: "done",
+                count: made.files.length,
+              }
             : { type: "picture-job", id, state: "failed", why: made.why },
         );
       }

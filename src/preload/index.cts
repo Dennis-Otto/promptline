@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld("app", {
     ): Promise<unknown> =>
         ipcRenderer.invoke("depth-map", { id, method, invert }),
     depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
+    upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
+    upscalePicture: (id: string, factor?: number): Promise<unknown> =>
+        ipcRenderer.invoke("upscale-picture", { id, factor }),
     // An inlay that the page made, its inserts nested beside the main process.
     inlay: (label: string, operations: readonly unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("inlay", { label, operations }),
@@ -121,13 +124,13 @@ contextBridge.exposeInMainWorld("app", {
     cancelPictures: (job: string): Promise<boolean> =>
         ipcRenderer.invoke("picture-cancel", job),
     regionEdit: (ask: {
-      file: string;
-      mask: Uint8Array;
-      prompt: string;
+        file: string;
+        mask: Uint8Array;
+        prompt: string;
     }): Promise<{ job: string } | { problem: string }> =>
-      ipcRenderer.invoke("region-edit", ask),
+        ipcRenderer.invoke("region-edit", ask),
     styleReference: (change: unknown): Promise<boolean> =>
-      ipcRenderer.invoke("style-reference", change),
+        ipcRenderer.invoke("style-reference", change),
     // A file of the chat, such as a guide or a picture, saved where the user chooses.
     downloadFile: (asked: {
         file?: string;

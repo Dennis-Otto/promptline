@@ -21,6 +21,7 @@ import {
   narrowSpots,
   type PartLine,
 } from "./fabrication.ts";
+import { pictureSize } from "./image.ts";
 import { type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import {
@@ -33,6 +34,7 @@ import {
   withOnly,
   withoutHelpers,
 } from "./model.ts";
+import { pictureSharpness, srcPixels } from "./sharpness.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -53,6 +55,7 @@ export const FINDINGS = [
   "text",
   "no-process",
   "hidden",
+  "coarse",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -107,6 +110,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   text: "warning",
   "no-process": "info",
   hidden: "info",
+  coarse: "warning",
 };
 
 /**
@@ -608,6 +612,25 @@ export function checkReport(
         continue;
       }
       processes.set(object.id, process);
+      // A picture with fewer pixels than its size and process need engraves or prints
+      // blurred: the inspector makes it sharp.
+      if (object.kind === "image") {
+        const sharp = pictureSharpness(
+          document,
+          object,
+          process,
+          srcPixels(object.original ?? object.src, pictureSize),
+        );
+        if (sharp?.coarse) {
+          later.push({
+            kind: "coarse",
+            key: findingKey("coarse", [object.id]),
+            ids: [object.id],
+            at: boxed(object),
+            size: sharp.dpi,
+          });
+        }
+      }
       // Its outlines on the artboard, read once for every check of it.
       const placed = placedLines(object);
       // A part is a group, or an object to cut alone; an engraving or a score of no

@@ -109,6 +109,8 @@ export interface McpOptions {
   readonly depthModel?: Workspace["depthModel"];
   readonly pictureModel?: Workspace["pictureModel"];
   readonly showDepth?: Workspace["showDepth"];
+  /** The model that makes pictures sharp, for upscale_picture. */
+  readonly upscaleModel?: Workspace["upscaleModel"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -161,6 +163,8 @@ export const PICTURE_INSTRUCTIONS = [
   "Pictures: where generate_pictures makes several, the chat shows them as a slideshow and the user chooses one; don't choose one yourself, and don't place or use any of them before the user chose, unless the user told you to choose, such as \"take the best\". Say that they come in the chat, and end the turn.",
   "A choice comes as a message of the user that names the picture, its number and its file: go on with it at once, with what the user asked the pictures for, and don't ask which one again.",
   "To look at a picture of the chat, a new one, the one chosen or one that the user sent, use show_pictures with its path; don't read its file, which may lie outside your folder, and don't place it on the drawing only to see it.",
+  "Drafts come one by one, each as soon as it is there, and the slideshow grows; the user may cancel a job under the chat, and cancel_pictures cancels one where the user asks. Under the chat the user chooses a style for the laser and Without background, which generate_pictures takes unless you give style or transparent; give them only where the user asks for something else. The format follows place, the part or the picture to start from; give format where the user asks for one. The first picture that the user chooses becomes the style of the project, which later pictures take, so that all of a piece looks alike: style_reference false leaves it out for a picture that should look different, and set_style_reference changes it where the user asks.",
+  "To change one detail of a picture, such as other eyes or a word on a sign, use change_picture_region with the spot as a box, not generate_pictures: the rest stays exactly as it was. Where check_design or the inspector says that a picture is too coarse for its size, offer upscale_picture, which makes it larger and sharp in a few minutes; don't make it larger without the user's word.",
   "A picture on a part, such as a realistic texture of metal or wood, or a photo on one side of a model: generate_pictures with the part of list_parts in from, which Promptline draws framed as the picture to start from, then, once the user chose, put_picture_on_part with that picture and the part: it lies exactly over the part, cut to its outline, so that nothing of it reaches the parts beside it, and the laser engraves it. Any picture goes onto a part or a closed shape so. The pictures that your tools show you, such as those of render_preview and show_3d, are files of the chat too, by the paths that they name, which generate_pictures takes in from.",
 ].join("\n");
 
@@ -324,6 +328,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       depthModel: options.depthModel,
       pictureModel: options.pictureModel,
       showDepth: options.showDepth,
+      upscaleModel: options.upscaleModel,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

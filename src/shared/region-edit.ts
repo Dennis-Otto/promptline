@@ -19,7 +19,11 @@ export const MARK: readonly [number, number, number] = [255, 0, 255];
  * where it is opaque everywhere, its brightness, so that a white brush on black is
  * one too; made as large as the picture where it is not.
  */
-export function regionOf(mask: Pixels, width: number, height: number): Float32Array {
+export function regionOf(
+  mask: Pixels,
+  width: number,
+  height: number,
+): Float32Array {
   const sized =
     mask.width === width && mask.height === height
       ? mask
@@ -41,6 +45,55 @@ export function regionOf(mask: Pixels, width: number, height: number): Float32Ar
           (rgba[at + 2] as number)) /
         765
       : (rgba[at + 3] as number) / 255;
+  }
+  return weight;
+}
+
+/** A box in shares of a picture's width and height, from its top left. */
+export interface RegionShare {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * The region of a box, as the agent names one: full weight inside it, a rectangle, or
+ * the ellipse in it where round, and nothing outside.
+ */
+export function boxRegion(
+  width: number,
+  height: number,
+  box: RegionShare,
+  round = false,
+): Float32Array {
+  const weight = new Float32Array(width * height);
+  const left = box.x * width;
+  const top = box.y * height;
+  const right = (box.x + box.width) * width;
+  const bottom = (box.y + box.height) * height;
+  const middleX = (left + right) / 2;
+  const middleY = (top + bottom) / 2;
+  const radiusX = (right - left) / 2;
+  const radiusY = (bottom - top) / 2;
+  for (let y = 0; y < height; y += 1) {
+    const centreY = y + 0.5;
+    for (let x = 0; x < width; x += 1) {
+      const centreX = x + 0.5;
+      const inside = round
+        ? radiusX > 0 &&
+          radiusY > 0 &&
+          ((centreX - middleX) / radiusX) ** 2 +
+            ((centreY - middleY) / radiusY) ** 2 <=
+            1
+        : centreX >= left &&
+          centreX < right &&
+          centreY >= top &&
+          centreY < bottom;
+      if (inside) {
+        weight[y * width + x] = 1;
+      }
+    }
   }
   return weight;
 }
@@ -106,12 +159,18 @@ export function resized(pixels: Pixels, width: number, height: number): Pixels {
   const scaleX = pixels.width / width;
   const scaleY = pixels.height / height;
   for (let y = 0; y < height; y += 1) {
-    const fy = Math.min(pixels.height - 1, Math.max(0, (y + 0.5) * scaleY - 0.5));
+    const fy = Math.min(
+      pixels.height - 1,
+      Math.max(0, (y + 0.5) * scaleY - 0.5),
+    );
     const y0 = Math.floor(fy);
     const y1 = Math.min(pixels.height - 1, y0 + 1);
     const dy = fy - y0;
     for (let x = 0; x < width; x += 1) {
-      const fx = Math.min(pixels.width - 1, Math.max(0, (x + 0.5) * scaleX - 0.5));
+      const fx = Math.min(
+        pixels.width - 1,
+        Math.max(0, (x + 0.5) * scaleX - 0.5),
+      );
       const x0 = Math.floor(fx);
       const x1 = Math.min(pixels.width - 1, x0 + 1);
       const dx = fx - x0;
@@ -153,7 +212,8 @@ export function composited(
     for (let channel = 0; channel < 4; channel += 1) {
       const at = pixel * 4 + channel;
       out[at] = Math.round(
-        (original.rgba[at] as number) * (1 - w) + (fresh.rgba[at] as number) * w,
+        (original.rgba[at] as number) * (1 - w) +
+          (fresh.rgba[at] as number) * w,
       );
     }
   }
@@ -164,7 +224,11 @@ export function composited(
  * The mask of the API of OpenAI for an edit: as large as the picture, clear where it
  * may change, the region, and opaque elsewhere.
  */
-export function apiMask(region: Float32Array, width: number, height: number): Pixels {
+export function apiMask(
+  region: Float32Array,
+  width: number,
+  height: number,
+): Pixels {
   const rgba = new Uint8Array(width * height * 4);
   for (let pixel = 0; pixel < region.length; pixel += 1) {
     rgba[pixel * 4 + 3] = (region[pixel] as number) > 0 ? 0 : 255;
@@ -184,7 +248,9 @@ export function markedRegion(original: Pixels, region: Float32Array): Pixels {
     }
     for (let channel = 0; channel < 3; channel += 1) {
       const at = pixel * 4 + channel;
-      rgba[at] = Math.round(((rgba[at] as number) + (MARK[channel] as number)) / 2);
+      rgba[at] = Math.round(
+        ((rgba[at] as number) + (MARK[channel] as number)) / 2,
+      );
     }
     rgba[pixel * 4 + 3] = 255;
   }
@@ -199,7 +265,12 @@ export function regionBox(
   region: Float32Array,
   width: number,
 ): { x: number; y: number; width: number; height: number } | null {
-  let [left, top, right, bottom] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, -1, -1];
+  let [left, top, right, bottom] = [
+    Number.POSITIVE_INFINITY,
+    Number.POSITIVE_INFINITY,
+    -1,
+    -1,
+  ];
   const height = region.length / width;
   for (let pixel = 0; pixel < region.length; pixel += 1) {
     if ((region[pixel] as number) > 0) {

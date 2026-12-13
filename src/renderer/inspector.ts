@@ -118,6 +118,7 @@ import type { Price } from "../shared/document/price.ts";
 import { partsOf } from "../shared/document/refs.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { nameOf } from "../shared/document/scale.ts";
+import { objectSharpness } from "../shared/document/sharpness.ts";
 import {
   isSingleLine,
   SINGLE_LINE_FAMILIES,
@@ -373,6 +374,12 @@ export interface Inspection {
   readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
   readonly hint?: string;
+  /** A warning above the buttons, such as a picture too coarse for its size, with the button that helps. */
+  readonly warning?: {
+    readonly text: string;
+    readonly act: string;
+    readonly label: string;
+  };
   /** The font of a text, which its button shows and its list changes. */
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
@@ -1437,6 +1444,20 @@ function inspectPlain(
       ...(object.generated
         ? { hint: generatedText(object.generated, text) }
         : {}),
+      // Too coarse for its size and process: a warning, and the button that makes it sharp.
+      ...((sharp) =>
+        sharp?.coarse
+          ? {
+              warning: {
+                text: text(
+                  sharp.print ? "sharpness.coarsePrint" : "sharpness.coarse",
+                  { dpi: sharp.dpi, needed: sharp.needed },
+                ),
+                act: `upscale:${sharp.factor}`,
+                label: text("sharpness.upscale", { factor: sharp.factor }),
+              },
+            }
+          : {})(objectSharpness(document, object.id)),
       actions: [
         ...(["none", ...RASTER_MODES] as const).map((mode) => ({
           act: `raster:${mode}`,
@@ -1921,6 +1942,9 @@ export function inspectorHtml(
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";
+  const warning = inspection.warning
+    ? `<div class="inspector-warning" role="status"><p class="inspector-warning-text">${escapeHtml(inspection.warning.text)}</p><button type="button" class="inspector-warning-button" data-act="${escapeHtml(inspection.warning.act)}">${escapeHtml(inspection.warning.label)}</button></div>`
+    : "";
   const parameters = inspection.parameters
     ? parametersHtml(inspection.parameters, text)
     : "";
@@ -1933,6 +1957,7 @@ export function inspectorHtml(
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
+    warning +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)

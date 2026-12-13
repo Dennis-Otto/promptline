@@ -391,7 +391,8 @@ export function actionOf(raw: unknown): PhoneAction | null {
     }
     case "picture-style": {
       const { style, clear } = raw as { style?: unknown; clear?: unknown };
-      return (style === "" || isPictureStyle(style)) && typeof clear === "boolean"
+      return (style === "" || isPictureStyle(style)) &&
+        typeof clear === "boolean"
         ? { type: "picture-style", style, clear }
         : null;
     }

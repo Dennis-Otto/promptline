@@ -54,7 +54,9 @@ export function regionSheetHtml(text: Text): string {
     ),
   ).join("");
   const widths = REGION_WIDTHS.map((width, at) => {
-    const name = escapeHtml(text(WIDTH_NAMES[at] as (typeof WIDTH_NAMES)[number]));
+    const name = escapeHtml(
+      text(WIDTH_NAMES[at] as (typeof WIDTH_NAMES)[number]),
+    );
     return `<button type="button" class="sketch-button" data-region-width="${width}" title="${name}" aria-label="${name}" aria-pressed="${at === 1}"><span class="sketch-dot sketch-dot-${at + 1}"></span></button>`;
   }).join("");
   const prompt = escapeHtml(text("region.prompt"));

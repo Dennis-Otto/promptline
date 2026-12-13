@@ -129,7 +129,10 @@ function sources(request: PictureRequest, marked: boolean): string[] {
   }
   const original = pngUrl(encodePng(region.original));
   return marked
-    ? [original, pngUrl(encodePng(markedRegion(region.original, region.region)))]
+    ? [
+        original,
+        pngUrl(encodePng(markedRegion(region.original, region.region))),
+      ]
     : [original];
 }
 
@@ -212,7 +215,11 @@ function draftCount(count: number): number {
  * into that region alone, so that the rest is the picture as it was. Its file, which
  * may be a new one beside it; null for an edit whose picture can't be read.
  */
-function finished(file: string, request: PictureRequest, host: PictureHost): string | null {
+function finished(
+  file: string,
+  request: PictureRequest,
+  host: PictureHost,
+): string | null {
   if (!request.clear && !request.region) {
     return file;
   }
@@ -240,7 +247,10 @@ function finished(file: string, request: PictureRequest, host: PictureHost): str
   if (made === pixels) {
     return file;
   }
-  const out = file.replace(/(\.[a-z]+)?$/i, request.region ? "-region.png" : "-clear.png");
+  const out = file.replace(
+    /(\.[a-z]+)?$/i,
+    request.region ? "-region.png" : "-clear.png",
+  );
   writeFileSync(out, encodePng(made), { mode: 0o600 });
   return out;
 }
@@ -277,7 +287,9 @@ async function drafts(
         return done ? [done] : [];
       });
       if (files.length === 0) {
-        return { why: "The new picture couldn't be laid into the region: it is no PNG." };
+        return {
+          why: "The new picture couldn't be laid into the region: it is no PNG.",
+        };
       }
       all.push(...files);
       if (run) {
@@ -315,22 +327,27 @@ export async function chatPictures(
   // edit of a region, the picture and the picture with the region marked, as image_gen
   // takes no mask.
   const references = referenceFiles(folder, sources(request, true));
-  return drafts(host, request, run, originOf(request, "chatgpt"), (number, of) =>
-    generatePictures(
-      (args) => spawn(args, program),
-      {
-        prompt: promptOf(request, true),
-        count: 1,
-        references,
-        shape: request.shape,
-        clear: request.clear,
-        draft: { number, of },
-      },
-      folder,
-      host.home,
-      undefined,
-      run?.signal,
-    ),
+  return drafts(
+    host,
+    request,
+    run,
+    originOf(request, "chatgpt"),
+    (number, of) =>
+      generatePictures(
+        (args) => spawn(args, program),
+        {
+          prompt: promptOf(request, true),
+          count: 1,
+          references,
+          shape: request.shape,
+          clear: request.clear,
+          draft: { number, of },
+        },
+        folder,
+        host.home,
+        undefined,
+        run?.signal,
+      ),
   );
 }
 
@@ -355,7 +372,9 @@ export async function keyPictures(
   const region = request.region;
   // An edit of a region goes with its mask, which the API takes.
   const mask = region
-    ? encodePng(apiMask(region.region, region.original.width, region.original.height))
+    ? encodePng(
+        apiMask(region.region, region.original.width, region.original.height),
+      )
     : undefined;
   const from = sources(request, false);
   const shape = request.shape;
@@ -413,17 +432,26 @@ export async function standInPictures(
     { mode: 0o600 },
   );
   const { name, ext } = path.parse(file);
-  return drafts(host, request, run, originOf(request, "stand-in"), async (number) => {
-    const copy = path.join(folder, number === 1 ? `${name}${ext}` : `${name}-${number}${ext}`);
-    try {
-      copyFileSync(file, copy);
-    } catch {
-      return {
-        why: `The picture ${file} that stands in for the picture model isn't there.`,
-      };
-    }
-    return { files: [copy] };
-  });
+  return drafts(
+    host,
+    request,
+    run,
+    originOf(request, "stand-in"),
+    async (number) => {
+      const copy = path.join(
+        folder,
+        number === 1 ? `${name}${ext}` : `${name}-${number}${ext}`,
+      );
+      try {
+        copyFileSync(file, copy);
+      } catch {
+        return {
+          why: `The picture ${file} that stands in for the picture model isn't there.`,
+        };
+      }
+      return { files: [copy] };
+    },
+  );
 }
 
 /**
@@ -431,7 +459,11 @@ export async function standInPictures(
  * asked for, which goes with it onto the artboard: in the slideshow of their job,
  * where they belong to one.
  */
-function shown(host: PictureHost, files: readonly string[], job?: string): void {
+function shown(
+  host: PictureHost,
+  files: readonly string[],
+  job?: string,
+): void {
   host.show(
     files.map((file) => ({
       path: file,

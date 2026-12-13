@@ -4761,7 +4761,9 @@ body.resizing-sidebar {
   box-shadow: inset 0 0 0 0.5px rgb(128 128 128 / 50%);
 }
 
-:is(#sketch-sheet, #region-sheet) .sketch-button[aria-pressed="true"] .sketch-swatch {
+:is(#sketch-sheet, #region-sheet)
+  .sketch-button[aria-pressed="true"]
+  .sketch-swatch {
   box-shadow:
     0 0 0 2px var(--material-solid),
     0 0 0 3.5px var(--accent);
@@ -4901,8 +4903,11 @@ body.resizing-sidebar {
   margin-top: 4px;
 }
 
-.slideshow[data-chosen]:not(.open) .slide-after,
 .slideshow.picked .slide-after {
+  display: flex;
+}
+
+.slideshow[data-chosen]:not(.open) .slide-after {
   display: flex;
 }
 
@@ -6632,7 +6637,9 @@ body.thinking .quick-actions {
   color: var(--accent);
 }
 
-.chat-models [hidden] {
+#picture-style[hidden],
+#picture-clear[hidden],
+#style-reference[hidden] {
   display: none;
 }
 
@@ -6648,14 +6655,14 @@ body.thinking .quick-actions {
   background: var(--material-solid);
 }
 
-.chat-models .style-reference img {
+.chat-models .style-reference-picture {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.chat-models .style-reference.off img {
+.chat-models .style-reference.off .style-reference-picture {
   opacity: 0.35;
   filter: grayscale(1);
 }
@@ -8635,4 +8642,29 @@ button.live-camera[aria-pressed="true"] {
 #panel-chat .chat-to-end .lucide-arrow-down {
   width: 16px;
   height: 16px;
+}
+
+/* A picture too coarse for its size: what it lacks, and the button that makes it sharp. */
+.inspector-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #ff9f0a 14%, transparent);
+  font-size: 12px;
+}
+
+.inspector-warning .inspector-warning-text {
+  margin: 0;
+}
+
+.inspector-warning .inspector-warning-button {
+  align-self: flex-start;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: white;
 }

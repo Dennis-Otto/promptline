@@ -1829,13 +1829,13 @@ body[data-paired="false"] .tabs {
   border-radius: 10px;
   background: var(--bg);
 }
-.style-reference img {
+.style-reference-picture {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.style-reference.off img {
+.style-reference.off .style-reference-picture {
   opacity: 0.35;
   filter: grayscale(1);
 }

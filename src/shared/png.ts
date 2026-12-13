@@ -64,10 +64,7 @@ const SAMPLES: Readonly<Record<number, number>> = {
 
 /** The pixels of a PNG, or null where it is none, is broken or of a kind that this doesn't read. */
 export function decodePng(bytes: Uint8Array): Pixels | null {
-  if (
-    bytes.length < 8 ||
-    !SIGNATURE.every((byte, at) => bytes[at] === byte)
-  ) {
+  if (bytes.length < 8 || !SIGNATURE.every((byte, at) => bytes[at] === byte)) {
     return null;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -120,7 +117,9 @@ export function decodePng(bytes: Uint8Array): Pixels | null {
   ) {
     return null;
   }
-  const joined = new Uint8Array(data.reduce((sum, each) => sum + each.length, 0));
+  const joined = new Uint8Array(
+    data.reduce((sum, each) => sum + each.length, 0),
+  );
   let offset = 0;
   for (const each of data) {
     joined.set(each, offset);
@@ -168,9 +167,12 @@ export function decodePng(bytes: Uint8Array): Pixels | null {
   // A single colour that is clear, of grey or RGB, as tRNS gives it in 16 bits each.
   const key =
     clear && (type === 0 || type === 2)
-      ? Array.from({ length: samples }, (_, index) =>
-          (((clear[index * 2] as number) << 8) | (clear[index * 2 + 1] as number)) >>
-          (depth === 16 ? 8 : 0),
+      ? Array.from(
+          { length: samples },
+          (_, index) =>
+            (((clear[index * 2] as number) << 8) |
+              (clear[index * 2 + 1] as number)) >>
+            (depth === 16 ? 8 : 0),
         )
       : null;
   const rgba = new Uint8Array(width * height * 4);
@@ -197,7 +199,7 @@ export function decodePng(bytes: Uint8Array): Pixels | null {
         ? sample(pixel, 1)
         : type === 6
           ? sample(pixel, 3)
-          : key && key.every((value, index) => sample(pixel, index) === value)
+          : key?.every((value, index) => sample(pixel, index) === value)
             ? 0
             : 255;
   }
@@ -236,7 +238,8 @@ export function encodePng(pixels: Pixels): Uint8Array<ArrayBuffer> {
         const value = rgba[row + x] as number;
         const left = x >= 4 ? (rgba[row + x - 4] as number) : 0;
         const up = y > 0 ? (rgba[row - stride + x] as number) : 0;
-        const corner = y > 0 && x >= 4 ? (rgba[row - stride + x - 4] as number) : 0;
+        const corner =
+          y > 0 && x >= 4 ? (rgba[row - stride + x - 4] as number) : 0;
         const predicted =
           filter === 1
             ? left

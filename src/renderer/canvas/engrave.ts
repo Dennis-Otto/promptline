@@ -56,6 +56,7 @@ import {
   type VectorizeMode,
   vectorized,
 } from "../../shared/document/vectorize.ts";
+import type { Pixels as PicturePixels } from "../../shared/png.ts";
 import type { DepthPixels, EstimateDepth } from "../depth.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Dither } from "./ditherer.ts";
@@ -243,6 +244,29 @@ export function clearedPicture(
     ? engravedUrl(kit, cleared.rgba, made.width, made.height)
     : null;
   return cleared && src ? { src, share: cleared.share } : null;
+}
+
+/**
+ * The pixels of a picture as it came, before an engraving, at its own size, in RGBA on
+ * nothing; null where CanvasKit can't read it.
+ */
+export function ownPixels(kit: Kit, picture: Picture): PicturePixels | null {
+  let own = { width: 1, height: 1 };
+  const rgba = picturePixels(
+    kit,
+    picture,
+    (size) => {
+      own = size;
+      return size;
+    },
+    false,
+  );
+  return rgba ? { width: own.width, height: own.height, rgba } : null;
+}
+
+/** Pixels in RGBA as a data URL of PNG; null where CanvasKit can't. */
+export function pixelsUrl(kit: Kit, pixels: PicturePixels): string | null {
+  return engravedUrl(kit, pixels.rgba, pixels.width, pixels.height);
 }
 
 /**

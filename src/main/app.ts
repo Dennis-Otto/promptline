@@ -142,7 +142,7 @@ import {
 import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
 import { confirmBounds, windowConfirms } from "./confirm.ts";
 import { makeDepthMap } from "./depth-maps.ts";
-import { DepthModel, depthModelSpec } from "./depth-model.ts";
+import { DepthModel, depthModelSpec, diskFiles } from "./depth-model.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { DocumentFeed } from "./document-feed.ts";
 import {
@@ -190,22 +190,16 @@ import { photoOf } from "./phone/server.ts";
 import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { PictureJobs } from "./picture-jobs.ts";
 import {
-  firstStyleStep,
-  STYLE_PIXELS,
-  styleReferenceOf,
-} from "./style-reference.ts";
-import {
   chatPictures,
   keyPictures,
-  type PictureOptions,
-  pictureRequest,
   type PictureHost,
+  type PictureOptions,
   pickedPlace,
+  pictureRequest,
   pictureUrl,
   standInPictures,
 } from "./pictures.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
-import { regionAskOf, startRegionEdit } from "./region-job.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
@@ -223,6 +217,7 @@ import {
 } from "./recent.ts";
 import { readRecipes, writeRecipes } from "./recipe-file.ts";
 import { RECOVERY_INTERVAL, recoveryFile, recoveryKeeper } from "./recovery.ts";
+import { regionAskOf, startRegionEdit } from "./region-job.ts";
 import { reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import {
@@ -232,6 +227,11 @@ import {
 } from "./solidcraft/build.ts";
 import { solidcraftHandlers } from "./solidcraft/ipc.ts";
 import { keptView } from "./solidcraft/views.ts";
+import {
+  firstStyleStep,
+  STYLE_PIXELS,
+  styleReferenceOf,
+} from "./style-reference.ts";
 import { TemplateLibrary } from "./templates.ts";
 import {
   appUpdates,
@@ -239,6 +239,8 @@ import {
   UPDATE_INTERVAL,
   type Updater,
 } from "./updates.ts";
+import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
+import { upscalePicture } from "./upscale-pictures.ts";
 import {
   MIN_HEIGHT,
   MIN_WIDTH,
@@ -1508,6 +1510,57 @@ export function startApp(
         return null;
       }
     });
+    // The model that makes pictures sharp, downloaded at the first one, which the
+    // window runs in a worker of its own.
+    const upscaleModel = modelFolder
+      ? new DepthModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => upscaleModelSpec(environment),
+          diskFiles,
+          UPSCALE_WORDS,
+        )
+      : undefined;
+    const upscaleHost = {
+      history,
+      geometry: askGeometry,
+      upscaleModel,
+      showDepth,
+    };
+    // A picture made larger and sharp by the button of the inspector, as one step of
+    // the user; null where none came, as the bar above the canvas shows.
+    ipcMain.handle("upscale-picture", async (_event, request: unknown) => {
+      const { id, factor } = (request ?? {}) as Record<string, unknown>;
+      if (typeof id !== "string") {
+        return null;
+      }
+      try {
+        return await upscalePicture(
+          upscaleHost,
+          {
+            id,
+            factor:
+              typeof factor === "number" && factor >= 2 && factor <= 4
+                ? Math.round(factor)
+                : undefined,
+          },
+          (label, operations) =>
+            changed(
+              history.commit({ label, author: { kind: "user" }, operations }),
+            ),
+        );
+      } catch {
+        return null;
+      }
+    });
+    // The bytes of that model for the worker; null where it isn't there.
+    ipcMain.handle("upscale-model", async () => {
+      try {
+        return (await upscaleModel?.bytes()) ?? null;
+      } catch {
+        return null;
+      }
+    });
     // The bytes of the model for the worker of the window, which estimates the depth;
     // null where it isn't there and doesn't download.
     ipcMain.handle("depth-model", async () => {
@@ -1557,6 +1610,7 @@ export function startApp(
       depthModel,
       pictureModel: depthHost.pictureModel,
       showDepth,
+      upscaleModel,
       fonts,
       rates: () => settings,
       machines: () => settings.machines,

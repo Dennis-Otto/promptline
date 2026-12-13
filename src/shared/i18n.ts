@@ -204,7 +204,8 @@ const EN = {
   "region.lasso": "Lasso",
   "region.eraser": "Eraser",
   "region.paper": "The picture: mark what changes",
-  "region.hint": "Mark the spot with the brush or the lasso. Everything outside stays exactly as it is.",
+  "region.hint":
+    "Mark the spot with the brush or the lasso. Everything outside stays exactly as it is.",
   "region.prompt": "What changes there?",
   "region.send": "Change",
   "region.gone": "That picture isn't in the chat any more.",
@@ -213,6 +214,10 @@ const EN = {
   "region.empty": "Mark the spot that changes first.",
   "chat.tool.generate_pictures": "Make pictures with Codex",
   "chat.tool.wait_for_pictures": "Wait for the pictures",
+  "chat.tool.cancel_pictures": "Cancel pictures",
+  "chat.tool.set_style_reference": "Set the style of the project",
+  "chat.tool.change_picture_region": "Change one spot of a picture",
+  "chat.tool.upscale_picture": "Make a picture sharp",
   "chat.tool.show_pictures": "Look at pictures",
   "chat.tool.check_document": "Check for the machine",
   "chat.tool.acknowledge_findings": "Leave findings as they are",
@@ -366,11 +371,13 @@ const EN = {
   "chat.pictureJobReady": "Pictures in the making: {ready} of {count} there",
   "chat.pictureJobCancel": "Cancel",
   "chat.pictureJobCancelled": "Pictures cancelled.",
-  "chat.pictureJobCancelledKept": "Pictures cancelled; the {count} that came stay.",
+  "chat.pictureJobCancelledKept":
+    "Pictures cancelled; the {count} that came stay.",
   "chat.pictureStyle": "Picture style for the laser",
   "chat.pictureStyleNone": "Any style",
   "chat.pictureClear": "Without background",
-  "chat.pictureClearHint": "New pictures come as a motif alone with a clear background, for stickers and engravings",
+  "chat.pictureClearHint":
+    "New pictures come as a motif alone with a clear background, for stickers and engravings",
   "style.line": "Line drawing",
   "style.woodcut": "Woodcut",
   "style.stipple": "Stipple",
@@ -378,11 +385,13 @@ const EN = {
   "style.relief": "Relief",
   "style.photo": "Photo for engraving",
   "chat.styleReference": "Style of the project",
-  "chat.styleReferenceHint": "New pictures take the style of this picture, so that all sides look alike",
+  "chat.styleReferenceHint":
+    "New pictures take the style of this picture, so that all sides look alike",
   "chat.styleReferenceUse": "Use for new pictures",
   "chat.styleReferenceRemove": "Remove",
   "chat.styleReferenceSet": "As style of the project",
-  "chat.styleReferenceNone": "No style yet: the first picture you choose becomes it.",
+  "chat.styleReferenceNone":
+    "No style yet: the first picture you choose becomes it.",
   "chat.regionEdit": "Change only this",
   "chat.pictureRefused":
     "The picture model of OpenAI refused this by its own rules, as it often does for characters of games and films, logos and real people; Promptline can't switch that off. A picture of the motif that you send yourself, Promptline traces into lines with Vectorize for the Laser, without a picture model.",
@@ -416,6 +425,18 @@ const EN = {
   "depth.remakeLocal": "Remake on This Computer",
   "depth.look.download": "Loading the depth model…",
   "depth.look.megabytes": "{received} of {total} MB",
+  "upscale.look.download":
+    "Downloading the model that makes pictures sharp, once",
+  "upscale.look.running": "Making the picture larger and sharp",
+  "upscale.look.tiles": "{done} of {total} parts",
+  "upscale.look.done": "Made {factor}× larger and sharp",
+  "upscale.look.local":
+    "Made {factor}× larger without the model, which didn't download",
+  "sharpness.coarse":
+    "Too coarse for its size: {dpi} dpi, the laser needs about {needed} dpi.",
+  "sharpness.coarsePrint":
+    "Too coarse to print sharp: {dpi} dpi, the print needs about {needed} dpi.",
+  "sharpness.upscale": "Make sharp ×{factor}",
   "depth.look.estimating": "Computing the depth map…",
   "depth.look.drawing": "The picture model draws the depth map…",
   "depth.look.done": "Depth map made",
@@ -691,6 +712,8 @@ const EN = {
   "check.no-process": "The layer {layer} has no process for {count} object(s).",
   "check.hidden":
     "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
+  "check.coarse":
+    "{count} picture(s) with only {size} dpi at their size: they engrave or print blurred. The inspector makes them larger and sharp.",
   "check.beyond-machine":
     "{count} object(s) reach beyond the working area of the {machine}.",
   "check.not-offered":
@@ -2864,15 +2887,21 @@ const DE: Record<MessageKey, string> = {
   "region.lasso": "Lasso",
   "region.eraser": "Radierer",
   "region.paper": "Das Bild: markiere, was sich ändert",
-  "region.hint": "Markiere die Stelle mit dem Pinsel oder dem Lasso. Alles außerhalb bleibt genau so.",
+  "region.hint":
+    "Markiere die Stelle mit dem Pinsel oder dem Lasso. Alles außerhalb bleibt genau so.",
   "region.prompt": "Was soll sich dort ändern?",
   "region.send": "Ändern",
   "region.gone": "Dieses Bild ist nicht mehr im Chat.",
   "region.png": "Nur bei einem PNG-Bild lässt sich eine Stelle ändern.",
-  "region.mask": "Die markierte Stelle ließ sich nicht lesen. Markiere sie noch einmal.",
+  "region.mask":
+    "Die markierte Stelle ließ sich nicht lesen. Markiere sie noch einmal.",
   "region.empty": "Markiere zuerst die Stelle, die sich ändert.",
   "chat.tool.generate_pictures": "Bilder mit Codex erzeugen",
   "chat.tool.wait_for_pictures": "Auf die Bilder warten",
+  "chat.tool.cancel_pictures": "Bilder abbrechen",
+  "chat.tool.set_style_reference": "Stil des Projekts festlegen",
+  "chat.tool.change_picture_region": "Eine Stelle im Bild ändern",
+  "chat.tool.upscale_picture": "Bild scharf vergrößern",
   "chat.tool.show_pictures": "Bilder ansehen",
   "chat.tool.check_document": "Für die Maschine prüfen",
   "chat.tool.acknowledge_findings": "Befunde als in Ordnung markieren",
@@ -3027,11 +3056,13 @@ const DE: Record<MessageKey, string> = {
   "chat.pictureJobReady": "Bilder in Arbeit: {ready} von {count} da",
   "chat.pictureJobCancel": "Abbrechen",
   "chat.pictureJobCancelled": "Bilder abgebrochen.",
-  "chat.pictureJobCancelledKept": "Bilder abgebrochen; die {count} fertigen bleiben.",
+  "chat.pictureJobCancelledKept":
+    "Bilder abgebrochen; die {count} fertigen bleiben.",
   "chat.pictureStyle": "Bildstil für den Laser",
   "chat.pictureStyleNone": "Freier Stil",
   "chat.pictureClear": "Ohne Hintergrund",
-  "chat.pictureClearHint": "Neue Bilder kommen als Motiv allein mit transparentem Hintergrund, für Sticker und Gravuren",
+  "chat.pictureClearHint":
+    "Neue Bilder kommen als Motiv allein mit transparentem Hintergrund, für Sticker und Gravuren",
   "style.line": "Strichzeichnung",
   "style.woodcut": "Holzschnitt",
   "style.stipple": "Punktiert",
@@ -3039,11 +3070,13 @@ const DE: Record<MessageKey, string> = {
   "style.relief": "Relief",
   "style.photo": "Foto zum Gravieren",
   "chat.styleReference": "Stil des Projekts",
-  "chat.styleReferenceHint": "Neue Bilder übernehmen den Stil dieses Bildes, damit alle Seiten gleich aussehen",
+  "chat.styleReferenceHint":
+    "Neue Bilder übernehmen den Stil dieses Bildes, damit alle Seiten gleich aussehen",
   "chat.styleReferenceUse": "Für neue Bilder nutzen",
   "chat.styleReferenceRemove": "Entfernen",
   "chat.styleReferenceSet": "Als Stil des Projekts",
-  "chat.styleReferenceNone": "Noch kein Stil: Das erste Bild, das du wählst, wird es.",
+  "chat.styleReferenceNone":
+    "Noch kein Stil: Das erste Bild, das du wählst, wird es.",
   "chat.regionEdit": "Nur das hier ändern",
   "chat.pictureRefused":
     "Das Bildmodell von OpenAI hat das nach seinen eigenen Regeln abgelehnt, wie oft bei Figuren aus Spielen und Filmen, Logos und echten Personen; Promptline kann das nicht abschalten. Ein Bild des Motivs, das du selbst schickst, zeichnet Promptline mit „Für den Laser vektorisieren“ ohne Bildmodell in Linien nach.",
@@ -3077,6 +3110,17 @@ const DE: Record<MessageKey, string> = {
   "depth.remakeLocal": "Lokal neu erstellen",
   "depth.look.download": "Tiefenmodell wird geladen …",
   "depth.look.megabytes": "{received} von {total} MB",
+  "upscale.look.download": "Lade das Modell zum Schärfen, einmalig",
+  "upscale.look.running": "Bild wird scharf vergrößert",
+  "upscale.look.tiles": "{done} von {total} Teilen",
+  "upscale.look.done": "{factor}× scharf vergrößert",
+  "upscale.look.local":
+    "{factor}× vergrößert, ohne Modell, das sich nicht laden ließ",
+  "sharpness.coarse":
+    "Zu grob für diese Größe: {dpi} dpi, der Laser braucht etwa {needed} dpi.",
+  "sharpness.coarsePrint":
+    "Zu grob für einen scharfen Druck: {dpi} dpi, der Druck braucht etwa {needed} dpi.",
+  "sharpness.upscale": "Scharf vergrößern ×{factor}",
   "depth.look.estimating": "Tiefenkarte wird berechnet …",
   "depth.look.drawing": "Das Bildmodell zeichnet die Tiefenkarte …",
   "depth.look.done": "Tiefenkarte erstellt",
@@ -3350,6 +3394,8 @@ const DE: Record<MessageKey, string> = {
     "Die Ebene „{layer}“ hat für {count} Objekt(e) keinen Prozess.",
   "check.hidden":
     "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekt(e) fehlen im Export.",
+  "check.coarse":
+    "{count} Bild(er) mit nur {size} dpi in ihrer Größe: Sie werden unscharf graviert oder gedruckt. Der Inspektor vergrößert sie scharf.",
   "check.beyond-machine":
     "{count} Objekt(e) ragen über den Arbeitsbereich des {machine} hinaus.",
   "check.not-offered":

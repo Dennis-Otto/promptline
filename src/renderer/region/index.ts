@@ -200,10 +200,9 @@ export function openRegionPad(
     } else if (data.region === "undo") {
       undo();
     } else if (data.region === "clear" && !nothing) {
-      before = [
-        ...before,
-        inkContext.getImageData(0, 0, width, height),
-      ].slice(-MOST_UNDO);
+      before = [...before, inkContext.getImageData(0, 0, width, height)].slice(
+        -MOST_UNDO,
+      );
       inkContext.clearRect(0, 0, width, height);
       changed();
     }

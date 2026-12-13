@@ -959,7 +959,8 @@ messages.addEventListener("click", (event) => {
   fromMedia = false;
   const keys = slides?.dataset.slides?.split(" ") ?? [tile.dataset.picture];
   const chosenAt = slides?.dataset.chosen;
-  viewedChosen = chosenAt === undefined ? null : (keys[Number(chosenAt)] ?? null);
+  viewedChosen =
+    chosenAt === undefined ? null : (keys[Number(chosenAt)] ?? null);
   viewed = { keys, at: Math.max(0, keys.indexOf(tile.dataset.picture)) };
   showViewed();
   viewer.showModal();
@@ -1041,7 +1042,10 @@ messages.addEventListener("click", (event) => {
     return;
   }
   cancel.disabled = true;
-  void post("/api/act", { type: "cancel-pictures", id: cancel.dataset.cancelJob });
+  void post("/api/act", {
+    type: "cancel-pictures",
+    id: cancel.dataset.cancelJob,
+  });
 });
 
 // How new pictures come, under the field as in the window: a style for the laser,

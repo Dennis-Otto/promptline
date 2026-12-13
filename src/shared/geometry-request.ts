@@ -113,6 +113,16 @@ export type GeometryRequest =
       readonly replace?: string;
     }
   | {
+      /**
+       * The one picture made `factor` times larger and sharp, its size in mm as it is:
+       * by the model of the worker, or by Lanczos where `method` is local.
+       */
+      readonly kind: "upscale";
+      readonly ids: readonly string[];
+      readonly factor: number;
+      readonly method: "model" | "local";
+    }
+  | {
       /** The strokes of the shapes as the areas that they cover. */
       readonly kind: "stroke";
       readonly ids: readonly string[];

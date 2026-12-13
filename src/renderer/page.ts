@@ -127,6 +127,13 @@ export interface AppApi {
   ): Promise<{ id: string } | { job: string } | null>;
   /** The bytes of the model of depth maps, downloaded at the first; null where there is none. */
   depthModel(): Promise<Uint8Array | null>;
+  /** The bytes of the model that makes pictures sharp, for the worker; null where it isn't there. */
+  upscaleModel(): Promise<Uint8Array | null>;
+  /** Makes a picture larger and sharp, as one step; what came, or null where nothing. */
+  upscalePicture(
+    id: string,
+    factor?: number,
+  ): Promise<{ id: string; factor: number; method: string } | null>;
   /**
    * Makes an inlay of the step that the page made, its inserts nested by their shapes
    * beside the main process, all of it one step of the user: how the nesting ended and
@@ -1017,7 +1024,10 @@ function pictureJobHtml(
 ): string | null {
   if (job.state === "running") {
     const said = job.ready
-      ? text("chat.pictureJobReady", { ready: job.ready, count: job.count ?? 1 })
+      ? text("chat.pictureJobReady", {
+          ready: job.ready,
+          count: job.count ?? 1,
+        })
       : text("chat.pictureJob", { count: job.count ?? 1 });
     return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
   }

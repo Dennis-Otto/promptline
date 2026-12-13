@@ -84,7 +84,6 @@ import {
   placeOnPart,
   referenceFrame,
 } from "../../shared/document/clip.ts";
-import { PICTURE_STYLES } from "../../shared/picture-styles.ts";
 import {
   CODE_TYPES,
   CONTACT_FIELDS,
@@ -466,6 +465,9 @@ import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
+import { decodePng } from "../../shared/png.ts";
+import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import { inlayShown } from "../inlay.ts";
 import {
@@ -476,11 +478,17 @@ import {
   personalShown,
 } from "../nesting.ts";
 import { personalFonts, planOf } from "../personalize.ts";
-import { NO_PICTURE_DEFAULTS, type PictureDefaults, pictureAsk } from "../picture-ask.ts";
+import {
+  NO_PICTURE_DEFAULTS,
+  type PictureDefaults,
+  pictureAsk,
+} from "../picture-ask.ts";
 import type { JobRun, Made, PictureJobs } from "../picture-jobs.ts";
 import type { PictureOptions } from "../pictures.ts";
+import { REGION_PROBLEMS } from "../region-job.ts";
 import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
+import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
 import {
   DETAIL_PAGE,
@@ -802,6 +810,11 @@ export interface Workspace {
   readonly pictureModel?: DepthHost["pictureModel"];
   /** Shows the window how a depth map comes along; without it, nothing shows. */
   readonly showDepth?: DepthHost["showDepth"];
+  /**
+   * The model that makes pictures sharp, which upscale_picture downloads at its first
+   * call; without it, pictures are made larger by Lanczos.
+   */
+  readonly upscaleModel?: UpscaleHost["upscaleModel"];
   /**
    * Switches the live video of the X1 on the canvas of the window on or off, and on the
    * pages of the phones where asked, and gives how it stands once that settled, with how
@@ -8826,6 +8839,33 @@ export const TOOLS: readonly Tool[] = [
       ),
   }),
   tool({
+    name: "upscale_picture",
+    title: "Make a picture larger and sharp",
+    description:
+      "Makes a picture of the drawing, named by its id or name, larger and sharp, for a part that is larger than its pixels allow, as check_design or the inspector says of a picture that is too coarse: here on the computer with Real-ESRGAN, which downloads once (2.5 MB) at the first call and then takes about four minutes for a picture of 1024 × 1024, tile by tile, as the bar above the canvas shows; where it can't download, by Lanczos, which makes up no detail. The picture keeps its size in mm and is engraved again where it was engraved. One step. factor 2 to 4; as much as its size needs unless given. Returns the id, the factor and the method, model or local, with why where it is local.",
+    input: {
+      id: z.string(),
+      factor: z
+        .number()
+        .int()
+        .min(2)
+        .max(4)
+        .optional()
+        .describe(
+          "How many times larger; as much as its size needs unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { id, factor }) =>
+      upscalePicture(
+        workspace,
+        { id: objectId(workspace.history.document, id), factor },
+        (label, operations) => {
+          step(workspace, label, operations);
+        },
+      ),
+  }),
+  tool({
     name: "generate_pictures",
     title: "Generate pictures",
     description:
@@ -9069,6 +9109,113 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "change_picture_region",
+    title: "Change one spot of a picture",
+    description:
+      "Remakes one spot of a picture and keeps the rest exactly, pixel for pixel, as the user does with Change only this under a chosen picture: for a change of a detail, such as other eyes, a word on a sign or an object taken away, rather than generate_pictures, which makes the whole picture anew. Name the spot as a box in shares of the picture's width and height from its top left, from 0 to 1, round for an ellipse in it; or mask, a picture of the chat as large as the picture or of its proportions whose opaque or bright pixels mark the spot. prompt says what changes there, not the whole picture. Runs in the background as a job, as generate_pictures does, and the chat shows the new pictures to choose from; wait_for_pictures gives their paths. Only a PNG can change, as pictures of the picture model are.",
+    input: {
+      picture: z
+        .string()
+        .describe(
+          "The path of a picture of the chat, or the id or name of a picture of the drawing",
+        ),
+      region: z
+        .object({
+          x: z
+            .number()
+            .min(0)
+            .max(1)
+            .describe("The left edge, as a share of the width"),
+          y: z
+            .number()
+            .min(0)
+            .max(1)
+            .describe("The top edge, as a share of the height"),
+          width: z.number().positive().max(1).describe("The width, as a share"),
+          height: z
+            .number()
+            .positive()
+            .max(1)
+            .describe("The height, as a share"),
+          round: z
+            .boolean()
+            .optional()
+            .describe("The ellipse in the box rather than the box"),
+        })
+        .optional()
+        .describe("The spot that changes, as a box"),
+      mask: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a picture of the chat that marks the spot, instead of region",
+        ),
+      prompt: z.string().min(1).max(2000).describe("What changes in the spot"),
+      count: z
+        .number()
+        .int()
+        .min(1)
+        .max(4)
+        .optional()
+        .describe("How many drafts to choose from; 1 unless asked"),
+    },
+    readOnly: false,
+    run: async (workspace, { picture, region, mask, prompt, count }) => {
+      const generate = workspace.generate;
+      if (!generate) {
+        throw new DocumentError(
+          "This client makes no pictures: only the chat of Promptline does.",
+        );
+      }
+      if ((region === undefined) === (mask === undefined)) {
+        throw new DocumentError(
+          "Name the spot that changes: region as a box, or mask as a picture of the chat; one of them.",
+        );
+      }
+      const drawn = drawingPicture(workspace.history.document, picture);
+      const bytes = drawn
+        ? new Uint8Array(dataBytes(drawn.original ?? drawn.src))
+        : chatPicture(workspace, picture).bytes;
+      const original = decodePng(bytes);
+      if (!original) {
+        throw new DocumentError(REGION_PROBLEMS.png);
+      }
+      let weight: Float32Array;
+      if (region) {
+        weight = boxRegion(
+          original.width,
+          original.height,
+          region,
+          region.round === true,
+        );
+      } else {
+        const marks = decodePng(chatPicture(workspace, mask as string).bytes);
+        if (!marks) {
+          throw new DocumentError(REGION_PROBLEMS.mask);
+        }
+        weight = regionOf(marks, original.width, original.height);
+      }
+      if (!regionBox(weight, original.width)) {
+        throw new DocumentError(REGION_PROBLEMS.empty);
+      }
+      const drafts = count ?? 1;
+      const make = (run?: JobRun) =>
+        generate(prompt, drafts, [], undefined, {
+          shape: shapeFor(original.width, original.height),
+          region: { original, region: weight },
+          run,
+        });
+      if (workspace.pictureJobs) {
+        return { job: workspace.pictureJobs.start(drafts, make) };
+      }
+      const made = await make();
+      if ("why" in made) {
+        throw new DocumentError(`Codex made no picture: ${made.why}`);
+      }
+      return previewed(workspace, made.files, { files: made.files });
+    },
+  }),
+  tool({
     name: "set_style_reference",
     title: "Set the style of the project",
     description:
@@ -9233,9 +9380,15 @@ export const TOOLS: readonly Tool[] = [
       const made: { name: string; job?: string; files?: string[] }[] = [];
       for (const name of chosen) {
         const make = (run?: JobRun) =>
-          generate(designPrompt(name, prompt), count ?? 2, [source], undefined, {
-            run,
-          });
+          generate(
+            designPrompt(name, prompt),
+            count ?? 2,
+            [source],
+            undefined,
+            {
+              run,
+            },
+          );
         if (workspace.pictureJobs) {
           made.push({
             name,

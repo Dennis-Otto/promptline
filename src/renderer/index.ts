@@ -166,6 +166,7 @@ import {
   type CropArea,
   cropArea,
   cropEdit,
+  upscaleEdit,
 } from "../shared/document/image.ts";
 import {
   type Inlay,
@@ -264,6 +265,11 @@ import {
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
+import {
+  modelUpscale,
+  sharperUpscale,
+  upscaleFactor,
+} from "../shared/document/sharp-upscale.ts";
 import {
   isSingleLine,
   singleLineFont,
@@ -388,11 +394,13 @@ import {
   depthMade,
   engravePicture,
   engravePictureBy,
+  ownPixels,
   pictureColors,
   pictureDrawing,
   pictureLayers,
   pictureOutline,
   pictureVectorized,
+  pixelsUrl,
   pngOf,
   rasterEdit,
 } from "./canvas/engrave.ts";
@@ -687,6 +695,8 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import { openRegionPad, type RegionPad } from "./region/index.ts";
+import { regionSheetHtml } from "./region-sheet.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
@@ -700,8 +710,6 @@ import {
   typedText,
 } from "./size-tag.ts";
 import { openPad, type SketchPad } from "./sketch/index.ts";
-import { openRegionPad, type RegionPad } from "./region/index.ts";
-import { regionSheetHtml } from "./region-sheet.ts";
 import { sketchSheetHtml } from "./sketch-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
 import { TabPictures } from "./tab-pictures.ts";
@@ -829,6 +837,7 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import { tileRunner, type UpscaleWorker } from "./upscale-runner.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
@@ -1114,6 +1123,13 @@ const estimateDepth = depthEstimator(
   () => new Worker("depth-worker.js") as unknown as DepthWorker,
   () => window.app.depthModel(),
   (why) => console.warn("The worker of depth maps failed:", why),
+);
+// The tiles of pictures made sharp, by a worker of its own with Real-ESRGAN, which the
+// main process downloads once; it gives its memory back a while after the last tile.
+const runTile = tileRunner(
+  () => new Worker("depth-worker.js") as unknown as UpscaleWorker,
+  () => window.app.upscaleModel(),
+  (why) => console.warn("The worker that makes pictures sharp failed:", why),
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -8877,6 +8893,11 @@ inspector.addEventListener("click", (event) => {
       void makeDepth("local");
     } else if (what === "depth:picture-model") {
       void makeDepth("picture-model");
+    } else if (what.startsWith("upscale:")) {
+      // Too coarse for its size: made larger and sharp, as the bar above the canvas shows.
+      const id = stillThere(current, selection)[0] as string;
+      act.setAttribute("disabled", "");
+      void window.app.upscalePicture(id, Number(what.slice("upscale:".length)));
     } else if (what === "background") {
       // The plain background clear, from the edges inwards; else why not.
       const id = stillThere(current, selection)[0] as string;
@@ -9310,7 +9331,10 @@ function showChatModels() {
   pictureStyleSelect.innerHTML = pictureStyleOptions(settings, locale);
   pictureStyleSelect.hidden = !pictures;
   pictureClearButton.hidden = !pictures;
-  pictureClearButton.setAttribute("aria-pressed", String(settings.pictureClear));
+  pictureClearButton.setAttribute(
+    "aria-pressed",
+    String(settings.pictureClear),
+  );
   showStyleReference();
   const working = document.querySelector(
     ".working [data-i18n='chat.thinking']",
@@ -12273,6 +12297,46 @@ async function depthStep(
     : depthEdit(asked, from, made, text("depth.name", { name: picture.name }));
 }
 
+/**
+ * The step that makes a picture larger and sharp: by the model, tile by tile, as the
+ * bar above the canvas shows, or by Lanczos where the main process has no model;
+ * engraved again where it was engraved. Null where CanvasKit can't read the picture.
+ */
+async function upscaleStep(
+  asked: Document,
+  request: Extract<GeometryRequest, { kind: "upscale" }>,
+): Promise<Edit | null> {
+  const id = request.ids[0] as string;
+  const picture = asked.objects[id];
+  const pixels = picture?.kind === "image" ? ownPixels(kit, picture) : null;
+  if (!(picture?.kind === "image" && pixels)) {
+    return null;
+  }
+  const factor = upscaleFactor(pixels.width, pixels.height, request.factor);
+  if (factor < 2) {
+    return null;
+  }
+  const made =
+    request.method === "model"
+      ? await modelUpscale(pixels, factor, runTile, (done, total) =>
+          showDepthLook({ kind: "upscaling", done, total }),
+        )
+      : null;
+  const larger = made ?? sharperUpscale(pixels, factor);
+  const src = pixelsUrl(kit, larger);
+  if (!src) {
+    return null;
+  }
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({ ...rest, src }))(picture),
+        picture.raster,
+        machineLines(asked),
+      )
+    : null;
+  return upscaleEdit(asked, id, src, engraved);
+}
 /** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
 async function answerOf(asked: Document, request: GeometryRequest) {
   let edit: Edit | null;
@@ -12337,6 +12401,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "depth") {
     edit = await depthStep(asked, request);
+  } else if (request.kind === "upscale") {
+    edit = await upscaleStep(asked, request);
   } else if (request.kind === "inlay") {
     await sheetsLoaded();
     const made = inlayEdit(

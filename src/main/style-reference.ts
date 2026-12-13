@@ -5,12 +5,13 @@
  * alike. The user sees it under the chat, turns it off or removes it there, and the
  * agent sets another with set_style_reference.
  */
-import type { Operation } from "../shared/document/operations.ts";
+
 import {
   type Document,
   MAX_STYLE_URL,
   type StyleReference,
 } from "../shared/document/model.ts";
+import type { Operation } from "../shared/document/operations.ts";
 
 /** The longer side of a style reference in pixels, enough for the style of a picture. */
 export const STYLE_PIXELS = 512;
