@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.19.1](https://github.com/Dennis-Otto/promptline/compare/v1.19.0...v1.19.1) (2026-12-13)
+
+
+### Bug fixes
+
+* each step of an assembly guide has a picture of its own ([#411](https://github.com/Dennis-Otto/promptline/issues/411)) ([933f18a](https://github.com/Dennis-Otto/promptline/commit/933f18a421972be318f1672eaa41cf2cf353ba28))
+
 ## [1.19.0](https://github.com/Dennis-Otto/promptline/compare/v1.18.0...v1.19.0) (2026-12-13)
 
 ### Added
