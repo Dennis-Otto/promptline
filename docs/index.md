@@ -1,5 +1,5 @@
 ---
-description: "Promptline, the AI-first design app for xTool lasers and cutters: describe the part, and the chat with Claude Code or Codex draws it, parametric, in millimetres, checked for the X1, the O1 or the C1 and ready for xTool Studio."
+description: "Promptline, the AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter: describe the part, and the chat with Claude Code or Codex draws it, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio."
 hide:
   - navigation
   - toc
@@ -9,7 +9,7 @@ hide:
 
 ![The logo of Promptline](images/icon.svg){ width="96" align="right" }
 
-**The AI-first design app for xTool lasers and cutters. Describe the part, and the chat draws it: parametric, in millimetres, checked for the machine and ready for xTool Studio.**
+**The AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter: describe the part, and the chat with Claude Code or Codex draws it, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio.**
 
 You tell the chat what to make, and Claude Code or Codex draws it on the canvas with the tools of Promptline, while you keep working by hand. The artboard is the working area of your X1, O1 or C1, each layer says what the machine does, and *Open in xTool Studio* hands the design over with the power and speed of each layer. Promptline runs on Windows, macOS and Linux.
 
@@ -23,6 +23,11 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 *One message, more than 120 steps of the agent: the kit of an astronomical clock on the 615 × 320 mm of an X1, in birch plywood, its wheels meshing. It is the sample project of the app.*
 
 ## What it does
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/from-a-message-to-the-machine.dark.svg">
+  <img src="images/diagrams/from-a-message-to-the-machine.svg" alt="From a message to the machine: You describe the part in the chat, in words, with a photo or with a sketch, on the computer or on the phone. Claude Code or Codex, with your own plan, draws it on the canvas of Promptline with its tools, parametric and in millimetres, and you keep working by hand. The check for the machine finds what would go wrong, and the agent fixes it. When you ask, SolidCraft builds the plates in 3D as the piece that they make. Open in xTool Studio hands over each plate with the process and the settings of each layer, and xTool Studio runs the job on the X1, the O1 or the C1.">
+</picture>
 
 <div class="grid cards" markdown>
 
@@ -148,10 +153,10 @@ The inspector shows the few buttons that the selection needs most, and *More…*
 
 | Promptline | xTool Studio |
 | --- | --- |
-| designing with the AI and by hand, parametric parts, tracing, pictures | driving the machine, its camera and the alignment on the material |
-| the process of each layer: cut, score, engrave, print and cut | power, speed and passes of each material, fine-tuned |
+| designing with the AI and by hand, parametric parts, tracing, pictures, the model in 3D | driving the machine, its camera and the alignment on the material |
+| the process of each layer: cut, score, engrave, print, print and cut, and the module of the X1 | power, speed and passes of each material, fine-tuned, and the white and the varnish of the O1 |
 | the check for the machine: kerf, open outlines, the working area | the preview, the focus and the start of the job |
-| the handover: a project of xTool Studio, or SVG and DXF in mm | the import, the material, the job |
+| the handover: a project of xTool Studio for each plate, or SVG and DXF in mm | the import, the material, the job |
 
 ## Get started
 
