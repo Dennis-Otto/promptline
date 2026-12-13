@@ -45,6 +45,7 @@ import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
+import { newOwnMachine } from "../src/shared/document/machines.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
@@ -5592,6 +5593,39 @@ describe("the files of an order", () => {
         (name) => name.startsWith("Box") && name.endsWith(".xs"),
       ),
     );
+    // The agent saves the project as the menu File does: in its file, and anew.
+    const box = path.join(folder, "Box.promptline");
+    assert.deepEqual(await fake.served[0]?.saveProject?.(false), {
+      saved: true,
+      file: box,
+    });
+    assert.deepEqual(await fake.served[0]?.saveProject?.(true), {
+      saved: true,
+      file: box,
+    });
+    // The user's own machines, which the agent keeps in the settings.
+    const machine = newOwnMachine({ width: 200, height: 100 }, [], "Mine");
+    assert.deepEqual(fake.served[0]?.keepMachines?.([machine]), [machine]);
+    assert.deepEqual(fake.served[0]?.machines?.(), [machine]);
+    // The view of the window, which the page answers as the user's clicks change it.
+    const shown = fake.windows[0];
+    assert.ok(shown);
+    shown.loading = false;
+    const viewed = fake.served[0]?.view?.({ grid: false });
+    const asked = fake.sent
+      .filter(([channel]) => channel === "agent-view")
+      .at(-1)?.[1] as { id: number; grid: boolean };
+    assert.equal(asked.grid, false);
+    fake.ipcListeners.get("agent-view-answer")?.(
+      ...([
+        { sender: shown.webContents },
+        asked.id,
+        "the window shows no drawing yet",
+      ] as never[]),
+    );
+    assert.deepEqual(await viewed, {
+      unavailable: "the window shows no drawing yet",
+    });
     // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
     fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
     const items = fake.menus.at(-1)?.template as {

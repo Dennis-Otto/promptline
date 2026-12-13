@@ -435,6 +435,37 @@ describe("the tools of the materials", () => {
       listed.materials.find((each) => each.id === "slate")?.samples,
       3,
     );
+    // remove deletes one by its number, the oldest first, as its button does.
+    assert.deepEqual(
+      call("add_material_sample", { material: "slate", remove: 2 }),
+      {
+        material: "slate",
+        samples: 2,
+      },
+    );
+    assert.deepEqual(
+      store.find("slate").samples?.map((each) => each.source),
+      ["bed", "file"],
+    );
+    assert.throws(
+      () => call("add_material_sample", { material: "slate", remove: 3 }),
+      /slate has 2 example photo\(s\): remove takes a number from 1 to 2/,
+    );
+    assert.throws(
+      () => call("add_material_sample", { material: "slate", remove: 1, x: 5 }),
+      /name no file or part of the bed with it/,
+    );
+    assert.throws(
+      () => call("add_material_sample", { material: "plywood-3", remove: 1 }),
+      /plywood-3 has no example photo to delete/,
+    );
+    // The last ones deleted leave the material without example photos.
+    call("add_material_sample", { material: "slate", remove: 1 });
+    assert.deepEqual(
+      call("add_material_sample", { material: "slate", remove: 1 }),
+      { material: "slate", samples: 0 },
+    );
+    assert.equal(store.find("slate").samples, undefined);
     const { call: plain } = workspace();
     assert.throws(
       () =>

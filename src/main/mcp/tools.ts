@@ -10593,11 +10593,22 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: (workspace, { name, finest, linesPerMm, remove }) => {
-      if (!workspace.keepMachines) {
+      const keepMachines = workspace.keepMachines;
+      if (!keepMachines) {
         throw new DocumentError(
           "This client keeps no machines of the user's own.",
         );
       }
+      // The machine as the settings keep it; they refuse one that they can't take.
+      const kept = (machines: readonly Machine[], id: string): Machine => {
+        const machine = keepMachines(machines).find((each) => each.id === id);
+        if (!machine) {
+          throw new DocumentError(
+            "The settings didn't keep the machine: its name, finest detail or lines per mm are out of range.",
+          );
+        }
+        return machine;
+      };
       const { artboard } = workspace.history.document;
       const own = workspace.machines?.() ?? [];
       const named = own.find((each) => each.id === artboard.machine);
@@ -10608,7 +10619,7 @@ export const TOOLS: readonly Tool[] = [
             "The artboard names no machine of the user's own, so there is none to delete; list_machines names them.",
           );
         }
-        workspace.keepMachines(own.filter((each) => each !== named));
+        keepMachines(own.filter((each) => each !== named));
         step(workspace, `Delete the machine ${named.name}`, [
           {
             type: "set-artboard",
@@ -10627,10 +10638,12 @@ export const TOOLS: readonly Tool[] = [
           );
         }
         const changed: Machine = { ...named, ...fields };
-        workspace.keepMachines(
-          own.map((each) => (each === named ? changed : each)),
-        );
-        return { machine: changed };
+        return {
+          machine: kept(
+            own.map((each) => (each === named ? changed : each)),
+            named.id,
+          ),
+        };
       }
       if (own.length >= MAX_OWN_MACHINES) {
         throw new DocumentError(
@@ -10645,24 +10658,24 @@ export const TOOLS: readonly Tool[] = [
         ),
         ...definedOf({ finest, linesPerMm }),
       };
-      workspace.keepMachines([...own, machine]);
-      step(workspace, `Keep the artboard as the machine ${machine.name}`, [
+      const saved = kept([...own, machine], machine.id);
+      step(workspace, `Keep the artboard as the machine ${saved.name}`, [
         {
           type: "set-artboard",
           artboard: {
-            width: machine.width,
-            height: machine.height,
-            machine: machine.id,
+            width: saved.width,
+            height: saved.height,
+            machine: saved.id,
           },
         },
       ]);
-      return { machine };
+      return { machine: saved };
     },
   }),
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

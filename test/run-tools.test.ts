@@ -482,6 +482,12 @@ describe("run_tools", () => {
       null,
     );
     assert.equal(refusedWith("add_shape", { kind: "rect" }), null);
+    // Saving where the user chooses waits for the dialog; reading the SVG doesn't.
+    assert.match(
+      refusedWith("export_svg", { save: true }) ?? "",
+      /with save, the user chooses where to save it/,
+    );
+    assert.equal(refusedWith("export_svg", { ids: ["a"] }), null);
   });
 
   it("names each tool that it refuses, which is a tool of Promptline, in its description", () => {
