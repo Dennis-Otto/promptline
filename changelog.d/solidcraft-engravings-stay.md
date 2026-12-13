@@ -1,0 +1,3 @@
+### Fixed
+
+- **The engraved pictures stay in the 3D pictures of a guide.** The chat hid the layers of the engraved pictures for clearer views, made the 3D pictures of the guide without them and showed the layers again afterwards. A build or a view in 3D now refuses while layers that the chat hid itself stay hidden; a layer that you hid stays your choice. An assembly guide also takes no 3D picture of a model that lacks parts that the laser cuts, such as the hook glued in the lid, or the picture on the outside of a lid: the chat places them, or leaves out what doesn't belong in the finished piece with why, such as a test cut, and takes the pictures anew.

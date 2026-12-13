@@ -522,7 +522,11 @@ import {
   narrower,
 } from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
-import { problemText } from "../../shared/solid/check.ts";
+import {
+  type BuildProblem,
+  hiddenByAgent,
+  problemText,
+} from "../../shared/solid/check.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
 import {
@@ -1176,6 +1180,61 @@ function bedSummary(document: Document) {
 }
 
 /** A picture of the chat as a data URL, read by the attachments of the workspace. */
+/**
+ * Refuses a build or a view of the model while layers that the agent hid itself hold
+ * what the laser makes: the agent hid the engraved pictures for clearer views, and the
+ * user got pictures of the model without them.
+ */
+function noLayersHiddenForViews(workspace: Workspace): void {
+  const hidden = hiddenByAgent(
+    workspace.history.document,
+    workspace.history.steps,
+  );
+  if (hidden.length > 0) {
+    throw new DocumentError(
+      `You hid the layers ${hidden.map((layer) => `${layer.name} (${layer.id})`).join(", ")} yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views.`,
+    );
+  }
+}
+
+/**
+ * The problems of the check that mean a model lacks what the user makes: parts left out,
+ * and the back of a part not given. A layer that the user hid stays out of the laser's
+ * job, and the model rightly without it; one that the agent hid takes no view at all.
+ */
+const LACKING: ReadonlySet<BuildProblem["kind"]> = new Set([
+  "parts-missing",
+  "loose-back",
+]);
+
+/** The problems of the build behind each view of show_3d, by its still. */
+const viewChecks = new Map<string, readonly BuildProblem[]>();
+
+/** The problems of the last build of each SolidCraft, which a view without a new build shows. */
+const lastChecks = new WeakMap<object, readonly BuildProblem[]>();
+
+/**
+ * Refuses a guide whose 3D pictures show a model that lacks what the user makes, as the
+ * check of their build says: parts that the laser cuts but the model leaves out, such
+ * as a hook glued in the lid, hidden layers, or the picture on a lid's outside.
+ */
+function noLackingViews(pictures: readonly (string | undefined)[]): void {
+  const lacking = [
+    ...new Set(
+      pictures.flatMap((picture) =>
+        (picture === undefined ? [] : (viewChecks.get(picture) ?? []))
+          .filter((problem) => LACKING.has(problem.kind))
+          .map((problem) => problemText(problem, textOf("en"))),
+      ),
+    ),
+  ];
+  if (lacking.length > 0) {
+    throw new DocumentError(
+      `The 3D pictures of the guide show a model that lacks what the user makes, as the check of its build says: ${lacking.join(" ")} Mend it first: place_parts places each missing part, on the part that it is glued on, or leaves out with why what doesn't belong in the finished piece, such as a test cut or a spare; update_layer shows a hidden layer again; place_parts gives a part the back that the check names. Then take the pictures anew with show_3d.`,
+    );
+  }
+}
+
 function chatPicture(
   workspace: Workspace,
   file: string,
@@ -4892,7 +4951,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      'Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, a picture of the chat where it helps, such as a photo, a generated picture, or a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user\'s language, naming the parts by their letters, such as "Glue side wall B into the slots of base A.", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. Returns its file.',
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, a picture of the chat where it helps, such as a photo, a generated picture, or a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Returns its file.",
     input: {
       title: z
         .string()
@@ -4994,6 +5053,7 @@ export const TOOLS: readonly Tool[] = [
           `The steps name parts that the guide hasn't: ${[...new Set(unknown)].join(", ")}; its parts are ${[...letters].join(", ") || "none"}.`,
         );
       }
+      noLackingViews([args.picture, ...args.steps.map((step) => step.picture)]);
       const whole = Object.keys(document.objects);
       const design = partsPicture(document, whole);
       const html = guideHtml(
@@ -5349,9 +5409,11 @@ export const TOOLS: readonly Tool[] = [
           "This takes the window of Promptline, which starts SolidCraft.",
         );
       }
+      noLayersHiddenForViews(workspace);
       const built = await workspace.solidcraft.build(
         workspace.history.document,
       );
+      lastChecks.set(workspace.solidcraft, built.problems);
       const text = JSON.stringify({
         parts: built.parts,
         thickness: built.thickness,
@@ -5512,7 +5574,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "show_3d",
     title: "Show the model in 3D in the chat",
-    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
     input: {
       title: z
         .string()
@@ -5593,6 +5655,7 @@ export const TOOLS: readonly Tool[] = [
           `focus names part ${beyond.join(", ")}, which the view doesn't show: parts shows the first ${parts}. Give parts at least as many as the last part of focus.`,
         );
       }
+      noLayersHiddenForViews(workspace);
       const byName = (list: readonly { joint: string; at: JointAt }[]) =>
         Object.fromEntries(list.map((each) => [each.joint, each.at]));
       const shown = await workspace.solidcraft.view(
@@ -5610,6 +5673,10 @@ export const TOOLS: readonly Tool[] = [
         },
         title,
       );
+      if (shown.built) {
+        lastChecks.set(workspace.solidcraft, shown.built.problems);
+      }
+      viewChecks.set(shown.still, lastChecks.get(workspace.solidcraft) ?? []);
       return {
         image: shown.view.still,
         type: "image/jpeg",

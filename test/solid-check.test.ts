@@ -7,6 +7,7 @@ import {
   type Placement,
   worldPoint,
 } from "../src/shared/document/assembly.ts";
+import type { Transaction } from "../src/shared/document/history.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { MESSAGES, textOf } from "../src/shared/i18n.ts";
 import {
@@ -21,6 +22,7 @@ import {
   dialMarks,
   faceSides,
   fitProblems,
+  hiddenByAgent,
   hiddenLayers,
   missingParts,
   namedSide,
@@ -745,6 +747,119 @@ describe("the parts that the build leaves out, and the hidden layers", () => {
     };
     assert.deepEqual(
       hiddenLayers(idleHidden, planOf(idleHidden, ASSEMBLED).planned),
+      [],
+    );
+  });
+});
+
+describe("the layers that the agent hid itself", () => {
+  /** A step that shows or hides layers, by the user or by the agent. */
+  const shown = (
+    by: "user" | "agent",
+    changes: Readonly<Record<string, boolean>>,
+  ): Transaction => ({
+    label: "Show or hide",
+    author:
+      by === "user"
+        ? { kind: "user" }
+        : { kind: "agent", client: "Claude Code" },
+    operations: Object.entries(changes).map(([id, visible]) => ({
+      type: "update-layer",
+      id,
+      patch: { visible },
+    })),
+  });
+  /** The box with its layers of engravings, of helpers and of no process hidden. */
+  const document = (): Document => {
+    const box = NAMED;
+    const first = box.layers[0] as Document["layers"][number];
+    const objects = box.objects;
+    const ids = Object.keys(objects);
+    const helper = {
+      ...(objects[ids[0] as string] as DrawObject),
+      id: "helper",
+      helper: true,
+    } as DrawObject;
+    const plain = {
+      ...(objects[ids[0] as string] as DrawObject),
+      id: "plain",
+      process: "none",
+    } as DrawObject;
+    return {
+      ...box,
+      objects: { ...objects, helper, plain },
+      layers: [
+        ...box.layers,
+        {
+          ...first,
+          id: "pictures",
+          name: "Pictures",
+          visible: false,
+          process: "engrave-raster",
+          objects: [ids[0] as string, "gone"],
+        },
+        {
+          ...first,
+          id: "helpers",
+          name: "Helpers",
+          visible: false,
+          process: "engrave-raster",
+          objects: ["helper", "plain"],
+        },
+        {
+          ...first,
+          id: "none",
+          name: "None",
+          visible: false,
+          process: "none",
+          objects: [ids[0] as string],
+        },
+        {
+          ...first,
+          id: "kept",
+          name: "Kept",
+          visible: false,
+          process: "cut",
+          objects: [ids[0] as string],
+        },
+      ],
+    } as Document;
+  };
+  const names = (steps: readonly Transaction[]) =>
+    hiddenByAgent(document(), steps).map((layer) => layer.name);
+
+  it("names the hidden layers that make something whose last change of showing was the agent's", () => {
+    // Hidden by the agent, then a name changed: still the agent's.
+    assert.deepEqual(
+      names([
+        shown("user", { pictures: true }),
+        shown("agent", { pictures: false, kept: false }),
+        {
+          label: "Rename",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "update-layer",
+              id: "pictures",
+              patch: { name: "Pictures" },
+            },
+          ],
+        },
+      ]),
+      ["Pictures", "Kept"],
+    );
+    // Hidden by the user after the agent, or hidden as the file holds it: the user's.
+    assert.deepEqual(
+      names([
+        shown("agent", { pictures: false }),
+        shown("user", { pictures: false }),
+      ]),
+      [],
+    );
+    assert.deepEqual(names([]), []);
+    // Layers of helpers, of objects of no process, or of no process themselves make nothing.
+    assert.deepEqual(
+      names([shown("agent", { helpers: false, none: false })]),
       [],
     );
   });

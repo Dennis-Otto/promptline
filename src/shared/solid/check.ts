@@ -18,9 +18,11 @@ import {
   worldPoint,
 } from "../document/assembly.ts";
 import { boxOf } from "../document/check.ts";
+import type { Transaction } from "../document/history.ts";
 import {
   type Document,
   type DrawObject,
+  type Layer,
   plateCorner,
 } from "../document/model.ts";
 import { plateObjects } from "../document/plates.ts";
@@ -862,6 +864,43 @@ export function missingParts(
         names.slice(0, PARTS_NAMED).join(", ") +
         (names.length > PARTS_NAMED ? ", …" : ""),
     }));
+}
+
+/**
+ * The hidden layers that hold what the laser makes and that the agent hid itself: the
+ * last change of whether each shows, among the steps that undo can take back, is the
+ * agent's. The agent hid the layers of the engraved pictures for clearer views of the
+ * model, which then showed none of them; a layer that the user hid stays the user's.
+ */
+export function hiddenByAgent(
+  document: Document,
+  steps: readonly Transaction[],
+): Layer[] {
+  return document.layers.filter((layer) => {
+    const makes = layer.objects.some((id) => {
+      const object = document.objects[id];
+      return (
+        object !== undefined &&
+        !object.helper &&
+        (object.process ?? layer.process) !== "none"
+      );
+    });
+    if (layer.visible || layer.process === "none" || !makes) {
+      return false;
+    }
+    for (const step of [...steps].reverse()) {
+      const shown = step.operations.findLast(
+        (operation) =>
+          operation.type === "update-layer" &&
+          operation.id === layer.id &&
+          operation.patch.visible !== undefined,
+      );
+      if (shown) {
+        return step.author.kind === "agent";
+      }
+    }
+    return false;
+  });
 }
 
 /**
