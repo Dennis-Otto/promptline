@@ -25,12 +25,20 @@ import {
 import {
   createDocument,
   type Document,
+  MAX_PLATES,
   newId,
   plateNameOf,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import {
+  notesOf,
+  type PdfImportEdit,
+  type PdfRead,
+  pageList,
+  pdfImportEdit,
+} from "../shared/document/pdf-import.ts";
 import {
   plateDocument,
   plateObjects,
@@ -47,7 +55,9 @@ import {
   xsImportEdit,
 } from "../shared/document/xs-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
+import type { ClipboardPdf } from "./clipboard.ts";
 import type { AskPicture } from "./geometry.ts";
+import { isPdf, PDF_FILE, PDF_LOCKED, readPdf } from "./pdf-read.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 import { digestOf, memoryWritten, type WrittenFiles } from "./written-files.ts";
 
@@ -331,13 +341,7 @@ export class Project {
       return false;
     }
     const name = path.basename(file);
-    const fail = async (why: string) => {
-      await this.#dialogs.failed(
-        this.#text("file.notImported", { file: name }),
-        why,
-      );
-      return false;
-    };
+    const fail = this.#failure(name);
     if (XS_FILE.test(name)) {
       const read = await this.#readXs(file, fail);
       return read !== null && this.#importXs(name, read, fail);
@@ -348,6 +352,9 @@ export class Project {
       data = await readFile(file);
       if (data.length > MAX_IMPORT) {
         return fail(`${Math.round(data.length / 1024 / 1024)} MB > 20 MB`);
+      }
+      if (PDF_FILE.test(name)) {
+        return this.importPdf(name, new Uint8Array(data), fail);
       }
       // A picture comes in as it is, at its size; anything else is read as SVG.
       const picture = pictureSize(new Uint8Array(data));
@@ -411,6 +418,110 @@ export class Project {
       await this.#dialogs.warned(
         this.#text("file.importLeft", { file: name }),
         this.#text("file.importWhy", { kinds: imported.skipped.join(", ") }),
+      );
+    }
+    return true;
+  }
+
+  /** Imports a PDF that the clipboard holds: a file copied in a file manager, or the data of one. */
+  pastePdf(pdf: ClipboardPdf): Promise<boolean> {
+    return "file" in pdf
+      ? this.import(pdf.file)
+      : this.importPdf(this.#text("file.pastedPdf"), pdf.bytes);
+  }
+
+  /** Tells the user that the file of the name couldn't be imported, and why; false. */
+  #failure(name: string): (why: string) => Promise<boolean> {
+    return async (why) => {
+      await this.#dialogs.failed(
+        this.#text("file.notImported", { file: name }),
+        why,
+      );
+      return false;
+    };
+  }
+
+  /**
+   * Imports the pages of a PDF, or of an .ai with its PDF inside, as one step that undo
+   * takes back: its paths onto a layer for each colour, its pictures onto one that
+   * engraves them, true to size; the first page onto the plate shown, each further one
+   * onto a new plate. Says what came in changed, such as text without an outline.
+   */
+  async importPdf(
+    name: string,
+    bytes: Uint8Array,
+    fail = this.#failure(name),
+  ): Promise<boolean> {
+    if (!isPdf(bytes)) {
+      return fail(
+        this.#text(/\.ai$/i.test(name) ? "file.aiNoPdf" : "file.noPdf"),
+      );
+    }
+    let read: PdfRead;
+    try {
+      read = await readPdf(bytes);
+    } catch (error) {
+      const why = (error as Error).message;
+      return fail(why === PDF_LOCKED ? this.#text("file.pdfLocked") : why);
+    }
+    const notes = notesOf(read.pages);
+    const texts = notes.loose.map((each) => each.text.trim());
+    const loose =
+      texts.length > 0
+        ? [
+            this.#text("file.pdfLoose", {
+              texts: `${texts.slice(0, 10).join(", ")}${texts.length > 10 ? ", …" : ""}`,
+            }),
+          ]
+        : [];
+    if (read.pages.every((page) => page.drawing.drawn.length === 0)) {
+      return fail([this.#text("file.importEmpty"), ...loose].join("\n\n"));
+    }
+    const document = this.#history.document;
+    let edit: PdfImportEdit;
+    try {
+      edit = pdfImportEdit(
+        document,
+        read.pages,
+        name.replace(PDF_FILE, ""),
+        this.plate,
+        { pictures: this.#text("file.pdfPictures") },
+      );
+      this.#history.commit({
+        label: edit.label,
+        author: { kind: "user" },
+        operations: withSource(document, edit.operations),
+      });
+    } catch (error) {
+      return fail((error as Error).message);
+    }
+    this.#changed(this.#history.document);
+    const left = [
+      ...edit.pagesLeft,
+      ...Array.from(
+        { length: read.count - read.pages.length },
+        (_, at) => read.pages.length + at + 1,
+      ),
+    ];
+    const lines = [
+      ...notes.leftOut.map((kind) => this.#text(`file.pdf.${kind}`)),
+      ...loose,
+      ...(notes.partly > 0
+        ? [this.#text("file.pdfPartly", { count: notes.partly })]
+        : []),
+      ...(left.length > 0
+        ? [
+            this.#text("file.pdfPagesLeft", {
+              pages: pageList(left),
+              max: MAX_PLATES,
+            }),
+          ]
+        : []),
+    ];
+    if (lines.length > 0) {
+      await this.#dialogs.warned(
+        this.#text("file.pdfChanged", { file: name }),
+        lines.join("\n"),
       );
     }
     return true;

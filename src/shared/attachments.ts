@@ -12,7 +12,8 @@ import { type SketchNote, sketchNoteOf } from "./sketch.ts";
 
 /**
  * The endings of the files that go with a message: what the Read tool of Claude Code
- * reads, and the projects of xTool Studio and xTool Creative Space, which import_xs reads.
+ * reads, the projects of xTool Studio and xTool Creative Space, which import_xs reads,
+ * and the files of Illustrator, whose PDF inside import_pdf reads.
  */
 export const ATTACHMENT_TYPES = [
   "png",
@@ -21,6 +22,7 @@ export const ATTACHMENT_TYPES = [
   "gif",
   "webp",
   "pdf",
+  "ai",
   "txt",
   "md",
   "csv",
@@ -213,7 +215,8 @@ export function safeName(name: string, taken: Set<string>): string {
  * it; it places it with import_svg, at its own size or another, rather than writing
  * its paths out again, which takes long, and changes it there with the tools. The
  * projects of xTool Studio, which are zips, and of xTool Creative Space it imports
- * with import_xs.
+ * with import_xs; a PDF or a file .ai of Illustrator it places as vectors with
+ * import_pdf.
  */
 export function withAttachments(
   prompt: string,
@@ -226,7 +229,7 @@ export function withAttachments(
   return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}${toolNotes(paths)}`.trimStart();
 }
 
-/** What the agent does with the SVG files and the projects of xTool Studio and xTool Creative Space among the files of a message. */
+/** What the agent does with the SVG files, the PDFs and the projects of xTool Studio and xTool Creative Space among the files of a message. */
 function toolNotes(paths: readonly string[]): string {
   const svg = paths.some((path) => /\.svg$/i.test(path))
     ? "\nFor the SVG files, read_svg shows what each holds, all of its markup in parts, where the Read tool cuts long lines: read them where you build on them, change or improve them. Place them with import_svg, with own_size to keep the size that a file gives, such as parts drawn to measure, rather than writing their paths out again, then change the shapes with the tools, such as join_paths, smooth_path, normalize_paths and update_object."
@@ -234,7 +237,10 @@ function toolNotes(paths: readonly string[]): string {
   const xs = paths.some((path) => /\.xc?s$/i.test(path))
     ? "\nImport the projects of xTool Studio (.xs) and of xTool Creative Space (.xcs) with import_xs, which reads them; don't read them yourself."
     : "";
-  return `${svg}${xs}`;
+  const pdf = paths.some((path) => /\.(pdf|ai)$/i.test(path))
+    ? "\nWhere the user wants a PDF or an Illustrator file (.ai) on the canvas, such as a template to cut, place it as vectors with import_pdf, true to size, rather than drawing it again or placing a picture of it; tell the user of text without outlines that it reports. Don't read a file .ai yourself: import_pdf reads it."
+    : "";
+  return `${svg}${pdf}${xs}`;
 }
 
 /**

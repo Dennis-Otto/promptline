@@ -32,6 +32,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
+import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -373,7 +374,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5769,6 +5770,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await materialsSteps(page, app);
   await materialPickerSteps(page, app);
   await sizesSteps(page, app);
+  await pdfSteps(page, app);
   await xcsChatSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
@@ -12877,6 +12879,166 @@ const XCS_LAYERS = [
 ];
 
 /**
+ * A PDF as the user brings it: dropped onto the canvas, it comes in true to size on a
+ * layer of its colour, which one undo takes back. Sent with a message of the chat,
+ * import_pdf, as the agent calls it over MCP, places it true to size, each further
+ * page on a plate of its own, and names the text that has no outlines.
+ */
+async function pdfSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-pdf-"));
+  const sign = path.join(folder, "Schild.pdf");
+  writeFileSync(sign, sizedPdf());
+  const count = () =>
+    page.$eval("#canvas", (canvas) => Number(canvas.dataset.objects));
+  const objects = await count();
+  await dropFile(page, sign);
+  await page.waitForFunction(
+    (before) =>
+      Number(document.querySelector("#canvas").dataset.objects) > before,
+    objects,
+    { timeout: 20_000 },
+  );
+  const dropped = await page.evaluate(() =>
+    window.app.document().then((shown) => {
+      const layer = shown.layers.at(-1);
+      const rect = shown.objects[layer.objects[0]];
+      return {
+        layer: [layer.name, layer.process, layer.objects.length],
+        rect: [rect.kind, rect.width, rect.height, rect.style.stroke],
+      };
+    }),
+  );
+  // The page of 120 × 80 mm holds a red rectangle of 100 × 50 mm.
+  expect(
+    JSON.stringify(dropped) ===
+      JSON.stringify({
+        layer: ["Schild", "none", 1],
+        rect: ["rect", 100, 50, "#ff0000"],
+      }),
+    `Schild.pdf came in as ${JSON.stringify(dropped)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (before) =>
+      Number(document.querySelector("#canvas").dataset.objects) === before,
+    objects,
+  );
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("PDF test"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    // Another Promptline holds the port, which only the CI rules out.
+    return;
+  }
+  await page.setInputFiles('.composer input[name="files"]', [
+    {
+      name: "Vorlage.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(twoPagesPdf()),
+    },
+    {
+      name: "Text.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(textPdf()),
+    },
+  ]);
+  await page.click('[data-panel="chat"]');
+  const sentBefore = await page.$$eval(
+    "#messages .message.user",
+    (messages) => messages.length,
+  );
+  await page.fill('.composer textarea[name="prompt"]', "Cut this template");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForFunction(
+    (before) =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll("#messages .message.user").length > before,
+    sentBefore,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  const attachments = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "agent",
+    "attachments",
+  );
+  const kept = (name) =>
+    readdirSync(attachments)
+      .map((each) => path.join(attachments, each, name))
+      .filter((file) => existsSync(file))
+      .at(-1);
+  const template = kept("Vorlage.pdf");
+  const text = kept("Text.pdf");
+  expect(template && text, `The chat kept no PDFs in ${attachments}.`);
+  const agent = new Client({ name: "e2e-pdf", version: "1.0.0" });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  const call = async (name, args) => {
+    const answer = await agent.callTool({ name, arguments: args });
+    expect(!answer.isError, `${name} failed: ${JSON.stringify(answer)}`);
+    return JSON.parse(answer.content[0].text);
+  };
+  const before = await page.evaluate(() => window.app.document());
+  const steps = (await page.evaluate(() => window.app.history())).done.length;
+  // Two pages: a red rectangle of 80 × 30 mm and a blue square of 20 mm, each on a
+  // plate, the second a new one.
+  const placed = await call("import_pdf", { file: template, own_size: true });
+  const after = await page.evaluate(() => window.app.document());
+  const sizes = placed.placed.map((each) => [
+    each.page,
+    each.scale,
+    each.box.width,
+    each.box.height,
+  ]);
+  expect(
+    placed.pages === 2 &&
+      JSON.stringify(sizes) ===
+        JSON.stringify([
+          [1, 1, 80, 30],
+          [2, 1, 20, 20],
+        ]) &&
+      placed.placed[1].plate === (before.plates ?? 1) + 1 &&
+      JSON.stringify(placed.layers.map((each) => each.color)) ===
+        JSON.stringify(["#ff0000", "#0000ff"]) &&
+      (after.plates ?? 1) === (before.plates ?? 1) + 1 &&
+      (await page.evaluate(() => window.app.history())).done.length ===
+        steps + 1,
+    `import_pdf placed Vorlage.pdf as ${JSON.stringify(placed)}.`,
+  );
+  // At a size the user asks for, its longer side 160 mm: twice as large.
+  const doubled = await call("import_pdf", {
+    file: template,
+    pages: [1],
+    size: 160,
+  });
+  expect(
+    doubled.placed[0].scale === 2 && doubled.placed[0].box.width === 160,
+    `import_pdf with a size placed ${JSON.stringify(doubled)}.`,
+  );
+  const named = await call("import_pdf", { file: text });
+  await agent.close();
+  expect(
+    named.textWithoutOutlines.map((each) => each.text).join() === "Hello" &&
+      named.paths === 1,
+    `import_pdf placed Text.pdf as ${JSON.stringify(named)}.`,
+  );
+  // Three undos take all of it back, the plate too.
+  for (let at = 0; at < 3; at++) {
+    await page.evaluate(() => window.app.undo());
+  }
+  const back = await page.evaluate(() => window.app.document());
+  expect(
+    Object.keys(back.objects).length === Object.keys(before.objects).length &&
+      (back.plates ?? 1) === (before.plates ?? 1),
+    "Three undos didn't take the PDFs of the chat back.",
+  );
+}
+
+/**
  * A project of xTool Creative Space sent with a message of the chat: the chat takes
  * and keeps it, and import_xs, as the agent calls it over MCP, brings its objects in
  * as one step, on a layer for each process with the values of its laser.
@@ -14975,6 +15137,359 @@ async function sketchStroke(target, paper, points) {
   await target.mouse.up();
 }
 
+/** What the agent heard last in the chat of the window, as it was written. */
+function lastHeard(page) {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll("#messages .message.agent")].at(-1)?.dataset
+        .text ?? "",
+  );
+}
+
+/** How many pixels of a part of the paper of a pad hold ink, the part from 0 to 1. */
+function inkIn(target, ink, part) {
+  return target.$eval(
+    ink,
+    (canvas, [x, y, width, height]) => {
+      const { data } = canvas
+        .getContext("2d")
+        .getImageData(
+          Math.round(x * canvas.width),
+          Math.round(y * canvas.height),
+          Math.max(1, Math.round(width * canvas.width)),
+          Math.max(1, Math.round(height * canvas.height)),
+        );
+      let inked = 0;
+      for (let at = 3; at < data.length; at += 4) {
+        inked += data[at] > 0 ? 1 : 0;
+      }
+      return inked;
+    },
+    part,
+  );
+}
+
+/**
+ * A text and a dimension on the pad of the window, as a user writes them: the text
+ * tool and a click put a field where the text begins, Enter puts it on the paper and
+ * the sheet stays; the dimension's field offers its length in mm, which the user types
+ * over. The eraser takes the text away whole, and Undo brings it back.
+ */
+async function sketchMarkSteps(page, paper) {
+  const field = "#sketch-sheet .sketch-type";
+  const box = await page.locator(paper).boundingBox();
+  await page.click('#sketch-sheet [data-sketch-tool="text"]');
+  await page.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.8);
+  await page.waitForSelector(`${field}:not([hidden])`);
+  await page.keyboard.type("Lid");
+  await page.keyboard.press("Enter");
+  const typed = await page.evaluate(
+    (field) => ({
+      open: document.querySelector("#sketch-sheet").open,
+      hidden: document.querySelector(field).hidden,
+    }),
+    field,
+  );
+  expect(
+    typed.open && typed.hidden,
+    `Enter in the field of a text left ${JSON.stringify(typed)}.`,
+  );
+  const words = [0.09, 0.76, 0.12, 0.08];
+  const before = await inkIn(page, paper, words);
+  await page.click('#sketch-sheet [data-sketch-tool="dimension"]');
+  await sketchStroke(page, paper, [
+    [0.2, 0.92],
+    [0.8, 0.92],
+  ]);
+  await page.waitForSelector(`${field}:not([hidden])`);
+  const offered = await page.$eval(field, (input) => input.value);
+  expect(
+    /^\d+(\.\d)? mm$/.test(offered),
+    `The field of the dimension offered "${offered}".`,
+  );
+  await page.keyboard.type("30 mm");
+  await page.keyboard.press("Enter");
+  // The eraser over the text takes it away whole; Undo brings it back.
+  await page.click('#sketch-sheet [data-sketch-tool="eraser"]');
+  await sketchStroke(page, paper, [
+    [0.1, 0.8],
+    [0.11, 0.8],
+  ]);
+  const erased = await inkIn(page, paper, words);
+  await page.click('#sketch-sheet [data-sketch="undo"]');
+  const back = await inkIn(page, paper, words);
+  expect(
+    before > 20 && erased === 0 && back === before,
+    `The text had ${before} pixels, ${erased} after the eraser and ${back} after Undo.`,
+  );
+}
+
+/**
+ * Draw on It in the window, as a user goes: a picture of a slideshow large in the
+ * sheet of the pictures, then the pad over it, whole, the picture chosen in its list;
+ * a text and a dimension on it, in pixels, and the agent hears which picture the
+ * sketch marks up. Then an animation of the chat from the list of the pad, whose
+ * frame the agent hears.
+ */
+async function sketchOnPictureSteps(page) {
+  const paper = "#sketch-sheet .sketch-ink";
+  await page.click(".chat-media-open");
+  await page.waitForSelector("#media-sheet[open] .media-tile img");
+  const at = await page.evaluate(() => {
+    const urls = new Set(
+      [
+        ...document.querySelectorAll(
+          "#messages .slideshow .slide-files [data-path]",
+        ),
+      ].map((file) => file.dataset.url),
+    );
+    return [...document.querySelectorAll("#media-sheet .media-tile")].findIndex(
+      (tile) => urls.has(tile.querySelector("img")?.getAttribute("src")),
+    );
+  });
+  if (at < 0) {
+    console.log(
+      "Draw on It goes untested in the window: the chat has no slideshow.",
+    );
+    await page.keyboard.press("Escape");
+    return;
+  }
+  await page.locator("#media-sheet .media-tile .media-view").nth(at).click();
+  // The pad takes the shape of the picture shown large, whole.
+  const large = await page.waitForFunction(
+    () => {
+      const big = document.querySelector("#media-sheet .media-big");
+      return big?.complete && big.naturalWidth > 0
+        ? big.naturalWidth / big.naturalHeight
+        : null;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const shape = await large.jsonValue();
+  await page.click('#media-sheet [data-media-act="draw"]');
+  await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
+  const opened = await page.evaluate(() => {
+    const ink = document.querySelector("#sketch-sheet .sketch-ink");
+    const list = document.querySelector("#sketch-sheet [data-sketch-place]");
+    return {
+      media: document.querySelector("#media-sheet").open,
+      place: list?.value,
+      ground: document.querySelector('#sketch-sheet [data-ground="drawing"]')
+        ?.textContent,
+      shape: ink.width / ink.height,
+      choices: [...(list?.options ?? [])].map((option) => option.value),
+    };
+  });
+  expect(
+    !opened.media &&
+      /^picture:\d+$/.test(opened.place ?? "") &&
+      opened.ground === "Picture" &&
+      Math.abs(opened.shape - shape) < 0.02 &&
+      opened.choices.includes("view"),
+    `Draw on It opened the pad over a picture of the shape ${shape} as ${JSON.stringify(opened)}.`,
+  );
+  const box = await page.locator(paper).boundingBox();
+  await page.click('#sketch-sheet [data-sketch-tool="text"]');
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  await page.waitForSelector("#sketch-sheet .sketch-type:not([hidden])");
+  await page.keyboard.type("thicker");
+  await page.keyboard.press("Enter");
+  await page.click('#sketch-sheet [data-sketch-tool="dimension"]');
+  await sketchStroke(page, paper, [
+    [0.2, 0.8],
+    [0.8, 0.8],
+  ]);
+  await page.waitForSelector("#sketch-sheet .sketch-type:not([hidden])");
+  // Over a picture of the chat, no length in mm to offer.
+  const offered = await page.$eval(
+    "#sketch-sheet .sketch-type",
+    (input) => input.value,
+  );
+  await page.keyboard.type("12 mm");
+  await page.keyboard.press("Enter");
+  await page.click('#sketch-sheet [data-sketch="send"]');
+  await page.waitForSelector(".pending-files .pending-file .file-thumb");
+  await page.fill('.composer textarea[name="prompt"]', "Make this thicker");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await agentSays(page, "a mark-up of");
+  const heard = await lastHeard(page);
+  expect(
+    offered === "" &&
+      /- \S+Sketch\.png: a mark-up of picture \d+ of \d+ that generate_pictures made, \S+ \(its key in the chat: [\w-]+\): drawn over that picture/.test(
+        heard,
+      ) &&
+      /in pixels of the sketch from its top left:\n {2}- text "thicker" in \w+, beginning at pixel \d+, \d+ \(\d+ % from the left, \d+ % from the top\)\n {2}- dimension "12 mm" in \w+, from pixel/.test(
+        heard,
+      ) &&
+      /A mark-up of a picture of the chat asks for a change/.test(heard),
+    `For a mark-up the agent heard ${heard.slice(0, 1600)} (offered "${offered}").`,
+  );
+  // An animation from the list of the pad: the frame that the chat shows.
+  const views = await page.evaluate(
+    () => document.querySelectorAll("#messages img.view[data-path]").length,
+  );
+  if (views === 0) {
+    console.log(
+      "The frame of an animation goes untested: the chat has no view.",
+    );
+    return;
+  }
+  await page.click(".composer .sketch");
+  await page.waitForSelector("#sketch-sheet[open] [data-sketch-place]");
+  // The list offers the pictures of the chat as the sheet of the pictures does, the
+  // newest row first; the place of the newest animation among them.
+  const gif = await page.evaluate(() => {
+    const rows = [
+      ...document.querySelectorAll(
+        "#messages > .slideshow, #messages > .message.download, #messages > .message.views",
+      ),
+    ].reverse();
+    const kinds = rows.flatMap((row) =>
+      row.classList.contains("views")
+        ? [...row.querySelectorAll("img.view")].map((view) =>
+            /\.gif$/i.test(view.dataset.path ?? "") ? "gif" : "view",
+          )
+        : row.classList.contains("slideshow")
+          ? [...row.querySelectorAll(".slide-files [data-path]")].map(
+              () => "slide",
+            )
+          : [],
+    );
+    const at = kinds.indexOf("gif");
+    return at >= 0 && at < 8 ? `picture:${at}` : null;
+  });
+  if (!gif) {
+    console.log(
+      "The frame of an animation goes untested: no animation among the newest.",
+    );
+    await page.click('#sketch-sheet [data-sketch="cancel"]');
+    return;
+  }
+  await page.selectOption("#sketch-sheet [data-sketch-place]", gif);
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#sketch-sheet [data-ground="drawing"]')
+        ?.textContent === "Picture",
+    null,
+    { timeout: 10_000 },
+  );
+  await sketchStroke(page, paper, [
+    [0.3, 0.3],
+    [0.6, 0.5],
+  ]);
+  await page.click('#sketch-sheet [data-sketch="send"]');
+  await page.waitForSelector(".pending-files .pending-file");
+  await page.fill('.composer textarea[name="prompt"]', "This frame");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await agentSays(page, "This frame");
+  const frame = await lastHeard(page);
+  expect(
+    /: a mark-up of [^\n]*: drawn over that picture, whole and as wide and high as it, as frame \d+ of the \d+ of the animation showed\./.test(
+      frame,
+    ),
+    `For an animation the agent heard ${frame.slice(0, 1200)}.`,
+  );
+}
+
+/**
+ * Draw on It on the phone, as a user goes with a finger: a picture of the chat whole in
+ * the viewer, then the pad over it with a text; and a dimension over the plate, whose
+ * field offers its length in mm. Both go with one message, and the agent hears which
+ * picture the first marks up and where the dimension lies in mm.
+ */
+async function phoneMarkUpSteps(page, phone) {
+  await phone.click(".media-open");
+  const pictures = await phone
+    .waitForFunction(
+      () => {
+        const tile = document.querySelector("#media[open] .media-grid img");
+        return tile?.complete && tile.naturalWidth > 0;
+      },
+      null,
+      { timeout: 10_000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!pictures) {
+    console.log(
+      "Draw on It goes untested on the phone: its chat has no picture.",
+    );
+    await phone.click(".media-close");
+    return;
+  }
+  await phone.locator("#media .media-grid .chat-picture").first().click();
+  await phone.waitForFunction(
+    () => {
+      const whole = document.querySelector("#viewer[open] .viewer-picture");
+      return whole?.complete && whole.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  await phone.click("#viewer .viewer-draw");
+  await phone.waitForSelector("#sketch[open] .sketch-ink");
+  const opened = await phone.evaluate(() => ({
+    viewer: document.querySelector("#viewer").open,
+    media: document.querySelector("#media").open,
+    place: document.querySelector("#sketch [data-sketch-place]")?.value,
+    ground: document.querySelector('#sketch [data-ground="drawing"]')
+      ?.textContent,
+  }));
+  expect(
+    !opened.viewer &&
+      !opened.media &&
+      /^picture:\d+$/.test(opened.place ?? "") &&
+      opened.ground === "Picture",
+    `Draw on It opened the pad of the phone as ${JSON.stringify(opened)}.`,
+  );
+  const pad = await phone.locator("#sketch .sketch-ink").boundingBox();
+  await phone.click('#sketch [data-sketch-tool="text"]');
+  await phone.mouse.click(pad.x + pad.width * 0.3, pad.y + pad.height * 0.4);
+  await phone.waitForSelector("#sketch .sketch-type:not([hidden])");
+  await phone.keyboard.type("here");
+  await phone.keyboard.press("Enter");
+  await phone.click('#sketch [data-sketch="send"]');
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#photos .photo-chip").length === 1,
+  );
+  await phone.click("#composer .sketch-open");
+  await phone.waitForSelector("#sketch[open] .sketch-ink");
+  await phone.click('#sketch [data-sketch-tool="dimension"]');
+  await sketchStroke(phone, "#sketch .sketch-ink", [
+    [0.2, 0.5],
+    [0.7, 0.5],
+  ]);
+  await phone.waitForSelector("#sketch .sketch-type:not([hidden])");
+  const offered = await phone.$eval(
+    "#sketch .sketch-type",
+    (input) => input.value,
+  );
+  await phone.keyboard.type("40 mm");
+  // Add to Chat takes the dimension still in its field, with no Enter first.
+  await phone.click('#sketch [data-sketch="send"]');
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#photos .photo-chip").length === 2,
+  );
+  await phone.fill('#composer textarea[name="prompt"]', "Marked by finger");
+  await phone.click("#composer .send");
+  await agentSays(page, "Marked by finger");
+  const heard = await lastHeard(page);
+  expect(
+    /^\d+(\.\d)? mm$/.test(offered) &&
+      /: a mark-up of [^\n]*\(its key in the chat: [\w-]+\): drawn over that picture/.test(
+        heard,
+      ) &&
+      /- text "here" in black, beginning at pixel/.test(heard) &&
+      /- dimension "40 mm" in black, from x = -?[\d.]+ mm, y = -?[\d.]+ mm to x = -?[\d.]+ mm, y = -?[\d.]+ mm/.test(
+        heard,
+      ),
+    `From the phone's mark-up the agent heard ${heard.slice(0, 1600)} (offered "${offered}").`,
+  );
+}
+
 /**
  * A sketch for the chat, as a user goes: Sketch beside the paperclip opens the pad over
  * the drawing, faint; a stroke of the pen, an ellipse in red; Clear empties it, which
@@ -15040,6 +15555,7 @@ async function sketchSteps(page, app) {
       )) !== "rect",
       "A key behind the pad of the sketch chose a tool of the canvas.",
     );
+    await sketchMarkSteps(page, paper);
     await page.click('#sketch-sheet [data-sketch="send"]');
     await page.waitForSelector("#sketch-sheet:not([open])", {
       state: "attached",
@@ -15061,6 +15577,15 @@ async function sketchSteps(page, app) {
         bytes?.subarray(1, 4).toString() === "PNG",
       `The agent heard ${heard.slice(0, 600)}.`,
     );
+    // The text and the dimension as lines of their own, in mm of the drawing.
+    const written = await lastHeard(page);
+    const mm = "-?[\\d.]+ mm";
+    expect(
+      new RegExp(
+        `Written on it by the user, in mm of the drawing:\\n  - text "Lid" in red, beginning at x = ${mm}, y = ${mm}\\n  - dimension "30 mm" in red, from x = ${mm}, y = ${mm} to x = ${mm}, y = ${mm}, [\\d.]+ mm long as drawn`,
+      ).test(written) && /A text or a dimension says in words/.test(written),
+      `The agent read the text and the dimension as ${written.slice(0, 1600)}.`,
+    );
     // On blank paper: an idea, which has no place.
     await page.click(".composer .sketch");
     await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
@@ -15074,6 +15599,7 @@ async function sketchSteps(page, app) {
     await page.waitForSelector(".pending-files .pending-file");
     await page.press('.composer textarea[name="prompt"]', "Enter");
     await agentSays(page, "on blank paper, so an idea alone");
+    await sketchOnPictureSteps(page);
     const phone = await pairPhone(page, app);
     if (!phone) {
       console.log(
@@ -15104,6 +15630,7 @@ async function sketchSteps(page, app) {
           /over a faint picture of the drawing/.test(fromPhone),
         `From the phone the agent heard ${fromPhone.slice(0, 600)}.`,
       );
+      await phoneMarkUpSteps(page, phone);
     } finally {
       await unpairPhone(page, phone);
     }

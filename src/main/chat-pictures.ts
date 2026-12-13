@@ -5,8 +5,9 @@
  * the chat of the phone, which the app makes once with the codec of Electron.
  */
 import { createHash } from "node:crypto";
-import type { ChatLog } from "../shared/chat-log.ts";
+import type { ChatLog, SlidePicture } from "../shared/chat-log.ts";
 import { chatPictureKey, shrunk } from "../shared/phone.ts";
+import type { NamedPicture, SketchPicture } from "../shared/sketch.ts";
 
 /** The longer side of the small picture that the chat of the phone shows, in pixels. */
 export const THUMB_PIXELS = 320;
@@ -160,6 +161,65 @@ export class ChatPictures {
       this.#thumbs.delete(this.#thumbs.keys().next().value as string);
     }
     return thumb;
+  }
+
+  /**
+   * The picture of the chat that a sketch marks up, by its key or its file, as the agent
+   * knows it: what made it, its file and its key, and what tells it from the others,
+   * the newest that the chat shows; one that the chat no longer shows by its key alone.
+   * None for the photo of the bed, which is no picture of the chat, or for no picture.
+   */
+  named(
+    picture: SketchPicture | undefined,
+    log: ChatLog,
+  ): NamedPicture | undefined {
+    if (!picture || "bed" in picture) {
+      return undefined;
+    }
+    const key = "key" in picture ? picture.key : undefined;
+    const wanted = (each: SlidePicture) =>
+      key === undefined
+        ? "path" in picture && each.path === picture.path
+        : each.key === key;
+    for (const entry of [...log.entries].reverse()) {
+      if (entry.type === "pictures" || entry.type === "views") {
+        const at = entry.pictures.findIndex(wanted);
+        const found = entry.pictures[at];
+        if (found && entry.type === "views") {
+          return {
+            kind: "view",
+            key: found.key,
+            path: found.path,
+            title: entry.title,
+          };
+        }
+        if (found) {
+          return {
+            kind: "generated",
+            key: found.key,
+            path: found.path,
+            number: { at: at + 1, of: entry.pictures.length },
+          };
+        }
+      } else if (
+        entry.type === "picture" &&
+        chatPictureKey(entry.src) === key
+      ) {
+        return { kind: "chosen", key };
+      } else if (entry.type === "user" && key !== undefined) {
+        const chip = entry.chips.find((each) => each.key === key);
+        const file = this.#files.get(key);
+        if (chip) {
+          return {
+            kind: "photo",
+            key,
+            name: chip.name,
+            ...(file === undefined ? {} : { path: file }),
+          };
+        }
+      }
+    }
+    return key === undefined ? { kind: "unknown" } : { kind: "unknown", key };
   }
 
   /** The bytes of a file of the chat; null where the app no longer has it. */

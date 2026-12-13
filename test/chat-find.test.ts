@@ -171,6 +171,7 @@ describe("the pictures and PDFs of the chat", () => {
     assert.doesNotMatch(one, /media-step/);
     assert.match(one, /data-media-act="all">All</);
     assert.match(one, /data-media-act="find">Show in Chat</);
+    assert.match(one, /data-media-act="draw">Draw on It</);
     assert.match(
       one,
       /class="media-act primary" data-media-act="download">.*Download/,
