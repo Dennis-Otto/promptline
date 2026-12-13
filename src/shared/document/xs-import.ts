@@ -356,7 +356,37 @@ interface Read {
  * a DocumentError for a file that is none.
  */
 export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
-  const files = unzipped(bytes);
+  return readXsFiles(unzipped(bytes), names);
+}
+
+/**
+ * The paths that xTool Studio keeps apart from their displays, the long ones, by their
+ * hashes, from the buckets of its folder vectors.
+ */
+function vectorsOf(files: Record<string, Uint8Array>): Map<string, string> {
+  const vectors = new Map<string, string>();
+  for (const name of Object.keys(files)) {
+    if (/^vectors\/[^/]+\/data-\d+\.json$/.test(name)) {
+      for (const [hash, d] of Object.entries(
+        record(read(files, name)?.entries),
+      )) {
+        if (typeof d === "string") {
+          vectors.set(hash, d);
+        }
+      }
+    }
+  }
+  return vectors;
+}
+
+/**
+ * Reads the files of a project of xTool Studio, as its zip holds them, its active
+ * canvas, into a document of Promptline; a DocumentError for a project that is none.
+ */
+export function readXsFiles(
+  files: Record<string, Uint8Array>,
+  names: XsNames = XS_NAMES,
+): XsRead {
   const project = read(files, "project.json") ?? {};
   const chunks = (id: string) =>
     Object.keys(files)
@@ -385,9 +415,20 @@ export function readXs(bytes: Uint8Array, names: XsNames = XS_NAMES): XsRead {
     );
   }
   const canvas = read(files, `canvases/${canvasId}.json`) ?? {};
+  // A display whose path xTool Studio keeps apart gets it back, and so do those in it.
+  const vectors = vectorsOf(files);
+  const whole = (display: Json): Json => {
+    const d = vectors.get(String(record(display.vectorRef).vectorHash));
+    return {
+      ...display,
+      ...(d === undefined ? {} : { dPath: d }),
+      children: list(display.children).map((child) => whole(record(child))),
+    };
+  };
   const displays = chunks(canvasId)
     .flatMap((name) => list(read(files, name)?.displays))
     .map(record)
+    .map(whole)
     .map((display, at) => ({ display, at }))
     .sort(
       (one, two) =>
