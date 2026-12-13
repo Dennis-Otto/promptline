@@ -4,6 +4,7 @@ import { strToU8, unzipSync, zipSync } from "fflate";
 import { referencesOf } from "../src/shared/attachments.ts";
 import {
   type ChatLog,
+  chatFiles,
   chatLogFrom,
   EMPTY_CHAT,
   entryFrom,
@@ -60,6 +61,36 @@ describe("the words that the user wrote in the chat", () => {
 });
 
 describe("the chat of a project", () => {
+  it("names the pictures and the downloads of a chat, never its views, as files it takes again", () => {
+    assert.deepEqual(
+      chatFiles({
+        session: null,
+        entries: [
+          { type: "user", prompt: "Make pictures", chips: [] },
+          {
+            type: "pictures",
+            pictures: [
+              { path: "/chat/a.png", key: "a" },
+              { path: "/chat/b.png", key: "b" },
+            ],
+          },
+          {
+            type: "views",
+            title: "Assembled",
+            pictures: [{ path: "/view/view.gif", key: "v" }],
+          },
+          {
+            type: "download",
+            file: "/guide/Box.pdf",
+            name: "Box.pdf",
+            size: 8,
+          },
+        ],
+      }),
+      ["/chat/a.png", "/chat/b.png", "/guide/Box.pdf"],
+    );
+  });
+
   it("keeps what each entry shows, and leaves out what is no entry", () => {
     assert.deepEqual(chatLogFrom(CHAT), CHAT);
     // The text of a tool's result, which the chat doesn't show, stays out.
