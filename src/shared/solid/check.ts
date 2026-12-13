@@ -830,7 +830,7 @@ export function outOfBuild(name: string): boolean {
 export function missingParts(
   document: Document,
   parts: readonly SolidPart[],
-  planned: readonly ChosenPart[],
+  planned: readonly { readonly part: { readonly id: string } }[],
   assembled: boolean,
 ): BuildProblem[] {
   if (!assembled) {
@@ -864,6 +864,26 @@ export function missingParts(
         names.slice(0, PARTS_NAMED).join(", ") +
         (names.length > PARTS_NAMED ? ", …" : ""),
     }));
+}
+
+/**
+ * The parts that the laser cuts but that the assembly of the design neither places nor
+ * leaves out with why, as the check of a build names them, without a build: none while
+ * no part is placed.
+ */
+export function unplacedParts(
+  document: Document,
+  parts: readonly SolidPart[],
+): BuildProblem[] {
+  const placed = document.assembly?.parts ?? {};
+  return missingParts(
+    document,
+    parts,
+    parts
+      .filter((part) => placed[part.id] !== undefined)
+      .map((part) => ({ part })),
+    Object.keys(placed).length > 0,
+  );
 }
 
 /**

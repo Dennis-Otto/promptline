@@ -526,6 +526,7 @@ import {
   type BuildProblem,
   hiddenByAgent,
   problemText,
+  unplacedParts,
 } from "../../shared/solid/check.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
@@ -1198,6 +1199,22 @@ function noLayersHiddenForViews(workspace: Workspace): void {
   if (hidden.length > 0) {
     throw new DocumentError(
       `You hid the layers ${hidden.map((layer) => `${layer.name} (${layer.id})`).join(", ")} yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views. Only where the user asked in so many words for views without the engravings, give show_3d their words in bare: the view leaves them out, and the design stays as it is.`,
+    );
+  }
+}
+
+/**
+ * Refuses a view of the model or a guide of it while parts that the laser cuts are
+ * neither placed nor left out with why, once any part is placed: the agent went on
+ * showing the model and making its guide without the hook glued in the lid, the spacer
+ * of a panel and the grips of a lock, past the check that named them.
+ */
+function noPartsMissing(workspace: Workspace, what: string): void {
+  const document = workspace.history.document;
+  const missing = unplacedParts(document, solidParts(document));
+  if (missing.length > 0) {
+    throw new DocumentError(
+      `${what} waits until each part that the laser cuts is in the model or left out with why: ${missing.map((problem) => problemText(problem, textOf("en"))).join(" ")} The user wants the whole piece in 3D: place each with place_parts, a part glued on another with on, such as a hook in a lid, a spacer behind a panel or the grip of a slide; leave out with leave_out and why only what doesn't belong in the finished piece, such as a test cut or a spare.`,
     );
   }
 }
@@ -5067,6 +5084,7 @@ export const TOOLS: readonly Tool[] = [
           `Step ${bare.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`,
         );
       }
+      noPartsMissing(workspace, "The guide");
       noLackingViews([
         args.picture,
         ...args.steps.flatMap((step) => step.pictures),
@@ -5693,6 +5711,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       noLayersHiddenForViews(workspace);
+      noPartsMissing(workspace, "A view");
       if (bare !== undefined && !workspace.said?.(bare)) {
         throw new DocumentError(
           `The user didn't write "${bare}" in the chat. Views show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for views without them: leave them in, and the design as it is.`,
@@ -5719,7 +5738,10 @@ export const TOOLS: readonly Tool[] = [
       if (shown.built) {
         lastChecks.set(workspace.solidcraft, shown.built.problems);
       }
-      viewChecks.set(shown.still, lastChecks.get(workspace.solidcraft) ?? []);
+      // The agent gives a picture of a view by its file or by its still.
+      const checked = lastChecks.get(workspace.solidcraft) ?? [];
+      viewChecks.set(shown.file, checked);
+      viewChecks.set(shown.still, checked);
       return {
         image: shown.view.still,
         type: "image/jpeg",

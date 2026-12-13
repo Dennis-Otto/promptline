@@ -851,6 +851,46 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
     assert.deepEqual(guides, ["Box.pdf", "Box.pdf"]);
   });
 
+  it("waits with views and the guide until each part is placed or left out with why", async () => {
+    const { lid: _lid, ...placed } = BOX_PARTS;
+    const { call, asked } = workspace(
+      { ...assembledBox(null), assembly: { parts: placed } },
+      {},
+      { attachment: () => new Uint8Array(), offerGuide: async () => "" },
+    );
+    const missing = problemText(
+      {
+        kind: "parts-missing",
+        plate: 0,
+        plateName: "1",
+        count: 1,
+        parts: "Lid",
+      },
+      textOf("en"),
+    );
+    const rest = `waits until each part that the laser cuts is in the model or left out with why: ${missing} The user wants the whole piece in 3D: place each with place_parts, a part glued on another with on, such as a hook in a lid, a spacer behind a panel or the grip of a slide; leave out with leave_out and why only what doesn't belong in the finished piece, such as a test cut or a spare.`;
+    await assert.rejects(call("show_3d", { title: "Fertig" }), {
+      name: "DocumentError",
+      message: `A view ${rest}`,
+    });
+    await assert.rejects(
+      call("make_assembly_guide", {
+        title: "Box",
+        steps: [{ text: "Done.", pictures: ["/chat/5/Photo.png"] }],
+      }),
+      { name: "DocumentError", message: `The guide ${rest}` },
+    );
+    assert.deepEqual(asked, []);
+    // Left out with why, it stays out rightly.
+    await call("place_parts", {
+      leave_out: [{ id: "lid", why: "Ersatzteil" }],
+    });
+    assert.equal(
+      (await call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+  });
+
   it("leaves the engravings out of a view only in the words that the user wrote", async () => {
     const words = "die 3D-Bilder ohne Gravuren";
     const { call, asked } = workspace(

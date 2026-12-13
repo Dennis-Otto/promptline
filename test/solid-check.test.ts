@@ -31,6 +31,7 @@ import {
   type PlannedPart,
   problemText,
   type StoredCanvas,
+  unplacedParts,
   uprightProblems,
 } from "../src/shared/solid/check.ts";
 import {
@@ -749,6 +750,31 @@ describe("the parts that the build leaves out, and the hidden layers", () => {
       hiddenLayers(idleHidden, planOf(idleHidden, ASSEMBLED).planned),
       [],
     );
+  });
+});
+
+describe("the parts that the design places, without a build", () => {
+  it("names the parts cut but neither placed nor left out, none before any is placed", () => {
+    const parts = [
+      { id: "a", plate: 0, name: "Haken" },
+      { id: "b", plate: 0, name: "Boden" },
+    ] as never;
+    const placed = (ids: string[]): Document =>
+      ({
+        ...NAMED,
+        assembly: {
+          parts: Object.fromEntries(ids.map((id) => [id, PLACED.bottom])),
+        },
+      }) as Document;
+    assert.deepEqual(
+      unplacedParts(placed(["b"]), parts).map(
+        (problem) => problem.kind === "parts-missing" && problem.parts,
+      ),
+      ["Haken"],
+    );
+    assert.deepEqual(unplacedParts(placed([]), parts), []);
+    const { assembly: _, ...unassembled } = placed([]);
+    assert.deepEqual(unplacedParts(unassembled, parts), []);
   });
 });
 
