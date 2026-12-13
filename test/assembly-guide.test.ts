@@ -286,10 +286,17 @@ describe("the chat tool make_assembly_guide", () => {
   new DataView(png.buffer).setUint32(16, 60);
   new DataView(png.buffer).setUint32(20, 40);
   const photo = "/chat/5/Schritt.png";
+  const other = "/chat/5/Schritt-2.png";
+  const third = "/chat/5/Schritt-3.png";
   const space = (document: Document) => {
     const pages: { html: string; name: string }[] = [];
-    const attached = attachedFiles(() => png);
+    // Each file a picture of its own.
+    const attached = attachedFiles(
+      (file) => new Uint8Array(Buffer.concat([png, Buffer.from(file)])),
+    );
     attached.add(photo);
+    attached.add(other);
+    attached.add(third);
     const workspace: Workspace = {
       history: new History(document),
       client: "Claude Code",
@@ -314,7 +321,7 @@ describe("the chat tool make_assembly_guide", () => {
       picture: photo,
       steps: [
         { text: "Leg A hin.", parts: ["A"], pictures: [photo], tip: "Gerade." },
-        { text: "Steck B ein.", parts: ["B"], pictures: [photo, photo] },
+        { text: "Steck B ein.", parts: ["B"], pictures: [other, third] },
       ],
     } as never);
     assert.deepEqual(made, {
@@ -348,6 +355,30 @@ describe("the chat tool make_assembly_guide", () => {
         name: "DocumentError",
         message:
           "Step 2, 3 has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.",
+      },
+    );
+    assert.deepEqual(pages, []);
+  });
+
+  it("refuses a step that shows only pictures of other steps, as the user wants a picture of each step", async () => {
+    assert.ok(tool);
+    const { workspace, pages } = space(design);
+    const copy = "/chat/5/../5/Schritt.png";
+    await assert.rejects(
+      async () =>
+        await tool.run(workspace, {
+          title: "Box",
+          picture: photo,
+          steps: [
+            { text: "Leg A hin.", pictures: [photo, photo] },
+            { text: "Steck B ein.", pictures: [other, photo] },
+            { text: "Fertig.", pictures: [copy] },
+          ],
+        } as never),
+      {
+        name: "DocumentError",
+        message:
+          "Step 1, 3 shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.",
       },
     );
     assert.deepEqual(pages, []);

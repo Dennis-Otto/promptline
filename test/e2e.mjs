@@ -11699,6 +11699,11 @@ async function sizesSteps(page, app) {
       mimeType: "image/png",
       buffer: noisePng(64, 48, 7),
     },
+    {
+      name: "Kugel-Faden.png",
+      mimeType: "image/png",
+      buffer: noisePng(64, 48, 8),
+    },
   ]);
   await page.click('[data-panel="chat"]');
   const sentBefore = await page.$$eval(
@@ -11727,6 +11732,8 @@ async function sizesSteps(page, app) {
   expect(sent, `The chat kept no Kugel.svg in ${attachments}.`);
   const photo = path.join(path.dirname(sent), "Kugel-Foto.png");
   expect(existsSync(photo), `The chat kept no photo beside ${sent}.`);
+  // A picture of its own for each step, as the guide wants.
+  const thread = path.join(path.dirname(sent), "Kugel-Faden.png");
   const agent = new Client({ name: "e2e-sizes", version: "1.0.0" });
   await agent.connect(
     new StreamableHTTPClientTransport(new URL(url), {
@@ -11828,7 +11835,7 @@ async function sizesSteps(page, app) {
       },
       {
         text: "Fädle den Faden ein.",
-        pictures: [photo, photo],
+        pictures: [thread],
         warning: "Nicht zu fest ziehen.",
       },
     ],
