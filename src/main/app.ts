@@ -89,6 +89,7 @@ import {
   startMachineOf,
 } from "../shared/settings.ts";
 import { pngSize, sketchNoteOf, withSketches } from "../shared/sketch.ts";
+import { pageView } from "./agent-view.ts";
 import {
   autoModel,
   FAST_MODEL,
@@ -149,7 +150,6 @@ import {
 } from "./document-tabs.ts";
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
-import { pageView } from "./agent-view.ts";
 import {
   pageCompare,
   pageGeometry,
