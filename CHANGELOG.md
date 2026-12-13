@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.26.0](https://github.com/Dennis-Otto/promptline/compare/v1.25.0...v1.26.0) (2026-12-13)
+
+
+### Features
+
+* the chat agent can do what the user does in the window, kept so by a test ([#447](https://github.com/Dennis-Otto/promptline/issues/447)) ([92aae1f](https://github.com/Dennis-Otto/promptline/commit/92aae1f05425681446ec56d718cbfef8f08b76f3))
+
 ## [1.25.0](https://github.com/Dennis-Otto/promptline/compare/v1.24.1...v1.25.0) (2026-12-13)
 
 ### Features
