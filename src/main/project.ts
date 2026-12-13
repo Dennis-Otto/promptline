@@ -5,15 +5,7 @@
  * fakes in the tests.
  */
 import { randomUUID } from "node:crypto";
-import {
-  mkdir,
-  mkdtemp,
-  open as openFile,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { withSource } from "../shared/document/acknowledge.ts";
@@ -57,13 +49,14 @@ import {
 import { type Text, textOf } from "../shared/i18n.ts";
 import type { AskPicture } from "./geometry.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
+import { digestOf, memoryWritten, type WrittenFiles } from "./written-files.ts";
 
 /** What the user answers when changes would be lost. */
 export type Unsaved = "save" | "discard" | "cancel";
 
 export interface Dialogs {
-  /** The path to save to, or null when the user cancels. */
-  save(suggested: string): Promise<string | null>;
+  /** The path to save to, or null when the user cancels; why, where it isn't the user's own choice. */
+  save(suggested: string, why?: string): Promise<string | null>;
   /** The path of a project to open, or null when the user cancels. */
   open(): Promise<string | null>;
   /** Asks what to do with the changes of the project of the name. */
@@ -150,8 +143,6 @@ export class Project {
   readonly #chat: ChatHolder;
   readonly #kerf: MakeUpForKerf;
   readonly #xtool: OpenInXtool;
-  /** The folder of the projects for xTool Studio; a private one, made at the first, where none. */
-  #folder: string | null;
   /** The sample project that the menu opens as a copy, if the app brings one. */
   #sample: string | null;
   /** The plate, counted from 0, that the window shows, which xTool Studio opens. */
@@ -162,6 +153,8 @@ export class Project {
   #taken = 0;
   /** The module of the X1 for each kind of work, as the settings choose them, which the files for xTool Studio take. */
   modules: () => ProcessModules = () => DEFAULT_MODULES;
+  /** The files that Promptline wrote for xTool Studio beside its projects. */
+  written: WrittenFiles = memoryWritten();
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -179,14 +172,12 @@ export class Project {
     chat: ChatHolder = { get: () => EMPTY_CHAT, set: () => {} },
     kerf: MakeUpForKerf = async (document) => document,
     xtool: OpenInXtool = () => "xTool Studio isn't available here.",
-    folder: string | null = null,
     sample: string | null = null,
     work: Work = inlineWork,
   ) {
     this.#work = work;
     this.#sample = sample;
     this.#xtool = xtool;
-    this.#folder = folder;
     this.#kerf = kerf;
     this.#chat = chat;
     this.#picture = picture;
@@ -527,15 +518,34 @@ export class Project {
   }
 
   /**
-   * Opens the document in xTool Studio, in a tab of its own: as a project of xTool
-   * Studio in the folder of the app, without the helpers, the cuts with a kerf made up
-   * for; says which objects it lacks, or why it didn't open. The project keeps its
-   * file and its changes. A drawing of several plates opens the plate that the window
-   * shows, or the one asked for, alone, as each is a job of its own.
+   * The file of the project, saved first where it has none, where the user chooses, the
+   * dialog saying why; null where the user cancels. Files that go beside the project,
+   * such as those for xTool Studio and SolidCraft, take its folder.
+   */
+  async saveFirst(why: string): Promise<string | null> {
+    if (!this.#file && !(await this.saveAs(why))) {
+      return null;
+    }
+    return this.#file;
+  }
+
+  /**
+   * Opens the document in xTool Studio: as a project of xTool Studio beside the project,
+   * named as it is, without the helpers, the cuts with a kerf made up for; says which
+   * objects it lacks, or why it didn't open. A project without a file is saved first,
+   * where the user chooses. The file takes the place of the one that Promptline wrote
+   * last, never of one that xTool Studio or the user changed since: that one stays,
+   * and the new one takes a number after its name. A drawing of several plates opens
+   * the plate that the window shows, or the one asked for, alone, as each is a job of
+   * its own.
    */
   async openInXtool(at?: number): Promise<boolean> {
     if (at !== undefined) {
       this.plate = at;
+    }
+    const project = await this.saveFirst(this.#text("xtool.saveFirst"));
+    if (!project) {
+      return false;
     }
     const whole = this.#history.document;
     const plates = platesOf(whole);
@@ -554,15 +564,11 @@ export class Project {
       randomUUID,
       this.modules(),
     );
-    // The name and the time, so that each click opens a tab of its own.
-    const name = `${plateName} ${new Date().toTimeString().slice(0, 8).replaceAll(":", ".")}.xs`;
     let file = "";
     try {
-      // A folder that only the user may read and write, made at the first click.
-      this.#folder ??= await mkdtemp(path.join(tmpdir(), "promptline-xtool-"));
-      await mkdir(this.#folder, { recursive: true });
-      file = path.join(this.#folder, name);
-      await writeFile(file, made.bytes, { mode: 0o600 });
+      file = await this.#besideProject(project, plateName);
+      await writeFile(file, made.bytes);
+      this.written.set(file, digestOf(made.bytes));
     } catch (error) {
       await this.#dialogs.failed(
         this.#text("xtool.notOpened"),
@@ -582,6 +588,25 @@ export class Project {
       );
     }
     return true;
+  }
+
+  /**
+   * The file for xTool Studio of the name beside the project: the one that Promptline
+   * wrote last, as it left it, or a name that no file has; else the name with the next
+   * number after it.
+   */
+  async #besideProject(project: string, name: string): Promise<string> {
+    const folder = path.dirname(project);
+    for (let at = 1; ; at += 1) {
+      const file = path.join(
+        folder,
+        at === 1 ? `${name}.xs` : `${name} (${at}).xs`,
+      );
+      const there = await readFile(file).catch(() => null);
+      if (!there || this.written.get(file) === digestOf(there)) {
+        return file;
+      }
+    }
   }
 
   /**
@@ -785,9 +810,9 @@ export class Project {
     return this.#file ? this.#write(this.#file) : this.saveAs();
   }
 
-  /** Asks where to save, and saves there. */
-  async saveAs(): Promise<boolean> {
-    const chosen = await this.#dialogs.save(`${this.name}.${EXTENSION}`);
+  /** Asks where to save, and saves there; why, where the user didn't ask to save. */
+  async saveAs(why?: string): Promise<boolean> {
+    const chosen = await this.#dialogs.save(`${this.name}.${EXTENSION}`, why);
     if (!chosen) {
       return false;
     }

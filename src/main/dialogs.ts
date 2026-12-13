@@ -140,10 +140,16 @@ export function electronDialogs(
         defaultId: 0,
         cancelId: 1,
       })) === 0,
-    save: async (suggested) => {
+    save: async (suggested, why) => {
       const result = await show(
         dialog.showSaveDialog as Show<Electron.SaveDialogReturnValue>,
-        { defaultPath: suggested, filters: filters() },
+        {
+          defaultPath: suggested,
+          filters: filters(),
+          // Why it asks, where the user didn't choose to save: in the title, and on
+          // macOS above the fields.
+          ...(why ? { title: why, message: why } : {}),
+        },
       );
       return result.canceled || !result.filePath ? null : result.filePath;
     },
