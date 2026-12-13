@@ -557,6 +557,8 @@ export type ChatEvent =
       readonly file: string;
       readonly name: string;
       readonly size: number;
+      /** When it was made, in milliseconds since 1970; unknown for some of before. */
+      readonly made?: number;
     }
   /** Pictures that are made in the background: since when, and how it ended. */
   | {
@@ -1132,12 +1134,50 @@ export function fileSizeText(bytes: number, text: Text): string {
       });
 }
 
+/**
+ * When a file of the chat was made, as a date and a time of the day where the user is:
+ * always the date, so that it holds the next day as well.
+ */
+export function madeText(made: number, text: Text): string {
+  const date = new Date(made);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return text("chat.made", {
+    day: two(date.getDate()),
+    month: two(date.getMonth() + 1),
+    year: date.getFullYear(),
+    hours: two(date.getHours()),
+    minutes: two(date.getMinutes()),
+  });
+}
+
+/**
+ * What the card of a file of the chat says under its name: PDF and its size for a PDF,
+ * else its size, and when it was made, where that is known.
+ */
+export function fileLine(
+  file: {
+    readonly name: string;
+    readonly size: number;
+    readonly made?: number;
+  },
+  text: Text,
+): string {
+  const size = fileSizeText(file.size, text);
+  const line = /\.pdf$/i.test(file.name)
+    ? text("chat.guideFile", { size })
+    : size;
+  return file.made === undefined
+    ? line
+    : `${line} · ${madeText(file.made, text)}`;
+}
+
 /** The card of a file that the chat offers, such as a guide as a PDF: to download, and to open. */
 export function downloadHtml(
   event: {
     readonly file: string;
     readonly name: string;
     readonly size: number;
+    readonly made?: number;
   },
   text: Text,
 ): string {
@@ -1145,7 +1185,8 @@ export function downloadHtml(
   const open = pdf
     ? `<button type="button" class="download-open" data-file="${escapeHtml(event.file)}">${escapeHtml(text("chat.openFile"))}</button>`
     : "";
-  return `<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(event.name)}</b><small class="download-size">${escapeHtml(pdf ? text("chat.guideFile", { size: fileSizeText(event.size, text) }) : fileSizeText(event.size, text))}</small></div><div class="download-actions">${open}<button type="button" class="primary download-save" data-file="${escapeHtml(event.file)}" data-name="${escapeHtml(event.name)}">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div></li>`;
+  const made = event.made === undefined ? "" : ` data-made="${event.made}"`;
+  return `<li class="message download" data-size="${event.size}"${made}><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(event.name)}</b><small class="download-size">${escapeHtml(fileLine(event, text))}</small></div><div class="download-actions">${open}<button type="button" class="primary download-save" data-file="${escapeHtml(event.file)}" data-name="${escapeHtml(event.name)}">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div></li>`;
 }
 
 /** What draws a document onto the canvas, as index.ts sets it up with CanvasKit. */
