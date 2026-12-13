@@ -7,6 +7,30 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.24.1](https://github.com/Dennis-Otto/promptline/compare/v1.24.0...v1.24.1) (2026-12-13)
+
+
+### Bug fixes
+
+* a material deleted from the library is named as such, with those as thick ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* a preview that the busy window draws late is asked again by the agent, not the user ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* a replaced picture engraves itself, never with the dots of the old one ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* a wrong layer or material id names those there are ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* add_icon takes the icon and the name of the object apart, and a search finds an icon by some of its words ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* an icon whose paths start with a relative move keeps its shape ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* Claude Code waits for a long 3D view instead of giving up after 5 minutes ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* nesting turns parts a few degrees askew only for a clear gain ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* no job goes to xTool Studio with a part on a clamp ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* place_parts no longer fails on a part that the design no longer cuts ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* run_tools keeps its work past a late picture and a layer emptied on the way ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* set_joints refuses a joint that can't move, and points to glue ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* the agent knows that a layer takes the dot duration and the dpi ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* the agent takes the length of a name as its width ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* the guide names every reason at once, and no view is taken of a model known to lack a part ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* the pictures and guides of a chat stay usable after a start of the app ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* the placeholder of a new picture holds the height it will take ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+* the rounded corners of a part are no empty slots in the 3D check ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+
 ## [1.24.0](https://github.com/Dennis-Otto/promptline/compare/v1.23.0...v1.24.0) (2026-12-13)
 
 ### Features
