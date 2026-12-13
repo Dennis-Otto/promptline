@@ -15884,9 +15884,13 @@ async function answerUndoSteps(page, app) {
     const asked = await page.evaluate(() => ({
       title: document.querySelector("#alert-title")?.textContent,
       detail: document.querySelector("#alert-detail")?.textContent,
-      buttons: [...document.querySelectorAll("#alert button[data-answer]")].map(
-        (button) => button.textContent,
-      ),
+      // By their answer: each system lays them out in its own order.
+      buttons: [...document.querySelectorAll("#alert button[data-answer]")]
+        .sort(
+          (one, other) =>
+            Number(one.dataset.answer) - Number(other.dataset.answer),
+        )
+        .map((button) => button.textContent),
     }));
     expect(
       asked.title === "Auch die späteren Änderungen zurücknehmen?" &&
@@ -15910,7 +15914,28 @@ async function answerUndoSteps(page, app) {
       both.engrave === true && both.undone === 1,
       `Undo of the answer and the step after it left ${JSON.stringify(both)}.`,
     );
+    // Both come back: the parts, on the layer hidden again by the step after them.
     await page.click("#messages .turn-row:last-child .redo-answer");
+    await page.waitForFunction(
+      async () => {
+        const document = await window.app.document();
+        return (
+          Object.values(document.objects).filter((object) =>
+            /^Teil \d$/.test(object.name),
+          ).length === 3 &&
+          document.layers.find((layer) => layer.id === "engrave")?.visible ===
+            false
+        );
+      },
+      null,
+      { timeout: 5_000 },
+    );
+    // The layer shown again, as a step of its own.
+    await page.evaluate(() =>
+      window.app.edit("Mine", [
+        { type: "update-layer", id: "engrave", patch: { visible: true } },
+      ]),
+    );
     await page.waitForFunction(
       () => document.querySelector("#canvas").dataset.objects === "3",
       null,
@@ -16004,7 +16029,9 @@ async function longChatSteps(page, app) {
       entries: longChatEntries(2000),
     }),
   );
-  const { claudeCommand } = await page.evaluate(() => window.app.settings());
+  const { claudeCommand, chatAgent } = await page.evaluate(() =>
+    window.app.settings(),
+  );
   const tabOf = (name) =>
     page.evaluate(
       (n) =>
@@ -16013,7 +16040,6 @@ async function longChatSteps(page, app) {
         )?.dataset.tab,
       name,
     );
-  const before = await page.$eval("#title", (title) => title.textContent);
   try {
     await app.evaluate(({ dialog }, chosen) => {
       dialog.showOpenDialog = async () => ({
@@ -16106,24 +16132,72 @@ async function longChatSteps(page, app) {
       `The sheet of the long chat lists ${JSON.stringify(sheet)}, not 376 pictures and 62 guides.`,
     );
     await page.locator("#media-sheet .media-tile .media-view").last().click();
+    // The mark lasts a moment only, which a busy machine may miss: the page notes it.
+    const marking = page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const messages = document.querySelector("#messages");
+          const observer = new MutationObserver(() => {
+            if (
+              messages.querySelector(':scope > [data-entry="6"].media-found')
+            ) {
+              observer.disconnect();
+              resolve(true);
+            }
+          });
+          observer.observe(messages, {
+            subtree: true,
+            childList: true,
+            attributeFilter: ["class"],
+          });
+          setTimeout(() => {
+            observer.disconnect();
+            resolve(false);
+          }, 15_000);
+        }),
+    );
     await page.click('#media-sheet [data-media-act="find"]');
     await page.waitForSelector("#media-sheet:not([open])", {
       state: "attached",
     });
+    const marked = await marking;
     const oldest = await page.evaluate(() => {
       const row = document.querySelector('#messages > [data-entry="6"]');
       const box = row?.getBoundingClientRect();
       const frame = document.querySelector("#messages").getBoundingClientRect();
       return {
-        marked: row?.classList.contains("media-found"),
         inView: !!box && box.bottom > frame.top && box.top < frame.bottom,
       };
     });
+    oldest.marked = marked;
     expect(
       oldest.marked && oldest.inView,
       `Show in Chat of the oldest picture of the long chat showed ${JSON.stringify(oldest)}.`,
     );
     // To another tab and back: the newest part again, at once.
+    const here = await tabOf("Langer Chat");
+    const otherTab = () =>
+      page.evaluate(
+        (id) =>
+          [...document.querySelectorAll("#doc-tabs [data-tab]")]
+            .map((tab) => tab.dataset.tab)
+            .find((tab) => tab !== id),
+        here,
+      );
+    // Where the long chat took the place of the untouched drawing, a new tab stands in
+    // for it, and stays after the long chat closes.
+    let other = await otherTab();
+    if (other === undefined) {
+      await page.evaluate(() => window.app.project("new-tab"));
+      await page.waitForFunction(
+        () => document.querySelectorAll("#doc-tabs [data-tab]").length > 1,
+      );
+      other = await otherTab();
+      await page.click(`#doc-tabs [data-tab="${here}"]`);
+      await page.waitForFunction(
+        () => document.querySelector("#title")?.textContent === "Langer Chat",
+      );
+    }
     const back = await page.evaluate(
       async ([away, here]) => {
         const click = (id) =>
@@ -16150,7 +16224,7 @@ async function longChatSteps(page, app) {
           rows: document.querySelector("#messages").children.length,
         };
       },
-      [await tabOf(before), await tabOf("Langer Chat")],
+      [other, here],
     );
     expect(
       back.shown < 5_000 && back.rows < 300,
@@ -16269,6 +16343,7 @@ async function longChatSteps(page, app) {
             .getBoundingClientRect();
           return {
             entry: tile.closest("[data-entry]")?.dataset.entry,
+            key: tile.dataset.picture,
             inView: box.bottom > frame.top && box.top < frame.bottom,
             top: box.top,
             older: Boolean(document.querySelector("#messages .older-row")),
@@ -16278,9 +16353,15 @@ async function longChatSteps(page, app) {
           listed === 376 && shown.entry === "6" && shown.inView && !shown.older,
           `Show in Chat of the oldest picture on the phone showed ${JSON.stringify({ listed, ...shown })}.`,
         );
-        // A new message while the phone is read so far up: the place read stays.
+        // A new message while the phone is read so far up: the place read stays. The
+        // sheet of the phone closes first, which leaves the phone paired.
+        await page.click('#phone-sheet .phone-done [type="submit"]');
+        await page.waitForSelector("#phone-sheet", { state: "hidden" });
         await page.evaluate(() =>
-          window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+          window.app.setSettings({
+            claudeCommand: "promptline-no-such-agent",
+            chatAgent: "claude",
+          }),
         );
         await page.fill('.composer textarea[name="prompt"]', "Noch eine Frage");
         await page.press('.composer textarea[name="prompt"]', "Enter");
@@ -16295,12 +16376,14 @@ async function longChatSteps(page, app) {
           null,
           { timeout: 10_000 },
         );
-        const kept = await phone.evaluate(() => {
-          const tile = document
-            .querySelector('#messages > [data-entry="6"]')
-            ?.querySelector(".chat-picture");
+        const kept = await phone.evaluate((key) => {
+          const tile = [
+            ...document.querySelectorAll(
+              '#messages > [data-entry="6"] .chat-picture[data-picture]',
+            ),
+          ].find((picture) => picture.dataset.picture === key);
           return { top: tile?.getBoundingClientRect().top ?? null };
-        });
+        }, shown.key);
         expect(
           kept.top !== null && Math.abs(kept.top - shown.top) <= 2,
           `A new message moved the place read on the phone from ${shown.top} to ${kept.top}.`,
@@ -16309,6 +16392,12 @@ async function longChatSteps(page, app) {
           `Older chat on the phone: a block of 200 loaded in ${olderTime} ms; Show in Chat loaded back to the oldest picture in ${findTime} ms.`,
         );
       } finally {
+        if (!(await page.$("#phone-sheet[open]"))) {
+          await page.click('#titlebar [data-command="phone"]');
+          await page.waitForSelector(
+            '#phone-sheet[open] #phone-form input[name="on"]',
+          );
+        }
         await unpairPhone(page, phone);
       }
     }
@@ -16316,10 +16405,10 @@ async function longChatSteps(page, app) {
       `Long chat of 2000 entries: shown in ${opened.shown} ms with ${opened.rows} rows and ${opened.pictures} pictures drawn, the longest task ${opened.longest} ms; back from another tab in ${back.shown} ms.`,
     );
   } finally {
-    await page.evaluate(
-      (command) => window.app.setSettings({ claudeCommand: command }),
+    await page.evaluate((settings) => window.app.setSettings(settings), {
       claudeCommand,
-    );
+      chatAgent,
+    });
     const id = await tabOf("Langer Chat");
     if (id !== undefined) {
       await page.evaluate((tab) => window.app.closeTab(Number(tab)), id);
