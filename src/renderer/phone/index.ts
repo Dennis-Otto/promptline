@@ -64,6 +64,7 @@ import {
   viewBoxOf,
   zoomView,
 } from "./view.ts";
+import { type Point, type Size, ZoomGesture } from "./zoom.ts";
 
 const $ = <T extends Element>(selector: string) =>
   document.querySelector(selector) as T;
@@ -892,6 +893,8 @@ function showViewed() {
   }
   const { keys, at } = viewed;
   const key = keys[at] as string;
+  // A new picture comes whole.
+  zoomGesture.reset();
   viewerPicture.src = pictureAddress(key, false);
   viewerFind.hidden = !(fromMedia && pictureInChat(key));
   viewerSave.href = pictureSaveAddress(key, savedPictureName(key, text));
@@ -979,18 +982,81 @@ viewerChoose.addEventListener("click", () => {
       viewerChoose.disabled = false;
     });
 });
-let swipeFrom: number | null = null;
-viewerPicture.addEventListener("pointerdown", (event) => {
-  swipeFrom = event.clientX;
+// Two fingers zoom the picture, a double tap takes it in close and back whole, one finger
+// moves it while it is large, a wheel zooms; unzoomed, a swipe goes to the next one. The
+// zoom belongs to the stage, so an animation plays on under it: src/renderer/phone/zoom.ts.
+const viewerStage = $<HTMLElement>(".viewer-stage");
+/** The picture that the stage shows now: the canvas of an animation, or the picture. */
+function stagePicture(): Size {
+  const frame = viewerStage.querySelector<HTMLCanvasElement>(
+    "canvas.viewer-picture",
+  );
+  return frame
+    ? { width: frame.width, height: frame.height }
+    : {
+        width: viewerPicture.naturalWidth,
+        height: viewerPicture.naturalHeight,
+      };
+}
+const zoomGesture = new ZoomGesture({
+  stage: () => ({
+    width: viewerStage.clientWidth,
+    height: viewerStage.clientHeight,
+  }),
+  picture: stagePicture,
+  show: (zoom) => {
+    viewerStage.style.setProperty("--zoom", String(zoom.scale));
+    viewerStage.style.setProperty("--zoom-x", `${zoom.x}px`);
+    viewerStage.style.setProperty("--zoom-y", `${zoom.y}px`);
+    viewerStage.classList.toggle("zoomed", zoom.scale > 1);
+  },
+  step: (direction) => {
+    if (viewed && viewed.keys.length > 1) {
+      viewed = stepViewed(viewed, direction);
+      showViewed();
+    }
+  },
+  now: () => performance.now(),
 });
-viewerPicture.addEventListener("pointerup", (event) => {
-  const moved = swipeFrom === null ? 0 : event.clientX - swipeFrom;
-  swipeFrom = null;
-  if (viewed && viewed.keys.length > 1 && Math.abs(moved) > 40) {
-    viewed = stepViewed(viewed, moved < 0 ? 1 : -1);
-    showViewed();
+/** A pointer of an event, from the top left of the stage. */
+function onStage(event: PointerEvent | WheelEvent): Point {
+  const box = viewerStage.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+viewerStage.addEventListener("pointerdown", (event) => {
+  // The arrows are buttons of their own.
+  if ((event.target as Element).closest("button")) {
+    return;
+  }
+  zoomGesture.down(event.pointerId, onStage(event));
+});
+window.addEventListener("pointermove", (event) => {
+  if (zoomGesture.active) {
+    zoomGesture.move(event.pointerId, onStage(event));
   }
 });
+window.addEventListener("pointerup", (event) =>
+  zoomGesture.up(event.pointerId, onStage(event)),
+);
+window.addEventListener("pointercancel", (event) =>
+  zoomGesture.cancel(event.pointerId),
+);
+viewerStage.addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    zoomGesture.wheel(
+      event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1),
+      onStage(event),
+    );
+  },
+  { passive: false },
+);
+// Neither the browser's own zoom of the page nor the drag of a picture take the fingers.
+viewerStage.addEventListener("dragstart", (event) => event.preventDefault());
+viewer.addEventListener("gesturestart", (event) => event.preventDefault());
+viewer.addEventListener("close", () => zoomGesture.reset());
+window.addEventListener("resize", () => zoomGesture.fit());
 // An animation of the chat plays at the tempo of the slider under it, and large in the
 // viewer at the same tempo: docs/phone.md.
 const gifTexts = { text: () => text, locale: () => locale };

@@ -418,7 +418,7 @@ import {
   type View,
   zoom,
 } from "./canvas/view.ts";
-import { awayFromEnd, toEndBehavior } from "./chat-end.ts";
+import { awayFromEnd, followsEnd, toEndBehavior } from "./chat-end.ts";
 import {
   type ChatMedia,
   findIn,
@@ -5573,9 +5573,12 @@ chatEnd.addEventListener("click", () => {
     ),
   });
 });
+// Where the list stood at its last scroll: only a scroll up leaves the end, never a
+// list that got shorter before the event of a scroll to its end came.
+let scrolledTo = 0;
 messages.addEventListener("scroll", () => {
-  pinned =
-    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 4;
+  pinned = followsEnd(messages, scrolledTo, pinned);
+  scrolledTo = messages.scrollTop;
   showToEnd();
 });
 new ResizeObserver(() => {

@@ -7,6 +7,25 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.22.0](https://github.com/Dennis-Otto/promptline/compare/v1.21.1...v1.22.0) (2026-12-13)
+
+### Features
+
+- **Zoom in the pictures on the phone.** A picture shown large on the phone zooms with two fingers,
+  up to eight times; a double tap takes it in close and back whole, and one finger moves it around.
+  The zoom stays while an animation of the 3D model plays, and a swipe on an animation goes to the
+  next picture too, as on a photo.
+
+## [1.21.1](https://github.com/Dennis-Otto/promptline/compare/v1.21.0...v1.21.1) (2026-12-13)
+
+### Bug fixes
+
+- **The chat stays at its newest message when a turn ends.** As the agent finished, the answers to send next showed below the chat in the same moment as its last row, and the chat could stop a few pixels short of its end and no longer follow the next messages until you scrolled down. It now stays at its end. The pictures of the README and the website come out the same from run to run as well, so the screenshot bot proposes new ones only when the app changed.
+
+### Fixed
+
+- **The grid on every plate.** The grid of the canvas showed only on the first plate, the artboard itself. Now it lies on each further plate and on the place of each variant beside the artboard as well, in the same sharp lines that follow the zoom. Only the lines that the window shows are drawn, so that many plates at a close zoom stay fast.
+
 ## [1.21.0](https://github.com/Dennis-Otto/promptline/compare/v1.20.0...v1.21.0) (2026-12-13)
 
 ### Features
