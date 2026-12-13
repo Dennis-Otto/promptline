@@ -730,3 +730,118 @@ describe("a layer for all of its objects", () => {
     assert.match(svg.svg, /id="c"/);
   });
 });
+
+describe("a file for the user to download", () => {
+  /** A workspace that keeps what it offers, and draws a picture as the window does. */
+  function offering(picture?: Workspace["picture"]) {
+    const offered: { name: string; bytes: Uint8Array }[] = [];
+    const drawn: unknown[] = [];
+    const space = workspace({
+      offerFile: async (bytes, name) => {
+        offered.push({ name, bytes });
+        return `/chat/${name}`;
+      },
+      picture:
+        picture ??
+        (async (_document, dpi, look, view) => {
+          drawn.push({ dpi, look, view });
+          return new Uint8Array([137, 80, 78, 71]);
+        }),
+    });
+    return { ...space, offered, drawn };
+  }
+
+  it("exports an SVG, a DXF or a PNG onto a card of the chat", async () => {
+    const { call, offered, drawn } = offering();
+    const svg = (await call("export_file", {
+      format: "svg",
+      ids: ["a"],
+      name: "Sign: front",
+    })) as { file: string; name: string; size: number };
+    assert.equal(svg.name, "Sign_ front.svg");
+    assert.equal(svg.file, "/chat/Sign_ front.svg");
+    const text = new TextDecoder().decode(offered[0]?.bytes);
+    assert.match(text, /<rect id="a"/);
+    assert.doesNotMatch(text, /id="b"/);
+    assert.equal(svg.size, offered[0]?.bytes.length);
+    const dxf = (await call("export_file", { format: "dxf" })) as {
+      name: string;
+    };
+    assert.equal(dxf.name, "Promptline.dxf");
+    assert.match(new TextDecoder().decode(offered[1]?.bytes), /SECTION/);
+    // A PNG of objects is cut to their box, at the density of the export.
+    const png = (await call("export_file", {
+      format: "png",
+      ids: ["a"],
+    })) as { name: string; size: number };
+    assert.deepEqual(png, {
+      file: "/chat/Promptline.png",
+      name: "Promptline.png",
+      size: 4,
+    });
+    assert.deepEqual(drawn, [
+      {
+        dpi: 300,
+        look: false,
+        view: { region: { x: 10, y: 10, width: 10, height: 10 } },
+      },
+    ]);
+    await call("export_file", { format: "png" });
+    assert.deepEqual(drawn.at(-1), { dpi: 300, look: false, view: undefined });
+  });
+
+  it("says what it leaves out, and refuses what it can't export", async () => {
+    const { call, space } = offering();
+    space.history.commit({
+      label: "Write",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: "front",
+          index: 0,
+          object: {
+            id: "words",
+            kind: "text",
+            name: "words",
+            transform: [1, 0, 0, 1, 50, 50],
+            style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+            process: null,
+            text: "Hi",
+            fontFamily: "Inter",
+            fontSize: 10,
+          } as DrawObject,
+        },
+      ],
+    });
+    const left = (await call("export_file", { format: "svg" })) as {
+      skipped?: string[];
+    };
+    assert.deepEqual(left.skipped, ["words"]);
+    await assert.rejects(
+      async () => call("export_file", { format: "svg", ids: ["h"] }),
+      /h lie\(s\) on a hidden layer, which the export leaves out/,
+    );
+    await assert.rejects(
+      async () => call("export_file", { format: "png", ids: ["words"] }),
+      /words draw\(s\) nothing to export as a picture/,
+    );
+    const { call: late } = offering(async () => ({
+      unavailable: "the window of Promptline isn't open",
+    }));
+    await assert.rejects(
+      async () => late("export_file", { format: "png" }),
+      /The window didn't draw the picture: the window of Promptline isn't open/,
+    );
+    const { call: none } = workspace();
+    await assert.rejects(
+      async () => none("export_file", { format: "svg" }),
+      /This client offers no files/,
+    );
+    const { call: blind } = workspace({ offerFile: async () => "/x" });
+    await assert.rejects(
+      async () => blind("export_file", { format: "png" }),
+      /A PNG takes the window of Promptline/,
+    );
+  });
+});

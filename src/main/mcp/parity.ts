@@ -258,7 +258,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["select_objects"],
   ),
   "command:refer": "chat",
-  "command:export-selection": ["export_svg"],
+  "command:export-selection": ["export_svg", "export_file"],
   ...same(
     ["command:tool:pen", "command:tool:rectangle", "command:tool:ellipse"],
     ["add_shape"],
@@ -307,7 +307,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   ...same(["command:file:save", "command:file:save-as"], ["save_project"]),
   "command:file:import": IMPORT,
-  "command:file:export": ["export_svg"],
+  "command:file:export": ["export_svg", "export_file"],
   "command:file:open-in-xtool": ["open_in_xtool"],
   "command:file:save-xtool": ["save_xtool_files"],
   "command:phone": "hand",

@@ -73,6 +73,8 @@ export interface McpOptions {
   readonly saveProject?: Workspace["saveProject"];
   /** Saving objects as an SVG file where the user chooses, for vectorize_picture and export_svg. */
   readonly saveSvg?: Workspace["saveSvg"];
+  /** A file that the agent exported, which the chat offers to download, for export_file. */
+  readonly offerFile?: Workspace["offerFile"];
   /** Opening a plate in xTool Studio, for open_in_xtool. */
   readonly openInXtool?: Workspace["openInXtool"];
   readonly shownPlate?: Workspace["shownPlate"];
@@ -283,6 +285,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       bedView: options.bedView,
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
+      offerFile: options.offerFile,
       openInXtool: options.openInXtool,
       shownPlate: options.shownPlate,
       showPlate: options.showPlate,

@@ -59,6 +59,8 @@ export const REFUSED: Readonly<Record<string, string>> = {
     "it waits a minute or two for the picture model: call it on its own",
   open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",
   save_xtool_files: "the user chooses a folder for it: call it on its own",
+  export_file:
+    "it offers the user a file in the chat, which run_tools couldn't take back: call it on its own, after the changes",
   save_project:
     "the user may choose a file for it in a dialog: call it on its own, after the changes",
   save_machine: LIBRARY,

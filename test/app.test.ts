@@ -2330,6 +2330,18 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // A file that the agent exported, on a card of its own, which the card reads.
+    const png =
+      (await options?.offerFile?.(new Uint8Array([1, 2]), "Sign.png")) ?? "";
+    assert.equal(path.basename(png), "Sign.png");
+    assert.deepEqual(readFileSync(png), Buffer.from([1, 2]));
+    const exported = fake.sent.at(-1) as [
+      string,
+      { name: string; size: number },
+    ];
+    assert.equal(exported[1].name, "Sign.png");
+    assert.equal(exported[1].size, 2);
+    assert.equal(await call("chat-download", { file: png }), "cancelled");
     // A picture of the chat whole for the sheet of its pictures; none of elsewhere.
     assert.match(
       String(await call("chat-picture", picture)),

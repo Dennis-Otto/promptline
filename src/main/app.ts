@@ -128,7 +128,12 @@ import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
-import { downloadChatFile, fileMade, openChatFile } from "./chat-download.ts";
+import {
+  downloadChatFile,
+  fileMade,
+  keptDownload,
+  openChatFile,
+} from "./chat-download.ts";
 import {
   ChatPictures,
   fileKey,
@@ -1200,6 +1205,28 @@ export function startApp(
     const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles();
+    /**
+     * A file that the chat offers the user on a card with Download, which only the
+     * card may read: logged with the chat, and shown in each window; its file.
+     */
+    const offered = (
+      kept: { readonly file: string; readonly size: number },
+      name: string,
+    ) => {
+      attached.add(kept.file);
+      const event = {
+        type: "download",
+        file: kept.file,
+        name,
+        size: kept.size,
+        made: Date.now(),
+      } as const;
+      chatLog = logged(chatLog, event);
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+      return kept.file;
+    };
     // The pictures of the chat for the phone, small as the codec of Electron makes them.
     const shrink = shrinker(electron.nativeImage);
     const shownPictures = new ChatPictures(attached.read, (bytes) =>
@@ -1555,22 +1582,11 @@ export function startApp(
         return files ? files.length : null;
       },
       // An assembly guide as a PDF in the chat, which the user downloads or opens from its card.
-      offerGuide: async (html, name) => {
-        const kept = await keptGuide(electron, html, name);
-        attached.add(kept.file);
-        const event = {
-          type: "download",
-          file: kept.file,
-          name,
-          size: kept.size,
-          made: Date.now(),
-        } as const;
-        chatLog = logged(chatLog, event);
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", event);
-        }
-        return kept.file;
-      },
+      offerGuide: async (html, name) =>
+        offered(await keptGuide(electron, html, name), name),
+      // A file that the agent exported, on a card of the chat as the guide is.
+      offerFile: async (bytes, name) =>
+        offered(keptDownload(bytes, name), name),
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),

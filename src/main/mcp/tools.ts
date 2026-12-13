@@ -133,6 +133,7 @@ import {
   type Raster,
   unadjusted,
 } from "../../shared/document/dither.ts";
+import { documentDxf } from "../../shared/document/dxf.ts";
 import { featureTree } from "../../shared/document/features.ts";
 import {
   FIT_MARGIN,
@@ -668,6 +669,13 @@ export interface Workspace {
    */
   readonly offerGuide?:
     | ((html: string, name: string) => Promise<string>)
+    | undefined;
+  /**
+   * Keeps a file that the agent exported, which the chat offers to download under its
+   * name; its file. Without it, the client offers none.
+   */
+  readonly offerFile?:
+    | ((bytes: Uint8Array, name: string) => Promise<string>)
     | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
@@ -2329,6 +2337,9 @@ function unselectable(document: Document, ids: readonly string[]): string[] {
     });
 }
 
+/** The density of a PNG that export_file makes, as File > Export draws it. */
+const EXPORT_DPI = 300;
+
 /** The numbers of each parametric shape of add_shape, which update_shape changes. */
 const SHAPE_NUMBERS = {
   polygon: ["sides", "radius"],
@@ -2801,6 +2812,94 @@ export const TOOLS: readonly Tool[] = [
       return documentSvg(
         withoutHelpers(ids ? withOnly(document, ids) : document),
       );
+    },
+  }),
+  tool({
+    name: "export_file",
+    title: "Export a file for the user",
+    description:
+      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, or a PNG at 300 dpi as the window draws it, its pictures as they engrave. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
+    input: {
+      format: z
+        .enum(["svg", "dxf", "png"])
+        .describe(
+          "svg or dxf for the lines in mm, png for a picture at 300 dpi",
+        ),
+      ids: z.array(z.string()).min(1).optional().describe(GROUPED),
+      name: z
+        .string()
+        .min(1)
+        .max(80)
+        .optional()
+        .describe(
+          "The name of the file without its extension, Promptline unless given",
+        ),
+    },
+    readOnly: true,
+    run: async (workspace, { format, ids: refs, name }) => {
+      const offer = workspace.offerFile;
+      if (!offer) {
+        throw new DocumentError(
+          "This client offers no files: only the chat of Promptline does. export_svg gives the SVG as text.",
+        );
+      }
+      const document = workspace.history.document;
+      const ids = refs && idsOf(document, refs);
+      const hidden = (ids ?? []).filter(
+        (id) => !layerHolding(document, id).visible,
+      );
+      if (hidden.length > 0) {
+        throw new DocumentError(
+          `${namesOf(document, hidden)} lie(s) on a hidden layer, which the export leaves out: show the layer first with update_layer and visible true, or leave them out.`,
+        );
+      }
+      const chosen = withoutHelpers(ids ? withOnly(document, ids) : document);
+      let bytes: Uint8Array;
+      let skipped: readonly string[] = [];
+      if (format === "png") {
+        const box = ids && boxOfIds(document, ids);
+        if (ids && !box) {
+          throw new DocumentError(
+            `${namesOf(document, ids)} draw(s) nothing to export as a picture.`,
+          );
+        }
+        if (!workspace.picture) {
+          throw new DocumentError(
+            "A PNG takes the window of Promptline, which draws it: export svg or dxf here.",
+          );
+        }
+        const drawn = await workspace.picture(
+          chosen,
+          EXPORT_DPI,
+          false,
+          box ? { region: box } : undefined,
+        );
+        if (!(drawn instanceof Uint8Array)) {
+          throw new DocumentError(
+            `The window didn't draw the picture: ${drawn.unavailable}.`,
+          );
+        }
+        bytes = drawn;
+      } else {
+        const made =
+          format === "dxf"
+            ? (({ dxf, skipped }) => ({ text: dxf, skipped }))(
+                documentDxf(chosen),
+              )
+            : (({ svg, skipped }) => ({ text: svg, skipped }))(
+                documentSvg(chosen),
+              );
+        bytes = new TextEncoder().encode(made.text);
+        skipped = made.skipped;
+      }
+      const named = `${(name ?? "Promptline").replace(/[\\/:*?"<>|\p{Cc}]+/gu, "_")}.${format}`;
+      const file = await offer(bytes, named);
+      return {
+        file,
+        name: named,
+        size: bytes.length,
+        ...(skipped.length > 0 ? { skipped } : {}),
+      };
     },
   }),
   tool({
@@ -10871,7 +10970,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
