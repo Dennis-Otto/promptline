@@ -166,6 +166,8 @@ describe("the pixels of a picture cut to a shape", () => {
       [...holed],
       [255, 255, 255, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 255, 255, 255],
     );
+    // A shape wholly left of the picture covers none of it.
+    assert.deepEqual([...coverageOf(2, 1, [square(-4, 0, 1)])], [0, 0]);
     // An edge that ends right of the picture, and one below it.
     const right = coverageOf(2, 1, [square(1, 0, 3)]);
     assert.deepEqual([...right], [0, 255]);
