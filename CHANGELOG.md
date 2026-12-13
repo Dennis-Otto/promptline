@@ -7,6 +7,12 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.17.1](https://github.com/Dennis-Otto/promptline/compare/v1.17.0...v1.17.1) (2026-12-13)
+
+### Changed
+
+- **The icons of Lucide 1.88.** The sheet of the icons and the chat have the icons that Lucide added up to its version 1.88. Its bicycle, which Lucide now draws with a person riding it, stays among the popular icons, and *Fahrrad* finds it first, not the motorbike.
+
 ## [1.17.0](https://github.com/Dennis-Otto/promptline/compare/v1.16.0...v1.17.0) (2026-12-13)
 
 ### Added
