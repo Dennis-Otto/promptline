@@ -347,6 +347,8 @@ export interface AppApi {
   orderFiles(plates: readonly Document[]): Promise<number | null>;
   /** Tells the app which plate, counted from 0, the window shows, which xTool Studio opens; the plate it took. */
   plate(at?: number): Promise<number>;
+  /** Calls the listener with a plate, counted from 0, that the agent shows, as a click on it does. */
+  onPlateShown(listener: (at: number) => void): void;
   /** The models of Codex that the chat offers; null where Codex isn't installed. */
   chatModels(): Promise<{
     codex: readonly { slug: string; name: string }[] | null;

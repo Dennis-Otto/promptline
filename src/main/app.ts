@@ -1492,6 +1492,14 @@ export function startApp(
       // A plate into xTool Studio, and a file for each, as the menu File does.
       openInXtool: (plate) => opened.openInXtool(plate),
       shownPlate: () => opened.plate,
+      // A plate that the agent shows, as the user's click on it does: each window
+      // glides to it and marks it, and the phone follows by its extras.
+      showPlate: (at) => {
+        opened.plate = at;
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("plate-shown", opened.plate);
+        }
+      },
       saveXtool: async () => {
         const files = await opened.saveXtool();
         if (files) {
@@ -2531,6 +2539,7 @@ export function startApp(
           live: live ? phoneLiveState(live, phoneAsked) : null,
           tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
           shortcuts: shortcuts.get(),
+          plate: opened.plate,
         }),
         act: async (action) => {
           // A picture of a slideshow chosen on the phone: the window sends the choice
