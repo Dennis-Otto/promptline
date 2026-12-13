@@ -244,6 +244,8 @@ export interface AppApi {
   onProjectChanged(listener: (title: string) => void): void;
   /** Keeps a picture of the slideshow in the chat, and places it on the canvas where asked. */
   pickPicture(file: string, place: boolean): Promise<boolean>;
+  /** Cancels a job of pictures that runs: whether there was one. */
+  cancelPictures(job: string): Promise<boolean>;
   /** The tabs of the documents and the one worked on. */
   tabs(): Promise<TabList>;
   /** Works on the document of another tab; false while an agent works. */
@@ -544,7 +546,14 @@ export type ChatEvent =
       readonly pictures: readonly SlideShown[];
       /** The place of the picture that the user chose, from 0, once chosen. */
       readonly chosen?: number;
+      /**
+       * The job that made them, whose slideshow grows: new pictures of a job that the
+       * chat shows already come with the job and only the new ones.
+       */
+      readonly job?: string;
     }
+  /** A word of the app between the messages, such as that a job of pictures was cancelled. */
+  | { readonly type: "note"; readonly text: string }
   /** Views of the 3D model, each whole as it comes, or its preview from the chat of a file. */
   | {
       readonly type: "views";
@@ -566,9 +575,11 @@ export type ChatEvent =
   | {
       readonly type: "picture-job";
       readonly id: string;
-      readonly state: "running" | "done" | "failed";
+      readonly state: "running" | "done" | "failed" | "cancelled";
       readonly count?: number;
       readonly started?: number;
+      /** How many of its pictures are there already, while it runs. */
+      readonly ready?: number;
       readonly why?: string;
     };
 
@@ -826,7 +837,9 @@ export function chatEventHtml(
     case "stalled":
       return `<li class="stall-row" role="status"><span>${escapeHtml(text("chat.stalled", { seconds: event.seconds }))}</span><button type="button" class="stall-retry">${escapeHtml(text("chat.stallRetry"))}</button><button type="button" class="stall-stop">${escapeHtml(text("chat.stallStop"))}</button></li>`;
     case "pictures":
-      return slideshowHtml(event.pictures, text, event.chosen);
+      return slideshowHtml(event.pictures, text, event.chosen, event.job);
+    case "note":
+      return `<li class="message note">${escapeHtml(event.text)}</li>`;
     case "views":
       return viewsHtml(event.title, event.pictures, text);
     case "picture":
@@ -988,7 +1001,10 @@ function pictureJobHtml(
   text: Text,
 ): string | null {
   if (job.state === "running") {
-    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(text("chat.pictureJob", { count: job.count ?? 1 }))}<span class="job-time">0:00</span></li>`;
+    const said = job.ready
+      ? text("chat.pictureJobReady", { ready: job.ready, count: job.count ?? 1 })
+      : text("chat.pictureJob", { count: job.count ?? 1 });
+    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
   }
   if (job.state !== "failed") {
     return null;
@@ -1067,6 +1083,7 @@ export function slideshowHtml(
   pictures: readonly SlideShown[],
   text: Text = ENGLISH,
   chosen?: number,
+  job?: string,
 ): string {
   const at = chosen ?? 0;
   const shown = pictures[at];
@@ -1078,7 +1095,7 @@ export function slideshowHtml(
   const label = (number: number) =>
     escapeHtml(text("chat.picture", { number, count }));
   return (
-    `<li class="slideshow" data-index="${at}" tabindex="0"${chosen === undefined ? "" : ` data-chosen="${chosen}"`} aria-label="${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}">` +
+    `<li class="slideshow" data-index="${at}" tabindex="0"${chosen === undefined ? "" : ` data-chosen="${chosen}"`}${job === undefined ? "" : ` data-slides-job="${escapeHtml(job)}"`} aria-label="${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}">` +
     `<div class="slide-head"><span class="slide-title">${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}</span>` +
     `<span class="slide-chosen">${iconSvg(Check)}<span class="slide-chosen-text">${escapeHtml(many ? text("chat.slideChosen", { number: at + 1 }) : text("chat.slideChosenOne"))}</span></span>` +
     (many

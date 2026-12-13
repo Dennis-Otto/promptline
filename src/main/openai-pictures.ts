@@ -42,12 +42,23 @@ export async function openaiPictures(
     readonly count: number;
     readonly from: readonly string[];
     /** The shape of the pictures, square unless given. */
-    readonly shape?: PictureShape;
+    readonly shape?: PictureShape | undefined;
+    /** Whether the motif stands alone on a clear background, as a PNG with alpha. */
+    readonly clear?: boolean | undefined;
+    /**
+     * The mask of an edit of the first picture, a PNG as large as it, clear where it
+     * may change.
+     */
+    readonly mask?: Uint8Array<ArrayBuffer> | undefined;
   },
   folder: string,
+  signal?: AbortSignal,
+  name = "picture",
 ): Promise<{ files: string[] } | { why: string }> {
   const authorization = `Bearer ${key}`;
   const size = OPENAI_SIZES[request.shape ?? "square"];
+  // A clear background comes only as a PNG, which the API makes unless told otherwise.
+  const background = request.clear ? { background: "transparent" } : {};
   let response: Response;
   try {
     if (request.from.length === 0) {
@@ -59,7 +70,9 @@ export async function openaiPictures(
           prompt: request.prompt,
           n: request.count,
           size,
+          ...background,
         }),
+        ...(signal ? { signal } : {}),
       });
     } else {
       // Pictures that the new ones start from go as files of a form.
@@ -68,13 +81,24 @@ export async function openaiPictures(
       form.append("prompt", request.prompt);
       form.append("n", String(request.count));
       form.append("size", size);
+      if (request.clear) {
+        form.append("background", "transparent");
+      }
       request.from.forEach((url, at) => {
         form.append("image[]", ...referenceOf(url, at));
       });
+      if (request.mask) {
+        form.append(
+          "mask",
+          new Blob([request.mask], { type: "image/png" }),
+          "mask.png",
+        );
+      }
       response = await fetcher(`${API}/edits`, {
         method: "POST",
         headers: { authorization },
         body: form,
+        ...(signal ? { signal } : {}),
       });
     }
   } catch (error) {
@@ -99,7 +123,7 @@ export async function openaiPictures(
   }
   return {
     files: pictures.map((data, at) => {
-      const file = path.join(folder, `picture-${at + 1}.png`);
+      const file = path.join(folder, `${name}-${at + 1}.png`);
       writeFileSync(file, Buffer.from(data, "base64"), { mode: 0o600 });
       return file;
     }),

@@ -36,6 +36,8 @@ import {
   plateNamesProblem,
   platesProblem,
   type RulerGuide,
+  type StyleReference,
+  styleReferenceProblem,
 } from "./model.ts";
 import { weedingProblem } from "./weeding.ts";
 
@@ -116,6 +118,11 @@ export type Operation =
       /** How the parts go together in 3D, all of it at once, or not at all. */
       readonly type: "set-assembly";
       readonly assembly: Assembly | null;
+    }
+  | {
+      /** The style reference of the pictures of the project, or none. */
+      readonly type: "set-style-reference";
+      readonly reference: StyleReference | null;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -461,6 +468,26 @@ function applyWhole(
             ? rest
             : { ...rest, assembly: operation.assembly },
         inverse: { type: "set-assembly", assembly: document.assembly ?? null },
+      };
+    }
+    case "set-style-reference": {
+      const problem =
+        operation.reference === null
+          ? null
+          : styleReferenceProblem(operation.reference);
+      if (problem) {
+        throw new DocumentError(`The style reference is wrong: ${problem}.`);
+      }
+      const { styleReference: _reference, ...rest } = document;
+      return {
+        document:
+          operation.reference === null
+            ? rest
+            : { ...rest, styleReference: operation.reference },
+        inverse: {
+          type: "set-style-reference",
+          reference: document.styleReference ?? null,
+        },
       };
     }
     case "set-bed": {

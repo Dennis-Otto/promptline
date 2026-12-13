@@ -644,6 +644,7 @@ import {
   panelTabStep,
   pendingFilesHtml,
   sidebarWidth,
+  slideshowHtml,
   steerHtml,
   type Tool,
   thoughtHtml,
@@ -5915,6 +5916,16 @@ messages.addEventListener("click", (event) => {
     void window.app.pickPicture(file, pick.dataset.pick === "place");
   }
 });
+// A job of pictures cancelled from its row: its runs end, and the chat says so.
+messages.addEventListener("click", (event) => {
+  const cancel = (event.target as Element).closest<HTMLButtonElement>(
+    "[data-cancel-job]",
+  );
+  if (cancel?.dataset.cancelJob) {
+    cancel.disabled = true;
+    void window.app.cancelPictures(cancel.dataset.cancelJob);
+  }
+});
 messages.addEventListener("keydown", (event) => {
   const slideshow = (event.target as Element).closest<HTMLElement>(
     ".slideshow",
@@ -6049,6 +6060,36 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   // Each event of a job of pictures takes the place of the one before.
   if (entry.type === "picture-job") {
     messages.querySelector(`[data-job="${CSS.escape(entry.id)}"]`)?.remove();
+  }
+  // The new pictures of a job whose slideshow shows already join it, which grows as
+  // each comes, at the picture that it shows.
+  if (entry.type === "pictures" && entry.job) {
+    const selector = `[data-slides-job="${CSS.escape(entry.job)}"]`;
+    const grown = messages.querySelector<HTMLElement>(selector);
+    if (grown) {
+      const had = [
+        ...grown.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+      ].map((each) => ({
+        path: each.dataset.path ?? "",
+        url: each.dataset.url,
+      }));
+      const at = Number(grown.dataset.index);
+      const focused = grown.contains(document.activeElement);
+      grown.outerHTML = slideshowHtml(
+        [...had, ...entry.pictures],
+        text,
+        undefined,
+        entry.job,
+      );
+      const fresh = messages.querySelector<HTMLElement>(selector);
+      if (fresh) {
+        showSlide(fresh, at);
+        if (focused) {
+          fresh.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
   }
   const html = chatEventHtml(entry, text);
   if (html) {

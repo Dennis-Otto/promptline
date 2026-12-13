@@ -406,6 +406,8 @@ export interface Generated {
   readonly model?: string;
   /** Where it lies over the part that it was drawn from a picture of, if it was. */
   readonly frame?: Frame;
+  /** The style of the list that it was made in, such as woodcut, where it was. */
+  readonly style?: string;
 }
 
 /** Why the request of a generated picture is wrong, else null. */
@@ -417,9 +419,41 @@ export function generatedProblem(generated: unknown): string | null {
     /^[a-z0-9-]{1,40}$/.test(raw.provider) &&
     (raw.model === undefined ||
       (typeof raw.model === "string" && raw.model.length <= 80)) &&
-    (raw.frame === undefined || frameProblem(raw.frame) === null)
+    (raw.frame === undefined || frameProblem(raw.frame) === null) &&
+    (raw.style === undefined ||
+      (typeof raw.style === "string" && /^[a-z-]{1,20}$/.test(raw.style)))
     ? null
-    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, a model of at most 80 characters, and where it lies over its part";
+    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, a model of at most 80 characters, where it lies over its part, and the name of its style";
+}
+
+/**
+ * The style reference of a project: the first picture that the user chose of the
+ * pictures of the chat, which later requests for pictures take as a reference of
+ * their style, so that all sides of a box look alike, unless it is turned off.
+ */
+export interface StyleReference {
+  /** The picture, small, as a data URL of PNG or JPEG. */
+  readonly src: string;
+  /** What it was asked for, where it was generated. */
+  readonly prompt?: string;
+  /** Whether new pictures leave it out, as the user or the agent turned it off. */
+  readonly off?: true;
+}
+
+/** The longest data URL of a style reference, a picture of at most STYLE_PIXELS on its longer side. */
+export const MAX_STYLE_URL = 600_000;
+
+/** Why the style reference of a project is wrong, or null for one that is right. */
+export function styleReferenceProblem(reference: unknown): string | null {
+  const raw = (reference ?? {}) as Record<string, unknown>;
+  return typeof raw.src === "string" &&
+    raw.src.length <= MAX_STYLE_URL &&
+    /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(raw.src) &&
+    (raw.prompt === undefined ||
+      (typeof raw.prompt === "string" && raw.prompt.length <= 4000)) &&
+    (raw.off === undefined || raw.off === true)
+    ? null
+    : `it is a picture as a data URL of PNG or JPEG of at most ${MAX_STYLE_URL} characters, the prompt that it was made from, and whether it is turned off`;
 }
 
 export type DrawObject = Rect | Ellipse | Path | Text | Picture;
@@ -525,6 +559,11 @@ export interface Document {
    * the user places a part.
    */
   readonly assembly?: Assembly;
+  /**
+   * The picture whose style new pictures of the project take, the first one that the
+   * user chose in the chat; none until then.
+   */
+  readonly styleReference?: StyleReference;
 }
 
 /**

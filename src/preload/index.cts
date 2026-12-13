@@ -118,6 +118,8 @@ contextBridge.exposeInMainWorld("app", {
     // A picture chosen in the slideshow of the chat: kept, and placed where wanted.
     pickPicture: (file: string, place: boolean): Promise<boolean> =>
         ipcRenderer.invoke("picture-pick", file, place),
+    cancelPictures: (job: string): Promise<boolean> =>
+        ipcRenderer.invoke("picture-cancel", job),
     // A file of the chat, such as a guide or a picture, saved where the user chooses.
     downloadFile: (asked: {
         file?: string;

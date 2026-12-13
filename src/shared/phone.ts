@@ -12,6 +12,7 @@ import { canvasBed } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
 import type { Locale, Text } from "./i18n.ts";
 import type { LiveState } from "./live.ts";
+import type { PictureStyle } from "./picture-styles.ts";
 import type { SketchNote } from "./sketch.ts";
 
 /** The port that a phone reaches Promptline at, unless another program has it already. */
@@ -178,6 +179,27 @@ export interface PhoneExtras {
    * where it says none.
    */
   readonly plate?: number;
+  /** The jobs of pictures that run, each with a button that cancels it; none where none runs. */
+  readonly jobs?: readonly PhoneJob[];
+  /** What new pictures take, as chosen under the chat of the window or of the phone. */
+  readonly pictures?: PhonePictures;
+}
+
+/** A job of pictures that runs: how many, since when, and how many came. */
+export interface PhoneJob {
+  readonly id: string;
+  readonly count: number;
+  /** When it started, in ms since 1970, for the time that the row shows. */
+  readonly started: number;
+  readonly ready: number;
+}
+
+/** What new pictures take: a style of the list, a clear background, and the style reference of the project. */
+export interface PhonePictures {
+  readonly style: PictureStyle | "";
+  readonly clear: boolean;
+  /** The style reference, small, and whether new pictures take it; null where the project has none. */
+  readonly reference: { readonly src: string; readonly on: boolean } | null;
 }
 
 /** A recipe of the chat or a template of the library, with the fields that it asks for and their values where it has some. */
@@ -220,6 +242,17 @@ export type PhoneAction =
   | { readonly type: "tab"; readonly id: number }
   /** A picture of a slideshow of the chat chosen, by its key, which the chat goes on with. */
   | { readonly type: "choose"; readonly key: string }
+  /** A job of pictures cancelled, by its id. */
+  | { readonly type: "cancel-pictures"; readonly id: string }
+  /** The style and the background that new pictures take. */
+  | {
+      readonly type: "picture-style";
+      readonly style: PictureStyle | "";
+      readonly clear: boolean;
+    }
+  /** The style reference turned on or off for new pictures, or taken away. */
+  | { readonly type: "style-reference"; readonly use: boolean }
+  | { readonly type: "style-reference"; readonly remove: true }
   | {
       readonly type: "run";
       readonly kind: PhoneShortcut["kind"];

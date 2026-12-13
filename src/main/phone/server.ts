@@ -39,6 +39,7 @@ import {
   phoneMedia,
   photoKey,
 } from "../../shared/phone.ts";
+import { isPictureStyle } from "../../shared/picture-styles.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
 import type { PhoneCertificate } from "./certificate.ts";
 import {
@@ -374,6 +375,26 @@ export function actionOf(raw: unknown): PhoneAction | null {
     case "choose": {
       const key = pictureKeyOf((raw as { key?: unknown }).key);
       return key === null ? null : { type: "choose", key };
+    }
+    case "cancel-pictures": {
+      const id = (raw as { id?: unknown }).id;
+      return typeof id === "string" && /^pictures-[0-9]{1,9}$/.test(id)
+        ? { type: "cancel-pictures", id }
+        : null;
+    }
+    case "picture-style": {
+      const { style, clear } = raw as { style?: unknown; clear?: unknown };
+      return (style === "" || isPictureStyle(style)) && typeof clear === "boolean"
+        ? { type: "picture-style", style, clear }
+        : null;
+    }
+    case "style-reference": {
+      const { use, remove } = raw as { use?: unknown; remove?: unknown };
+      return remove === true
+        ? { type: "style-reference", remove: true }
+        : typeof use === "boolean"
+          ? { type: "style-reference", use }
+          : null;
     }
     default:
       return null;

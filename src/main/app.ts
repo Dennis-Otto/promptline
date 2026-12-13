@@ -34,6 +34,7 @@ import {
   saidInChat,
   sessionOf,
   thumbOf,
+  withJobPictures,
   withSession,
 } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
@@ -51,6 +52,7 @@ import {
   DocumentError,
   type Id,
   MAX_PLATES,
+  type StyleReference,
 } from "../shared/document/model.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
@@ -187,8 +189,15 @@ import { photoOf } from "./phone/server.ts";
 import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { PictureJobs } from "./picture-jobs.ts";
 import {
+  firstStyleStep,
+  STYLE_PIXELS,
+  styleReferenceOf,
+} from "./style-reference.ts";
+import {
   chatPictures,
   keyPictures,
+  type PictureOptions,
+  pictureRequest,
   type PictureHost,
   pickedPlace,
   pictureUrl,
@@ -1231,7 +1240,7 @@ export function startApp(
       attached,
       // The new pictures go into the chat, which keeps each by its file, its key and a
       // small preview, for the slideshow of each window and of the phone.
-      show: (pictures) => {
+      show: (pictures, job) => {
         const shown = pictures.map(({ path: file }) => {
           const bytes = attached.read(file);
           const small = shrink(bytes, SLIDE_PIXELS);
@@ -1246,10 +1255,14 @@ export function startApp(
               : {}),
           };
         });
-        chatLog = logged(chatLog, { type: "pictures", pictures: shown });
+        // The pictures of a job join its slideshow, which grows as each comes.
+        chatLog = job
+          ? withJobPictures(chatLog, job, shown)
+          : logged(chatLog, { type: "pictures", pictures: shown });
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-event", {
             type: "pictures",
+            ...(job ? { job } : {}),
             pictures: shown.map((picture, at) => ({
               ...picture,
               url: pictures[at]?.url,
@@ -1258,12 +1271,105 @@ export function startApp(
         }
       },
     };
-    // The pictures that are made in the background, which each window shows as they run.
+    // The pictures that are made in the background, which each window shows as they
+    // run; a job cancelled says so in the chat, on the phone too.
     const pictureJobs = new PictureJobs((event) => {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("chat-event", event);
       }
+      if (event.state === "cancelled") {
+        const note = {
+          type: "note" as const,
+          text:
+            event.count > 0
+              ? text("chat.pictureJobCancelledKept", { count: event.count })
+              : text("chat.pictureJobCancelled"),
+        };
+        chatLog = logged(chatLog, note);
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", note);
+        }
+      }
     });
+    // A job of pictures cancelled in the window: its runs of Codex end, its requests stop.
+    ipcMain.handle("picture-cancel", (_event, job: unknown) =>
+      typeof job === "string" ? pictureJobs.cancel(job) : false,
+    );
+    // The first picture that the user chooses of the chat becomes the style reference of
+    // the project, as one step of the user, which later pictures take as their style.
+    const styleSmall = (bytes: Uint8Array) => shrink(bytes, STYLE_PIXELS);
+    const keepStyle = (file: string) => {
+      let bytes: Uint8Array;
+      try {
+        bytes = attached.read(file);
+      } catch {
+        return;
+      }
+      const first = firstStyleStep(
+        history.document,
+        styleReferenceOf(bytes, styleSmall, attached.origin(file)?.prompt),
+      );
+      if (first) {
+        changed(
+          history.commit({
+            label: first.label,
+            author: { kind: "user" },
+            operations: first.operations,
+          }),
+        );
+      }
+    };
+    // The style reference changed under the chat, in the window or on the phone: on or
+    // off for new pictures, taken away, or another picture of the chat made it.
+    const changeStyle = (raw: unknown): boolean => {
+      const asked = (raw ?? {}) as {
+        use?: unknown;
+        remove?: unknown;
+        file?: unknown;
+      };
+      const reference = history.document.styleReference;
+      let label: string;
+      let next: StyleReference | null;
+      if (typeof asked.file === "string") {
+        let bytes: Uint8Array;
+        try {
+          bytes = attached.read(asked.file);
+        } catch {
+          return false;
+        }
+        next = styleReferenceOf(
+          bytes,
+          styleSmall,
+          attached.origin(asked.file)?.prompt,
+        );
+        if (!next) {
+          return false;
+        }
+        label = "Keep the style of the project";
+      } else if (asked.remove === true && reference) {
+        next = null;
+        label = "Remove the style of the project";
+      } else if (typeof asked.use === "boolean" && reference) {
+        const { off: _off, ...on } = reference;
+        next = asked.use ? on : { ...on, off: true };
+        label = asked.use
+          ? "Turn the style of the project on"
+          : "Turn the style of the project off";
+      } else {
+        return false;
+      }
+      changed(
+        history.commit({
+          label,
+          author: { kind: "user" },
+          operations: [{ type: "set-style-reference", reference: next }],
+        }),
+      );
+      return true;
+    };
+    ipcMain.handle("style-reference", (_event, raw: unknown) =>
+      changeStyle(raw),
+    );
     // The user's templates, for the sheet of the library and the agents alike.
     const templates = new TemplateLibrary(paths.templates ?? null);
     // New pictures from the picture model that the user chose, none where it is off;
@@ -1273,23 +1379,23 @@ export function startApp(
       count: number,
       from: readonly string[],
       framed?: Framed,
+      options: PictureOptions = {},
     ) => {
       const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
+      const request = pictureRequest(prompt, count, from, framed, options);
       return settings.pictureModel === "off"
         ? { why: text("pictures.off") }
         : standIn
-          ? standInPictures(pictureHost, standIn, prompt, from, framed)
+          ? standInPictures(pictureHost, standIn, request, options.run)
           : settings.pictureModel === "openai"
             ? keyPictures(
                 pictureHost,
                 keys.get("openai"),
                 (url, init) => net.fetch(url, init),
-                prompt,
-                count,
-                from,
-                framed,
+                request,
+                options.run,
               )
-            : chatPictures(pictureHost, prompt, count, from, framed);
+            : chatPictures(pictureHost, request, options.run);
     };
     // The model of depth maps, downloaded at the first one; each window shows how a
     // depth map comes along, above its canvas.
@@ -1419,6 +1525,14 @@ export function startApp(
       // No pictures where the chat says so.
       generate,
       pictureJobs,
+      // The style reference of the project, small.
+      styleSmall,
+      // The style and the background that the user chose under the chat.
+      pictureDefaults: () => ({
+        style: settings.pictureStyle,
+        clear: settings.pictureClear,
+        module: settings.engraveModule,
+      }),
       // The pictures of the chat, small, as the agent sees them.
       preview: (bytes) => shrink(bytes, AGENT_PIXELS),
       depthModel,
@@ -1674,6 +1788,7 @@ export function startApp(
           return false;
         }
         const src = pictureUrl(bytes);
+        keepStyle(file);
         chatLog = logged(chatLog, { type: "picture", src });
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-event", { type: "picture", src });
@@ -1927,6 +2042,7 @@ export function startApp(
           ...(pictures.length > 0 ? { images: pictures } : {}),
         });
         if (chosen) {
+          keepStyle(chosen.file);
           chatLog = withChosen(chatLog, chosen.choice);
         }
         return true;
@@ -1989,6 +2105,7 @@ export function startApp(
         });
         // The slideshow of a picture chosen folds, in the window and on the phone.
         if (chosen) {
+          keepStyle(chosen.file);
           chatLog = withChosen(chatLog, chosen.choice);
         }
         if (typeof files === "string") {
@@ -2600,8 +2717,37 @@ export function startApp(
           tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
           shortcuts: shortcuts.get(),
           plate: opened.plate,
+          ...(() => {
+            const jobs = pictureJobs.running();
+            return jobs.length > 0 ? { jobs } : {};
+          })(),
+          pictures: {
+            style: settings.pictureStyle,
+            clear: settings.pictureClear,
+            reference: history.document.styleReference
+              ? {
+                  src: history.document.styleReference.src,
+                  on: history.document.styleReference.off !== true,
+                }
+              : null,
+          },
         }),
         act: async (action) => {
+          // A job of pictures cancelled on the phone, as its button in the window does.
+          if (action.type === "cancel-pictures") {
+            return { ok: pictureJobs.cancel(action.id) };
+          }
+          // The style and the background of new pictures, chosen on the phone.
+          if (action.type === "picture-style") {
+            changeSettings({
+              pictureStyle: action.style,
+              pictureClear: action.clear,
+            });
+            return { ok: true };
+          }
+          if (action.type === "style-reference") {
+            return { ok: changeStyle(action) };
+          }
           // A picture of a slideshow chosen on the phone: the window sends the choice
           // as if it was clicked there.
           if (action.type === "choose") {

@@ -59,6 +59,10 @@ export interface McpOptions {
   readonly preview?: Workspace["preview"];
   /** The pictures that are made in the background, for generate_pictures and wait_for_pictures. */
   readonly pictureJobs?: Workspace["pictureJobs"];
+  /** What the user chose under the chat for new pictures, for generate_pictures. */
+  readonly pictureDefaults?: Workspace["pictureDefaults"];
+  /** A picture made small as the style reference, for set_style_reference. */
+  readonly styleSmall?: Workspace["styleSmall"];
   /** The rates of the settings, for estimate_price. */
   readonly rates?: Workspace["rates"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
@@ -292,6 +296,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       generate: options.generate,
       preview: options.preview,
       pictureJobs: options.pictureJobs,
+      pictureDefaults: options.pictureDefaults,
+      styleSmall: options.styleSmall,
       rates: options.rates,
       machines: options.machines,
       modules: options.modules,
