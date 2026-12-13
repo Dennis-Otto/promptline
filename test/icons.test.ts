@@ -12,6 +12,7 @@ import {
 } from "../src/renderer/icon-sheet.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
+  absoluteStart,
   GERMAN_WORDS,
   ICON_SIZE,
   type Icon,
@@ -89,6 +90,37 @@ describe("the icons of the library", () => {
         `${icon.name} moves`,
       );
     }
+  });
+
+  it("keep each of their paths where it is, so that an icon stays in its box", () => {
+    for (const icon of icons) {
+      const parts = parsePath(iconPaths(icon.nodes).lines) ?? [];
+      const points = parts.flatMap((part) => part.anchors.map((a) => a.at));
+      const xs = points.map(([x]) => x);
+      const ys = points.map(([, y]) => y);
+      assert.ok(
+        Math.min(...xs) >= -1 &&
+          Math.max(...xs) <= 25 &&
+          Math.min(...ys) >= -1 &&
+          Math.max(...ys) <= 25,
+        `${icon.name} stays in its box of 24`,
+      );
+    }
+    // The snowflake of Lucide starts each of its arms with a relative move.
+    const snowflake = parsePath(iconPaths(named("snowflake").nodes).lines);
+    assert.deepEqual(
+      snowflake?.[0]?.anchors.map((a) => a.at),
+      [
+        [10, 20],
+        [8.75, 17.5],
+        [6, 18],
+      ],
+    );
+    assert.deepEqual(snowflake?.[2]?.anchors[0]?.at, [14, 20]);
+    assert.equal(absoluteStart("m4 10 1.5 2L4 14"), "M4 10 l1.5 2L4 14");
+    assert.equal(absoluteStart(" m4,10L4 14"), "M4 10L4 14");
+    assert.equal(absoluteStart("m4"), "m4");
+    assert.equal(absoluteStart("M4 10 2 2"), "M4 10 2 2");
   });
 
   it("know the popular motifs and the German words by the names of Lucide", () => {
@@ -186,6 +218,11 @@ describe("a search for icons", () => {
       "every word counts",
     );
     assert.deepEqual(searchIcons(icons, "zzzqqq"), []);
+    // Where no icon fits every word, those that fit some, the most first.
+    const tree = searchIcons(icons, "christmas tree").map((each) => each.name);
+    assert.ok(tree.length > 0);
+    assert.ok(tree.some((name) => name.startsWith("tree")));
+    assert.equal(searchIcons(icons, "Herz zzzqqq")[0]?.name, "heart");
   });
 
   it("understands German words for common motifs, also as they are typed", () => {
@@ -537,6 +574,16 @@ describe("the icons in the chat", () => {
       layer: "layer-1",
     });
     assert.ok(history.document.layers[0]?.objects.includes("path-2"));
+    // icon is the icon, name the name of the object.
+    await call("add_icon", { icon: "heart", name: "Herz innen" });
+    assert.deepEqual(asked[2]?.kind === "icon" && asked[2].place, {
+      x: 135,
+      y: 85,
+      size: 30,
+      layer: "engrave",
+      name: "Herz innen",
+    });
+    assert.equal(history.document.objects["path-3"]?.name, "Herz innen");
   });
 
   it("puts one in the middle of the plate that the window shows", async () => {
@@ -556,6 +603,7 @@ describe("the icons in the chat", () => {
       call("add_icon", { name: "zzzqqq" }),
       /No icon fits "zzzqqq"/,
     );
+    await assert.rejects(call("add_icon", {}), /Give icon/);
     await assert.rejects(
       call("add_icon", { name: "heart", layer: "gone" }),
       /no layer gone/,

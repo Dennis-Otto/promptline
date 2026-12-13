@@ -96,6 +96,19 @@ export function agentLayers(steps: readonly Transaction[]): Set<Id> {
 }
 
 /**
+ * The layers among those given that are there and hold nothing, which then go, as at
+ * the end of a run of calls that emptied them; never every layer of the document.
+ */
+export function stillEmpty(document: Document, among: ReadonlySet<Id>): Id[] {
+  const empty = document.layers.filter(
+    (layer) => among.has(layer.id) && layer.objects.length === 0,
+  );
+  return (empty.length === document.layers.length ? empty.slice(1) : empty).map(
+    (layer) => layer.id,
+  );
+}
+
+/**
  * The layers among those given that held objects before and hold none after, which
  * then go; never every layer of the document after.
  */
