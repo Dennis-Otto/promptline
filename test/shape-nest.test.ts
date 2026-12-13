@@ -12,6 +12,8 @@ import { nestEdit } from "../src/shared/document/nest.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import {
+  clearlyBetter,
+  FINE_GAIN,
   KEPT_TURNS,
   type NestEdit,
   type NestTry,
@@ -393,5 +395,36 @@ describe("nesting by shape", () => {
       shapeNestEdit(tiny, ["p0"], boxOf)?.operations ?? [],
     ).document;
     assert.ok((boxOf(corner.objects.p0 as DrawObject)?.x ?? 1) < 1e-6);
+  });
+});
+
+describe("a nesting with parts a few degrees askew", () => {
+  const laid = (left: number, placed: number, remnant: number, area = 100) =>
+    ({ edit: { left }, placed, remnant, area }) as never;
+  it("wins only by more parts or a clearly larger free rectangle", () => {
+    assert.equal(FINE_GAIN, 0.05);
+    const straight = laid(0, 10, 2970);
+    // A free rectangle 4 % wider, as the user took for a slip, stays straight.
+    assert.equal(
+      clearlyBetter(laid(0, 10, 3090), straight, 10_000, false),
+      false,
+    );
+    assert.equal(
+      clearlyBetter(laid(0, 10, 3500), straight, 10_000, false),
+      true,
+    );
+    assert.equal(
+      clearlyBetter(laid(0, 11, 2000), straight, 10_000, true),
+      true,
+    );
+    assert.equal(
+      clearlyBetter(laid(0, 10, 2970), laid(1, 9, 2970), 10_000, false),
+      true,
+    );
+    // Worse askew never wins.
+    assert.equal(
+      clearlyBetter(laid(1, 9, 9000), straight, 10_000, false),
+      false,
+    );
   });
 });

@@ -401,6 +401,22 @@ export function logged(log: ChatLog, raw: unknown): ChatLog {
  * file is there: its own time, as `madeOf` reads it, else none. A chat of before kept no
  * time, and the sheet of its files then tells the newest of a name from the others.
  */
+/**
+ * The files of a chat that its tools and its cards take again once it comes back, as
+ * after a start of the app: the pictures of its slideshows, sent or made, and the files
+ * that it offered to download, such as a guide. The views of the 3D model stay out, as a
+ * guide takes only views of a model checked since the app started.
+ */
+export function chatFiles(log: ChatLog): string[] {
+  return log.entries.flatMap((entry) =>
+    entry.type === "pictures"
+      ? entry.pictures.map((picture) => picture.path)
+      : entry.type === "download"
+        ? [entry.file]
+        : [],
+  );
+}
+
 export function datedDownloads(
   log: ChatLog,
   madeOf: (file: string) => number | null,

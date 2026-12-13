@@ -33,6 +33,7 @@ import {
   DocumentError,
   type Layer,
   MAX_KERF,
+  noSuchLayer,
   type Process,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
@@ -576,7 +577,7 @@ export function presetEdit(
 ): { label: string; operations: Operation[] } {
   const layer = document.layers.find((each) => each.id === layerId);
   if (!layer) {
-    throw new DocumentError(`The document has no layer ${layerId}.`);
+    throw noSuchLayer(document, layerId);
   }
   const preset = presetsOf(
     material,

@@ -845,11 +845,24 @@ export function processLayer(
       };
 }
 
+/**
+ * Why a layer that a call names isn't there, with the layers that are, so that the agent
+ * takes the right one at its next call rather than guessing again.
+ */
+export function noSuchLayer(document: Document, ref: string): DocumentError {
+  const layers = document.layers
+    .map((layer) => `${layer.id} (${layer.name})`)
+    .join(", ");
+  return new DocumentError(
+    `The document has no layer ${ref}. ${layers ? `Its layers: ${layers}.` : "It has no layers."}`,
+  );
+}
+
 /** The layer with the id, or an error that names it. */
 export function layerOf(document: Document, id: Id): Layer {
   const layer = document.layers.find((candidate) => candidate.id === id);
   if (!layer) {
-    throw new DocumentError(`The document has no layer ${id}.`);
+    throw noSuchLayer(document, id);
   }
   return layer;
 }
