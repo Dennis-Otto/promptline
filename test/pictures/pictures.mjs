@@ -391,7 +391,7 @@ async function clockAndSample(page, sync, suffix) {
   // The sheet of the material test, from the + menu.
   if (want("material-test")) {
     await page.getByRole("button", { name: /Add a shape/ }).click();
-    await page.locator('[data-add="test-grid"]').click();
+    await page.locator('#add-menu [data-add="test-grid"]').click();
     await still(page, "material-test", suffix);
     await page.keyboard.press("Escape");
   }
