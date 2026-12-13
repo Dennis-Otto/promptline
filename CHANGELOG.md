@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.23.0](https://github.com/Dennis-Otto/promptline/compare/v1.22.0...v1.23.0) (2026-12-13)
+
+
+### Features
+
+* the chat shows a plate, as a click on it does ([#436](https://github.com/Dennis-Otto/promptline/issues/436)) ([49f9ed2](https://github.com/Dennis-Otto/promptline/commit/49f9ed2b3dbc665ed767c0276630d07e2b17ae1a))
+
 ## [1.22.0](https://github.com/Dennis-Otto/promptline/compare/v1.21.1...v1.22.0) (2026-12-13)
 
 ### Features
