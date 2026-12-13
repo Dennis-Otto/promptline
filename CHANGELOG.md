@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.19.1](https://github.com/Dennis-Otto/promptline/compare/v1.19.0...v1.19.1) (2026-12-13)
 
+### Fixed
 
-### Bug fixes
-
-* each step of an assembly guide has a picture of its own ([#411](https://github.com/Dennis-Otto/promptline/issues/411)) ([933f18a](https://github.com/Dennis-Otto/promptline/commit/933f18a421972be318f1672eaa41cf2cf353ba28))
+- **Each step of an assembly guide has a picture of its own.** The chat could give every step the same picture to meet the rule of one or more pictures a step. Now a step that shows only pictures of other steps is refused, so each step shows the model as it stands at that step.
 
 ## [1.19.0](https://github.com/Dennis-Otto/promptline/compare/v1.18.0...v1.19.0) (2026-12-13)
 
