@@ -1,0 +1,881 @@
+/**
+ * What the agent uses for each action of the window, so that it can do what the user
+ * does there. Each action, by the key that test/window-actions.ts reads from what the
+ * window is built of, has the tools that do the same, or a reason why the agent needs
+ * none, from the short list WITHOUT. An action that a command of the registry runs too,
+ * such as a button of the inspector, a shortcut or an item of a menu, takes the tools of
+ * that command. test/agent-parity.test.ts fails on an action that has neither, on a
+ * tool here that the server doesn't have, and on an entry whose action went away: a
+ * new button of the window needs its tool, or its reason here.
+ */
+
+/** Why an action of the window needs no tool of the agent. */
+export const WITHOUT = {
+  hand: "it needs the user's own hand: a dialog of the system that chooses a file or a folder, pairing a device or the phone, a secret such as a key, or the user's answer to a question of the window",
+  chat: "it is the user's side of the chat: what they write, attach, sketch, point at or look at there, and which model answers",
+  window:
+    "it arranges or opens a part of the window for the user, such as a panel, the sidebar, a menu, a picker or the search, and changes nothing of the drawing; what is chosen there is listed on its own",
+  pointer:
+    "it is a gesture of the pointer that picks a target or ends a pick, which the agent's tool takes as an argument",
+  documents:
+    "it opens, closes or switches documents and tabs; the agent works on the document of its chat",
+  app: "it belongs to the app and not to a drawing: the settings, the updates, a report of a problem, the first setup",
+  system:
+    "it is an item of the menus of the system, such as Quit, Hide or Full Screen",
+} as const;
+export type Without = keyof typeof WITHOUT;
+
+/** The tools that do what an action does, or why the agent needs none. */
+export type Way = readonly string[] | Without;
+
+/** A command of the registry of the window, as far as the parity reads it. */
+export interface CommandOf {
+  readonly id: string;
+  readonly label: string;
+  readonly of?: string;
+  readonly acts?: readonly string[];
+}
+
+const same = (keys: readonly string[], way: Way) =>
+  Object.fromEntries(keys.map((key) => [key, way]));
+
+const DEVICES = [
+  "capture_bed",
+  "capture_detail_photo",
+  "read_bed",
+  "live_view",
+  "measure_height",
+  "align_camera",
+  "add_test_cross",
+  "fetch_c1_scan",
+  "fetch_o1_scan",
+  "set_bed_photo",
+];
+const MATERIALS = [
+  "list_materials",
+  "set_material",
+  "add_material",
+  "update_material",
+  "remove_material",
+  "restore_materials",
+  "save_preset",
+  "rename_preset",
+  "add_material_sample",
+];
+const SOLIDCRAFT = [
+  "list_parts",
+  "place_parts",
+  "set_joints",
+  "build_in_solidcraft",
+  "read_from_solidcraft",
+  "show_3d",
+  "make_assembly_guide",
+];
+const ORDER = ["personalize_design", "make_series", "save_xtool_files"];
+const IMPORT = ["import_svg", "add_picture", "import_xs"];
+const TEMPLATES = ["list_templates", "insert_template", "save_template"];
+
+/** Each action of the window by its key, and its way for the agent. */
+export const PARITY: Readonly<Record<string, Way>> = {
+  // The commands of the registry: the "+", the menus, "More …" and the search.
+  ...same(
+    ["command:polygon", "command:star", "command:hinge"],
+    ["add_shape", "update_shape"],
+  ),
+  ...same(
+    [
+      "command:tag",
+      "command:coaster",
+      "command:gear",
+      "command:dovetail",
+      "command:tslot",
+      "command:slot",
+    ],
+    ["add_part"],
+  ),
+  ...same(
+    ["command:qr-code", "command:barcode", "command:act:code"],
+    ["add_code"],
+  ),
+  "command:cake-topper": ["add_cake_topper", "update_cake_topper"],
+  "command:finger-box": ["add_finger_box", "update_box"],
+  "command:puzzle": ["add_puzzle"],
+  ...same(
+    ["command:card", "command:envelope", "command:folding-box"],
+    ["add_folding", "update_folding"],
+  ),
+  "command:test-grid": ["make_material_test"],
+  "command:kerf-test": ["make_kerf_test"],
+  "command:registration": ["add_registration_marks"],
+  "command:icon": ["search_icons", "add_icon"],
+  "command:template": TEMPLATES,
+  "command:import": IMPORT,
+  "command:series": ["make_series"],
+  "command:stamp": ["make_stamp"],
+  "command:inlay": ["make_inlay"],
+  "command:act:sticker": ["make_sticker", "sticker_from_picture"],
+  "command:act:weeding": ["add_weeding"],
+  "command:act:sticker-sheet": ["add_sticker_sheet"],
+  "command:peel-tabs": ["add_peel_tabs"],
+  "command:act:letters:stencil": ["add_stencil_bridges"],
+  "command:act:letters:weld": ["weld_letters"],
+  "command:act:dimension": ["add_dimensions"],
+  "command:save-cell-preset": ["save_preset"],
+  "command:act:fits:place": ["count_fits"],
+  "command:act:nest": ["nest_objects"],
+  ...same(
+    ["command:act:repeat:grid", "command:act:repeat:circle"],
+    ["repeat_objects"],
+  ),
+  "command:act:follow:pick": ["follow_side"],
+  "command:act:follow:spread": ["spread_along_side"],
+  "command:act:centre:pick": ["centre_on"],
+  "command:act:fit-text": ["fit_text_in_shape"],
+  ...same(
+    [
+      "command:act:align:left",
+      "command:act:align:center",
+      "command:act:align:right",
+      "command:act:align:top",
+      "command:act:align:middle",
+      "command:act:align:bottom",
+      "command:act:align:horizontal",
+      "command:act:align:vertical",
+      "command:act:space:horizontal",
+      "command:act:space:vertical",
+    ],
+    ["align_objects"],
+  ),
+  "command:group": ["group_objects"],
+  "command:ungroup": ["ungroup"],
+  ...same(
+    ["command:front", "command:forward", "command:backward", "command:back"],
+    ["stack_objects"],
+  ),
+  ...same(
+    ["command:flip-horizontal", "command:flip-vertical"],
+    ["transform_objects"],
+  ),
+  ...same(
+    ["command:act:contour:out", "command:act:contour:in"],
+    ["add_contour"],
+  ),
+  "command:act:round": ["round_corners"],
+  "command:act:along:pick": ["text_along"],
+  "command:act:arcFrom:pick": ["text_radius_from"],
+  "command:act:outline-stroke": ["outline_stroke"],
+  ...same(
+    [
+      "command:union",
+      "command:subtract",
+      "command:intersect",
+      "command:exclude",
+    ],
+    ["combine_shapes"],
+  ),
+  "command:edit-points": ["update_object"],
+  "command:break-apart": ["break_apart"],
+  ...same(["command:fill-holes", "command:fill-hole-here"], ["fill_holes"]),
+  "command:remove-subpath-here": ["remove_subpaths"],
+  "command:join": ["join_paths"],
+  "command:normalize-paths": ["normalize_paths"],
+  "command:smooth-paths": ["smooth_path"],
+  ...same(
+    [
+      "command:act:textAlign:left",
+      "command:act:textAlign:center",
+      "command:act:textAlign:right",
+      "command:act:helper",
+      "command:copy-style",
+      "command:paste-style",
+    ],
+    ["update_object"],
+  ),
+  ...same(
+    [
+      "command:act:raster:optimize",
+      "command:act:raster:none",
+      "command:act:raster:grey",
+      "command:act:raster:threshold",
+      "command:act:raster:floyd-steinberg",
+      "command:act:raster:atkinson",
+      "command:act:raster:jarvis",
+      "command:act:raster:stucki",
+      "command:act:raster:ordered",
+      "command:act:raster:halftone",
+      "command:act:raster:invert",
+      "command:act:raster:levels",
+      "command:act:raster:reset",
+    ],
+    ["engrave_picture"],
+  ),
+  "command:compare-engraving": ["compare_engraving"],
+  "command:act:vectorize": ["vectorize_picture"],
+  ...same(["command:act:trace", "command:act:trace:colors"], ["trace_picture"]),
+  "command:act:layered": ["make_layered_picture"],
+  "command:remove-background": ["remove_background"],
+  ...same(
+    [
+      "command:depth-map",
+      "command:depth-map-picture-model",
+      "command:depth-map-local",
+    ],
+    ["make_depth_map"],
+  ),
+  "command:act:crop": ["crop_picture"],
+  "command:act:reserved": ["reserve_area", "update_object"],
+  "command:keep-holders": ["reserve_area"],
+  ...same(
+    ["command:outline-piece", "command:outline-pieces"],
+    ["outline_pieces"],
+  ),
+  "command:act:cut-order": ["order_cuts"],
+  "command:devices": DEVICES,
+  "command:materials": MATERIALS,
+  "command:solidcraft": SOLIDCRAFT,
+  "command:prepare-order": ORDER,
+  "command:undo": ["undo"],
+  "command:redo": ["redo"],
+  "command:cut": ["duplicate_objects", "remove_objects"],
+  ...same(
+    [
+      "command:copy",
+      "command:paste",
+      "command:paste-in-place",
+      "command:duplicate",
+    ],
+    ["duplicate_objects"],
+  ),
+  "command:delete": ["remove_objects"],
+  ...same(
+    [
+      "command:select-all",
+      "command:select-same-color",
+      "command:select-same-process",
+      "command:tool:select",
+      "command:layer-select",
+    ],
+    ["select_objects"],
+  ),
+  "command:refer": "chat",
+  "command:export-selection": ["export_svg", "export_file"],
+  ...same(
+    ["command:tool:pen", "command:tool:rectangle", "command:tool:ellipse"],
+    ["add_shape"],
+  ),
+  "command:tool:text": ["add_text"],
+  "command:tool:measure": ["measure"],
+  ...same(
+    [
+      "command:tool:hand",
+      "command:zoom-fit",
+      "command:zoom-selection",
+      "command:zoom-actual",
+      "command:grid",
+      "command:snap",
+      "command:outline-view",
+      "command:material-view",
+    ],
+    ["set_view"],
+  ),
+  "command:live-view": ["live_view"],
+  "command:save-preview": ["render_preview"],
+  "command:clear-guides": ["set_guides"],
+  ...same(
+    [
+      "command:panel:chat",
+      "command:panel:layers",
+      "command:panel:inspector",
+      "command:panel:history",
+      "command:panel:features",
+      "command:shortcuts",
+    ],
+    "window",
+  ),
+  ...same(
+    [
+      "command:file:new",
+      "command:file:open",
+      "command:file:sample",
+      "command:file:new-tab",
+      "command:tab-close",
+      "command:tab-close-others",
+      "command:tab-duplicate",
+      "command:tab-reopen",
+    ],
+    "documents",
+  ),
+  ...same(["command:file:save", "command:file:save-as"], ["save_project"]),
+  "command:file:import": IMPORT,
+  "command:file:export": ["export_svg", "export_file"],
+  "command:file:open-in-xtool": ["open_in_xtool"],
+  "command:file:save-xtool": ["save_xtool_files"],
+  "command:phone": "hand",
+  ...same(["command:chat-find", "command:chat-media"], "chat"),
+  ...same(["command:settings", "command:report-problem"], "app"),
+  "command:layer-duplicate": ["add_layer"],
+  "command:layer-merge-down": ["remove_layer"],
+
+  // The menus of the app, where no command of the registry has their name.
+  "menu:file.updates": "app",
+  ...same(["menu:tabs.next", "menu:tabs.previous"], "documents"),
+  ...same(
+    [
+      "menu:role:quit",
+      "menu:role:about",
+      "menu:role:services",
+      "menu:role:hide",
+      "menu:role:hideOthers",
+      "menu:role:unhide",
+      "menu:role:close",
+      "menu:role:togglefullscreen",
+      "menu:role:windowMenu",
+    ],
+    "system",
+  ),
+  // The menu Edit of macOS, which works on the field that has the cursor.
+  ...same(
+    ["menu:role:cut", "menu:role:copy", "menu:role:paste"],
+    ["duplicate_objects", "remove_objects"],
+  ),
+  "menu:role:selectAll": ["select_objects"],
+
+  // The sheet of the shortcuts, where no command of the registry has their name.
+  ...same(["key:shortcuts.nudge", "key:shortcuts.nudgeFar"], ["move_objects"]),
+  "key:shortcuts.escape": ["select_objects"],
+  ...same(
+    [
+      "key:shortcuts.step",
+      "key:shortcuts.stepFar",
+      "key:shortcuts.stepFine",
+      "key:shortcuts.enter",
+    ],
+    ["update_object"],
+  ),
+  "key:shortcuts.formula": ["update_object", "set_parameter"],
+  "key:shortcuts.cancelPick": "pointer",
+  ...same(
+    [
+      "key:window.zoomIn",
+      "key:window.zoomOut",
+      "key:shortcuts.zoom",
+      "key:shortcuts.pan",
+    ],
+    ["set_view"],
+  ),
+  ...same(["key:palette.searchLabel", "key:shortcuts.title"], "window"),
+
+  // The controls of the page outside its sheets.
+  ...same(
+    [
+      "page:id=toggle-grid",
+      "page:id=grid-spacing",
+      "page:id=toggle-snap",
+      "page:id=toggle-outline",
+      "page:id=toggle-look",
+      "page:data-command=zoom-in",
+      "page:data-command=zoom-out",
+    ],
+    ["set_view"],
+  ),
+  "page:id=toggle-live": ["live_view"],
+  "page:id=check": ["check_document"],
+  "page:data-command=open-in-xtool": ["open_in_xtool"],
+  "page:data-command=laser": DEVICES,
+  "page:data-command=phone": "hand",
+  ...same(
+    [
+      "page:data-command=file",
+      "page:data-command=search",
+      "page:data-command=sidebar",
+      "page:data-command=add",
+      "page:id=sidebar-grip",
+    ],
+    "window",
+  ),
+  ...same(["page:data-command=settings", "page:id=update-button"], "app"),
+  ...same(
+    [
+      "page:name=chat-find",
+      "page:class=chat-find-step",
+      "page:class=chat-media-open",
+      "page:class=chat-to-end",
+      "page:class=attach",
+      "page:class=attach sketch",
+      "page:name=prompt",
+      "page:name=files",
+      "page:type=submit",
+      "page:class=stop",
+      "page:id=chat-model",
+      "page:id=chat-effort",
+      "page:id=picture-model",
+    ],
+    "chat",
+  ),
+  "page:id=material": ["set_material"],
+  // The style and the clear background of the chat's pictures are what
+  // generate_pictures takes as style and clear; the project's style reference is
+  // set_style_reference.
+  ...same(
+    ["page:id=picture-style", "page:id=picture-clear"],
+    ["generate_pictures"],
+  ),
+  ...same(
+    [
+      "page:id=style-reference",
+      "click:data-style-use",
+      "click:data-style-remove",
+    ],
+    ["set_style_reference"],
+  ),
+  "click:data-cancel-job": ["cancel_pictures", "wait_for_pictures"],
+  "act:upscale:*": ["upscale_picture"],
+  // The photo or the scan of the bed and the material found on it: shown, hidden or
+  // taken out, as set_bed_photo does with shown, found and remove.
+  ...same(
+    [
+      "command:photo-view",
+      "command:found-view",
+      "command:remove-photo",
+      "page:id=toggle-photo",
+      "page:id=toggle-found",
+    ],
+    ["set_bed_photo", "read_bed"],
+  ),
+  "page:id=add-layer": ["add_layer"],
+  "page:id=keep-checkpoint": ["checkpoint"],
+
+  // The sheets.
+  "sheet:alert": "hand",
+  ...same(
+    [
+      "sheet:problem-sheet",
+      "sheet:update-sheet",
+      "sheet:setup-sheet",
+      "sheet:settings",
+    ],
+    "app",
+  ),
+  ...same(
+    [
+      "sheet:sketch-sheet",
+      "sheet:recipe-sheet",
+      "sheet:recipe-values",
+      "sheet:media-sheet",
+    ],
+    "chat",
+  ),
+  ...same(["sheet:palette", "sheet:shortcuts"], "window"),
+  "sheet:phone-sheet": "hand",
+  "sheet:code-sheet": ["add_code"],
+  "sheet:stamp-sheet": ["make_stamp"],
+  "sheet:region-sheet": ["change_picture_region"],
+  "sheet:weeding-sheet": ["add_weeding"],
+  "sheet:sticker-sheet": ["make_sticker", "add_sticker_sheet"],
+  "sheet:folding-sheet": ["add_folding", "update_folding"],
+  "sheet:icon-sheet": ["search_icons", "add_icon"],
+  "sheet:template-sheet": TEMPLATES,
+  "sheet:materials-sheet": MATERIALS,
+  "sheet:preset-sheet": ["save_preset", "apply_preset", "rename_preset"],
+  "sheet:grid-sheet": ["make_material_test"],
+  "sheet:kerf-sheet": ["make_kerf_test"],
+  "sheet:laser-sheet": DEVICES,
+  "sheet:vector-sheet": ["vectorize_picture", "trace_picture"],
+  "sheet:compare-sheet": ["compare_engraving"],
+  "sheet:layered-sheet": ["make_layered_picture"],
+  "sheet:inlay-sheet": ["make_inlay"],
+  "sheet:order-sheet": ORDER,
+  "sheet:series-sheet": ["make_series"],
+  "sheet:box-sheet": ["add_finger_box", "update_box"],
+  "sheet:topper-sheet": ["add_cake_topper", "update_cake_topper"],
+
+  // The fields of the inspector.
+  ...same(
+    [
+      "field:x",
+      "field:y",
+      "field:width",
+      "field:height",
+      "field:rotation",
+      "field:cornerRadius",
+      "field:fill",
+      "field:stroke",
+      "field:strokeWidth",
+      "field:pointX",
+      "field:pointY",
+      "field:text",
+      "field:fontSize",
+      "field:capHeight",
+      "field:letterSpacing",
+      "field:lineHeight",
+      "field:arc",
+      "field:tabs",
+      "field:tabWidth",
+    ],
+    ["update_object"],
+  ),
+  "field:roundDiameter": ["transform_objects"],
+  ...same(
+    [
+      "field:threshold",
+      "field:brightness",
+      "field:contrast",
+      "field:gamma",
+      "field:sharpen",
+      "field:linesPerMm",
+      "field:cell",
+    ],
+    ["engrave_picture"],
+  ),
+  ...same(
+    [
+      "field:sides",
+      "field:points",
+      "field:radius",
+      "field:outer",
+      "field:inner",
+      "field:slit",
+      "field:bridge",
+      "field:spacing",
+    ],
+    ["update_shape"],
+  ),
+  ...same(
+    [
+      "field:teeth",
+      "field:module",
+      "field:bore",
+      "field:material",
+      "field:slots",
+      "field:slotStep",
+      "field:slotDepth",
+      "field:boardLength",
+      "field:boardBreadth",
+      "field:tails",
+      "field:tailDepth",
+      "field:tailAngle",
+      "field:screw",
+      "field:screwLength",
+      "field:nut",
+      "field:nutThickness",
+      "field:nutAt",
+      "field:tagLength",
+      "field:tagBreadth",
+      "field:tagCorner",
+      "field:hole",
+      "field:diameter",
+      "field:scallops",
+      "field:slotLength",
+      "field:slotWidth",
+    ],
+    ["add_part"],
+  ),
+  ...same(
+    ["field:columns", "field:rows", "field:knob", "field:seed", "field:frame"],
+    ["add_puzzle"],
+  ),
+  ...same(
+    [
+      "field:boxWidth",
+      "field:depth",
+      "field:boxHeight",
+      "field:thickness",
+      "field:finger",
+      "field:kerf",
+    ],
+    ["update_box"],
+  ),
+  ...same(
+    [
+      "field:foldLength",
+      "field:foldWidth",
+      "field:foldHeight",
+      "field:board",
+      "field:glueFlap",
+      "field:cardWidth",
+      "field:cardHeight",
+    ],
+    ["update_folding"],
+  ),
+  ...same(["field:artboardWidth", "field:artboardHeight"], ["set_artboard"]),
+  ...same(["field:cupTop", "field:cupBottom", "field:cupHandle"], ["set_cup"]),
+  ...same(
+    ["field:machineName", "field:machineFinest", "field:machineLines"],
+    ["save_machine"],
+  ),
+  ...same(
+    [
+      "field:topperText",
+      "field:topperHeight",
+      "field:stakes",
+      "field:stakeLength",
+      "field:stakeWidth",
+      "field:point",
+    ],
+    ["update_cake_topper"],
+  ),
+
+  // The buttons of the inspector and the layers, where no command does the same.
+  ...same(
+    [
+      "act:gradient:*",
+      "act:gradient:remove",
+      "act:gradient:reverse",
+      "act:textAlign:*",
+      "act:lock-object",
+    ],
+    ["update_object"],
+  ),
+  "act:letters:bar": ["weld_letters"],
+  "act:fit-text:lines": ["fit_text_in_shape"],
+  "act:nest:turn": ["nest_objects"],
+  ...same(["act:align:*", "act:space:*"], ["align_objects"]),
+  ...same(
+    [
+      "act:arcFrom:release",
+      "act:along:release",
+      "act:centre:release",
+      "act:follow:release",
+    ],
+    "pointer",
+  ),
+  "act:arcFrom:flip": ["text_radius_from"],
+  "act:along:flip": ["text_along"],
+  ...same(
+    [
+      "act:constrain:pin",
+      "act:constrain:pin-on",
+      "act:constrain:coincident",
+      "act:constrain:symmetric",
+      "act:constrain:tangent",
+      "act:constrain:distance",
+      "act:constrain:*",
+      "act:constrain:length",
+      "act:constrain:angle",
+    ],
+    ["constrain_side"],
+  ),
+  "act:unconstrain:*:*": ["unconstrain_side"],
+  ...same(["act:parameter:add", "act:parameter:remove"], ["set_parameter"]),
+  ...same(["act:machine:*", "act:swap"], ["set_artboard"]),
+  ...same(["act:save-machine", "act:remove-machine"], ["save_machine"]),
+  "act:fit": ["move_objects", "set_artboard"],
+  ...same(["act:box:lid", "act:box:outer"], ["update_box"]),
+  "act:folding:*": ["update_folding"],
+  "act:topper:bar": ["update_cake_topper"],
+  "act:boolean:*": ["combine_shapes"],
+  "act:raster:*": ["engrave_picture"],
+  "act:preset": ["apply_preset"],
+  "act:fold": "window",
+  ...same(
+    [
+      "act:visible",
+      "act:locked",
+      "act:process",
+      "act:cut-mode",
+      "act:kerf",
+      "act:module",
+      "act:laser-beam",
+      "act:laser-*",
+    ],
+    ["update_layer"],
+  ),
+  "act:remove": ["remove_layer"],
+  "act:test:kerf:*": ["update_material"],
+
+  // The rows and tiles of the page that a click chooses.
+  "click:data-variant": ["pick_variant"],
+  ...same(
+    [
+      "click:data-close-tab",
+      "click:data-new-tab",
+      "click:data-tab",
+      "click:data-recent",
+      "click:data-start",
+    ],
+    "documents",
+  ),
+  "click:data-feature": ["select_objects"],
+  "click:data-checkpoint": ["restore_checkpoint"],
+  "click:data-step": ["undo", "redo"],
+  // The controls that the page lists one by one under page: and command:.
+  ...same(
+    [
+      "click:data-tool",
+      "click:data-panel",
+      "click:data-add",
+      "click:data-command",
+      "click:data-at",
+      "click:data-pick",
+      "click:data-font",
+      "click:data-insert",
+      "click:data-view",
+      "click:data-zoom",
+      "click:data-laser",
+      "click:data-plate-scroll",
+    ],
+    "window",
+  ),
+  ...same(
+    [
+      "click:data-find",
+      "click:data-media-download",
+      "click:data-media",
+      "click:data-media-step",
+      "click:data-media-act",
+      "click:data-remove",
+      "click:data-sketch-place",
+      "click:data-slide",
+      "click:data-slide-to",
+      "click:data-text",
+      "click:data-reply",
+      "click:data-quick",
+      "click:data-idea",
+      "click:data-recipe",
+      "click:data-delete-recipe",
+    ],
+    "chat",
+  ),
+  "click:data-parameter": ["set_parameter"],
+  "click:data-choose": ["update_object"],
+  ...same(
+    ["click:data-update", "click:data-setup", "click:data-problem"],
+    "app",
+  ),
+  "click:data-notify": "hand",
+  "click:data-material": ["set_material", "list_materials"],
+  "click:data-preset-add": ["save_preset"],
+  "click:data-preset-delete": ["rename_preset"],
+  "click:data-sample-delete": ["add_material_sample"],
+  "click:data-materials-act": MATERIALS,
+  ...same(
+    ["click:data-restore", "click:data-accept"],
+    ["acknowledge_findings"],
+  ),
+  "click:data-finding": ["check_document", "set_view"],
+  ...same(
+    ["click:data-family", "click:data-load-font", "click:data-sheet-font"],
+    ["list_fonts", "update_object"],
+  ),
+  "click:data-live": ["live_view"],
+  "click:data-icon": ["search_icons", "add_icon"],
+  ...same(
+    [
+      "click:data-template-act",
+      "click:data-template",
+      "click:data-template-rename",
+      "click:data-template-delete",
+    ],
+    TEMPLATES,
+  ),
+  "click:data-plate": ["show_plate", "list_plates"],
+  "click:data-plate-add": ["add_plate"],
+  "click:data-plate-name": ["name_plate"],
+  "click:data-plate-remove": ["remove_plate"],
+
+  // The buttons of the sheet of the devices, one by one.
+  ...same(
+    ["laser:add", "laser:cancel-mosaic", "laser:forget:*", "laser:use:*"],
+    "hand",
+  ),
+  "laser:help:*": "window",
+  "laser:bed-here": ["set_bed_photo"],
+  "laser:remove-photo": ["set_bed_photo"],
+  ...same(
+    ["laser:forget-height", "laser:measure", "laser:measure-points"],
+    ["measure_height"],
+  ),
+  "laser:keep-holders": ["reserve_area"],
+  ...same(
+    ["laser:plate-next", "laser:plate-open"],
+    ["show_plate", "open_in_xtool"],
+  ),
+  "laser:take": ["set_material"],
+  "laser:align": ["align_camera"],
+  "laser:board": ["fetch_o1_scan", "set_artboard"],
+  "laser:board-scan": ["fetch_o1_scan"],
+  ...same(["laser:capture", "laser:capture-measured"], ["capture_bed"]),
+  "laser:capture-mosaic": ["capture_detail_photo"],
+  "laser:cross": ["add_test_cross"],
+  "laser:cut-scan": ["cut_scan"],
+  "laser:free": ["set_material_zone"],
+  "laser:live": ["live_view"],
+  "laser:on-material": ["capture_bed", "place_on_material", "open_in_xtool"],
+  "laser:scan": ["fetch_c1_scan"],
+};
+
+/**
+ * The command of the registry that an action of the window is another way to, or null:
+ * a button of the inspector that the command names among its acts, a shortcut or an
+ * item of a menu of its name, or a control of the page that runs it.
+ */
+export function commandOf(
+  key: string,
+  commands: readonly CommandOf[],
+): string | null {
+  const at = key.indexOf(":");
+  const where = key.slice(0, at);
+  const what = key.slice(at + 1);
+  const found = (test: (command: CommandOf) => boolean) =>
+    commands.find(test)?.id ?? null;
+  if (where === "act") {
+    return found(
+      (command) =>
+        command.id === `act:${what}` || (command.acts ?? []).includes(what),
+    );
+  }
+  if (where === "key" || where === "menu") {
+    return found((command) => command.label === what || command.of === what);
+  }
+  if (where === "page") {
+    const [attribute, value] = what.split("=");
+    const prefix = { "data-tool": "tool:", "data-panel": "panel:" }[
+      attribute as string
+    ];
+    return found((command) =>
+      attribute === "data-command" || prefix !== undefined
+        ? command.id === `${prefix ?? ""}${value}`
+        : false,
+    );
+  }
+  return null;
+}
+
+/** The way of an action for the agent: its own, else that of its command; undefined for none. */
+export function wayOf(
+  key: string,
+  commands: readonly CommandOf[],
+): Way | undefined {
+  const command = commandOf(key, commands);
+  return PARITY[key] ?? (command ? PARITY[`command:${command}`] : undefined);
+}
+
+export interface Gaps {
+  /** The actions of the window without a tool or a reason. */
+  readonly missing: readonly string[];
+  /** The tools named here that the server doesn't have. */
+  readonly unknown: readonly string[];
+  /** The entries here whose action the window no longer has. */
+  readonly stale: readonly string[];
+}
+
+/** Where the parity falls short, for the actions of the window and the tools of the server. */
+export function parityGaps(
+  actions: readonly string[],
+  tools: readonly string[],
+  commands: readonly CommandOf[],
+): Gaps {
+  const known = new Set(tools);
+  const listed = new Set(actions);
+  return {
+    missing: actions.filter((key) => wayOf(key, commands) === undefined),
+    unknown: [
+      ...new Set(
+        Object.values(PARITY).flatMap((way) =>
+          typeof way === "string" ? [] : way.filter((tool) => !known.has(tool)),
+        ),
+      ),
+    ],
+    stale: Object.keys(PARITY).filter((key) => !listed.has(key)),
+  };
+}

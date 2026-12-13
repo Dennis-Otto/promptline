@@ -6,6 +6,7 @@
  * that the tests run them without a page.
  */
 
+import { freeName, nameTaken } from "../../shared/document/copies.ts";
 import { gatherMoves } from "../../shared/document/group.ts";
 import {
   type Document,
@@ -16,6 +17,8 @@ import {
 import { apply, type Operation } from "../../shared/document/operations.ts";
 import { stacked } from "./boolean.ts";
 import type { Edit } from "./shapes.ts";
+
+export { freeName, nameTaken };
 
 /** The objects of a group, from the bottom up. */
 export function membersOf(document: Document, group: Id): Id[] {
@@ -61,27 +64,6 @@ export function selectOnCanvas(
   return selection.includes(hit)
     ? selection.filter((id) => !picked.includes(id))
     : [...selection, ...picked.filter((id) => !selection.includes(id))];
-}
-
-/** Whether another object or group than the one of the id has the name. */
-export function nameTaken(document: Document, name: string, id: Id): boolean {
-  return (
-    Object.values(document.objects).some(
-      (object) => object.id !== id && object.name === name,
-    ) ||
-    Object.values(document.groups ?? {}).some(
-      (group) => group.id !== id && group.name === name,
-    )
-  );
-}
-
-/** A name of a base that no object or group has yet, as "Group 2". */
-export function freeName(document: Document, base: string): string {
-  let number = 1;
-  while (nameTaken(document, `${base} ${number}`, "")) {
-    number += 1;
-  }
-  return `${base} ${number}`;
 }
 
 /**
