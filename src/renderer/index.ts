@@ -7425,6 +7425,11 @@ async function run(command: MenuCommand) {
       // What another program copied since comes before what Promptline copied.
       const pasted =
         command === "paste" ? await window.app.readClipboard() : null;
+      // A PDF comes in as an import does, its paths true to size on layers by colour.
+      if (pasted?.pdf) {
+        await window.app.pastePdf();
+        return;
+      }
       const foreign =
         pasted && pasted.svg !== lastCopied
           ? pasted.svg

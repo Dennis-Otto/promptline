@@ -35,9 +35,19 @@ import {
   FORMAT_VERSION,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { MAX_PDF_OBJECTS } from "../src/shared/document/pdf-import.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { MAX_XS } from "../src/shared/document/xs-import.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import {
+  clippedPdf,
+  lockedPdf,
+  pagesPdf,
+  ref,
+  sizedPdf,
+  textPdf,
+  twoPagesPdf,
+} from "./pdf-fixtures.ts";
 
 const welcome = welcomeDocument();
 const zip = (files: Record<string, string>) =>
@@ -914,5 +924,206 @@ describe("the plates of an order, saved", () => {
       ),
     );
     assert.equal(readdirSync(folder).length, 5);
+  });
+});
+
+describe("a PDF imported into the project", () => {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-pdf-"));
+
+  /** A project whose dialogs record what they say in full, in German where asked. */
+  function pdfProject(
+    start: Document = welcomeDocument(),
+    locale: "en" | "de" = "en",
+  ) {
+    const history = new History(start);
+    const asked: string[] = [];
+    const { fake } = dialogs({});
+    const opened = new Project(
+      history,
+      {
+        ...fake,
+        failed: async (message, detail) => {
+          asked.push(`failed ${message} ${detail}`);
+        },
+        warned: async (message, detail) => {
+          asked.push(`warned ${message} ${detail}`);
+        },
+      },
+      "0.1.0",
+      () => {},
+      textOf(locale),
+    );
+    return { history, opened, asked };
+  }
+
+  const helvetica = (texts: readonly string[]) =>
+    pagesPdf(
+      [
+        {
+          width: 100,
+          height: 100,
+          content: texts
+            .map(
+              (each, at) =>
+                `BT /F1 10 Tf 10 ${10 + at * 10} Td (${each}) Tj ET`,
+            )
+            .join("\n"),
+          resources: `/Font << /F1 ${ref(0)} >>`,
+        },
+      ],
+      ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"],
+    );
+
+  it("imports a PDF of File → Import true to size, onto a layer of its colour on the plate shown", async () => {
+    const file = path.join(folder, "Template.pdf");
+    writeFileSync(file, sizedPdf());
+    const { history, opened, asked } = pdfProject();
+    assert.equal(await opened.import(file), true);
+    const layer = history.document.layers.at(-1);
+    assert.equal(layer?.name, "Template");
+    assert.equal(layer?.process, "none");
+    const rect = history.document.objects[layer?.objects[0] as string];
+    assert.ok(rect?.kind === "rect");
+    assert.deepEqual(
+      [rect.width, rect.height, rect.transform[4], rect.transform[5]],
+      [100, 50, 10, 10],
+    );
+    // One step, which undo takes back, and nothing to say.
+    assert.deepEqual(asked, []);
+    history.undo();
+    assert.equal(
+      history.document.layers.at(-1)?.name,
+      welcomeDocument().layers.at(-1)?.name,
+    );
+  });
+
+  it("says what came in changed: clips, dashes, and text without an outline", async () => {
+    const { opened, asked } = pdfProject();
+    assert.equal(await opened.importPdf("Clips.pdf", clippedPdf()), true);
+    assert.match(
+      asked[0] ?? "",
+      /^warned Clips\.pdf came in with some changes\. 1 path\(s\) reach beyond a clip and came in whole\.$/,
+    );
+    const dashed = pdfProject();
+    assert.equal(
+      await dashed.opened.importPdf(
+        "Dash.pdf",
+        pagesPdf([
+          { width: 50, height: 50, content: "[3 1] 0 d 0 0 m 50 50 l S" },
+        ]),
+      ),
+      true,
+    );
+    assert.match(dashed.asked[0] ?? "", /Dashed lines came in solid\./);
+    const text = pdfProject(welcomeDocument(), "de");
+    assert.equal(await text.opened.importPdf("Text.pdf", textPdf()), true);
+    assert.match(
+      text.asked[0] ?? "",
+      /^warned „Text\.pdf“ kam mit einigen Änderungen\. Text ohne Kontur blieb draußen, weil das PDF seine Schrift nicht enthält: Hello\./,
+    );
+  });
+
+  it("puts further pages onto new plates, and names the pages that stay out", async () => {
+    const many = pagesPdf(
+      Array.from({ length: 52 }, () => ({
+        width: 20,
+        height: 20,
+        content: "0 0 m 10 10 l S",
+      })),
+    );
+    const { history, opened, asked } = pdfProject();
+    assert.equal(await opened.importPdf("Many.pdf", many), true);
+    assert.equal(history.document.plates, 50);
+    assert.match(
+      asked[0] ?? "",
+      /Pages 51, 52 stayed out: a drawing has 50 plates at most/,
+    );
+  });
+
+  it("pastes a PDF of the clipboard: a copied file by its path, data as a pasted PDF", async () => {
+    const file = path.join(folder, "Copied.pdf");
+    writeFileSync(file, twoPagesPdf());
+    const { history, opened } = pdfProject();
+    assert.equal(await opened.pastePdf({ file }), true);
+    assert.equal(history.document.plates, 2);
+    assert.deepEqual(
+      history.document.layers.slice(-2).map((layer) => layer.name),
+      ["Copied #ff0000", "Copied #0000ff"],
+    );
+    assert.equal(await opened.pastePdf({ bytes: sizedPdf() }), true);
+    assert.equal(history.document.layers.at(-1)?.name, "Pasted PDF");
+  });
+
+  it("says why a PDF doesn't come in, and changes nothing", async () => {
+    const cases: [string, Uint8Array, RegExp][] = [
+      [
+        "Old.ai",
+        new TextEncoder().encode("%!PS-Adobe-3.0"),
+        /Old\.ai couldn't be imported\. It holds no PDF: save it in Illustrator/,
+      ],
+      [
+        "Fake.pdf",
+        new TextEncoder().encode("Hello"),
+        /Fake\.pdf couldn't be imported\. It holds no PDF\.$/,
+      ],
+      [
+        "Locked.pdf",
+        lockedPdf(),
+        /locked by a password: open it in a PDF viewer/,
+      ],
+      [
+        "Broken.pdf",
+        new TextEncoder().encode("%PDF-1.7\nnothing"),
+        /The PDF can't be read/,
+      ],
+      [
+        "Blank.pdf",
+        pagesPdf([{ width: 10, height: 10, content: "" }]),
+        /It has no shapes that Promptline can draw\.$/,
+      ],
+      [
+        "Words.pdf",
+        helvetica([
+          "One",
+          "Two",
+          "Three",
+          "Four",
+          "Five",
+          "Six",
+          "Seven",
+          "Eight",
+          "Nine",
+          "Ten",
+          "Eleven",
+        ]),
+        /It has no shapes that Promptline can draw\.\n\nText without an outline stayed out, as the PDF doesn't hold its font: One, Two, Three, Four, Five, Six, Seven, Eight, Nine, Ten, …\./,
+      ],
+      [
+        "Huge.pdf",
+        pagesPdf([
+          {
+            width: 10,
+            height: 10,
+            content: "0 0 m 1 1 l S\n".repeat(MAX_PDF_OBJECTS + 1),
+          },
+        ]),
+        /Page 1 has 20001 paths and pictures/,
+      ],
+    ];
+    for (const [name, bytes, why] of cases) {
+      const { history, opened, asked } = pdfProject();
+      assert.equal(await opened.importPdf(name, bytes), false, name);
+      assert.match(asked[0] ?? "", why, name);
+      assert.equal(history.canUndo, false, name);
+    }
+    // A file of File → Import that isn't a PDF, as its name says it is.
+    const file = path.join(folder, "Plain.pdf");
+    writeFileSync(file, "plain text");
+    const plain = pdfProject();
+    assert.equal(await plain.opened.import(file), false);
+    assert.match(
+      plain.asked[0] ?? "",
+      /Plain\.pdf couldn't be imported\. It holds no PDF\./,
+    );
   });
 });

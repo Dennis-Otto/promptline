@@ -141,7 +141,12 @@ import {
   SLIDE_PIXELS,
   shrinker,
 } from "./chat-pictures.ts";
-import { copyText, readClipboard, writeClipboard } from "./clipboard.ts";
+import {
+  clipboardPdf,
+  copyText,
+  readClipboard,
+  writeClipboard,
+} from "./clipboard.ts";
 import { confirmBounds, windowConfirms } from "./confirm.ts";
 import { makeDepthMap } from "./depth-maps.ts";
 import { DepthModel, depthModelSpec } from "./depth-model.ts";
@@ -2903,7 +2908,7 @@ export function startApp(
       if (/\.(promptline|xc?s)$/i.test(file)) {
         return tabbed.open(() => opened.open(file));
       }
-      return /\.(svg|dxf|png|jpe?g)$/i.test(file) && opened.import(file);
+      return /\.(svg|dxf|pdf|ai|png|jpe?g)$/i.test(file) && opened.import(file);
     });
     // The recipes of the chat, which hold for every project.
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];
@@ -3146,6 +3151,11 @@ export function startApp(
     setMenuBar();
     // The clipboard of the system, which other drawing programs share.
     ipcMain.handle("read-clipboard", () => readClipboard(clipboard));
+    // A PDF that the clipboard holds comes in as an import does.
+    ipcMain.handle("paste-pdf", async () => {
+      const pdf = await clipboardPdf(await clipboard.read().catch(() => []));
+      return pdf !== null && opened.pastePdf(pdf);
+    });
     ipcMain.handle("write-clipboard", (_event, svg: unknown) =>
       writeClipboard(clipboard, (payloads) => new ClipboardItem(payloads), svg),
     );

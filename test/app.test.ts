@@ -52,6 +52,7 @@ import type { LiveStatus } from "../src/shared/live.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { sizedPdf } from "./pdf-fixtures.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -3166,7 +3167,7 @@ describe("the chat of the app", () => {
     // After the end of the turn, it goes with the message that goes on.
     assert.match(
       written[2] ?? "",
-      /^The user wrote this while you were working; take it into account from now on:\n\nThe user attached these files:\n- \/agent\/attachments\/Round\.pdf\n- \/agent\/attachments\/Skizze\.png\nThe 2 pictures and documents among them come with this message, in this order\.\n\nThe user drew this sketch by hand/,
+      /^The user wrote this while you were working; take it into account from now on:\n\nThe user attached these files:\n- \/agent\/attachments\/Round\.pdf\n- \/agent\/attachments\/Skizze\.png\nThe 2 pictures and documents among them come with this message, in this order\.\nWhere the user wants a PDF or an Illustrator file \(\.ai\) on the canvas[^\n]*\n\nThe user drew this sketch by hand/,
     );
     assert.deepEqual(parts[2], [
       {
@@ -3957,8 +3958,31 @@ describe("the project of the app", () => {
     await fake.becomeReady();
     assert.deepEqual(
       await fake.handlers.get("read-clipboard")?.(...([{}] as never[])),
-      { svg: "<svg></svg>", picture: null },
+      { pdf: false, svg: "<svg></svg>", picture: null },
     );
+    // Without a PDF on the clipboard, or where it can't be read, a paste of one does nothing.
+    const pastePdf = () =>
+      fake.handlers.get("paste-pdf")?.(...([{}] as never[]));
+    assert.equal(await pastePdf(), false);
+    const clipboard = fake.electron.clipboard as {
+      read: () => Promise<unknown>;
+    };
+    clipboard.read = async () => {
+      throw new Error("no access");
+    };
+    assert.equal(await pastePdf(), false);
+    // A PDF copied as data comes in as an import does, on a layer of its colour.
+    clipboard.read = async () => [
+      {
+        types: ["application/pdf"],
+        getType: async () => new Blob([sizedPdf() as BlobPart]),
+      },
+    ];
+    assert.equal(await pastePdf(), true);
+    const pasted = fake.handlers.get("document")?.(
+      ...([{}] as never[]),
+    ) as Document;
+    assert.equal(pasted.layers.at(-1)?.name, "Pasted PDF");
     assert.equal(
       await fake.handlers.get("write-clipboard")?.(
         ...([{}, "<svg></svg>"] as never[]),
@@ -4420,6 +4444,11 @@ describe("the project of the app", () => {
     assert.equal(layers().length, before);
     assert.equal(await call(svg), true);
     assert.equal(layers().at(-1)?.name, "Probe");
+    // A PDF comes in as vectors, on a layer of its colour.
+    const pdf = path.join(folder, "Template.pdf");
+    writeFileSync(pdf, sizedPdf());
+    assert.equal(await call(pdf), true);
+    assert.equal(layers().at(-1)?.name, "Template");
     assert.equal(await call(xs), true);
     assert.equal(
       await fake.handlers.get("project")?.(...([{}] as never[])),

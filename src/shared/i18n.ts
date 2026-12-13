@@ -346,6 +346,7 @@ const EN = {
   "guide.done": "Done",
   "guide.made": "Made with Promptline",
   "chat.tool.import_xs": "Import an xTool Studio project",
+  "chat.tool.import_pdf": "Place a PDF",
   "chat.turnSteps": "Steps of the agent: {count}",
   "chat.keep": "Keep",
   "chat.before": "Before",
@@ -436,7 +437,7 @@ const EN = {
   "chat.filesTooLarge":
     "The files of a message have at most {size} MB together.",
   "chat.leftOutKind":
-    "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, SVG, DXF, TXT or XS.",
+    "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT or XS.",
   "chat.leftOutLarge": "A file has at most {size} MB.",
   "chat.leftOut": "Left out: {names}.",
   "chat.andMore": "{names} and {count} more",
@@ -2115,13 +2116,32 @@ const EN = {
     "These texts have no outline, as an older Promptline left them: write them again with the text tool: {names}.",
   "file.import": "Import…",
   "file.importKind":
-    "Drawings, pictures, xTool Studio and xTool Creative Space projects",
+    "Drawings, PDFs, pictures, xTool Studio and xTool Creative Space projects",
   "xs.group": "Group",
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
   "file.importLeft": "{file} came in without some of its elements.",
   "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
+  "file.pastedPdf": "Pasted PDF",
+  "file.pdfPictures": "pictures",
+  "file.pdfChanged": "{file} came in with some changes.",
+  "file.pdfLocked":
+    "The PDF is locked by a password: open it in a PDF viewer and save it without one.",
+  "file.noPdf": "It holds no PDF.",
+  "file.aiNoPdf":
+    "It holds no PDF: save it in Illustrator with “Create PDF Compatible File”, or as a PDF.",
+  "file.pdfLoose":
+    "Text without an outline stayed out, as the PDF doesn't hold its font: {texts}. Turn the text into outlines where it was made, or write it anew with the text tool.",
+  "file.pdfPartly": "{count} path(s) reach beyond a clip and came in whole.",
+  "file.pdfPagesLeft":
+    "Pages {pages} stayed out: a drawing has {max} plates at most, and no further ones beside variants.",
+  "file.pdf.gradient": "Gradients stayed out.",
+  "file.pdf.pattern": "Patterns came in as black.",
+  "file.pdf.dash": "Dashed lines came in solid.",
+  "file.pdf.vertical-text": "Vertical text stayed out.",
+  "file.pdf.large-picture": "Pictures over 40 megapixels stayed out.",
+  "file.pdf.unreadable-picture": "Pictures that couldn't be read stayed out.",
   // The settings.
   "settings.title": "Settings",
   "settings.close": "Close the settings",
@@ -2977,6 +2997,7 @@ const DE: Record<MessageKey, string> = {
   "guide.done": "Fertig",
   "guide.made": "Erstellt mit Promptline",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
+  "chat.tool.import_pdf": "PDF platzieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
@@ -3067,7 +3088,7 @@ const DE: Record<MessageKey, string> = {
   "chat.filesTooLarge":
     "Die Dateien einer Nachricht haben zusammen höchstens {size} MB.",
   "chat.leftOutKind":
-    "Nur Bilder, PDFs, Text und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, SVG, DXF, TXT oder XS.",
+    "Nur Bilder, PDFs, Text und Projekte von xTool Studio gehen mit einer Nachricht, etwa PNG, JPEG, PDF, AI, SVG, DXF, TXT oder XS.",
   "chat.leftOutLarge": "Eine Datei hat höchstens {size} MB.",
   "chat.leftOut": "Nicht dabei: {names}.",
   "chat.andMore": "{names} und {count} weitere",
@@ -4768,13 +4789,34 @@ const DE: Record<MessageKey, string> = {
     "Diese Texte haben keine Kontur, wie ein älteres Promptline sie hinterließ: Schreibe sie mit dem Text-Werkzeug neu: {names}.",
   "file.import": "Importieren …",
   "file.importKind":
-    "Zeichnungen, Bilder, xTool-Studio- und xTool-Creative-Space-Projekte",
+    "Zeichnungen, PDFs, Bilder, xTool-Studio- und xTool-Creative-Space-Projekte",
   "xs.group": "Gruppe",
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
   "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
+  "file.pastedPdf": "Eingefügtes PDF",
+  "file.pdfPictures": "Bilder",
+  "file.pdfChanged": "„{file}“ kam mit einigen Änderungen.",
+  "file.pdfLocked":
+    "Das PDF ist mit einem Passwort geschützt: Öffne es in einem PDF-Programm und speichere es ohne Passwort.",
+  "file.noPdf": "Sie enthält kein PDF.",
+  "file.aiNoPdf":
+    "Sie enthält kein PDF: Speichere sie in Illustrator mit „PDF-kompatible Datei erstellen“ oder als PDF.",
+  "file.pdfLoose":
+    "Text ohne Kontur blieb draußen, weil das PDF seine Schrift nicht enthält: {texts}. Wandle den Text dort, wo er entstand, in Konturen um, oder schreibe ihn mit dem Text-Werkzeug neu.",
+  "file.pdfPartly":
+    "{count} Pfad(e) reichen über eine Schnittmaske hinaus und kamen ganz.",
+  "file.pdfPagesLeft":
+    "Die Seiten {pages} blieben draußen: Eine Zeichnung hat höchstens {max} Platten, und neben Varianten keine weiteren.",
+  "file.pdf.gradient": "Verläufe blieben draußen.",
+  "file.pdf.pattern": "Muster kamen schwarz.",
+  "file.pdf.dash": "Gestrichelte Linien kamen durchgezogen.",
+  "file.pdf.vertical-text": "Senkrechter Text blieb draußen.",
+  "file.pdf.large-picture": "Bilder über 40 Megapixel blieben draußen.",
+  "file.pdf.unreadable-picture":
+    "Bilder, die sich nicht lesen ließen, blieben draußen.",
   "settings.title": "Einstellungen",
   "settings.close": "Einstellungen schließen",
   "settings.closeShort": "Schließen",

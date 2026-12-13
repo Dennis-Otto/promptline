@@ -57,6 +57,7 @@ describe("what the user writes while the agent works", () => {
         { name: "d.csv", data: new TextEncoder().encode("a;b") },
         { name: "Star.svg", data: new Uint8Array([1]) },
         { name: "Box.xs", data: new Uint8Array([1]) },
+        { name: "Box.ai", data: new Uint8Array([1]) },
         { name: "Alt.xcs", data: new Uint8Array([1]) },
       ],
       // The codec reads the PNG only, as the app's reads no WebP.
