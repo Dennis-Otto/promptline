@@ -806,10 +806,33 @@ function materialById(workspace: Workspace, id: string): Material {
         each.name.de.toLowerCase() === wanted,
     );
   if (!material) {
+    // One of Promptline's that the library hides, as it was deleted from it.
+    const hidden = MATERIALS.find(
+      (each) =>
+        each.id === wanted ||
+        each.name.en.toLowerCase() === wanted ||
+        each.name.de.toLowerCase() === wanted,
+    );
+    const alike = hidden
+      ? library.filter((each) => each.thickness === hidden.thickness)
+      : [];
     throw new DocumentError(
-      `The library has no material ${id}. Its materials: ${library
-        .map((each) => `${each.id} (${each.name.en})`)
-        .join(", ")}.`,
+      [
+        `The library has no material ${id}.`,
+        ...(hidden
+          ? [
+              `It is Promptline's ${hidden.id} (${hidden.name.en}), deleted from the user's library: tell the user so, and use restore_materials only where the user agrees, as it also takes back the user's changes to Promptline's materials.`,
+              ...(alike.length > 0
+                ? [
+                    `As thick, ${hidden.thickness} mm: ${alike.map((each) => `${each.id} (${each.name.en})`).join(", ")}.`,
+                  ]
+                : []),
+            ]
+          : []),
+        `Its materials: ${library
+          .map((each) => `${each.id} (${each.name.en})`)
+          .join(", ")}.`,
+      ].join(" "),
     );
   }
   return material;

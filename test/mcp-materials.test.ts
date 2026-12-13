@@ -150,6 +150,31 @@ describe("the tools of the materials", () => {
     );
   });
 
+  it("says where one of Promptline's materials was deleted from the library, and which are as thick", () => {
+    const { store, call } = workspace();
+    store.remove("plywood-6");
+    assert.throws(
+      () => call("set_material", { material: "plywood-6" }),
+      (error: Error) =>
+        error.message.startsWith(
+          "The library has no material plywood-6. It is Promptline's plywood-6 (",
+        ) &&
+        error.message.includes(
+          "deleted from the user's library: tell the user so, and use restore_materials only where the user agrees",
+        ) &&
+        /As thick, 6 mm: [^.]*poplar-6 \(/.test(error.message) &&
+        !/As thick, 6 mm: [^.]*plywood-6/.test(error.message),
+    );
+    // Where none is as thick, the library alone.
+    store.remove("slate");
+    assert.throws(
+      () => call("set_material", { material: "slate" }),
+      (error: Error) =>
+        error.message.includes("It is Promptline's slate (Slate)") &&
+        !error.message.includes("As thick"),
+    );
+  });
+
   it("set the user's material, keep a layer's values as a preset and apply it to another layer", () => {
     const { space, store, call } = workspace();
     const added = call("add_material", {
