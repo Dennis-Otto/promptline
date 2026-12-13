@@ -37,6 +37,7 @@ import {
   withSession,
 } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
+import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
 import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom } from "../shared/document/file.ts";
@@ -78,6 +79,8 @@ import { slideOf, withChoice, withChosen } from "../shared/picture-choice.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
+  BED_VIEW_SETTINGS,
+  bedViewOf,
   checkSettings,
   DEFAULT_SETTINGS,
   MODULE_SETTINGS,
@@ -1058,11 +1061,27 @@ export function startApp(
         window.webContents.send("nest-progress", look);
       }
     };
+    // The photo of the bed that the drawing of the tab shown had, by when it was taken.
+    let photoSeen: { tab?: number | undefined; taken?: string | undefined } =
+      {};
     const changed = (document: Document) => {
       // A step of the drawing ends the nesting of the drawing before it.
       if (nesting.drawing && nesting.drawing !== document) {
         nesting.cancel();
       }
+      // A photo or a scan new to the drawing shows itself, where the toggle hid the
+      // last: one that a step took, or that undo brought back; another tab and a
+      // project opened, which has no steps yet, only look.
+      const tab = tabs?.active;
+      if (
+        tab === photoSeen.tab &&
+        (history.canUndo || history.canRedo) &&
+        !settings.bedPhotoShown &&
+        newPhoto(photoSeen.taken, document.bed)
+      ) {
+        changeSettings({ bedPhotoShown: true });
+      }
+      photoSeen = { tab, taken: document.bed?.photo?.taken };
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send(
           "document-changed",
@@ -1403,6 +1422,22 @@ export function startApp(
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
+      // What the canvas shows of the bed, as the toggles of the status bar, which the
+      // chat turns too.
+      bedView: {
+        get: () => bedViewOf(settings),
+        set: (changes) => {
+          changeSettings(
+            Object.fromEntries(
+              Object.entries(changes).map(([part, shown]) => [
+                BED_VIEW_SETTINGS[part as keyof typeof BED_VIEW_SETTINGS],
+                shown,
+              ]),
+            ),
+          );
+          return bedViewOf(settings);
+        },
+      },
       // The modules of the X1 for each kind of work, which the chat chooses too.
       modules: {
         get: () => modulesOf(settings),
@@ -2505,6 +2540,8 @@ export function startApp(
         },
         // While a nesting searches, the drawing as the way that it tries lays it.
         document: () => looking ?? history.document,
+        // The photo of the bed as the toggle of the window's status bar shows it.
+        photoShown: () => settings.bedPhotoShown,
         chat: () => ({ log: chatLog, working: turn !== null, waiting }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
@@ -2596,7 +2633,10 @@ export function startApp(
         },
         before: () =>
           openTurn
-            ? phoneCanvas(history.beforeAgent(openTurn.count, openTurn.client))
+            ? phoneCanvas(
+                history.beforeAgent(openTurn.count, openTurn.client),
+                settings.bedPhotoShown,
+              )
             : null,
         // The drawing as it looks lasered, as the window draws it for the order.
         look: async () => {
@@ -2766,6 +2806,8 @@ export function startApp(
       () => turn !== null,
     );
     tabs = tabbed;
+    // The drawing that the app starts with, empty, in the tab that shows first.
+    photoSeen.tab = tabbed.active;
     const runCommand = async (command: AppCommand): Promise<boolean> => {
       if (TAB_COMMANDS.includes(command as TabCommand)) {
         return tabbed.run(command as TabCommand);

@@ -44,10 +44,13 @@ import {
 } from "../../shared/document/background.ts";
 import {
   BED_CAMERAS,
+  BED_SHOWN,
   type BedCamera,
   type BedPhoto,
   type Point as BedPoint,
   type BedShape,
+  type BedView,
+  bedFound,
   bedOnPlate,
   MAX_HEIGHTS,
   MEASURE_LABEL,
@@ -55,6 +58,7 @@ import {
   movedLoops,
   PHOTO_MEASURE_LABEL,
   photographedBed,
+  photoRemoval,
   zoneArea,
 } from "../../shared/document/bed.ts";
 import {
@@ -641,6 +645,16 @@ export interface Workspace {
     | {
         readonly get: () => ProcessModules;
         readonly set: (changes: Partial<ProcessModules>) => ProcessModules;
+      }
+    | undefined;
+  /**
+   * What the canvas shows of the bed, as the toggles of the status bar choose it for
+   * every drawing, and its change, which returns it as it is then; all shown without it.
+   */
+  readonly bedView?:
+    | {
+        readonly get: () => BedView;
+        readonly set: (changes: Partial<BedView>) => BedView;
       }
     | undefined;
   /** The name of the client of the agent, which the history keeps with each step. */
@@ -1231,15 +1245,18 @@ function shapeSummary(shape: BedShape, index: number) {
 }
 
 /**
- * The bed of a document as a short view: its photo, whether shown and kept, its zone,
- * the pieces of material found on the photo, and the holders, each whether an area
- * kept free covers it.
+ * The bed of a document as a short view: its photo, whether the canvas shows it and
+ * what was found on it, as the toggles of the status bar, and whether the project
+ * keeps it, its zone, the pieces of material found on the photo, and the holders,
+ * each whether an area kept free covers it.
  */
-function bedSummary(document: Document) {
+function bedSummary(workspace: Workspace) {
+  const document = workspace.history.document;
   // In mm on the canvas, as the objects are, under the plate that the photo lies under.
   const bed = canvasBed(document);
   const photo = bed?.photo;
   const open = freeHolders(document);
+  const view = workspace.bedView?.get() ?? BED_SHOWN;
   return {
     photo: photo
       ? {
@@ -1252,7 +1269,9 @@ function bedSummary(document: Document) {
           height: photo.height,
         }
       : null,
-    shown: bed?.shown ?? false,
+    // What the canvas shows, as the toggles of the status bar: only what there is.
+    shown: photo !== undefined && view.photo,
+    found: bedFound(bed) && view.found,
     kept: bed?.kept ?? false,
     plate: bedPlate(document) + 1,
     zone: bed?.zone
@@ -6469,7 +6488,7 @@ export const TOOLS: readonly Tool[] = [
     name: "read_bed",
     title: "Read the bed",
     description:
-      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near or scan, time, thickness, place), whether the canvas shows it and the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree). With photo, the photo itself too. Also whether an X1 and a C1 are paired.",
+      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near, scan or board, time, thickness, place), whether the canvas shows it (shown) and what was found on it (found), as the toggles Photo/Scan and Material detection of the status bar, and whether the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree). With photo, the photo itself too. Also whether an X1 and a C1 are paired.",
     input: {
       photo: z.boolean().optional().describe("Also the photo, to look at"),
     },
@@ -6477,7 +6496,7 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { photo }) => {
       const bed = workspace.history.document.bed;
       const summary = {
-        ...bedSummary(workspace.history.document),
+        ...bedSummary(workspace),
         paired: workspace.laser?.status().paired ?? false,
         c1Paired: workspace.cutter?.status().paired ?? false,
         o1Paired: workspace.printer?.status().paired ?? false,
@@ -6584,13 +6603,13 @@ export const TOOLS: readonly Tool[] = [
             },
           },
         ]);
-        return bedSummary(workspace.history.document);
+        return bedSummary(workspace);
       }
       if (clear) {
         step(workspace, "Clear the material zone", [
           { type: "set-bed", bed: rest },
         ]);
-        return bedSummary(workspace.history.document);
+        return bedSummary(workspace);
       }
       const by = margin ?? 3;
       if (scan) {
@@ -6615,7 +6634,7 @@ export const TOOLS: readonly Tool[] = [
         step(workspace, "Find the free material", [
           { type: "set-bed", bed: { ...rest, zone: free } },
         ]);
-        return bedSummary(workspace.history.document);
+        return bedSummary(workspace);
       }
       const zone: BedPoint[][] = [
         ...(rectangles ?? [])
@@ -6658,7 +6677,7 @@ export const TOOLS: readonly Tool[] = [
           ),
         },
       ]);
-      return bedSummary(workspace.history.document);
+      return bedSummary(workspace);
     },
   }),
   tool({
@@ -6749,13 +6768,32 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "set_bed_photo",
-    title: "Show, keep or remove the bed photo",
+    title: "Show, hide, keep or remove the photo or scan",
     description:
-      "Whether the canvas shows the photo of the bed under the drawing, whether the project keeps it when it is saved, or takes the photo away while the zone stays; or lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. As one step.",
+      "The photo of the bed by the X1's camera, or the scan of the C1 or the O1, under the drawing. shown and found show or hide the photo or scan and the material detection (the material found on it, where to laser or print, and its holders), as the user's toggles Photo/Scan and Material detection of the status bar do: for every drawing and the phone, as no step. Hidden is only not drawn: the check, nesting into the zone, the files for xTool Studio and a job stay as they are, and a new photo or scan shows itself again. kept says whether the project keeps the photo when it is saved; plate lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. remove takes the photo or scan off its plate with all that was found on it, the zone, the pieces and the holders, as one step that undo brings back, the heights that the red dot measured kept; give remove alone. Returns the bed, with shown and found as the canvas shows them now.",
     input: {
-      shown: z.boolean().optional(),
-      kept: z.boolean().optional(),
-      remove: z.boolean().optional().describe("Takes the photo away"),
+      shown: z
+        .boolean()
+        .optional()
+        .describe(
+          "Shows or hides the photo or scan, as the toggle Photo/Scan of the status bar",
+        ),
+      found: z
+        .boolean()
+        .optional()
+        .describe(
+          "Shows or hides the material detection, as the toggle Material detection of the status bar",
+        ),
+      kept: z
+        .boolean()
+        .optional()
+        .describe("Whether the project keeps the photo when it is saved"),
+      remove: z
+        .boolean()
+        .optional()
+        .describe(
+          "Takes the photo or scan away with all that was found on it, as one step; alone",
+        ),
       plate: z
         .number()
         .int()
@@ -6764,33 +6802,67 @@ export const TOOLS: readonly Tool[] = [
         .describe("The plate, counted from 1, that the photo goes under"),
     },
     readOnly: false,
-    run: (workspace, { shown, kept, remove, plate }) => {
+    run: (workspace, { shown, found, kept, remove, plate }) => {
       const document = workspace.history.document;
       const bed = document.bed;
-      if (!bed) {
-        throw new DocumentError("The document has no photo of the bed yet.");
+      if (remove) {
+        if ([shown, found, kept, plate].some((each) => each !== undefined)) {
+          throw new DocumentError(
+            "remove takes the photo or scan away with all that was found on it, so nothing is left to show, keep or lay under a plate: give remove alone.",
+          );
+        }
+        const removal = photoRemoval(bed);
+        if (!removal) {
+          throw new DocumentError(
+            "The drawing has no photo or scan under it, and nothing found on one, to remove.",
+          );
+        }
+        step(workspace, removal.label, [{ type: "set-bed", bed: removal.bed }]);
+        return bedSummary(workspace);
       }
-      const plates = platesOf(document);
-      if (plate !== undefined && plate > plates) {
+      // The toggles of the status bar, which show only what the drawing has.
+      if (shown !== undefined && !bed?.photo) {
         throw new DocumentError(
-          `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
+          "The drawing has no photo or scan under it to show or hide: capture_bed, fetch_c1_scan or fetch_o1_scan takes one.",
         );
       }
-      const { photo: _photo, ...rest } = bed;
-      step(workspace, "Change the bed photo", [
-        {
-          type: "set-bed",
-          bed: bedOnPlate(
-            {
-              ...(remove ? rest : bed),
-              shown: shown ?? bed.shown,
-              kept: kept ?? bed.kept,
-            },
-            plate === undefined ? bedPlate(document) : plate - 1,
-          ),
-        },
-      ]);
-      return bedSummary(workspace.history.document);
+      if (found !== undefined && !bedFound(bed)) {
+        throw new DocumentError(
+          "Nothing was found on the bed to show or hide: set_material_zone with find finds the material on the photo or scan.",
+        );
+      }
+      if (kept !== undefined || plate !== undefined) {
+        if (!bed) {
+          throw new DocumentError("The document has no photo of the bed yet.");
+        }
+        const plates = platesOf(document);
+        if (plate !== undefined && plate > plates) {
+          throw new DocumentError(
+            `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
+          );
+        }
+        step(workspace, "Change the bed photo", [
+          {
+            type: "set-bed",
+            bed: bedOnPlate(
+              { ...bed, kept: kept ?? bed.kept },
+              plate === undefined ? bedPlate(document) : plate - 1,
+            ),
+          },
+        ]);
+      }
+      if (shown !== undefined || found !== undefined) {
+        if (!workspace.bedView) {
+          throw new DocumentError(
+            "The toggles of the status bar aren't available here.",
+          );
+        }
+        workspace.bedView.set({
+          ...(shown === undefined ? {} : { photo: shown }),
+          ...(found === undefined ? {} : { found }),
+        });
+      }
+      return bedSummary(workspace);
     },
   }),
   tool({

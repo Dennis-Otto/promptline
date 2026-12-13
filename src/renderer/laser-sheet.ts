@@ -45,9 +45,12 @@ import { type Area, mosaicArea } from "../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../shared/camera/recognise.ts";
 import {
   BED_CAMERAS,
+  BED_SHOWN,
   type Bed,
   type BedCamera,
   type BedSource,
+  type BedView,
+  bedFound,
   meanHeight,
   type Point,
 } from "../shared/document/bed.ts";
@@ -705,6 +708,8 @@ function actionsHtml(
  * machine whose working area its artboard is; for a drawing of several plates, the
  * plate that the laser runs now. The picker of the material shows the material of the
  * drawing as the layers panel does, the one given, else the sheet's of the library.
+ * The boxes of the photo show it and what was found on it as the toggles of the status
+ * bar do, beside the button that removes it.
  */
 export function laserSheetHtml(
   state: LaserSheetState,
@@ -714,6 +719,7 @@ export function laserSheetHtml(
   plate?: LaserPlate,
   library: readonly Material[] = MATERIALS,
   chosen?: ChosenMaterial | null,
+  view: BedView = BED_SHOWN,
 ): string {
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
@@ -766,9 +772,11 @@ export function laserSheetHtml(
       : `<button type="button" class="device-add" data-laser="add"${busy}>${iconSvg(Plus)}<span>${say("laser.addDevice")}</span></button>`);
   const check = (name: string, key: MessageKey, on: boolean) =>
     `<label class="setting"><span>${say(key)}</span><input type="checkbox" name="${name}"${on ? " checked" : ""}></label>`;
-  const shown = bed?.photo
-    ? `<div class="settings-group">${check("shown", "laser.showPhoto", bed.shown)}${check("kept", "laser.keepPhoto", bed.kept)}</div>`
-    : "";
+  const found = bedFound(bed);
+  const shown =
+    bed?.photo || found
+      ? `<div class="settings-group">${bed?.photo ? check("shown", "laser.showPhoto", view.photo) : ""}${found ? check("found", "laser.showFound", view.found) : ""}${bed?.photo ? check("kept", "laser.keepPhoto", bed.kept) : ""}</div><button type="button" class="bed-remove" data-laser="remove-photo"${busy}>${iconSvg(Trash2)}<span>${say("laser.removePhoto")}</span></button>`
+      : "";
   const close = `<div class="sheet-buttons">${button("close", say("settings.closeShort"))}</div>`;
   if (state.adding) {
     const found = state.found
@@ -939,17 +947,17 @@ export interface HeightMark {
  * The marks of the red dot on the canvas: the points chosen for the next measurement,
  * numbered; and with `measured`, as the step of the measurement chosen in the history
  * asks, where it measured last for the document, each with its height, numbered where
- * there are several, as long as the canvas shows the bed. Else the heights stay off
- * the canvas, where they would only stand in the way of the drawing.
+ * there are several, as long as the canvas shows the photo of the bed. Else the
+ * heights stay off the canvas, where they would only stand in the way of the drawing.
  */
 export function heightMarks(
   bed: Bed | undefined,
   chosen: readonly Point[] | null,
   locale: Locale = "en",
   measured = false,
+  photoShown = true,
 ): HeightMark[] {
-  const heights =
-    measured && bed && bed.shown !== false ? (bed.heights ?? []) : [];
+  const heights = measured && bed && photoShown ? (bed.heights ?? []) : [];
   const numbered = heights.length > 1;
   return [
     ...heights.map(({ x, y, height }, index) => ({
@@ -1075,16 +1083,19 @@ export function presetThickness(
   return preset ? String(preset.thickness) : null;
 }
 
-/** The bed with the photo shown or kept as the sheet's boxes say; null where nothing changes. */
+/**
+ * The bed with the photo kept as the sheet's box says; null where nothing changes.
+ * The boxes that show it and what was found on it are the toggles of the status bar.
+ */
 export function bedToggled(
   bed: Bed | undefined,
   name: string,
   on: boolean,
 ): Bed | null {
-  if (!bed || (name !== "shown" && name !== "kept") || bed[name] === on) {
+  if (!bed || name !== "kept" || bed.kept === on) {
     return null;
   }
-  return { ...bed, [name]: on };
+  return { ...bed, kept: on };
 }
 
 /**

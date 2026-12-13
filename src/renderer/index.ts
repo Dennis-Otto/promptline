@@ -15,6 +15,7 @@ import {
   Grid3x3,
   Hand,
   History as HistoryIcon,
+  Image as ImageIcon,
   Images,
   Layers,
   Link,
@@ -33,6 +34,7 @@ import {
   Redo2,
   Ruler,
   Scan,
+  ScanSearch,
   Search,
   Send,
   Settings as SettingsIcon,
@@ -78,8 +80,11 @@ import {
 import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import {
   type BedCamera,
+  type BedView,
+  bedFound,
   bedOnPlate,
   MAX_HEIGHTS,
+  photoRemoval,
   shownArea,
 } from "../shared/document/bed.ts";
 import {
@@ -337,6 +342,7 @@ import {
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import {
+  bedViewOf,
   DEFAULT_SETTINGS,
   MODULE_SETTINGS,
   modulesOf,
@@ -1028,6 +1034,7 @@ createIcons({
     X,
     Hand,
     History: HistoryIcon,
+    Image: ImageIcon,
     Flag,
     Layers,
     ListTree,
@@ -1043,6 +1050,7 @@ createIcons({
     Redo2,
     Ruler,
     Scan,
+    ScanSearch,
     Search,
     SlidersHorizontal,
     Sparkles,
@@ -1378,6 +1386,20 @@ let gridShown = true;
 let outlineView = false;
 /** Whether the canvas shows the design made of its material, for a customer to see. */
 let materialView = false;
+/**
+ * What the canvas shows of the bed, the photo or the scan and what was found on it, as
+ * the toggles of the status bar left it for every drawing; the phone follows it.
+ */
+let bedView: BedView = bedViewOf(settings);
+/** Their toggles in the status bar, which each frame of the canvas shows. */
+const photoButton = document.querySelector(
+  "#toggle-photo",
+) as HTMLButtonElement;
+const foundButton = document.querySelector(
+  "#toggle-found",
+) as HTMLButtonElement;
+/** The settings that the grid and the snapping took last; none before the first. */
+let gridTaken: Settings | null = null;
 /** The live video of the X1: how it stands, and how its pictures come. */
 let liveStatus: LiveStatus = LIVE_OFF;
 let liveStats: LiveStats = NO_STATS;
@@ -1503,7 +1525,7 @@ let plateShown = 0;
 let platesSeen: number | null = 1;
 /** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
 function wholeArea(shown: Document) {
-  const area = shownArea(shown.artboard, canvasBed(shown));
+  const area = shownArea(shown.artboard, canvasBed(shown), bedView.photo);
   const plates = platesSize(shown.artboard, platesOf(shown));
   const right = Math.max(area.x + area.width, plates.width);
   const bottom = Math.max(area.y + area.height, plates.height);
@@ -2071,6 +2093,8 @@ function draw(shown: Document, frame: Frame = "whole") {
     gridSetting,
     outlineView,
     materialView,
+    bedView.photo,
+    bedView.found,
     plates,
     hole,
   ];
@@ -2092,7 +2116,7 @@ function draw(shown: Document, frame: Frame = "whole") {
         : null,
       outlineView,
       materialView ? lookOf(documentMaterial(document)) : null,
-      true,
+      bedView,
       plates,
       part,
       hole,
@@ -2242,6 +2266,7 @@ function draw(shown: Document, frame: Frame = "whole") {
   }
   if (frame === "whole") {
     markTree(selected);
+    showBedToggles(shown);
   }
   // The points being edited: how many, and where the first is in pixels of the page.
   const editing = pointsOverlay();
@@ -4761,6 +4786,46 @@ gridButton.addEventListener("click", () => {
   gridButton.setAttribute("aria-pressed", String(gridShown));
   repaint();
 });
+// The photo or the scan of the bed, and what was found on it, shown or hidden for every
+// drawing as the grid is, and kept for the next start; the phone follows. Hidden is only
+// not drawn: the check, the files and a job stay as they are.
+function showBed(changes: Partial<BedView>) {
+  bedView = { ...bedView, ...changes };
+  repaint();
+  if (laserSheet.open) {
+    showLaser();
+  }
+  void window.app.setSettings({
+    ...(changes.photo === undefined ? {} : { bedPhotoShown: changes.photo }),
+    ...(changes.found === undefined ? {} : { bedFoundShown: changes.found }),
+  });
+}
+photoButton.addEventListener("click", () => showBed({ photo: !bedView.photo }));
+foundButton.addEventListener("click", () => showBed({ found: !bedView.found }));
+/**
+ * The toggles of the photo of the bed and of what was found on it, each where the
+ * drawing has it, and for the tests what the canvas draws of them.
+ */
+function showBedToggles(shown: Document) {
+  const photo = shown.bed?.photo !== undefined;
+  const found = bedFound(shown.bed);
+  photoButton.hidden = !photo;
+  foundButton.hidden = !found;
+  photoButton.setAttribute("aria-pressed", String(bedView.photo));
+  foundButton.setAttribute("aria-pressed", String(bedView.found));
+  canvas.dataset.bedPhoto = String(photo && bedView.photo && !materialView);
+  canvas.dataset.bedFound = String(found && bedView.found && !materialView);
+}
+/** Removes the photo or the scan of the bed with all that was found on it, as one step that undo brings back. */
+async function removePhoto(): Promise<void> {
+  const removal = current ? photoRemoval(current.bed) : null;
+  if (removal) {
+    await commit({
+      label: removal.label,
+      operations: [{ type: "set-bed", bed: removal.bed }],
+    });
+  }
+}
 snapButton.addEventListener("click", () => {
   snapping = !snapping;
   snapButton.setAttribute("aria-pressed", String(snapping));
@@ -7565,6 +7630,15 @@ async function run(command: MenuCommand) {
     case "material-view":
       lookButton.click();
       return;
+    case "photo-view":
+      photoButton.click();
+      return;
+    case "found-view":
+      foundButton.click();
+      return;
+    case "remove-photo":
+      await removePhoto();
+      return;
     case "live-view":
       liveButton.click();
       return;
@@ -7946,9 +8020,14 @@ function canvasMenuState(
         shown.objects[selection[0] as string]?.kind ?? "",
       ),
     testCell: at !== null && testCellOf(shown, pickedCell) !== null,
-    pieceHere: at !== null && pieceAt(canvasBed(shown), at) !== null,
-    pieces: (shown.bed?.pieces?.length ?? 0) > 0,
-    holders: freeHolders(shown).length > 0,
+    // What was found on the photo, only while the canvas shows it.
+    pieceHere:
+      bedView.found && at !== null && pieceAt(canvasBed(shown), at) !== null,
+    pieces: bedView.found && (shown.bed?.pieces?.length ?? 0) > 0,
+    holders: bedView.found && freeHolders(shown).length > 0,
+    photoView: shown.bed?.photo ? bedView.photo : undefined,
+    foundView: bedFound(shown.bed) ? bedView.found : undefined,
+    removable: photoRemoval(shown.bed) !== null,
   };
 }
 
@@ -8930,12 +9009,34 @@ function applySettings(next: Settings) {
     }
   }
   showSetup();
-  gridShown = next.gridShown;
-  snapping = next.snapping;
-  gridSetting = next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
+  // The grid and the snapping take a setting only where it changed, so that their
+  // toggles stay as the user left them while another setting changes, as the toggles
+  // of the bed, which keep themselves as settings.
+  const taken = gridTaken;
+  gridTaken = next;
+  if (taken?.gridShown !== next.gridShown) {
+    gridShown = next.gridShown;
+  }
+  if (taken?.snapping !== next.snapping) {
+    snapping = next.snapping;
+  }
+  if (taken?.gridSpacing !== next.gridSpacing) {
+    gridSetting =
+      next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
+    spacingSelect.value = next.gridSpacing;
+  }
   gridButton.setAttribute("aria-pressed", String(gridShown));
   snapButton.setAttribute("aria-pressed", String(snapping));
-  spacingSelect.value = next.gridSpacing;
+  // The sheet of the devices shows the boxes of the bed as the toggles are now; it
+  // comes later in this page, after the first settings, which change nothing.
+  const bedBefore = bedView;
+  bedView = bedViewOf(next);
+  if (
+    (bedBefore.photo !== bedView.photo || bedBefore.found !== bedView.found) &&
+    laserSheet.open
+  ) {
+    showLaser();
+  }
   showSidebarWidth(next.sidebarWidth);
   showChatModels();
   repaint();
@@ -11453,6 +11554,7 @@ function showMarks(ratio: number) {
           measurePoints,
           locale,
           heightsAt !== null,
+          bedView.photo,
         )
       : [];
     marksLayer.replaceChildren(
@@ -13329,6 +13431,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
       : undefined,
     library.materials,
     chosen,
+    bedView,
   );
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
@@ -13893,6 +13996,15 @@ laserForm.addEventListener("change", (event) => {
     }
     return;
   }
+  // The boxes that show the photo and what was found on it are the toggles of the
+  // status bar; the one that keeps the photo is a step of the drawing.
+  if (field.name === "shown" || field.name === "found") {
+    showBed({
+      [field.name === "shown" ? "photo" : "found"]: (field as HTMLInputElement)
+        .checked,
+    });
+    return;
+  }
   const bed = bedToggled(
     current?.bed,
     field.name,
@@ -13914,6 +14026,8 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "remove-photo") {
+    void removePhoto();
   } else if (action === "live") {
     // The live picture opens under its button, or closes again.
     liveInSheet = !liveInSheet;
