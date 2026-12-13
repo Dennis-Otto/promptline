@@ -5621,6 +5621,16 @@ export const TOOLS: readonly Tool[] = [
           `The parts ${[...new Set(glued)].join(", ")} are glued on others and move with them: a joint moves the part that they are glued on, or place_parts frees them without on.`,
         );
       }
+      // A joint that can't move is glue: the agent held a hook and a block on the lid
+      // with hinges of 0°, which the check of the joints then took for parts stuck.
+      const still = joints
+        .filter((joint) => joint.min === 0 && joint.max === 0)
+        .map((joint) => joint.name);
+      if (still.length > 0) {
+        throw new DocumentError(
+          `The joints ${still.join(", ")} don't move, as min and max are both 0: a part that holds fast on another is glued on it, with on of place_parts, so that it moves with that part; a joint moves its part as far as it goes.`,
+        );
+      }
       const kept: Record<string, Joint> = clear
         ? {}
         : { ...(assembly.joints ?? {}) };

@@ -512,6 +512,25 @@ describe("the parts to build in 3D, from the chat", () => {
           "The parts front are glued on others and move with them: a joint moves the part that they are glued on, or place_parts frees them without on.",
       },
     );
+    // A joint that can't move is glue, which on of place_parts gives.
+    assert.throws(
+      () =>
+        call("set_joints", {
+          joints: [
+            {
+              name: "Hook",
+              kind: "hinge",
+              part: "lid",
+              base: "bottom",
+              from: [0, 0, 0],
+              to: [1, 0, 0],
+              min: 0,
+              max: 0,
+            },
+          ],
+        }),
+      /The joints Hook don't move, as min and max are both 0: a part that holds fast on another is glued on it, with on of place_parts/,
+    );
     // Cleared, the lid may be glued, as its hinge goes too.
     await call("place_parts", {
       clear: true,
