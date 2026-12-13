@@ -12,7 +12,7 @@ import { type SketchNote, sketchNoteOf } from "./sketch.ts";
 
 /**
  * The endings of the files that go with a message: what the Read tool of Claude Code
- * reads, and the projects of xTool Studio, which import_xs reads.
+ * reads, and the projects of xTool Studio and xTool Creative Space, which import_xs reads.
  */
 export const ATTACHMENT_TYPES = [
   "png",
@@ -28,6 +28,7 @@ export const ATTACHMENT_TYPES = [
   "json",
   "dxf",
   "xs",
+  "xcs",
 ] as const;
 
 /**
@@ -211,7 +212,8 @@ export function safeName(name: string, taken: Set<string>): string {
  * the Read tool cuts long lines of path data, so that it can build on it and improve
  * it; it places it with import_svg, at its own size or another, rather than writing
  * its paths out again, which takes long, and changes it there with the tools. The
- * projects of xTool Studio, which are zips, it imports with import_xs.
+ * projects of xTool Studio, which are zips, and of xTool Creative Space it imports
+ * with import_xs.
  */
 export function withAttachments(
   prompt: string,
@@ -224,13 +226,13 @@ export function withAttachments(
   return `${prompt}\n\nThe user attached these files for reference; read each with the Read tool:\n${list}${toolNotes(paths)}`.trimStart();
 }
 
-/** What the agent does with the SVG files and the projects of xTool Studio among the files of a message. */
+/** What the agent does with the SVG files and the projects of xTool Studio and xTool Creative Space among the files of a message. */
 function toolNotes(paths: readonly string[]): string {
   const svg = paths.some((path) => /\.svg$/i.test(path))
     ? "\nFor the SVG files, read_svg shows what each holds, all of its markup in parts, where the Read tool cuts long lines: read them where you build on them, change or improve them. Place them with import_svg, with own_size to keep the size that a file gives, such as parts drawn to measure, rather than writing their paths out again, then change the shapes with the tools, such as join_paths, smooth_path, normalize_paths and update_object."
     : "";
-  const xs = paths.some((path) => /\.xs$/i.test(path))
-    ? "\nImport the projects of xTool Studio (.xs) with import_xs, which reads them; don't read them yourself."
+  const xs = paths.some((path) => /\.xc?s$/i.test(path))
+    ? "\nImport the projects of xTool Studio (.xs) and of xTool Creative Space (.xcs) with import_xs, which reads them; don't read them yourself."
     : "";
   return `${svg}${xs}`;
 }

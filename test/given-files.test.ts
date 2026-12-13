@@ -16,6 +16,7 @@ describe("the projects that a double click gives the app", () => {
           "Schild.promptline",
           path.resolve("/Daten/Muster.PROMPTLINE"),
           "Studio.xs",
+          "Alt.XCS",
           "Bild.svg",
           "--flag=Fake.promptline",
         ],
@@ -25,6 +26,7 @@ describe("the projects that a double click gives the app", () => {
         path.join(folder, "Schild.promptline"),
         path.resolve("/Daten/Muster.PROMPTLINE"),
         path.join(folder, "Studio.xs"),
+        path.join(folder, "Alt.XCS"),
       ],
     );
     assert.deepEqual(projectArgs([], folder), []);

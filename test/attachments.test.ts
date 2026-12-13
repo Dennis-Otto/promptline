@@ -31,6 +31,7 @@ describe("files that go with a message of the chat", () => {
       "parts.csv",
       "x.dxf",
       "Probe.xs",
+      "Alt.XCS",
     ]) {
       assert.ok(attachable(name), name);
     }
@@ -180,11 +181,14 @@ describe("files that go with a message of the chat", () => {
     assert.match(svg, /build on them, change or improve them/);
     assert.match(svg, /import_svg, with own_size to keep the size/);
     assert.doesNotMatch(svg, /don't read/);
-    // A project of xTool Studio is a zip, which import_xs reads.
-    assert.match(
-      withAttachments("Open it", ["/a/Probe.xs"]),
-      /- \/a\/Probe\.xs\nImport the projects of xTool Studio \(\.xs\) with import_xs/,
-    );
+    // A project of xTool Studio is a zip, which import_xs reads, as it reads one of
+    // xTool Creative Space.
+    for (const file of ["/a/Probe.xs", "/a/Alt.xcs"]) {
+      assert.match(
+        withAttachments("Open it", [file]),
+        /\nImport the projects of xTool Studio \(\.xs\) and of xTool Creative Space \(\.xcs\) with import_xs/,
+      );
+    }
   });
 
   it("go with a message written meanwhile, the pictures and documents as parts of it", () => {
