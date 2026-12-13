@@ -288,6 +288,7 @@ describe("the pictures that the agent sees", () => {
       image: new Uint8Array([9, 1]),
       type: "image/jpeg",
       more: [{ image: new Uint8Array([9, 2]), type: "image/jpeg" }],
+      files: ["/codex/a.png", "/codex/b.png"],
       text: JSON.stringify({ files: ["/codex/a.png", "/codex/b.png"] }),
     });
     // Without the jobs of the app, generate_pictures shows them itself; one alone.
@@ -297,6 +298,7 @@ describe("the pictures that the agent sees", () => {
     assert.deepEqual(await run(waiting, "generate_pictures", { prompt: "x" }), {
       image: new Uint8Array([9, 1]),
       type: "image/jpeg",
+      files: ["/codex/a.png"],
       text: JSON.stringify({ files: ["/codex/a.png"] }),
     });
     // Where none can be made small, or the client makes no previews, the paths alone.
@@ -325,6 +327,7 @@ describe("the pictures that the agent sees", () => {
         image: new Uint8Array([9, 2]),
         type: "image/jpeg",
         more: [{ image: new Uint8Array([9, 1]), type: "image/jpeg" }],
+        files: ["/codex/b.png", "/codex/a.png"],
         text: JSON.stringify({ files: ["/codex/b.png", "/codex/a.png"] }),
       },
     );

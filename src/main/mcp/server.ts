@@ -51,6 +51,8 @@ export interface McpOptions {
   readonly said?: ((words: string) => boolean) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
+  /** A picture that a tool showed the agent, kept as a file of the chat: its path. */
+  readonly keep?: Workspace["keep"];
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
   /** Pictures of the chat made small, for the agent to see them. */
@@ -149,7 +151,16 @@ export const PICTURE_INSTRUCTIONS = [
   "Pictures: where generate_pictures makes several, the chat shows them as a slideshow and the user chooses one; don't choose one yourself, and don't place or use any of them before the user chose, unless the user told you to choose, such as \"take the best\". Say that they come in the chat, and end the turn.",
   "A choice comes as a message of the user that names the picture, its number and its file: go on with it at once, with what the user asked the pictures for, and don't ask which one again.",
   "To look at a picture of the chat, a new one, the one chosen or one that the user sent, use show_pictures with its path; don't read its file, which may lie outside your folder, and don't place it on the drawing only to see it.",
+  "A picture on a part, such as a realistic texture of metal or wood, or a photo on one side of a model: generate_pictures with the part of list_parts in from, which Promptline draws framed as the picture to start from, then, once the user chose, put_picture_on_part with that picture and the part: it lies exactly over the part, cut to its outline, so that nothing of it reaches the parts beside it, and the laser engraves it. Any picture goes onto a part or a closed shape so. The pictures that your tools show you, such as those of render_preview and show_3d, are files of the chat too, by the paths that they name, which generate_pictures takes in from.",
 ].join("\n");
+
+/**
+ * What the agent hears of the pictures of a tool kept as files of the chat: their
+ * paths, which the tools of pictures take as they take those that the user sent.
+ */
+export function keptLine(files: readonly string[]): string {
+  return `${files.length === 1 ? "The picture is" : "The pictures are"} kept as ${files.length === 1 ? "a file" : "files"} of the chat, which generate_pictures takes in from as the picture to start from, and show_pictures, add_picture and put_picture_on_part take as well: ${files.join(", ")}`;
+}
 
 /** A server of MCP with the tools of Promptline, for one client. */
 export function mcpServer(workspace: Workspace): McpServer {
@@ -169,16 +180,28 @@ export function mcpServer(workspace: Workspace): McpServer {
       async (args: Record<string, unknown>) => {
         try {
           const result = await tool.run(workspace, args as never);
-          // A picture goes as an image that the agent sees, with a line about it.
+          // A picture goes as an image that the agent sees, with a line about it, and
+          // as a file of the chat where it is none yet, whose path the agent can give on.
           if (isToolImage(result)) {
+            const pictures = [result, ...(result.more ?? [])];
+            const keep = workspace.keep;
+            const kept =
+              keep && !result.files
+                ? pictures.map((picture) =>
+                    keep(picture.image, picture.type ?? "image/png"),
+                  )
+                : [];
             return {
               content: [
-                ...[result, ...(result.more ?? [])].map((picture) => ({
+                ...pictures.map((picture) => ({
                   type: "image" as const,
                   data: Buffer.from(picture.image).toString("base64"),
                   mimeType: picture.type ?? "image/png",
                 })),
                 { type: "text" as const, text: result.text },
+                ...(kept.length > 0
+                  ? [{ type: "text" as const, text: keptLine(kept) }]
+                  : []),
               ],
             };
           }
@@ -260,6 +283,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       attachment: options.attachment,
       said: options.said,
       origin: options.origin,
+      keep: options.keep,
       generate: options.generate,
       preview: options.preview,
       pictureJobs: options.pictureJobs,
