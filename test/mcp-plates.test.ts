@@ -129,6 +129,64 @@ describe("plates from the chat", () => {
     );
   });
 
+  it("nests onto one plate, the plates before it left as they are", async () => {
+    const { space, call } = workspace();
+    const ids = ["s0", "s1", "s2", "s3", "s4"];
+    await call("nest_objects", { ids, gap: 2, margin: 0 });
+    const first = plateObjects(space.history.document, 0);
+    assert.equal(first.length, 4);
+    // Three more squares, nested onto the second plate alone, by its number.
+    space.history.commit({
+      label: "Add squares",
+      author: { kind: "user" },
+      operations: ["t0", "t1", "t2", "t3"].map(
+        (id, index) =>
+          ({
+            type: "add-object",
+            layer: space.history.document.layers[0]?.id as string,
+            index: 0,
+            object: square(id, 600 + index * 50, 600, 45),
+          }) as Operation,
+      ),
+    });
+    const made = (await call("nest_objects", {
+      ids: ["t0", "t1", "t2", "t3", "s4"],
+      gap: 2,
+      margin: 0,
+      plate: 2,
+      plates: false,
+    })) as { left: number; parts: { plate: number }[] };
+    const document = space.history.document;
+    assert.deepEqual(plateObjects(document, 0), first);
+    assert.equal(made.left, 1);
+    assert.deepEqual(
+      made.parts.map((part) => part.plate),
+      [2, 2, 2, 2],
+    );
+    // The part that no longer fits stays where it lay.
+    assert.deepEqual(
+      ["t0", "t1", "t2", "t3", "s4"].filter((id) =>
+        plateObjects(document, 1).includes(id),
+      ),
+      ["t0", "t1", "t2", "t3", "s4"],
+    );
+    // By its name the same, and onto the plates after it where it is full.
+    await call("name_plate", { plate: 2, name: "Rest" });
+    const onward = (await call("nest_objects", {
+      ids: ["t0", "t1", "t2", "t3", "s4"],
+      gap: 2,
+      margin: 0,
+      plate: "rest",
+    })) as { left: number; plates: number };
+    assert.equal(onward.left, 0);
+    assert.equal(onward.plates, 3);
+    assert.deepEqual(plateObjects(space.history.document, 0), first);
+    await assert.rejects(
+      async () => call("nest_objects", { ids, plate: 9 }),
+      /There is no plate 9/,
+    );
+  });
+
   it("keeps to the first plate where asked, and says what has no size", async () => {
     const { space, call } = workspace();
     const made = (await call("nest_objects", {

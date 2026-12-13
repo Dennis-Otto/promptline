@@ -716,3 +716,17 @@ describe("forgetting the heights measured", () => {
     );
   });
 });
+
+describe("a layer for all of its objects", () => {
+  it("is taken by every tool that takes objects, by its id or its name", () => {
+    const { call } = workspace();
+    const checked = call("normalize_paths", {
+      ids: ["front"],
+      check: true,
+    }) as { left: number };
+    assert.equal(checked.left, 0);
+    const svg = call("export_svg", { ids: ["front"] }) as { svg: string };
+    assert.match(svg.svg, /id="a"/);
+    assert.match(svg.svg, /id="c"/);
+  });
+});

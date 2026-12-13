@@ -1833,14 +1833,11 @@ export function objectId(document: Document, ref: string): string {
 
 /**
  * The objects that a call names by their ids or names, each once: a group stands for
- * all its objects, and where the call takes them, a layer for all of its objects.
+ * all its objects, and a layer, by its id or its name, for all of its objects, as the
+ * agent names one where it means them all.
  */
-function idsOf(
-  document: Document,
-  refs: readonly string[],
-  layers = false,
-): string[] {
-  return memberIds(document, refs, { layers });
+function idsOf(document: Document, refs: readonly string[]): string[] {
+  return memberIds(document, refs, { layers: true });
 }
 
 /** The group that a call names by its id or its name, where no object has it. */
@@ -1853,7 +1850,7 @@ function groupNamed(document: Document, ref: string) {
 
 /** How a list of ids describes itself, for the tools that take groups. */
 const GROUPED =
-  "Ids or names of objects, or of groups, which stand for all their objects";
+  "Ids or names of objects, or of groups or layers, which stand for all their objects";
 
 /** Whether a key names a kind of finding and objects or groups of the document. */
 function knownKey(document: Document, key: string): boolean {
@@ -2707,7 +2704,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: true,
     run: (workspace, { ids: refs, save }) => {
       const document = workspace.history.document;
-      const ids = refs ? idsOf(document, refs, true) : undefined;
+      const ids = refs ? idsOf(document, refs) : undefined;
       const hidden = (ids ?? []).filter(
         (id) => !layerHolding(document, id).visible,
       );
@@ -3250,7 +3247,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, point, ...reshape }) => {
       const document = workspace.history.document;
-      const done = reshapeEdit(document, idsOf(document, ids, true), {
+      const done = reshapeEdit(document, idsOf(document, ids), {
         ...reshape,
         point: point && [point.x, point.y],
       });
@@ -5176,7 +5173,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
       ids: z
         .array(z.string())
@@ -5196,12 +5193,26 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether what doesn't fit goes onto further plates, true unless given; false keeps to the first",
+          "Whether what doesn't fit goes onto further plates, true unless given; false keeps to the first, or to plate",
+        ),
+      plate: z
+        .union([
+          z.number().int().min(1),
+          z
+            .string()
+            .min(1)
+            .max(MAX_PLATE_NAME * 2),
+        ])
+        .optional()
+        .describe(
+          "The plate to nest onto, by its number counted from 1 or its name, the plates before it left as they are; the first unless given",
         ),
     },
     readOnly: false,
-    run: async (workspace, { ids, gap, margin, turn, plates }) => {
+    run: async (workspace, { ids, gap, margin, turn, plates, plate }) => {
       const document = workspace.history.document;
+      const from =
+        plate === undefined ? undefined : plateNamed(document, plate);
       const found = idsOf(document, ids);
       if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
         throw new DocumentError("None of the objects has a size to nest.");
@@ -5217,7 +5228,8 @@ export const TOOLS: readonly Tool[] = [
         gap,
         margin,
         turn,
-        limit: plates === false ? 1 : undefined,
+        limit: plates === false ? (from ?? 0) + 1 : undefined,
+        from,
       };
       const commit = (made: NestResult) => {
         if (made.operations.length > 0) {
@@ -7847,7 +7859,7 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const shown = ids
-        ? withOnly(document, idsOf(document, ids, true))
+        ? withOnly(document, idsOf(document, ids))
         : document;
       const { width, height } = shown.artboard;
       // Of several plates, the plate that the window shows, where the user looks.
@@ -10415,7 +10427,7 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       let fitted = region;
       if (refs) {
-        const ids = idsOf(document, refs, true);
+        const ids = idsOf(document, refs);
         const hidden = ids.filter((id) => !layerHolding(document, id).visible);
         if (hidden.length > 0) {
           throw new DocumentError(
@@ -10489,7 +10501,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      const named = refs ? idsOf(document, refs, true) : [];
+      const named = refs ? idsOf(document, refs) : [];
       const refused = unselectable(document, named);
       if (refused.length > 0) {
         throw new DocumentError(
@@ -10542,7 +10554,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids: refs, dx, dy, layer }) => {
       const document = workspace.history.document;
-      const ids = idsOf(document, refs, true);
+      const ids = idsOf(document, refs);
       const into = layer === undefined ? undefined : layerId(document, layer);
       const target = document.layers.find((each) => each.id === into);
       if (target?.locked) {
@@ -10590,7 +10602,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids: refs, to }) => {
       const document = workspace.history.document;
-      const ids = idsOf(document, refs, true);
+      const ids = idsOf(document, refs);
       const locked = ids.filter(
         (id) =>
           (document.objects[id] as DrawObject).locked === true ||
