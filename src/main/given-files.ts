@@ -7,8 +7,8 @@
  */
 import path from "node:path";
 
-/** A project of Promptline, or one of xTool Studio, which Open opens too. */
-const PROJECT = /\.(promptline|xs)$/i;
+/** A project of Promptline, or one of xTool Studio or xTool Creative Space, which Open opens too. */
+const PROJECT = /\.(promptline|xc?s)$/i;
 
 /**
  * The projects that a command line names, absolute from the folder that it started

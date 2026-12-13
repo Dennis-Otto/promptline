@@ -4461,28 +4461,32 @@ async function steps(page, app) {
     "#doc-tabs [data-tab]",
     (tabs) => tabs.length,
   );
-  await page.evaluate(() => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.id = "xs-drop";
-    input.hidden = true;
-    document.body.append(input);
-  });
-  // A file chosen by Playwright lies on the disk, as one dragged from the Explorer.
-  await page.setInputFiles("#xs-drop", xsFile);
-  await page.evaluate(() => {
-    const input = document.querySelector("#xs-drop");
-    const transfer = new DataTransfer();
-    transfer.items.add(input.files[0]);
-    input.remove();
-    document.querySelector("#canvas").dispatchEvent(
-      new DragEvent("drop", {
-        dataTransfer: transfer,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-  });
+  /** Drops a file of the disk onto the canvas, as one dragged from the Explorer. */
+  const dropFile = async (chosen) => {
+    await page.evaluate(() => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.id = "xs-drop";
+      input.hidden = true;
+      document.body.append(input);
+    });
+    // A file chosen by Playwright lies on the disk, as one dragged from the Explorer.
+    await page.setInputFiles("#xs-drop", chosen);
+    await page.evaluate(() => {
+      const input = document.querySelector("#xs-drop");
+      const transfer = new DataTransfer();
+      transfer.items.add(input.files[0]);
+      input.remove();
+      document.querySelector("#canvas").dispatchEvent(
+        new DragEvent("drop", {
+          dataTransfer: transfer,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  };
+  await dropFile(xsFile);
   await page.waitForFunction(
     ([n, count]) =>
       document.querySelector("#title")?.textContent === n &&
@@ -4498,6 +4502,40 @@ async function steps(page, app) {
       Number(await page.$eval("#canvas", (canvas) => canvas.dataset.objects)) >
         0,
     `The project of xTool Studio opened with the layers "${xsLayers}".`,
+  );
+  await page.evaluate(() => window.app.project("close-tab"));
+  await page.waitForFunction(
+    ([n, count]) =>
+      document.querySelector("#title")?.textContent === n &&
+      document.querySelectorAll("#doc-tabs [data-tab]").length === count &&
+      document.querySelectorAll("#layers .layer").length === 2,
+    [name, xsTabs],
+    { timeout: 5_000 },
+  );
+  // A project of xTool Creative Space, the older app of xTool, opens the same way,
+  // with a layer for each process and the values of the laser of each object.
+  const xcsFile = file.replace(/\.promptline$/, " alt.xcs");
+  const xcsName = xcsFile.split(/[\\/]/).pop().replace(".xcs", "");
+  writeFileSync(xcsFile, xcsProject());
+  await dropFile(xcsFile);
+  await page.waitForFunction(
+    ([n, count]) =>
+      document.querySelector("#title")?.textContent === n &&
+      document.querySelectorAll("#doc-tabs [data-tab]").length === count + 1,
+    [xcsName, xsTabs],
+    { timeout: 5_000 },
+  );
+  const xcsOpened = await page.evaluate(() => window.app.document());
+  const xcsLayers = xcsOpened.layers.map((layer) => [
+    layer.process,
+    layer.laser?.power,
+    layer.laser?.speed,
+    layer.objects.length,
+  ]);
+  expect(
+    JSON.stringify(xcsLayers) === JSON.stringify(XCS_LAYERS) &&
+      Object.keys(xcsOpened.objects).length === 3,
+    `The project of xTool Creative Space opened with the layers ${JSON.stringify(xcsLayers)}.`,
   );
   await page.evaluate(() => window.app.project("close-tab"));
   await page.waitForFunction(
@@ -5729,6 +5767,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await materialsSteps(page, app);
   await materialPickerSteps(page, app);
   await sizesSteps(page, app);
+  await xcsChatSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
@@ -11971,6 +12010,194 @@ async function sizesSteps(page, app) {
     field,
     { timeout: 5_000 },
   );
+}
+
+/**
+ * A project of xTool Creative Space, made by hand as its file of JSON: a part to cut,
+ * a line to score and a picture to engrave, each with the values of its laser, as
+ * xTool Creative Space writes them.
+ */
+function xcsProject() {
+  const map = (value) => ({ dataType: "Map", value });
+  const place = { angle: 0, scale: { x: 1, y: 1 }, skew: { x: 0, y: 0 } };
+  const path = (id, dPath) => ({
+    ...place,
+    id,
+    type: "PATH",
+    offsetX: 10,
+    offsetY: 10,
+    dPath,
+    layerTag: "#ff7f56",
+    layerColor: "#ff7f56",
+  });
+  const setting = (type, power, speed) => ({
+    processingType: type,
+    data: {
+      [type]: {
+        materialType: "customize",
+        planType: "official",
+        parameter: {
+          customize: { power, speed, repeat: 1, processHead: "LASER" },
+          official: { power: 1, speed: 1, repeat: 1, processHead: "LASER" },
+        },
+      },
+    },
+  });
+  const picture = noisePng(64, 48, 3).toString("base64");
+  return Buffer.from(
+    JSON.stringify({
+      canvasId: "c1",
+      extId: "M1Ultra",
+      version: "2.7.22",
+      canvas: [
+        {
+          id: "c1",
+          title: "{panel}1",
+          layerData: { "#ff7f56": { name: "{Orange}", order: 1 } },
+          groupData: {},
+          extendInfo: { version: "2.13.129" },
+          displays: [
+            path("cut", "M0 0 L40 0 L40 30 L0 30 Z"),
+            path("score", "M5 5 L35 25"),
+            {
+              ...place,
+              id: "picture",
+              type: "BITMAP",
+              scale: { x: 0.5, y: 0.5 },
+              offsetX: 60,
+              offsetY: 10,
+              width: 32,
+              height: 24,
+              base64: `data:image/png;base64,${picture}`,
+            },
+          ],
+        },
+      ],
+      device: {
+        id: "M1Ultra",
+        data: map([
+          [
+            "c1",
+            {
+              mode: "LASER_PLANE",
+              data: { LASER_PLANE: { material: 0 } },
+              displays: map([
+                ["cut", setting("VECTOR_CUTTING", 80, 8)],
+                ["score", setting("VECTOR_ENGRAVING", 20, 100)],
+                ["picture", setting("BITMAP_ENGRAVING", 30, 200)],
+              ]),
+            },
+          ],
+        ]),
+      },
+    }),
+  );
+}
+
+/** The process, power, speed and number of objects of each layer of xcsProject. */
+const XCS_LAYERS = [
+  ["cut", 80, 8, 1],
+  ["score", 20, 100, 1],
+  ["engrave-raster", 30, 200, 1],
+];
+
+/**
+ * A project of xTool Creative Space sent with a message of the chat: the chat takes
+ * and keeps it, and import_xs, as the agent calls it over MCP, brings its objects in
+ * as one step, on a layer for each process with the values of its laser.
+ */
+async function xcsChatSteps(page, app) {
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("Creative Space test"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    // Another Promptline holds the port, which only the CI rules out.
+    return;
+  }
+  await page.setInputFiles('.composer input[name="files"]', [
+    { name: "Flieger.xcs", mimeType: "application/json", buffer: xcsProject() },
+  ]);
+  await page.click('[data-panel="chat"]');
+  const sentBefore = await page.$$eval(
+    "#messages .message.user",
+    (messages) => messages.length,
+  );
+  await page.fill(
+    '.composer textarea[name="prompt"]',
+    "Open this old project of xTool Creative Space",
+  );
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForFunction(
+    (before) =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll("#messages .message.user").length > before,
+    sentBefore,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  const attachments = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "agent",
+    "attachments",
+  );
+  const sent = readdirSync(attachments)
+    .map((folder) => path.join(attachments, folder, "Flieger.xcs"))
+    .filter((file) => existsSync(file))
+    .at(-1);
+  expect(sent, `The chat kept no Flieger.xcs in ${attachments}.`);
+  const agent = new Client({ name: "e2e-xcs", version: "1.0.0" });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  const before = await page.evaluate(() => window.app.document());
+  const answer = await agent.callTool({
+    name: "import_xs",
+    arguments: { file: sent },
+  });
+  await agent.close();
+  expect(!answer.isError, `import_xs failed: ${JSON.stringify(answer)}`);
+  const imported = JSON.parse(answer.content[0].text);
+  expect(
+    imported.objects === 3 &&
+      imported.layers.length === 3 &&
+      imported.skipped.length === 0,
+    `import_xs brought ${JSON.stringify(imported)} of Flieger.xcs.`,
+  );
+  const after = await page.evaluate(() => window.app.document());
+  const added = after.layers.filter((layer) =>
+    imported.layers.includes(layer.id),
+  );
+  const layers = added.map((layer) => [
+    layer.process,
+    layer.laser?.power,
+    layer.laser?.speed,
+    layer.objects.length,
+  ]);
+  // On top of the drawing that is there, each layer named after the project.
+  expect(
+    Object.keys(before.objects).length > 0 &&
+      JSON.stringify(layers) === JSON.stringify(XCS_LAYERS) &&
+      added.every((layer) => layer.name.startsWith("Flieger – ")),
+    `Flieger.xcs came in on the layers ${JSON.stringify(added.map((layer) => layer.name))} with ${JSON.stringify(layers)}.`,
+  );
+  // The layers of the project go again, so that the steps after begin as before.
+  const refused = await page.evaluate(
+    ([ids]) =>
+      window.app.document().then((shown) =>
+        window.app.edit("Without Flieger", [
+          ...shown.layers
+            .filter((layer) => ids.includes(layer.id))
+            .flatMap((layer) => layer.objects)
+            .map((id) => ({ type: "remove-object", id })),
+          ...ids.map((id) => ({ type: "remove-layer", id })),
+        ]),
+      ),
+    [imported.layers],
+  );
+  expect(!refused, `The layers of Flieger.xcs didn't go: ${refused}.`);
 }
 
 /**

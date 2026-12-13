@@ -2823,7 +2823,7 @@ export function startApp(
       if (typeof file !== "string" || !path.isAbsolute(file)) {
         return false;
       }
-      if (/\.(promptline|xs)$/i.test(file)) {
+      if (/\.(promptline|xc?s)$/i.test(file)) {
         return tabbed.open(() => opened.open(file));
       }
       return /\.(svg|dxf|png|jpe?g)$/i.test(file) && opened.import(file);

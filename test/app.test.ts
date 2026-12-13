@@ -4318,6 +4318,25 @@ describe("the project of the app", () => {
       await fake.handlers.get("project")?.(...([{}] as never[])),
       "Muster",
     );
+    // A project of xTool Creative Space opens as one of xTool Studio does.
+    const xcs = path.join(folder, "Alt.xcs");
+    writeFileSync(
+      xcs,
+      JSON.stringify({
+        canvasId: "c1",
+        canvas: [
+          {
+            id: "c1",
+            displays: [{ id: "p", type: "PATH", dPath: "M0 0 L5 0 L5 5 Z" }],
+          },
+        ],
+      }),
+    );
+    assert.equal(await call(xcs), true);
+    assert.equal(
+      await fake.handlers.get("project")?.(...([{}] as never[])),
+      "Alt",
+    );
   });
 
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {
