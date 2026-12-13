@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -759,9 +760,14 @@ describe("the button Open in xTool Studio", () => {
       "save Untitled.promptline Save the project first: the file for xTool Studio goes beside it",
       "warned xTool Studio got all but 2 object(s).",
     ]);
-    // Saved, it asks no more.
+    // Saved, it asks no more; the same design opens its file again, of which it said
+    // what it lacks already.
     assert.equal(await project.openInXtool(), true);
-    assert.equal(asked.length, 3);
+    assert.equal(asked.length, 2);
+    assert.deepEqual(opened, [
+      path.join(folder, "Box.xs"),
+      path.join(folder, "Box.xs"),
+    ]);
   });
 
   it("opens no file where the user doesn't save the project", async () => {
@@ -777,20 +783,57 @@ describe("the button Open in xTool Studio", () => {
   it("takes the place of its own file, never of one changed since, which keeps its name", async () => {
     const { fake, folder } = dialogs();
     const opened: string[] = [];
-    const project = opening(new History(welcomeDocument()), fake, opened);
+    const history = new History(welcomeDocument());
+    const project = opening(history, fake, opened);
     const own = path.join(folder, "Box.xs");
     const next = path.join(folder, "Box (2).xs");
+    const nudge = () =>
+      history.commit({
+        label: "Move",
+        author: { kind: "user" },
+        operations: movedBy(
+          history.document,
+          [Object.keys(history.document.objects)[0] as string],
+          1,
+          0,
+        ),
+      });
     assert.equal(await project.openInXtool(), true);
     assert.equal(await project.openInXtool(), true);
     assert.deepEqual(opened, [own, own]);
-    // xTool Studio saved the file: it stays, and the next takes a number.
+    // xTool Studio saved the file: the same design opens it again, as it was left,
+    // rather than a copy each time.
     writeFileSync(own, "changed in xTool Studio");
+    assert.equal(await project.openInXtool(), true);
+    assert.equal(opened.at(-1), own);
+    assert.equal(readFileSync(own, "utf8"), "changed in xTool Studio");
+    // A changed design: the changed file stays, and the next takes a number.
+    nudge();
     assert.equal(await project.openInXtool(), true);
     assert.equal(readFileSync(own, "utf8"), "changed in xTool Studio");
     assert.equal(opened.at(-1), next);
-    // The numbered one is its own now, which the next takes the place of.
+    // The numbered one is its own now, which the next design takes the place of.
+    nudge();
     assert.equal(await project.openInXtool(), true);
     assert.equal(opened.at(-1), next);
+    // The file of a design that is gone is written anew.
+    rmSync(next);
+    assert.equal(await project.openInXtool(), true);
+    assert.equal(opened.at(-1), next);
+    assert.ok(existsSync(next));
+    // Objects alone go into a file named after the first, and how many more.
+    const [first, beside] = Object.keys(history.document.objects) as [
+      string,
+      string,
+    ];
+    const name = (id: string) => history.document.objects[id]?.name;
+    assert.equal(await project.openInXtool(undefined, [first]), true);
+    assert.equal(opened.at(-1), path.join(folder, `Box – ${name(first)}.xs`));
+    assert.equal(await project.openInXtool(undefined, [first, beside]), true);
+    assert.equal(
+      opened.at(-1),
+      path.join(folder, `Box – ${name(first)} +1.xs`),
+    );
     // A file that Promptline didn't write, such as one there before, stays too.
     const other = dialogs("Other");
     writeFileSync(path.join(other.folder, "Other.xs"), "the user's");

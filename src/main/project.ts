@@ -25,6 +25,7 @@ import {
 import {
   createDocument,
   type Document,
+  type DrawObject,
   newId,
   plateNameOf,
   withOnly,
@@ -123,6 +124,11 @@ export interface ProjectState {
   readonly saved: number;
 }
 
+/** A name that a file name can hold, its characters that no system allows as _. */
+function safeName(name: string): string {
+  return name.replace(/[\\/:*?"<>|]+/g, "_");
+}
+
 /** Where the chat of the project lives, which its file keeps and which opening it replaces. */
 export interface ChatHolder {
   get(): ChatLog;
@@ -155,6 +161,8 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects. */
   written: WrittenFiles = memoryWritten();
+  /** The design that each file for xTool Studio opened, by its digest, while Promptline runs. */
+  readonly #opened = new Map<string, string>();
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -512,13 +520,12 @@ export class Project {
    * the name that the user or the agent gave the plate after its number.
    */
   #plateName(at: number, of: number, alias = ""): string {
-    const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "_");
-    const base = safe(this.name);
+    const base = safeName(this.name);
     const named =
       of === 1
         ? base
         : this.#text("order.plateFile", { name: base, at: at + 1, of });
-    return alias ? `${named} – ${safe(alias)}` : named;
+    return alias ? `${named} – ${safeName(alias)}` : named;
   }
 
   /**
@@ -539,11 +546,13 @@ export class Project {
    * objects it lacks, or why it didn't open. A project without a file is saved first,
    * where the user chooses. The file takes the place of the one that Promptline wrote
    * last, never of one that xTool Studio or the user changed since: that one stays,
-   * and the new one takes a number after its name. A drawing of several plates opens
-   * the plate that the window shows, or the one asked for, alone, as each is a job of
-   * its own.
+   * and the new one takes a number after its name. A design that it opened already, as
+   * it is still, opens its file again, as xTool Studio or the user left it, rather than
+   * a copy each time. A drawing of several plates opens the plate that the window
+   * shows, or the one asked for, alone, as each is a job of its own; `only` opens
+   * these objects of it alone, under the name of the first.
    */
-  async openInXtool(at?: number): Promise<boolean> {
+  async openInXtool(at?: number, only?: readonly string[]): Promise<boolean> {
     if (at !== undefined) {
       this.plate = at;
     }
@@ -554,38 +563,53 @@ export class Project {
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
+    const chosen = only ? withOnly(whole, only) : whole;
     const document = await this.#madeUpForKerf(
-      withoutHelpers(plates > 1 ? plateDocument(whole, shown) : whole),
+      withoutHelpers(plates > 1 ? plateDocument(chosen, shown) : chosen),
     );
     if (!document) {
       return false;
     }
     const plateName = this.#plateName(shown, plates, plateNameOf(whole, shown));
-    const made = documentXs(
-      document,
-      plates > 1 ? plateName : this.name,
-      Date.now(),
-      randomUUID,
-      this.modules(),
-    );
-    let file = "";
-    try {
-      file = await this.#besideProject(project, plateName);
-      await writeFile(file, made.bytes);
-      this.written.set(file, digestOf(made.bytes));
-    } catch (error) {
-      await this.#dialogs.failed(
-        this.#text("xtool.notOpened"),
-        (error as Error).message,
+    // The objects alone under the name of the first, and how many more.
+    const name = only
+      ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
+      : plateName;
+    // The same design as a file opened before: that file again, where it still is.
+    const design = digestOf(new TextEncoder().encode(JSON.stringify(document)));
+    const again = [...this.#opened].find(
+      ([opened, sent]) =>
+        sent === design && path.dirname(opened) === path.dirname(project),
+    )?.[0];
+    let file = again && (await readFile(again).catch(() => null)) ? again : "";
+    let made: ReturnType<typeof documentXs> | null = null;
+    if (!file) {
+      made = documentXs(
+        document,
+        plates > 1 || only ? name : this.name,
+        Date.now(),
+        randomUUID,
+        this.modules(),
       );
-      return false;
+      try {
+        file = await this.#besideProject(project, name);
+        await writeFile(file, made.bytes);
+        this.written.set(file, digestOf(made.bytes));
+        this.#opened.set(file, design);
+      } catch (error) {
+        await this.#dialogs.failed(
+          this.#text("xtool.notOpened"),
+          (error as Error).message,
+        );
+        return false;
+      }
     }
     const refused = this.#xtool(file);
     if (refused) {
       await this.#dialogs.failed(this.#text("xtool.notOpened"), refused);
       return false;
     }
-    if (made.skipped.length > 0) {
+    if (made && made.skipped.length > 0) {
       await this.#dialogs.warned(
         this.#text("xtool.left", { count: made.skipped.length }),
         this.#text("xtool.leftWhy", { names: made.skipped.join(", ") }),

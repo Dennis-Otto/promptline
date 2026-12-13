@@ -424,9 +424,11 @@ describe("plates from the chat", () => {
 
   it("opens a plate in xTool Studio and saves the files, where the window does", async () => {
     const opened: number[] = [];
-    const { call } = workspace(5, {
-      openInXtool: async (plate) => {
+    const parts: (readonly string[] | undefined)[] = [];
+    const { call, space } = workspace(5, {
+      openInXtool: async (plate, ids) => {
         opened.push(plate);
+        parts.push(ids);
         return true;
       },
       saveXtool: async () => 2,
@@ -450,6 +452,41 @@ describe("plates from the chat", () => {
     await assert.rejects(
       async () => call("open_in_xtool", { plate: 3 }),
       /takes 2 plate\(s\), so there is no plate 3/,
+    );
+    // Objects of one plate alone, on the plate that they lie on.
+    assert.deepEqual(await call("open_in_xtool", { ids: ["s4"] }), {
+      opened: true,
+      plate: 2,
+      plates: 2,
+      objects: 1,
+    });
+    assert.deepEqual(
+      await call("open_in_xtool", { ids: ["s0", "s1"], plate: 1 }),
+      { opened: true, plate: 1, plates: 2, objects: 2 },
+    );
+    assert.deepEqual(parts.slice(2), [["s4"], ["s0", "s1"]]);
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["s0", "s4"] }),
+      /lie on plate\(s\) 1, 2: each plate is a job of its own/,
+    );
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["s0"], plate: 2 }),
+      /lie on plate\(s\) 1/,
+    );
+    space.history.commit({
+      label: "Hide",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-layer",
+          id: space.history.document.layers[0]?.id as string,
+          patch: { visible: false },
+        },
+      ],
+    });
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["s0"] }),
+      /s0 lie\(s\) on a hidden layer, which xTool Studio doesn't get/,
     );
     assert.deepEqual(await call("save_xtool_files"), { saved: 2 });
     const cancelled = workspace(1, { saveXtool: async () => null });

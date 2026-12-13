@@ -1532,7 +1532,7 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
-      openInXtool: (plate) => opened.openInXtool(plate),
+      openInXtool: (plate, ids) => opened.openInXtool(plate, ids),
       shownPlate: () => opened.plate,
       // The project saved as the menu File saves it, the dialog first where it asks.
       saveProject: async (as) => ({

@@ -618,9 +618,12 @@ export interface Workspace {
     | undefined;
   /**
    * Opens a plate of the drawing, counted from 0, in xTool Studio, as the menu File
-   * does; whether it opened. Without it, the client opens nothing.
+   * does, or those objects of it alone; whether it opened. Without it, the client
+   * opens nothing.
    */
-  readonly openInXtool?: ((plate: number) => Promise<boolean>) | undefined;
+  readonly openInXtool?:
+    | ((plate: number, ids?: readonly string[]) => Promise<boolean>)
+    | undefined;
   /**
    * The plate, counted from 0, that the window shows, which a new photo of the bed lies
    * under. Without it, the first.
@@ -5525,7 +5528,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it, and which plate.",
+      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time; a changed design takes the place of the file that Promptline wrote last, unless xTool Studio or the user changed that file, which stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it, and which plate.",
     input: {
       plate: z
         .number()
@@ -5535,23 +5538,61 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The plate, counted from 1, the one that the window shows unless given",
         ),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Only these objects, groups or layers of one plate, such as a part of a job, which opens on the plate that they lie on",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { plate }) => {
-      if (!workspace.openInXtool) {
+    run: async (workspace, { plate, ids: refs }) => {
+      const open = workspace.openInXtool;
+      if (!open) {
         throw new DocumentError(
           "This client opens nothing in xTool Studio: only the window of Promptline does.",
         );
       }
-      const plates = platesOf(workspace.history.document);
-      const at = plate === undefined ? shownPlate(workspace) : plate - 1;
+      const document = workspace.history.document;
+      const plates = platesOf(document);
+      const ids = refs && idsOf(document, refs);
+      const hidden = (ids ?? []).filter(
+        (id) => !layerHolding(document, id).visible,
+      );
+      if (hidden.length > 0) {
+        throw new DocumentError(
+          `${namesOf(document, hidden)} lie(s) on a hidden layer, which xTool Studio doesn't get: show the layer first with update_layer and visible true, or leave them out.`,
+        );
+      }
+      const lying = [
+        ...new Set((ids ?? []).map((id) => plateOf(document, id))),
+      ];
+      if (
+        lying.length > 1 ||
+        (plate !== undefined && ids && lying[0] !== plate - 1)
+      ) {
+        throw new DocumentError(
+          `The objects lie on plate(s) ${lying.map((at) => at + 1).join(", ")}: each plate is a job of its own, so open the objects of one plate at a time, and name no other plate with them.`,
+        );
+      }
+      const at = ids
+        ? (lying[0] as number)
+        : plate === undefined
+          ? shownPlate(workspace)
+          : plate - 1;
       if (at >= plates) {
         throw new DocumentError(
           `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
         );
       }
       showPlateIn(workspace, at);
-      return { opened: await workspace.openInXtool(at), plate: at + 1, plates };
+      return {
+        opened: await open(at, ids),
+        plate: at + 1,
+        plates,
+        ...(ids ? { objects: ids.length } : {}),
+      };
     },
   }),
   tool({
