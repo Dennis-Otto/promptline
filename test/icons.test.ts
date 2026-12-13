@@ -191,6 +191,7 @@ describe("a search for icons", () => {
     assert.equal(searchIcons(icons, "Herz")[0]?.name, "heart");
     assert.equal(searchIcons(icons, "Ster")[0]?.name, "star");
     assert.match(searchIcons(icons, "baum")[0]?.name ?? "", /^tree/);
+    assert.equal(searchIcons(icons, "Fahrrad")[0]?.name, "person-cycling");
     assert.ok(searchIcons(icons, "he").length > 0, "two letters stay English");
   });
 
