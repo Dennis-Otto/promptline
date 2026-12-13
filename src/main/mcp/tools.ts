@@ -549,6 +549,7 @@ import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
 import { boardScanOperations } from "../o1/ipc.ts";
 import type { BoardScan } from "../o1/printer.ts";
+import { LATE } from "../page.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import {
   type BuildResult,
@@ -1855,10 +1856,21 @@ async function templatePicture(
   );
   if (!(picture instanceof Uint8Array)) {
     throw new DocumentError(
-      `The window drew no picture of the template: ${picture.unavailable}.`,
+      `The window drew no picture of the template: ${whyNoPicture(picture.unavailable)}.`,
     );
   }
   return `data:image/png;base64,${Buffer.from(picture).toString("base64")}`;
+}
+
+/**
+ * Why the window drew no picture, for the agent: one that took too long was busy, as
+ * with a 3D view or other pictures, and the agent offered the user a button "the window
+ * is free again" instead of asking again itself.
+ */
+export function whyNoPicture(unavailable: string): string {
+  return unavailable === LATE
+    ? "the window is busy, as with a 3D view, a large photo of the bed or other pictures asked at the same time. Ask again yourself in a moment, one picture at a time; never ask the user to free the window or to say when it is"
+    : unavailable;
 }
 
 /** A light grey square that holds the place of a picture that is still being made. */
@@ -7452,7 +7464,7 @@ export const TOOLS: readonly Tool[] = [
       );
       if (!(picture instanceof Uint8Array)) {
         throw new DocumentError(
-          `The window drew no picture: ${picture.unavailable}.`,
+          `The window drew no picture: ${whyNoPicture(picture.unavailable)}.`,
         );
       }
       const round = (value: number) => Math.round(value * 10) / 10;
