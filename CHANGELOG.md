@@ -7,6 +7,22 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.19.0](https://github.com/Dennis-Otto/promptline/compare/v1.18.0...v1.19.0) (2026-12-13)
+
+
+### Features
+
+* each PDF of the chat says when it was made, and the sheet folds the older versions of a name ([#404](https://github.com/Dennis-Otto/promptline/issues/404)) ([12abd78](https://github.com/Dennis-Otto/promptline/commit/12abd785eb57c167f4f635c0dd3f44edccc793ad))
+* every step of an assembly guide has one or more pictures ([b841063](https://github.com/Dennis-Otto/promptline/commit/b841063f943097a5a023e45f387509462d415ad8))
+* everything that moves in the piece moves in 3D, all the way ([b841063](https://github.com/Dennis-Otto/promptline/commit/b841063f943097a5a023e45f387509462d415ad8))
+* views without the engravings only in the user's words ([b841063](https://github.com/Dennis-Otto/promptline/commit/b841063f943097a5a023e45f387509462d415ad8))
+
+
+### Bug fixes
+
+* the 3D pictures keep the engravings the agent would hide ([b841063](https://github.com/Dennis-Otto/promptline/commit/b841063f943097a5a023e45f387509462d415ad8))
+* views and guides wait for every part that the laser cuts ([b841063](https://github.com/Dennis-Otto/promptline/commit/b841063f943097a5a023e45f387509462d415ad8))
+
 ## [1.18.0](https://github.com/Dennis-Otto/promptline/compare/v1.17.1...v1.18.0) (2026-12-13)
 
 ### Added
