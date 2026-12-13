@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import {
   type ClipboardEntry,
   type ClipboardLike,
+  clipboardPdf,
   MAX_CLIPBOARD,
   readClipboard,
   writeClipboard,
@@ -63,6 +65,7 @@ describe("the clipboard of the system", () => {
       "image/svg+xml": new Blob([SVG], { type: "image/svg+xml" }),
     });
     assert.deepEqual(await readClipboard(asSvg.clipboard), {
+      pdf: false,
       svg: SVG,
       picture: null,
     });
@@ -76,9 +79,62 @@ describe("the clipboard of the system", () => {
     );
     const locked = fakeClipboard({}, SVG, { read: true, text: true });
     assert.deepEqual(await readClipboard(locked.clipboard), {
+      pdf: false,
       svg: null,
       picture: null,
     });
+  });
+
+  it("gives a PDF that a file manager or a drawing program copied, a file before data", async () => {
+    const PDF = new TextEncoder().encode("%PDF-1.7\n%%EOF\n");
+    const file =
+      process.platform === "win32"
+        ? "C:\\Templates\\Box.pdf"
+        : "/templates/Box.pdf";
+    const copied = fakeClipboard({
+      "text/uri-list": new Blob([
+        `file:///readme.txt\r\n${pathToFileURL(file).href}\r\n`,
+      ]),
+      'electron application/osclipboard;format="application/pdf"': new Blob([
+        PDF,
+      ]),
+    });
+    assert.deepEqual(await clipboardPdf(await copied.clipboard.read()), {
+      file,
+    });
+    assert.equal((await readClipboard(copied.clipboard)).pdf, true);
+    // The data of a PDF, under the names that Illustrator gives it on Windows and macOS.
+    for (const type of [
+      "application/pdf",
+      'electron application/osclipboard;format="Portable Document Format"',
+      "electron application/osclipboard;format=com.adobe.pdf",
+    ]) {
+      const data = fakeClipboard({ [type]: new Blob([PDF]) });
+      const found = await clipboardPdf(await data.clipboard.read());
+      assert.deepEqual(
+        found && "bytes" in found ? Array.from(found.bytes) : null,
+        Array.from(PDF),
+        type,
+      );
+      assert.equal((await readClipboard(data.clipboard)).pdf, true);
+    }
+    // Where an SVG comes with the data, as from Illustrator, the SVG is pasted.
+    const both = fakeClipboard({
+      "application/pdf": new Blob([PDF]),
+      "image/svg+xml": new Blob([SVG]),
+    });
+    assert.equal((await readClipboard(both.clipboard)).pdf, false);
+    // No PDF: other files, data that isn't one, or none at all.
+    for (const entries of [
+      { "text/uri-list": new Blob(["file:///a/b.svg"]) },
+      { "application/pdf": new Blob(["no PDF"]) },
+      { "text/plain": new Blob(["words"]) },
+    ]) {
+      assert.equal(
+        await clipboardPdf(await fakeClipboard(entries).clipboard.read()),
+        null,
+      );
+    }
   });
 
   it("gives a picture as PNG in its size in mm, unless it is too large", async () => {
