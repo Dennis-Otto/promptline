@@ -2338,10 +2338,19 @@ function targetLayer(document: Document, id: string | undefined): string {
     const named = document.layers.filter(
       (layer) => layer.name.trim().toLowerCase() === wanted,
     );
-    return document.layers.some((layer) => layer.id === id) ||
-      named.length !== 1
-      ? id
-      : (named[0] as Document["layers"][number]).id;
+    if (document.layers.some((layer) => layer.id === id)) {
+      return id;
+    }
+    // Two layers of one name, such as a new Gravur beside the Gravur of a new
+    // document: the call names one by its id, rather than hear that none exists.
+    if (named.length > 1) {
+      throw new DocumentError(
+        `${named.length} layers have the name ${id}: ${named.map((layer) => `${layer.id} (${layer.process})`).join(", ")}; name one by its id.`,
+      );
+    }
+    return named.length === 1
+      ? (named[0] as Document["layers"][number]).id
+      : id;
   }
   const open = topOpenLayer(document);
   if (!open) {

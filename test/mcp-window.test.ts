@@ -845,3 +845,42 @@ describe("a file for the user to download", () => {
     );
   });
 });
+
+describe("a layer by a name that two layers have", () => {
+  it("is refused with the ids to choose from, as a new Gravur beside the first", async () => {
+    const { call, space } = workspace();
+    space.history.commit({
+      label: "Twins",
+      author: { kind: "user" },
+      operations: [
+        { type: "add-layer", layer: layer("t1", { name: "Twin" }), index: 4 },
+        {
+          type: "add-layer",
+          layer: layer("t2", { name: "twin ", process: "none" }),
+          index: 5,
+        },
+      ],
+    });
+    await assert.rejects(
+      async () =>
+        call("add_shape", {
+          kind: "rect",
+          x: 1,
+          y: 1,
+          width: 2,
+          height: 2,
+          layer: "Twin",
+        }),
+      /2 layers have the name Twin: t1 \(cut\), t2 \(none\); name one by its id/,
+    );
+    const made = (await call("add_shape", {
+      kind: "rect",
+      x: 1,
+      y: 1,
+      width: 2,
+      height: 2,
+      layer: "t2",
+    })) as { layer: string };
+    assert.equal(made.layer, "t2");
+  });
+});
