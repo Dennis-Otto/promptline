@@ -437,6 +437,10 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.solidcraft",
   }),
+  menu("model3d", "model3d.menu", "laser", {
+    always: true,
+    words: "words.model3d",
+  }),
   menu("prepare-order", "order.menu", "laser", {
     always: true,
     words: "words.prepare-order",

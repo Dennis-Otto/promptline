@@ -284,6 +284,7 @@ const EN = {
   "chat.tool.build_in_solidcraft": "Build in SolidCraft",
   "chat.tool.set_joints": "Set the joints in 3D",
   "chat.tool.show_3d": "Show in 3D",
+  "chat.tool.offer_3d_view": "Offer the 3D model to turn",
   "chat.tool.read_from_solidcraft": "Read back from SolidCraft",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
@@ -1736,6 +1737,22 @@ const EN = {
   "chat.tempoFactor": "{factor}×",
   "chat.play": "Play",
   "chat.pause": "Pause",
+  "model3d.open": "Turn in 3D",
+  "model3d.menu": "Turn the Model in 3D",
+  "model3d.title": "3D model",
+  "model3d.parts": "{count} parts",
+  "model3d.apart": "Apart",
+  "model3d.reset": "Reset view",
+  "model3d.close": "Close",
+  "model3d.hint": "Drag turns · the wheel zooms · a right drag moves",
+  "model3d.hintTouch": "One finger turns · two fingers zoom and move",
+  "model3d.empty":
+    "Nothing to show yet: the laser cuts no part out of the design.",
+  "model3d.flat": "Not assembled yet: the parts lie flat, as on their plates.",
+  "model3d.thickness":
+    "The material doesn't say how thick it is: shown {mm} mm thick.",
+  "model3d.loading": "Loading the 3D model…",
+  "model3d.failed": "The 3D view can't start: {reason}",
   "solidcraft.menu": "Build in SolidCraft (3D)",
   "solidcraft.missing": "SolidCraft isn't installed",
   "solidcraft.missingDetail":
@@ -2342,6 +2359,7 @@ const EN = {
   "words.materials": "material, library, wood, acrylic",
   "words.solidcraft":
     "3D, SolidCraft, CAD, assembly, assemble, model, hinge, mechanism",
+  "words.model3d": "3D, model, turn, rotate, exploded, apart, assembly",
   "words.prepare-order": "order, csv, plates, quantity",
   "words.duplicate": "copy",
   "words.delete": "remove, erase",
@@ -2891,6 +2909,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.build_in_solidcraft": "In SolidCraft bauen",
   "chat.tool.set_joints": "Gelenke in 3D festlegen",
   "chat.tool.show_3d": "In 3D zeigen",
+  "chat.tool.offer_3d_view": "3D-Modell zum Drehen anbieten",
   "chat.tool.read_from_solidcraft": "Aus SolidCraft zurücklesen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
@@ -4362,6 +4381,23 @@ const DE: Record<MessageKey, string> = {
   "chat.tempoFactor": "{factor}×",
   "chat.play": "Abspielen",
   "chat.pause": "Anhalten",
+  "model3d.open": "In 3D drehen",
+  "model3d.menu": "Modell in 3D drehen",
+  "model3d.title": "3D-Modell",
+  "model3d.parts": "{count} Teile",
+  "model3d.apart": "Auseinander",
+  "model3d.reset": "Ansicht zurücksetzen",
+  "model3d.close": "Schließen",
+  "model3d.hint": "Ziehen dreht · das Rad zoomt · rechts ziehen verschiebt",
+  "model3d.hintTouch": "Ein Finger dreht · zwei Finger zoomen und verschieben",
+  "model3d.empty":
+    "Noch nichts zu zeigen: Der Laser schneidet kein Teil aus dem Entwurf.",
+  "model3d.flat":
+    "Noch nicht zusammengebaut: Die Teile liegen flach wie auf ihren Platten.",
+  "model3d.thickness":
+    "Das Material sagt seine Dicke nicht: {mm} mm dick gezeigt.",
+  "model3d.loading": "3D-Modell wird geladen…",
+  "model3d.failed": "Die 3D-Ansicht startet nicht: {reason}",
   "solidcraft.menu": "In SolidCraft bauen (3D)",
   "solidcraft.missing": "SolidCraft ist nicht installiert",
   "solidcraft.missingDetail":
@@ -4974,6 +5010,8 @@ const DE: Record<MessageKey, string> = {
   "words.materials": "Material, Bibliothek, Holz, Acryl",
   "words.solidcraft":
     "3D, SolidCraft, CAD, Zusammenbau, zusammenbauen, Modell, Scharnier, Mechanik",
+  "words.model3d":
+    "3D, Modell, drehen, Explosionsansicht, auseinander, Zusammenbau",
   "words.prepare-order": "Bestellung, CSV, Platten, Menge",
   "words.duplicate": "kopieren, verdoppeln",
   "words.delete": "entfernen, löschen",

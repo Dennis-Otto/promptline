@@ -122,7 +122,12 @@ export type ChatEntry =
       readonly type: "views";
       readonly title: string;
       readonly pictures: readonly SlidePicture[];
-    };
+    }
+  /**
+   * The 3D model offered to turn in Promptline's own 3D view, with what it shows: it
+   * opens the model as the design is then, live.
+   */
+  | { readonly type: "model"; readonly title: string };
 
 /** The longest title of views of the 3D model. */
 export const MAX_VIEW_TITLE = 200;
@@ -357,6 +362,10 @@ export function entryFrom(raw: unknown): ChatEntry | null {
           }
         : null;
     }
+    case "model":
+      return typeof entry.title === "string" && entry.title.trim() !== ""
+        ? { type: "model", title: entry.title.slice(0, MAX_VIEW_TITLE) }
+        : null;
     default:
       return null;
   }
