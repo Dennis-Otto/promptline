@@ -2283,16 +2283,20 @@ describe("the chat of the app", () => {
       before + 1,
     );
     // An assembly guide as a PDF in the chat, which its card downloads and opens.
+    const asked = Date.now();
     const guide =
       (await options?.offerGuide?.("<p>Guide</p>", "Box.pdf")) ?? "";
     assert.equal(path.basename(guide), "Box.pdf");
     const offered = fake.sent.at(-1) as [
       string,
-      { type: string; file: string; name: string; size: number },
+      { type: string; file: string; name: string; size: number; made: number },
     ];
+    // With when it was made, which tells it from a guide of the same name made again.
+    const made = offered[1].made;
+    assert.ok(made >= asked && made <= Date.now());
     assert.deepEqual(offered, [
       "chat-event",
-      { type: "download", file: guide, name: "Box.pdf", size: 8 },
+      { type: "download", file: guide, name: "Box.pdf", size: 8, made },
     ]);
     const withGuide = fake.handlers.get("chat-log")?.(...([{}] as never[])) as {
       entries: { type: string }[];

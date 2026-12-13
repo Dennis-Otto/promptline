@@ -26,6 +26,7 @@ import {
 import {
   type ChatAgent,
   type ChatLog,
+  datedDownloads,
   EMPTY_CHAT,
   type LoggedChip,
   logged,
@@ -123,7 +124,7 @@ import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
-import { downloadChatFile, openChatFile } from "./chat-download.ts";
+import { downloadChatFile, fileMade, openChatFile } from "./chat-download.ts";
 import {
   ChatPictures,
   fileKey,
@@ -1506,6 +1507,7 @@ export function startApp(
           file: kept.file,
           name,
           size: kept.size,
+          made: Date.now(),
         } as const;
         chatLog = logged(chatLog, event);
         for (const window of BrowserWindow.getAllWindows()) {
@@ -1598,7 +1600,9 @@ export function startApp(
       set: (log: ChatLog) => {
         // The chat of the tab goes, and the process of Claude Code with it.
         claude?.close();
-        chatLog = log;
+        // The files of a chat of before with the time when each was made, which
+        // tells the newest guide of a name from the others.
+        chatLog = datedDownloads(log, fileMade);
         openTurn = null;
         told.clear();
         for (const window of BrowserWindow.getAllWindows()) {

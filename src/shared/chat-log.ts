@@ -101,6 +101,11 @@ export type ChatEntry =
       readonly file: string;
       readonly name: string;
       readonly size: number;
+      /**
+       * When it was made, in milliseconds since 1970; unknown for a file of a chat of
+       * before, whose own time stands in while the file is there.
+       */
+      readonly made?: number;
     }
   /** New pictures to choose from, as the slideshow of the chat shows them, and the one chosen. */
   | {
@@ -318,6 +323,9 @@ export function entryFrom(raw: unknown): ChatEntry | null {
             file: entry.file,
             name: entry.name,
             size: entry.size as number,
+            ...(Number.isSafeInteger(entry.made) && (entry.made as number) >= 0
+              ? { made: entry.made as number }
+              : {}),
           }
         : null;
     case "pictures": {
@@ -380,4 +388,25 @@ export function logged(log: ChatLog, raw: unknown): ChatLog {
         entries: [...log.entries, entry].slice(-MAX_CHAT_ENTRIES),
       }
     : log;
+}
+
+/**
+ * The chat with the time when each of its files was made, where it lacks one and the
+ * file is there: its own time, as `madeOf` reads it, else none. A chat of before kept no
+ * time, and the sheet of its files then tells the newest of a name from the others.
+ */
+export function datedDownloads(
+  log: ChatLog,
+  madeOf: (file: string) => number | null,
+): ChatLog {
+  return {
+    ...log,
+    entries: log.entries.map((entry) => {
+      if (entry.type !== "download" || entry.made !== undefined) {
+        return entry;
+      }
+      const made = madeOf(entry.file);
+      return made === null ? entry : { ...entry, made };
+    }),
+  };
 }

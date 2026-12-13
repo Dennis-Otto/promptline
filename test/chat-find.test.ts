@@ -7,6 +7,7 @@ import {
 } from "../src/renderer/chat-end.ts";
 import {
   type ChatMedia,
+  fileVersions,
   findIn,
   foldCase,
   foundText,
@@ -69,7 +70,13 @@ describe("the search of the chat", () => {
 describe("the pictures and PDFs of the chat", () => {
   const items: ChatMedia[] = [
     { kind: "picture", file: "/p/fox.png", src: "data:image/png;base64,AA==" },
-    { kind: "file", file: "/g/Box.pdf", name: "Box <1>.pdf", size: "12 KB" },
+    {
+      kind: "file",
+      file: "/g/Box.pdf",
+      name: "Box <1>.pdf",
+      size: 12_000,
+      made: null,
+    },
     { kind: "picture", file: "", src: "data:image/jpeg;base64,BB==" },
   ];
 
@@ -84,7 +91,7 @@ describe("the pictures and PDFs of the chat", () => {
     assert.match(html, /<li class="media-tile" data-media="2">/);
     assert.match(
       html,
-      /<li class="media-file" data-media="1">.*<span class="media-name">Box &lt;1&gt;\.pdf<\/span><small class="media-size">12 KB<\/small>/,
+      /<li class="media-file" data-media="1">.*<span class="media-name">Box &lt;1&gt;\.pdf<\/span><small class="media-size">PDF · 12 KB<\/small>/,
     );
     assert.match(html, /class="media-file-download" data-media-download="1"/);
     assert.equal(html.match(/data-media-download=/g)?.length, 3);
@@ -101,6 +108,56 @@ describe("the pictures and PDFs of the chat", () => {
       mediaHtml([], german),
       '<p class="media-none">Der Chat hat noch keine Bilder oder PDFs erstellt.</p>',
     );
+  });
+
+  it("shows the PDFs of one name as one, the newest with its date, the older ones folded under it", () => {
+    const at = (day: number, hours: number, minutes: number) =>
+      new Date(2026, 11, day, hours, minutes).getTime();
+    const file = (
+      name: string,
+      made: number | null,
+      size = 5_000_000,
+    ): ChatMedia => ({ kind: "file", file: `/g/${name}`, name, size, made });
+    // The newest first, as the chat has them; one of before, whose file is gone, has no date.
+    const guides: ChatMedia[] = [
+      file("Rätselbox.pdf", at(13, 9, 46)),
+      { kind: "picture", file: "", src: "data:image/png;base64,AA==" },
+      file("Schloss-Test.pdf", at(12, 21, 5)),
+      file("Rätselbox.pdf", at(12, 18, 2)),
+      file("Rätselbox.pdf", null),
+      file("notes.txt", at(1, 7, 3), 300),
+    ];
+    assert.deepEqual(
+      fileVersions(guides).map((versions) => versions.map(({ at }) => at)),
+      [[0, 3, 4], [2], [5]],
+    );
+    const html = mediaHtml(guides, german);
+    assert.match(html, /PDFs und Dateien \(3\)/);
+    // The newest at the top with its date, then the line that unfolds the older ones.
+    assert.match(
+      html,
+      /<li class="media-file" data-media="0">.*?<small class="media-size">PDF · 4,8 MB · 13\.12\.2026, 09:46<\/small>.*?<\/li><li class="media-older"><details><summary>2 ältere Versionen<\/summary><ul class="media-files"><li class="media-file" data-media="3">.*?12\.12\.2026, 18:02.*?<\/li><li class="media-file" data-media="4">.*?<small class="media-size">PDF · 4,8 MB<\/small>.*?<\/li><\/ul><\/details><\/li>/,
+    );
+    // A name made once has nothing to unfold; a file that isn't a PDF says its size alone.
+    assert.match(
+      html,
+      /data-media="2">.*?Schloss-Test\.pdf.*?12\.12\.2026, 21:05<\/small>.*?<\/li><li class="media-file" data-media="5">/,
+    );
+    assert.match(
+      html,
+      /<small class="media-size">\d+ KB · 01\.12\.2026, 07:03<\/small>/,
+    );
+    assert.equal(html.match(/<details>/g)?.length, 1);
+    // Each version downloads on its own.
+    assert.equal(html.match(/media-file-download/g)?.length, 5);
+    // Two names made once each: nothing to unfold.
+    const once = mediaHtml(guides.slice(2, 4), english);
+    assert.match(once, /PDFs and files \(2\)/);
+    assert.doesNotMatch(once, /<details>/);
+    const two = mediaHtml([guides[0], guides[3]] as ChatMedia[], english);
+    assert.match(two, /PDFs and files \(1\)/);
+    assert.match(two, /<summary>1 older version<\/summary>/);
+    assert.match(two, /13\/12\/2026, 09:46/);
   });
 
   it("shows one picture large, with arrows where there are more", () => {

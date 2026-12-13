@@ -262,7 +262,7 @@ Over a chat with messages, a field searches it, as **Ctrl+F** (**Cmd+F** on macO
 
 Read further up than a few lines, an arrow down shows over the end of the chat; a click on it goes back to the newest message, and the arrow goes. The chat of the phone has the same arrow.
 
-**Pictures and PDFs** beside the field shows everything that the chat made in a sheet, the newest first: the pictures as tiles, the PDFs and other files as rows with their size. A click on a picture shows it large, whole as its file is, with the arrows and the arrow keys to the others, **Download**, and **Show in Chat**, which closes the sheet and shows the picture in its slideshow, marked for a moment; **All** and **Escape** go back to all of them. A click on a PDF opens it in the program of the system, and each tile and row downloads from its own button.
+**Pictures and PDFs** beside the field shows everything that the chat made in a sheet, the newest first: the pictures as tiles, the PDFs and other files as rows with their size and when they were made. The PDFs of one name, as an assembly guide that the chat made again, show as one row, the newest; **2 older versions** under it unfolds the others, each with its date, to open or to download. The card of a file in the chat and on the phone says when it was made, too. A click on a picture shows it large, whole as its file is, with the arrows and the arrow keys to the others, **Download**, and **Show in Chat**, which closes the sheet and shows the picture in its slideshow, marked for a moment; **All** and **Escape** go back to all of them. A click on a PDF opens it in the program of the system, and each tile and row downloads from its own button.
 
 ### One process for the chat
 
