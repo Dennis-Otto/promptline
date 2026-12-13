@@ -11891,7 +11891,7 @@ async function sizesSteps(page, app) {
     time: "10 min",
     difficulty: "easy",
     tools: ["Faden"],
-    steps: [{ text: "Leg Teil A vor dich.", parts: ["A"] }],
+    steps: [{ text: "Leg Teil A vor dich.", parts: ["A"], pictures: [photo] }],
   });
   expect(
     againGuide.file?.endsWith("Kugel.pdf") && againGuide.file !== guide.file,
