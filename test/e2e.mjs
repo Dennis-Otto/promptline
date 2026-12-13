@@ -9658,7 +9658,8 @@ function coloursAt(page, png, points) {
  * bar beside the grid's: off, the scan or the outline of the card leaves the canvas,
  * which the settings keep, and on again it comes back, the drawing as it was. The
  * context menu of the canvas removes the scan with all found on it as one step, and
- * its toggles with it; undo brings it back. The sheet of the devices opens again.
+ * its toggles with it; undo brings it back. The sheet of the devices opens again, on
+ * its list.
  */
 async function bedLayerSteps(app, page) {
   await page.waitForSelector(
@@ -9896,6 +9897,7 @@ async function bedLayerSteps(app, page) {
     '#laser-sheet[open] [data-laser="back"]:not([disabled])',
     { timeout: 15_000 },
   );
+  await page.click('#laser-sheet [data-laser="back"]');
 }
 
 /** Drops a file of the disk onto the window, as one dragged from the Explorer or the Finder. */
