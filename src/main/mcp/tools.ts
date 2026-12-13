@@ -4551,7 +4551,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, whether a layer shows or is locked, its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; or how deep the knife of the C1 cuts it.",
+      "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; or how deep the knife of the C1 cuts it. Never tell the user to type a value into xTool Studio that a layer here takes.",
     input: {
       id: z.string(),
       name: z.string().min(1).optional(),
