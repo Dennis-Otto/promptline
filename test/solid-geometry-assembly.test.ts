@@ -1,0 +1,655 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  type Assembly,
+  assemblyProblem,
+  decalAngle,
+  FACINGS,
+  type Facing,
+  FLIPS,
+  faceFrame,
+  frameOf,
+  JOINT_KINDS,
+  type Joint,
+  jointProblem,
+  laidFlat,
+  MAX_ASSEMBLY_PARTS,
+  MAX_ASSEMBLY_THICKNESS,
+  MAX_JOINT_NAME,
+  MAX_JOINTS,
+  MAX_REACH,
+  type Placement,
+  placementProblem,
+  type Vector,
+  worldBox,
+  worldPoint,
+} from "../src/shared/document/assembly.ts";
+import {
+  documentFrom,
+  packProject,
+  unpackProject,
+} from "../src/shared/document/file.ts";
+import { createDocument, DocumentError } from "../src/shared/document/model.ts";
+import { apply } from "../src/shared/document/operations.ts";
+
+/** A placement that faces a way, turned, its corner at the origin unless given. */
+function placed(facing: Facing, turn = 0, at: Vector = [0, 0, 0]): Placement {
+  return { at, facing, turn };
+}
+
+/** A right hinge of a lid on a box, about the back edge of its top. */
+const HINGE: Joint = {
+  kind: "hinge",
+  part: "lid",
+  base: "box",
+  from: [0, 50, 40],
+  to: [80, 50, 40],
+  min: -110,
+  max: 0,
+};
+
+/** A right placement of a box flat on the floor. */
+const FLAT: Placement = { at: [0, 50, 3], facing: "up", turn: 0 };
+
+describe("the lists of an assembly", () => {
+  it("name the six facings, the two flips and the two kinds of joint", () => {
+    assert.deepEqual(FACINGS, ["up", "down", "front", "back", "left", "right"]);
+    assert.deepEqual(FLIPS, ["sideways", "upside-down"]);
+    assert.deepEqual(JOINT_KINDS, ["hinge", "slide"]);
+  });
+});
+
+describe("the frame of a placement", () => {
+  it("lays the plate's x and its down along the world for each facing", () => {
+    const frames = Object.fromEntries(
+      FACINGS.map((facing) => {
+        const { x, down, normal } = frameOf(placed(facing));
+        return [facing, [x, down, normal]];
+      }),
+    );
+    assert.deepEqual(frames, {
+      up: [
+        [1, 0, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+      ],
+      down: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, -1],
+      ],
+      front: [
+        [1, 0, 0],
+        [0, 0, -1],
+        [0, -1, 0],
+      ],
+      back: [
+        [-1, 0, 0],
+        [0, 0, -1],
+        [0, 1, 0],
+      ],
+      left: [
+        [0, -1, 0],
+        [0, 0, -1],
+        [-1, 0, 0],
+      ],
+      right: [
+        [0, 1, 0],
+        [0, 0, -1],
+        [1, 0, 0],
+      ],
+    });
+  });
+
+  it("has each laser side read as on the plate: x crossed with up is the normal", () => {
+    for (const facing of FACINGS) {
+      const { x, down, normal } = frameOf(placed(facing));
+      const up = [-down[0], -down[1], -down[2]];
+      const cross = [
+        x[1] * (up[2] as number) - x[2] * (up[1] as number),
+        x[2] * (up[0] as number) - x[0] * (up[2] as number),
+        x[0] * (up[1] as number) - x[1] * (up[0] as number),
+      ].map((value) => value + 0);
+      assert.deepEqual(cross, [...normal], facing);
+    }
+  });
+
+  it("turns anticlockwise about the normal, with no dust of sines", () => {
+    const quarter = frameOf(placed("up", 90, [5, 6, 7]));
+    assert.deepEqual(quarter.origin, [5, 6, 7]);
+    assert.deepEqual(quarter.x, [0, 1, 0]);
+    assert.deepEqual(quarter.down, [1, 0, 0]);
+    assert.deepEqual(quarter.normal, [0, 0, 1]);
+    const half = frameOf(placed("front", 180));
+    assert.deepEqual(half.x, [-1, 0, 0]);
+    assert.deepEqual(half.down, [0, 0, 1]);
+    // No -0 is left where a sine leaves dust: deepEqual tells -0 from 0.
+    for (const value of [...half.x, ...half.down, ...quarter.x]) {
+      assert.equal(Object.is(value, -0), false);
+    }
+    const back = frameOf(placed("up", -90));
+    assert.deepEqual(back.x, [0, -1, 0]);
+  });
+
+  it("turns to an angle between the axes exactly", () => {
+    const eighth = frameOf(placed("up", 45));
+    assert.ok(Math.abs((eighth.x[0] as number) - Math.SQRT1_2) < 1e-12);
+    assert.ok(Math.abs((eighth.x[1] as number) - Math.SQRT1_2) < 1e-12);
+    assert.equal(eighth.x[2], 0);
+  });
+});
+
+describe("a point of a placed part in the world", () => {
+  it("lies on the laser side without a depth, and behind it with one", () => {
+    const frame = frameOf({ at: [10, 50, 3], facing: "up", turn: 0 });
+    assert.deepEqual(worldPoint(frame, [0, 0]), [10, 50, 3]);
+    assert.deepEqual(worldPoint(frame, [40, 30]), [50, 20, 3]);
+    assert.deepEqual(worldPoint(frame, [40, 30], 3), [50, 20, 0]);
+  });
+
+  it("goes down the world for a part that stands, and into it for its depth", () => {
+    const frame = frameOf({ at: [0, 0, 43], facing: "front", turn: 0 });
+    assert.deepEqual(worldPoint(frame, [25, 43], 1.5), [25, 1.5, 0]);
+    const side = frameOf({ at: [50, 0, 40], facing: "right", turn: 0 });
+    assert.deepEqual(worldPoint(side, [10, 40], 3), [47, 10, 0]);
+  });
+
+  it("is free of the dust of sines", () => {
+    // Turned by a quarter, the plate's x runs along the world's y, its down along x.
+    const frame = frameOf({ at: [1, 2, 3], facing: "up", turn: 90 });
+    const point = worldPoint(frame, [0.1, 0.2], 0.3);
+    assert.deepEqual(point, [1.2, 2.1, 2.7]);
+    // Along x turned by 30 degrees √3 mm, and down it 1 mm: 2 mm to the right.
+    const thirty = worldPoint(frameOf(placed("up", 30)), [Math.sqrt(3), 1]);
+    assert.ok(Math.abs((thirty[0] as number) - 2) < 1e-9);
+    assert.deepEqual(thirty.slice(1), [0, 0]);
+  });
+});
+
+describe("the box of a placed part in the world", () => {
+  it("holds a flat part from the floor up to its laser side", () => {
+    assert.deepEqual(worldBox(FLAT, { width: 50, height: 50 }, 3), {
+      min: [0, 0, 0],
+      max: [50, 50, 3],
+    });
+  });
+
+  it("holds a part that stands, its material behind its laser side", () => {
+    assert.deepEqual(
+      worldBox(
+        { at: [0, 0, 43], facing: "front", turn: 0 },
+        { width: 50, height: 43 },
+        3,
+      ),
+      { min: [0, 0, 0], max: [50, 3, 43] },
+    );
+    assert.deepEqual(
+      worldBox(
+        { at: [0, 20, 0], facing: "left", turn: 90 },
+        { width: 40, height: 20 },
+        6,
+      ),
+      { min: [0, 0, 0], max: [6, 20, 40] },
+    );
+  });
+});
+
+describe("a part laid flat before the chat places it", () => {
+  it("lies on the floor, its laser side up, where its plate shows it", () => {
+    assert.deepEqual(laidFlat({ x: 12.5, y: 30, width: 40, height: 20 }, 3), {
+      at: [12.5, -30, 3],
+      facing: "up",
+      turn: 0,
+    });
+  });
+
+  it("has no -0 for a part at the top of its plate", () => {
+    const flat = laidFlat({ x: 0, y: 0, width: 10, height: 10 }, 4);
+    assert.equal(Object.is(flat.at[1], -0), false);
+    assert.deepEqual(flat.at, [0, 0, 4]);
+  });
+});
+
+describe("the frame of an image on a face", () => {
+  it("reads each face from outside, its right and its up", () => {
+    const frames = Object.fromEntries(
+      FACINGS.map((facing) => [
+        facing,
+        faceFrame(frameOf(placed(facing)).normal),
+      ]),
+    );
+    assert.deepEqual(frames, {
+      up: { right: [1, 0, 0], up: [0, 1, 0] },
+      down: { right: [1, 0, 0], up: [0, -1, 0] },
+      front: { right: [1, 0, 0], up: [0, 0, 1] },
+      back: { right: [-1, 0, 0], up: [0, 0, 1] },
+      left: { right: [0, -1, 0], up: [0, 0, 1] },
+      right: { right: [0, 1, 0], up: [0, 0, 1] },
+    });
+    for (const { up } of Object.values(frames)) {
+      for (const value of up) {
+        assert.equal(Object.is(value, -0), false);
+      }
+    }
+  });
+
+  it("takes a normal near an axis as that axis", () => {
+    assert.deepEqual(faceFrame([0.02, -0.01, 0.99]), faceFrame([0, 0, 1]));
+  });
+
+  it("turns an image by the angle of its right from the face's right", () => {
+    const up: Vector = [0, 0, 1];
+    assert.equal(decalAngle([1, 0, 0], up), 0);
+    assert.equal(decalAngle([0, 1, 0], up), 90);
+    assert.equal(decalAngle([-1, 0, 0], up), 180);
+    assert.equal(decalAngle([0, -1, 0], up), -90);
+    assert.equal(decalAngle([0, 0, 1], [1, 0, 0]), 90);
+    assert.equal(decalAngle([1, 0, 0], [0, 0, -1]), 0);
+  });
+
+  it("gives the turn of a placement back as the angle of its x on its face", () => {
+    for (const facing of FACINGS) {
+      for (const turn of [0, 90, -90, 180]) {
+        const frame = frameOf(placed(facing, turn));
+        assert.equal(
+          decalAngle(frame.x, frame.normal),
+          turn,
+          `${facing} ${turn}`,
+        );
+      }
+      const thirty = frameOf(placed(facing, 30));
+      assert.ok(
+        Math.abs(decalAngle(thirty.x, thirty.normal) - 30) < 1e-9,
+        facing,
+      );
+    }
+  });
+});
+
+describe("the problems of a placement", () => {
+  it("are none for a right one, with or without a back", () => {
+    assert.equal(placementProblem(FLAT), null);
+    assert.equal(placementProblem({ ...FLAT, turn: -360 }), null);
+    assert.equal(
+      placementProblem({
+        ...FLAT,
+        back: { plate: 1, at: [5, 5], flip: "sideways" },
+      }),
+      null,
+    );
+    assert.equal(
+      placementProblem({
+        ...FLAT,
+        back: { plate: 999, at: [-MAX_REACH, MAX_REACH], flip: "upside-down" },
+      }),
+      null,
+    );
+  });
+
+  it("say what is wrong with its corner", () => {
+    for (const at of [
+      undefined,
+      "0,0,0",
+      [0, 0],
+      [0, 0, 0, 0],
+      [0, Number.NaN, 0],
+      [0, 0, Number.POSITIVE_INFINITY],
+      [MAX_REACH + 1, 0, 0],
+      [0, "1", 0],
+    ]) {
+      assert.match(
+        String(placementProblem({ ...FLAT, at })),
+        /its corner is three numbers of mm, x, y and z, each within 100000/,
+        JSON.stringify(at),
+      );
+    }
+    assert.match(String(placementProblem(null)), /its corner/);
+    assert.match(String(placementProblem(undefined)), /its corner/);
+  });
+
+  it("say which ways it may face and how far it may turn", () => {
+    assert.equal(
+      placementProblem({ ...FLAT, facing: "sideways" }),
+      "it faces up, down, front, back, left, right",
+    );
+    assert.equal(
+      placementProblem({ ...FLAT, facing: undefined }),
+      "it faces up, down, front, back, left, right",
+    );
+    for (const turn of [361, -361, "90", Number.NaN, undefined]) {
+      assert.equal(
+        placementProblem({ ...FLAT, turn }),
+        "it turns by a number of degrees from -360 to 360",
+        String(turn),
+      );
+    }
+  });
+
+  it("say what is wrong with its back", () => {
+    const plate = "the plate of its back is a whole number from 0";
+    for (const back of [
+      null,
+      {},
+      { plate: 1.5, at: [0, 0], flip: "sideways" },
+      { plate: -1, at: [0, 0], flip: "sideways" },
+      { plate: 1000, at: [0, 0], flip: "sideways" },
+      { plate: "1", at: [0, 0], flip: "sideways" },
+    ]) {
+      assert.equal(
+        placementProblem({ ...FLAT, back }),
+        plate,
+        JSON.stringify(back),
+      );
+    }
+    for (const at of [
+      undefined,
+      [0, 0, 0],
+      [0],
+      [MAX_REACH + 1, 0],
+      [0, "0"],
+    ]) {
+      assert.equal(
+        placementProblem({ ...FLAT, back: { plate: 0, at, flip: "sideways" } }),
+        "the corner of its back is two numbers of mm, x and y",
+        JSON.stringify(at),
+      );
+    }
+    assert.equal(
+      placementProblem({
+        ...FLAT,
+        back: { plate: 0, at: [0, 0], flip: "over" },
+      }),
+      "its back is turned over sideways or upside-down",
+    );
+  });
+});
+
+describe("the problems of a joint", () => {
+  it("are none for a right hinge or slide, on a part or on the world", () => {
+    assert.equal(jointProblem(HINGE), null);
+    assert.equal(jointProblem({ ...HINGE, base: null }), null);
+    assert.equal(jointProblem({ ...HINGE, min: -360, max: 360 }), null);
+    assert.equal(
+      jointProblem({
+        kind: "slide",
+        part: "drawer",
+        base: "box",
+        from: [0, 0, 0],
+        to: [0, -1, 0],
+        min: 0,
+        max: 1000,
+      }),
+      null,
+    );
+  });
+
+  it("says which kinds there are", () => {
+    for (const raw of [undefined, null, {}, { ...HINGE, kind: "spin" }]) {
+      assert.equal(jointProblem(raw), "its kind is one of hinge, slide");
+    }
+  });
+
+  it("says that it names its parts, and that a part moves on another", () => {
+    const names =
+      "it names the part that moves and the part that it moves on, or null";
+    for (const wrong of [
+      { part: 5 },
+      { part: "" },
+      { part: undefined },
+      { base: undefined },
+      { base: "" },
+      { base: 3 },
+    ]) {
+      assert.equal(
+        jointProblem({ ...HINGE, ...wrong }),
+        names,
+        JSON.stringify(wrong),
+      );
+    }
+    assert.equal(
+      jointProblem({ ...HINGE, part: "box", base: "box" }),
+      "a part moves on another",
+    );
+  });
+
+  it("says what its axis is and how long it is at least", () => {
+    const points = `from and to are points x, y and z within ${MAX_REACH} mm`;
+    for (const wrong of [
+      { from: [0, 0] },
+      { from: "0,0,0" },
+      { to: [0, 0, MAX_REACH + 1] },
+      { to: undefined },
+    ]) {
+      assert.equal(
+        jointProblem({ ...HINGE, ...wrong }),
+        points,
+        JSON.stringify(wrong),
+      );
+    }
+    assert.equal(
+      jointProblem({ ...HINGE, from: [0, 0, 0], to: [0.05, 0.05, 0] }),
+      "from and to lie at least 0.1 mm apart",
+    );
+    assert.equal(
+      jointProblem({ ...HINGE, from: [0, 0, 0], to: [0.1, 0, 0] }),
+      null,
+    );
+  });
+
+  it("says how far a hinge turns, in degrees, and a slide moves, in mm", () => {
+    for (const wrong of [
+      { min: 10 },
+      { max: -10 },
+      { min: -361 },
+      { max: 361 },
+      { min: "-90" },
+      { max: Number.NaN },
+    ]) {
+      assert.equal(
+        jointProblem({ ...HINGE, ...wrong }),
+        "min is at most 0 and max at least 0, within 360 degrees",
+        JSON.stringify(wrong),
+      );
+    }
+    const slide = { ...HINGE, kind: "slide" };
+    assert.equal(jointProblem({ ...slide, max: 5000 }), null);
+    assert.equal(
+      jointProblem({ ...slide, min: 1 }),
+      `min is at most 0 and max at least 0, within ${MAX_REACH} mm`,
+    );
+  });
+});
+
+describe("the problems of an assembly", () => {
+  const right: Assembly = {
+    parts: { box: FLAT, lid: { at: [0, 50, 43], facing: "up", turn: 0 } },
+    thickness: 3,
+    joints: { lid: HINGE },
+  };
+
+  it("are none for a right one, with or without a thickness or joints", () => {
+    assert.equal(assemblyProblem(right), null);
+    assert.equal(assemblyProblem({ parts: {} }), null);
+    assert.equal(
+      assemblyProblem({ parts: {}, thickness: MAX_ASSEMBLY_THICKNESS }),
+      null,
+    );
+    assert.equal(assemblyProblem({ parts: {}, joints: {} }), null);
+  });
+
+  it("say that it places its parts by their ids", () => {
+    for (const raw of [
+      null,
+      undefined,
+      "parts",
+      7,
+      {},
+      { parts: null },
+      { parts: 5 },
+      { parts: [FLAT] },
+    ]) {
+      assert.equal(
+        assemblyProblem(raw),
+        "it places its parts by their ids",
+        JSON.stringify(raw),
+      );
+    }
+  });
+
+  it("say how many parts it places at most, and how long their ids are", () => {
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_ASSEMBLY_PARTS + 1 }, (_, at) => [
+        `p${at}`,
+        FLAT,
+      ]),
+    );
+    assert.equal(
+      assemblyProblem({ parts: many }),
+      "it places at most 2000 parts",
+    );
+    const most = Object.fromEntries(Object.entries(many).slice(1));
+    assert.equal(assemblyProblem({ parts: most }), null);
+    for (const id of ["", "x".repeat(201)]) {
+      assert.equal(
+        assemblyProblem({ parts: { [id]: FLAT } }),
+        "the id of each part is 1 to 200 characters",
+      );
+    }
+    assert.equal(assemblyProblem({ parts: { ["x".repeat(200)]: FLAT } }), null);
+  });
+
+  it("say which part lies wrong and why", () => {
+    assert.equal(
+      assemblyProblem({ parts: { box: FLAT, lid: { ...FLAT, facing: "in" } } }),
+      "the part lid is wrong: it faces up, down, front, back, left, right",
+    );
+  });
+
+  it("say how thick its material is", () => {
+    for (const thickness of [
+      0,
+      -3,
+      MAX_ASSEMBLY_THICKNESS + 1,
+      "3",
+      Number.NaN,
+      null,
+    ]) {
+      assert.equal(
+        assemblyProblem({ parts: {}, thickness }),
+        "its thickness is more than 0 and at most 500 mm",
+        String(thickness),
+      );
+    }
+  });
+
+  it("say what is wrong with its joints", () => {
+    for (const joints of [null, "lid", [HINGE]]) {
+      assert.equal(
+        assemblyProblem({ ...right, joints }),
+        "its joints are named",
+        JSON.stringify(joints),
+      );
+    }
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_JOINTS + 1 }, (_, at) => [`j${at}`, HINGE]),
+    );
+    assert.equal(
+      assemblyProblem({ ...right, joints: many }),
+      "it has at most 100 joints",
+    );
+    for (const name of [" ", "x".repeat(MAX_JOINT_NAME + 1)]) {
+      assert.equal(
+        assemblyProblem({ ...right, joints: { [name]: HINGE } }),
+        "the name of each joint is 1 to 60 characters",
+      );
+    }
+    assert.equal(
+      assemblyProblem({
+        ...right,
+        joints: { lid: HINGE, drawer: { ...HINGE, part: "drawer", min: 5 } },
+      }),
+      "the joint drawer is wrong: min is at most 0 and max at least 0, within 360 degrees",
+    );
+  });
+});
+
+describe("the assembly of a document", () => {
+  const assembly: Assembly = {
+    parts: { box: FLAT },
+    thickness: 3,
+    joints: { lid: { ...HINGE, part: "box", base: null } },
+  };
+
+  it("is set by one operation, and undone by its inverse", () => {
+    const document = createDocument({ width: 300, height: 200 });
+    const set = apply(document, { type: "set-assembly", assembly });
+    assert.deepEqual(set.document.assembly, assembly);
+    assert.deepEqual(set.inverse, { type: "set-assembly", assembly: null });
+    const undone = apply(set.document, set.inverse);
+    assert.equal("assembly" in undone.document, false);
+    assert.deepEqual(undone.inverse, { type: "set-assembly", assembly });
+  });
+
+  it("replaces one that was there, which its inverse brings back", () => {
+    const document = apply(createDocument(), {
+      type: "set-assembly",
+      assembly,
+    }).document;
+    const other: Assembly = { parts: { lid: FLAT } };
+    const set = apply(document, { type: "set-assembly", assembly: other });
+    assert.deepEqual(set.document.assembly, other);
+    assert.deepEqual(set.inverse, { type: "set-assembly", assembly });
+  });
+
+  it("goes when it is set to none", () => {
+    const document = apply(createDocument(), {
+      type: "set-assembly",
+      assembly,
+    }).document;
+    const none = apply(document, { type: "set-assembly", assembly: null });
+    assert.equal("assembly" in none.document, false);
+    // None where there was none stays none.
+    const still = apply(none.document, {
+      type: "set-assembly",
+      assembly: null,
+    });
+    assert.equal("assembly" in still.document, false);
+    assert.deepEqual(still.inverse, { type: "set-assembly", assembly: null });
+  });
+
+  it("is refused where it is wrong, with what is wrong", () => {
+    const document = createDocument();
+    assert.throws(
+      () =>
+        apply(document, {
+          type: "set-assembly",
+          assembly: { parts: { box: { ...FLAT, turn: 400 } } },
+        }),
+      (error: unknown) =>
+        error instanceof DocumentError &&
+        error.message ===
+          "The assembly is wrong: the part box is wrong: it turns by a number of degrees from -360 to 360.",
+    );
+  });
+
+  it("goes with the project file and comes back from it", () => {
+    const document = apply(createDocument(), {
+      type: "set-assembly",
+      assembly,
+    }).document;
+    const opened = unpackProject(packProject(document, "test"));
+    assert.deepEqual(opened.assembly, assembly);
+    const plain = documentFrom(JSON.parse(JSON.stringify(createDocument())));
+    assert.equal("assembly" in plain, false);
+  });
+
+  it("makes a file with a wrong one no project", () => {
+    const saved = JSON.parse(
+      JSON.stringify({ ...createDocument(), assembly: { parts: [] } }),
+    );
+    assert.throws(
+      () => documentFrom(saved),
+      /The assembly is wrong: it places its parts by their ids/,
+    );
+  });
+});

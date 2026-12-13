@@ -29,6 +29,7 @@ import {
   isReserved,
   plateAt,
   plateLeft,
+  plateTop,
   withOnly,
   withoutHelpers,
 } from "./model.ts";
@@ -626,23 +627,28 @@ export function checkReport(
         }
       }
       const box = boxOf(object);
-      // Each plate is an artboard of its own, as far to the right as it lies; the
-      // material that the camera found lies on the plate of its photo.
+      // Each plate is an artboard of its own, as far away as it lies; the material
+      // that the camera found lies on the plate of its photo.
       let plate = 0;
       if (box) {
-        plate = plateAt(document, box.x + box.width / 2);
+        plate = plateAt(
+          document,
+          box.x + box.width / 2,
+          box.y + box.height / 2,
+        );
         const x = box.x - plateLeft(document, plate);
+        const y = box.y - plateTop(document, plate);
         if (
           x < -1e-6 ||
-          box.y < -1e-6 ||
+          y < -1e-6 ||
           x + box.width > width + 1e-6 ||
-          box.y + box.height > height + 1e-6
+          y + box.height > height + 1e-6
         ) {
           add("outside", [object.id], centre(box));
         } else if (
           machine &&
           (x + box.width > machine.width + 1e-6 ||
-            box.y + box.height > machine.height + 1e-6)
+            y + box.height > machine.height + 1e-6)
         ) {
           add("beyond-machine", [object.id], centre(box), named);
         }

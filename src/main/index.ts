@@ -33,6 +33,8 @@ import { MaterialStore } from "./material-store.ts";
 import { o1Printer } from "./o1/index.ts";
 import { Problems } from "./problems.ts";
 import { ProviderKeys } from "./provider-keys.ts";
+import { solidcraftHost } from "./solidcraft/build.ts";
+import { solidcraft } from "./solidcraft/index.ts";
 import type { Updater } from "./updates.ts";
 import { WorkThread } from "./work/thread.ts";
 import { codec, x1Laser, x1Live } from "./x1/index.ts";
@@ -252,6 +254,7 @@ startApp(
     settings: path.join(app.getPath("userData"), "settings.json"),
     window: path.join(app.getPath("userData"), "window.json"),
     recent: path.join(app.getPath("userData"), "recent.json"),
+    written: path.join(app.getPath("userData"), "xtool-files.json"),
     recipes: path.join(app.getPath("userData"), "recipes.json"),
     templates: path.join(app.getPath("userData"), "templates"),
     models: path.join(app.getPath("userData"), "models"),
@@ -296,4 +299,17 @@ startApp(
   process.argv,
   process.cwd(),
   o1Printer(app.getPath("userData"), codec),
+  // SolidCraft, which builds the design in 3D; the outlines go through a folder of their own.
+  solidcraftHost(
+    solidcraft(),
+    path.join(app.getPath("temp"), "promptline-solidcraft"),
+    {
+      write: (file, data) => {
+        mkdirSync(path.dirname(file), { recursive: true });
+        writeFileSync(file, data);
+      },
+      read: (file) => readFileSync(file),
+      codec: nativeImage,
+    },
+  ),
 );

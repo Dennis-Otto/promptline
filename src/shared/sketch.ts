@@ -201,7 +201,7 @@ export interface SketchFrame {
  * What goes with the picture of a sketch: the part of the artboard that its background
  * shows, whose corners are those of the picture; null for a sketch on blank paper. A
  * sketch on a plate that the user chose says which, counted from 0, and its frame is
- * that plate, in mm of the canvas, where the plates lie side by side.
+ * that plate, in mm of the canvas, where the plates lie in their rows.
  */
 export interface SketchNote {
   readonly frame: SketchFrame | null;

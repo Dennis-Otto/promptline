@@ -20,6 +20,7 @@ import {
   type SketchNote,
 } from "../../shared/sketch.ts";
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
+import { gifTempo } from "../gif-tempo/index.ts";
 import { openPad, type SketchPad } from "../sketch/index.ts";
 import { sketchSheetHtml } from "../sketch-sheet.ts";
 import { phoneLiveView } from "./live/index.ts";
@@ -41,7 +42,8 @@ import {
   pinchView,
   plateFrame,
   plateInView,
-  plateTagSize,
+  plateNamePlaces,
+  plateNamesHtml,
   projectsHtml,
   type Spot,
   shortcutFieldsHtml,
@@ -70,6 +72,9 @@ const stopButton = $<HTMLButtonElement>("#composer .stop");
 const working = $<HTMLElement>(".working");
 const link = $<HTMLElement>(".link");
 const drawing = $<SVGSVGElement>("#drawing");
+const plateNames = $<HTMLElement>("#canvas .plate-names");
+/** The canvas whose plates the names over it are of, which they stand over as it zooms. */
+let named: PhoneCanvas | null = null;
 const replies = $<HTMLElement>("#replies");
 const pairSection = $<HTMLElement>("#pair");
 const pairForm = $<HTMLFormElement>("#pair-form");
@@ -230,7 +235,8 @@ function showCanvas() {
   if (!canvas || $<HTMLElement>("#canvas").hidden) {
     return;
   }
-  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas, text)}<g class="picks"></g>`;
+  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas)}<g class="picks"></g>`;
+  showPlateNames(looking ? null : canvas);
   placeCanvas();
   showPicks();
 }
@@ -302,10 +308,29 @@ function placeCanvas() {
   view ??= fitView(size, canvas);
   shownBox = size;
   drawing.setAttribute("viewBox", viewBoxOf(view, size));
-  // The names of the plates stay as large on the screen as the canvas zooms.
-  drawing
-    .querySelector(".plate-tags")
-    ?.setAttribute("font-size", String(plateTagSize(view)));
+  // The names of the plates over their corners, as large on the screen as the canvas
+  // zooms.
+  if (named) {
+    const from = drawing.getBoundingClientRect();
+    const panel = plateNames.getBoundingClientRect();
+    const places = plateNamePlaces(named, view);
+    plateNames
+      .querySelectorAll<HTMLElement>(".plate-tag")
+      .forEach((tag, at) => {
+        const place = places[at];
+        if (place) {
+          tag.style.left = `${from.left - panel.left + place.left}px`;
+          tag.style.top = `${from.top - panel.top + place.top}px`;
+          tag.style.maxWidth = `${Math.max(96, place.width - 8)}px`;
+        }
+      });
+  }
+}
+
+/** The names of the plates of a canvas over it, or none, as while it shows how it looks lasered. */
+function showPlateNames(shown: PhoneCanvas | null) {
+  named = shown;
+  plateNames.innerHTML = shown ? plateNamesHtml(shown, text) : "";
 }
 
 function take(part: Partial<PhoneState>) {
@@ -498,7 +523,8 @@ beforeButton.addEventListener("pointerdown", (event) => {
     .then((answer) => (answer.ok ? answer.json() : null))
     .then((before: PhoneCanvas | null) => {
       if (holding && before) {
-        drawing.innerHTML = canvasSvg(before, text);
+        drawing.innerHTML = canvasSvg(before);
+        showPlateNames(before);
         placeCanvas();
       }
     });
@@ -855,6 +881,28 @@ viewerPicture.addEventListener("pointerup", (event) => {
     showViewed();
   }
 });
+// An animation of the chat plays at the tempo of the slider under it, and large in the
+// viewer at the same tempo: docs/phone.md.
+const gifTexts = { text: () => text, locale: () => locale };
+gifTempo(
+  messages,
+  {
+    pictures: ".chat-picture.view img",
+    key: (picture) =>
+      picture.closest<HTMLElement>("[data-picture]")?.dataset.picture,
+    bar: (bar, canvas) => canvas.closest(".chat-picture")?.after(bar),
+  },
+  gifTexts,
+);
+gifTempo(
+  viewer,
+  {
+    pictures: ".viewer-picture",
+    key: () => (viewed && !choosing ? viewed.keys[viewed.at] : undefined),
+    bar: (bar, canvas) => canvas.closest(".viewer-stage")?.after(bar),
+  },
+  gifTexts,
+);
 
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.
 composer.addEventListener("submit", (event) => {

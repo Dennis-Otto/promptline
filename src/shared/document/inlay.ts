@@ -30,7 +30,7 @@ import {
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { parsePath } from "./path-data.ts";
-import { plateLeft, plateOf } from "./plates.ts";
+import { plateLeft, plateOf, plateTop } from "./plates.ts";
 import { emptiedGroups } from "./refs.ts";
 import {
   type Bounds,
@@ -618,6 +618,7 @@ export function inlayOperations(
     const number = at + 1;
     const from = plateOf(document, cut.id);
     const shift = plateLeft(document, plate) - plateLeft(document, from);
+    const drop = plateTop(document, plate) - plateTop(document, from);
     const [pocketGroup, insertGroup] = [fresh("group"), fresh("group")];
     pockets.push(pocketGroup);
     inserts.push(insertGroup);
@@ -650,18 +651,26 @@ export function inlayOperations(
       stroke: string,
       group: Id,
       x: number,
+      y: number,
     ): DrawObject => ({
       id: fresh("path"),
       kind: "path",
       name,
-      transform: [1, 0, 0, 1, x, 0],
+      transform: [1, 0, 0, 1, x, y],
       style: { fill: null, stroke, strokeWidth: 0.1 },
       process: null,
       group,
       d,
     });
     made.pockets.push(
-      outline(names.pocket(number), cut.pocket, POCKET_STROKE, pocketGroup, 0),
+      outline(
+        names.pocket(number),
+        cut.pocket,
+        POCKET_STROKE,
+        pocketGroup,
+        0,
+        0,
+      ),
     );
     made.inserts.push(
       outline(
@@ -670,6 +679,7 @@ export function inlayOperations(
         INSERT_STROKE,
         insertGroup,
         shift,
+        drop,
       ),
     );
     if (!(inlay.numbers && cuts.length > 1)) {
@@ -693,7 +703,7 @@ export function inlayOperations(
       height,
       {
         x: plateLeft(document, from),
-        y: 0,
+        y: plateTop(document, from),
         width: document.artboard.width,
         height: document.artboard.height,
       },
@@ -726,7 +736,7 @@ export function inlayOperations(
         `${names.insertPart(number)} · ${number}`,
         number,
         size,
-        [inner.at[0] + shift, inner.at[1]],
+        [inner.at[0] + shift, inner.at[1] + drop],
         insertGroup,
       ),
     );

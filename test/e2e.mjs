@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { gifOf } from "../src/main/solidcraft/views.ts";
 import { codePayload } from "../src/shared/document/code-spec.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { qrModules } from "../src/shared/document/qr.ts";
@@ -372,7 +373,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5731,6 +5732,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await editSteps(page, app);
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
+  await gifTempoSteps(page, app);
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await batchSteps(page);
@@ -5874,6 +5876,90 @@ async function phoneLiveSteps(page, app) {
       first.pip === first.pipEnabled,
       `The phone offers picture-in-picture as ${JSON.stringify(first)}.`,
     );
+    // Two fingers apart zoom the picture, and the factor shows; full screen keeps
+    // the zoom, its button ends it, and a tap on the factor fits the picture again.
+    const zoomOf = () =>
+      phone.evaluate(() => {
+        const stage = document.querySelector(".live-stage");
+        const level = document.querySelector(".live-level");
+        return {
+          zoomed: stage.hasAttribute("data-zoomed"),
+          transform: stage.querySelector(".live-zoom").style.transform,
+          level: level.hidden ? null : level.textContent,
+          full:
+            document.fullscreenElement === stage ||
+            stage.classList.contains("full"),
+          pressed: document
+            .querySelector(".live-full")
+            .getAttribute("aria-pressed"),
+          scrolled: window.scrollY,
+        };
+      });
+    const fingers = await phone.context().newCDPSession(phone);
+    const spot = await phone.locator(".live-stage").boundingBox();
+    const middle = {
+      x: Math.round(spot.x + spot.width / 2),
+      y: Math.round(spot.y + spot.height / 2),
+    };
+    const touch = (type, apart) =>
+      fingers.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          apart === null
+            ? []
+            : [-1, 1].map((side, id) => ({
+                x: middle.x + (side * apart) / 2,
+                y: middle.y,
+                id,
+              })),
+      });
+    await touch("touchStart", 40);
+    for (let apart = 60; apart <= 160; apart += 20) {
+      await touch("touchMove", apart);
+    }
+    await touch("touchEnd", null);
+    const pinched = await zoomOf();
+    expect(
+      pinched.zoomed &&
+        Math.abs(Number(/scale\(([\d.]+)\)/.exec(pinched.transform)?.[1]) - 4) <
+          0.05 &&
+        pinched.level === "4×" &&
+        pinched.scrolled === 0,
+      `Two fingers zoomed the phone's picture as ${JSON.stringify(pinched)}.`,
+    );
+    await phone.click(".live-full");
+    await phone.waitForFunction(
+      () =>
+        document.querySelector(".live-full").getAttribute("aria-pressed") ===
+        "true",
+      null,
+      { timeout: 10_000 },
+    );
+    const over = await zoomOf();
+    expect(
+      over.full && over.zoomed && over.level === "4×",
+      `The phone's picture went full screen as ${JSON.stringify(over)}.`,
+    );
+    await fullScreenSettled(phone);
+    await phone.click(".live-full");
+    await phone.waitForFunction(
+      () =>
+        !document.fullscreenElement &&
+        !document.querySelector(".live-stage").classList.contains("full"),
+      null,
+      { timeout: 15_000 },
+    );
+    await phone.click(".live-level");
+    const fitted = await zoomOf();
+    expect(
+      !fitted.full &&
+        !fitted.zoomed &&
+        fitted.transform === "" &&
+        fitted.level === null &&
+        fitted.pressed === "false",
+      `The phone's picture didn't fit again: ${JSON.stringify(fitted)}.`,
+    );
+    await fingers.detach();
     // A second phone, paired on its own, watches the same video at the same time.
     const status = await page.evaluate(() => window.app.phone.status());
     const [second] = await Promise.all([
@@ -6697,6 +6783,80 @@ async function liveSteps(page, app) {
     cramped.length === 0,
     `The live picture of the sheet cuts ${cramped.join(", ")}.`,
   );
+  // The wheel zooms the picture about the pointer, which then comes at the camera's
+  // own size; its buttons fit it and zoom it in; it goes full screen with its zoom,
+  // Esc ends that and leaves the sheet open, and the picture fits again.
+  const zoomOf = () =>
+    page.evaluate(() => {
+      const frame = document.querySelector("#laser-sheet .live-frame");
+      return {
+        zoomed: frame.hasAttribute("data-zoomed"),
+        transform: frame.querySelector(".live-zoom").style.transform,
+        level: frame.querySelector(".live-level")?.textContent,
+        full: document.fullscreenElement === frame,
+        inSlot: frame.parentElement?.classList.contains("live-slot") === true,
+        open: document.querySelector("#laser-sheet").open,
+        width: frame.querySelector("canvas").width,
+      };
+    });
+  const viewer = await page.locator("#laser-sheet .live-frame").boundingBox();
+  await page.mouse.move(
+    viewer.x + viewer.width * 0.7,
+    viewer.y + viewer.height * 0.4,
+  );
+  for (let step = 0; step < 4; step += 1) {
+    await page.mouse.wheel(0, -100);
+  }
+  await page.waitForFunction(
+    () => document.querySelector("#laser-sheet .live-frame canvas").width > 640,
+    null,
+    { timeout: 5_000 },
+  );
+  const wheeled = await zoomOf();
+  expect(
+    wheeled.zoomed &&
+      /scale\(/.test(wheeled.transform) &&
+      /^2[.,]2×$/.test(wheeled.level) &&
+      wheeled.width === 1280,
+    `The wheel zoomed the sheet's picture as ${JSON.stringify(wheeled)}.`,
+  );
+  await page.click('#laser-sheet [data-zoom="fit"]');
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#laser-sheet .live-frame canvas").width === 640,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click('#laser-sheet [data-zoom="in"]');
+  await page.click('#laser-sheet [data-zoom="full"]');
+  await page.waitForFunction(
+    () => document.fullscreenElement?.classList.contains("live-frame"),
+    null,
+    { timeout: 10_000 },
+  );
+  const full = await zoomOf();
+  expect(
+    full.full && full.open && /^1[.,]5×$/.test(full.level),
+    `The sheet's picture went full screen as ${JSON.stringify(full)}.`,
+  );
+  await fullScreenSettled(page);
+  await page.keyboard.press("Escape");
+  // Out of full screen, the frame goes back into the sheet at the event that says so.
+  await page.waitForFunction(
+    () =>
+      !document.fullscreenElement &&
+      document
+        .querySelector("#laser-sheet .live-frame")
+        ?.parentElement?.classList.contains("live-slot"),
+    null,
+    { timeout: 15_000 },
+  );
+  const back = await zoomOf();
+  expect(
+    back.open && back.inSlot && /^1[.,]5×$/.test(back.level),
+    `Esc left the sheet's full screen as ${JSON.stringify(back)}.`,
+  );
+  await page.click('#laser-sheet [data-zoom="fit"]');
   await page.click("#laser-sheet .live-still");
   await page.waitForSelector(
     '#laser-sheet .live-still[data-laser="camera:far"] img',
@@ -7562,10 +7722,33 @@ async function reviewSteps(page) {
   );
   await page.click("#check");
   await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
+  // The check runs a moment after the last change: until then the list may still
+  // name what the steps before left.
+  await page
+    .waitForFunction(
+      () =>
+        document.querySelector("#check-list .finding")?.textContent ===
+        "2 part(s) lie on each other.",
+      null,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
   const listed = await page.textContent("#check-list .finding");
+  const lying =
+    listed === "2 part(s) lie on each other."
+      ? []
+      : await page.evaluate(async () => {
+          const shown = await window.app.document();
+          return shown.layers.flatMap((layer) =>
+            layer.objects.map(
+              (id) =>
+                `${id} (${shown.objects[id]?.kind}, ${layer.process}, plate count ${shown.plates ?? 1})`,
+            ),
+          );
+        });
   expect(
     listed === "2 part(s) lie on each other.",
-    `The check lists "${listed}".`,
+    `The check lists "${listed}"; the drawing holds ${JSON.stringify(lying)}.`,
   );
   await page.click("#check-list .finding");
   await page.waitForFunction(
@@ -8038,6 +8221,66 @@ async function plateNamesSteps(page, app) {
     ) === '["","Eiche"]',
     "Escape in the field of the name of a plate named it all the same.",
   );
+  // The name over a plate: a click makes it the plate shown and the view stays, a
+  // double click names it there. All plates in view first, their names with them.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "zoom-fit",
+    ),
+  );
+  await page.waitForTimeout(1_000);
+  const shownBefore = await page.$eval(
+    '#plate-bar button[aria-pressed="true"]',
+    (button) => button.dataset.plate,
+  );
+  const other = shownBefore === "0" ? "1" : "0";
+  const viewBefore = await page.$eval(
+    `#plate-tags [data-plate="${other}"]`,
+    (tag) => tag.style.left,
+  );
+  await page.click(`#plate-tags [data-plate="${other}"]`);
+  await page.waitForSelector(
+    `#plate-bar [data-plate="${other}"][aria-pressed="true"]`,
+  );
+  const tagShown = await page.$eval(
+    `#plate-tags [data-plate="${other}"]`,
+    (tag) => ({
+      pressed: tag.getAttribute("aria-pressed"),
+      left: tag.style.left,
+    }),
+  );
+  expect(
+    tagShown.pressed === "true" && tagShown.left === viewBefore,
+    `A click on the name over plate ${Number(other) + 1} made ${JSON.stringify(tagShown)}, before at ${viewBefore}.`,
+  );
+  await page.dblclick('#plate-tags [data-plate="0"]');
+  await page.waitForSelector('#plate-tags .plate-name[data-plate-name="0"]');
+  await page.fill("#plate-tags .plate-name", "Buche");
+  await page.press("#plate-tags .plate-name", "Enter");
+  await page.waitForFunction(
+    async () =>
+      JSON.stringify((await window.app.document()).plateNames) ===
+      '["Buche","Eiche"]',
+    null,
+    { timeout: 5_000 },
+  );
+  // An empty name takes it away again.
+  await page.dblclick('#plate-tags [data-plate="0"]');
+  await page.waitForSelector('#plate-tags .plate-name[data-plate-name="0"]');
+  await page.fill("#plate-tags .plate-name", "");
+  await page.press("#plate-tags .plate-name", "Enter");
+  await page.waitForFunction(
+    async () =>
+      JSON.stringify((await window.app.document()).plateNames) ===
+      '["","Eiche"]',
+    null,
+    { timeout: 5_000 },
+  );
+  await page.click(`#plate-tags [data-plate="${shownBefore}"]`);
+  await page.waitForSelector(
+    `#plate-bar [data-plate="${shownBefore}"][aria-pressed="true"]`,
+  );
   // The sketch of the window: what the canvas shows, or any plate, by its name.
   await page.click('[data-panel="chat"]');
   await page.click(".composer .sketch");
@@ -8106,12 +8349,14 @@ async function plateNamesSteps(page, app) {
       null,
       { timeout: 10_000 },
     );
-    const tags = await phone.$$eval("#canvas .plate-tag", (each) =>
+    // The names are lines of the page over the drawing, whole, never cut short.
+    const tags = await phone.$$eval("#canvas .plate-names .plate-tag", (each) =>
       each.map((tag) => ({
         text: tag.textContent,
-        size: Number(tag.parentElement?.getAttribute("font-size")),
+        size: Number.parseFloat(getComputedStyle(tag).fontSize),
         high: tag.getBoundingClientRect().height,
         top: tag.getBoundingClientRect().top,
+        cut: tag.scrollWidth > tag.clientWidth + 1,
       })),
     );
     const board = await phone.$eval("#canvas .artboard", (each) =>
@@ -8120,7 +8365,9 @@ async function plateNamesSteps(page, app) {
     expect(
       /^(Plate|Platte) 1$/.test(tags[0].text) &&
         /^(Plate|Platte) 2 · Eiche$/.test(tags[1].text) &&
-        tags.every((tag) => tag.size > 0 && tag.high > 8 && tag.high < 24) &&
+        tags.every(
+          (tag) => tag.size > 0 && tag.high > 8 && tag.high < 40 && !tag.cut,
+        ) &&
         tags[0].top >= board.top - 30 &&
         tags[0].top < board.top,
       `The phone names the plates ${JSON.stringify({ tags, top: board.top })}.`,
@@ -8253,9 +8500,41 @@ async function bedUnderPlateSteps(page, command) {
   await page.waitForFunction(
     async () => (await window.app.document()).bed?.plate === undefined,
   );
+  // Choosing another plate in the bar of the plates lays the photo under it at once,
+  // as one step, which undo takes back.
+  await page.click('#laser-sheet [data-laser="close"]');
+  await page.click('#plate-bar [data-plate="1"]');
+  await page.waitForFunction(
+    async () => (await window.app.document()).bed?.plate === 1,
+  );
+  const followed = await page.evaluate(async () => ({
+    step: (await window.app.history()).done.at(-1)?.label,
+    zone: (await window.app.document()).bed?.zone?.[0]?.[0],
+  }));
+  expect(
+    followed.step === "Move the bed photo to plate 2" &&
+      JSON.stringify(followed.zone) === JSON.stringify([5, 5]),
+    `The photo followed the plate chosen: ${JSON.stringify(followed)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async () => (await window.app.document()).bed?.plate === undefined,
+  );
   await page.evaluate(() =>
     window.app.edit("Remove the bed photo", [{ type: "set-bed", bed: null }]),
   );
+  // The third plate shown again and the sheet open, as the steps after expect them.
+  await page.click('#plate-bar [data-plate="2"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="2"][aria-pressed="true"]',
+  );
+  await command("devices");
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="back"]');
+  await page.waitForSelector('#laser-sheet[open] [data-laser="close"]');
 }
 
 async function platesSteps(page, app) {
@@ -8393,6 +8672,33 @@ async function platesSteps(page, app) {
     /2 (of|von) 3/.test(laserSaid),
     `The sheet of the laser says "${laserSaid}".`,
   );
+  // A project without a file is saved first, where the user chooses, as the file for
+  // xTool Studio goes beside it; one with a file asks nothing.
+  const besideFolder = await app.evaluate(({ dialog }) => {
+    const folder = process
+      .getBuiltinModule("node:fs")
+      .mkdtempSync(
+        process
+          .getBuiltinModule("node:path")
+          .join(
+            process.getBuiltinModule("node:os").tmpdir(),
+            "promptline-e2e-beside-",
+          ),
+      );
+    globalThis.besideKept = dialog.showSaveDialog;
+    globalThis.besideAsked = [];
+    // With a window, the dialog takes it first and its options after it.
+    dialog.showSaveDialog = async (...given) => {
+      globalThis.besideAsked.push(given.at(-1)?.title);
+      return {
+        canceled: false,
+        filePath: process
+          .getBuiltinModule("node:path")
+          .join(folder, "Plates.promptline"),
+      };
+    };
+    return folder;
+  });
   await page.click('#laser-sheet [data-laser="plate-next"]');
   await page.waitForSelector(
     '#plate-bar [data-plate="2"][aria-pressed="true"]',
@@ -8405,25 +8711,39 @@ async function platesSteps(page, app) {
   );
   await page.click("#alert .alert-buttons button");
   await page.waitForSelector("#alert[open]", { state: "detached" });
-  const wentOut = await app.evaluate((_electron, since) => {
-    const fs = process.getBuiltinModule("node:fs");
-    const path = process.getBuiltinModule("node:path");
-    const temporary = process.getBuiltinModule("node:os").tmpdir();
-    return fs
-      .readdirSync(temporary)
-      .filter((name) => name.startsWith("promptline-xtool-"))
-      .flatMap((folder) =>
-        fs
-          .readdirSync(path.join(temporary, folder))
-          .filter(
-            (name) =>
-              fs.statSync(path.join(temporary, folder, name)).mtimeMs >= since,
-          ),
-      );
-  }, started);
+  const recentFolders = (
+    await page.evaluate(() => window.app.recentFiles())
+  ).map((each) => each.file);
+  const { wentOut, asked } = await app.evaluate(
+    ({ dialog }, { since, folder, projects }) => {
+      const fs = process.getBuiltinModule("node:fs");
+      const path = process.getBuiltinModule("node:path");
+      dialog.showSaveDialog = globalThis.besideKept;
+      const folders = [
+        ...new Set([folder, ...projects.map((file) => path.dirname(file))]),
+      ];
+      return {
+        wentOut: folders.flatMap((each) =>
+          fs
+            .readdirSync(each)
+            .filter(
+              (name) =>
+                name.endsWith(".xs") &&
+                fs.statSync(path.join(each, name)).mtimeMs >= since,
+            ),
+        ),
+        asked: globalThis.besideAsked,
+      };
+    },
+    { since: started, folder: besideFolder, projects: recentFolders },
+  );
   expect(
-    wentOut.length === 1 && /3 (of|von) 3 /.test(wentOut[0]),
-    `Next Plate opened ${JSON.stringify(wentOut)}.`,
+    asked.every((title) => /xTool Studio/.test(title ?? "")),
+    `The save before xTool Studio asked ${JSON.stringify(asked)}.`,
+  );
+  expect(
+    wentOut.length === 1 && /3 (of|von) 3\.xs$/.test(wentOut[0]),
+    `Next Plate opened ${JSON.stringify(wentOut)} beside the project.`,
   );
   expect(
     await page.isDisabled('#laser-sheet [data-laser="plate-next"]'),
@@ -8984,6 +9304,16 @@ async function mcpClient(page, name) {
   return client;
 }
 
+/**
+ * Waits out the animation of macOS into full screen, during which the window ignores
+ * the page leaving full screen again; other systems have none.
+ */
+async function fullScreenSettled(page) {
+  if (process.platform === "darwin") {
+    await page.waitForTimeout(1500);
+  }
+}
+
 /** What a tool of the MCP server answers, as JSON, or why it failed. */
 async function callTool(client, name, input = {}) {
   const answer = await client.callTool({ name, arguments: input });
@@ -9516,15 +9846,16 @@ async function backgroundSteps(page, app) {
       `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
     );
   }
-  await page.evaluate(async () => {
+  const clearRefused = await page.evaluate(async () => {
     const shown = await window.app.document();
-    await window.app.edit("Clear the sticker", [
+    return window.app.edit("Clear the sticker", [
       ...Object.keys(shown.objects).map((id) => ({
         type: "remove-object",
         id,
       })),
     ]);
   });
+  expect(!clearRefused, `Clearing the sticker was refused: ${clearRefused}.`);
 }
 
 /**
@@ -12424,6 +12755,517 @@ async function chatPictureSteps(page, app) {
 }
 
 /**
+ * How many frames the canvas of an animation of the probe GIF of gifTempoSteps went on
+ * a second, read from the colour of its square at the top left, which each frame has
+ * its own, at each frame of the page.
+ */
+function gifFramesIn(page, selector, ms) {
+  return page.evaluate(
+    async ({ selector, ms, colours }) => {
+      // The canvas is looked for again at each step: a chat drawn anew brings a new
+      // one, which plays on where the old one was. A canvas not yet drawn counts not.
+      let canvas = null;
+      const frame = () => {
+        const now = document.querySelector(selector);
+        if (now !== canvas) {
+          canvas = now;
+          return null;
+        }
+        const [r, g, b, a] = canvas
+          .getContext("2d")
+          .getImageData(10, 10, 1, 1).data;
+        if (a === 0) {
+          return null;
+        }
+        const off = colours.map(
+          ([cr, cg, cb]) => (cr - r) ** 2 + (cg - g) ** 2 + (cb - b) ** 2,
+        );
+        return off.indexOf(Math.min(...off));
+      };
+      let last = frame();
+      let went = 0;
+      const start = performance.now();
+      await new Promise((resolve) => {
+        const step = () => {
+          const now = frame();
+          if (now !== null && last !== null) {
+            went += (now - last + colours.length) % colours.length;
+          }
+          last = now;
+          if (performance.now() - start < ms) {
+            requestAnimationFrame(step);
+          } else {
+            resolve();
+          }
+        };
+        requestAnimationFrame(step);
+      });
+      return went / (ms / 1000);
+    },
+    { selector, ms, colours: GIF_COLOURS },
+  );
+}
+
+/** The colours of the frames of the probe GIF, one for each. */
+const GIF_COLOURS = [
+  [230, 25, 75],
+  [60, 180, 75],
+  [255, 225, 25],
+  [0, 130, 200],
+  [245, 130, 48],
+  [145, 30, 180],
+  [70, 240, 240],
+  [240, 50, 230],
+];
+
+/**
+ * The tempo slider under an animated view of the 3D model, as a user moves it: a GIF
+ * as SolidCraft's views make it, 8 frames of 100 ms, plays on a canvas in the chat at
+ * 10 frames a second, at 40 at 4× and at 2.5 at ¼×, by the keys and by a drag; Pause
+ * holds it, a click opens it large at the same tempo, whose slider takes the arrows
+ * for itself, and a still view has no slider. A paired phone fetches the GIF from its
+ * server, plays it in the chat at the tempo of its slider, which no tap of it opens,
+ * and large in the viewer at the same tempo; the chat drawn anew plays on at once.
+ */
+async function gifTempoSteps(page, app) {
+  // The run goes without motion, where an animation waits for Play.
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.click('[data-panel="chat"]');
+  const still = gifOf(
+    GIF_COLOURS.slice(0, 2).map((colour) => ({
+      pixels: Uint8Array.from({ length: 64 * 64 * 4 }, (_, at) =>
+        at % 4 === 3 ? 255 : colour[at % 4],
+      ),
+      time: 100,
+    })),
+    64,
+    64,
+  );
+  await app.evaluate(
+    ({ BrowserWindow }, url) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+        type: "views",
+        title: "Without motion",
+        pictures: [{ path: "e2e-still.gif", key: "e2e-still", url }],
+      });
+    },
+    `data:image/gif;base64,${Buffer.from(still).toString("base64")}`,
+  );
+  const waiting = "#messages .views:last-child";
+  await page.waitForSelector(`${waiting} canvas.view.gif-frame`, {
+    timeout: 10_000,
+  });
+  const resting = await page.$eval(waiting, (row) =>
+    row.querySelector(".gif-play")?.getAttribute("aria-label"),
+  );
+  const restingFrames = await gifFramesIn(
+    page,
+    `${waiting} canvas.view.gif-frame`,
+    600,
+  );
+  expect(
+    resting === "Play" && restingFrames === 0,
+    `Without motion, the animation waits as "${resting}" and played ${restingFrames} frames a second.`,
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  try {
+    await gifTempoMoving(page, app);
+  } finally {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  }
+}
+
+/** The tempo of an animated view, with motion, in the window and on the phone. */
+async function gifTempoMoving(page, app) {
+  const width = 320;
+  const height = 200;
+  const gif = gifOf(
+    GIF_COLOURS.map((colour, at) => {
+      const pixels = new Uint8Array(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let paint = [240, 240, 240];
+          if (x < 64 && y < 64) {
+            paint = colour;
+          } else if (y >= 180) {
+            paint = GIF_COLOURS[Math.floor(x / 40)];
+          } else if (y >= 90 && y < 120 && Math.floor(x / 40) === at) {
+            paint = [40, 40, 40];
+          }
+          pixels.set([...paint, 255], (y * width + x) * 4);
+        }
+      }
+      return { pixels, time: 100 };
+    }),
+    width,
+    height,
+  );
+  const url = `data:image/gif;base64,${Buffer.from(gif).toString("base64")}`;
+  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  await page.click('[data-panel="chat"]');
+  // A view as SolidCraft's come to the window: by a chat event, whole.
+  await app.evaluate(({ BrowserWindow }, url) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+      type: "views",
+      title: "The bar goes round",
+      pictures: [{ path: "e2e-tempo.gif", key: "e2e-tempo", url }],
+    });
+  }, url);
+  const view = "#messages .views:last-child canvas.view.gif-frame";
+  const bar = "#messages .views:last-child .gif-tempo";
+  await page.waitForSelector(view, { timeout: 10_000 });
+  await page.$eval(view, (canvas) =>
+    canvas.scrollIntoView({ block: "center" }),
+  );
+  const shown = await page.$eval("#messages .views:last-child", (row) => ({
+    hidden: getComputedStyle(row.querySelector("img.view")).display,
+    size: [
+      row.querySelector("canvas").width,
+      row.querySelector("canvas").height,
+    ],
+    factor: row.querySelector(".gif-factor").textContent,
+    value: row.querySelector(".gif-speed").value,
+  }));
+  expect(
+    shown.hidden === "none" &&
+      shown.size.join() === "320,200" &&
+      shown.factor === "1×" &&
+      shown.value === "3",
+    `The animated view shows as ${JSON.stringify(shown)}.`,
+  );
+  const normal = await gifFramesIn(page, view, 2000);
+  expect(
+    normal > 8 && normal < 12,
+    `The view plays ${normal} frames a second at 1×, not 10.`,
+  );
+  await page.focus(`${bar} .gif-speed`);
+  await page.keyboard.press("End");
+  const fast = await gifFramesIn(page, view, 2000);
+  expect(
+    (await page.$eval(`${bar} .gif-factor`, (each) => each.textContent)) ===
+      "4×" &&
+      fast > 32 &&
+      fast < 48,
+    `The view plays ${fast} frames a second at 4×, not 40.`,
+  );
+  await page.keyboard.press("Home");
+  const slow = await gifFramesIn(page, view, 4000);
+  expect(
+    (await page.$eval(`${bar} .gif-factor`, (each) => each.textContent)) ===
+      "0.25×" &&
+      slow > 1.5 &&
+      slow < 3.5,
+    `The view plays ${slow} frames a second at ¼×, not 2.5.`,
+  );
+  // A drag to the right end of the slider: 4×, and no large view.
+  const range = await page.locator(`${bar} .gif-speed`).boundingBox();
+  await page.mouse.move(range.x + 4, range.y + range.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(range.x + range.width - 2, range.y + range.height / 2, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  expect(
+    (await page.$eval(`${bar} .gif-factor`, (each) => each.textContent)) ===
+      "4×" &&
+      !(await page.evaluate(() => document.querySelector("#media-sheet").open)),
+    "A drag of the slider set no 4× or opened the view large.",
+  );
+  await page.click(`${bar} .gif-play`);
+  const paused = await gifFramesIn(page, view, 1000);
+  expect(paused === 0, `The paused view plays ${paused} frames a second.`);
+  await page.click(`${bar} .gif-play`);
+  // Large, at the same tempo; its arrows set the tempo of both, not the next picture.
+  await page.click(view);
+  await page.waitForSelector("#media-sheet[open] canvas.media-big.gif-frame", {
+    timeout: 10_000,
+  });
+  const large = await gifFramesIn(page, "#media-sheet canvas.media-big", 2000);
+  expect(
+    (await page.$eval(
+      "#media-sheet .gif-factor",
+      (each) => each.textContent,
+    )) === "4×" && large > 32,
+    `The large view plays ${large} frames a second, not 40.`,
+  );
+  await page.focus("#media-sheet .gif-speed");
+  await page.keyboard.press("ArrowLeft");
+  const both = await page.evaluate(() => [
+    document.querySelector("#media-sheet .gif-factor").textContent,
+    document.querySelector("#messages .views:last-child .gif-factor")
+      .textContent,
+    Boolean(document.querySelector("#media-sheet canvas.media-big")),
+  ]);
+  expect(
+    both[0] === "3×" && both[1] === "3×" && both[2],
+    `ArrowLeft in the large view gave ${JSON.stringify(both)}.`,
+  );
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () => !document.querySelector("#media-sheet").open,
+    null,
+    { timeout: 5_000 },
+  );
+  // A still view keeps its picture, without a slider.
+  const still = await page.evaluate(() => {
+    const paper = document.createElement("canvas");
+    paper.width = 80;
+    paper.height = 60;
+    paper.getContext("2d").fillRect(0, 0, 80, 60);
+    return paper.toDataURL("image/jpeg");
+  });
+  await app.evaluate(({ BrowserWindow }, url) => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
+      type: "views",
+      title: "A still",
+      pictures: [{ path: "e2e-still.jpg", key: "e2e-still", url }],
+    });
+  }, still);
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#messages .views:last-child img.view")?.complete,
+    null,
+    { timeout: 5_000 },
+  );
+  await page.waitForTimeout(300);
+  expect(
+    !(await page.$("#messages .views:last-child .gif-tempo")),
+    "A still view has a tempo slider.",
+  );
+  // The phone: the GIF as a picture of the chat that its server serves, by the
+  // stand-in of the picture model, then shown as a view, as the phone shows views.
+  if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
+    console.log(
+      "The tempo slider of the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+    );
+    return;
+  }
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-tempo-"));
+  const file = path.join(folder, "tempo.gif");
+  writeFileSync(file, gif);
+  const was = await app.evaluate((_electron, file) => {
+    const before = process.env.PROMPTLINE_PICTURE_STAND_IN;
+    process.env.PROMPTLINE_PICTURE_STAND_IN = file;
+    return before;
+  }, file);
+  const client = await mcpClient(page, "e2e-tempo");
+  let phone = null;
+  try {
+    if (!client) {
+      console.log(
+        "The tempo slider of the phone goes untested here: another Promptline holds the port of MCP.",
+      );
+      return;
+    }
+    const { job } = await callTool(client, "generate_pictures", {
+      prompt: "The bar goes round",
+      count: 1,
+    });
+    await callTool(client, "wait_for_pictures", { job });
+    phone = await pairPhone(page, app);
+    await phone.emulateMedia({ reducedMotion: "no-preference" });
+    const tile = "#messages [data-slides] [data-picture]";
+    await phone.waitForSelector(tile, { timeout: 15_000 });
+    const key = await phone.$$eval(
+      tile,
+      (tiles) => tiles[tiles.length - 1].dataset.picture,
+    );
+    // The row of a view, as phone/view.ts writes it, which comes again each time the
+    // chat of the phone is drawn anew, as a view of the chat would. It is marked: the
+    // chat of the phone shows the views of the steps before as well.
+    await phone.evaluate((key) => {
+      const messages = document.querySelector("#messages");
+      const row = `<li class="message views" data-e2e="tempo"><p class="views-title">The bar goes round</p><button type="button" class="chat-picture view" data-picture="${key}" aria-label="View 1: The bar goes round"><img src="/api/picture?key=${encodeURIComponent(key)}" alt="" loading="lazy"></button></li>`;
+      // Put back, it shows again in the middle of the chat, as a user keeps it there.
+      const ensure = () => {
+        if (!messages.querySelector('.message.views[data-e2e="tempo"]')) {
+          messages.insertAdjacentHTML("beforeend", row);
+          messages
+            .querySelector('.message.views[data-e2e="tempo"]')
+            .scrollIntoView({ block: "center" });
+        }
+      };
+      new MutationObserver(ensure).observe(messages, { childList: true });
+      ensure();
+    }, key);
+    const tempoRow = '#messages .views[data-e2e="tempo"]';
+    const small = `${tempoRow} .chat-picture canvas.gif-frame`;
+    await phone.waitForSelector(small, { timeout: 10_000 });
+    // A view plays while it shows: in the middle of the chat, as a user scrolls to it.
+    await phone.$eval(small, (canvas) =>
+      canvas.scrollIntoView({ block: "center" }),
+    );
+    await phone.waitForTimeout(200);
+    const onPhone = await gifFramesIn(phone, small, 2000);
+    const howPhone =
+      onPhone > 8 && onPhone < 12
+        ? null
+        : await phone.evaluate(
+            async ({ small, colours }) => {
+              const seen = [];
+              let ticks = 0;
+              let canvas = null;
+              const start = performance.now();
+              await new Promise((done) => {
+                const step = () => {
+                  ticks += 1;
+                  const at = Math.round(performance.now() - start);
+                  const now = document.querySelector(small);
+                  if (now !== canvas) {
+                    canvas = now;
+                    const box = now?.getBoundingClientRect();
+                    seen.push([
+                      at,
+                      "canvas",
+                      document.querySelectorAll(small).length,
+                      box && [box.top, box.height, innerHeight].map(Math.round),
+                    ]);
+                  }
+                  if (now) {
+                    const [r, g, b] = now
+                      .getContext("2d")
+                      .getImageData(10, 10, 1, 1).data;
+                    const off = colours.map(
+                      ([cr, cg, cb]) =>
+                        (cr - r) ** 2 + (cg - g) ** 2 + (cb - b) ** 2,
+                    );
+                    const index = off.indexOf(Math.min(...off));
+                    if (seen.at(-1)?.[1] !== index) {
+                      seen.push([at, index]);
+                    }
+                  }
+                  if (performance.now() - start < 1000) {
+                    requestAnimationFrame(step);
+                  } else {
+                    done();
+                  }
+                };
+                requestAnimationFrame(step);
+              });
+              const row = document.querySelector(small)?.closest(".views");
+              const shown = document.querySelector(small);
+              const boxes = [];
+              for (
+                let each = shown?.parentElement;
+                each;
+                each = each.parentElement
+              ) {
+                const style = getComputedStyle(each);
+                if (
+                  /auto|scroll|hidden|clip/.test(style.overflowY) ||
+                  style.display === "none" ||
+                  style.visibility === "hidden"
+                ) {
+                  const box = each.getBoundingClientRect();
+                  boxes.push([
+                    `${each.tagName}#${each.id}.${[...each.classList].join(".")}`,
+                    style.overflowY,
+                    Math.round(box.top),
+                    Math.round(box.bottom),
+                    each.scrollTop,
+                    each.scrollHeight,
+                    each.clientHeight,
+                  ]);
+                }
+              }
+              const box = shown?.getBoundingClientRect();
+              const over = box
+                ? document.elementFromPoint(box.left + 10, box.top + 10)
+                : null;
+              return {
+                boxes,
+                over: over
+                  ? `${over.tagName}#${over.id}.${[...over.classList].join(".")}`
+                  : null,
+                body: document.body.className,
+                ticks,
+                seen,
+                visible: document.visibilityState,
+                still: matchMedia("(prefers-reduced-motion: reduce)").matches,
+                play: row
+                  ?.querySelector(".gif-play")
+                  ?.getAttribute("aria-label"),
+                factor: row?.querySelector(".gif-factor")?.textContent,
+                rows: document.querySelectorAll("#messages .views").length,
+                src: row?.querySelector("img")?.getAttribute("src"),
+              };
+            },
+            { small, colours: GIF_COLOURS },
+          );
+    expect(
+      howPhone === null,
+      `The phone plays the view ${onPhone} frames a second at 1×, not 10: ${JSON.stringify(howPhone)}.`,
+    );
+    const slider = phone.locator(`${tempoRow} .gif-speed`);
+    const sliderBox = await slider.boundingBox();
+    await slider.click({
+      position: { x: sliderBox.width - 3, y: sliderBox.height / 2 },
+    });
+    const phoneFast = await gifFramesIn(phone, small, 2000);
+    const tapped = await phone.evaluate(
+      (row) => ({
+        factor: document.querySelector(`${row} .gif-factor`)?.textContent,
+        viewer: document.querySelector("#viewer").open,
+      }),
+      tempoRow,
+    );
+    expect(
+      tapped.factor === "4×" && phoneFast > 32 && !tapped.viewer,
+      `A tap on the phone's slider played ${phoneFast} frames a second: ${JSON.stringify(tapped)}.`,
+    );
+    await phone.click(small);
+    await phone.waitForSelector(
+      "#viewer[open] canvas.viewer-picture.gif-frame",
+      {
+        timeout: 10_000,
+      },
+    );
+    const inViewer = await gifFramesIn(
+      phone,
+      "#viewer canvas.viewer-picture",
+      2000,
+    );
+    expect(
+      (await phone.$eval("#viewer .gif-factor", (each) => each.textContent)) ===
+        "4×" && inViewer > 32,
+      `The viewer of the phone plays ${inViewer} frames a second, not 40.`,
+    );
+    await phone.click(".viewer-close");
+    // The chat drawn anew plays on at once, at its tempo.
+    const again = await phone.evaluate(async (row) => {
+      const canvas = document.querySelector(`${row} canvas`);
+      document.querySelector(row).remove();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const next = document.querySelector(`${row} canvas`);
+      return {
+        anew: Boolean(next) && next !== canvas,
+        factor: document.querySelector(`${row} .gif-factor`)?.textContent,
+      };
+    }, tempoRow);
+    expect(
+      again.anew && again.factor === "4×",
+      `The chat of the phone drawn anew shows the view as ${JSON.stringify(again)}.`,
+    );
+  } finally {
+    if (phone) {
+      await unpairPhone(page, phone);
+    }
+    if (client) {
+      await client.close();
+    }
+    await app.evaluate((_electron, was) => {
+      if (was === undefined) {
+        delete process.env.PROMPTLINE_PICTURE_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_PICTURE_STAND_IN = was;
+      }
+    }, was);
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
  * The search of the chat and the sheet of its pictures and PDFs, over a chat that has
  * a slideshow: Ctrl+F finds words from the newest, Enter goes to the one before, and a
  * picture of the sheet shows large, downloads where the user chooses, and is shown in
@@ -14611,10 +15453,12 @@ async function inlaySteps(page, app) {
     const [one, two] = [
       ...document.querySelectorAll("#plate-tags .plate-tag"),
     ].map((tag) => tag.getBoundingClientRect().left);
+    // The space beside a plate is a tenth of its width, at least 20 mm, by 5 mm.
+    const across = Math.max(20, Math.round(artboard.width / 10 / 5) * 5);
     const plateRight =
       two === undefined
         ? Number.POSITIVE_INFINITY
-        : two + ((two - one) * artboard.width) / (artboard.width + 20);
+        : two + ((two - one) * artboard.width) / (artboard.width + across);
     // Each label of a setting shows whole, without being cut short.
     const cut = [...form.querySelectorAll(".setting > span:first-child")]
       .filter((label) => label.scrollWidth > label.clientWidth + 1)
@@ -14717,7 +15561,10 @@ async function inlaySteps(page, app) {
     const groups = Object.values(shown.groups ?? {}).filter(
       (group) => group.inlay,
     );
-    const stride = shown.artboard.width + 20;
+    // The second plate begins a tenth of the width beside the first, at least 20 mm.
+    const stride =
+      shown.artboard.width +
+      Math.max(20, Math.round(shown.artboard.width / 10 / 5) * 5);
     const inserts = groups.filter((group) => group.inlay.part === "insert");
     return {
       looks: globalThis.inlayLooks,

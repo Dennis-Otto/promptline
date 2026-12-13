@@ -14,7 +14,7 @@ import {
   type Id,
   MAX_PLATES,
   type Matrix,
-  PLATE_SPACE,
+  plateCorner,
   type Text as TextObject,
   withOnly,
 } from "./model.ts";
@@ -142,7 +142,7 @@ export interface Plate {
 /** An order laid out on its plates. */
 export interface Order {
   readonly label: string;
-  /** The copies, plate by plate side by side from the artboard, to show on the canvas. */
+  /** The copies, plate by plate in rows from the artboard as plates lie, to show on the canvas. */
   readonly operations: Operation[];
   readonly plates: Plate[];
   readonly copies: number;
@@ -155,8 +155,11 @@ export interface Order {
 }
 
 /** A transform moved to the right. */
-function shifted([a, b, c, d, e, f]: Matrix, by: number): Matrix {
-  return [a, b, c, d, e + by, f];
+function shifted(
+  [a, b, c, d, e, f]: Matrix,
+  [by, down]: readonly [number, number],
+): Matrix {
+  return [a, b, c, d, e + by, f + down];
 }
 
 /**
@@ -180,7 +183,6 @@ export function orderPlan(
   const operations = [...made.operations];
   const plates: Plate[] = [];
   let remaining = made.copies;
-  const stride = document.artboard.width + PLATE_SPACE;
   while (remaining.length > 0 && plates.length < MAX_PLATES) {
     const nested = nestEdit(
       working,
@@ -217,7 +219,7 @@ export function orderPlan(
       seconds: jobTime(plate).seconds,
       cost: price?.total ?? 0,
     });
-    const by = (plates.length - 1) * stride;
+    const by = plateCorner(document.artboard, plates.length - 1);
     for (const id of onPlate.flat()) {
       operations.push({
         type: "update-object",

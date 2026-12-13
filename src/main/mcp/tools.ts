@@ -263,6 +263,7 @@ import {
   plateAt,
   plateLeft,
   plateNameOf,
+  plateTop,
   type Style,
   type Text as TextObject,
   topOpenLayer,
@@ -312,6 +313,7 @@ import {
   addPlateEdit,
   namePlateEdit,
   nestParts,
+  plateMiddle,
   plateObjects,
   plateOf,
   plateSummaries,
@@ -498,18 +500,51 @@ import {
   mosaicArea,
 } from "../../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
+import { MAX_VIEW_TITLE } from "../../shared/chat-log.ts";
+import {
+  FACINGS,
+  FLIPS,
+  frameOf,
+  JOINT_KINDS,
+  type Joint,
+  MAX_ASSEMBLY_PARTS,
+  MAX_ASSEMBLY_THICKNESS,
+  MAX_JOINT_NAME,
+  MAX_JOINTS,
+  worldBox,
+  worldPoint,
+} from "../../shared/document/assembly.ts";
 import {
   cupArtboard,
   cupProblem,
   narrower,
 } from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
+import { problemText } from "../../shared/solid/check.ts";
+import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
+import { takeOver } from "../../shared/solid/take-over.ts";
+import {
+  LOOKS,
+  MAX_SECONDS,
+  MIN_SECONDS,
+  MOVE_SECONDS,
+  ORBIT_SECONDS,
+  STEP_SECONDS,
+} from "../../shared/solid/views.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
 import { boardScanOperations } from "../o1/ipc.ts";
 import type { BoardScan } from "../o1/printer.ts";
+import type { ReadBack } from "../solidcraft/back.ts";
+import {
+  type BuildResult,
+  buildThickness,
+  type JointAt,
+  type ViewAsk,
+} from "../solidcraft/build.ts";
+import type { CapturedView } from "../solidcraft/views.ts";
 import type {
   Alignment,
   Capture,
@@ -556,6 +591,29 @@ export interface Workspace {
     | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
+  /**
+   * SolidCraft, which builds the design in 3D in its window, part by part, as the user
+   * watches. Without it, the client builds nothing.
+   */
+  readonly solidcraft?:
+    | {
+        build(document: Document): Promise<BuildResult>;
+        /** A view of the model, shown in the chat with what it shows; a new build where the design changed. */
+        view(
+          document: Document,
+          ask: ViewAsk,
+          title: string,
+        ): Promise<{
+          readonly view: CapturedView;
+          readonly built: BuildResult | null;
+          /** The file of the view in the chat, and a JPEG of its first frame. */
+          readonly file: string;
+          readonly still: string;
+        }>;
+        /** The design as SolidCraft has it now, against the plates. */
+        readBack(document: Document): Promise<ReadBack>;
+      }
+    | undefined;
   /** The user's own machines, which an artboard may name; none without it. */
   readonly machines?: (() => readonly Machine[]) | undefined;
   /**
@@ -990,7 +1048,7 @@ function suggestionText(guess: MaterialGuess | null | undefined): string {
 function measuredText(measured: MeasuredCapture["measured"]): string {
   switch (measured.result) {
     case "measured":
-      return `The red dot measured a height of ${measured.height} mm at ${measured.at[0]}, ${measured.at[1]} mm on the largest piece, counted from its zero as xTool Studio shows it, and the photo lies at that height now.`;
+      return `The red dot measured a height of ${measured.height} mm at ${measured.at[0]}, ${measured.at[1]} mm on the material, counted from its zero as xTool Studio shows it, and the photo lies at that height now.`;
     case "no-piece":
       return "Nothing was measured: no piece of material lies where the red dot reaches.";
     case "declined":
@@ -1203,11 +1261,15 @@ export interface BedLaser {
     thickness: number,
     height?: number,
   ): Promise<Capture>;
-  /** A photo with the height of its material, measured once `ask` lets the head move. */
+  /**
+   * A photo with the height of its material, measured once `ask` lets the head move:
+   * at the point aimed at, in mm on the plate, where it lies well on the material.
+   */
   captureMeasured(
     thickness: number,
     ask: () => Promise<boolean>,
     height?: number,
+    aim?: BedPoint | null,
   ): Promise<MeasuredCapture>;
   /** The heights that the red dot measures at points of the bed, in mm. */
   measureHeights(points: readonly BedPoint[]): Promise<number[]>;
@@ -1279,6 +1341,17 @@ export function isToolImage(result: unknown): result is ToolImage {
     (result as { image?: unknown }).image instanceof Uint8Array
   );
 }
+
+/** The most holes of a part whose boxes list_parts gives. */
+const LISTED_HOLES = 24;
+
+/** Where a joint stands in a view of show_3d. */
+const jointAt = z.object({
+  joint: z.string().describe("The name of a joint of set_joints"),
+  at: z
+    .union([z.number(), z.enum(["min", "max"])])
+    .describe("Degrees or mm, or min or max: as far as it goes either way"),
+});
 
 /** The most pixels on the longer side of a preview, as the agent looks at it. */
 export const PREVIEW_PIXELS = 768;
@@ -4615,7 +4688,9 @@ export const TOOLS: readonly Tool[] = [
       const made = outcome.result as NestResult;
       const after = workspace.history.document;
       const rest = made.rest;
-      const restPlate = rest ? plateAt(after, rest.x + rest.width / 2) : 0;
+      const restPlate = rest
+        ? plateAt(after, rest.x + rest.width / 2, rest.y + rest.height / 2)
+        : 0;
       return {
         moved: [
           ...new Set(
@@ -4632,7 +4707,7 @@ export const TOOLS: readonly Tool[] = [
           ? {
               plate: restPlate + 1,
               x: Math.round((rest.x - plateLeft(after, restPlate)) * 100) / 100,
-              y: rest.y,
+              y: Math.round((rest.y - plateTop(after, restPlate)) * 100) / 100,
               width: rest.width,
               height: rest.height,
               percent: Math.round((made.remnant as number) * 1000) / 10,
@@ -4645,7 +4720,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_plates",
     title: "List the plates",
     description:
-      "Lists the plates of the drawing: sheets of the size of the artboard side by side, the first the artboard itself and each next one the width of the artboard and 20 mm further right, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns each plate, counted from 1, with its name where the user or name_plate gave it one, the ids of its objects and how long the laser runs it, in seconds.",
+      "Lists the plates of the drawing: sheets of the size of the artboard in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), the ids of its objects and how long the laser runs it, in seconds.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -4654,6 +4729,8 @@ export const TOOLS: readonly Tool[] = [
         plates: plateSummaries(document).map((plate) => ({
           plate: plate.at + 1,
           ...(plate.name ? { name: plate.name } : {}),
+          x: plateLeft(document, plate.at),
+          y: plateTop(document, plate.at),
           objects: plateObjects(document, plate.at),
           seconds: Math.round(plate.seconds),
         })),
@@ -4745,7 +4822,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_plate",
     title: "Add a plate",
     description:
-      "Adds an empty plate after the last one, the width of the artboard and 20 mm further right, for parts that don't fit onto the others; nest_objects adds the plates that it fills by itself. Not while the drawing has variants, whose drafts lie where the plates would. Returns how many plates the drawing takes.",
+      "Adds an empty plate after the last one, in its row of three or at the start of the next row (list_plates gives where each lies), for parts that don't fit onto the others; nest_objects adds the plates that it fills by itself. Not while the drawing has variants, whose drafts lie where the plates would. Returns how many plates the drawing takes.",
     input: {},
     readOnly: false,
     run: (workspace) => {
@@ -4783,7 +4860,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the first unless another is named, as each plate is a job of its own; for the next plate, open it after the user lasered this one. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it.",
+      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the first unless another is named, as each plate is a job of its own; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it.",
     input: {
       plate: z
         .number()
@@ -4813,7 +4890,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      'Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, a picture of the chat where it helps, such as a photo or a generated picture of the step, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user\'s language, naming the parts by their letters, such as "Glue side wall B into the slots of base A.", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. Returns its file.',
+      'Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, a picture of the chat where it helps, such as a photo, a generated picture, or a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user\'s language, naming the parts by their letters, such as "Glue side wall B into the slots of base A.", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. Returns its file.',
     input: {
       title: z
         .string()
@@ -4946,6 +5023,508 @@ export const TOOLS: readonly Tool[] = [
       );
       const file = await workspace.offerGuide(html, guideFileName(args.title));
       return { file, parts: parts.length, steps: args.steps.length };
+    },
+  }),
+  tool({
+    name: "list_parts",
+    title: "List the parts to build in 3D",
+    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon.`,
+    input: {
+      plate: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("Only the parts of this plate, counted from 1"),
+    },
+    readOnly: true,
+    run: (workspace, { plate }) => {
+      const document = workspace.history.document;
+      const thickness = buildThickness(document, libraryOf(workspace));
+      const placed = document.assembly?.parts ?? {};
+      const round = (value: number) => Math.round(value * 100) / 100;
+      return {
+        thickness,
+        parts: solidParts(document)
+          .filter((part) => plate === undefined || part.plate === plate - 1)
+          .map((part) => {
+            const placement = placed[part.id];
+            const plateName = document.plateNames?.[part.plate];
+            return {
+              id: part.id,
+              name: part.name,
+              plate: part.plate + 1,
+              ...(plateName ? { plateName } : {}),
+              x: round(part.box.x - plateLeft(document, part.plate)),
+              y: round(part.box.y - plateTop(document, part.plate)),
+              width: round(part.box.width),
+              height: round(part.box.height),
+              area: Math.round(part.area),
+              holes: part.holes,
+              // Each hole's box on the plate, and its middle in the world, half
+              // through the material, where a hinge's axis goes through it.
+              holeBoxes: part.holeLines.slice(0, LISTED_HOLES).map((line) => {
+                const xs = line.map((point) => point[0]);
+                const ys = line.map((point) => point[1]);
+                const [left, top] = [Math.min(...xs), Math.min(...ys)];
+                const [width, height] = [
+                  Math.max(...xs) - left,
+                  Math.max(...ys) - top,
+                ];
+                return {
+                  x: round(left - plateLeft(document, part.plate)),
+                  y: round(top - plateTop(document, part.plate)),
+                  width: round(width),
+                  height: round(height),
+                  ...(placement
+                    ? {
+                        middle: worldPoint(
+                          frameOf(placement),
+                          [
+                            left + width / 2 - part.box.x,
+                            top + height / 2 - part.box.y,
+                          ],
+                          (thickness ?? 0) / 2,
+                        ).map(round),
+                      }
+                    : {}),
+                };
+              }),
+              ...(placement
+                ? {
+                    placed: {
+                      ...placement,
+                      box: worldBox(placement, part.box, thickness ?? 0),
+                    },
+                  }
+                : {}),
+            };
+          }),
+      };
+    },
+  }),
+  tool({
+    name: "place_parts",
+    title: "Place parts in 3D",
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Parts not placed stay out of the build, such as a test plate; until a part is placed, the build lays all of them flat as on their plates. One step of the history. Returns each placed part with its box in the world, min and max.`,
+    input: {
+      parts: z
+        .array(
+          z.object({
+            id: z.string().describe("The id of a part, as list_parts gives it"),
+            at: z
+              .tuple([z.number(), z.number(), z.number()])
+              .describe(
+                "Where the top left corner of the part's box lies on its laser side, x, y and z in mm",
+              ),
+            facing: z
+              .enum(FACINGS)
+              .describe("Which way the laser side of the part faces"),
+            turn: z
+              .number()
+              .min(-360)
+              .max(360)
+              .optional()
+              .describe(
+                "How far it turns about the way that it faces, in degrees, anticlockwise as one looks at its laser side; 0 unless given",
+              ),
+            back: z
+              .object({
+                plate: z
+                  .number()
+                  .int()
+                  .min(1)
+                  .describe("The plate that holds the back, counted from 1"),
+                x: mm(
+                  "Where the left edge of the part's box lies on that plate, turned over, from the plate's left edge",
+                ),
+                y: mm(
+                  "Where the top edge of the part's box lies on that plate, turned over, from the plate's top edge",
+                ),
+                flip: z
+                  .enum(FLIPS)
+                  .optional()
+                  .describe(
+                    "How it was turned over: sideways, its left and right swapped (the default), or upside-down, its top and bottom swapped",
+                  ),
+              })
+              .optional()
+              .describe(
+                "Where the engravings of its back are drawn: another plate, which holds the part turned over",
+              ),
+          }),
+        )
+        .max(MAX_ASSEMBLY_PARTS)
+        .optional()
+        .describe(
+          "The parts to place, each where it lies; one placed already moves",
+        ),
+      remove: z
+        .array(z.string())
+        .optional()
+        .describe("The ids of parts that leave the assembly"),
+      clear: z
+        .boolean()
+        .optional()
+        .describe("Whether all placed parts leave the assembly first"),
+      thickness: mm(
+        "The thickness of the material, where the material of the drawing doesn't say it, or another",
+      )
+        .positive()
+        .max(MAX_ASSEMBLY_THICKNESS)
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { parts = [], remove = [], clear, thickness }) => {
+      const document = workspace.history.document;
+      const known = new Map(
+        solidParts(document).map((part) => [part.id, part]),
+      );
+      const unknown = [...parts.map((part) => part.id), ...remove].filter(
+        (id) => !known.has(id),
+      );
+      if (unknown.length > 0) {
+        throw new DocumentError(
+          `No part has the id ${unknown.join(", ")}: list_parts gives the ids of the parts.`,
+        );
+      }
+      const kept = clear ? {} : { ...(document.assembly?.parts ?? {}) };
+      for (const id of remove) {
+        delete kept[id];
+      }
+      for (const part of parts) {
+        kept[part.id] = {
+          at: part.at,
+          facing: part.facing,
+          turn: part.turn ?? 0,
+          ...(part.back
+            ? {
+                back: {
+                  plate: part.back.plate - 1,
+                  at: [part.back.x, part.back.y],
+                  flip: part.back.flip ?? "sideways",
+                },
+              }
+            : {}),
+        };
+      }
+      const keptThickness = thickness ?? document.assembly?.thickness;
+      const assembly =
+        Object.keys(kept).length > 0 || keptThickness !== undefined
+          ? {
+              parts: kept,
+              ...(keptThickness === undefined
+                ? {}
+                : { thickness: keptThickness }),
+            }
+          : null;
+      const after = step(
+        workspace,
+        parts.length > 0
+          ? `Place ${parts.length} part${parts.length === 1 ? "" : "s"} in 3D`
+          : "Change the parts in 3D",
+        [{ type: "set-assembly", assembly }],
+      );
+      const built = buildThickness(after, libraryOf(workspace)) ?? 0;
+      return {
+        thickness: buildThickness(after, libraryOf(workspace)),
+        placed: Object.entries(after.assembly?.parts ?? {}).map(
+          ([id, placement]) => ({
+            id,
+            name: (known.get(id) as SolidPart).name,
+            box: worldBox(placement, (known.get(id) as SolidPart).box, built),
+          }),
+        ),
+      };
+    },
+  }),
+  tool({
+    name: "build_in_solidcraft",
+    title: "Build the design in SolidCraft",
+    description:
+      "Builds the design in 3D in SolidCraft, the open CAD app, in its window as the user watches, part by part: each part that place_parts placed, where it lies, or while none is placed every part flat as on its plates. Each part is as thick as the material, its outline exactly as the laser cuts it, coloured as wood, with what is engraved, scored or printed on its faces as pictures, exactly as the plates show them, turned with the part: on its laser side, and on its back where place_parts gave one. Each build is a design in a tab of its own, which replaces the tab of the last build where the user didn't change it, saved beside the project as a file .sc, or in a folder of Promptline's own while the project has no file. Then Promptline checks the model against the plates by what SolidCraft made: each part there, as large and where it was placed, not mirrored; each picture there, on its face, where it lies on the plate, not turned or stretched; no engraving that lies on no part, as the back of a part that place_parts didn't give; no engraved side facing in where its plate is named outside, or out where named inside, nor the other way than those of the other parts; texts and pictures on the walls upright, not on their heads or sides; fingers in their slots, no part below the floor or touching none; no two parts running into each other; each joint of set_joints made, and moving as far as it should before its part runs into another. Mend each problem with place_parts and build again until there are none, before you show the model to the user; say any that you can't mend. Starts SolidCraft where it doesn't run; where it isn't installed, say so to the user. Returns how many parts it built, the file, the parts that SolidCraft refused with its words, the problems of the check, and a picture of SolidCraft's window.",
+    input: {},
+    readOnly: true,
+    run: async (workspace) => {
+      if (!workspace.solidcraft) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which starts SolidCraft.",
+        );
+      }
+      const built = await workspace.solidcraft.build(
+        workspace.history.document,
+      );
+      const text = JSON.stringify({
+        parts: built.parts,
+        thickness: built.thickness,
+        assembled: built.assembled,
+        file: built.file,
+        refused: built.refused,
+        problems: built.problems.map((problem) =>
+          problemText(problem, textOf("en")),
+        ),
+      });
+      return built.picture
+        ? { image: built.picture, type: "image/jpeg", text }
+        : JSON.parse(text);
+    },
+  }),
+  tool({
+    name: "set_joints",
+    title: "Set the joints in 3D",
+    description: `Sets how placed parts move, as hinges and slides, each by its name, so that build_in_solidcraft makes them, checks how far each moves before its part runs into another, and show_3d moves them: agree with the user which parts move, about what and how far. A joint moves its part from where place_parts placed it, which is 0, on another placed part, its base, or on the world without one. A hinge turns about the line from \`from\` to \`to\`, points of the world in mm as place_parts gives them, anticlockwise as one looks from \`to\` toward \`from\`, by degrees: a lid hinged at its back along x opens upward with positive angles where \`from\` lies at its right end (the larger x) and \`to\` at its left; through the middles of the holes of its hinge, as list_parts gives them in the world. A slide moves along the line toward \`to\`, by mm. \`min\` and \`max\` say how far it may move each way, 0 between them, such as 0 and 110 for a lid that opens by 110°. One step of the history. Returns the joints.`,
+    input: {
+      joints: z
+        .array(
+          z.object({
+            name: z
+              .string()
+              .min(1)
+              .max(MAX_JOINT_NAME)
+              .describe("The name of the joint, such as Lid or Latch"),
+            kind: z
+              .enum(JOINT_KINDS)
+              .describe("hinge turns, slide moves along"),
+            part: z.string().describe("The id of the part that moves"),
+            base: z
+              .string()
+              .optional()
+              .describe(
+                "The id of the part that it moves on; the world unless given",
+              ),
+            from: z
+              .tuple([z.number(), z.number(), z.number()])
+              .describe("A point of its axis, x, y and z in mm"),
+            to: z
+              .tuple([z.number(), z.number(), z.number()])
+              .describe("Another point of its axis, x, y and z in mm"),
+            min: z
+              .number()
+              .max(0)
+              .describe("How far it may move the other way, at most 0"),
+            max: z.number().min(0).describe("How far it may move, at least 0"),
+          }),
+        )
+        .max(MAX_JOINTS)
+        .optional()
+        .describe("The joints to set; one of the same name changes"),
+      remove: z
+        .array(z.string())
+        .optional()
+        .describe("The names of joints that go"),
+      clear: z.boolean().optional().describe("Whether all joints go first"),
+    },
+    readOnly: false,
+    run: (workspace, { joints = [], remove = [], clear }) => {
+      const document = workspace.history.document;
+      const assembly = document.assembly;
+      const placed = assembly?.parts ?? {};
+      if (!assembly || Object.keys(placed).length === 0) {
+        throw new DocumentError(
+          "No part is placed yet: place_parts places them, then joints move them.",
+        );
+      }
+      const unplaced = joints
+        .flatMap((joint) => [joint.part, ...(joint.base ? [joint.base] : [])])
+        .filter((id) => !placed[id]);
+      if (unplaced.length > 0) {
+        throw new DocumentError(
+          `No placed part has the id ${[...new Set(unplaced)].join(", ")}: list_parts gives the ids, place_parts places the parts.`,
+        );
+      }
+      const kept: Record<string, Joint> = clear
+        ? {}
+        : { ...(assembly.joints ?? {}) };
+      for (const name of remove) {
+        delete kept[name];
+      }
+      for (const { name, base, ...joint } of joints) {
+        kept[name] = { ...joint, base: base ?? null };
+      }
+      const { joints: _old, ...rest } = assembly;
+      const after = step(workspace, "Set the joints in 3D", [
+        {
+          type: "set-assembly",
+          assembly: {
+            ...rest,
+            ...(Object.keys(kept).length > 0 ? { joints: kept } : {}),
+          },
+        },
+      ]);
+      return { joints: after.assembly?.joints ?? {} };
+    },
+  }),
+  tool({
+    name: "read_from_solidcraft",
+    title: "Read the changes back from SolidCraft",
+    description:
+      "Reads the design back from SolidCraft as the user changed it there: each part that build_in_solidcraft built, from the face of its laser side, against its outline on its plate (same; changed, with how far it lies off and its area, holes and box before and after; gone, where SolidCraft has no body of its name; unread), and each body that the user made there, with its size and how thick it is. Use it when the user says they changed something in SolidCraft, such as a size, a hole or a new part. Without apply it changes nothing: tell the user what changed and ask before you take it over. With apply it takes the changes into the plates in one step of the history, which undo takes back: the outline and holes of each changed part in place of its old ones where they lie on its plate, its engravings as they are, its placement and joints following; each new part as thick as the material on a new plate. A part whose path holds other parts too stays as it is, and so does a new part of another thickness: say so. Returns the parts, the new ones, and with apply what it replaced, added and kept.",
+    input: {
+      apply: z
+        .boolean()
+        .optional()
+        .describe("Whether to take the changes into the plates"),
+    },
+    readOnly: false,
+    run: async (workspace, { apply: taking }) => {
+      if (!workspace.solidcraft) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which starts SolidCraft.",
+        );
+      }
+      const document = workspace.history.document;
+      const read = await workspace.solidcraft.readBack(document);
+      const parts = read.parts.map(({ loops: _loops, ...part }) => part);
+      const added = read.added.map(({ loops: _loops, ...part }) => part);
+      if (!taking) {
+        return { parts, added, thickness: read.thickness };
+      }
+      const taken = takeOver(
+        document,
+        read.parts,
+        read.added,
+        read.thickness,
+        "SolidCraft",
+      );
+      if (taken.operations.length > 0) {
+        step(
+          workspace,
+          "Take over the changes from SolidCraft",
+          taken.operations as Operation[],
+        );
+      }
+      return {
+        parts,
+        added,
+        replaced: taken.replaced,
+        made: taken.added,
+        kept: taken.kept,
+        ...(taken.plate === null ? {} : { plate: taken.plate + 1 }),
+      };
+    },
+  }),
+  tool({
+    name: "show_3d",
+    title: "Show the model in 3D in the chat",
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
+    input: {
+      title: z
+        .string()
+        .min(1)
+        .max(MAX_VIEW_TITLE)
+        .describe("What the view shows, in the user's language"),
+      look: z
+        .enum(LOOKS)
+        .optional()
+        .describe("From where the camera looks; front-right unless given"),
+      pose: z
+        .array(jointAt)
+        .max(MAX_JOINTS)
+        .optional()
+        .describe("Where joints stand, as the view starts; 0 for the others"),
+      moves: z
+        .array(z.array(jointAt).min(1).max(MAX_JOINTS))
+        .max(12)
+        .optional()
+        .describe(
+          "Where joints move, one move after another, as an animation; each moves its joints together",
+        ),
+      orbit: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the camera goes once round the model, as an animation",
+        ),
+      apart: z
+        .boolean()
+        .optional()
+        .describe("Whether the parts show apart, as an exploded view"),
+      steps: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the parts come one after another, as an animation that guides the assembly",
+        ),
+      parts: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_ASSEMBLY_PARTS)
+        .optional()
+        .describe(
+          "How many parts show, in the order that place_parts placed them, such as the parts of the first steps of an assembly guide; all unless given",
+        ),
+      focus: z
+        .array(z.number().int().min(1).max(MAX_ASSEMBLY_PARTS))
+        .min(1)
+        .max(MAX_ASSEMBLY_PARTS)
+        .optional()
+        .describe(
+          "The parts that a step of an assembly guide adds, by their places from 1 in the order that place_parts placed them, such as [3] or [5, 6], within parts: the camera aims at them from where they show best, unless look is given, comes close to them with what lies round them, shows the parts that hide them see-through, as a look inside the box at a lock, and outlines them in blue in a picture",
+        ),
+      seconds: z
+        .number()
+        .min(MIN_SECONDS)
+        .max(MAX_SECONDS)
+        .optional()
+        .describe(
+          `How long each move, the turn round the model or each part of steps takes, in seconds: ${MOVE_SECONDS}, ${ORBIT_SECONDS} and ${STEP_SECONDS} unless given; more is slower. The user can also set the tempo of an animation from 0.25× to 4× with the slider under it in the chat, in the window and on the phone, without asking you; where they ask for one slower or faster, show it again with more or fewer, and mention the slider`,
+        ),
+    },
+    readOnly: true,
+    run: async (
+      workspace,
+      { title, look, pose, moves, orbit, apart, steps, seconds, parts, focus },
+    ) => {
+      if (!workspace.solidcraft) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which starts SolidCraft.",
+        );
+      }
+      const beyond = (focus ?? []).filter((place) => place > (parts ?? place));
+      if (beyond.length > 0) {
+        throw new DocumentError(
+          `focus names part ${beyond.join(", ")}, which the view doesn't show: parts shows the first ${parts}. Give parts at least as many as the last part of focus.`,
+        );
+      }
+      const byName = (list: readonly { joint: string; at: JointAt }[]) =>
+        Object.fromEntries(list.map((each) => [each.joint, each.at]));
+      const shown = await workspace.solidcraft.view(
+        workspace.history.document,
+        {
+          look: look ?? (focus ? null : "front-right"),
+          pose: byName(pose ?? []),
+          moves: (moves ?? []).map(byName),
+          orbit: orbit ?? false,
+          apart: apart ?? false,
+          steps: steps ?? false,
+          seconds: seconds ?? null,
+          upTo: parts ?? null,
+          focus: focus ?? [],
+        },
+        title,
+      );
+      return {
+        image: shown.view.still,
+        type: "image/jpeg",
+        text: JSON.stringify({
+          shown: shown.view.kind,
+          frames: shown.view.frames,
+          file: shown.file,
+          still: shown.still,
+          ...(shown.built
+            ? {
+                built: {
+                  parts: shown.built.parts,
+                  refused: shown.built.refused,
+                  problems: shown.built.problems.map((problem) =>
+                    problemText(problem, textOf("en")),
+                  ),
+                },
+              }
+            : {}),
+        }),
+      };
     },
   }),
   tool({
@@ -5207,7 +5786,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills: under the plate that the window shows, whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece, so a new photo that the user asks for always lies at the true height. All under the plate that the window shows, whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -5231,7 +5810,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "With the overview camera: also measures the height with the red dot at the point deepest inside the largest piece, once the user lets the head move in a window of Promptline, and makes the same photo straight at it, without a second shot; the height stays with the document as measure_height keeps it. The height measured before, else the thickness given, else 3 mm, counts where nothing is measured",
+          "With the overview camera, unless false: also measures the height with the red dot at the middle of the design on the plate shown where it lies on the material, else at the middle of the largest piece, else at the point deepest inside it, once the user lets the head move in a window of Promptline, and makes the same photo straight at it, without a second shot; the height stays with the document as measure_height keeps it. The height measured before, else the thickness given, else 3 mm, counts where nothing is measured",
         ),
     },
     readOnly: false,
@@ -5250,17 +5829,21 @@ export const TOOLS: readonly Tool[] = [
         (material
           ? materialOf(material, libraryOf(workspace))?.thickness
           : undefined);
-      // With the height measured, the one measured before, else the thickness given,
-      // else 3 mm, counts only where nothing is measured.
-      const measured = measure
-        ? await laser.captureMeasured(
-            given ?? 3,
-            () =>
-              workspace.confirmMove?.({ kind: "measure" }) ??
-              Promise.resolve(false),
-            height,
-          )
-        : null;
+      // The overview photo measures the height unless told not to, at the middle of
+      // the design on the plate shown, where the laser works. With the height
+      // measured, the one measured before, else the thickness given, else 3 mm, counts
+      // only where nothing is measured.
+      const measured =
+        (measure ?? camera !== "near")
+          ? await laser.captureMeasured(
+              given ?? 3,
+              () =>
+                workspace.confirmMove?.({ kind: "measure" }) ??
+                Promise.resolve(false),
+              height,
+              plateMiddle(workspace.history.document, shownPlate(workspace)),
+            )
+          : null;
       const capture =
         measured ??
         (await laser.capture(
@@ -5345,11 +5928,20 @@ export const TOOLS: readonly Tool[] = [
       const plate =
         x === undefined
           ? shownPlate(workspace)
-          : plateAt(document, x + (width as number) / 2);
+          : plateAt(
+              document,
+              x + (width as number) / 2,
+              (y as number) + (height as number) / 2,
+            );
       const area =
         x === undefined
           ? mosaicArea(null, document.bed?.zone)
-          : ({ x: x - plateLeft(document, plate), y, width, height } as Area);
+          : ({
+              x: x - plateLeft(document, plate),
+              y: (y as number) - plateTop(document, plate),
+              width,
+              height,
+            } as Area);
       const made = await laser.captureMosaic(
         area,
         thicknessOf(thickness, material, libraryOf(workspace)),
@@ -5641,9 +6233,11 @@ export const TOOLS: readonly Tool[] = [
       // In mm on the canvas: the zone goes under the plate of its first point, with
       // the photo, in mm on that plate's artboard.
       const document = workspace.history.document;
+      const [first] = zone[0] as BedPoint[];
       const plate = plateAt(
         document,
-        ((zone[0] as BedPoint[])[0] as BedPoint)[0],
+        (first as BedPoint)[0],
+        (first as BedPoint)[1],
       );
       step(workspace, "Set the material zone", [
         {
@@ -5651,7 +6245,11 @@ export const TOOLS: readonly Tool[] = [
           bed: bedOnPlate(
             {
               ...rest,
-              zone: movedLoops(zone, -plateLeft(document, plate)),
+              zone: movedLoops(
+                zone,
+                -plateLeft(document, plate),
+                -plateTop(document, plate),
+              ),
             },
             plate,
           ),
@@ -5729,6 +6327,7 @@ export const TOOLS: readonly Tool[] = [
         movedLoops(
           scanLoops(photo, (src) => cutter.picture(src), margin ?? CUT_MARGIN),
           plateLeft(document, plate),
+          plateTop(document, plate),
         ),
         SCAN_CUT_NAMES,
         before,
@@ -5832,9 +6431,13 @@ export const TOOLS: readonly Tool[] = [
       // The points in mm on the canvas lie on the plate under the first, whose
       // artboard the laser takes; the bed goes under that plate.
       const document = workspace.history.document;
-      const plate = plateAt(document, (points[0] as BedPoint)[0]);
-      const left = plateLeft(document, plate);
-      const onPlate = points.map(([x, y]): BedPoint => [x - left, y]);
+      const [firstX, firstY] = points[0] as BedPoint;
+      const plate = plateAt(document, firstX, firstY);
+      const [left, top] = [
+        plateLeft(document, plate),
+        plateTop(document, plate),
+      ];
+      const onPlate = points.map(([x, y]): BedPoint => [x - left, y - top]);
       const values = await laser.measureHeights(onPlate);
       const heights = onPlate.map(([x, y], index) => ({
         x,
@@ -8885,7 +9488,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

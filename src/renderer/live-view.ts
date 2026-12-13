@@ -8,7 +8,17 @@
  * tries again. Plain functions, so that the tests run them without a page; the worker
  * in live/index.ts decodes and draws, and index.ts wires them to the page.
  */
-import { Cctv, RotateCw, ScanEye, Video, X } from "lucide";
+import {
+  Cctv,
+  Maximize,
+  Minimize,
+  RotateCw,
+  ScanEye,
+  Video,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide";
 import type { BedCamera } from "../shared/document/bed.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
 import type { LivePlace, LiveStatus } from "../shared/live.ts";
@@ -16,6 +26,7 @@ import type { View } from "./canvas/view.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
 import { LIVE_SCALE, type LiveStats } from "./live-frame.ts";
+import { FIT, type Zoom, zoomText } from "./live-zoom.ts";
 
 /** An icon of the live video, 14 px, or 18 px where large: a class of its own sizes it. */
 function liveIcon(node: Parameters<typeof iconSvg>[0], large = false): string {
@@ -38,12 +49,13 @@ export function layerTransform(
   place: LivePlace,
   view: View,
   ratio: number,
-  // Where the plate shown begins on the canvas, in mm, as the video lies under it.
-  left = 0,
+  // Where the plate shown begins on the canvas, its left and top edge in mm, as the
+  // video lies under it.
+  [left, top]: readonly [number, number] = [0, 0],
 ): string {
   const scale = view.scale / LIVE_SCALE[place.camera] / ratio;
   const x = (view.offsetX + (left + place.x) * view.scale) / ratio;
-  const y = (view.offsetY + place.y * view.scale) / ratio;
+  const y = (view.offsetY + (top + place.y) * view.scale) / ratio;
   return `matrix(${scale}, 0, 0, ${scale}, ${x}, ${y})`;
 }
 
@@ -64,8 +76,8 @@ export function liveHole(
   shown: boolean,
   status: LiveStatus,
   drawn: BedCamera | null,
-  // Where the plate shown begins on the canvas, in mm.
-  left = 0,
+  // Where the plate shown begins on the canvas, its left and top edge in mm.
+  [left, top]: readonly [number, number] = [0, 0],
 ): LiveHole | null {
   const place = status.place;
   if (
@@ -78,7 +90,7 @@ export function liveHole(
   }
   return {
     x: left + place.x,
-    y: place.y,
+    y: top + place.y,
     width: place.width,
     height: place.height,
   };
@@ -195,6 +207,29 @@ export function fpsText(stats: LiveStats, locale: Locale = "en"): string {
 }
 
 /**
+ * What the live picture of the sheet says over itself: while it shows the chosen
+ * camera, the live mark with a place for its pictures a second, which go into it as
+ * they change; else the line that says why there is no picture.
+ */
+export function livePictureNote(
+  live: SheetLive,
+  locale: Locale = "en",
+): { readonly showing: boolean; readonly html: string } {
+  const { status, stats, camera } = live;
+  const showing =
+    !live.unsupported &&
+    (status.state === "live" || status.state === "paused") &&
+    stats.camera === camera &&
+    stats.frames > 0;
+  return {
+    showing,
+    html: showing
+      ? `<span class="live-badge">${liveIcon(Video)}<b>${escapeHtml(textOf(locale)("live.mark"))}</b><span class="live-fps"></span></span>`
+      : `<p class="live-note" role="status">${escapeHtml(liveText(status, stats, locale, live.unsupported))}</p>`,
+  };
+}
+
+/**
  * The live picture of the sheet of the devices, as Home Assistant's card of the X1
  * shows it: the toggle of the cameras above, the chosen camera live in a 16:9 picture,
  * which the page puts into its slot, with a clear line where there is no picture, never
@@ -203,17 +238,9 @@ export function fpsText(stats: LiveStats, locale: Locale = "en"): string {
 export function livePanelHtml(live: SheetLive, locale: Locale = "en"): string {
   const text = textOf(locale);
   const say = (key: MessageKey) => escapeHtml(text(key));
-  const { status, stats, camera } = live;
+  const { status, camera } = live;
   const other: BedCamera = camera === "far" ? "near" : "far";
-  const showing =
-    !live.unsupported &&
-    (status.state === "live" || status.state === "paused") &&
-    stats.camera === camera &&
-    stats.frames > 0;
-  // The pictures a second go into their place as they change, the rest stays.
-  const note = showing
-    ? `<span class="live-badge">${liveIcon(Video)}<b>${say("live.mark")}</b><span class="live-fps"></span></span>`
-    : `<p class="live-note" role="status">${escapeHtml(liveText(status, stats, locale, live.unsupported))}</p>`;
+  const { showing, html: note } = livePictureNote(live, locale);
   const again =
     liveTroubled(status) && !live.unsupported
       ? `<button type="button" class="laser-step-button" data-laser="live-again">${say("live.again")}</button>`
@@ -230,6 +257,36 @@ export function livePanelHtml(live: SheetLive, locale: Locale = "en"): string {
       : `<span class="live-still-icon">${liveIcon(CAMERA_ICONS[other], true)}</span>`) +
     `<span>${escapeHtml(text(CAMERA_KEYS[other]))} · ${say("live.still")}</span></button>` +
     `</div>`
+  );
+}
+
+/**
+ * The buttons in the corner of the sheet's picture: zoom out, the factor of the zoom,
+ * which fits it again, zoom in, and full screen, which shows the picture over the whole
+ * screen, or ends it where it is (`full`).
+ */
+export function liveZoomToolsHtml(
+  locale: Locale,
+  full: boolean,
+  zoom: Zoom = FIT,
+): string {
+  const text = textOf(locale);
+  const tool = (act: string, key: MessageKey, inside: string, more = "") =>
+    `<button type="button" class="live-tool" data-zoom="${act}" title="${escapeHtml(text(key))}" aria-label="${escapeHtml(text(key))}"${more}>${inside}</button>`;
+  return (
+    tool("out", "live.zoomOut", liveIcon(ZoomOut)) +
+    tool(
+      "fit",
+      "live.zoomFit",
+      `<span class="live-level">${zoomText(zoom, locale)}</span>`,
+    ) +
+    tool("in", "live.zoomIn", liveIcon(ZoomIn)) +
+    tool(
+      "full",
+      full ? "live.fullExit" : "live.full",
+      liveIcon(full ? Minimize : Maximize),
+      ` aria-pressed="${full}"`,
+    )
   );
 }
 

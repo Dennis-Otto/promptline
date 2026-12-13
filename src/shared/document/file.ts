@@ -7,6 +7,7 @@
 
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { type ChatLog, chatLogFrom, EMPTY_CHAT } from "../chat-log.ts";
+import type { Assembly } from "./assembly.ts";
 import type { Bed } from "./bed.ts";
 import { namesOf } from "./formula.ts";
 import { migrated, type RawDocument } from "./migrations.ts";
@@ -105,6 +106,13 @@ export function documentFrom(data: unknown): Document {
   // What the check keeps: the findings let stand, and those that came with a file.
   if (raw.check !== undefined) {
     operations.push({ type: "set-check", check: raw.check as CheckMarks });
+  }
+  // How the parts go together in 3D.
+  if (raw.assembly !== undefined) {
+    operations.push({
+      type: "set-assembly",
+      assembly: raw.assembly as Assembly,
+    });
   }
   // The bed as the camera of the laser saw it.
   if (raw.bed !== undefined) {

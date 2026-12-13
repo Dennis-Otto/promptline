@@ -19,6 +19,7 @@ import type { CutterCalls } from "../main/c1/ipc.ts";
 import type { Pasted } from "../main/clipboard.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
+import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
@@ -294,6 +295,8 @@ export interface AppApi {
   deleteRecipe(id: string): Promise<Recipe[]>;
   /** The user's library of materials, for every project. */
   materials(): Promise<LibraryView>;
+  /** Builds the design of the tab that shows in 3D in SolidCraft's window. */
+  solidcraft(): Promise<SolidcraftBuilt>;
   /** Keeps a material in place of the one of its id; the library after, or why not. */
   saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
   /**
@@ -539,6 +542,12 @@ export type ChatEvent =
       readonly pictures: readonly SlideShown[];
       /** The place of the picture that the user chose, from 0, once chosen. */
       readonly chosen?: number;
+    }
+  /** Views of the 3D model, each whole as it comes, or its preview from the chat of a file. */
+  | {
+      readonly type: "views";
+      readonly title: string;
+      readonly pictures: readonly SlideShown[];
     }
   /** A picture chosen in the chat. */
   | { readonly type: "picture"; readonly src: string }
@@ -814,6 +823,8 @@ export function chatEventHtml(
       return `<li class="stall-row" role="status"><span>${escapeHtml(text("chat.stalled", { seconds: event.seconds }))}</span><button type="button" class="stall-retry">${escapeHtml(text("chat.stallRetry"))}</button><button type="button" class="stall-stop">${escapeHtml(text("chat.stallStop"))}</button></li>`;
     case "pictures":
       return slideshowHtml(event.pictures, text, event.chosen);
+    case "views":
+      return viewsHtml(event.title, event.pictures, text);
     case "picture":
       return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"><button type="button" class="picture-download" aria-label="${escapeHtml(text("chat.download"))}" title="${escapeHtml(text("chat.download"))}">${iconOfSize(Download, 14)}</button></li>`;
     case "download":
@@ -823,6 +834,23 @@ export function chatEventHtml(
     default:
       return null;
   }
+}
+
+/**
+ * Views of the 3D model in the chat, to look at: what they show, then each picture or
+ * animation, whole as it came, or its preview in a chat read from a file.
+ */
+export function viewsHtml(
+  title: string,
+  pictures: readonly SlideShown[],
+  text: Text = ENGLISH,
+): string {
+  return `<li class="message views"><p class="views-title">${escapeHtml(title)}</p>${pictures
+    .map(
+      (picture, at) =>
+        `<img class="view" src="${escapeHtml(slideSource(picture))}" data-path="${escapeHtml(picture.path)}"${picture.url ? " data-whole" : ""} alt="${escapeHtml(text("chat.view", { number: at + 1, title }))}" tabindex="0">`,
+    )
+    .join("")}</li>`;
 }
 
 /** The row of a tool that the agent called, with how it ended once it did. */

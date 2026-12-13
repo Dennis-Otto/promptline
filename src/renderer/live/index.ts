@@ -9,7 +9,7 @@
  */
 import type { BedCamera } from "../../shared/document/bed.ts";
 import type { LivePlace, LiveUnit } from "../../shared/live.ts";
-import { affineOf, PICTURE, pictureFit } from "../live-frame.ts";
+import { affineOf, PICTURE, pictureBox, pictureFit } from "../live-frame.ts";
 import {
   type Frame,
   type LiveAnswer,
@@ -272,6 +272,8 @@ let bed: Bed | null = null;
 let picture: OffscreenCanvas | null = null;
 let shows: LiveShows = { bed: false, picture: null };
 let drawn: BedCamera | null = null;
+// Zoomed or over the whole screen, the sheet's picture is drawn as large as the camera's.
+let sharp = false;
 
 // The still of each camera, which follows its video now and then, for the sheet to show
 // while the other camera is live.
@@ -362,7 +364,17 @@ const player = new LivePlayer<VideoPicture>({
       tellDrawn(camera);
     }
     if (to.picture && picture) {
-      drawPicture(picture, frame, camera);
+      drawPicture(
+        picture,
+        frame,
+        camera,
+        pictureBox(
+          frame.displayWidth,
+          frame.displayHeight,
+          camera === "near",
+          sharp,
+        ),
+      );
     }
     keepStill(frame, camera);
     keepFrame(frame, camera);
@@ -390,6 +402,9 @@ scope.onmessage = (event) => {
     }
     case "frames":
       framesOn = message.on;
+      break;
+    case "sharp":
+      sharp = message.on;
       break;
     case "bed":
       bed = new Bed(message.canvas as OffscreenCanvas);

@@ -435,7 +435,7 @@ describe("the largest empty rectangle", () => {
 
   it("finds it on a later plate, which no zone holds", () => {
     const free = freeRectangle(
-      drawing([rect("there", 320, 0, 100, 200)], {
+      drawing([rect("there", 330, 0, 100, 200)], {
         plates: 2,
         bed: {
           shown: false,
@@ -453,8 +453,9 @@ describe("the largest empty rectangle", () => {
     );
     assert.ok(free);
     assert.equal(free.plate, 1);
-    near(free.x, 420, 0.75 * 2);
-    near(free.x + free.width, 620, 1e-9);
+    // The second plate begins 330 mm across, the space beside a plate of 300 mm.
+    near(free.x, 430, 0.75 * 2);
+    near(free.x + free.width, 630, 1e-9);
   });
 });
 

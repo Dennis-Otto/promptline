@@ -57,7 +57,7 @@ function paintOf(style: Style, gradientId: string | null): string {
  * The gradient of an object as an element of <defs>, in the object's own
  * coordinates as the canvas draws it; null for an object without one.
  */
-function gradientElement(object: DrawObject, id: string): string | null {
+export function gradientElement(object: DrawObject, id: string): string | null {
   const gradient = object.style.gradient;
   const geometry = gradient ? gradientGeometry(object, gradient) : null;
   if (!(gradient && geometry)) {

@@ -4,7 +4,9 @@ import { laserPlatesHtml } from "../src/renderer/laser-sheet.ts";
 import {
   canvasSvg,
   fitView,
-  plateTagSize,
+  plateInView,
+  plateNamePlaces,
+  plateNamesHtml,
 } from "../src/renderer/phone/view.ts";
 import {
   plateBarHtml,
@@ -16,6 +18,7 @@ import {
   plateWhat,
   wheelAcross,
 } from "../src/renderer/plate-bar.ts";
+import { plateSpaces } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -151,19 +154,30 @@ describe("the bar of the plates", () => {
     assert.equal(plateTagsHtml(1, "en"), "");
     assert.equal(
       plateTagsHtml(2, "de"),
-      '<span class="plate-tag" data-plate="0">Platte 1</span><span class="plate-tag" data-plate="1">Platte 2</span>',
+      '<button type="button" class="plate-tag" data-plate="0" tabindex="-1" aria-pressed="false" title="Macht Platte 1 zur aktiven Platte, die xTool Studio öffnet. Ein Doppelklick benennt sie."><span>Platte 1</span></button><button type="button" class="plate-tag" data-plate="1" tabindex="-1" aria-pressed="false" title="Macht Platte 2 zur aktiven Platte, die xTool Studio öffnet. Ein Doppelklick benennt sie."><span>Platte 2</span></button>',
     );
     assert.equal(
       plateTagsHtml(3, "en", ["", "Oak"]),
-      '<span class="plate-tag" data-plate="0">Plate 1</span><span class="plate-tag" data-plate="1">Plate 2 · Oak</span><span class="plate-tag" data-plate="2">Plate 3</span>',
+      [1, 2, 3]
+        .map(
+          (at) =>
+            `<button type="button" class="plate-tag" data-plate="${at - 1}" tabindex="-1" aria-pressed="false" title="Makes plate ${at} the one shown, which xTool Studio opens. A double click names it."><span>Plate ${at}${at === 2 ? " · Oak" : ""}</span></button>`,
+        )
+        .join(""),
     );
-    assert.deepEqual(plateTagAt(drawing, 2), [2 * (width + 20), 0]);
+    const { across, down } = plateSpaces(drawing.artboard);
+    assert.deepEqual(plateTagAt(drawing, 2), [2 * (width + across), 0]);
     assert.deepEqual(plateBox(drawing, 1), {
-      x: width + 20,
+      x: width + across,
       y: 0,
       width,
       height: drawing.artboard.height,
     });
+    // The fourth begins the second row, under the first.
+    const four = applyAll(drawing, [
+      { type: "set-plates", plates: 4 },
+    ]).document;
+    assert.deepEqual(plateTagAt(four, 3), [0, drawing.artboard.height + down]);
   });
 });
 
@@ -203,7 +217,7 @@ describe("the plates in the sheet of the laser", () => {
 });
 
 describe("the plates on the phone", () => {
-  it("lie side by side on its canvas, which shows them all", () => {
+  it("lie in rows of three on its canvas, which shows them all", () => {
     const one = phoneCanvas(welcomeDocument());
     assert.equal("plates" in one, false);
     const drawing = applyAll(welcomeDocument(), [
@@ -212,14 +226,22 @@ describe("the plates on the phone", () => {
     const canvas = phoneCanvas(drawing);
     assert.equal(canvas.plates, 2);
     const { width, height } = drawing.artboard;
+    const { across, down } = plateSpaces(drawing.artboard);
     assert.ok(
-      canvasSvg(canvas, textOf("en")).startsWith(
-        `<rect class="artboard" width="${width}" height="${height}"/><rect class="artboard" x="${width + 20}" width="${width}" height="${height}"/>`,
+      canvasSvg(canvas).startsWith(
+        `<rect class="artboard" width="${width}" height="${height}"/><rect class="artboard" x="${width + across}" width="${width}" height="${height}"/>`,
+      ),
+    );
+    // The fourth plate begins the next row, under the first.
+    assert.match(
+      canvasSvg({ ...canvas, plates: 4 }),
+      new RegExp(
+        `<rect class="artboard" y="${height + down}" width="${width}" height="${height}"/><g class="drawing">`,
       ),
     );
     // Two plates take twice the width and the space between them, and room above for
     // their names.
-    const box = { width: 2 * width + 20 + 32, height: 1000 };
+    const box = { width: 2 * width + across + 32, height: 1000 };
     assert.equal(fitView(box, canvas).scale, 1);
     assert.equal(fitView(box, canvas).y, (1000 + 16 - height) / 2);
     assert.equal(fitView(box, { width, height }).scale > 1, true);
@@ -228,27 +250,50 @@ describe("the plates on the phone", () => {
     assert.equal(fitView(low, canvas).y, 32);
   });
 
-  it("are named over their corners by their numbers and names, as large on the screen as the view zooms", () => {
+  it("are named over their corners by their numbers and whole names, which stand where the view shows the plates", () => {
     const drawing = applyAll(welcomeDocument(), [
-      { type: "set-plates", plates: 3, names: ["", "Oak <1>"] },
+      { type: "set-plates", plates: 4, names: ["", "Oak <1>"] },
     ]).document;
     const canvas = phoneCanvas(drawing);
     assert.deepEqual(canvas.names, ["", "Oak <1>"]);
-    const width = drawing.artboard.width;
-    const svg = canvasSvg(canvas, textOf("de"));
-    assert.ok(
-      svg.endsWith(
-        `<g class="plate-tags"><text class="plate-tag" x="0" y="0" dy="-0.45em">Platte 1</text><text class="plate-tag" x="${width + 20}" y="0" dy="-0.45em">Platte 2 · Oak &lt;1&gt;</text><text class="plate-tag" x="${2 * (width + 20)}" y="0" dy="-0.45em">Platte 3</text></g>`,
-      ),
+    const { width, height } = drawing.artboard;
+    const { across, down } = plateSpaces(drawing.artboard);
+    assert.equal(
+      plateNamesHtml(canvas, textOf("de")),
+      '<span class="plate-tag">Platte 1</span><span class="plate-tag">Platte 2 · Oak &lt;1&gt;</span><span class="plate-tag">Platte 3</span><span class="plate-tag">Platte 4</span>',
     );
-    // One plate has no tag, nor a drawing without names any.
-    assert.doesNotMatch(
-      canvasSvg(phoneCanvas(welcomeDocument()), textOf("en")),
-      /plate-tag/,
+    // In pixels of the canvas on the screen: each at the corner of its plate, as wide
+    // as the plate and the space beside it.
+    const view = { scale: 0.5, x: 10, y: 30 };
+    const places = plateNamePlaces(canvas, view);
+    assert.equal(places.length, 4);
+    assert.deepEqual(places[0], {
+      left: 10,
+      top: 30,
+      width: (width + across) / 2,
+    });
+    assert.deepEqual(places[3], {
+      left: 10,
+      top: 30 + (height + down) / 2,
+      width: (width + across) / 2,
+    });
+    assert.equal(places[1]?.left, 10 + (width + across) / 2);
+    // One plate has no name over it, and a drawing of one plate no names.
+    assert.equal(
+      plateNamesHtml(phoneCanvas(welcomeDocument()), textOf("en")),
+      "",
     );
+    assert.deepEqual(plateNamePlaces(phoneCanvas(welcomeDocument()), view), [
+      { left: 10, top: 30, width: (width + across) / 2 },
+    ]);
     assert.equal("names" in phoneCanvas(welcomeDocument()), false);
-    assert.equal(plateTagSize({ scale: 2, x: 0, y: 0 }), 6);
-    assert.equal(plateTagSize({ scale: 3, x: 0, y: 0 }), 4);
-    assert.equal(plateTagSize({ scale: 7, x: 0, y: 0 }), 1.714);
+    // The plate in the middle of the view is the one that a sketch takes first, in
+    // the second row as in the first.
+    const whole = { width: 100, height: 100 };
+    const at = (x: number, y: number) =>
+      plateInView({ scale: 1, x: 50 - x, y: 50 - y }, whole, canvas);
+    assert.equal(at(width / 2, height / 2), 0);
+    assert.equal(at(width + across + 10, 10), 1);
+    assert.equal(at(10, height + down + 10), 3);
   });
 });

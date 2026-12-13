@@ -206,7 +206,6 @@ describe("the sample project", () => {
       undefined,
       undefined,
       undefined,
-      null,
       await sampleFile(),
     );
     assert.equal(await project.run("sample"), true);
@@ -253,7 +252,6 @@ describe("the sample project", () => {
       undefined,
       undefined,
       undefined,
-      null,
       broken,
     );
     assert.equal(await failing.openSample(), false);

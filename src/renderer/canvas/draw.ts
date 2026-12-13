@@ -24,9 +24,8 @@ import {
   isReserved,
   type Matrix,
   type Picture,
-  PLATE_SPACE,
   type Process,
-  plateLeft,
+  plateCorner,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
@@ -727,13 +726,14 @@ function drawBackdrop(
         document.artboard.height,
       ),
     );
-  // The further plates of the drawing, or of an order that a sheet shows, beside it,
-  // each a sheet like it.
+  // The further plates of the drawing, or of an order that a sheet shows, in rows
+  // from it, each a sheet like it.
   for (let at = 1; at < plates; at += 1) {
+    const [left, top] = plateCorner(document.artboard, at);
     places.push(
       kit.XYWHRect(
-        at * (document.artboard.width + PLATE_SPACE),
-        0,
+        left,
+        top,
         document.artboard.width,
         document.artboard.height,
       ),
@@ -760,9 +760,8 @@ function drawBackdrop(
   // It lies under its plate, the one shown when the photo was taken.
   if (bed && !look && document.bed?.shown) {
     canvas.save();
-    canvas.concat(
-      rows([1, 0, 0, 1, plateLeft(document, bedPlate(document)), 0]),
-    );
+    const [left, top] = plateCorner(document.artboard, bedPlate(document));
+    canvas.concat(rows([1, 0, 0, 1, left, top]));
     drawBed(kit, canvas, document.bed, board, view.scale, colors.background);
     canvas.restore();
   }

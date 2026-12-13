@@ -166,6 +166,8 @@ contextBridge.exposeInMainWorld("app", {
     // The user's library of materials: listed, a material saved, added, deleted,
     // Promptline's brought back, an example photo kept, and each change heard of.
     materials: (): Promise<unknown> => ipcRenderer.invoke("materials"),
+    // The design of the tab that shows, built in 3D in SolidCraft's window.
+    solidcraft: (): Promise<unknown> => ipcRenderer.invoke("solidcraft-build"),
     saveMaterial: (material: unknown): Promise<unknown> =>
         ipcRenderer.invoke("material-save", material),
     addMaterial: (name: string, from: string): Promise<unknown> =>
@@ -311,8 +313,15 @@ contextBridge.exposeInMainWorld("app", {
         capture: (camera: string, thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-capture", camera, thickness),
         // The main process asks the user first, as the head moves to measure.
-        captureMeasured: (thickness: number): Promise<unknown> =>
-            ipcRenderer.invoke("laser-capture-measured", thickness),
+        captureMeasured: (
+            thickness: number,
+            aim?: [number, number] | null,
+        ): Promise<unknown> =>
+            ipcRenderer.invoke(
+                "laser-capture-measured",
+                thickness,
+                aim ?? null,
+            ),
         // The main process asks the user first, as the head moves over the bed.
         captureMosaic: (thickness: number, area: unknown): Promise<unknown> =>
             ipcRenderer.invoke("laser-capture-mosaic", thickness, area),

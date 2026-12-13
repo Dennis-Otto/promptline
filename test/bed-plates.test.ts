@@ -45,6 +45,8 @@ import { phoneCanvas } from "../src/shared/phone.ts";
 
 /** A square of 100 mm plates lies 120 mm from the one before it, with the space between. */
 const STRIDE = 120;
+/** How far the second row of plates lies under the first. */
+const DOWN = 140;
 
 /** A photo of the bed of 100 × 100 mm at the corner of the artboard. */
 const PHOTO: BedPhoto = {
@@ -148,15 +150,18 @@ describe("the photo of the bed under any plate", () => {
   });
 
   it("moves the photo and all it found across together", () => {
-    assert.deepEqual(movedLoops([square(0, 0, 1)], 5), [square(5, 0, 1)]);
-    const moved = movedBed(BED, STRIDE);
+    assert.deepEqual(movedLoops([square(0, 0, 1)], 5, 0), [square(5, 0, 1)]);
+    const moved = movedBed(BED, STRIDE, DOWN);
     assert.equal(moved.photo?.x, PHOTO.x + STRIDE);
-    assert.deepEqual(moved.zone, [square(10 + STRIDE, 10, 40)]);
-    assert.deepEqual(moved.pieces, [[square(10 + STRIDE, 10, 40)]]);
-    assert.deepEqual(moved.holders, [[square(60 + STRIDE, 60, 10)]]);
-    assert.deepEqual(moved.heights, [{ x: 30 + STRIDE, y: 30, height: 49.3 }]);
+    assert.equal(moved.photo?.y, PHOTO.y + DOWN);
+    assert.deepEqual(moved.zone, [square(10 + STRIDE, 10 + DOWN, 40)]);
+    assert.deepEqual(moved.pieces, [[square(10 + STRIDE, 10 + DOWN, 40)]]);
+    assert.deepEqual(moved.holders, [[square(60 + STRIDE, 60 + DOWN, 10)]]);
+    assert.deepEqual(moved.heights, [
+      { x: 30 + STRIDE, y: 30 + DOWN, height: 49.3 },
+    ]);
     // A bed of heights alone has nothing else to move.
-    assert.deepEqual(movedBed({ shown: true, kept: false }, STRIDE), {
+    assert.deepEqual(movedBed({ shown: true, kept: false }, STRIDE, DOWN), {
       shown: true,
       kept: false,
     });
@@ -317,13 +322,17 @@ describe("the photo of the bed under any plate", () => {
       typeof layerTransform
     >[1];
     assert.equal(
-      layerTransform(place, view, 1, STRIDE),
-      layerTransform({ ...place, x: place.x + STRIDE }, view, 1),
+      layerTransform(place, view, 1, [STRIDE, DOWN]),
+      layerTransform(
+        { ...place, x: place.x + STRIDE, y: place.y + DOWN },
+        view,
+        1,
+      ),
     );
     const status = { state: "live", camera: "far", place } as const;
-    assert.deepEqual(liveHole(true, status, "far", STRIDE), {
+    assert.deepEqual(liveHole(true, status, "far", [STRIDE, DOWN]), {
       x: STRIDE - 5,
-      y: 0,
+      y: DOWN,
       width: 110,
       height: 100,
     });

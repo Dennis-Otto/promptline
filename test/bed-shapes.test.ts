@@ -647,6 +647,7 @@ describe("the tools of the chat", () => {
     };
     const shot = (await call(workspace, "capture_bed", {
       thickness: 3,
+      measure: false,
     })) as unknown as { text: string };
     assert.match(
       shot.text,

@@ -433,6 +433,10 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.materials",
   }),
+  menu("solidcraft", "solidcraft.menu", "laser", {
+    always: true,
+    words: "words.solidcraft",
+  }),
   menu("prepare-order", "order.menu", "laser", {
     always: true,
     words: "words.prepare-order",

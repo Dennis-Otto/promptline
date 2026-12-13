@@ -767,12 +767,23 @@ body[data-shown="chat"] .turn-bar .before {
   vector-effect: non-scaling-stroke;
   stroke-width: 1px;
 }
-/* The number and the name of each plate over its corner, as the window shows them; the
-   page keeps their size on the screen as the canvas zooms. */
-.drawing-view .plate-tag {
-  fill: var(--muted);
-  font-weight: 600;
+/* The number and the name of each plate over its corner, whole, as the window shows
+   them, in lines no wider than the plate and the space beside it; the page puts each
+   in its place as the canvas zooms. */
+.plate-names {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
+}
+.plate-names .plate-tag {
+  position: absolute;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  translate: 0 calc(-100% - 3px);
 }
 .canvas-tools {
   position: absolute;
@@ -887,6 +898,70 @@ body[data-paired="false"] .tabs {
 }
 .slides {
   width: min(100%, 360px);
+}
+.message.views {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 480px);
+}
+.views-title {
+  margin: 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.message.views .chat-picture img {
+  height: auto;
+}
+/* An animation plays on a canvas in the place of its picture, at the tempo of the bar
+   under it: Play or Pause, the slider from ¼× to 4×, and the tempo it plays at. */
+.chat-picture .gif-frame {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.gif-tempo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.gif-play {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--agent);
+  color: var(--text);
+}
+.gif-tempo button.gif-play svg {
+  width: 18px;
+  height: 18px;
+}
+.gif-speed {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.gif-factor {
+  min-width: 2.8em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.viewer .gif-tempo {
+  padding: 8px 16px 0;
+  color: #ffffff;
+}
+.viewer .gif-play {
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
 }
 .slide-grid {
   display: grid;
@@ -1287,6 +1362,52 @@ body[data-paired="false"] .tabs {
   height: 100%;
   object-fit: contain;
 }
+/* The picture zooms in the stage by two fingers, moves by one and fits by a double tap,
+   while the page neither scrolls nor zooms; the zoom is a transform of its layer. */
+.live-stage {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.live-zoom {
+  grid-area: 1 / 1;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+/* In the corner: full screen, and while zoomed its factor, which fits the picture again. */
+.live-full,
+.live-level {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: rgb(0 0 0 / 55%);
+  color: #ffffff;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.live-level {
+  right: 58px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.live-full[aria-pressed="true"] .live-full-open,
+.live-full:not([aria-pressed="true"]) .live-full-close {
+  display: none;
+}
 /* A browser that leaves the matrix of the close camera's track aside: turned here. */
 .live-video[data-turn="true"] {
   rotate: -90deg;
@@ -1321,6 +1442,34 @@ body[data-paired="false"] .tabs {
   border-radius: 50%;
   background: #ff453a;
   vertical-align: 1px;
+}
+/* Over the whole screen, by the browser's full screen or, on an iPhone, which has none
+   for a page, over the page: black from edge to edge, upright or lying, the live mark
+   and the buttons clear of the notch and the rounded corners, closed by the X. */
+.live-stage:fullscreen,
+.live-stage.full {
+  border-radius: 0;
+  box-shadow: none;
+}
+.live-stage.full {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+}
+.live-stage:is(:fullscreen, .full) .live-badge {
+  top: calc(env(safe-area-inset-top) + 12px);
+  left: calc(env(safe-area-inset-left) + 12px);
+}
+.live-stage:is(:fullscreen, .full) .live-full {
+  top: calc(env(safe-area-inset-top) + 10px);
+  right: calc(env(safe-area-inset-right) + 10px);
+  bottom: auto;
+  width: 44px;
+  height: 44px;
+}
+.live-stage:is(:fullscreen, .full) .live-level {
+  right: calc(env(safe-area-inset-right) + 10px);
+  bottom: calc(env(safe-area-inset-bottom) + 12px);
 }
 .live-message {
   position: absolute;

@@ -5,11 +5,15 @@
  * that adds a plate. Many plates scroll in a track of their own, by the wheel or the
  * arrows at its ends, while the button that adds one stays in sight; a double click on
  * a plate names it. Above the canvas, the number and the name of each plate over its
- * corner. As plain functions, so that the tests run them without a page.
+ * corner, which a click makes the plate shown and a double click names too. As plain functions, so that the tests run them without a page.
  */
 import { spokenTime } from "../shared/document/job.ts";
 import { type Document, MAX_PLATE_NAME } from "../shared/document/model.ts";
-import { type PlateSummary, plateLeft } from "../shared/document/plates.ts";
+import {
+  type PlateSummary,
+  plateLeft,
+  plateTop,
+} from "../shared/document/plates.ts";
 import { type Locale, plateTitle, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 
@@ -86,7 +90,11 @@ export function wheelAcross(deltaX: number, deltaY: number): number {
   return Math.abs(deltaY) > Math.abs(deltaX) ? deltaY : deltaX;
 }
 
-/** The numbers and names of the plates above the canvas; none where the drawing takes one plate. */
+/**
+ * The numbers and names of the plates above the canvas, as buttons: a click makes the
+ * plate the one shown, a double click names it; none where the drawing takes one plate.
+ * Out of the order of the keyboard, as the bar of the plates does the same by it.
+ */
 export function plateTagsHtml(
   plates: number,
   locale: Locale,
@@ -95,11 +103,10 @@ export function plateTagsHtml(
   const text = textOf(locale);
   return plates <= 1
     ? ""
-    : Array.from(
-        { length: plates },
-        (_, at) =>
-          `<span class="plate-tag" data-plate="${at}">${escapeHtml(plateTitle(text, at, names[at]))}</span>`,
-      ).join("");
+    : Array.from({ length: plates }, (_, at) => {
+        const hint = escapeHtml(text("plates.tag", { at: at + 1 }));
+        return `<button type="button" class="plate-tag" data-plate="${at}" tabindex="-1" aria-pressed="false" title="${hint}"><span>${escapeHtml(plateTitle(text, at, names[at]))}</span></button>`;
+      }).join("");
 }
 
 /** The field that names a plate in place of its button, with the name that it has. */
@@ -114,7 +121,7 @@ export function plateNameFieldHtml(
 
 /** Where the name of a plate stands, in mm: over the top left corner of the plate. */
 export function plateTagAt(document: Document, at: number): [number, number] {
-  return [plateLeft(document, at), 0];
+  return [plateLeft(document, at), plateTop(document, at)];
 }
 
 /** The box of a plate on the canvas, in mm, which the view fits when it is shown. */
@@ -124,7 +131,7 @@ export function plateBox(
 ): { x: number; y: number; width: number; height: number } {
   return {
     x: plateLeft(document, at),
-    y: 0,
+    y: plateTop(document, at),
     width: document.artboard.width,
     height: document.artboard.height,
   };

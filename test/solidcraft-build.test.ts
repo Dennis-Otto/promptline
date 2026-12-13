@@ -1,0 +1,759 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { describe, it } from "node:test";
+import {
+  type BuildOptions,
+  buildInSolidcraft,
+  buildThickness,
+  designFile,
+  MAX_FRAMES,
+  solidcraftHost,
+  type ViewAsk,
+  viewPoses,
+} from "../src/main/solidcraft/build.ts";
+import type { Document } from "../src/shared/document/model.ts";
+import type { BuildProblem } from "../src/shared/solid/check.ts";
+import {
+  type Answer,
+  assembledBox,
+  boxDocument,
+  designZip,
+  fakeCodec,
+  fakeLink,
+  LID_JOINT,
+  windowShot,
+} from "./solidcraft-fakes.ts";
+
+/** The folder of the builds in the tests, which no test writes to: the files go into a map. */
+const FOLDER = path.resolve("builds");
+
+/** A picture as SolidCraft keeps it in its design file, on the floor, facing up. */
+function canvas(
+  name: string,
+  center: [number, number],
+  width: number,
+  pixels: [number, number],
+) {
+  return {
+    name,
+    center,
+    angle: 0,
+    width,
+    pixels,
+    plane: { plane: { origin: [0, 0, 3], x_dir: [1, 0, 0], y_dir: [0, 1, 0] } },
+  };
+}
+
+/** SolidCraft's window as the picture of a build takes it: a camera, and a model in it. */
+const WINDOW: Readonly<Record<string, Answer>> = {
+  "view.apply": (args) =>
+    args.camera
+      ? { camera: args.camera }
+      : {
+          camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 100 },
+        },
+  screenshot: () => ({
+    pictures: [
+      windowShot(
+        32,
+        24,
+        // The model shows where the bodies do; none in the window without them.
+        shotsTaken++ % 2 === 0 ? [{ x: 10, y: 8, width: 8, height: 6 }] : [],
+      ),
+    ],
+  }),
+};
+let shotsTaken = 0;
+
+/** The files of a build, written into a map, and the design file that SolidCraft saves, read in turn. */
+function files(reads: readonly Uint8Array[] = [designZip()]) {
+  const written = new Map<string, string | Uint8Array>();
+  const read: string[] = [];
+  return {
+    written,
+    read,
+    write: (file: string, data: string | Uint8Array) => {
+      written.set(file, data);
+    },
+    readFile: (file: string) => {
+      read.push(file);
+      return reads[Math.min(read.length - 1, reads.length - 1)] as Uint8Array;
+    },
+  };
+}
+
+/** The options of a build in the tests. */
+function options(
+  kept: ReturnType<typeof files>,
+  more: Partial<BuildOptions> = {},
+): BuildOptions {
+  return {
+    name: "Box",
+    file: null,
+    folder: FOLDER,
+    library: [],
+    write: kept.write,
+    read: kept.readFile,
+    ...more,
+  };
+}
+
+/** The problems of a kind. */
+function kinds(problems: readonly BuildProblem[], kind: string) {
+  return problems.filter((problem) => problem.kind === kind);
+}
+
+describe("the thickness of a build", () => {
+  it("is the assembly's, else that of the material, from the library or its name", () => {
+    const box = boxDocument();
+    assert.equal(buildThickness(box, []), 3);
+    assert.equal(
+      buildThickness(box, [{ id: "plywood-3", thickness: 3.2 }]),
+      3.2,
+    );
+    assert.equal(
+      buildThickness({ ...box, assembly: { parts: {}, thickness: 4 } }, []),
+      4,
+    );
+    const { material: _material, ...bare } = box;
+    assert.equal(buildThickness(bare, []), null);
+    assert.equal(
+      buildThickness({ ...bare, assembly: { parts: {} } }, []),
+      null,
+    );
+  });
+});
+
+describe("a build in SolidCraft", () => {
+  it("builds each part flat as on its plates, with its pictures, checks it and takes a picture", async () => {
+    const name = ' Box <1/2>: "Lid" \\ a|b?c*\u0001 ';
+    const design = path.join(FOLDER, "Box _1_2__ _Lid_ _ a_b_c__.sc");
+    const kept = files([
+      // SolidCraft puts the PNG's middle where it found the face; the check moves it.
+      designZip([
+        canvas("Front marks 1", [60, -120], 100, [1000, 400]),
+        canvas("Front marks 2", [60, -120], 10, [100, 100]),
+      ]),
+      designZip([
+        canvas("Front marks 1", [60, -120], 100, [1000, 400]),
+        canvas("Front marks 2", [45, -115], 10, [100, 100]),
+      ]),
+    ]);
+    const progress: string[] = [];
+    const fake = fakeLink({
+      ...WINDOW,
+      "document.list": () => ({
+        documents: [
+          // The tab of the last build, which closes; one that the user changed stays.
+          { document_id: "d1", path: design.toUpperCase(), dirty: false },
+          { document_id: "d2", path: design, dirty: true },
+          { document_id: "d3", path: path.join(FOLDER, "Other.sc") },
+          { path: design },
+          { document_id: "d5", path: 5 },
+        ],
+      }),
+      batch: (args) => {
+        const [first] = args.commands as { params: { name?: string } }[];
+        if (first?.params.name === "Lid") {
+          throw new Error("The sketch of Lid doesn't close.");
+        }
+        return null;
+      },
+      "inspect.measure": () => ({
+        bodies: [
+          {
+            name: "Bottom",
+            bbox: { min: [10, -70, 0], max: [110, -10, 3] },
+            volume_mm3: 18000,
+          },
+          {
+            name: "Front",
+            bbox: { min: [10, -140, 0], max: [110, -100, 3] },
+            volume_mm3: 12000,
+          },
+        ],
+      }),
+      "inspect.interference": () => ({
+        interferences: [{ a: "Bottom", b: "Front", volume_mm3: 12.4 }],
+      }),
+    });
+    const built = await buildInSolidcraft(fake.link, boxDocument(), {
+      ...options(kept, { name, codec: fakeCodec }),
+      progress: (done, total, part) =>
+        progress.push(`${done}/${total} ${part}`),
+    });
+    assert.equal(built.file, design);
+    assert.equal(built.parts, 2);
+    assert.equal(built.thickness, 3);
+    assert.equal(built.assembled, false);
+    assert.deepEqual(built.refused, [
+      { part: "Lid", why: "The sketch of Lid doesn't close." },
+    ]);
+    assert.deepEqual(progress, ["1/3 Bottom", "2/3 Lid", "3/3 Front"]);
+    assert.deepEqual(built.joints, []);
+    assert.deepEqual(built.views, [
+      { body: "Bottom", canvases: [] },
+      { body: "Lid", canvases: [] },
+      {
+        body: "Front",
+        canvases: [
+          "Front marks 1",
+          "Front marks 2",
+          "Front marks 3",
+          "Front marks 4",
+        ],
+      },
+    ]);
+    // The outline of each part, and each picture that SolidCraft takes, as a file.
+    assert.deepEqual(
+      [...kept.written.keys()].map((file) => path.relative(FOLDER, file)),
+      [
+        "part-1.svg",
+        "part-2.svg",
+        "part-3.svg",
+        "part-3-1.svg",
+        "part-3-2.png",
+        "part-3-3.jpg",
+      ],
+    );
+    assert.match(
+      kept.written.get(path.join(FOLDER, "part-3-1.svg")) as string,
+      /^<svg/,
+    );
+    assert.ok(
+      kept.written.get(path.join(FOLDER, "part-3-2.png")) instanceof Uint8Array,
+    );
+    // The tab of the last build closes, then a new one takes the design.
+    const steps = fake.names();
+    assert.deepEqual(steps.slice(0, 4), [
+      "document.list",
+      "document.activate",
+      "document.close",
+      "file.new",
+    ]);
+    assert.deepEqual(fake.asked[1]?.args, { document_id: "d1" });
+    assert.deepEqual(fake.asked[3]?.args, { name, new_tab: true });
+    // The picture's middle moved where the plate has it, saved and read again.
+    const batches = fake.asked.filter((each) => each.tool === "batch");
+    assert.equal(batches.length, 4);
+    assert.deepEqual(batches[3]?.args, {
+      commands: [
+        {
+          command: "canvas.edit",
+          params: { canvas: "Front marks 2", center: [45, -115] },
+        },
+      ],
+      verbose: false,
+    });
+    assert.deepEqual(
+      fake.asked
+        .filter((each) => each.tool === "file.save")
+        .map((each) => each.args),
+      [{ path: design }, { path: design }],
+    );
+    assert.deepEqual(kept.read, [design, design]);
+    // The check: Lid was refused, a picture of a kind SolidCraft doesn't take, one
+    // missing, the parts running into each other.
+    assert.deepEqual(kinds(built.problems, "body-missing"), [
+      { kind: "body-missing", part: "Lid" },
+    ]);
+    assert.deepEqual(
+      built.problems
+        .filter((problem) => problem.kind.startsWith("picture"))
+        .map((problem) => [
+          problem.kind,
+          (problem as { picture: string }).picture,
+        ]),
+      [
+        ["picture-missing", "Front marks 3"],
+        ["picture-type", "Front marks 4"],
+      ],
+    );
+    assert.deepEqual(kinds(built.problems, "overlap"), [
+      { kind: "overlap", a: "Bottom", b: "Front", volume: 12 },
+    ]);
+    // A picture of the window, the model cut out of it, as a JPEG.
+    assert.equal(
+      JSON.parse(Buffer.from(built.picture as Uint8Array).toString()).quality,
+      90,
+    );
+  });
+
+  it("builds the parts where the assembly places them, makes the joints and sweeps them", async () => {
+    const design = path.resolve("projects", "Box.sc");
+    const kept = files();
+    const sweeps: unknown[] = [];
+    const fake = fakeLink({
+      // SolidCraft without a list of its tabs.
+      "document.list": () => {
+        throw new Error("unknown command");
+      },
+      "joint.as_built": (args) => {
+        if (args.name === "Latch") {
+          throw new Error("The latch has no axis.");
+        }
+        return null;
+      },
+      "inspect.interference": () => {
+        throw new Error("took too long");
+      },
+      "joint.sweep": (args) => {
+        sweeps.push(args);
+        if (args.joint === "Lid") {
+          return {
+            stopped_at: 80.04,
+            stopped_by: { a: "Lid:1", b: "Front:1" },
+          };
+        }
+        if (args.to === -20) {
+          throw new Error("budget");
+        }
+        return { stopped_at: 12, stopped_by: null };
+      },
+    });
+    const document = assembledBox({
+      ...LID_JOINT,
+      Drawer: {
+        kind: "slide",
+        part: "front",
+        base: "bottom",
+        from: [0, 0, 0],
+        to: [0, 1, 0],
+        min: -20,
+        max: 30,
+      },
+      Latch: {
+        kind: "hinge",
+        part: "front",
+        base: "bottom",
+        from: [0, 0, 0],
+        to: [1, 0, 0],
+        min: -10,
+        max: 10,
+      },
+      Ghost: {
+        kind: "hinge",
+        part: "ghost",
+        base: null,
+        from: [0, 0, 0],
+        to: [1, 0, 0],
+        min: 0,
+        max: 10,
+      },
+    });
+    const built = await buildInSolidcraft(
+      fake.link,
+      document,
+      options(kept, { file: design }),
+    );
+    assert.equal(built.file, design);
+    assert.equal(built.assembled, true);
+    assert.equal(built.parts, 3);
+    assert.deepEqual(built.joints, ["Lid", "Drawer"]);
+    // Without a codec, no picture.
+    assert.equal(built.picture, null);
+    // The views take the parts in the order of the assembly.
+    assert.deepEqual(
+      built.views.map((view) => view.body),
+      ["Bottom", "Front", "Lid"],
+    );
+    // The parts that stay grounded, those that move free, then a joint each.
+    const ground = fake.asked.find(
+      (each) =>
+        each.tool === "batch" &&
+        (each.args.commands as { command: string }[])[0]?.command ===
+          "occurrence.ground",
+    );
+    assert.ok(ground);
+    assert.deepEqual(
+      (ground.args.commands as { params: unknown }[]).map(
+        (each) => each.params,
+      ),
+      [
+        { occurrence: "Bottom:1", grounded: true },
+        { occurrence: "Lid:1", grounded: false },
+        { occurrence: "Front:1", grounded: false },
+      ],
+    );
+    const joints = fake.asked.filter((each) => each.tool === "joint.as_built");
+    assert.deepEqual(
+      joints.map((each) => [each.args.name, each.args.type, each.args.a]),
+      [
+        ["Lid", "revolute", "Bottom:1"],
+        ["Drawer", "slider", "Bottom:1"],
+        ["Latch", "revolute", "Bottom:1"],
+      ],
+    );
+    // Saved after the parts, and again after the joints.
+    assert.equal(fake.names().filter((step) => step === "file.save").length, 2);
+    // Each joint that SolidCraft made, swept toward each limit that isn't 0.
+    assert.deepEqual(
+      sweeps.map((each) => {
+        const sweep = each as { joint: string; to: number; against: string[] };
+        return [sweep.joint, sweep.to, sweep.against];
+      }),
+      [
+        ["Lid", 110, ["Bottom:1", "Front:1"]],
+        ["Drawer", -20, ["Bottom:1", "Lid:1"]],
+        ["Drawer", 30, ["Bottom:1", "Lid:1"]],
+      ],
+    );
+    assert.deepEqual(
+      built.problems.filter((problem) => problem.kind.startsWith("joint")),
+      [
+        { kind: "joint-left", joint: "Ghost" },
+        { kind: "joint-failed", joint: "Latch", why: "The latch has no axis." },
+        {
+          kind: "joint-blocked",
+          joint: "Lid",
+          reached: 80,
+          wanted: 110,
+          by: "Front",
+        },
+        // A sweep that failed checked nothing of its side.
+        { kind: "joint-unchecked", joint: "Drawer", reached: 0 },
+        { kind: "joint-unchecked", joint: "Drawer", reached: 12 },
+      ],
+    );
+    // SolidCraft measured no bodies: each part is missing; no overlap without its answer.
+    assert.equal(kinds(built.problems, "body-missing").length, 3);
+    assert.deepEqual(kinds(built.problems, "overlap"), []);
+  });
+
+  it("builds the placed parts without joints, and leaves the picture out where it fails", async () => {
+    const fake = fakeLink({
+      "document.list": () => ({
+        documents: [
+          { document_id: "d1", path: path.join(FOLDER, "Design.sc") },
+        ],
+      }),
+      // The old tab can't close: the build goes on.
+      "document.activate": () => {
+        throw new Error("gone");
+      },
+      // SolidCraft's window gives no picture.
+      "view.apply": () => ({
+        camera: { target: [0, 0, 0], yaw: 0, pitch: 0, distance: 1 },
+      }),
+    });
+    const built = await buildInSolidcraft(
+      fake.link,
+      assembledBox(null),
+      // A name of spaces alone gives the file a name of its own.
+      options(files(), { name: "   ", codec: fakeCodec }),
+    );
+    assert.equal(built.file, path.join(FOLDER, "Design.sc"));
+    assert.deepEqual(fake.asked[1], {
+      tool: "document.activate",
+      args: { document_id: "d1" },
+    });
+    assert.equal(built.picture, null);
+    assert.deepEqual(built.joints, []);
+    assert.equal(fake.names().includes("joint.as_built"), false);
+    assert.equal(fake.names().includes("document.close"), false);
+    assert.equal(fake.names().filter((step) => step === "file.save").length, 1);
+  });
+
+  it("says why it builds nothing: no thickness, or nothing cut out", async () => {
+    const { material: _material, ...bare } = boxDocument();
+    const fake = fakeLink();
+    await assert.rejects(
+      buildInSolidcraft(fake.link, bare, options(files())),
+      /The thickness of the material isn't known/,
+    );
+    const uncut: Document = {
+      ...boxDocument(),
+      layers: boxDocument().layers.map((layer) => ({
+        ...layer,
+        process: "engrave-vector",
+      })),
+    };
+    await assert.rejects(
+      buildInSolidcraft(fake.link, uncut, options(files())),
+      { name: "DocumentError", message: /Nothing is cut out/ },
+    );
+    // Nothing went to SolidCraft.
+    assert.deepEqual(fake.asked, []);
+  });
+});
+
+describe("the poses of a view", () => {
+  const ask = (more: Partial<ViewAsk> = {}): ViewAsk => ({
+    look: "front-right",
+    pose: {},
+    moves: [],
+    orbit: false,
+    apart: false,
+    steps: false,
+    seconds: null,
+    upTo: null,
+    focus: [],
+    ...more,
+  });
+
+  it("takes the joints by their names, min and max as far as each goes", () => {
+    assert.deepEqual(
+      viewPoses(
+        assembledBox(),
+        ask({ pose: { Lid: "max" }, moves: [{ Lid: "min" }, { Lid: 45 }] }),
+      ),
+      { pose: { Lid: 110 }, moves: [{ Lid: 0 }, { Lid: 45 }] },
+    );
+    assert.deepEqual(viewPoses(boxDocument(), ask()), { pose: {}, moves: [] });
+  });
+
+  it("names the joints there are where it doesn't know one", () => {
+    assert.throws(
+      () => viewPoses(assembledBox(), ask({ moves: [{ Door: 30 }] })),
+      {
+        name: "DocumentError",
+        message: "No joint is named Door: the joints are Lid.",
+      },
+    );
+    assert.throws(
+      () => viewPoses(boxDocument(), ask({ pose: { Lid: "max" } })),
+      /the assembly has no joints yet; set_joints gives them/,
+    );
+  });
+});
+
+describe("where the design of a project goes", () => {
+  it("lies beside the project as .sc; nowhere for a project without a file", () => {
+    assert.equal(designFile(null), null);
+    assert.equal(designFile("/a/Box.promptline"), "/a/Box.sc");
+    assert.equal(designFile("/a/Box.PROMPTLINE"), "/a/Box.sc");
+    assert.equal(designFile("/a/Box"), "/a/Box.sc");
+  });
+});
+
+describe("SolidCraft as the app uses it", () => {
+  const project = { name: "Box", file: null, library: [] };
+  const still: ViewAsk = {
+    look: "front-right",
+    pose: {},
+    moves: [],
+    orbit: false,
+    apart: false,
+    steps: false,
+    seconds: null,
+    upTo: null,
+    focus: [],
+  };
+  /** A SolidCraft that has the design of the last build open, or not. */
+  function host(
+    open: { listed: boolean | "fails"; id?: boolean } = { listed: true },
+  ) {
+    const kept = files();
+    const fake = fakeLink({
+      ...WINDOW,
+      // Each joint moves as far as it should.
+      "joint.sweep": () => ({ stopped_at: null }),
+      "document.list": () => {
+        if (open.listed === "fails") {
+          throw new Error("unknown command");
+        }
+        return {
+          documents: open.listed
+            ? [
+                {
+                  ...(open.id === false ? {} : { document_id: "d1" }),
+                  path: path.join(FOLDER, "Box.sc"),
+                },
+              ]
+            : [],
+        };
+      },
+    });
+    return {
+      fake,
+      kept,
+      host: solidcraftHost(fake.link, FOLDER, {
+        write: kept.write,
+        read: kept.readFile,
+        codec: fakeCodec,
+      }),
+    };
+  }
+
+  it("says whether SolidCraft is there, and builds in the folder of its own", async () => {
+    const { host: solid, kept } = host();
+    assert.deepEqual(await solid.status(), { installed: true, running: true });
+    const built = await solid.build(boxDocument(), project);
+    assert.equal(built.file, path.join(FOLDER, "Box.sc"));
+    assert.ok(kept.written.has(path.join(FOLDER, "part-1.svg")));
+  });
+
+  it("shows the last build where the design didn't change and SolidCraft still has it open", async () => {
+    const { host: solid, fake } = host();
+    const document = boxDocument();
+    const first = await solid.view(document, project, still);
+    assert.ok(first.built);
+    assert.equal(first.view.kind, "picture");
+    const builds = () =>
+      fake.names().filter((step) => step === "file.new").length;
+    assert.equal(builds(), 1);
+    const again = await solid.view(document, project, {
+      ...still,
+      steps: true,
+    });
+    assert.equal(again.built, null);
+    assert.equal(again.view.kind, "animation");
+    assert.equal(again.view.frames, 3);
+    assert.equal(builds(), 1);
+    // The tab of the design comes to the front.
+    assert.deepEqual(
+      fake.asked.findLast((each) => each.tool === "document.activate")?.args,
+      { document_id: "d1" },
+    );
+    // A changed design builds again.
+    const changed = await solid.view(boxDocument(), project, still);
+    assert.ok(changed.built);
+    assert.equal(builds(), 2);
+  });
+
+  it("builds again where SolidCraft no longer has the design open", async () => {
+    for (const open of [
+      { listed: false },
+      { listed: true, id: false },
+      { listed: "fails" as const },
+    ]) {
+      const { host: solid, fake } = host(open);
+      const document = boxDocument();
+      await solid.view(document, project, still);
+      const again = await solid.view(document, project, still);
+      assert.ok(again.built);
+      assert.equal(
+        fake.names().filter((step) => step === "file.new").length,
+        2,
+      );
+    }
+  });
+
+  it("refuses a view without the window of Promptline, or of too many frames", async () => {
+    const fake = fakeLink();
+    const bare = solidcraftHost(fake.link, FOLDER, {
+      write: () => {},
+      read: () => designZip(),
+    });
+    await assert.rejects(bare.view(boxDocument(), project, still), {
+      name: "DocumentError",
+      message: "This takes the window of Promptline, which draws the views.",
+    });
+    const { host: solid } = host();
+    const document = assembledBox();
+    await assert.rejects(
+      solid.view(document, project, {
+        ...still,
+        moves: Array.from({ length: 12 }, (_, at) => ({
+          Lid: at % 2 === 0 ? "max" : "min",
+        })),
+        seconds: 30,
+      }),
+      new RegExp(`A view takes at most ${MAX_FRAMES} frames`),
+    );
+    // An unknown joint is refused before anything is built.
+    const { host: unbuilt, fake: idle } = host();
+    await assert.rejects(
+      unbuilt.view(document, project, { ...still, pose: { Door: 1 } }),
+      /No joint is named Door/,
+    );
+    assert.deepEqual(idle.asked, []);
+  });
+});
+
+describe("the design read back from SolidCraft", () => {
+  /** A SolidCraft whose open tabs are those of some files, which can open more or not. */
+  function readHost(open: string[], opens = true) {
+    const fake = fakeLink({
+      ...WINDOW,
+      "document.list": () => ({
+        documents: open.map((file, at) => ({
+          document_id: `d${at + 1}`,
+          path: file,
+        })),
+      }),
+      "doc.open": (args) => {
+        if (!opens) {
+          throw new Error(`Can't open ${String(args.path)}.`);
+        }
+        open.push(args.path as string);
+        return null;
+      },
+    });
+    const kept = files();
+    return {
+      fake,
+      host: solidcraftHost(fake.link, FOLDER, {
+        write: kept.write,
+        read: kept.readFile,
+      }),
+    };
+  }
+  const saved = path.resolve("projects", "Box.sc");
+  const project = (file: string | null) => ({ file, library: [] });
+
+  it("reads the last build where SolidCraft still has it open", async () => {
+    const built = path.join(FOLDER, "Box.sc");
+    const { host, fake } = readHost([built]);
+    await host.build(boxDocument(), { name: "Box", file: null, library: [] });
+    const read = await host.readBack(boxDocument(), project(saved));
+    // SolidCraft measured no bodies: each part is gone.
+    assert.deepEqual(
+      read.parts.map((part) => [part.name, part.change]),
+      [
+        ["Bottom", "gone"],
+        ["Lid", "gone"],
+        ["Front", "gone"],
+      ],
+    );
+    assert.equal(read.thickness, 3);
+    const tail = fake.names().slice(-3);
+    assert.deepEqual(tail, [
+      "document.list",
+      "document.activate",
+      "inspect.measure",
+    ]);
+    assert.equal(fake.names().includes("doc.open"), false);
+  });
+
+  it("else reads the design beside the project, shown or opened in a new tab", async () => {
+    // The last build is no longer open, the design beside the project is.
+    const shown = readHost([saved]);
+    await shown.host.build(boxDocument(), {
+      name: "Box",
+      file: null,
+      library: [],
+    });
+    await shown.host.readBack(boxDocument(), project(saved));
+    assert.equal(shown.fake.names().includes("doc.open"), false);
+    // Not open at all: it opens in a tab of its own.
+    const closed = readHost([]);
+    await closed.host.readBack(boxDocument(), project(saved));
+    assert.deepEqual(
+      closed.fake.asked.find((each) => each.tool === "doc.open")?.args,
+      { path: saved, new_tab: true },
+    );
+    assert.equal(closed.fake.names().at(-1), "inspect.measure");
+  });
+
+  it("says where SolidCraft has no build of the design, or the design no thickness", async () => {
+    const none = readHost([]);
+    await assert.rejects(none.host.readBack(boxDocument(), project(null)), {
+      name: "DocumentError",
+      message: /SolidCraft has no build of this design/,
+    });
+    assert.deepEqual(none.fake.asked, []);
+    const unopened = readHost([], false);
+    await assert.rejects(
+      unopened.host.readBack(boxDocument(), project(saved)),
+      /SolidCraft has no build of this design/,
+    );
+    const { material: _material, ...bare } = boxDocument();
+    const thin = readHost([saved]);
+    await assert.rejects(thin.host.readBack(bare, project(saved)), {
+      name: "DocumentError",
+      message: /The design has no thickness/,
+    });
+    assert.equal(thin.fake.names().includes("inspect.measure"), false);
+  });
+});

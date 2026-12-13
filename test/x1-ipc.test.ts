@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { FoundLaser } from "../src/main/x1/discovery.ts";
 import {
   addressesOf,
+  aimIn,
   answered,
   areaIn,
   cameraIn,
@@ -210,8 +211,13 @@ function fakeLaser() {
       calls.push(["cancelMosaic"]);
     },
     // Straight at 49.31 mm where the user lets the head measure, else as given.
-    captureMeasured: async (thickness, ask, height) => {
-      calls.push(["captureMeasured", thickness, ...given(height)]);
+    captureMeasured: async (thickness, ask, height, aim) => {
+      calls.push([
+        "captureMeasured",
+        thickness,
+        ...given(height),
+        ...(aim ? [aim] : []),
+      ]);
       const allowed = await ask();
       const capture = await laser.capture(
         "far",
@@ -515,6 +521,13 @@ describe("the calls of the window to the X1", () => {
     ]) {
       assert.throws(() => pointsIn(wrong), /two numbers in mm/);
     }
+    // Where the window aims the red dot: a point, else none.
+    assert.deepEqual(aimIn([12.5, 40]), [12.5, 40]);
+    assert.equal(aimIn(null), null);
+    assert.equal(aimIn(undefined), null);
+    for (const wrong of [[1], "1,2", [1, "2"]]) {
+      assert.throws(() => aimIn(wrong), /two numbers in mm/);
+    }
   });
 
   it("find, pair and forget the X1", async () => {
@@ -672,10 +685,11 @@ describe("the calls of the window to the X1", () => {
     });
     assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
     assert.equal("heights" in (history.document.bed ?? {}), false);
-    // Measured: the photo lies at the height of its point, which the bed keeps.
+    // Measured: the photo lies at the height of its point, which the bed keeps; the
+    // red dot aims at the middle of the design that the window names.
     answer = true;
     const measured = [{ x: 5, y: 5, height: 49.31 }];
-    assert.deepEqual(await invoke("laser-capture-measured", 4), {
+    assert.deepEqual(await invoke("laser-capture-measured", 4, [120, 80]), {
       ok: true,
       value: {
         ...shot,
@@ -708,10 +722,15 @@ describe("the calls of the window to the X1", () => {
       ((await invoke("laser-capture-measured", "4")) as { ok: boolean }).ok,
       false,
     );
+    // An aim that isn't a point is refused too.
+    assert.equal(
+      ((await invoke("laser-capture-measured", 4, [1])) as { ok: boolean }).ok,
+      false,
+    );
     assert.deepEqual(calls, [
       ["captureMeasured", 4],
       ["capture", "far", 4],
-      ["captureMeasured", 4],
+      ["captureMeasured", 4, [120, 80]],
       ["capture", "far", 4, 49.31],
       ["captureMeasured", 4, 49.31],
       ["capture", "far", 4, 49.31],

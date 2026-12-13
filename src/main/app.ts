@@ -44,6 +44,7 @@ import {
   DEPTH_METHODS,
   type DepthMethod,
   type Document,
+  DocumentError,
   type Id,
   MAX_PLATES,
 } from "../shared/document/model.ts";
@@ -207,6 +208,13 @@ import { readRecipes, writeRecipes } from "./recipe-file.ts";
 import { RECOVERY_INTERVAL, recoveryFile, recoveryKeeper } from "./recovery.ts";
 import { reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
+import {
+  designFile,
+  type SolidcraftHost,
+  type ViewAsk,
+} from "./solidcraft/build.ts";
+import { solidcraftHandlers } from "./solidcraft/ipc.ts";
+import { keptView } from "./solidcraft/views.ts";
 import { TemplateLibrary } from "./templates.ts";
 import {
   appUpdates,
@@ -222,6 +230,7 @@ import {
   writePlacement,
 } from "./window-state.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
+import { writtenFiles } from "./written-files.ts";
 import { laserHandlers } from "./x1/ipc.ts";
 import type { Laser } from "./x1/laser.ts";
 import { type LiveHost, liveHandlers } from "./x1/live-ipc.ts";
@@ -266,6 +275,8 @@ export interface AppPaths {
   window?: string;
   /** The file of the projects opened last; without it, they stay in memory. */
   recent?: string;
+  /** The file of the files written for xTool Studio beside the projects; without it, they stay in memory. */
+  written?: string;
   /** The file of the recipes of the chat; without it, they stay in memory. */
   recipes?: string;
   /** The folder of the user's templates; without it, they stay in memory. */
@@ -374,6 +385,7 @@ export function fileMenu(
   prepareOrder?: () => void,
   showPhone?: () => void,
   showMaterials?: () => void,
+  buildIn3d?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   const files = recent?.files ?? [];
   const labels = recentLabels(files);
@@ -439,6 +451,9 @@ export function fileMenu(
       label: text("xtool.save"),
       click: () => run("save-xtool"),
     },
+    ...(buildIn3d
+      ? [{ label: text("solidcraft.menu"), click: buildIn3d }]
+      : []),
     ...(prepareOrder
       ? [{ label: text("order.menu"), click: prepareOrder }]
       : []),
@@ -482,6 +497,7 @@ export function appMenu(
   prepareOrder?: () => void,
   showPhone?: () => void,
   showMaterials?: () => void,
+  buildIn3d?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     ...fileMenu(
@@ -492,6 +508,7 @@ export function appMenu(
       prepareOrder,
       showPhone,
       showMaterials,
+      buildIn3d,
     ),
     { type: "separator" },
     {
@@ -524,6 +541,7 @@ export function menuBar(
   prepareOrder?: () => void,
   showPhone?: () => void,
   showMaterials?: () => void,
+  buildIn3d?: () => void,
 ): Electron.MenuItemConstructorOptions[] {
   return [
     {
@@ -560,6 +578,7 @@ export function menuBar(
           prepareOrder,
           showPhone,
           showMaterials,
+          buildIn3d,
         ),
         { type: "separator" },
         // Cmd+W closes the tab; the window closes with Shift.
@@ -762,6 +781,8 @@ export function startApp(
     Printer,
     "status" | "discover" | "pair" | "forget" | "board" | "lastScan" | "picture"
   >,
+  // SolidCraft, which builds the design in 3D in its window; none in most tests.
+  solid?: SolidcraftHost,
 ): void {
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
@@ -948,8 +969,10 @@ export function startApp(
   });
 
   void app.whenReady().then(() => {
+    // Nothing but full screen, which the live picture of the sheet asks for.
     session.defaultSession.setPermissionRequestHandler(
-      (_contents, _permission, callback) => callback(false),
+      (_contents, permission, callback) =>
+        callback(permission === "fullscreen"),
     );
     protocol.handle(SCHEME, (request) => {
       const file = resolveAppFile(paths.renderer, request.url);
@@ -1391,6 +1414,74 @@ export function startApp(
           return modulesOf(settings);
         },
       },
+      // The design in 3D in SolidCraft's window, saved beside the project.
+      ...(solid
+        ? {
+            solidcraft: {
+              // Saved first, so that the model takes the name that the user gave it.
+              build: async (document: Document) => {
+                const file = designFile(await savedFirst());
+                return solid.build(document, {
+                  name: opened.name,
+                  file,
+                  library: materials.list(),
+                });
+              },
+              readBack: (document: Document) =>
+                solid.readBack(document, {
+                  file: designFile(opened.file),
+                  library: materials.list(),
+                }),
+              // A view of the model in the chat of each window and of the phone: kept
+              // as a file, by its key, with a small preview, as a slideshow's pictures.
+              view: async (document: Document, ask: ViewAsk, title: string) => {
+                const design = designFile(await savedFirst());
+                const shown = await solid.view(
+                  document,
+                  {
+                    name: opened.name,
+                    file: design,
+                    library: materials.list(),
+                  },
+                  ask,
+                );
+                const { file, still } = keptView(shown.view);
+                attached.add(file);
+                attached.add(still);
+                const small = shrink(shown.view.still, SLIDE_PIXELS);
+                const picture = {
+                  path: file,
+                  key: fileKey(shown.view.bytes),
+                  ...(small
+                    ? {
+                        thumb: `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`,
+                      }
+                    : {}),
+                };
+                chatLog = logged(chatLog, {
+                  type: "views",
+                  title,
+                  pictures: [picture],
+                });
+                const type =
+                  shown.view.kind === "picture" ? "image/jpeg" : "image/gif";
+                for (const window of BrowserWindow.getAllWindows()) {
+                  window.webContents.send("chat-event", {
+                    type: "views",
+                    title,
+                    pictures: [
+                      {
+                        ...picture,
+                        url: `data:${type};base64,${Buffer.from(shown.view.bytes).toString("base64")}`,
+                      },
+                    ],
+                  });
+                }
+                return { ...shown, file, still };
+              },
+            },
+          }
+        : {}),
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
@@ -2104,6 +2195,25 @@ export function startApp(
           () => opened.plate,
         )
       : null;
+    // SolidCraft, which builds the design of the tab that shows in 3D.
+    if (solid) {
+      solidcraftHandlers(
+        ipcMain,
+        solid,
+        async () => {
+          const file = await opened.saveFirst(text("solidcraft.saveFirst"));
+          return file
+            ? {
+                document: history.document,
+                name: opened.name,
+                file: designFile(file),
+              }
+            : null;
+        },
+        () => materials.list(),
+        () => text,
+      );
+    }
     // The user's C1: found, paired by its button, and its last scan of the mat.
     if (cutter) {
       cutterHandlers(
@@ -2609,12 +2719,25 @@ export function startApp(
       pageKerf(askGeometry),
       (file) =>
         openInXtool(file, platform, environment, existsSync, launchDetached),
-      null,
       paths.sample ?? null,
       work,
     );
     project.modules = () => modulesOf(settings);
+    if (paths.written) {
+      project.written = writtenFiles(paths.written);
+    }
     const opened = project;
+    // The file of the project, saved first where it has none, for a model of SolidCraft
+    // that goes beside it; an error for the agent where the user cancels.
+    const savedFirst = async (): Promise<string> => {
+      const file = await opened.saveFirst(text("solidcraft.saveFirst"));
+      if (!file) {
+        throw new DocumentError(
+          "The project has no file, and the user didn't save it: the 3D model goes beside the project, so ask the user to save it first.",
+        );
+      }
+      return file;
+    };
     // Each document in a tab: a new one, one opened and the sample come in a tab of
     // their own, unless the tab worked on is new as it began; an agent at work keeps
     // its tab.
@@ -2869,6 +2992,9 @@ export function startApp(
           () => window?.webContents.send("menu-command", "prepare-order"),
           () => window?.webContents.send("menu-command", "phone"),
           () => window?.webContents.send("menu-command", "materials"),
+          solid
+            ? () => window?.webContents.send("menu-command", "solidcraft")
+            : undefined,
         ),
       ).popup({
         ...(window ? { window } : {}),
@@ -2922,6 +3048,13 @@ export function startApp(
                     "menu-command",
                     "materials",
                   ),
+                solid
+                  ? () =>
+                      BrowserWindow.getFocusedWindow()?.webContents.send(
+                        "menu-command",
+                        "solidcraft",
+                      )
+                  : undefined,
               ),
             )
           : null,

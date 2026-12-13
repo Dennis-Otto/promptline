@@ -276,6 +276,12 @@ const EN = {
   "chat.tool.measure_height": "Measure the height with the red dot",
   "chat.tool.fetch_c1_scan": "Fetch the scan of the C1",
   "chat.tool.fetch_o1_scan": "Fetch the scan of the O1's board",
+  "chat.tool.list_parts": "List the parts",
+  "chat.tool.place_parts": "Place parts in 3D",
+  "chat.tool.build_in_solidcraft": "Build in SolidCraft",
+  "chat.tool.set_joints": "Set the joints in 3D",
+  "chat.tool.show_3d": "Show in 3D",
+  "chat.tool.read_from_solidcraft": "Read back from SolidCraft",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
   "chat.tool.cut_scan": "Cut around the print on the scan",
@@ -733,6 +739,9 @@ const EN = {
   "order.savedOne": "Saved: 1 file of xTool Studio. The folder opens.",
   "order.folder": "Choose a Folder for the xTool Files",
   "order.plateFile": "{name} – plate {at} of {of}",
+  "xtool.saveFirst":
+    "Save the project first: the file for xTool Studio goes beside it",
+  "solidcraft.saveFirst": "Save the project first: the 3D model goes beside it",
   "order.toPlates": "Put on the Plates",
   "order.toPlatesHint":
     "Lays the copies onto the plates of the drawing in place of the design, to laser plate by plate; Undo takes it back.",
@@ -948,6 +957,8 @@ const EN = {
   "plates.plate": "Plate {at}",
   "plates.named": "Plate {at} · {name}",
   "plates.rename": "Name of plate {at}",
+  "plates.tag":
+    "Makes plate {at} the one shown, which xTool Studio opens. A double click names it.",
   "plates.namePlaceholder": "Plate {at}: a name, such as Oak",
   "plates.summary": "{count} part(s) · {time}",
   "plates.empty": "empty",
@@ -1716,6 +1727,68 @@ const EN = {
   "file.export": "Export…",
   "xtool.open": "Open in xTool Studio",
   "xtool.save": "Save xTool Files…",
+  "chat.view": "View {number}: {title}",
+  "chat.tempo": "Speed",
+  "chat.tempoFactor": "{factor}×",
+  "chat.play": "Play",
+  "chat.pause": "Pause",
+  "solidcraft.menu": "Build in SolidCraft (3D)",
+  "solidcraft.missing": "SolidCraft isn't installed",
+  "solidcraft.missingDetail":
+    "Promptline builds the design in 3D in SolidCraft, the open CAD app. Install SolidCraft, then choose Build in SolidCraft again.",
+  "solidcraft.failed": "SolidCraft didn't build the design",
+  "solidcraft.refused":
+    "SolidCraft built {parts} parts, but not these: {names}.",
+  "solidcraft.checked": "The 3D model differs from the plates",
+  "solidcraft.problem.body-missing":
+    "{part}: SolidCraft didn't build this part.",
+  "solidcraft.problem.body-volume":
+    "{part}: its volume is {actual} mm³, the plate gives {expected} mm³.",
+  "solidcraft.problem.body-place":
+    "{part}: it doesn't lie where it was placed.",
+  "solidcraft.problem.body-shape":
+    "{part}: its outline is mirrored or turned against the plate.",
+  "solidcraft.problem.picture-missing":
+    "{part}: the picture {picture} is missing.",
+  "solidcraft.problem.picture-type":
+    "{part}: SolidCraft takes only PNG and JPEG pictures, not {picture}.",
+  "solidcraft.problem.picture-place":
+    "{part}: the picture {picture} doesn't lie where the plate has it.",
+  "solidcraft.problem.picture-side":
+    "{part}: the picture {picture} lies on the wrong face.",
+  "solidcraft.problem.picture-size":
+    "{part}: the picture {picture} has another size than on the plate.",
+  "solidcraft.problem.picture-turned":
+    "{part}: the picture {picture} is turned by {degrees}° or mirrored against the plate.",
+  "solidcraft.problem.loose-marks":
+    "Plate {plate}: {count} engravings lie on no built part, as on a back that no part takes yet.",
+  "solidcraft.problem.side-in":
+    "{part}: its engraved side faces in, but the plate {plateName} says outside.",
+  "solidcraft.problem.side-out":
+    "{part}: its engraved side faces out, but the plate {plateName} says inside.",
+  "solidcraft.problem.side-odd":
+    "{part}: its engraving faces the other way than those of the other parts: it is likely turned over.",
+  "solidcraft.problem.overlap":
+    "{a} and {b} run into each other by {volume} mm³.",
+  "solidcraft.problem.fit-empty":
+    "{part}: {length} mm of its slots stay empty, as no finger goes in: it lies turned, mirrored, the wrong way up or in the wrong place.",
+  "solidcraft.problem.fit-inside":
+    "{part}: {length} mm of its fingers and edges lie inside another part.",
+  "solidcraft.problem.below-floor":
+    "{part}: it reaches {length} mm below the floor.",
+  "solidcraft.problem.floating": "{part}: it touches no other part.",
+  "solidcraft.problem.mark-upside-down":
+    "{part}: engravings stand on their heads ({marks}): the wall is turned upside down.",
+  "solidcraft.problem.mark-sideways":
+    "{part}: engravings lie on their sides ({marks}): the wall is turned by 90°.",
+  "solidcraft.problem.joint-left":
+    "The joint {joint} stays out: its parts aren't both placed.",
+  "solidcraft.problem.joint-failed":
+    "SolidCraft didn't make the joint {joint}: {why}",
+  "solidcraft.problem.joint-blocked":
+    "The joint {joint} moves only to {reached} instead of {wanted}: then it runs into {by}.",
+  "solidcraft.problem.joint-unchecked":
+    "The joint {joint} was checked only up to {reached}: SolidCraft took too long for the rest.",
   "laser.open": "xTool devices",
   "laser.menu": "xTool Devices…",
   "laser.title": "xTool devices",
@@ -1826,6 +1899,14 @@ const EN = {
   "live.again": "Try again",
   "live.stop": "Stop the live video",
   "live.still": "Still · tap for live video",
+  "live.zoom": "Zoom",
+  "live.zoomIn": "Zoom in",
+  "live.zoomOut": "Zoom out",
+  "live.zoomFit": "Fit the picture",
+  "live.zoomHint":
+    "Live picture: scroll or pinch to zoom, drag to move, double-click to zoom in or fit; keys + − 0 and the arrows",
+  "live.full": "Full screen",
+  "live.fullExit": "Exit full screen",
   "phone.liveTab": "Live",
   "phone.liveTitle": "Live video",
   "phone.livePip": "Picture in Picture",
@@ -1942,7 +2023,7 @@ const EN = {
   "laser.measureFailed": "Nothing was measured: {problem}",
   "laser.captureMeasured": "Photo with Height",
   "laser.captureMeasuredHint":
-    "Takes a photo with the overview camera, measures the height of the largest piece with the red dot once you allow it, and lays the photo at that height, as xTool Studio does.",
+    "Takes a photo with the overview camera, measures the height with the red dot once you allow it, at the middle of your design where it lies on the material, else at the middle of the largest piece, and lays the photo at that height, as xTool Studio does.",
   "laser.capturingMeasured": "Taking the photo and measuring …",
   "laser.mosaicHint":
     "Detail photo: the close camera photographs the selection, else the largest piece, else the whole bed, part by part as the head moves, sharper than the overview camera.",
@@ -2242,6 +2323,8 @@ const EN = {
   "words.cut-order": "sequence, optimise",
   "words.devices": "laser, X1, C1, camera, machine",
   "words.materials": "material, library, wood, acrylic",
+  "words.solidcraft":
+    "3D, SolidCraft, CAD, assembly, assemble, model, hinge, mechanism",
   "words.prepare-order": "order, csv, plates, quantity",
   "words.duplicate": "copy",
   "words.delete": "remove, erase",
@@ -2783,6 +2866,12 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.measure_height": "Höhe mit dem roten Punkt messen",
   "chat.tool.fetch_c1_scan": "Scan des C1 holen",
   "chat.tool.fetch_o1_scan": "Scan der Platte des O1 holen",
+  "chat.tool.list_parts": "Teile auflisten",
+  "chat.tool.place_parts": "Teile in 3D platzieren",
+  "chat.tool.build_in_solidcraft": "In SolidCraft bauen",
+  "chat.tool.set_joints": "Gelenke in 3D festlegen",
+  "chat.tool.show_3d": "In 3D zeigen",
+  "chat.tool.read_from_solidcraft": "Aus SolidCraft zurücklesen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
   "chat.tool.cut_scan": "Um den Druck des Scans schneiden",
@@ -3240,6 +3329,10 @@ const DE: Record<MessageKey, string> = {
     "Gespeichert: 1 Datei für xTool Studio. Der Ordner öffnet sich.",
   "order.folder": "Ordner für die xTool-Dateien wählen",
   "order.plateFile": "{name} – Platte {at} von {of}",
+  "xtool.saveFirst":
+    "Speichere das Projekt zuerst: Die Datei für xTool Studio kommt daneben",
+  "solidcraft.saveFirst":
+    "Speichere das Projekt zuerst: Das 3D-Modell kommt daneben",
   "order.toPlates": "Als Platten übernehmen",
   "order.toPlatesHint":
     "Legt die Kopien statt des Entwurfs auf die Platten der Zeichnung, um Platte für Platte zu lasern; Rückgängig nimmt es zurück.",
@@ -3461,6 +3554,8 @@ const DE: Record<MessageKey, string> = {
   "plates.plate": "Platte {at}",
   "plates.named": "Platte {at} · {name}",
   "plates.rename": "Name von Platte {at}",
+  "plates.tag":
+    "Macht Platte {at} zur aktiven Platte, die xTool Studio öffnet. Ein Doppelklick benennt sie.",
   "plates.namePlaceholder": "Platte {at}: ein Name, etwa Eiche",
   "plates.summary": "{count} Teil(e) · {time}",
   "plates.empty": "leer",
@@ -4240,6 +4335,67 @@ const DE: Record<MessageKey, string> = {
   "file.export": "Exportieren …",
   "xtool.open": "In xTool Studio öffnen",
   "xtool.save": "xTool-Dateien speichern …",
+  "chat.view": "Ansicht {number}: {title}",
+  "chat.tempo": "Tempo",
+  "chat.tempoFactor": "{factor}×",
+  "chat.play": "Abspielen",
+  "chat.pause": "Anhalten",
+  "solidcraft.menu": "In SolidCraft bauen (3D)",
+  "solidcraft.missing": "SolidCraft ist nicht installiert",
+  "solidcraft.missingDetail":
+    "Promptline baut die Zeichnung in SolidCraft in 3D, dem offenen CAD-Programm. Installiere SolidCraft und wähle dann noch einmal In SolidCraft bauen.",
+  "solidcraft.failed": "SolidCraft hat die Zeichnung nicht gebaut",
+  "solidcraft.refused":
+    "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
+  "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",
+  "solidcraft.problem.body-missing":
+    "{part}: SolidCraft hat dieses Teil nicht gebaut.",
+  "solidcraft.problem.body-volume":
+    "{part}: Das Volumen ist {actual} mm³, laut Platte {expected} mm³.",
+  "solidcraft.problem.body-place":
+    "{part}: Das Teil liegt nicht dort, wo es platziert wurde.",
+  "solidcraft.problem.body-shape":
+    "{part}: Die Kontur ist gegenüber der Platte gespiegelt oder gedreht.",
+  "solidcraft.problem.picture-missing": "{part}: Das Bild {picture} fehlt.",
+  "solidcraft.problem.picture-type":
+    "{part}: SolidCraft nimmt nur PNG- und JPEG-Bilder, {picture} nicht.",
+  "solidcraft.problem.picture-place":
+    "{part}: Das Bild {picture} liegt nicht dort, wo es auf der Platte liegt.",
+  "solidcraft.problem.picture-side":
+    "{part}: Das Bild {picture} liegt auf der falschen Fläche.",
+  "solidcraft.problem.picture-size":
+    "{part}: Das Bild {picture} hat eine andere Größe als auf der Platte.",
+  "solidcraft.problem.picture-turned":
+    "{part}: Das Bild {picture} ist gegenüber der Platte um {degrees}° gedreht oder gespiegelt.",
+  "solidcraft.problem.loose-marks":
+    "Platte {plate}: {count} Gravuren liegen auf keinem gebauten Teil, etwa auf einer Rückseite, die noch keinem Teil zugeordnet ist.",
+  "solidcraft.problem.side-in":
+    "{part}: Die gravierte Seite zeigt nach innen, laut Platte „{plateName}“ gehört sie nach außen.",
+  "solidcraft.problem.side-out":
+    "{part}: Die gravierte Seite zeigt nach außen, laut Platte „{plateName}“ gehört sie nach innen.",
+  "solidcraft.problem.side-odd":
+    "{part}: Seine Gravur zeigt in die andere Richtung als die der übrigen Teile: Es ist vermutlich gespiegelt eingebaut.",
+  "solidcraft.problem.overlap":
+    "{a} und {b} überschneiden sich um {volume} mm³.",
+  "solidcraft.problem.fit-empty":
+    "{part}: {length} mm seiner Schlitze bleiben leer, keine Zinke greift hinein: Das Teil ist verdreht, gespiegelt, falsch herum oder am falschen Platz.",
+  "solidcraft.problem.fit-inside":
+    "{part}: {length} mm seiner Zinken und Kanten stecken in einem anderen Teil.",
+  "solidcraft.problem.below-floor":
+    "{part}: Das Teil ragt {length} mm unter den Boden.",
+  "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
+  "solidcraft.problem.mark-upside-down":
+    "{part}: Gravuren stehen auf dem Kopf ({marks}): Die Wand ist verkehrt herum eingebaut.",
+  "solidcraft.problem.mark-sideways":
+    "{part}: Gravuren liegen quer ({marks}): Die Wand ist um 90° verdreht.",
+  "solidcraft.problem.joint-left":
+    "Das Gelenk {joint} fehlt: Seine Teile sind nicht beide platziert.",
+  "solidcraft.problem.joint-failed":
+    "SolidCraft hat das Gelenk {joint} nicht angelegt: {why}",
+  "solidcraft.problem.joint-blocked":
+    "Das Gelenk {joint} bewegt sich nur bis {reached} statt bis {wanted}: Dann stößt es an {by}.",
+  "solidcraft.problem.joint-unchecked":
+    "Das Gelenk {joint} ließ sich nur bis {reached} prüfen: Für den Rest brauchte SolidCraft zu lange.",
   "laser.open": "xTool-Geräte",
   "laser.menu": "xTool-Geräte …",
   "laser.title": "xTool-Geräte",
@@ -4351,6 +4507,14 @@ const DE: Record<MessageKey, string> = {
   "live.again": "Erneut versuchen",
   "live.stop": "Livebild beenden",
   "live.still": "Standbild · tippen für Livebild",
+  "live.zoom": "Zoom",
+  "live.zoomIn": "Vergrößern",
+  "live.zoomOut": "Verkleinern",
+  "live.zoomFit": "Bild einpassen",
+  "live.zoomHint":
+    "Livebild: Mausrad oder Pinch zoomt, Ziehen verschiebt, Doppelklick vergrößert oder passt ein; Tasten + − 0 und die Pfeile",
+  "live.full": "Vollbild",
+  "live.fullExit": "Vollbild beenden",
   "phone.liveTab": "Live",
   "phone.liveTitle": "Livebild",
   "phone.livePip": "Bild im Bild",
@@ -4468,7 +4632,7 @@ const DE: Record<MessageKey, string> = {
   "laser.measureFailed": "Nichts wurde gemessen: {problem}",
   "laser.captureMeasured": "Foto mit Höhe",
   "laser.captureMeasuredHint":
-    "Nimmt ein Foto mit der Übersichtskamera auf, misst die Höhe des größten Stücks mit dem roten Punkt, sobald du es erlaubst, und legt das Foto auf diese Höhe, wie xTool Studio.",
+    "Nimmt ein Foto mit der Übersichtskamera auf, misst die Höhe mit dem roten Punkt, sobald du es erlaubst, in der Mitte deines Designs, wo es auf dem Material liegt, sonst in der Mitte des größten Stücks, und legt das Foto auf diese Höhe, wie xTool Studio.",
   "laser.capturingMeasured": "Nehme das Foto auf und messe …",
   "laser.mosaicHint":
     "Detailfoto: Die Nahkamera fotografiert die Auswahl, sonst das größte Stück, sonst das ganze Bett, Teil für Teil, während der Kopf fährt – schärfer als die Übersichtskamera.",
@@ -4773,6 +4937,8 @@ const DE: Record<MessageKey, string> = {
   "words.cut-order": "Reihenfolge, optimieren",
   "words.devices": "Laser, Gerät, Maschine, Kamera",
   "words.materials": "Material, Bibliothek, Holz, Acryl",
+  "words.solidcraft":
+    "3D, SolidCraft, CAD, Zusammenbau, zusammenbauen, Modell, Scharnier, Mechanik",
   "words.prepare-order": "Bestellung, CSV, Platten, Menge",
   "words.duplicate": "kopieren, verdoppeln",
   "words.delete": "entfernen, löschen",

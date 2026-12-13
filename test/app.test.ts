@@ -387,19 +387,22 @@ describe("startApp", () => {
     assert.equal(fake.calls.includes("update"), false);
   });
 
-  it("denies every permission, every new window and every navigation away", async () => {
+  it("denies every permission but full screen, every new window and every navigation away", async () => {
     const fake = fakeElectron(false);
     startApp(fake.electron, paths, "linux", undefined, fake.mcp);
     await fake.becomeReady();
     const answers: boolean[] = [];
-    fake.permission()?.(
-      ...([
-        null,
-        "camera",
-        (allowed: boolean) => answers.push(allowed),
-      ] as never[]),
-    );
-    assert.deepEqual(answers, [false]);
+    for (const permission of ["camera", "fullscreen", "openExternal"]) {
+      fake.permission()?.(
+        ...([
+          null,
+          permission,
+          (allowed: boolean) => answers.push(allowed),
+        ] as never[]),
+      );
+    }
+    // The live picture of the sheet goes full screen.
+    assert.deepEqual(answers, [false, true, false]);
 
     fake.appListeners.get("web-contents-created")?.(
       ...([{}, fake.contents] as never[]),
@@ -5535,6 +5538,20 @@ describe("the files of an order", () => {
     assert.equal(await call("plate", "one"), 0);
     assert.equal(typeof (await fake.served[0]?.openInXtool?.(0)), "boolean");
     assert.equal(fake.served[0]?.shownPlate?.(), 0);
+    // Saved first where the user chooses, the file for xTool Studio lies beside the
+    // project; xTool Studio isn't installed in this environment, so nothing opens.
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Box.promptline"),
+      });
+    assert.equal(await fake.served[0]?.openInXtool?.(0), false);
+    assert.ok(readdirSync(folder).includes("Box.promptline"));
+    assert.ok(
+      readdirSync(folder).some(
+        (name) => name.startsWith("Box") && name.endsWith(".xs"),
+      ),
+    );
     // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
     fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
     const items = fake.menus.at(-1)?.template as {

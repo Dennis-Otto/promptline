@@ -10,9 +10,12 @@ import {
   MAX_PLATE_NAME,
   MAX_PLATES,
   PLATE_SPACE,
+  plateCorner,
   plateNameOf,
   plateNamesProblem,
+  plateSpaces,
   platesProblem,
+  platesSize,
   tidyPlateName,
 } from "../src/shared/document/model.ts";
 import { nestEdit } from "../src/shared/document/nest.ts";
@@ -23,7 +26,7 @@ import {
 } from "../src/shared/document/operations.ts";
 import {
   addPlateEdit,
-  movedAcross,
+  movedBy,
   type Nest,
   type NestSteps,
   namePlateEdit,
@@ -31,13 +34,14 @@ import {
   plateAt,
   plateDocument,
   plateLeft,
+  plateMiddle,
   plateNestEdit,
   plateNestSteps,
   plateObjects,
   plateOf,
-  plateStride,
   plateSummaries,
   platesOf,
+  plateTop,
   removePlateEdit,
 } from "../src/shared/document/plates.ts";
 import {
@@ -91,6 +95,30 @@ const STRIDE = 100 + PLATE_SPACE;
 const byBoxes: Nest = (document, ids) =>
   nestEdit(document, ids, (object) => boxOf(object), 2, false, false);
 
+describe("the middle of the design on a plate", () => {
+  it("is the middle of the box around what the laser makes there, on the plate", () => {
+    // Two squares on the second plate, the fourth plate under the first.
+    const drawing = board(
+      [
+        square("left", STRIDE + 10, 10, 20),
+        square("right", STRIDE + 50, 40, 20),
+        square("below", 30, 100 + 2 * PLATE_SPACE + 30, 10),
+        { ...square("guide", STRIDE + 90, 90, 5), helper: true } as DrawObject,
+      ],
+      4,
+    );
+    assert.deepEqual(plateMiddle(drawing, 1), [40, 35]);
+    assert.deepEqual(plateMiddle(drawing, 3), [35, 35]);
+    // An empty plate has none, nor one whose objects are hidden.
+    assert.equal(plateMiddle(drawing, 2), null);
+    const layer = drawing.layers[0]?.id as string;
+    const hidden = applyAll(drawing, [
+      { type: "update-layer", id: layer, patch: { visible: false } },
+    ]).document;
+    assert.equal(plateMiddle(hidden, 1), null);
+  });
+});
+
 describe("the plates of a drawing", () => {
   it("are a whole number from 1 to 50, which the document keeps without one", () => {
     assert.equal(platesProblem(1), null);
@@ -119,19 +147,44 @@ describe("the plates of a drawing", () => {
     );
   });
 
-  it("lie side by side, each taking half of the space beside it", () => {
+  it("lie in rows of three, each taking half of the space around it", () => {
     const three = board([], 3);
     assert.equal(platesOf(board([])), 1);
     assert.equal(platesOf(three), 3);
-    assert.equal(plateStride(three), STRIDE);
     assert.equal(plateLeft(three, 2), 2 * STRIDE);
-    assert.equal(plateAt(three, -50), 0);
-    assert.equal(plateAt(three, 100 + PLATE_SPACE / 2 - 0.01), 0);
-    assert.equal(plateAt(three, 100 + PLATE_SPACE / 2), 1);
-    assert.equal(plateAt(three, 2 * STRIDE + 50), 2);
+    assert.equal(plateTop(three, 2), 0);
+    assert.equal(plateAt(three, -50, -50), 0);
+    assert.equal(plateAt(three, 100 + PLATE_SPACE / 2 - 0.01, 50), 0);
+    assert.equal(plateAt(three, 100 + PLATE_SPACE / 2, 50), 1);
+    assert.equal(plateAt(three, 2 * STRIDE + 50, 50), 2);
     // Past the last plate is the last plate, and one plate takes everything.
-    assert.equal(plateAt(three, 10 * STRIDE), 2);
-    assert.equal(plateAt(board([]), 10 * STRIDE), 0);
+    assert.equal(plateAt(three, 10 * STRIDE, 500), 2);
+    assert.equal(plateAt(board([]), 10 * STRIDE, 500), 0);
+    // The fourth begins the next row, under the first, the space between the rows
+    // twice that beside them on a small board; the empty places after the last plate
+    // in its row are the last plate's.
+    const four = board([], 4);
+    assert.equal(plateLeft(four, 3), 0);
+    assert.equal(plateTop(four, 3), 100 + 2 * PLATE_SPACE);
+    assert.equal(plateAt(four, 50, 100 + PLATE_SPACE - 0.01), 0);
+    assert.equal(plateAt(four, 50, 100 + PLATE_SPACE), 3);
+    assert.equal(plateAt(four, 2 * STRIDE + 50, 150), 3);
+    assert.equal(plateAt(four, 2 * STRIDE + 50, 50), 2);
+    assert.deepEqual(platesSize(four.artboard, 4), {
+      width: 3 * STRIDE - PLATE_SPACE,
+      height: 2 * 100 + 2 * PLATE_SPACE,
+    });
+    assert.deepEqual(platesSize(four.artboard, 2), {
+      width: 2 * STRIDE - PLATE_SPACE,
+      height: 100,
+    });
+    // On the bed of an X1 the spaces grow with the plate, to round millimetres: a
+    // tenth of its width beside, a fifth of its height under.
+    assert.deepEqual(plateSpaces({ width: 430, height: 390 }), {
+      across: 45,
+      down: 80,
+    });
+    assert.deepEqual(plateCorner({ width: 430, height: 390 }, 4), [475, 470]);
   });
 
   it("hold the objects whose middle lies on them, a text without letters by its origin", () => {
@@ -195,7 +248,7 @@ describe("the plates of a drawing", () => {
       false,
     );
     // An object that isn't there moves nowhere.
-    assert.deepEqual(movedAcross(drawing, ["gone"], 5), []);
+    assert.deepEqual(movedBy(drawing, ["gone"], 5, 0), []);
   });
 
   it("tell how many objects each holds and how long the laser runs it", () => {
@@ -552,15 +605,15 @@ describe("plates beside the rest of the drawing", () => {
         },
       ],
     ).document;
-    const [a, b] = movedAcross(drawing, ["a", "b"], STRIDE) as Extract<
+    const [a, b] = movedBy(drawing, ["a", "b"], STRIDE, 140) as Extract<
       Operation,
       { type: "update-object" }
     >[];
     assert.deepEqual(a?.patch, {
-      transform: [1, 0, 0, 1, STRIDE, 0],
-      formulas: { y: "5" },
+      transform: [1, 0, 0, 1, STRIDE, 140],
+      formulas: {},
     });
-    assert.deepEqual(b?.patch, { transform: [1, 0, 0, 1, STRIDE, 20] });
+    assert.deepEqual(b?.patch, { transform: [1, 0, 0, 1, STRIDE, 160] });
   });
 
   it("aren't added while variants lie where they would, and variants want one plate", () => {
@@ -845,7 +898,8 @@ describe("nesting onto plates way by way", () => {
     const drawing = board(
       [
         square("third", 2 * STRIDE + 10, 10, 20),
-        square("fourth", 3 * STRIDE + 10, 10, 20),
+        // The fourth plate begins the second row, under the first.
+        square("fourth", 10, 100 + 2 * PLATE_SPACE + 10, 20),
       ],
       4,
     );

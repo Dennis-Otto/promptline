@@ -5,6 +5,7 @@
  * operations.ts makes a new one.
  */
 
+import type { Assembly } from "./assembly.ts";
 import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
 import { type Code, codeProblem } from "./code-spec.ts";
@@ -28,8 +29,11 @@ import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
 
-/** The version of the format of a document, which the project file names. */
-export const FORMAT_VERSION = 1;
+/**
+ * The version of the format of a document, which the project file names: 2 since the
+ * plates lie in rows of PLATE_COLUMNS, 1 while they lay side by side in one row.
+ */
+export const FORMAT_VERSION = 2;
 
 /** An id of a layer or an object, unique within its document. */
 export type Id = string;
@@ -449,8 +453,8 @@ export interface Document {
   readonly material?: DocumentMaterial;
   /**
    * How many plates of the size of the artboard the drawing takes, side by side from the
-   * artboard to the right, PLATE_SPACE apart: an object belongs to the plate that it lies
-   * on, and the laser runs one plate after the other. One where it says none.
+   * artboard in rows of PLATE_COLUMNS (plateCorner): an object belongs to the plate that
+   * it lies on, and the laser runs one plate after the other. One where it says none.
    */
   readonly plates?: number;
   /**
@@ -461,6 +465,11 @@ export interface Document {
   readonly plateNames?: readonly string[];
   /** What the check of the design keeps with it; a document of an older Promptline has none. */
   readonly check?: CheckMarks;
+  /**
+   * How the parts go together in 3D, as SolidCraft builds them; none until the chat or
+   * the user places a part.
+   */
+  readonly assembly?: Assembly;
 }
 
 /**
@@ -530,8 +539,85 @@ export function documentMaterialProblem(material: unknown): string | null {
 /** The most plates that a document lays out. */
 export const MAX_PLATES = 50;
 
-/** The space between the plates side by side on the canvas, in mm. */
+/**
+ * The plates in a row on the canvas: the plates lie in rows of three, from the
+ * artboard to the right and then on in the row under it, so that many plates still
+ * show large enough beside each other, each with its whole name over it.
+ */
+export const PLATE_COLUMNS = 3;
+
+/** The least space between two plates side by side, in mm. */
 export const PLATE_SPACE = 20;
+
+/** The size of a plate, which is that of the artboard, in mm. */
+export interface PlateSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A length rounded to 5 mm, so that the plates lie on round places. */
+function roundFive(length: number): number {
+  return Math.round(length / 5) * 5;
+}
+
+/**
+ * The space between plates, in mm: across, between two side by side, a tenth of the
+ * width of a plate; down, between two rows, a fifth of its height, which holds the
+ * names of the plates of the row below; each at least PLATE_SPACE, and twice that down.
+ */
+export function plateSpaces(size: PlateSize): {
+  readonly across: number;
+  readonly down: number;
+} {
+  return {
+    across: Math.max(PLATE_SPACE, roundFive(size.width / 10)),
+    down: Math.max(2 * PLATE_SPACE, roundFive(size.height / 5)),
+  };
+}
+
+/** The left and top edge of a plate, counted from 0, on the canvas, in mm. */
+export function plateCorner(
+  size: PlateSize,
+  at: number,
+): readonly [number, number] {
+  const { across, down } = plateSpaces(size);
+  return [
+    (at % PLATE_COLUMNS) * (size.width + across),
+    Math.floor(at / PLATE_COLUMNS) * (size.height + down),
+  ];
+}
+
+/** The size of the rows of plates together, from the left edge of the first to the right of the last, in mm. */
+export function platesSize(size: PlateSize, plates: number): PlateSize {
+  const { across, down } = plateSpaces(size);
+  const columns = Math.min(plates, PLATE_COLUMNS);
+  const rows = Math.ceil(plates / PLATE_COLUMNS);
+  return {
+    width: columns * (size.width + across) - across,
+    height: rows * (size.height + down) - down,
+  };
+}
+
+/**
+ * The plate, counted from 0, that a place on the canvas lies on: each plate takes half
+ * of the space around it, the plates at the edges everything beyond them, and the last
+ * plate the empty places after it in its row.
+ */
+export function plateUnder(
+  size: PlateSize,
+  plates: number,
+  x: number,
+  y: number,
+): number {
+  const { across, down } = plateSpaces(size);
+  const column = Math.floor((x + across / 2) / (size.width + across));
+  const row = Math.floor((y + down / 2) / (size.height + down));
+  const at =
+    Math.min(Math.max(row, 0), Math.ceil(plates / PLATE_COLUMNS) - 1) *
+      PLATE_COLUMNS +
+    Math.min(Math.max(column, 0), Math.min(plates, PLATE_COLUMNS) - 1);
+  return Math.min(at, plates - 1);
+}
 
 /** Why a number of plates is wrong, or null for one that is right. */
 export function platesProblem(plates: unknown): string | null {
@@ -581,14 +667,14 @@ export function platesOf(document: Document): number {
   return document.plates ?? 1;
 }
 
-/** How far the left edge of a plate lies from that of the one before it, in mm. */
-export function plateStride(document: Document): number {
-  return document.artboard.width + PLATE_SPACE;
-}
-
 /** The left edge of a plate on the canvas, counted from 0, in mm. */
 export function plateLeft(document: Document, at: number): number {
-  return at * plateStride(document);
+  return plateCorner(document.artboard, at)[0];
+}
+
+/** The top edge of a plate on the canvas, counted from 0, in mm: 0 in the first row. */
+export function plateTop(document: Document, at: number): number {
+  return plateCorner(document.artboard, at)[1];
 }
 
 /**
@@ -599,8 +685,8 @@ export function bedPlate(document: Document): number {
   return Math.min(document.bed?.plate ?? 0, platesOf(document) - 1);
 }
 
-/** The beds as moved onto the canvas, each with the distance that it was moved. */
-const canvasBeds = new WeakMap<Bed, { by: number; bed: Bed }>();
+/** The beds as moved onto the canvas, each with the plate that it was moved to. */
+const canvasBeds = new WeakMap<Bed, { by: number; down: number; bed: Bed }>();
 
 /**
  * The bed where it lies on the canvas: under the plate that its photo belongs to, its
@@ -609,16 +695,18 @@ const canvasBeds = new WeakMap<Bed, { by: number; bed: Bed }>();
  */
 export function canvasBed(document: Document): Bed | undefined {
   const { bed } = document;
-  const by = bed ? plateLeft(document, bedPlate(document)) : 0;
-  if (!bed || by === 0) {
+  const [by, down] = bed
+    ? plateCorner(document.artboard, bedPlate(document))
+    : [0, 0];
+  if (!bed || (by === 0 && down === 0)) {
     return bed;
   }
   const known = canvasBeds.get(bed);
-  if (known?.by === by) {
+  if (known?.by === by && known.down === down) {
     return known.bed;
   }
-  const moved = movedBed(bed, by);
-  canvasBeds.set(bed, { by, bed: moved });
+  const moved = movedBed(bed, by, down);
+  canvasBeds.set(bed, { by, down, bed: moved });
   return moved;
 }
 
@@ -627,14 +715,9 @@ export function canvasZone(document: Document): Bed["zone"] {
   return canvasBed(document)?.zone;
 }
 
-/**
- * The plate, counted from 0, that a place across the canvas lies on: each plate takes
- * half of the space beside it, the first everything to its left and the last everything
- * to its right.
- */
-export function plateAt(document: Document, x: number): number {
-  const at = Math.floor((x + PLATE_SPACE / 2) / plateStride(document));
-  return Math.min(Math.max(at, 0), platesOf(document) - 1);
+/** The plate, counted from 0, that a place on the canvas lies on (plateUnder). */
+export function plateAt(document: Document, x: number, y: number): number {
+  return plateUnder(document.artboard, platesOf(document), x, y);
 }
 
 /** A guide across the artboard: "x" for a vertical line at x = at, "y" for a horizontal one, in mm. */

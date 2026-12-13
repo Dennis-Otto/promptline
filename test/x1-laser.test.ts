@@ -15,6 +15,7 @@ import {
   type LaserRecord,
   LID,
   MEASURE,
+  MEASURE_CLEAR,
   MEASURE_EVENT,
   MEASURE_MODE,
   MEASURE_TIMEOUT,
@@ -22,6 +23,7 @@ import {
   MOVE,
   MOVE_EVENT,
   MOVE_TIMEOUT,
+  measurePoint,
   NEAR_OFFSET,
   RETAKE_WAIT,
   RETAKES,
@@ -53,6 +55,7 @@ import {
   straightened,
 } from "../src/shared/camera/lens.ts";
 import { exposure } from "../src/shared/camera/light.ts";
+import type { Piece } from "../src/shared/camera/material.ts";
 import type { Surface } from "../src/shared/camera/recognise.ts";
 import { MAX_HEIGHTS, type Point } from "../src/shared/document/bed.ts";
 import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
@@ -1363,6 +1366,62 @@ describe("a measurement of the height by the red dot", () => {
     );
   });
 
+  it("measures the material where the design lies on it, else at the middle of the largest piece, else deepest inside it", () => {
+    const square = (x: number, y: number, size: number): Piece => ({
+      loops: [
+        [
+          [x, y],
+          [x + size, y],
+          [x + size, y + size],
+          [x, y + size],
+        ],
+      ],
+      area: size * size,
+      box: { x, y, width: size, height: size },
+      grey: 200,
+    });
+    // A board of 200 mm, its photo's corner 10 mm right and 20 mm down of the zero.
+    const board = square(0, 0, 200);
+    const corner: Point = [10, 20];
+    // The middle of the design, on the board: there.
+    assert.deepEqual(measurePoint([board], corner, [60, 70]), [60, 70]);
+    // A design beside the board, or too near its edge: the middle of the board.
+    assert.deepEqual(measurePoint([board], corner, [300, 70]), [110, 120]);
+    assert.deepEqual(
+      measurePoint([board], corner, [10 + MEASURE_CLEAR - 1, 70]),
+      [110, 120],
+    );
+    assert.deepEqual(measurePoint([board], corner), [110, 120]);
+    // A design on a second, smaller piece counts too.
+    const coaster = square(250, 0, 40);
+    assert.deepEqual(
+      measurePoint([board, coaster], corner, [280, 40]),
+      [280, 40],
+    );
+    // A frame whose middle is a hole: the point deepest inside the frame.
+    const frame: Piece = {
+      ...board,
+      loops: [...board.loops, square(20, 20, 160).loops[0] as Point[]],
+    };
+    const deepest = measurePoint([frame], [0, 0]) as Point;
+    assert.ok(deepest[0] < 20 || deepest[1] < 20 || deepest[0] > 180);
+    // Where the dot reaches nothing of it, and without a piece, nowhere.
+    assert.equal(measurePoint([square(0, 0, 10)], [-200, -200]), null);
+    assert.equal(measurePoint([], corner, [60, 70]), null);
+    // A loop of one point only, which no edge goes along.
+    const dot: Piece = {
+      ...board,
+      loops: [
+        ...board.loops,
+        [
+          [50, 50],
+          [50, 50],
+        ],
+      ],
+    };
+    assert.deepEqual(measurePoint([dot], corner, [100, 100]), [100, 100]);
+  });
+
   it("takes the photo and measures the height of the largest piece on it in one go, once the user lets it", async () => {
     // Material of 3 mm wherever the dot points, which the photo shows as one sheet.
     const { x1, laser, moves, state, encoded, setNow } = bench({
@@ -1375,11 +1434,11 @@ describe("a measurement of the height by the red dot", () => {
       setNow("2026-12-05T12:01:00.000Z");
       return true;
     });
-    // The user is asked before the head moves, at the point deepest inside the piece.
+    // The user is asked before the head moves, at the middle of the piece.
     assert.deepEqual(questions, [0]);
     assert.deepEqual(capture.measured, {
       result: "measured",
-      at: [159.5, 159.5],
+      at: [307.5, 160],
       height: 59,
     });
     assert.deepEqual(asked(x1), [PRECISE, ROUGH, PRECISE]);
@@ -1412,7 +1471,7 @@ describe("a measurement of the height by the red dot", () => {
     const declined = await no.laser.captureMeasured(5, async () => false);
     assert.deepEqual(declined.measured, {
       result: "declined",
-      at: [159.5, 159.5],
+      at: [307.5, 160],
     });
     assert.deepEqual([declined.photo.thickness, no.moves.length], [5, 0]);
     assert.deepEqual(no.encoded, [straightAt(BED_Z - 5)]);
@@ -1431,7 +1490,7 @@ describe("a measurement of the height by the red dot", () => {
     const anew = await before.laser.captureMeasured(5, async () => true, 49.31);
     assert.deepEqual(anew.measured, {
       result: "measured",
-      at: [159.5, 159.5],
+      at: [307.5, 160],
       height: 59,
     });
     assert.deepEqual(before.encoded.slice(1), [
@@ -1461,7 +1520,7 @@ describe("a measurement of the height by the red dot", () => {
     const failed = await lid.laser.captureMeasured(5, async () => true);
     assert.deepEqual(failed.measured, {
       result: "failed",
-      at: [159.5, 159.5],
+      at: [307.5, 160],
       problem: "refused",
       message: "The laser couldn't measure: lid open.",
     });

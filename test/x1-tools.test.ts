@@ -77,6 +77,8 @@ function fakeLaser(
   measured: Measured = { result: "no-piece" },
 ) {
   const calls: unknown[][] = [];
+  // Where each measured photo aimed the red dot, in mm on the plate.
+  const aims: unknown[] = [];
   const laser: BedLaser = {
     status: () => ({
       paired,
@@ -105,7 +107,8 @@ function fakeLaser(
         ...capture,
       };
     },
-    captureMeasured: async (thickness, ask, height) => {
+    captureMeasured: async (thickness, ask, height, aim) => {
+      aims.push(aim);
       const allowed = await ask();
       calls.push(
         height === undefined
@@ -166,7 +169,7 @@ function fakeLaser(
         : null;
     },
   };
-  return { laser, calls };
+  return { laser, calls, aims };
 }
 
 /** A rectangle of 10 × 10 mm far off an artboard of 100 × 60. */
@@ -224,6 +227,7 @@ describe("the tools of the X1's bed", () => {
     const { space, changes, call } = workspace(laser);
     const result = (await call("capture_bed", {
       thickness: 4,
+      measure: false,
     })) as unknown as ToolImage;
     assert.ok(isToolImage(result));
     assert.equal(result.type, "image/jpeg");
@@ -316,7 +320,7 @@ describe("the tools of the X1's bed", () => {
     );
     assert.match(
       result.text,
-      /The red dot measured a height of 49\.3 mm at 75, 30 mm on the largest piece, counted from its zero as xTool Studio shows it, and the photo lies at that height now\.$/,
+      /The red dot measured a height of 49\.3 mm at 75, 30 mm on the material, counted from its zero as xTool Studio shows it, and the photo lies at that height now\.$/,
     );
     assert.deepEqual(space.history.document.bed?.heights, [
       { x: 75, y: 30, height: 49.3 },
@@ -348,7 +352,9 @@ describe("the tools of the X1's bed", () => {
     const { laser, calls } = fakeLaser();
     const { space, call } = workspace(laser, measuredDocument());
     // Without a thickness, the height counts, and 3 mm names the material.
-    const far = (await call("capture_bed", {})) as unknown as ToolImage;
+    const far = (await call("capture_bed", {
+      measure: false,
+    })) as unknown as ToolImage;
     assert.match(
       far.text,
       /^The bed by the far camera, 615 × 320 mm from 0, 0, lying at the height of 49\.5 mm that the red dot measured\. /,
@@ -356,9 +362,9 @@ describe("the tools of the X1's bed", () => {
     assert.deepEqual(space.history.document.bed?.heights, HEIGHTS);
     assert.equal(space.history.document.bed?.kept, true);
     assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
-    await call("capture_bed", { material: "plywood-6" });
+    await call("capture_bed", { material: "plywood-6", measure: false });
     // A material that isn't a preset names nothing either.
-    await call("capture_bed", { material: "unobtainium" });
+    await call("capture_bed", { material: "unobtainium", measure: false });
     // The close camera's photo says the thickness it is made straight for.
     const near = (await call("capture_bed", {
       camera: "near",
@@ -491,7 +497,7 @@ describe("the tools of the X1's bed", () => {
       /No X1 is paired yet/,
     );
     await assert.rejects(
-      workspace(fakeLaser().laser).call("capture_bed", {}),
+      workspace(fakeLaser().laser).call("capture_bed", { measure: false }),
       /Give the thickness/,
     );
     await assert.rejects(
@@ -615,7 +621,7 @@ describe("the tools of the X1's bed", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Measure the height");
     assert.equal(changes.length, 1);
     // With a photo of the overview camera, it lies at the mean now, made straight again.
-    await call("capture_bed", {});
+    await call("capture_bed", { measure: false });
     const again = await call("measure_height", { points: [[150, 60]] });
     assert.deepEqual(again, {
       measured: true,
@@ -1127,7 +1133,8 @@ describe("the bed under any plate, from the chat", () => {
       async () => true;
     return made;
   }
-  const STRIDE = 635;
+  // The plates of the X1's 615 mm lie 60 mm apart, a tenth of their width.
+  const STRIDE = 675;
 
   it("lays a photo under the plate shown and reads it where it lies", async () => {
     const { space, call } = plated();
@@ -1150,6 +1157,43 @@ describe("the bed under any plate, from the chat", () => {
       call("set_bed_photo", { plate: 4 }),
       /The drawing takes 3 plate\(s\), so there is no plate 4\./,
     );
+  });
+
+  it("measures with each photo of the overview camera, aimed at the middle of the design on the plate shown", async () => {
+    const { laser, calls, aims } = fakeLaser(
+      true,
+      {},
+      {
+        result: "measured",
+        at: [100, 40],
+        height: 49.4,
+      },
+    );
+    const { space, call } = plated(laser);
+    // Nothing on the plate shown: the middle of the largest piece counts.
+    await call("capture_bed", { thickness: 3 });
+    await call("add_shape", {
+      kind: "rect",
+      x: 2 * STRIDE + 80,
+      y: 20,
+      width: 40,
+      height: 40,
+    });
+    await call("capture_bed", { thickness: 3 });
+    assert.deepEqual(aims, [null, [100, 40]]);
+    assert.deepEqual(
+      calls.filter((each) => each[0] === "captureMeasured"),
+      [
+        ["captureMeasured", 3, true],
+        ["captureMeasured", 3, true, 49.4],
+      ],
+    );
+    assert.deepEqual(space.history.document.bed?.heights, [
+      { x: 100, y: 40, height: 49.4 },
+    ]);
+    // The close camera measures nothing.
+    await call("capture_bed", { camera: "near", thickness: 3 });
+    assert.equal(aims.length, 2);
   });
 
   it("sets the zone, measures and takes a detail photo on the plate of their places", async () => {
