@@ -25,6 +25,8 @@ import {
   composited,
   feathered,
   markedRegion,
+  regionBox,
+  regionWords,
 } from "../shared/region-edit.ts";
 import type { AgentProcess } from "./agents/claude.ts";
 import { generatePictures, MAX_PICTURES } from "./agents/codex.ts";
@@ -129,6 +131,17 @@ function sources(request: PictureRequest, marked: boolean): string[] {
   return marked
     ? [original, pngUrl(encodePng(markedRegion(region.original, region.region)))]
     : [original];
+}
+
+/**
+ * The words of a request to the picture model: for an edit of a region, where it lies,
+ * what changes there and that nothing else may, marked in colour where the model takes
+ * no mask.
+ */
+export function promptOf(request: PictureRequest, marked: boolean): string {
+  const region = request.region;
+  const box = region && regionBox(region.region, region.original.width);
+  return box ? regionWords(request.prompt, box, marked) : request.prompt;
 }
 
 /** The pictures that new ones start from, as files in a folder, each of its own kind. */
@@ -306,7 +319,7 @@ export async function chatPictures(
     generatePictures(
       (args) => spawn(args, program),
       {
-        prompt: request.prompt,
+        prompt: promptOf(request, true),
         count: 1,
         references,
         shape: request.shape,
@@ -356,7 +369,7 @@ export async function keyPictures(
         fetcher,
         key,
         {
-          prompt: request.prompt,
+          prompt: promptOf(request, false),
           count: 1,
           from,
           ...(shape ? { shape } : {}),
@@ -389,7 +402,7 @@ export async function standInPictures(
   writeFileSync(
     path.join(folder, "request.json"),
     JSON.stringify({
-      prompt: request.prompt,
+      prompt: promptOf(request, true),
       count: request.count,
       shape: request.shape ?? null,
       clear: request.clear ?? false,
