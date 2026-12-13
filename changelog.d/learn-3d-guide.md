@@ -1,3 +1,0 @@
-### Bug fixes
-
-- **The 3D model and its guide, mended at once.** A guide that the chat can't make yet now names every reason at once, with each 3D picture to take anew, instead of one reason per try. The agent no longer takes views of a model whose last build lacked a part or the back of one, which the guide would refuse; a view that finds it says so right away. Rounded corners of a part no longer count as empty slots, a hinge that can't move is refused with a pointer to gluing, a part that the design no longer cuts leaves the assembly without an error, and Claude Code waits up to 15 minutes for a long 3D view instead of giving up after 5.
