@@ -9,20 +9,18 @@ requests when there is none.
 
 ## [1.18.0](https://github.com/Dennis-Otto/promptline/compare/v1.17.1...v1.18.0) (2026-12-13)
 
+### Added
 
-### Features
+- **Parts glued on others move with them in 3D.** A hook glued in a lid, a knob on a latch or a wheel fixed on its axle is placed on that part and fixed to it in SolidCraft, so it opens, slides or turns along in the views and in the check of the joints, instead of staying where it was.
+- **The 3D check finds missing parts and hidden layers.** After each build in SolidCraft, the check names the parts that the laser cuts but the model leaves out, plate by plate, such as a hook glued into the lid or the axles of a lock, so the chat places them. Parts of a plate named as a test, a sample, a spare or a jig, such as *Schloss-Test*, stay out rightly, and the chat can leave out others on purpose, each with why, which `list_parts` shows. It also names a hidden layer with objects on the plates, as its engravings miss on the model as they would on the wood; the chat no longer hides layers of pictures for the model, so the engraved pictures show in 3D.
 
-* parts glued on others move with them in 3D ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
-* the 3D check names missing parts and hidden layers, and place_parts leaves parts out with why ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+### Fixed
 
-
-### Bug fixes
-
-* joints stay when parts are placed again ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
-* no false alarms of the 3D check for number wheels ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
-* the 3D pictures of an assembly guide each show their own step, as SolidCraft builds and shows one after another ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
-* the 3D views show the model of the last build, not an earlier tab of it ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
-* the picture on the outside of a lid shows in 3D, as the check names the part whose back it is ([#397](https://github.com/Dennis-Otto/promptline/issues/397)) ([b5f5d0a](https://github.com/Dennis-Otto/promptline/commit/b5f5d0a96070ead0300fe60021ce5a8c37e8731b))
+- **No false alarms of the 3D check for number wheels.** The digits round a dial, which stand on their heads at the bottom by design, no longer read as a wall turned upside down, and a round part, such as a wheel or a disc, no longer reads as having empty slots at the corners of its box. So the check names only what is really wrong.
+- **Joints stay when parts are placed again.** Placing a part in 3D after the joints were set no longer drops all joints, such as the hinge of the lid: a joint stays while its part and its base stay placed.
+- **The picture on the outside of a lid shows in 3D.** Where engravings lie on no part of the model, as the picture of a lid engraved on a plate of its own, turned over, the check now names the part whose back they are, by the name of their plate, such as "Deckel außen (gewendet)", and where that back lies on the plate. So the chat gives the lid its back in one step, and the picture shows on top of the lid.
+- **The pictures of an assembly guide show each step as it is.** When the chat asked for the 3D pictures of all the steps at once, they were taken in the same SolidCraft window at the same time and mixed: the outline of a step lay beside its parts, earlier parts were missing or drawn see-through, the lid hung opened over the box and the camera stood far away. SolidCraft now builds, shows and reads back one after another, in the order asked, so each step's picture has its own parts, pose and camera.
+- **The 3D views show the model of the last build.** Each picture that Promptline took in SolidCraft marked the design changed, though all went back as built. So a new build kept the tab of the one before open, as one the user had changed, and the views and the reading back took that older model: without the hook, the picture on the lid or other parts given since. Now they take the tab of the last build, and a design that was saved is saved again after a picture, so the next build closes its tab.
 
 ## [1.17.1](https://github.com/Dennis-Otto/promptline/compare/v1.17.0...v1.17.1) (2026-12-13)
 
