@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.17.0](https://github.com/Dennis-Otto/promptline/compare/v1.16.0...v1.17.0) (2026-12-13)
+
+
+### Features
+
+* a photo of the X1 measures the height at the middle of the design ([#384](https://github.com/Dennis-Otto/promptline/issues/384)) ([3f6ec98](https://github.com/Dennis-Otto/promptline/commit/3f6ec9841c68d8c7740d2ede8f862b3a4774646a))
+* a tempo slider under every animated view in the chat, on the PC and the phone ([#384](https://github.com/Dennis-Otto/promptline/issues/384)) ([3f6ec98](https://github.com/Dennis-Otto/promptline/commit/3f6ec9841c68d8c7740d2ede8f862b3a4774646a))
+* files for xTool Studio and SolidCraft lie beside the project ([#384](https://github.com/Dennis-Otto/promptline/issues/384)) ([3f6ec98](https://github.com/Dennis-Otto/promptline/commit/3f6ec9841c68d8c7740d2ede8f862b3a4774646a))
+* plates lie in rows of three with their whole names, and the photo follows the plate chosen ([#384](https://github.com/Dennis-Otto/promptline/issues/384)) ([3f6ec98](https://github.com/Dennis-Otto/promptline/commit/3f6ec9841c68d8c7740d2ede8f862b3a4774646a))
+* the chat builds the plates in 3D in SolidCraft, checks them, shows them and reads changes back ([#384](https://github.com/Dennis-Otto/promptline/issues/384)) ([3f6ec98](https://github.com/Dennis-Otto/promptline/commit/3f6ec9841c68d8c7740d2ede8f862b3a4774646a))
+* the live video goes full screen and zooms, in the window and on the phone ([#384](https://github.com/Dennis-Otto/promptline/issues/384)) ([3f6ec98](https://github.com/Dennis-Otto/promptline/commit/3f6ec9841c68d8c7740d2ede8f862b3a4774646a))
+
 ## [1.16.0](https://github.com/Dennis-Otto/promptline/compare/v1.15.0...v1.16.0) (2026-12-12)
 
 ### Added
