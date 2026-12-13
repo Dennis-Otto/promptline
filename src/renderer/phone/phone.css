@@ -807,6 +807,10 @@ body[data-shown="chat"] .turn-bar .before {
   overflow-wrap: anywhere;
   translate: 0 calc(-100% - 3px);
 }
+/* The plate that the window shows, in its colour, as the window marks it. */
+.plate-names .plate-tag[aria-current="true"] {
+  color: var(--accent);
+}
 .canvas-tools {
   position: absolute;
   right: 12px;
@@ -1083,18 +1087,30 @@ body[data-paired="false"] .tabs {
   width: 22px;
   height: 22px;
 }
+/* The stage holds the zoom of its picture (src/renderer/phone/zoom.ts), so the canvas of
+   an animation, which takes the classes of the picture, plays on under it. */
 .viewer-stage {
   position: relative;
   display: grid;
   flex: 1;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .viewer-picture {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  touch-action: pan-y;
+  transform: translate(var(--zoom-x, 0px), var(--zoom-y, 0px))
+    scale(var(--zoom, 1));
+  transform-origin: 0 0;
+}
+.viewer-stage.zoomed {
+  cursor: grab;
 }
 .viewer-step {
   position: absolute;

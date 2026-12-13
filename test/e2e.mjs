@@ -374,7 +374,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -8347,9 +8347,11 @@ async function gridOnPlatesSteps(page) {
  * plates: a double click on the second plate names it Eiche, which the bar and the
  * tag over the plate show beside its number, and Escape keeps the old name of
  * another; the sketch of the window offers each plate by its number and name, and a
- * plate chosen keeps the strokes drawn. The paired phone shows the numbers and the
- * name over the plates, and its sketch starts on the plate that its canvas shows and
- * offers the others.
+ * plate chosen keeps the strokes drawn. The agent shows a plate by its name, as a
+ * click does: the window marks it and glides to it. The paired phone shows the
+ * numbers and the name over the plates, and its sketch starts on the plate that its
+ * canvas shows and offers the others; a plate that the agent shows, the phone marks
+ * and glides to as well.
  */
 async function plateNamesSteps(page, app) {
   await page.dblclick('#plate-bar [data-plate="1"]');
@@ -8503,8 +8505,10 @@ async function plateNamesSteps(page, app) {
   await page.waitForSelector("#sketch-sheet:not([open])", {
     state: "attached",
   });
+  const agent = await agentShowsPlateSteps(page, app, shownBefore);
   const phone = await pairPhone(page, app);
   if (!phone) {
+    await agent?.close();
     console.log(
       "The plates on the phone go untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests them.",
     );
@@ -8572,9 +8576,136 @@ async function plateNamesSteps(page, app) {
       { timeout: 5_000 },
     );
     await phone.click('#sketch [data-sketch="cancel"]');
+    if (agent) {
+      await phoneFollowsPlateSteps(page, app, phone, agent, shownBefore);
+    }
   } finally {
+    await agent?.close();
     await unpairPhone(page, phone);
   }
+}
+
+/**
+ * The agent shows a plate by its name, as the user's click on it does: the bar and
+ * the name over the plate mark it, the main process knows it, list_plates says it,
+ * and the view glides to it, the plate then filling the canvas; a plate that the
+ * drawing doesn't take is refused with those that it does. The plate shown before
+ * shows again after, with all the plates in view. Returns the client of the agent,
+ * for the phone; null where another Promptline holds the port of the MCP server.
+ */
+async function agentShowsPlateSteps(page, app, shownBefore) {
+  const client = await mcpClient(page, "e2e-show-plate");
+  if (!client) {
+    console.log(
+      "The agent showing a plate goes untested here: another Promptline holds the port.",
+    );
+    return null;
+  }
+  const lefts = () =>
+    page.$$eval("#plate-tags [data-plate]", (tags) =>
+      tags.map((tag) => Number.parseFloat(tag.style.left)),
+    );
+  const apart = (places) => places[1] - places[0];
+  const before = apart(await lefts());
+  const shown = await callTool(client, "show_plate", { plate: "eiche" });
+  expect(
+    shown.plate === 2 && shown.name === "Eiche" && shown.plates === 3,
+    `show_plate answered ${JSON.stringify(shown)}.`,
+  );
+  await page.waitForSelector(
+    '#plate-bar [data-plate="1"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.waitForSelector(
+    '#plate-tags [data-plate="1"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  // The glide ends, and the plate fills the canvas: the plates lie further apart.
+  await page.waitForTimeout(800);
+  const after = await lefts();
+  const canvasBox = await page.locator("#canvas").boundingBox();
+  const there = {
+    main: await page.evaluate(() => window.app.plate()),
+    listed: (await callTool(client, "list_plates")).shown,
+    before,
+    after: apart(after),
+    left: after[1],
+    canvas: [canvasBox.x, canvasBox.x + canvasBox.width],
+  };
+  expect(
+    there.main === 1 &&
+      there.listed === 2 &&
+      there.after > there.before * 1.5 &&
+      there.left >= there.canvas[0] &&
+      there.left < there.canvas[1],
+    `The window didn't glide to the plate that the agent showed: ${JSON.stringify(there)}.`,
+  );
+  const refused = await client.callTool({
+    name: "show_plate",
+    arguments: { plate: 9 },
+  });
+  const why = refused.content.find((each) => each.type === "text")?.text ?? "";
+  expect(
+    refused.isError && /There is no plate 9: the drawing takes 3/.test(why),
+    `show_plate of a plate that the drawing lacks answered ${why}.`,
+  );
+  await showPlateAgain(page, app, client, shownBefore);
+  return client;
+}
+
+/** The plate shown before shows again, by the agent, with all the plates in view. */
+async function showPlateAgain(page, app, client, shownBefore) {
+  await callTool(client, "show_plate", { plate: Number(shownBefore) + 1 });
+  await page.waitForSelector(
+    `#plate-bar [data-plate="${shownBefore}"][aria-pressed="true"]`,
+    { timeout: 5_000 },
+  );
+  await page.waitForTimeout(400);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "zoom-fit",
+    ),
+  );
+  await page.waitForTimeout(600);
+}
+
+/**
+ * The phone follows a plate that the agent shows: it marks its name over the plate
+ * and glides to it, the plate in the middle of its canvas.
+ */
+async function phoneFollowsPlateSteps(page, app, phone, agent, shownBefore) {
+  await phone.click('[data-tab="canvas"]');
+  await callTool(agent, "show_plate", { plate: 3 });
+  await phone.waitForFunction(
+    () =>
+      /^(Plate|Platte) 3$/.test(
+        document.querySelector('#canvas .plate-tag[aria-current="true"]')
+          ?.textContent ?? "",
+      ),
+    null,
+    { timeout: 10_000 },
+  );
+  await phone.waitForTimeout(800);
+  const view = await phone.evaluate(() => {
+    const [x, , width] = (
+      document.querySelector("#drawing")?.getAttribute("viewBox") ?? ""
+    )
+      .split(" ")
+      .map(Number);
+    const third = document.querySelectorAll("#canvas .artboard")[2];
+    return {
+      middle: x + width / 2,
+      plate:
+        Number(third?.getAttribute("x") ?? 0) +
+        Number(third?.getAttribute("width") ?? 0) / 2,
+    };
+  });
+  expect(
+    Math.abs(view.middle - view.plate) < 1,
+    `The phone didn't glide to the plate that the agent showed: ${JSON.stringify(view)}.`,
+  );
+  await showPlateAgain(page, app, agent, shownBefore);
 }
 
 /**
@@ -10512,8 +10643,8 @@ async function phoneSteps(page, app) {
       null,
       { timeout: 10_000 },
     );
-    await phone.click("#viewer .viewer-close");
-    await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
+    // A photo zooms as an animation does, and the viewer closes from there.
+    await viewerZoomSteps(phone, false);
     await phoneSteerSteps(page, phone);
     // Taken off the list, the phone is asked to pair again.
     await page.click("#phone-form .phone-remove");
@@ -13530,6 +13661,130 @@ async function phoneMediaSteps(page, phone) {
 }
 
 /**
+ * The zoom of the viewer of the phone, as fingers and a wheel use it: two fingers
+ * spread the picture, which stays as large while an animation plays on under it; one
+ * finger moves it and goes to no other picture; a double tap makes it whole, the wheel
+ * zooms where it points, and the viewer closed comes whole the next time. The fingers
+ * are pointer events on the picture, as a phone sends them.
+ */
+async function viewerZoomSteps(phone, animated) {
+  const picture = animated
+    ? "#viewer canvas.viewer-picture"
+    : "#viewer img.viewer-picture";
+  const zoom = () =>
+    phone.$eval(picture, (each) => {
+      const matrix = new DOMMatrix(getComputedStyle(each).transform);
+      return { scale: matrix.a, x: matrix.e };
+    });
+  const fingers = (steps) =>
+    phone.evaluate(
+      ({ picture, steps }) => {
+        const target = document.querySelector(picture);
+        const box = document
+          .querySelector("#viewer .viewer-stage")
+          .getBoundingClientRect();
+        for (const [type, id, x, y] of steps) {
+          target.dispatchEvent(
+            new PointerEvent(type, {
+              pointerId: id,
+              clientX: box.left + box.width * x,
+              clientY: box.top + box.height * y,
+              pointerType: "touch",
+              isPrimary: id === 1,
+              bubbles: true,
+            }),
+          );
+        }
+      },
+      { picture, steps },
+    );
+  const count = () =>
+    phone.$eval("#viewer .viewer-count", (each) => each.textContent);
+  const shown = await count();
+  // Two fingers from a tenth of the stage apart to three tenths: three times as large.
+  await fingers([
+    ["pointerdown", 1, 0.4, 0.5],
+    ["pointerdown", 2, 0.5, 0.5],
+    ["pointermove", 2, 0.6, 0.5],
+    ["pointermove", 2, 0.7, 0.5],
+    ["pointerup", 2, 0.7, 0.5],
+    ["pointerup", 1, 0.4, 0.5],
+  ]);
+  const spread = await zoom();
+  expect(
+    Math.abs(spread.scale - 3) < 0.01,
+    `Two fingers on the viewer of the phone zoom it ${JSON.stringify(spread)}, not 3 times.`,
+  );
+  if (animated) {
+    const playing = await gifFramesIn(phone, picture, 1000);
+    const still = await zoom();
+    expect(
+      playing > 3 && still.scale === spread.scale && still.x === spread.x,
+      `The animation zoomed in the viewer of the phone plays ${playing} frames a second, its zoom ${JSON.stringify(still)}, not ${JSON.stringify(spread)}.`,
+    );
+  }
+  // One finger moves the large picture, and goes to no other.
+  await fingers([
+    ["pointerdown", 1, 0.6, 0.5],
+    ["pointermove", 1, 0.5, 0.5],
+    ["pointermove", 1, 0.4, 0.5],
+    ["pointerup", 1, 0.4, 0.5],
+  ]);
+  const moved = await zoom();
+  const after = await count();
+  expect(
+    moved.scale === spread.scale && moved.x < spread.x && after === shown,
+    `One finger on the zoomed picture of the phone moved it to ${JSON.stringify(moved)} from ${JSON.stringify(spread)}, showing ${after}, not ${shown}.`,
+  );
+  // A double tap: whole again.
+  await fingers([
+    ["pointerdown", 1, 0.5, 0.5],
+    ["pointerup", 1, 0.5, 0.5],
+    ["pointerdown", 1, 0.5, 0.5],
+    ["pointerup", 1, 0.5, 0.5],
+  ]);
+  const whole = await zoom();
+  expect(
+    whole.scale === 1 && whole.x === 0,
+    `A double tap on the zoomed picture of the phone left it ${JSON.stringify(whole)}.`,
+  );
+  // The wheel zooms where it points; the viewer closed comes whole the next time.
+  const stage = await phone.locator("#viewer .viewer-stage").boundingBox();
+  await phone.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  await phone.mouse.wheel(0, -300);
+  await phone.waitForFunction(
+    (picture) =>
+      new DOMMatrix(getComputedStyle(document.querySelector(picture)).transform)
+        .a > 1.5,
+    picture,
+    { timeout: 5000 },
+  );
+  await phone.click("#viewer .viewer-close");
+  await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
+  // The dialog tells of its closing a moment after it closed.
+  const closed = await phone
+    .waitForFunction(
+      () =>
+        document
+          .querySelector("#viewer .viewer-stage")
+          .style.getPropertyValue("--zoom") === "1",
+      null,
+      { timeout: 5000 },
+    )
+    .then(
+      () => "1",
+      () =>
+        phone.$eval("#viewer .viewer-stage", (stage) =>
+          stage.style.getPropertyValue("--zoom"),
+        ),
+    );
+  expect(
+    closed === "1",
+    `The viewer of the phone closed keeps the zoom ${closed}.`,
+  );
+}
+
+/**
  * How many frames the canvas of an animation of the probe GIF of gifTempoSteps went on
  * a second, read from the colour of its square at the top left, which each frame has
  * its own, at each frame of the page.
@@ -14016,7 +14271,8 @@ async function gifTempoMoving(page, app) {
         "4×" && inViewer > 32,
       `The viewer of the phone plays ${inViewer} frames a second, not 40.`,
     );
-    await phone.click(".viewer-close");
+    // Zoomed, it plays on: the viewer closes from there.
+    await viewerZoomSteps(phone, true);
     // The chat drawn anew plays on at once, at its tempo.
     const again = await phone.evaluate(async (row) => {
       const canvas = document.querySelector(`${row} canvas`);

@@ -1,20 +1,31 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import { plateNamed, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import {
   Nesting,
   type NestJob,
   type NestMessage,
   type NestThread,
 } from "../src/main/nesting.ts";
+import { type Bed, bedOnPlate } from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
-import type { DrawObject, Id } from "../src/shared/document/model.ts";
+import {
+  bedPlate,
+  type DrawObject,
+  type Id,
+} from "../src/shared/document/model.ts";
 import type {
   NestRequest,
   NestResult,
 } from "../src/shared/document/nest-job.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
-import { plateObjects, platesOf } from "../src/shared/document/plates.ts";
+import {
+  plateLeft,
+  plateObjects,
+  platesOf,
+  plateTop,
+} from "../src/shared/document/plates.ts";
+import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 /** A square of a side at a place, cut. */
@@ -397,5 +408,213 @@ describe("plates from the chat", () => {
       async () => bare.call("save_xtool_files"),
       /only the window of Promptline/,
     );
+  });
+});
+
+/** A photo of the bed of 100 × 100 mm, at the corner of the plate that it lies under. */
+const BED: Bed = {
+  shown: true,
+  kept: false,
+  photo: {
+    src: "data:image/png;base64,AAAA",
+    x: -5,
+    y: -5,
+    width: 110,
+    height: 110,
+    taken: "2026-12-13T12:00:00Z",
+    camera: "far",
+    thickness: 3,
+  },
+  zone: [],
+  pieces: [],
+  holders: [],
+  heights: [{ x: 50, y: 50, height: 49.3 }],
+};
+
+/** A workspace of three plates, the second named Oak, whose window shows a plate and follows the agent. */
+function threePlates(more: Partial<Workspace> = {}) {
+  let plate = 0;
+  const shows: number[] = [];
+  const made = workspace(0, {
+    shownPlate: () => plate,
+    showPlate: (at) => {
+      plate = at;
+      shows.push(at);
+    },
+    ...more,
+  });
+  made.space.history.commit({
+    label: "Three plates",
+    author: { kind: "user" },
+    operations: [{ type: "set-plates", plates: 3, names: ["", "Oak", ""] }],
+  });
+  return { ...made, shows, shown: () => plate };
+}
+
+describe("the plate that the window shows, from the chat", () => {
+  it("shows a plate by its number or name, as a click does, and the tools say which shows", async () => {
+    const { space, call, shows, shown } = threePlates();
+    const document = space.history.document;
+    // The window shows the first plate, which the list and the document say.
+    const before = (await call("list_plates")) as { shown: number };
+    assert.equal(before.shown, 1);
+    assert.equal(
+      ((await call("get_document")) as { shownPlate: number }).shownPlate,
+      1,
+    );
+    // By its number: the window glides to it, and the tool says where it lies.
+    const steps = space.history.steps.length;
+    assert.deepEqual(await call("show_plate", { plate: 3 }), {
+      plate: 3,
+      x: plateLeft(document, 2),
+      y: plateTop(document, 2),
+      objects: [],
+      seconds: 0,
+      plates: 3,
+    });
+    assert.deepEqual(shows, [2]);
+    // Without a photo of the bed, the drawing takes no step.
+    assert.equal(space.history.steps.length, steps);
+    // By its name, case and spaces aside, and by its number written as words would.
+    assert.deepEqual(
+      ((await call("show_plate", { plate: " oak " })) as { name: string }).name,
+      "Oak",
+    );
+    assert.equal(
+      ((await call("show_plate", { plate: "1" })) as { plate: number }).plate,
+      1,
+    );
+    assert.deepEqual(shows, [2, 1, 0]);
+    await call("show_plate", { plate: 2 });
+    const listed = (await call("list_plates")) as {
+      shown: number;
+      plates: { plate: number; name?: string }[];
+    };
+    assert.equal(listed.shown, 2);
+    assert.equal(listed.plates[1]?.name, "Oak");
+    // The document says it too, in the summary of a large one as well.
+    assert.equal(
+      (
+        (await call("get_document", { summary: true })) as {
+          shownPlate: number;
+        }
+      ).shownPlate,
+      2,
+    );
+    assert.equal(shown(), 1);
+  });
+
+  it("refuses a plate that the drawing doesn't take, with the plates that it does", async () => {
+    const { space, call, shows } = threePlates();
+    assert.throws(
+      () => call("show_plate", { plate: 4 }),
+      /There is no plate 4: the drawing takes 3, 1, 2 \(Oak\), 3\.$/,
+    );
+    assert.throws(
+      () => call("show_plate", { plate: "Walnut" }),
+      /There is no plate named Walnut: the drawing takes 3/,
+    );
+    assert.throws(() => call("show_plate", { plate: "0" }), /no plate 0/);
+    // Two plates of one name: by its number.
+    await call("name_plate", { plate: 3, name: "oak" });
+    assert.throws(
+      () => call("show_plate", { plate: "Oak" }),
+      /2 plates are named Oak: plates 2, 3\. Name one by its number\./,
+    );
+    assert.deepEqual(shows, []);
+    // The drafts of variants beside the artboard are no plates.
+    const drafts = workspace(1, { showPlate: () => {} });
+    drafts.space.history.commit({
+      label: "Variants",
+      author: { kind: "user" },
+      operations: (
+        startVariantsEdit(drafts.space.history.document, [], 2) as {
+          operations: Operation[];
+        }
+      ).operations,
+    });
+    assert.throws(
+      () => drafts.call("show_plate", { plate: 2 }),
+      /no plate 2: the drawing takes 1, 1\. The drafts of the variants beside the artboard are no plates: pick_variant keeps one\./,
+    );
+    assert.equal(plateNamed(space.history.document, "3"), 2);
+    // A client without the window shows nothing.
+    assert.throws(
+      () => workspace(1).call("show_plate", { plate: 1 }),
+      /only the window of Promptline/,
+    );
+  });
+
+  it("moves the photo of the bed under the plate shown, as one step of the agent", async () => {
+    const { space, call } = threePlates();
+    space.history.commit({
+      label: "Photo",
+      author: { kind: "user" },
+      operations: [{ type: "set-bed", bed: bedOnPlate(BED, 0) }],
+    });
+    await call("show_plate", { plate: 2 });
+    assert.equal(bedPlate(space.history.document), 1);
+    const last = space.history.steps.at(-1);
+    assert.equal(last?.label, "Move the bed photo to plate 2");
+    assert.equal(last?.author.kind, "agent");
+    // The plate that it lies under already takes no step.
+    const steps = space.history.steps.length;
+    await call("show_plate", { plate: 2 });
+    assert.equal(space.history.steps.length, steps);
+  });
+
+  it("opens the plate shown in xTool Studio unless another is named, and shows the one opened", async () => {
+    const opened: number[] = [];
+    const { call, shows } = threePlates({
+      openInXtool: async (plate) => {
+        opened.push(plate);
+        return true;
+      },
+    });
+    await call("show_plate", { plate: "Oak" });
+    assert.deepEqual(await call("open_in_xtool"), {
+      opened: true,
+      plate: 2,
+      plates: 3,
+    });
+    assert.deepEqual(await call("open_in_xtool", { plate: 3 }), {
+      opened: true,
+      plate: 3,
+      plates: 3,
+    });
+    assert.deepEqual(opened, [1, 2]);
+    assert.deepEqual(shows, [1, 1, 2]);
+  });
+
+  it("looks at the plate shown where render_preview names no place", async () => {
+    const regions: unknown[] = [];
+    const { space, call } = threePlates({
+      picture: async (_document, _dpi, _look, view) => {
+        regions.push(view?.region ?? null);
+        return new Uint8Array([1]);
+      },
+    });
+    const document = space.history.document;
+    const first = (await call("render_preview")) as { text: string };
+    assert.match(first.text, /^The artboard of /);
+    await call("show_plate", { plate: 3 });
+    const third = (await call("render_preview")) as { text: string };
+    assert.match(third.text, /^Plate 3 of 100 × 100 mm at /);
+    // A region of its own, or the zoom, still shows that.
+    const region = { x: 1, y: 2, width: 30, height: 40 };
+    const regionShown = (await call("render_preview", { region })) as {
+      text: string;
+    };
+    assert.match(regionShown.text, /^The region from 1, 2 mm of 30 × 40 mm/);
+    assert.deepEqual(regions, [
+      null,
+      {
+        x: plateLeft(document, 2),
+        y: plateTop(document, 2),
+        width: 100,
+        height: 100,
+      },
+      region,
+    ]);
   });
 });

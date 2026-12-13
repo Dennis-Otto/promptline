@@ -47,6 +47,7 @@ import {
   plateInView,
   plateNamePlaces,
   plateNamesHtml,
+  plateView,
   projectsHtml,
   type Spot,
   savedPictureName,
@@ -59,9 +60,11 @@ import {
   typedCode,
   type View,
   type Viewed,
+  viewBetween,
   viewBoxOf,
   zoomView,
 } from "./view.ts";
+import { type Point, type Size, ZoomGesture } from "./zoom.ts";
 
 const $ = <T extends Element>(selector: string) =>
   document.querySelector(selector) as T;
@@ -79,6 +82,10 @@ const drawing = $<SVGSVGElement>("#drawing");
 const plateNames = $<HTMLElement>("#canvas .plate-names");
 /** The canvas whose plates the names over it are of, which they stand over as it zooms. */
 let named: PhoneCanvas | null = null;
+/** The plate, counted from 0, that the window shows, whose name the phone marks. */
+let platePicked = 0;
+/** Counts the glides of the view, so that a newer one, or a finger, ends the one before. */
+let gliding = 0;
 const replies = $<HTMLElement>("#replies");
 const pairSection = $<HTMLElement>("#pair");
 const pairForm = $<HTMLFormElement>("#pair-form");
@@ -345,7 +352,43 @@ function placeCanvas() {
 /** The names of the plates of a canvas over it, or none, as while it shows how it looks lasered. */
 function showPlateNames(shown: PhoneCanvas | null) {
   named = shown;
-  plateNames.innerHTML = shown ? plateNamesHtml(shown, text) : "";
+  plateNames.innerHTML = shown ? plateNamesHtml(shown, text, platePicked) : "";
+}
+
+/**
+ * The view glides to the plate that the window shows, as it does in the window when
+ * the user or the agent chooses another, so that the user watches it on the phone too.
+ */
+function glideToPlate(at: number) {
+  const size = box();
+  if (!canvas || !view || size.width === 0 || (canvas.plates ?? 1) <= at) {
+    return;
+  }
+  const from = view;
+  const to = plateView(size, canvas, at);
+  gliding += 1;
+  const mine = gliding;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    view = to;
+    placeCanvas();
+    showPicks();
+    return;
+  }
+  const start = performance.now();
+  const step = (now: number) => {
+    if (mine !== gliding) {
+      return;
+    }
+    const share = Math.min(1, (now - start) / 260);
+    view = viewBetween(from, to, share);
+    placeCanvas();
+    if (share < 1) {
+      requestAnimationFrame(step);
+    } else {
+      showPicks();
+    }
+  };
+  requestAnimationFrame(step);
 }
 
 function take(part: Partial<PhoneState>) {
@@ -369,9 +412,20 @@ function take(part: Partial<PhoneState>) {
     }
   }
   if (part.extras) {
+    const first = extras === null;
     extras = part.extras;
     showTurn();
     liveView.take(extras.live);
+    // Another plate shown in the window: its name marked, and the view glides to it.
+    const plate = extras.plate ?? 0;
+    if (plate !== platePicked) {
+      platePicked = plate;
+      showPlateNames(named);
+      placeCanvas();
+      if (!first) {
+        glideToPlate(plate);
+      }
+    }
   }
   if (part.canvas) {
     const resized =
@@ -839,6 +893,8 @@ function showViewed() {
   }
   const { keys, at } = viewed;
   const key = keys[at] as string;
+  // A new picture comes whole.
+  zoomGesture.reset();
   viewerPicture.src = pictureAddress(key, false);
   viewerFind.hidden = !(fromMedia && pictureInChat(key));
   viewerSave.href = pictureSaveAddress(key, savedPictureName(key, text));
@@ -926,18 +982,81 @@ viewerChoose.addEventListener("click", () => {
       viewerChoose.disabled = false;
     });
 });
-let swipeFrom: number | null = null;
-viewerPicture.addEventListener("pointerdown", (event) => {
-  swipeFrom = event.clientX;
+// Two fingers zoom the picture, a double tap takes it in close and back whole, one finger
+// moves it while it is large, a wheel zooms; unzoomed, a swipe goes to the next one. The
+// zoom belongs to the stage, so an animation plays on under it: src/renderer/phone/zoom.ts.
+const viewerStage = $<HTMLElement>(".viewer-stage");
+/** The picture that the stage shows now: the canvas of an animation, or the picture. */
+function stagePicture(): Size {
+  const frame = viewerStage.querySelector<HTMLCanvasElement>(
+    "canvas.viewer-picture",
+  );
+  return frame
+    ? { width: frame.width, height: frame.height }
+    : {
+        width: viewerPicture.naturalWidth,
+        height: viewerPicture.naturalHeight,
+      };
+}
+const zoomGesture = new ZoomGesture({
+  stage: () => ({
+    width: viewerStage.clientWidth,
+    height: viewerStage.clientHeight,
+  }),
+  picture: stagePicture,
+  show: (zoom) => {
+    viewerStage.style.setProperty("--zoom", String(zoom.scale));
+    viewerStage.style.setProperty("--zoom-x", `${zoom.x}px`);
+    viewerStage.style.setProperty("--zoom-y", `${zoom.y}px`);
+    viewerStage.classList.toggle("zoomed", zoom.scale > 1);
+  },
+  step: (direction) => {
+    if (viewed && viewed.keys.length > 1) {
+      viewed = stepViewed(viewed, direction);
+      showViewed();
+    }
+  },
+  now: () => performance.now(),
 });
-viewerPicture.addEventListener("pointerup", (event) => {
-  const moved = swipeFrom === null ? 0 : event.clientX - swipeFrom;
-  swipeFrom = null;
-  if (viewed && viewed.keys.length > 1 && Math.abs(moved) > 40) {
-    viewed = stepViewed(viewed, moved < 0 ? 1 : -1);
-    showViewed();
+/** A pointer of an event, from the top left of the stage. */
+function onStage(event: PointerEvent | WheelEvent): Point {
+  const box = viewerStage.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+viewerStage.addEventListener("pointerdown", (event) => {
+  // The arrows are buttons of their own.
+  if ((event.target as Element).closest("button")) {
+    return;
+  }
+  zoomGesture.down(event.pointerId, onStage(event));
+});
+window.addEventListener("pointermove", (event) => {
+  if (zoomGesture.active) {
+    zoomGesture.move(event.pointerId, onStage(event));
   }
 });
+window.addEventListener("pointerup", (event) =>
+  zoomGesture.up(event.pointerId, onStage(event)),
+);
+window.addEventListener("pointercancel", (event) =>
+  zoomGesture.cancel(event.pointerId),
+);
+viewerStage.addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    zoomGesture.wheel(
+      event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1),
+      onStage(event),
+    );
+  },
+  { passive: false },
+);
+// Neither the browser's own zoom of the page nor the drag of a picture take the fingers.
+viewerStage.addEventListener("dragstart", (event) => event.preventDefault());
+viewer.addEventListener("gesturestart", (event) => event.preventDefault());
+viewer.addEventListener("close", () => zoomGesture.reset());
+window.addEventListener("resize", () => zoomGesture.fit());
 // An animation of the chat plays at the tempo of the slider under it, and large in the
 // viewer at the same tempo: docs/phone.md.
 const gifTexts = { text: () => text, locale: () => locale };
@@ -1243,6 +1362,8 @@ const spotOf = (event: MouseEvent): Spot => {
   return [event.clientX - rect.left, event.clientY - rect.top];
 };
 drawing.addEventListener("pointerdown", (event) => {
+  // A finger takes the view: it ends a glide to a plate.
+  gliding += 1;
   drawing.setPointerCapture(event.pointerId);
   touching.set(event.pointerId, spotOf(event));
   start = view ? { view, spots: new Map(touching) } : null;
@@ -1312,6 +1433,7 @@ drawing.addEventListener(
   "wheel",
   (event) => {
     event.preventDefault();
+    gliding += 1;
     if (view) {
       view = zoomView(view, spotOf(event), Math.exp(-event.deltaY / 300));
       placeCanvas();

@@ -70,6 +70,8 @@ export interface McpOptions {
   /** Opening a plate in xTool Studio, for open_in_xtool. */
   readonly openInXtool?: Workspace["openInXtool"];
   readonly shownPlate?: Workspace["shownPlate"];
+  /** Showing a plate in the window and on the phone, for show_plate and open_in_xtool. */
+  readonly showPlate?: Workspace["showPlate"];
   /** Saving a file for xTool Studio for each plate, for save_xtool_files. */
   readonly saveXtool?: Workspace["saveXtool"];
   /** An assembly guide as a PDF that the chat offers to download, for make_assembly_guide. */
@@ -125,6 +127,7 @@ export const INSTRUCTIONS = [
   "For a sticker of a picture, use sticker_from_picture; for new pictures, generate_pictures, which makes them in the background: end the turn while it runs, and say that the chat shows them soon, unless this turn needs them (wait_for_pictures).",
   "For material on the bed of the user's X1, take a photo with capture_bed and place the parts on it with nest_objects; where it finds no material, or clear acrylic, ask the user where it lies.",
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates, in rows of three from the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
+  "The window shows one plate at a time, which list_plates and get_document name: the user looks there, and the tools that name no plate take it. Before you work on another plate, show it with show_plate, by its number or name, so that the user watches you there.",
   "Place SVG files that the user sends with import_svg rather than writing their paths out again: with fill, it makes them all one size, as large as fits on the material, and nests them there; with own_size, each keeps the size of its file. Where you build on a file, change it or improve it, read it first with read_svg, which shows all of it, and then change the placed shapes with the tools.",
   "Motifs of others, such as characters of games, films and comics, logos and brands: the user decides what they make for themselves. Say once, in one short sentence, that the motif belongs to someone else and suits private use only, then draw it, trace it or generate it with generate_pictures as asked; don't refuse it for that alone. Where the picture model refuses it by its own rules, say so plainly and offer to trace a picture of the motif that the user sends; don't disguise the motif to get past the picture model.",
   "Where the user asks for assembly instructions, make them with make_assembly_guide: name the parts, give each step one plain action with the letters of its parts, and add a picture of the chat to the cover, such as one that generate_pictures made of it, and one or more to every step, one at least of the step itself that no other step shows, such as a 3D picture of the parts so far from show_3d. The chat offers the PDF to download; say that it is there. The 3D pictures of a guide show the piece as the user makes it: every layer shown, with its engravings and pictures, and every part that the laser cuts placed, a part glued on another on it; never hide a layer for them. Leave the design as it is for views, pictures and guides: never hide, move or change anything for them and change it back afterwards, unless the user says so in so many words. Everything that moves in the piece moves in the 3D model, all the way, with set_joints: a lid, the wheels and discs of a lock, a slide or a bolt.",
@@ -294,6 +297,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       offerGuide: options.offerGuide,
       openInXtool: options.openInXtool,
       shownPlate: options.shownPlate,
+      showPlate: options.showPlate,
       saveXtool: options.saveXtool,
       laser: options.laser,
       solidcraft: options.solidcraft,

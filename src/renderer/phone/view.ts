@@ -299,18 +299,61 @@ export function canvasSvg(canvas: PhoneCanvas): string {
 
 /**
  * Over the corner of each plate, where there are several, its number and its name,
- * whole, as the window shows them; the page puts each in its place as the canvas
- * zooms (plateNamePlaces).
+ * whole, as the window shows them, that of the plate that the window shows (shown,
+ * counted from 0) marked; the page puts each in its place as the canvas zooms
+ * (plateNamePlaces).
  */
-export function plateNamesHtml(canvas: PhoneCanvas, text: Text): string {
+export function plateNamesHtml(
+  canvas: PhoneCanvas,
+  text: Text,
+  shown = 0,
+): string {
   const plates = canvas.plates ?? 1;
   return plates > 1
     ? Array.from(
         { length: plates },
         (_, at) =>
-          `<span class="plate-tag">${escapeHtml(plateTitle(text, at, canvas.names?.[at]))}</span>`,
+          `<span class="plate-tag"${at === shown ? ' aria-current="true"' : ""}>${escapeHtml(plateTitle(text, at, canvas.names?.[at]))}</span>`,
       ).join("")
     : "";
+}
+
+/**
+ * The view that shows a plate, counted from 0, whole in a box, with room above it for
+ * its name and a margin around: where the phone glides as the window shows another.
+ */
+export function plateView(
+  box: { readonly width: number; readonly height: number },
+  canvas: PhoneCanvas,
+  at: number,
+): View {
+  const [left, top] = plateCorner(canvas, at);
+  const margin = 16;
+  const named = 16;
+  const scale = clamp(
+    Math.min(
+      (box.width - 2 * margin) / canvas.width,
+      (box.height - 2 * margin - named) / canvas.height,
+    ),
+  );
+  return {
+    scale,
+    x: (box.width - canvas.width * scale) / 2 - left * scale,
+    y: (box.height + named - canvas.height * scale) / 2 - top * scale,
+  };
+}
+
+/**
+ * The view a share of the way, from 0 to 1, from one view to another, as the window
+ * glides: fast at first and slow at the end, its zoom by the same factor each moment.
+ */
+export function viewBetween(from: View, to: View, share: number): View {
+  const eased = 1 - (1 - Math.min(1, Math.max(0, share))) ** 3;
+  return {
+    scale: from.scale * (to.scale / from.scale) ** eased,
+    x: from.x + (to.x - from.x) * eased,
+    y: from.y + (to.y - from.y) * eased,
+  };
 }
 
 /**
