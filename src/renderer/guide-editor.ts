@@ -1,0 +1,371 @@
+/**
+ * The editor of an assembly guide in the window, as docs/mcp.md describes it: the
+ * title, the cover picture, and each step's words, tip, caution and pictures, which
+ * come from the pictures of the chat; the steps dragged into another order, added and
+ * deleted. Save makes a new version of the PDF by the rules of make_assembly_guide,
+ * which the editor tells before it sends. What decides is here, as plain functions;
+ * index.ts wires them to the sheet.
+ */
+import { GripVertical, Plus, Trash2, X } from "lucide";
+import type {
+  GuideDraft,
+  GuidePictureChoice,
+  GuidePictureRef,
+} from "../main/guide-edit.ts";
+import {
+  editRefusals,
+  GUIDE_LIMITS,
+  type GuideEditRefusal,
+  type GuideSource,
+} from "../shared/assembly-guide.ts";
+import type { Text } from "../shared/i18n.ts";
+import { escapeHtml } from "./html.ts";
+import { iconOfSize } from "./page.ts";
+
+/** A step as the editor holds it: an id of its own while it moves, and its pictures. */
+export interface EditorStep {
+  readonly id: number;
+  readonly text: string;
+  readonly tip: string;
+  readonly warning: string;
+  readonly parts: readonly string[];
+  readonly pictures: readonly GuidePictureRef[];
+}
+
+/** A guide as the editor holds it, from the file of the guide that it edits. */
+export interface EditorGuide {
+  readonly from: string;
+  readonly title: string;
+  readonly cover: GuidePictureRef | null;
+  /** The whole design as SVG, the cover without a picture. */
+  readonly design: string | null;
+  readonly letters: readonly string[];
+  readonly steps: readonly EditorStep[];
+}
+
+/** Where a picture chosen in the picker goes: a step's own, in place of one, or the cover. */
+export type Picking =
+  | { readonly kind: "add"; readonly step: number }
+  | { readonly kind: "swap"; readonly step: number; readonly at: number }
+  | { readonly kind: "cover" };
+
+/** A guide of the chat in the editor, as its file keeps it. */
+export function editorOf(from: string, source: GuideSource): EditorGuide {
+  return {
+    from,
+    title: source.title,
+    cover: source.cover === null ? null : { name: source.cover },
+    design: source.design,
+    letters: source.parts.map((part) => part.letter),
+    steps: source.steps.map((step, id) => ({
+      id,
+      text: step.text,
+      tip: step.tip ?? "",
+      warning: step.warning ?? "",
+      parts: step.parts,
+      pictures: step.pictures.map((name) => ({ name })),
+    })),
+  };
+}
+
+/** A picture of the editor by what it is: one of the guide by its name, one of the chat by its file. */
+export function pictureKey(picture: GuidePictureRef): string {
+  return "name" in picture ? `name:${picture.name}` : `file:${picture.file}`;
+}
+
+/** The whole design as a picture of its own, which runs nothing. */
+export function designUrl(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * The address of a picture of the editor: of the guide from what the guide gives,
+ * of the chat from the pictures that the picker offers; empty where neither has it.
+ */
+export function pictureUrlOf(
+  picture: GuidePictureRef,
+  guide: Readonly<Record<string, string>>,
+  chat: readonly GuidePictureChoice[],
+): string {
+  return "name" in picture
+    ? (guide[picture.name] ?? "")
+    : (chat.find((choice) => choice.file === picture.file)?.url ?? "");
+}
+
+/** A step of the editor: its handle to drag, its number, its words, its notes and its pictures. */
+function stepHtml(
+  step: EditorStep,
+  at: number,
+  count: number,
+  url: (picture: GuidePictureRef) => string,
+  text: Text,
+): string {
+  const n = at + 1;
+  const pictures = step.pictures
+    .map(
+      (picture, number) =>
+        `<li class="guide-edit-picture"><button type="button" class="guide-edit-swap" data-swap="${number}" aria-label="${escapeHtml(text("guide.swapPicture", { number: number + 1, n }))}" title="${escapeHtml(text("guide.swapPicture", { number: number + 1, n }))}"><img class="guide-edit-thumb" src="${escapeHtml(url(picture))}" alt=""></button><button type="button" class="guide-edit-unpicture" data-remove="${number}" aria-label="${escapeHtml(text("guide.removePicture", { number: number + 1, n }))}" title="${escapeHtml(text("guide.removePicture", { number: number + 1, n }))}">${iconOfSize(X, 12)}</button></li>`,
+    )
+    .join("");
+  const more =
+    step.pictures.length < GUIDE_LIMITS.pictures
+      ? `<li><button type="button" class="guide-edit-add-picture" aria-label="${escapeHtml(text("guide.addPicture"))}" title="${escapeHtml(text("guide.addPicture"))}">${iconOfSize(Plus, 18)}</button></li>`
+      : "";
+  const field = (
+    name: "tip" | "warning",
+    hint: "guide.tipHint" | "guide.warningHint",
+  ) =>
+    `<input type="text" class="guide-edit-note" name="${name}" maxlength="${GUIDE_LIMITS.note}" value="${escapeHtml(step[name])}" placeholder="${escapeHtml(text(hint))}" aria-label="${escapeHtml(text(hint))}">`;
+  return `<li class="guide-edit-step" data-id="${step.id}"><div class="guide-edit-side"><button type="button" class="guide-edit-handle" aria-label="${escapeHtml(text("guide.moveStep", { n }))}" title="${escapeHtml(text("guide.moveStep", { n }))}">${iconOfSize(GripVertical, 16)}</button><span class="guide-edit-number">${n}</span></div><div class="guide-edit-fields"><textarea class="guide-edit-text" name="text" rows="2" maxlength="${GUIDE_LIMITS.text}" aria-label="${escapeHtml(text("guide.stepText", { n }))}">${escapeHtml(step.text)}</textarea><div class="guide-edit-notes">${field("tip", "guide.tipHint")}${field("warning", "guide.warningHint")}</div><ul class="guide-edit-pictures">${pictures}${more}</ul></div><button type="button" class="guide-edit-delete" aria-label="${escapeHtml(text("guide.deleteStep", { n }))}" title="${escapeHtml(text("guide.deleteStep", { n }))}"${count === 1 ? " disabled" : ""}>${iconOfSize(Trash2, 16)}</button></li>`;
+}
+
+/** The steps of the editor, each with its number, and the button that adds one. */
+export function stepsHtml(
+  editor: EditorGuide,
+  url: (picture: GuidePictureRef) => string,
+  text: Text,
+): string {
+  const steps = editor.steps
+    .map((step, at) => stepHtml(step, at, editor.steps.length, url, text))
+    .join("");
+  const add =
+    editor.steps.length < GUIDE_LIMITS.steps
+      ? `<button type="button" class="guide-edit-add-step">${iconOfSize(Plus, 14)}${escapeHtml(text("guide.addStep"))}</button>`
+      : "";
+  return `<ol class="guide-edit-steps">${steps}</ol>${add}`;
+}
+
+/** The cover of the editor: its picture, or the whole design, with the button that changes it. */
+export function coverHtml(
+  editor: EditorGuide,
+  url: (picture: GuidePictureRef) => string,
+  text: Text,
+): string {
+  const shown =
+    editor.cover === null
+      ? editor.design === null
+        ? ""
+        : designUrl(editor.design)
+      : url(editor.cover);
+  return `<button type="button" class="guide-edit-cover" aria-label="${escapeHtml(text("guide.changeCover"))}" title="${escapeHtml(text("guide.changeCover"))}">${shown ? `<img class="guide-edit-cover-picture" src="${escapeHtml(shown)}" alt="">` : ""}<span>${escapeHtml(editor.cover === null ? text("guide.coverDesign") : text("guide.changeCover"))}</span></button>`;
+}
+
+/**
+ * The pictures of the chat to choose from, the newest first; for the cover, the whole
+ * design first; a word where the chat has none.
+ */
+export function pickerHtml(
+  choices: readonly GuidePictureChoice[],
+  picking: Picking,
+  design: string | null,
+  text: Text,
+): string {
+  const whole =
+    picking.kind === "cover" && design !== null
+      ? `<li><button type="button" class="guide-pick" data-design="true"><img class="guide-pick-picture" src="${escapeHtml(designUrl(design))}" alt=""><span>${escapeHtml(text("guide.coverDesign"))}</span></button></li>`
+      : "";
+  const pictures = choices
+    .map(
+      (choice, at) =>
+        `<li><button type="button" class="guide-pick" data-pick="${at}" aria-label="${escapeHtml(text("chat.mediaShow", { number: at + 1 }))}"><img class="guide-pick-picture" src="${escapeHtml(choice.url)}" alt=""></button></li>`,
+    )
+    .join("");
+  const none =
+    choices.length === 0
+      ? `<p class="guide-pick-none">${escapeHtml(text("guide.noPictures"))}</p>`
+      : "";
+  return `<h3 class="guide-pick-title">${escapeHtml(text("guide.choosePicture"))}</h3>${none}<ul class="guide-pick-grid">${whole}${pictures}</ul>`;
+}
+
+/** The editor with other steps. */
+function withSteps(
+  editor: EditorGuide,
+  steps: readonly EditorStep[],
+): EditorGuide {
+  return { ...editor, steps };
+}
+
+/** The editor with a field of a step as typed. */
+export function typed(
+  editor: EditorGuide,
+  step: number,
+  field: "text" | "tip" | "warning",
+  value: string,
+): EditorGuide {
+  return withSteps(
+    editor,
+    editor.steps.map((each, at) =>
+      at === step ? { ...each, [field]: value } : each,
+    ),
+  );
+}
+
+/** The editor with a picture chosen where `picking` says: a step's own, in place of one, or the cover. */
+export function picked(
+  editor: EditorGuide,
+  picking: Picking,
+  picture: GuidePictureRef | null,
+): EditorGuide {
+  if (picking.kind === "cover") {
+    return { ...editor, cover: picture };
+  }
+  if (picture === null) {
+    return editor;
+  }
+  return withSteps(
+    editor,
+    editor.steps.map((step, at) => {
+      if (at !== picking.step) {
+        return step;
+      }
+      const pictures =
+        picking.kind === "add"
+          ? [...step.pictures, picture].slice(0, GUIDE_LIMITS.pictures)
+          : step.pictures.map((each, number) =>
+              number === picking.at ? picture : each,
+            );
+      return { ...step, pictures };
+    }),
+  );
+}
+
+/** The editor without a picture of a step. */
+export function unpictured(
+  editor: EditorGuide,
+  step: number,
+  picture: number,
+): EditorGuide {
+  return withSteps(
+    editor,
+    editor.steps.map((each, at) =>
+      at === step
+        ? {
+            ...each,
+            pictures: each.pictures.filter((_, number) => number !== picture),
+          }
+        : each,
+    ),
+  );
+}
+
+/** The editor with a new step at its end, without words or pictures yet. */
+export function withNewStep(editor: EditorGuide): EditorGuide {
+  const id = Math.max(-1, ...editor.steps.map((step) => step.id)) + 1;
+  return withSteps(editor, [
+    ...editor.steps,
+    { id, text: "", tip: "", warning: "", parts: [], pictures: [] },
+  ]);
+}
+
+/** The editor without a step, which keeps one at least. */
+export function withoutStep(editor: EditorGuide, step: number): EditorGuide {
+  return editor.steps.length < 2
+    ? editor
+    : withSteps(
+        editor,
+        editor.steps.filter((_, at) => at !== step),
+      );
+}
+
+/** The editor with a step moved to another place, held to the steps. */
+export function movedStep(
+  editor: EditorGuide,
+  from: number,
+  to: number,
+): EditorGuide {
+  const step = editor.steps[from];
+  if (!step) {
+    return editor;
+  }
+  const place = Math.min(Math.max(to, 0), editor.steps.length - 1);
+  const rest = editor.steps.filter((_, at) => at !== from);
+  return withSteps(editor, [
+    ...rest.slice(0, place),
+    step,
+    ...rest.slice(place),
+  ]);
+}
+
+/** The editor with its steps in the order of their ids, as a drag left them; others after. */
+export function ordered(
+  editor: EditorGuide,
+  ids: readonly number[],
+): EditorGuide {
+  const at = (id: number) => {
+    const place = ids.indexOf(id);
+    return place === -1 ? ids.length : place;
+  };
+  return withSteps(
+    editor,
+    [...editor.steps].sort((a, b) => at(a.id) - at(b.id)),
+  );
+}
+
+/** Why the guide of the editor can't be saved, by its pictures as they are chosen. */
+export function editorRefusals(editor: EditorGuide): GuideEditRefusal[] {
+  return editRefusals(
+    editor.title,
+    editor.steps.map((step) => ({
+      text: step.text,
+      parts: step.parts,
+      pictures: step.pictures.map(pictureKey),
+    })),
+    editor.letters,
+  );
+}
+
+/** The guide of the editor as it goes to be saved. */
+export function draftOf(editor: EditorGuide): GuideDraft {
+  return {
+    from: editor.from,
+    title: editor.title,
+    cover: editor.cover,
+    steps: editor.steps.map((step) => ({
+      text: step.text,
+      parts: step.parts,
+      pictures: step.pictures,
+      tip: step.tip,
+      warning: step.warning,
+    })),
+  };
+}
+
+/** What the editor says for why a guide can't be saved, each reason a sentence. */
+export function editRefusalText(
+  refusals: readonly GuideEditRefusal[],
+  text: Text,
+): string {
+  if (refusals.length === 0) {
+    return text("guide.refusedFailed");
+  }
+  const plain = {
+    title: "guide.refusedTitle",
+    gone: "guide.refusedGone",
+  } as const;
+  const steps = {
+    text: "guide.refusedText",
+    bare: "guide.refusedBare",
+    borrowed: "guide.refusedBorrowed",
+  } as const;
+  return refusals
+    .map((refusal) =>
+      refusal.kind === "title" || refusal.kind === "gone"
+        ? text(plain[refusal.kind])
+        : refusal.kind === "letters"
+          ? text("guide.refusedLetters", {
+              letters: refusal.letters.join(", "),
+            })
+          : text(steps[refusal.kind], { steps: refusal.steps.join(", ") }),
+    )
+    .join(" ");
+}
+
+/**
+ * The place that a step dragged to `y` takes among the other steps, by the middles of
+ * their boxes from top to bottom: before the first whose middle lies below it, else
+ * after the last.
+ */
+export function stepDropPlace(middles: readonly number[], y: number): number {
+  const below = middles.findIndex((middle) => y < middle);
+  return below === -1 ? middles.length : below;
+}

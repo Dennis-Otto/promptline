@@ -1057,6 +1057,38 @@
         </button>
       </form>
     </dialog>
+    <!-- An assembly guide edited by hand: the title, the cover, and each step's words,
+         notes and pictures of the chat; the steps dragged into another order, added and
+         deleted. Save makes a new version of the PDF. docs/mcp.md -->
+    <dialog id="guide-editor" class="glass sheet" aria-labelledby="guide-editor-title">
+      <header>
+        <h2 id="guide-editor-title" data-i18n="guide.editTitle">Edit the Guide</h2>
+        <p class="guide-edit-hint" data-i18n="guide.editHint">
+          Save makes a new version of the PDF with today's date; the older one stays under it.
+        </p>
+      </header>
+      <form class="guide-edit-form" method="dialog">
+        <div class="guide-edit-body">
+          <div class="guide-edit-head">
+            <label class="guide-edit-title">
+              <span data-i18n="guide.title">Title</span>
+              <input type="text" class="guide-edit-title-input" name="title" maxlength="120" required>
+            </label>
+            <div class="guide-edit-cover-row">
+              <span data-i18n="guide.cover">Cover picture</span>
+              <div class="guide-edit-cover-slot"></div>
+            </div>
+          </div>
+          <div class="guide-edit-list"></div>
+        </div>
+        <div class="guide-picker" hidden></div>
+        <p class="guide-edit-refused" role="alert" hidden></p>
+        <div class="sheet-buttons">
+          <button type="button" class="guide-edit-cancel" data-i18n="guide.cancel">Cancel</button>
+          <button type="submit" class="primary guide-edit-save" data-i18n="guide.save">Save</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="phone-sheet" class="glass sheet" aria-labelledby="phone-title">
       <header>
         <h2 id="phone-title" data-i18n="phone.title">Phone</h2>

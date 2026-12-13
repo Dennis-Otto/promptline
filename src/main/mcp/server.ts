@@ -76,6 +76,8 @@ export interface McpOptions {
   readonly saveXtool?: Workspace["saveXtool"];
   /** An assembly guide as a PDF that the chat offers to download, for make_assembly_guide. */
   readonly offerGuide?: Workspace["offerGuide"];
+  /** The guides of the chat, for edit_assembly_guide. */
+  readonly guides?: Workspace["guides"];
   /** The user's X1, for capture_bed and align_camera. */
   readonly laser?: Workspace["laser"];
   /** SolidCraft, which builds the design in 3D, for build_in_solidcraft and show_3d. */
@@ -275,6 +277,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       bedView: options.bedView,
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
+      guides: options.guides,
       openInXtool: options.openInXtool,
       shownPlate: options.shownPlate,
       showPlate: options.showPlate,

@@ -8,6 +8,7 @@
  */
 import { boxOfIds } from "./document/measure.ts";
 import type { Document, DrawObject } from "./document/model.ts";
+import { DocumentError } from "./document/model.ts";
 import { memberIds } from "./document/refs.ts";
 import { elementOf, svgNumber } from "./document/svg.ts";
 import type { Text } from "./i18n.ts";
@@ -585,5 +586,155 @@ export function guideRefusals(
     ...(borrowed.length > 0
       ? [{ kind: "borrowed" as const, steps: borrowed }]
       : []),
+  ];
+}
+
+/**
+ * A change of the steps of a guide, as edit_assembly_guide takes it: a step's words,
+ * parts, pictures, tip or caution changed (an empty tip or caution goes), a step moved
+ * to another place, one added after a step (0 for the first), or one removed. The
+ * steps count from 1, as the guide stands when the change comes.
+ */
+export interface GuideStepEdit {
+  readonly op: "change" | "move" | "add" | "remove";
+  readonly step?: number | undefined;
+  readonly to?: number | undefined;
+  readonly after?: number | undefined;
+  readonly text?: string | undefined;
+  readonly parts?: readonly string[] | undefined;
+  /** The names of the pictures of the step, all of them. */
+  readonly pictures?: readonly string[] | undefined;
+  readonly tip?: string | undefined;
+  readonly warning?: string | undefined;
+}
+
+/** A step with the tip or caution given, which an empty text takes away. */
+function noted(
+  step: GuideStepSource,
+  key: "tip" | "warning",
+  value: string | undefined,
+): GuideStepSource {
+  if (value === undefined) {
+    return step;
+  }
+  const { [key]: _gone, ...rest } = step;
+  return value === "" ? rest : { ...rest, [key]: value };
+}
+
+/** A step changed as `edit` says, its words, parts and pictures where given. */
+function changedStep(
+  step: GuideStepSource,
+  edit: GuideStepEdit,
+): GuideStepSource {
+  return noted(
+    noted(
+      {
+        ...step,
+        ...(edit.text === undefined ? {} : { text: edit.text }),
+        ...(edit.parts === undefined ? {} : { parts: edit.parts }),
+        ...(edit.pictures === undefined ? {} : { pictures: edit.pictures }),
+      },
+      "tip",
+      edit.tip,
+    ),
+    "warning",
+    edit.warning,
+  );
+}
+
+/**
+ * The steps of a guide after the changes, one after another; a DocumentError names
+ * the first change that can't be made, such as a step that isn't there.
+ */
+export function editedSteps(
+  steps: readonly GuideStepSource[],
+  edits: readonly GuideStepEdit[],
+): GuideStepSource[] {
+  return edits.reduce<GuideStepSource[]>(
+    (now, edit, at) => {
+      const which = `Change ${at + 1} (${edit.op})`;
+      const place = (value: number | undefined, name: string, least = 1) => {
+        if (
+          value === undefined ||
+          !Number.isInteger(value) ||
+          value < least ||
+          value > now.length
+        ) {
+          throw new DocumentError(
+            `${which} needs ${name} from ${least} to ${now.length}, the steps of the guide at that point; it got ${value ?? "none"}.`,
+          );
+        }
+        return value;
+      };
+      if (edit.op === "add") {
+        const after = place(edit.after, "after", 0);
+        if (!edit.text) {
+          throw new DocumentError(`${which} needs the text of the new step.`);
+        }
+        const added = changedStep(
+          { text: edit.text, parts: [], pictures: [] },
+          edit,
+        );
+        return [...now.slice(0, after), added, ...now.slice(after)];
+      }
+      const step = place(edit.step, "step") - 1;
+      if (edit.op === "remove") {
+        return now.filter((_, each) => each !== step);
+      }
+      if (edit.op === "move") {
+        const to = place(edit.to, "to") - 1;
+        const rest = now.filter((_, each) => each !== step);
+        return [
+          ...rest.slice(0, to),
+          now[step] as GuideStepSource,
+          ...rest.slice(to),
+        ];
+      }
+      if (edit.text === "") {
+        throw new DocumentError(
+          `${which} can't leave step ${step + 1} without words.`,
+        );
+      }
+      return now.map((each, index) =>
+        index === step ? changedStep(each, edit) : each,
+      );
+    },
+    [...steps],
+  );
+}
+
+/** Why an edit of a guide in the window can't be saved: as a guide is refused, or more. */
+export type GuideEditRefusal =
+  | GuideRefusal
+  /** A guide without a title. */
+  | { readonly kind: "title" }
+  /** Steps without words. */
+  | { readonly kind: "text"; readonly steps: readonly number[] }
+  /** The files of the guide or of a picture are gone, as after Promptline started again. */
+  | { readonly kind: "gone" };
+
+/**
+ * Why a guide as the editor of the window has it can't be saved, as the main process
+ * refuses it too: no title, steps without words, then as guideRefusals says. A picture
+ * is by what it shows, as there; empty where none.
+ */
+export function editRefusals(
+  title: string,
+  steps: readonly {
+    readonly text: string;
+    readonly parts: readonly string[];
+    readonly pictures: readonly string[];
+  }[],
+  letters: readonly string[],
+): GuideEditRefusal[] {
+  const wordless = steps.flatMap((step, at) =>
+    step.text.trim() ? [] : [at + 1],
+  );
+  return [
+    ...(title.trim() ? [] : [{ kind: "title" as const }]),
+    ...(wordless.length > 0
+      ? [{ kind: "text" as const, steps: wordless }]
+      : []),
+    ...guideRefusals(steps, letters),
   ];
 }

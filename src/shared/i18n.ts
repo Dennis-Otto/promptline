@@ -312,7 +312,9 @@ const EN = {
   "chat.tool.import_svg": "Place SVG files",
   "chat.tool.read_svg": "Read an SVG file",
   "chat.tool.make_assembly_guide": "Make an assembly guide",
+  "chat.tool.edit_assembly_guide": "Edit an assembly guide",
   "chat.guideSteps": "Step by Step",
+  "chat.guideEdit": "Edit",
   "chat.download": "Download",
   "chat.downloaded": "Saved",
   "chat.downloadGone": "No longer there",
@@ -346,6 +348,39 @@ const EN = {
   "guide.ticked": "Done",
   "guide.gone":
     "This guide is gone, as after Promptline started again: ask the chat to make it anew.",
+  "guide.editTitle": "Edit the Guide",
+  "guide.editHint":
+    "Save makes a new version of the PDF with today's date; the older one stays under it.",
+  "guide.title": "Title",
+  "guide.cover": "Cover picture",
+  "guide.coverDesign": "The whole design",
+  "guide.changeCover": "Change the cover picture",
+  "guide.stepText": "What to do in step {n}",
+  "guide.tipHint": "Tip (optional)",
+  "guide.warningHint": "Caution (optional)",
+  "guide.addPicture": "Add a picture of the chat",
+  "guide.swapPicture": "Swap picture {number} of step {n}",
+  "guide.removePicture": "Remove picture {number} of step {n}",
+  "guide.addStep": "Add a Step",
+  "guide.deleteStep": "Delete step {n}",
+  "guide.moveStep": "Drag to move step {n}, or use the arrow keys",
+  "guide.choosePicture": "Choose a picture of the chat",
+  "guide.noPictures":
+    "The chat has no pictures yet: ask it for a 3D view or a picture, or send a photo.",
+  "guide.save": "Save",
+  "guide.cancel": "Cancel",
+  "guide.saving": "Saving…",
+  "guide.refusedTitle": "The guide needs a title.",
+  "guide.refusedText": "Step {steps} has no words: write what to do.",
+  "guide.refusedBare":
+    "Step {steps} has no picture. Every step needs at least one picture of its own.",
+  "guide.refusedBorrowed":
+    "Step {steps} shows only pictures that other steps show too. Give it a picture of its own.",
+  "guide.refusedLetters":
+    "The steps name parts that the guide hasn't: {letters}.",
+  "guide.refusedGone":
+    "The files of this guide or of a picture are gone, as after Promptline started again.",
+  "guide.refusedFailed": "The guide couldn't be saved.",
   "chat.tool.import_xs": "Import an xTool Studio project",
   "chat.turnSteps": "Steps of the agent: {count}",
   "chat.keep": "Keep",
@@ -2944,7 +2979,9 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.import_svg": "SVG-Dateien platzieren",
   "chat.tool.read_svg": "SVG-Datei lesen",
   "chat.tool.make_assembly_guide": "Montageanleitung erstellen",
+  "chat.tool.edit_assembly_guide": "Montageanleitung bearbeiten",
   "chat.guideSteps": "Schritt für Schritt",
+  "chat.guideEdit": "Bearbeiten",
   "chat.download": "Herunterladen",
   "chat.downloaded": "Gespeichert",
   "chat.downloadGone": "Nicht mehr da",
@@ -2978,6 +3015,41 @@ const DE: Record<MessageKey, string> = {
   "guide.ticked": "Erledigt",
   "guide.gone":
     "Diese Anleitung ist nicht mehr da, etwa weil Promptline neu gestartet ist: Bitte den Chat, sie neu zu erstellen.",
+  "guide.editTitle": "Anleitung bearbeiten",
+  "guide.editHint":
+    "Speichern macht eine neue Version der PDF mit dem heutigen Datum; die ältere bleibt darunter.",
+  "guide.title": "Titel",
+  "guide.cover": "Titelbild",
+  "guide.coverDesign": "Das ganze Design",
+  "guide.changeCover": "Titelbild ändern",
+  "guide.stepText": "Was in Schritt {n} zu tun ist",
+  "guide.tipHint": "Tipp (optional)",
+  "guide.warningHint": "Achtung (optional)",
+  "guide.addPicture": "Bild aus dem Chat hinzufügen",
+  "guide.swapPicture": "Bild {number} von Schritt {n} tauschen",
+  "guide.removePicture": "Bild {number} von Schritt {n} entfernen",
+  "guide.addStep": "Schritt hinzufügen",
+  "guide.deleteStep": "Schritt {n} löschen",
+  "guide.moveStep":
+    "Ziehen, um Schritt {n} zu verschieben, oder mit den Pfeiltasten",
+  "guide.choosePicture": "Wähle ein Bild aus dem Chat",
+  "guide.noPictures":
+    "Der Chat hat noch keine Bilder: Bitte ihn um eine 3D-Ansicht oder ein Bild, oder schick ein Foto.",
+  "guide.save": "Speichern",
+  "guide.cancel": "Abbrechen",
+  "guide.saving": "Wird gespeichert …",
+  "guide.refusedTitle": "Die Anleitung braucht einen Titel.",
+  "guide.refusedText":
+    "Schritt {steps} hat keinen Text: Schreib, was zu tun ist.",
+  "guide.refusedBare":
+    "Schritt {steps} hat kein Bild. Jeder Schritt braucht mindestens ein eigenes Bild.",
+  "guide.refusedBorrowed":
+    "Schritt {steps} zeigt nur Bilder, die auch andere Schritte zeigen. Gib ihm ein eigenes Bild.",
+  "guide.refusedLetters":
+    "Die Schritte nennen Teile, die die Anleitung nicht hat: {letters}.",
+  "guide.refusedGone":
+    "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
+  "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
   "chat.keep": "Behalten",
