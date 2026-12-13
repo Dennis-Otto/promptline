@@ -6,6 +6,7 @@
  */
 
 import { CHAT_AGENTS, type ChatAgent } from "./chat-log.ts";
+import type { BedView } from "./document/bed.ts";
 import {
   allMachines,
   MACHINES,
@@ -45,6 +46,12 @@ export interface Settings {
   readonly gridShown: boolean;
   readonly gridSpacing: GridChoice;
   readonly snapping: boolean;
+  /**
+   * Whether the canvas shows the photo or the scan of the bed, and what was found on
+   * it, as the two toggles of the status bar left them, for every drawing.
+   */
+  readonly bedPhotoShown: boolean;
+  readonly bedFoundShown: boolean;
   /** How far an arrow key moves the selection, and with Shift, in mm. */
   readonly nudge: number;
   readonly bigNudge: number;
@@ -93,6 +100,8 @@ export const DEFAULT_SETTINGS: Settings = {
   gridShown: true,
   gridSpacing: "auto",
   snapping: true,
+  bedPhotoShown: true,
+  bedFoundShown: true,
   nudge: 1,
   bigNudge: 10,
   copyOffset: 5,
@@ -126,6 +135,17 @@ export function modulesOf(settings: Settings): ProcessModules {
     engrave: settings.engraveModule,
   };
 }
+
+/** What the canvas shows of the bed, as the toggles of the status bar left it. */
+export function bedViewOf(settings: Settings): BedView {
+  return { photo: settings.bedPhotoShown, found: settings.bedFoundShown };
+}
+
+/** The settings of what the canvas shows of the bed, by its part. */
+export const BED_VIEW_SETTINGS = {
+  photo: "bedPhotoShown",
+  found: "bedFoundShown",
+} as const;
 
 /** The settings of the modules, by the kind of work. */
 export const MODULE_SETTINGS = {
@@ -210,6 +230,8 @@ const CHECKS: {
   gridSpacing: (value) =>
     GRID_CHOICES.includes(value as GridChoice) ? (value as GridChoice) : null,
   snapping: flag,
+  bedPhotoShown: flag,
+  bedFoundShown: flag,
   nudge: (value) => length(value, 0.01),
   bigNudge: (value) => length(value, 0.01),
   copyOffset: (value) => length(value, 0),
