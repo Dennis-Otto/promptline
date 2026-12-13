@@ -217,6 +217,11 @@ describe("a search for icons", () => {
       "every word counts",
     );
     assert.deepEqual(searchIcons(icons, "zzzqqq"), []);
+    // Where no icon fits every word, those that fit some, the most first.
+    const tree = searchIcons(icons, "christmas tree").map((each) => each.name);
+    assert.ok(tree.length > 0);
+    assert.ok(tree.some((name) => name.startsWith("tree")));
+    assert.equal(searchIcons(icons, "Herz zzzqqq")[0]?.name, "heart");
   });
 
   it("understands German words for common motifs, also as they are typed", () => {
@@ -564,6 +569,16 @@ describe("the icons in the chat", () => {
       layer: "layer-1",
     });
     assert.ok(history.document.layers[0]?.objects.includes("path-2"));
+    // icon is the icon, name the name of the object.
+    await call("add_icon", { icon: "heart", name: "Herz innen" });
+    assert.deepEqual(asked[2]?.kind === "icon" && asked[2].place, {
+      x: 135,
+      y: 85,
+      size: 30,
+      layer: "engrave",
+      name: "Herz innen",
+    });
+    assert.equal(history.document.objects["path-3"]?.name, "Herz innen");
   });
 
   it("says why where no icon fits, the layer is missing or the window is closed", async () => {
@@ -572,6 +587,7 @@ describe("the icons in the chat", () => {
       call("add_icon", { name: "zzzqqq" }),
       /No icon fits "zzzqqq"/,
     );
+    await assert.rejects(call("add_icon", {}), /Give icon/);
     await assert.rejects(
       call("add_icon", { name: "heart", layer: "gone" }),
       /no layer gone/,

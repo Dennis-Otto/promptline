@@ -9261,9 +9261,20 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id, the name of the icon and its box in mm.",
+      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked, named name, else as the icon. Returns its id, the name of the icon and its box in mm.",
     input: {
-      name: z.string().min(1).describe("The name of the icon, or a word"),
+      icon: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("The name of the icon from search_icons, or a word"),
+      name: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "The name of the new object, such as Herz innen; without icon, the icon to take",
+        ),
       x: mm("The horizontal position").optional(),
       y: mm("The vertical position").optional(),
       size: mm("The width and the height").positive().max(1000).optional(),
@@ -9271,14 +9282,21 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, args) => {
+      // Before icon came, name was the icon; it is the name of the object with one.
+      const asked = args.icon ?? args.name;
+      if (!asked) {
+        throw new DocumentError(
+          "Give icon, the name of the icon from search_icons or a word.",
+        );
+      }
       const icons = await iconsOf(workspace);
-      const wanted = args.name.trim().toLowerCase();
+      const wanted = asked.trim().toLowerCase();
       const icon =
         icons.find((each) => each.name === wanted) ??
         searchIcons(icons, wanted, 1)[0];
       if (!icon) {
         throw new DocumentError(
-          `No icon fits "${args.name}"; search_icons finds them by other words.`,
+          `No icon fits "${asked}"; search_icons finds them by other words.`,
         );
       }
       const document = workspace.history.document;
@@ -9296,6 +9314,7 @@ export const TOOLS: readonly Tool[] = [
           y: args.y ?? (document.artboard.height - size) / 2,
           size,
           layer,
+          ...(args.icon && args.name ? { name: args.name } : {}),
         },
       });
       return { id: added[0], icon: icon.name, ...box };

@@ -377,7 +377,7 @@ export function searchIcons(
     .trim()
     .split(/[\s,]+/)
     .filter(Boolean);
-  const scored = icons.flatMap((icon) => {
+  const rated = icons.map((icon) => {
     const fits = words.map((word) => fit(icon, word));
     const popular = POPULAR_ICONS.indexOf(icon.name);
     // Without words, the popular icons count by their place in the list.
@@ -386,8 +386,14 @@ export function searchIcons(
       : popular < 0
         ? 0
         : POPULAR_ICONS.length - popular;
-    return fits.every((each) => each > 0) ? [{ icon, score }] : [];
+    return { icon, score, fits };
   });
+  const every = rated.filter(({ fits }) => fits.every((each) => each > 0));
+  // Where no icon fits all the words, those that fit some, the most first.
+  const scored =
+    every.length > 0 || words.length < 2
+      ? every
+      : rated.filter(({ fits }) => fits.some((each) => each > 0));
   scored.sort(
     (one, two) =>
       two.score - one.score ||
