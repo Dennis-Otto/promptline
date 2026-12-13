@@ -91,6 +91,11 @@ async function launch(theme, sync) {
     },
   });
   const page = await app.firstWindow();
+  // Without the spell checker, whose dictionary Electron downloads on Linux: its red
+  // lines under the words of the field came a frame earlier or later in each run.
+  await app.evaluate(({ session }) =>
+    session.defaultSession.setSpellCheckerEnabled(false),
+  );
 
   // The appearance of the system, which the virtual screen has none of.
   await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -121,14 +126,22 @@ async function launch(theme, sync) {
   return { app, page };
 }
 
-/** Waits until the page has drawn what it was given. */
-const settled = (page) =>
-  page.evaluate(
+/**
+ * Waits until the page has drawn what it was given, the count of the check for the
+ * machine included, which its worker answers a moment after each change: without the
+ * wait, a frame showed the count of the change before or of this one, by the run.
+ */
+const settled = async (page) => {
+  await page.waitForFunction(
+    () => !document.querySelector("#check")?.hasAttribute("data-checking"),
+  );
+  await page.evaluate(
     () =>
       new Promise((done) =>
         requestAnimationFrame(() => requestAnimationFrame(done)),
       ),
   );
+};
 
 const shot = { caret: "hide", animations: "disabled" };
 
