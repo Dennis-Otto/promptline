@@ -715,30 +715,19 @@ function drawBackdrop(
   // Made of its material, the sheet in its colour, and the grain across it of wood.
   const boardFill = paint(kit, look ? look.sheet : colors.artboard, "fill");
   canvas.drawRect(board, boardFill);
-  // The places of the variants beside the artboard, each a sheet like it.
-  const places = variantsOf(document)
+  // The places of the variants beside the artboard, each a sheet like it, by the
+  // top left corner of each in mm.
+  const corners: (readonly [number, number])[] = variantsOf(document)
     .filter((each) => each.name !== "A")
-    .map((each) =>
-      kit.XYWHRect(
-        variantShift(document, each.name),
-        0,
-        document.artboard.width,
-        document.artboard.height,
-      ),
-    );
+    .map((each) => [variantShift(document, each.name), 0] as const);
   // The further plates of the drawing, or of an order that a sheet shows, in rows
   // from it, each a sheet like it.
   for (let at = 1; at < plates; at += 1) {
-    const [left, top] = plateCorner(document.artboard, at);
-    places.push(
-      kit.XYWHRect(
-        left,
-        top,
-        document.artboard.width,
-        document.artboard.height,
-      ),
-    );
+    corners.push(plateCorner(document.artboard, at));
   }
+  const places = corners.map(([left, top]) =>
+    kit.XYWHRect(left, top, document.artboard.width, document.artboard.height),
+  );
   for (const place of places) {
     canvas.drawRect(place, boardFill);
   }
@@ -766,8 +755,12 @@ function drawBackdrop(
     canvas.restore();
   }
   canvas.restore();
+  // The grid on every sheet, the artboard and each place beside it.
   if (grid) {
-    drawGrid(kit, canvas, document.artboard, view, colors, grid);
+    drawGrid(kit, canvas, document.artboard, view, colors, grid, [
+      [0, 0],
+      ...corners,
+    ]);
   }
   canvas.save();
   canvas.concat(rows(toScreen));
@@ -891,9 +884,10 @@ export function drawSelection(
 }
 
 /**
- * The grid on the artboard, in pixels of the screen so that its lines stay one pixel
- * wide and sharp at every zoom: the thin lines as strong as the zoom spreads them,
- * the thick ones always.
+ * The grid on the artboard and on each sheet beside it, by the top left corner of
+ * each in mm, in pixels of the screen so that its lines stay one pixel wide and sharp
+ * at every zoom: the thin lines as strong as the zoom spreads them, the thick ones
+ * always.
  */
 function drawGrid(
   kit: Kit,
@@ -902,11 +896,22 @@ function drawGrid(
   view: View,
   colors: CanvasColors,
   grid: Grid,
+  corners: readonly (readonly [number, number])[],
 ): void {
-  const left = view.offsetX;
-  const top = view.offsetY;
-  const right = left + artboard.width * view.scale;
-  const bottom = top + artboard.height * view.scale;
+  const width = artboard.width * view.scale;
+  const height = artboard.height * view.scale;
+  // Only what the canvas shows: a sheet beyond it draws no line, one in it only its
+  // lines within it, so that many plates at a close zoom stay fast.
+  const [fromX = 0, fromY = 0, toX = 0, toY = 0] = canvas.getDeviceClipBounds();
+  const sheets = corners
+    .map(
+      ([x, y]) =>
+        [view.offsetX + x * view.scale, view.offsetY + y * view.scale] as const,
+    )
+    .filter(
+      ([left, top]) =>
+        left < toX && left + width > fromX && top < toY && top + height > fromY,
+    );
   // The middle of a pixel, so that a line of one pixel covers exactly one.
   const crisp = (at: number) => Math.round(at) + 0.5;
   const draw = (
@@ -915,13 +920,19 @@ function drawGrid(
     ys: number[],
   ) => {
     const line = rgbaPaint(kit, color, 1);
-    for (const x of xs) {
-      const at = crisp(left + x * view.scale);
-      canvas.drawLine(at, top, at, bottom, line);
-    }
-    for (const y of ys) {
-      const at = crisp(top + y * view.scale);
-      canvas.drawLine(left, at, right, at, line);
+    for (const [left, top] of sheets) {
+      for (const x of xs) {
+        const at = crisp(left + x * view.scale);
+        if (at > fromX && at < toX) {
+          canvas.drawLine(at, top, at, top + height, line);
+        }
+      }
+      for (const y of ys) {
+        const at = crisp(top + y * view.scale);
+        if (at > fromY && at < toY) {
+          canvas.drawLine(left, at, left + width, at, line);
+        }
+      }
     }
     line.delete();
   };

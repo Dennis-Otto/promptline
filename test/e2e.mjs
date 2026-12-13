@@ -8227,6 +8227,120 @@ async function laserModulesSteps(page) {
 }
 
 /**
+ * The grid on every plate, as on the first: with all plates in view, the lines of the
+ * grid show on the second plate as they do on the artboard, read from the pixels of
+ * the window where they lie and beside them. Once they showed only on the first
+ * plate.
+ */
+async function gridOnPlatesSteps(page) {
+  const hidden =
+    (await page.getAttribute("#toggle-grid", "aria-pressed")) === "false";
+  if (hidden) {
+    await page.click("#toggle-grid");
+    await page.waitForSelector('#toggle-grid[aria-pressed="true"]');
+    await page.waitForTimeout(500);
+  }
+  try {
+    // Where lines of the grid inside the first two plates cross rows from their top
+    // to their bottom, in pixels of the screen: the line and a pixel to each side,
+    // and four pixels left and right of it, where the sheet is bare.
+    const samples = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      const canvas = document.querySelector("#canvas");
+      const frame = canvas.getBoundingClientRect();
+      const [scale, offsetX, offsetY] = canvas.dataset.view
+        .split(",")
+        .map(Number);
+      const ratio = window.devicePixelRatio;
+      const round = (value) => Number(value.toPrecision(12));
+      let minor = Number(document.querySelector("#grid-spacing")?.value);
+      if (!(minor > 0)) {
+        minor = 0.1;
+        while (minor * scale < 6 && minor < 1000) {
+          minor = round(minor * 10);
+        }
+      }
+      const major = round(minor * 10);
+      const strength = Math.min(1, Math.max(0, (minor * scale - 6) / 12));
+      const { width, height } = shown.artboard;
+      // The second plate lies a tenth of the width to the right, at least 20 mm.
+      const across = Math.max(20, Math.round(width / 10 / 5) * 5);
+      // The thick lines inside a plate or, where the zoom leaves none inside, the
+      // thin ones where they show at least half as strong.
+      const step = width > major ? major : strength >= 0.5 ? minor : width;
+      const xs = [];
+      for (let x = step; x < width - 1e-6 && xs.length < 4; x += step) {
+        xs.push(x);
+      }
+      const shows = (element) =>
+        element?.id === "canvas" || element?.id === "canvas-software";
+      return [0, width + across].map((corner, plate) => {
+        const rows = [];
+        for (const x of xs) {
+          const column = Math.round((offsetX + (corner + x) * scale) * ratio);
+          for (let at = 1; at < 10; at += 1) {
+            const row = Math.round(
+              (offsetY + (height * at * scale) / 10) * ratio,
+            );
+            if (
+              !shows(
+                document.elementFromPoint(
+                  frame.left + column / ratio,
+                  frame.top + row / ratio,
+                ),
+              )
+            ) {
+              continue;
+            }
+            rows.push(
+              [-1, 0, 1, -4, 4].map((shift) => [
+                (column + shift + 0.5) / (frame.width * ratio),
+                (row + 0.5) / (frame.height * ratio),
+              ]),
+            );
+          }
+        }
+        return { plate: plate + 1, step, rows };
+      });
+    });
+    const box = await page.locator("#canvas").boundingBox();
+    const png = (await page.screenshot({ clip: box })).toString("base64");
+    const found = [];
+    for (const { plate, step, rows } of samples) {
+      const colours = await coloursAt(page, png, rows.flat());
+      const sums = colours.map(([red, green, blue]) => red + green + blue);
+      let bare = 0;
+      let lined = 0;
+      for (let at = 0; at < rows.length; at += 1) {
+        const [before, on, after, left, right] = sums.slice(at * 5, at * 5 + 5);
+        // Bare sheet on both sides, and the line apart from it.
+        if (Math.abs(left - right) <= 6) {
+          bare += 1;
+          const sheet = (left + right) / 2;
+          if (
+            Math.max(
+              ...[before, on, after].map((sum) => Math.abs(sum - sheet)),
+            ) > 12
+          ) {
+            lined += 1;
+          }
+        }
+      }
+      found.push({ plate, step, rows: rows.length, bare, lined });
+    }
+    expect(
+      found.length === 2 &&
+        found.every(({ bare, lined }) => bare >= 4 && lined >= bare / 2),
+      `The grid doesn't show on every plate: ${JSON.stringify(found)}.`,
+    );
+  } finally {
+    if (hidden) {
+      await page.click("#toggle-grid");
+    }
+  }
+}
+
+/**
  * The names of the plates and a sketch on any plate, as a user meets them with three
  * plates: a double click on the second plate names it Eiche, which the bar and the
  * tag over the plate show beside its number, and Escape keeps the old name of
@@ -8281,6 +8395,7 @@ async function plateNamesSteps(page, app) {
     ),
   );
   await page.waitForTimeout(1_000);
+  await gridOnPlatesSteps(page);
   const shownBefore = await page.$eval(
     '#plate-bar button[aria-pressed="true"]',
     (button) => button.dataset.plate,

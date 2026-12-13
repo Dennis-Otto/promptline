@@ -154,7 +154,10 @@ describe("the view", () => {
 });
 
 /** A fake of CanvasKit and of its canvas, which records the calls of drawing. */
-function fakeKit(pathParses = true) {
+function fakeKit(
+  pathParses = true,
+  clip: readonly number[] = [-1e6, -1e6, 1e6, 1e6],
+) {
   const calls: string[] = [];
   let deleted = 0;
   class Paint {
@@ -258,6 +261,7 @@ function fakeKit(pathParses = true) {
     drawPath: record("path"),
     drawLine: record("line"),
     clipRect: record("clip"),
+    getDeviceClipBounds: () => Int32Array.from(clip),
     drawImageRect: (_image: unknown, from: number[], to: number[]) =>
       calls.push(`image ${JSON.stringify(from)} ${JSON.stringify(to)}`),
   } as unknown as Canvas;
@@ -929,6 +933,128 @@ describe("drawDocument", () => {
     const none = fakeKit();
     drawDocument(none.kit, none.canvas, document, view);
     assert.ok(!none.calls.some((call) => call.startsWith("line ")));
+  });
+
+  it("draws the grid on every plate and on the place of each variant as on the artboard", () => {
+    const grid = { spacing: { minor: 1, major: 10 }, strength: 0.5 };
+    const minor = "stroke:rgba(40,60,110,0.035):1";
+    const major = "stroke:rgba(40,60,110,0.16):1";
+    // Four plates of 20 × 10 mm: the second and third 40 and 80 mm to the right of
+    // the artboard, the fourth 50 mm under it.
+    const plated = fakeKit();
+    drawDocument(
+      plated.kit,
+      plated.canvas,
+      createDocument({ width: 20, height: 10 }),
+      view,
+      LIGHT,
+      grid,
+      false,
+      null,
+      false,
+      4,
+    );
+    const lines = plated.calls.filter((call) => call.startsWith("line "));
+    assert.equal(lines.length, 4 * (21 + 11));
+    for (const [left, top] of [
+      [10, 5],
+      [90, 5],
+      [170, 5],
+      [10, 105],
+    ] as const) {
+      // A thin line 1 mm in, the thick one at 10 mm, and one across 5 mm down, each
+      // in the middle of a pixel and as long as the plate.
+      assert.ok(
+        lines.includes(
+          `line ${left + 2.5} ${top} ${left + 2.5} ${top + 20} ${minor}`,
+        ),
+        `a thin line on the plate at ${left}, ${top}`,
+      );
+      assert.ok(
+        lines.includes(
+          `line ${left + 20.5} ${top} ${left + 20.5} ${top + 20} ${major}`,
+        ),
+        `a thick line on the plate at ${left}, ${top}`,
+      );
+      assert.ok(
+        lines.includes(
+          `line ${left} ${top + 10.5} ${left + 40} ${top + 10.5} ${minor}`,
+        ),
+        `a line across the plate at ${left}, ${top}`,
+      );
+    }
+    // Between the fill of the sheets and their edges.
+    const lastFill = plated.calls.indexOf(
+      `rect [0,50,20,10] fill:${LIGHT.artboard}:0`,
+    );
+    const firstEdge = plated.calls.indexOf(
+      "rect [0,0,20,10] stroke:#b8bac2:0.5",
+    );
+    assert.ok(lastFill < plated.calls.indexOf(lines[0] as string));
+    assert.ok(firstEdge > plated.calls.indexOf(lines.at(-1) as string));
+    // Variants B and C, 320 and 640 mm to the right of an artboard of 300 × 200 mm.
+    const document = applyAll(
+      welcomeDocument(),
+      (
+        startVariantsEdit(welcomeDocument(), [], 3) as {
+          operations: Operation[];
+        }
+      ).operations,
+    ).document;
+    const single = fakeKit();
+    drawDocument(
+      single.kit,
+      single.canvas,
+      welcomeDocument(),
+      view,
+      LIGHT,
+      grid,
+    );
+    const varied = fakeKit();
+    drawDocument(varied.kit, varied.canvas, document, view, LIGHT, grid);
+    const count = (calls: string[]) =>
+      calls.filter((call) => call.startsWith("line ")).length;
+    assert.equal(count(varied.calls), 3 * count(single.calls));
+    for (const left of [650, 1290]) {
+      assert.ok(
+        varied.calls.includes(
+          `line ${left + 0.5} 5 ${left + 0.5} 405 ${major}`,
+        ),
+        `a thick line at the left edge of the variant at ${left}`,
+      );
+    }
+  });
+
+  it("draws only the lines of the grid that the canvas shows, of the plates in it", () => {
+    // A canvas that shows from 0 to 100 pixels across and from 12 to 60 down: all of
+    // the first plate across, the second up to 4 mm in, the third and fourth not;
+    // down only the lines from 4 mm on.
+    const fake = fakeKit(true, [0, 12, 100, 60]);
+    drawDocument(
+      fake.kit,
+      fake.canvas,
+      createDocument({ width: 20, height: 10 }),
+      view,
+      LIGHT,
+      { spacing: { minor: 1, major: 10 }, strength: 0.5 },
+      false,
+      null,
+      false,
+      4,
+    );
+    const lines = fake.calls.filter((call) => call.startsWith("line "));
+    assert.equal(lines.length, 21 + 7 + 5 + 7);
+    const [across, down] = [0, 1].map((axis) =>
+      lines.map((call) => Number(call.split(" ")[axis + 1])),
+    ) as [number[], number[]];
+    assert.ok(across.every((at) => at > 0 && at < 100));
+    assert.equal(Math.max(...across), 98.5);
+    assert.equal(Math.min(...down), 5);
+    assert.ok(
+      lines
+        .filter((call) => call.split(" ")[2] === call.split(" ")[4])
+        .every((call) => Number(call.split(" ")[2]) > 12),
+    );
   });
 
   it("draws only the outlines as hairlines in the outline view, a picture as its frame", () => {

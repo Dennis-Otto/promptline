@@ -107,6 +107,8 @@ export interface Canvas {
   drawLine(x0: number, y0: number, x1: number, y1: number, paint: Paint): void;
   /** Draws only inside a rectangle until the next restore. */
   clipRect(rect: Value, op: Value, antialias: boolean): void;
+  /** Where the canvas draws, in its pixels: left, top, right and bottom. */
+  getDeviceClipBounds(): Int32Array;
 }
 
 export interface Kit {
