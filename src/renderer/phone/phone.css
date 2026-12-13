@@ -807,6 +807,10 @@ body[data-shown="chat"] .turn-bar .before {
   overflow-wrap: anywhere;
   translate: 0 calc(-100% - 3px);
 }
+/* The plate that the window shows, in its colour, as the window marks it. */
+.plate-names .plate-tag[aria-current="true"] {
+  color: var(--accent);
+}
 .canvas-tools {
   position: absolute;
   right: 12px;

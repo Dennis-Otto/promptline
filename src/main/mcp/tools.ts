@@ -313,6 +313,7 @@ import {
   addPlateEdit,
   namePlateEdit,
   nestParts,
+  type PlateSummary,
   plateMiddle,
   plateObjects,
   plateOf,
@@ -432,6 +433,7 @@ import {
   putInVariantEdit,
   startVariantsEdit,
   VARIANTS,
+  variantsOf,
 } from "../../shared/document/variants.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
 import {
@@ -587,6 +589,11 @@ export interface Workspace {
    * under. Without it, the first.
    */
   readonly shownPlate?: (() => number) | undefined;
+  /**
+   * Shows a plate, counted from 0, as the user's click on it does: the window glides
+   * to it and marks it, and so does the phone. Without it, the client shows none.
+   */
+  readonly showPlate?: ((at: number) => void) | undefined;
   /**
    * Saves a file for xTool Studio for each plate, in a folder that the user chooses;
    * how many, or null where the user cancelled. Without it, the client saves none.
@@ -764,7 +771,83 @@ export type MaterialLibrary = Pick<
 
 /** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
 function shownPlate(workspace: Workspace): number {
-  return workspace.shownPlate?.() ?? 0;
+  return Math.min(
+    workspace.shownPlate?.() ?? 0,
+    platesOf(workspace.history.document) - 1,
+  );
+}
+
+/**
+ * The plate, counted from 0, that the agent names: by its number, counted from 1, or
+ * by its name, as the user or name_plate gave it, case aside. A DocumentError that
+ * lists the plates where the drawing has none of that number or name, or several of
+ * that name.
+ */
+export function plateNamed(document: Document, plate: number | string): number {
+  const plates = platesOf(document);
+  const names = Array.from({ length: plates }, (_, at) =>
+    plateNameOf(document, at),
+  );
+  const given = typeof plate === "number" ? String(plate) : plate.trim();
+  let at = -1;
+  if (/^\d+$/.test(given)) {
+    at = Number(given) - 1;
+  } else {
+    const key = given.toLocaleLowerCase();
+    const found = names.flatMap((name, index) =>
+      name.toLocaleLowerCase() === key ? [index] : [],
+    );
+    if (found.length > 1) {
+      throw new DocumentError(
+        `${found.length} plates are named ${given}: plates ${found.map((index) => index + 1).join(", ")}. Name one by its number.`,
+      );
+    }
+    at = found[0] ?? -1;
+  }
+  if (at >= 0 && at < plates) {
+    return at;
+  }
+  const list = names
+    .map((name, index) => (name ? `${index + 1} (${name})` : `${index + 1}`))
+    .join(", ");
+  const variants =
+    variantsOf(document).length > 0
+      ? " The drafts of the variants beside the artboard are no plates: pick_variant keeps one."
+      : "";
+  throw new DocumentError(
+    `There is no plate ${/^\d+$/.test(given) ? given : `named ${given}`}: the drawing takes ${plates}, ${list}.${variants}`,
+  );
+}
+
+/**
+ * Shows a plate, counted from 0, as the user's click on it in the bar of the plates
+ * does: the photo of the bed moves under it, as the material for it lies in the laser,
+ * and the window glides to it and marks it, which the phone follows.
+ */
+function showPlateIn(workspace: Workspace, at: number): void {
+  const document = workspace.history.document;
+  if (document.bed && bedPlate(document) !== at) {
+    step(workspace, `Move the bed photo to plate ${at + 1}`, [
+      { type: "set-bed", bed: bedOnPlate(document.bed, at) },
+    ]);
+  }
+  workspace.showPlate?.(at);
+}
+
+/**
+ * A plate as list_plates gives it: counted from 1, with its name where it has one, x
+ * and y of its top left corner on the canvas in mm, the ids of its objects and how
+ * long the laser runs it, in seconds.
+ */
+function plateEntry(document: Document, plate: PlateSummary) {
+  return {
+    plate: plate.at + 1,
+    ...(plate.name ? { name: plate.name } : {}),
+    x: plateLeft(document, plate.at),
+    y: plateTop(document, plate.at),
+    objects: plateObjects(document, plate.at),
+    seconds: Math.round(plate.seconds),
+  };
 }
 
 /** The materials of the workspace: those of the user's library, else Promptline's. */
@@ -1578,15 +1661,17 @@ const process = z
   );
 
 /**
- * A short view of the document: the artboard, how many plates it takes, and each layer
+ * A short view of the document: the artboard, how many plates it takes and, where
+ * several, the plate that the window shows (shown, counted from 0), and each layer
  * with its objects, each with its plate where there are several.
  */
-export function summary(document: Document) {
+export function summary(document: Document, shown: number) {
   const plates = platesOf(document);
   return {
     units: document.units,
     artboard: document.artboard,
     plates,
+    ...(plates > 1 ? { shownPlate: shown + 1 } : {}),
     layers: [...document.layers].reverse().map((layer) => ({
       id: layer.id,
       name: layer.name,
@@ -2088,7 +2173,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
+    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
     input: {
       detail: z
         .boolean()
@@ -2138,7 +2223,12 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: true,
     run: (workspace, request) =>
-      readDocument(workspace.history.document, request, summary, idsOf),
+      readDocument(
+        workspace.history.document,
+        request,
+        (document) => summary(document, shownPlate(workspace)),
+        idsOf,
+      ),
   }),
   tool({
     name: "get_feature_tree",
@@ -4833,20 +4923,48 @@ export const TOOLS: readonly Tool[] = [
     name: "list_plates",
     title: "List the plates",
     description:
-      "Lists the plates of the drawing: sheets of the size of the artboard in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), the ids of its objects and how long the laser runs it, in seconds.",
+      "Lists the plates of the drawing: sheets of the size of the artboard in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), the ids of its objects and how long the laser runs it, in seconds.",
     input: {},
     readOnly: true,
     run: (workspace) => {
       const document = workspace.history.document;
       return {
-        plates: plateSummaries(document).map((plate) => ({
-          plate: plate.at + 1,
-          ...(plate.name ? { name: plate.name } : {}),
-          x: plateLeft(document, plate.at),
-          y: plateTop(document, plate.at),
-          objects: plateObjects(document, plate.at),
-          seconds: Math.round(plate.seconds),
-        })),
+        shown: shownPlate(workspace) + 1,
+        plates: plateSummaries(document).map((plate) =>
+          plateEntry(document, plate),
+        ),
+      };
+    },
+  }),
+  tool({
+    name: "show_plate",
+    title: "Show a plate",
+    description:
+      "Shows a plate of the drawing, as the user's click on it in the bar of the plates does, so that the user watches where you work: the window glides to it and marks it, the phone too, and the photo of the bed moves under it, as the material for it lies in the laser. It becomes the plate that the tools take where they name none: capture_bed and the scans lay their photo under it, open_in_xtool opens it, render_preview shows it and add_icon puts its icon into its middle. Name the plate by its number, counted from 1, or by its name, as the user or name_plate gave it. Show a plate when the user asks for one, and on your own before you work on a plate other than the one shown, such as before you put parts on it, look at it, photograph its material or open it in xTool Studio; list_plates and get_document say which plate shows. A plate that the drawing doesn't take is refused with the plates that it does; add_plate adds one, and the drafts of variants are no plates. Returns the plate, with its name where it has one, x and y of its top left corner on the canvas in mm, the ids of its objects and how long the laser runs it, and how many plates the drawing takes.",
+    input: {
+      plate: z
+        .union([
+          z.number().int().min(1),
+          z
+            .string()
+            .min(1)
+            .max(MAX_PLATE_NAME * 2),
+        ])
+        .describe("The plate: its number, counted from 1, or its name"),
+    },
+    readOnly: false,
+    run: (workspace, { plate }) => {
+      if (!workspace.showPlate) {
+        throw new DocumentError(
+          "This client shows no plate: only the window of Promptline does.",
+        );
+      }
+      const at = plateNamed(workspace.history.document, plate);
+      showPlateIn(workspace, at);
+      const document = workspace.history.document;
+      return {
+        ...plateEntry(document, plateSummaries(document)[at] as PlateSummary),
+        plates: platesOf(document),
       };
     },
   }),
@@ -4973,16 +5091,18 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the first unless another is named, as each plate is a job of its own; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it.",
+      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it, and which plate.",
     input: {
       plate: z
         .number()
         .int()
         .min(1)
         .optional()
-        .describe("The plate, counted from 1, the first unless given"),
+        .describe(
+          "The plate, counted from 1, the one that the window shows unless given",
+        ),
     },
-    readOnly: true,
+    readOnly: false,
     run: async (workspace, { plate }) => {
       if (!workspace.openInXtool) {
         throw new DocumentError(
@@ -4990,12 +5110,13 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const plates = platesOf(workspace.history.document);
-      const at = (plate ?? 1) - 1;
+      const at = plate === undefined ? shownPlate(workspace) : plate - 1;
       if (at >= plates) {
         throw new DocumentError(
           `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
         );
       }
+      showPlateIn(workspace, at);
       return { opened: await workspace.openInXtool(at), plate: at + 1, plates };
     },
   }),
@@ -6068,7 +6189,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece, so a new photo that the user asks for always lies at the true height. All under the plate that the window shows, whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece, so a new photo that the user asks for always lies at the true height. All under the plate that the window shows (show_plate chooses it), whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -6173,7 +6294,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_detail_photo",
     title: "Take a detail photo with the close camera",
     description:
-      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the canvas, on the plate whose material it is, which the photo then lies under; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm, under the plate that the window shows. A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the canvas, on the plate whose material it is, which the photo then lies under; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm, under the plate that the window shows (show_plate chooses it). A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
     input: {
       x: mm("The left edge of the area").optional(),
       y: mm("The top edge of the area").optional(),
@@ -7252,7 +7373,7 @@ export const TOOLS: readonly Tool[] = [
     name: "render_preview",
     title: "Look at the canvas",
     description:
-      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters. Returns the picture and what it shows.",
+      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or of a drawing of several plates the whole plate that the window shows (show_plate), or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters. Returns the picture and what it shows.",
     input: {
       ids: z
         .array(z.string())
@@ -7299,7 +7420,20 @@ export const TOOLS: readonly Tool[] = [
         ? withOnly(document, idsOf(document, ids, true))
         : document;
       const { width, height } = shown.artboard;
-      const area = region ?? (zoom ? contentBox(shown) : null);
+      // Of several plates, the plate that the window shows, where the user looks.
+      const plate = shownPlate(workspace);
+      const area =
+        region ??
+        (zoom
+          ? contentBox(shown)
+          : plate > 0
+            ? {
+                x: plateLeft(document, plate),
+                y: plateTop(document, plate),
+                width,
+                height,
+              }
+            : null);
       const side = area
         ? Math.max(area.width, area.height)
         : Math.max(width, height);
@@ -7325,9 +7459,12 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const round = (value: number) => Math.round(value * 10) / 10;
-      const what = area
-        ? `The region from ${round(area.x)}, ${round(area.y)} mm of ${round(area.width)} × ${round(area.height)} mm`
-        : `The artboard of ${width} × ${height} mm`;
+      const what =
+        area && !region && !zoom
+          ? `Plate ${plate + 1} of ${width} × ${height} mm`
+          : area
+            ? `The region from ${round(area.x)}, ${round(area.y)} mm of ${round(area.width)} × ${round(area.height)} mm`
+            : `The artboard of ${width} × ${height} mm`;
       const how =
         mode && mode !== "drawing"
           ? `, as ${mode}${bed && !document.bed?.photo ? " without a photo of the bed, which capture_bed takes" : ""}`
@@ -9188,7 +9325,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the artboard unless given), on the layer given or the top one that isn't locked. Returns its id, the name of the icon and its box in mm.",
+      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the plate that the window shows unless given, the artboard of a drawing of one plate), on the layer given or the top one that isn't locked. Returns its id, the name of the icon and its box in mm.",
     input: {
       name: z.string().min(1).describe("The name of the icon, or a word"),
       x: mm("The horizontal position").optional(),
@@ -9219,8 +9356,14 @@ export const TOOLS: readonly Tool[] = [
         ids: [],
         icon: { name: icon.name, nodes: icon.nodes },
         place: {
-          x: args.x ?? (document.artboard.width - size) / 2,
-          y: args.y ?? (document.artboard.height - size) / 2,
+          x:
+            args.x ??
+            plateLeft(document, shownPlate(workspace)) +
+              (document.artboard.width - size) / 2,
+          y:
+            args.y ??
+            plateTop(document, shownPlate(workspace)) +
+              (document.artboard.height - size) / 2,
           size,
           layer,
         },
