@@ -9,6 +9,8 @@ hide:
 
 ![The logo of Promptline](images/icon.svg){ width="96" align="right" }
 
+<sub>Works with xTool Studio</sub>
+
 **The AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter: describe the part, and the chat with Claude Code or Codex draws it, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio.**
 
 You tell the chat what to make, and Claude Code or Codex draws it on the canvas with the tools of Promptline, while you keep working by hand. The artboard is the working area of your X1, O1 or C1, each layer says what the machine does, and *Open in xTool Studio* hands the design over with the power and speed of each layer. Promptline runs on Windows, macOS and Linux.

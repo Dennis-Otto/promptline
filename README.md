@@ -4,6 +4,8 @@
 
 # Promptline
 
+<sub>Works with xTool Studio</sub>
+
 **The AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter: describe the part, and the chat with Claude Code or Codex draws it, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio.**
 
 [![Latest release](https://img.shields.io/github/v/release/Dennis-Otto/promptline?label=release)](https://github.com/Dennis-Otto/promptline/releases/latest)
