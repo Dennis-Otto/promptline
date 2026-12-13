@@ -1,5 +1,8 @@
 /* The page of the phone: the chat and the canvas of Promptline, a tab each, in the
-   light or dark of the phone. docs/phone.md */
+   light or dark of the phone. docs/phone.md
+   The rules for one kind of element come lighter first, as Biome's
+   noDescendingSpecificity asks: a state such as :disabled goes in :where(), which
+   weighs nothing, and wins by coming after the other rules of its part. */
 :root {
   --bg: #f5f5f7;
   --panel: #ffffff;
@@ -963,6 +966,16 @@ body[data-paired="false"] .tabs {
   background: rgb(255 255 255 / 16%);
   color: #ffffff;
 }
+.sent-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.sent-pictures .chat-picture {
+  width: 72px;
+  height: 72px;
+}
 .slide-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -997,16 +1010,6 @@ body[data-paired="false"] .tabs {
   font-weight: 600;
   line-height: 24px;
   text-align: center;
-}
-.sent-pictures {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-.sent-pictures .chat-picture {
-  width: 72px;
-  height: 72px;
 }
 
 /* A picture of the chat, whole, over the page: the arrows and a swipe go through the
@@ -1490,7 +1493,7 @@ body[data-paired="false"] .tabs {
   margin: 0;
   font-size: 15px;
 }
-.live-message button:not([hidden]),
+.live-message button:where(:not([hidden])),
 .live-tools button {
   display: inline-flex;
   align-items: center;
@@ -1521,7 +1524,7 @@ body[data-paired="false"] .tabs {
   background: var(--accent);
   color: #ffffff;
 }
-.live-tools button:disabled {
+.live-tools button:where(:disabled) {
   opacity: 0.4;
 }
 .live-hint {
