@@ -546,10 +546,30 @@ describe("startApp", () => {
     await fake.becomeReady();
     assert.deepEqual(fake.handlers.get("printer-status")?.(), status);
     assert.equal(fake.served[0]?.printer, printer);
+    // A scan new to the drawing shows itself, where the toggle Photo/Scan hid the last.
+    const photoShown = () =>
+      (
+        fake.handlers.get("settings")?.() as
+          | { bedPhotoShown: boolean }
+          | undefined
+      )?.bedPhotoShown;
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { bedPhotoShown: false }] as never[]),
+    );
     const boardScanned = (await fake.handlers.get("printer-scan")?.(
       ...([{}] as never[]),
     )) as { ok: boolean };
     assert.equal(boardScanned.ok, true);
+    assert.equal(photoShown(), true);
+    // The chat switches the toggles of the status bar, which the settings keep.
+    const view = fake.served[0]?.bedView;
+    assert.deepEqual(view?.get(), { photo: true, found: true });
+    assert.deepEqual(view?.set({ photo: false, found: false }), {
+      photo: false,
+      found: false,
+    });
+    assert.equal(photoShown(), false);
+    assert.deepEqual(view?.set({ found: true }), { photo: false, found: true });
     assert.deepEqual(fake.handlers.get("laser-status")?.(), status);
     assert.equal(fake.served[0]?.laser, laser);
     // The C1 too, for the window and the agent.
@@ -560,6 +580,7 @@ describe("startApp", () => {
       ...([{}] as never[]),
     )) as { ok: boolean };
     assert.equal(scanned.ok, true);
+    assert.equal(photoShown(), true);
     // The chat chooses the modules of the X1, which the settings keep.
     assert.equal(fake.served[0]?.modules?.get().engrave, "55@co2");
     assert.deepEqual(fake.served[0]?.modules?.set({ engrave: "20@blue" }), {

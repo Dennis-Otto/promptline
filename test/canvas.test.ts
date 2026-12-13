@@ -572,18 +572,19 @@ describe("drawDocument", () => {
           call.endsWith(`stroke:${ZONE_COLOR}:0.75`),
       ),
     );
-    // Not in a picture of the artboard, nor in the look of the material, nor hidden;
-    // a zone without a photo, and one that CanvasKit can't read, as they are.
-    for (const [shown, look, flag] of [
-      [true, null, false],
-      [true, Object.values(LOOKS)[0], true],
-      [false, null, true],
+    // Not in a picture of the artboard, nor in the look of the material, nor hidden by
+    // the toggles of the status bar, whatever an older drawing said; a zone without a
+    // photo, and one that CanvasKit can't read, as they are.
+    for (const [look, flag] of [
+      [null, false],
+      [Object.values(LOOKS)[0], true],
+      [null, { photo: false, found: false }],
     ] as const) {
       const other = fakeKit();
       drawDocument(
         other.kit,
         other.canvas,
-        { ...document, bed: { ...bed, shown } },
+        { ...document, bed: { ...bed, shown: false } },
         view,
         LIGHT,
         null,
@@ -592,6 +593,37 @@ describe("drawDocument", () => {
         flag,
       );
       assert.ok(!other.calls.some((call) => call.startsWith("clip")));
+      assert.ok(!other.calls.some((call) => call.includes(ZONE_COLOR)));
+    }
+    // Each toggle alone: the photo without what was found, or what was found alone.
+    for (const [photo, found] of [
+      [true, false],
+      [false, true],
+    ] as const) {
+      const half = fakeKit();
+      drawDocument(
+        half.kit,
+        half.canvas,
+        { ...document, bed: { ...bed, holders: [zone] } },
+        view,
+        LIGHT,
+        null,
+        false,
+        null,
+        { photo, found },
+      );
+      assert.equal(
+        half.calls.some((call) => call.startsWith("image")),
+        photo,
+      );
+      assert.equal(
+        half.calls.some((call) => call.includes(ZONE_COLOR)),
+        found,
+      );
+      assert.equal(
+        half.calls.some((call) => call.includes(HOLDER_COLOR)),
+        found,
+      );
     }
     const bare = fakeKit();
     drawDocument(

@@ -63,6 +63,8 @@ export interface McpOptions {
   readonly machines?: Workspace["machines"];
   /** The modules of the X1 for each kind of work, which set_laser_modules chooses. */
   readonly modules?: Workspace["modules"];
+  /** What the canvas shows of the bed, the toggles of the status bar, which set_bed_photo turns. */
+  readonly bedView?: Workspace["bedView"];
   /** Keeping the user's own machines, for save_machine. */
   readonly keepMachines?: Workspace["keepMachines"];
   /** The view of the window, for get_view, set_view and select_objects. */
@@ -278,6 +280,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       keepMachines: options.keepMachines,
       view: options.view,
       saveProject: options.saveProject,
+      bedView: options.bedView,
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
       openInXtool: options.openInXtool,

@@ -6,6 +6,8 @@ import { describe, it } from "node:test";
 import { readSettings, writeSettings } from "../src/main/settings.ts";
 import { CANVAS_ROOM, sidebarWidth } from "../src/renderer/page.ts";
 import {
+  BED_VIEW_SETTINGS,
+  bedViewOf,
   checkSettings,
   DEFAULT_SETTINGS,
   GRID_CHOICES,
@@ -23,6 +25,8 @@ describe("the checks of the settings", () => {
       gridShown: false,
       gridSpacing: "0.5",
       snapping: false,
+      bedPhotoShown: false,
+      bedFoundShown: true,
       nudge: "0,25",
       bigNudge: 12.345,
       copyOffset: 0,
@@ -63,6 +67,8 @@ describe("the checks of the settings", () => {
       gridShown: false,
       gridSpacing: "0.5",
       snapping: false,
+      bedPhotoShown: false,
+      bedFoundShown: true,
       nudge: 0.25,
       bigNudge: 12.35,
       copyOffset: 0,
@@ -103,6 +109,9 @@ describe("the checks of the settings", () => {
       scoreModule: "5@uv",
       engraveModule: "20@blue",
     });
+    // What the canvas shows of the bed, and the setting of each part of it.
+    assert.deepEqual(bedViewOf(settings), { photo: false, found: true });
+    assert.equal(settings[BED_VIEW_SETTINGS.photo], false);
     assert.deepEqual([...THEMES], ["system", "light", "dark"]);
     assert.ok(GRID_CHOICES.includes("auto"));
   });

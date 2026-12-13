@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.23.0](https://github.com/Dennis-Otto/promptline/compare/v1.22.0...v1.23.0) (2026-12-13)
+
+### Features
+
+- **The chat shows a plate.** The agent of the chat can now make a plate the one shown, by its number or its name, as your click on it in the bar of the plates does: the view glides to it, the bar and the name over the plate mark it, and the photo of the bed moves under it. It does so on its own before it works on another plate, so you watch it there. The phone marks the plate shown too and glides to it. The agent learns which plate shows from its list of the plates and from the drawing, and a plate that the drawing doesn't take is refused with those that it does.
+- **Tools that take the plate shown.** Opening in xTool Studio from the chat opens the plate shown unless the agent names another, as the menu File does, and the window then shows the plate opened. The agent's look at the canvas shows the plate shown, and an icon from the chat lands in its middle.
+
 ## [1.22.0](https://github.com/Dennis-Otto/promptline/compare/v1.21.1...v1.22.0) (2026-12-13)
 
 ### Features

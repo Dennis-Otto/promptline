@@ -413,6 +413,18 @@ export const PARITY: Readonly<Record<string, Way>> = {
     "chat",
   ),
   "page:id=material": ["set_material"],
+  // The photo or the scan of the bed and the material found on it: shown, hidden or
+  // taken out, as set_bed_photo does with shown, found and remove.
+  ...same(
+    [
+      "command:photo-view",
+      "command:found-view",
+      "command:remove-photo",
+      "page:id=toggle-photo",
+      "page:id=toggle-found",
+    ],
+    ["set_bed_photo", "read_bed"],
+  ),
   "page:id=add-layer": ["add_layer"],
   "page:id=keep-checkpoint": ["checkpoint"],
 
@@ -750,6 +762,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   "laser:help:*": "window",
   "laser:bed-here": ["set_bed_photo"],
+  "laser:remove-photo": ["set_bed_photo"],
   ...same(
     ["laser:forget-height", "laser:measure", "laser:measure-points"],
     ["measure_height"],

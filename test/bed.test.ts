@@ -3,14 +3,19 @@ import { describe, it } from "node:test";
 import {
   type Bed,
   type BedHeight,
+  bedFound,
   bedProblem,
   inZone,
   MAX_HEIGHTS,
   MAX_ZONE_LOOPS,
   MAX_ZONE_POINTS,
   meanHeight,
+  newPhoto,
   type Point,
   photographedBed,
+  photoRemoval,
+  REMOVE_PHOTO_LABEL,
+  REMOVE_SCAN_LABEL,
   shownArea,
   zoneArea,
   zoneCells,
@@ -290,6 +295,83 @@ describe("the bed of the laser", () => {
     assert.equal(zoneArea([]), 0);
   });
 
+  it("removes the photo or the scan with all that was found on it, the heights kept", () => {
+    const photo = {
+      src: "data:image/png;base64,AAAA",
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 40,
+      taken: "2026-12-13T10:00:00.000Z",
+      camera: "far" as const,
+      thickness: 3,
+    };
+    const zone: Point[][] = [
+      [
+        [5, 5],
+        [35, 5],
+        [35, 35],
+      ],
+    ];
+    const bed: Bed = {
+      shown: true,
+      kept: true,
+      plate: 1,
+      photo,
+      zone,
+      pieces: [zone],
+      holders: [zone],
+    };
+    assert.equal(bedFound(bed), true);
+    assert.equal(bedFound({ shown: true, kept: false, photo }), false);
+    assert.equal(bedFound({ shown: true, kept: false, pieces: [zone] }), true);
+    assert.equal(bedFound({ shown: true, kept: false, holders: [zone] }), true);
+    assert.equal(bedFound(undefined), false);
+    // Nothing else stays: the bed goes.
+    assert.deepEqual(photoRemoval(bed), {
+      label: REMOVE_PHOTO_LABEL,
+      bed: null,
+    });
+    // The heights stay with their plate, which the next photo lies at.
+    const heights = [{ x: 10, y: 10, height: 49.3 }];
+    assert.deepEqual(photoRemoval({ ...bed, heights }), {
+      label: REMOVE_PHOTO_LABEL,
+      bed: { shown: true, kept: true, plate: 1, heights },
+    });
+    for (const camera of ["scan", "board"] as const) {
+      assert.equal(
+        photoRemoval({ ...bed, photo: { ...photo, camera } })?.label,
+        REMOVE_SCAN_LABEL,
+      );
+    }
+    // A zone left from a photo that the project didn't keep goes too.
+    assert.deepEqual(photoRemoval({ shown: true, kept: false, zone }), {
+      label: REMOVE_PHOTO_LABEL,
+      bed: null,
+    });
+    assert.equal(photoRemoval({ shown: true, kept: false, heights }), null);
+    assert.equal(photoRemoval(undefined), null);
+  });
+
+  it("knows a photo that a drawing didn't have before, by when it was taken", () => {
+    const photo = {
+      src: "data:image/png;base64,AAAA",
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 40,
+      taken: "2026-12-13T10:00:00.000Z",
+      camera: "scan" as const,
+      thickness: 0,
+    };
+    const bed: Bed = { shown: true, kept: false, photo };
+    assert.equal(newPhoto(undefined, bed), true);
+    assert.equal(newPhoto("2026-12-12T10:00:00.000Z", bed), true);
+    assert.equal(newPhoto(photo.taken, bed), false);
+    assert.equal(newPhoto(photo.taken, undefined), false);
+    assert.equal(newPhoto(undefined, { shown: true, kept: false }), false);
+  });
+
   it("fits the view to the artboard and the photo that the canvas shows", () => {
     const artboard = { width: 615, height: 320 };
     const photo = {
@@ -308,9 +390,14 @@ describe("the bed of the laser", () => {
       width: 615,
       height: 320,
     });
+    // The toggle of the status bar hides the photo, whatever an older drawing said.
+    assert.deepEqual(
+      shownArea(artboard, { shown: true, kept: false, photo }, false),
+      { x: 0, y: 0, width: 615, height: 320 },
+    );
     assert.deepEqual(
       shownArea(artboard, { shown: false, kept: false, photo }),
-      { x: 0, y: 0, width: 615, height: 320 },
+      { x: -67, y: -33, width: 782, height: 360 },
     );
     assert.deepEqual(shownArea(artboard, { shown: true, kept: false }), {
       x: 0,
