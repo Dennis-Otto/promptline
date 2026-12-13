@@ -431,7 +431,7 @@ const EN = {
   "upscale.look.tiles": "{done} of {total} parts",
   "upscale.look.done": "Made {factor}× larger and sharp",
   "upscale.look.local":
-    "Made {factor}× larger without the model, which didn't download",
+    "Made {factor}× larger without the model, which didn't load",
   "sharpness.coarse":
     "Too coarse for its size: {dpi} dpi, the laser needs about {needed} dpi.",
   "sharpness.coarsePrint":

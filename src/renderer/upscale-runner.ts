@@ -89,10 +89,19 @@ export function tileRunner(
       }, idle);
     }
   };
-  const ready = async (): Promise<UpscaleWorker | null> => {
+  // The worker that is starting, which tiles asked meanwhile wait for, so that one
+  // worker loads the model once.
+  let starting: Promise<UpscaleWorker | null> | null = null;
+  const ready = (): Promise<UpscaleWorker | null> => {
     if (worker) {
-      return worker;
+      return Promise.resolve(worker);
     }
+    starting ??= begin().finally(() => {
+      starting = null;
+    });
+    return starting;
+  };
+  const begin = async (): Promise<UpscaleWorker | null> => {
     const bytes = await model();
     if (!bytes) {
       return null;

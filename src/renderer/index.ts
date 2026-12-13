@@ -3142,7 +3142,15 @@ window.app.onDepthProgress((look) => {
     chooseTool("select");
     repaint();
   }
-  showDepthLook(look);
+  // The main process asked for the model; where its tiles failed here, the bar says
+  // that Lanczos made the picture larger.
+  showDepthLook(
+    look.kind === "upscaled" &&
+      look.method === "model" &&
+      look.id === upscaledLocally
+      ? { ...look, method: "local" }
+      : look,
+  );
 });
 // While a nesting searches, the canvas shows each try and says which; the step that
 // follows takes its place. One of the window's button shows nothing in the chat.
@@ -12297,6 +12305,9 @@ async function depthStep(
     : depthEdit(asked, from, made, text("depth.name", { name: picture.name }));
 }
 
+/** The picture that this window made larger by Lanczos, as the tiles of the model failed. */
+let upscaledLocally: string | null = null;
+
 /**
  * The step that makes a picture larger and sharp: by the model, tile by tile, as the
  * bar above the canvas shows, or by Lanczos where the main process has no model;
@@ -12322,6 +12333,7 @@ async function upscaleStep(
           showDepthLook({ kind: "upscaling", done, total }),
         )
       : null;
+  upscaledLocally = request.method === "model" && !made ? id : null;
   const larger = made ?? sharperUpscale(pixels, factor);
   const src = pixelsUrl(kit, larger);
   if (!src) {

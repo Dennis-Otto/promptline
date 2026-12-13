@@ -213,12 +213,15 @@ function draftCount(count: number): number {
  * A new picture as the request wants it: with a clear background where it asked for
  * one, made clear here where the model left one, and for an edit of a region, laid
  * into that region alone, so that the rest is the picture as it was. Its file, which
- * may be a new one beside it; null for an edit whose picture can't be read.
+ * may be a new one in the folder of the request, never in that of Codex, whose next
+ * run would take it for one of its own; null for an edit whose picture can't be read.
  */
 function finished(
   file: string,
   request: PictureRequest,
   host: PictureHost,
+  folder: string,
+  draft: number,
 ): string | null {
   if (!request.clear && !request.region) {
     return file;
@@ -247,9 +250,10 @@ function finished(
   if (made === pixels) {
     return file;
   }
-  const out = file.replace(
-    /(\.[a-z]+)?$/i,
-    request.region ? "-region.png" : "-clear.png",
+  // Each draft's own, as the runs of Codex may name their pictures alike.
+  const out = path.join(
+    folder,
+    `${path.parse(file).name}-${draft}${request.region ? "-region" : "-clear"}.png`,
   );
   writeFileSync(out, encodePng(made), { mode: 0o600 });
   return out;
@@ -265,6 +269,7 @@ async function drafts(
   request: PictureRequest,
   run: JobRun | undefined,
   origin: Generated,
+  folder: string,
   one: (draft: number, of: number) => Promise<Made>,
 ): Promise<Made> {
   const count = draftCount(request.count);
@@ -280,7 +285,7 @@ async function drafts(
         host.attached.add(file, origin);
       }
       const files = result.files.flatMap((file) => {
-        const done = finished(file, request, host);
+        const done = finished(file, request, host, folder, at + 1);
         if (done && done !== file) {
           host.attached.add(done, origin);
         }
@@ -332,6 +337,7 @@ export async function chatPictures(
     request,
     run,
     originOf(request, "chatgpt"),
+    folder,
     (number, of) =>
       generatePictures(
         (args) => spawn(args, program),
@@ -383,6 +389,7 @@ export async function keyPictures(
     request,
     run,
     originOf(request, "openai", OPENAI_MODEL),
+    folder,
     (number) =>
       openaiPictures(
         fetcher,
@@ -437,6 +444,7 @@ export async function standInPictures(
     request,
     run,
     originOf(request, "stand-in"),
+    folder,
     async (number) => {
       const copy = path.join(
         folder,
