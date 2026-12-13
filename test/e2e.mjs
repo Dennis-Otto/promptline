@@ -32,6 +32,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
+import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -373,7 +374,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5769,6 +5770,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await materialsSteps(page, app);
   await materialPickerSteps(page, app);
   await sizesSteps(page, app);
+  await pdfSteps(page, app);
   await xcsChatSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
@@ -13067,6 +13069,166 @@ const XCS_LAYERS = [
   ["score", 20, 100, 1],
   ["engrave-raster", 30, 200, 1],
 ];
+
+/**
+ * A PDF as the user brings it: dropped onto the canvas, it comes in true to size on a
+ * layer of its colour, which one undo takes back. Sent with a message of the chat,
+ * import_pdf, as the agent calls it over MCP, places it true to size, each further
+ * page on a plate of its own, and names the text that has no outlines.
+ */
+async function pdfSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-pdf-"));
+  const sign = path.join(folder, "Schild.pdf");
+  writeFileSync(sign, sizedPdf());
+  const count = () =>
+    page.$eval("#canvas", (canvas) => Number(canvas.dataset.objects));
+  const objects = await count();
+  await dropFile(page, sign);
+  await page.waitForFunction(
+    (before) =>
+      Number(document.querySelector("#canvas").dataset.objects) > before,
+    objects,
+    { timeout: 20_000 },
+  );
+  const dropped = await page.evaluate(() =>
+    window.app.document().then((shown) => {
+      const layer = shown.layers.at(-1);
+      const rect = shown.objects[layer.objects[0]];
+      return {
+        layer: [layer.name, layer.process, layer.objects.length],
+        rect: [rect.kind, rect.width, rect.height, rect.style.stroke],
+      };
+    }),
+  );
+  // The page of 120 × 80 mm holds a red rectangle of 100 × 50 mm.
+  expect(
+    JSON.stringify(dropped) ===
+      JSON.stringify({
+        layer: ["Schild", "none", 1],
+        rect: ["rect", 100, 50, "#ff0000"],
+      }),
+    `Schild.pdf came in as ${JSON.stringify(dropped)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (before) =>
+      Number(document.querySelector("#canvas").dataset.objects) === before,
+    objects,
+  );
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("PDF test"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    // Another Promptline holds the port, which only the CI rules out.
+    return;
+  }
+  await page.setInputFiles('.composer input[name="files"]', [
+    {
+      name: "Vorlage.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(twoPagesPdf()),
+    },
+    {
+      name: "Text.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(textPdf()),
+    },
+  ]);
+  await page.click('[data-panel="chat"]');
+  const sentBefore = await page.$$eval(
+    "#messages .message.user",
+    (messages) => messages.length,
+  );
+  await page.fill('.composer textarea[name="prompt"]', "Cut this template");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForFunction(
+    (before) =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll("#messages .message.user").length > before,
+    sentBefore,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  const attachments = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "agent",
+    "attachments",
+  );
+  const kept = (name) =>
+    readdirSync(attachments)
+      .map((each) => path.join(attachments, each, name))
+      .filter((file) => existsSync(file))
+      .at(-1);
+  const template = kept("Vorlage.pdf");
+  const text = kept("Text.pdf");
+  expect(template && text, `The chat kept no PDFs in ${attachments}.`);
+  const agent = new Client({ name: "e2e-pdf", version: "1.0.0" });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  const call = async (name, args) => {
+    const answer = await agent.callTool({ name, arguments: args });
+    expect(!answer.isError, `${name} failed: ${JSON.stringify(answer)}`);
+    return JSON.parse(answer.content[0].text);
+  };
+  const before = await page.evaluate(() => window.app.document());
+  const steps = (await page.evaluate(() => window.app.history())).done.length;
+  // Two pages: a red rectangle of 80 × 30 mm and a blue square of 20 mm, each on a
+  // plate, the second a new one.
+  const placed = await call("import_pdf", { file: template, own_size: true });
+  const after = await page.evaluate(() => window.app.document());
+  const sizes = placed.placed.map((each) => [
+    each.page,
+    each.scale,
+    each.box.width,
+    each.box.height,
+  ]);
+  expect(
+    placed.pages === 2 &&
+      JSON.stringify(sizes) ===
+        JSON.stringify([
+          [1, 1, 80, 30],
+          [2, 1, 20, 20],
+        ]) &&
+      placed.placed[1].plate === (before.plates ?? 1) + 1 &&
+      JSON.stringify(placed.layers.map((each) => each.color)) ===
+        JSON.stringify(["#ff0000", "#0000ff"]) &&
+      (after.plates ?? 1) === (before.plates ?? 1) + 1 &&
+      (await page.evaluate(() => window.app.history())).done.length ===
+        steps + 1,
+    `import_pdf placed Vorlage.pdf as ${JSON.stringify(placed)}.`,
+  );
+  // At a size the user asks for, its longer side 160 mm: twice as large.
+  const doubled = await call("import_pdf", {
+    file: template,
+    pages: [1],
+    size: 160,
+  });
+  expect(
+    doubled.placed[0].scale === 2 && doubled.placed[0].box.width === 160,
+    `import_pdf with a size placed ${JSON.stringify(doubled)}.`,
+  );
+  const named = await call("import_pdf", { file: text });
+  await agent.close();
+  expect(
+    named.textWithoutOutlines.map((each) => each.text).join() === "Hello" &&
+      named.paths === 1,
+    `import_pdf placed Text.pdf as ${JSON.stringify(named)}.`,
+  );
+  // Three undos take all of it back, the plate too.
+  for (let at = 0; at < 3; at++) {
+    await page.evaluate(() => window.app.undo());
+  }
+  const back = await page.evaluate(() => window.app.document());
+  expect(
+    Object.keys(back.objects).length === Object.keys(before.objects).length &&
+      (back.plates ?? 1) === (before.plates ?? 1),
+    "Three undos didn't take the PDFs of the chat back.",
+  );
+}
 
 /**
  * A project of xTool Creative Space sent with a message of the chat: the chat takes
