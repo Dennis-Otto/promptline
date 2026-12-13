@@ -156,7 +156,7 @@ import {
   pagePicture,
 } from "./geometry.ts";
 import { GivenFiles, projectArgs } from "./given-files.ts";
-import { keptGuide } from "./guide-pdf.ts";
+import { type KeptGuide, keptGuide, readKeptGuide } from "./guide-pdf.ts";
 import { iconLibrary } from "./icons.ts";
 import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
@@ -1541,23 +1541,7 @@ export function startApp(
         }
         return files ? files.length : null;
       },
-      // An assembly guide as a PDF in the chat, which the user downloads or opens from its card.
-      offerGuide: async (html, name) => {
-        const kept = await keptGuide(electron, html, name);
-        attached.add(kept.file);
-        const event = {
-          type: "download",
-          file: kept.file,
-          name,
-          size: kept.size,
-          made: Date.now(),
-        } as const;
-        chatLog = logged(chatLog, event);
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", event);
-        }
-        return kept.file;
-      },
+      offerGuide: guideInChat,
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
@@ -1710,6 +1694,32 @@ export function startApp(
         return null;
       }
     });
+    // An assembly guide as a PDF in the chat, which the user downloads or opens from
+    // its card, with what it is made of beside it where `kept` gives it, which the
+    // phone shows step by step and the window edits.
+    async function guideInChat(
+      html: string,
+      name: string,
+      kept?: KeptGuide,
+    ): Promise<string> {
+      const made = await keptGuide(electron, html, name, undefined, kept);
+      for (const file of [made.file, ...made.files]) {
+        attached.add(file);
+      }
+      const event = {
+        type: "download",
+        file: made.file,
+        name,
+        size: made.size,
+        made: Date.now(),
+        ...(kept ? { guide: true as const } : {}),
+      } as const;
+      chatLog = logged(chatLog, event);
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+      return made.file;
+    }
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
     // Whether Claude Code and Codex are there and signed in, for the setup of the first start.
@@ -2554,6 +2564,8 @@ export function startApp(
             return null;
           }
         },
+        // An assembly guide of the chat, which the phone shows step by step.
+        guide: (file) => readKeptGuide(file, attached.read),
         prompt: (prompt, files, objects) =>
           drawingWindow()?.webContents.send("phone-prompt", {
             prompt,

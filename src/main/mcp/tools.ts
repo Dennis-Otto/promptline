@@ -7,9 +7,12 @@
 
 import { z } from "zod";
 import {
+  type GuideRefusal,
+  type GuideSource,
+  type GuideStepSource,
   guideFileName,
-  guideHtml,
   guideParts,
+  guideRefusals,
   partsPicture,
 } from "../../shared/assembly-guide.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
@@ -453,6 +456,7 @@ import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
+import { guidePage, guidePictureName, type KeptGuide } from "../guide-pdf.ts";
 import { inlayShown } from "../inlay.ts";
 import {
   fillShown,
@@ -605,10 +609,11 @@ export interface Workspace {
   readonly saveXtool?: (() => Promise<number | null>) | undefined;
   /**
    * Makes the page of an assembly guide into a PDF, which the chat offers to download
-   * under its name; its file. Without it, the client makes none.
+   * under its name, and keeps what it is made of beside it, where `kept` gives that;
+   * its file. Without it, the client makes none.
    */
   readonly offerGuide?:
-    | ((html: string, name: string) => Promise<string>)
+    | ((html: string, name: string, kept?: KeptGuide) => Promise<string>)
     | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
@@ -1417,6 +1422,33 @@ function chatPicture(
     type: size.type,
     url: `data:image/${size.type};base64,${Buffer.from(bytes).toString("base64")}`,
   };
+}
+
+/** What the tools say for a refusal of the steps of a guide. */
+function guideRefusalText(refusal: GuideRefusal): string {
+  switch (refusal.kind) {
+    case "letters":
+      return `The steps name parts that the guide hasn't: ${refusal.letters.join(", ")}; its parts are ${refusal.known.join(", ") || "none"}.`;
+    case "bare":
+      return `Step ${refusal.steps.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`;
+    case "borrowed":
+      return `Step ${refusal.steps.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.`;
+  }
+}
+
+/**
+ * A picture of the chat for a guide by its path, kept in `pictures` under its name,
+ * which is by what it shows; its name.
+ */
+function guidePictureIn(
+  workspace: Workspace,
+  file: string,
+  pictures: Map<string, Uint8Array>,
+): string {
+  const picture = chatPicture(workspace, file);
+  const name = guidePictureName(picture.bytes, picture.type);
+  pictures.set(name, picture.bytes);
+  return name;
 }
 
 /** The markup of an SVG file that the user sent with a message of the chat. */
@@ -5237,22 +5269,18 @@ export const TOOLS: readonly Tool[] = [
           `These parts draw nothing: ${empty.map((part) => part.name).join(", ")}.`,
         );
       }
-      const letters = new Set(parts.map((part) => part.letter));
-      const unknown = args.steps
-        .flatMap((step) => step.parts ?? [])
-        .filter((letter) => !letters.has(letter));
-      if (unknown.length > 0) {
-        throw new DocumentError(
-          `The steps name parts that the guide hasn't: ${[...new Set(unknown)].join(", ")}; its parts are ${[...letters].join(", ") || "none"}.`,
-        );
-      }
-      const bare = args.steps.flatMap((step, at) =>
-        step.pictures?.length ? [] : [at + 1],
-      );
-      if (bare.length > 0) {
-        throw new DocumentError(
-          `Step ${bare.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`,
-        );
+      const letters = parts.map((part) => part.letter);
+      // The letters and the steps without a picture first, by the paths given; the
+      // pictures borrowed from other steps once they are read, by what they show.
+      const given = guideRefusals(
+        args.steps.map((step) => ({
+          parts: step.parts ?? [],
+          pictures: step.pictures ?? [],
+        })),
+        letters,
+      ).find((refusal) => refusal.kind !== "borrowed");
+      if (given) {
+        throw new DocumentError(guideRefusalText(given));
       }
       noModelGaps(workspace, "The guide");
       noLackingViews([
@@ -5260,49 +5288,40 @@ export const TOOLS: readonly Tool[] = [
         ...args.steps.flatMap((step) => step.pictures),
       ]);
       // A picture by what it shows, so that the same one under two names counts once.
-      const shown = args.steps.map((step) =>
-        step.pictures.map((picture) => chatPicture(workspace, picture).url),
-      );
-      const steps = new Map<string, number>();
-      for (const url of shown.flatMap((urls) => [...new Set(urls)])) {
-        steps.set(url, (steps.get(url) ?? 0) + 1);
+      const pictures = new Map<string, Uint8Array>();
+      const named = (file: string) => guidePictureIn(workspace, file, pictures);
+      const steps: GuideStepSource[] = args.steps.map((step) => ({
+        text: step.text,
+        parts: step.parts ?? [],
+        pictures: step.pictures.map(named),
+        ...(step.tip === undefined ? {} : { tip: step.tip }),
+        ...(step.warning === undefined ? {} : { warning: step.warning }),
+      }));
+      const borrowed = guideRefusals(steps, letters)[0];
+      if (borrowed) {
+        throw new DocumentError(guideRefusalText(borrowed));
       }
-      const borrowed = shown.flatMap((urls, at) =>
-        urls.some((url) => steps.get(url) === 1) ? [] : [at + 1],
+      const design = partsPicture(document, Object.keys(document.objects));
+      const source: GuideSource = {
+        title: args.title,
+        subtitle: args.subtitle,
+        intro: args.intro,
+        language: args.language ?? "en",
+        time: args.time,
+        difficulty: args.difficulty,
+        tools: args.tools ?? [],
+        cover: args.picture ? named(args.picture) : null,
+        design: design?.svg ?? null,
+        parts,
+        steps,
+        finish: args.finish,
+      };
+      const kept = { source, pictures };
+      const file = await workspace.offerGuide(
+        guidePage(kept),
+        guideFileName(args.title),
+        kept,
       );
-      if (borrowed.length > 0) {
-        throw new DocumentError(
-          `Step ${borrowed.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.`,
-        );
-      }
-      const whole = Object.keys(document.objects);
-      const design = partsPicture(document, whole);
-      const html = guideHtml(
-        {
-          title: args.title,
-          subtitle: args.subtitle,
-          intro: args.intro,
-          time: args.time,
-          difficulty: args.difficulty,
-          tools: args.tools ?? [],
-          cover: args.picture
-            ? { url: chatPicture(workspace, args.picture).url }
-            : design
-              ? { svg: design.svg }
-              : null,
-          parts,
-          steps: args.steps.map((step, at) => ({
-            text: step.text,
-            parts: step.parts ?? [],
-            pictures: shown[at] as string[],
-            tip: step.tip,
-            warning: step.warning,
-          })),
-          finish: args.finish,
-        },
-        textOf(args.language ?? "en"),
-      );
-      const file = await workspace.offerGuide(html, guideFileName(args.title));
       return { file, parts: parts.length, steps: args.steps.length };
     },
   }),
