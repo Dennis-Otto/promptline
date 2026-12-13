@@ -1,6 +1,6 @@
 /**
  * The 3D view of the design, which the user turns, in the window and on the phone, as
- * decision 0444 says: three.js draws the model of src/shared/solid/model.ts with WebGL,
+ * decision 0449 says: three.js draws the model of src/shared/solid/model.ts with WebGL,
  * only while something changes, so that it costs nothing at rest. The page loads this
  * module only when the view opens: the window as a chunk of its own, the phone as
  * model3d.js. What it computes comes from the plain functions beside it, which the tests

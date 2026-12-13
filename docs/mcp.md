@@ -271,7 +271,7 @@ The model also turns in Promptline itself, without SolidCraft: in the window and
 - **Light.** three.js (MIT) draws it with WebGL, only while something moves. The window and the phone load it only when the view opens, some 180 kB packed on the phone. A row of five boxes, 30 parts, turns at 60 frames a second on the phone's page, also with its CPU four times as slow, in 3 to 5 ms a frame.
 - **What the agent hears.** `offer_3d_view` answers what the user sees: how many parts, assembled or flat, the size, the thickness, each face with marks and which way it faces, and the joints with how far each moves and the parts that it moves.
 
-[Decision 0NNN](decisions/0NNN-promptline-turns-the-model-in-3d-itself-with-three-js.md) says why.
+[Decision 0449](decisions/0449-promptline-turns-the-model-in-3d-itself-with-three-js.md) says why.
 
 ### Searching the chat and its pictures
 
