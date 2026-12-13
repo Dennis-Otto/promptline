@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.21.1](https://github.com/Dennis-Otto/promptline/compare/v1.21.0...v1.21.1) (2026-12-13)
+
+
+### Bug fixes
+
+* the chat stays at its newest message when a turn ends, and the pictures come out the same each run ([#429](https://github.com/Dennis-Otto/promptline/issues/429)) ([1888d9a](https://github.com/Dennis-Otto/promptline/commit/1888d9a8cbff4e07d5cb85cdbfa22a728ff94f0f))
+* the grid on every plate and on the place of each variant ([#426](https://github.com/Dennis-Otto/promptline/issues/426)) ([6d9e36b](https://github.com/Dennis-Otto/promptline/commit/6d9e36b2d02418fec8b893d9534ed2dc9d171eb4))
+
 ## [1.21.0](https://github.com/Dennis-Otto/promptline/compare/v1.20.0...v1.21.0) (2026-12-13)
 
 ### Features
