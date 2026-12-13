@@ -611,6 +611,34 @@ describe("SolidCraft as the app uses it", () => {
     assert.equal(builds(), 2);
   });
 
+  it("takes views asked for all at once one after another, as the steps of a guide", async () => {
+    const { host: solid, fake } = host();
+    const document = assembledBox();
+    // Asked at once, as the chat asks for the steps of a guide; one fails, the others don't wait for it in vain.
+    const [first, failed, second, third] = await Promise.allSettled([
+      solid.view(document, project, still),
+      solid.view(document, project, { ...still, pose: { Door: 1 } }),
+      solid.view(document, project, { ...still, upTo: 1, focus: [1] }),
+      solid.readBack(document, project),
+    ]);
+    assert.equal(first.status, "fulfilled");
+    assert.equal(failed.status, "rejected");
+    assert.equal(second.status, "fulfilled");
+    assert.equal(third.status, "fulfilled");
+    // One build, which the later view shows as it is, not one each.
+    assert.ok(first.status === "fulfilled" && first.value.built);
+    assert.equal(second.status === "fulfilled" && second.value.built, null);
+    const names = fake.names();
+    assert.equal(names.filter((step) => step === "file.new").length, 1);
+    // The second view starts once the first put all back: no step of one between those of the other.
+    const shots = names.flatMap((step, at) =>
+      step === "screenshot" ? [at] : [],
+    );
+    const lastOfFirst = names.lastIndexOf("browser.visibility", shots[1]);
+    assert.ok(lastOfFirst > (shots[0] as number));
+    assert.ok(names.indexOf("view.apply", lastOfFirst) > lastOfFirst);
+  });
+
   it("builds again where SolidCraft no longer has the design open", async () => {
     for (const open of [
       { listed: false },

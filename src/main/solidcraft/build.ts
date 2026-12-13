@@ -420,12 +420,24 @@ export interface SolidcraftHost {
   ): Promise<ReadBack>;
 }
 
-/** SolidCraft as the app uses it, its files in a folder of their own. */
+/**
+ * SolidCraft as the app uses it, its files in a folder of their own: one build, view or
+ * reading back at a time, in the order asked, as each moves the joints and the camera
+ * of the one window, shows and hides its parts and takes its pictures. Views that the
+ * chat asks for all at once, as the steps of a guide, would else take each other's
+ * parts, poses and cameras.
+ */
 export function solidcraftHost(
   link: Pick<Solidcraft, "status" | "call" | "command">,
   folder: string,
   files: Pick<BuildOptions, "write" | "read" | "codec">,
 ): SolidcraftHost {
+  let queue: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const done = queue.then(work);
+    queue = done.catch(() => undefined);
+    return done;
+  };
   let last: { document: Document; result: BuildResult } | null = null;
   const build: SolidcraftHost["build"] = async (document, project) => {
     const result = await buildInSolidcraft(link, document, {
@@ -438,60 +450,62 @@ export function solidcraftHost(
   };
   return {
     status: () => link.status(),
-    build,
-    view: async (document, project, ask) => {
-      const codec = files.codec;
-      if (!codec) {
-        throw new DocumentError(
-          "This takes the window of Promptline, which draws the views.",
-        );
-      }
-      const { pose, moves } = viewPoses(document, ask);
-      const kept = last as { document: Document; result: BuildResult } | null;
-      const fresh =
-        kept !== null &&
-        kept.document === document &&
-        (await shownDesign(link, kept.result.file));
-      const built = fresh ? null : await build(document, project);
-      const result = (built ?? kept?.result) as BuildResult;
-      const request = { ...ask, pose, moves };
-      // A view that takes more frames than a few hundred would take minutes.
-      if (viewFrames(request, result.views.length).length > MAX_FRAMES) {
-        throw new DocumentError(
-          `A view takes at most ${MAX_FRAMES} frames: fewer moves or fewer seconds.`,
-        );
-      }
-      return {
-        view: await captureView(link, codec, request, result.views),
-        built,
-      };
-    },
-    readBack: async (document, project) => {
-      const kept = (last as { result: BuildResult } | null)?.result.file;
-      const saved = project.file ?? null;
-      const shown =
-        (kept !== undefined && (await shownDesign(link, kept))) ||
-        (saved !== null &&
-          ((await shownDesign(link, saved)) ||
-            (await link
-              .command("doc.open", { path: saved, new_tab: true })
-              .then(
-                () => true,
-                () => false,
-              ))));
-      if (!shown) {
-        throw new DocumentError(
-          "SolidCraft has no build of this design: build_in_solidcraft builds it, then the user changes it there.",
-        );
-      }
-      const thickness = buildThickness(document, project.library);
-      if (thickness === null) {
-        throw new DocumentError(
-          "The design has no thickness: place_parts gives it, or a material of the drawing.",
-        );
-      }
-      return readBack(link, document, thickness);
-    },
+    build: (document, project) => inTurn(() => build(document, project)),
+    view: (document, project, ask) =>
+      inTurn(async () => {
+        const codec = files.codec;
+        if (!codec) {
+          throw new DocumentError(
+            "This takes the window of Promptline, which draws the views.",
+          );
+        }
+        const { pose, moves } = viewPoses(document, ask);
+        const kept = last as { document: Document; result: BuildResult } | null;
+        const fresh =
+          kept !== null &&
+          kept.document === document &&
+          (await shownDesign(link, kept.result.file));
+        const built = fresh ? null : await build(document, project);
+        const result = (built ?? kept?.result) as BuildResult;
+        const request = { ...ask, pose, moves };
+        // A view that takes more frames than a few hundred would take minutes.
+        if (viewFrames(request, result.views.length).length > MAX_FRAMES) {
+          throw new DocumentError(
+            `A view takes at most ${MAX_FRAMES} frames: fewer moves or fewer seconds.`,
+          );
+        }
+        return {
+          view: await captureView(link, codec, request, result.views),
+          built,
+        };
+      }),
+    readBack: (document, project) =>
+      inTurn(async () => {
+        const kept = (last as { result: BuildResult } | null)?.result.file;
+        const saved = project.file ?? null;
+        const shown =
+          (kept !== undefined && (await shownDesign(link, kept))) ||
+          (saved !== null &&
+            ((await shownDesign(link, saved)) ||
+              (await link
+                .command("doc.open", { path: saved, new_tab: true })
+                .then(
+                  () => true,
+                  () => false,
+                ))));
+        if (!shown) {
+          throw new DocumentError(
+            "SolidCraft has no build of this design: build_in_solidcraft builds it, then the user changes it there.",
+          );
+        }
+        const thickness = buildThickness(document, project.library);
+        if (thickness === null) {
+          throw new DocumentError(
+            "The design has no thickness: place_parts gives it, or a material of the drawing.",
+          );
+        }
+        return readBack(link, document, thickness);
+      }),
   };
 }
 

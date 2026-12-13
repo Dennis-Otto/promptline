@@ -300,8 +300,9 @@ startApp(
   process.cwd(),
   o1Printer(app.getPath("userData"), codec),
   // SolidCraft, which builds the design in 3D; the outlines go through a folder of their own.
+  // PROMPTLINE_SOLIDCRAFT_PORT names another port of its window, as for the tests.
   solidcraftHost(
-    solidcraft(),
+    solidcraft(Number(process.env.PROMPTLINE_SOLIDCRAFT_PORT) || undefined),
     path.join(app.getPath("temp"), "promptline-solidcraft"),
     {
       write: (file, data) => {
