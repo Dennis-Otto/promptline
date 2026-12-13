@@ -54,10 +54,15 @@ export interface BedOutlines {
   readonly holders: readonly BedShape[];
 }
 
-/** The bed: its photo, whether the canvas shows it and the project keeps it, and the zone. */
+/** The bed: its photo, whether the project keeps it, and the zone. */
 export interface Bed {
   readonly photo?: BedPhoto | undefined;
-  /** Whether the canvas shows the photo under the drawing. */
+  /**
+   * Whether the canvas showed the photo, as a drawing said before the toggles of the
+   * status bar: they show or hide the photo and what was found on it for every
+   * drawing now (BedView), so the canvas no longer reads it; a drawing keeps it, true
+   * for each new photo, so that an older Promptline shows the photo of a newer file.
+   */
   readonly shown: boolean;
   /** Whether the project keeps the photo when it is saved. */
   readonly kept: boolean;
@@ -431,14 +436,77 @@ export function photographedBed(
 }
 
 /**
+ * What the canvas shows of the bed, as the two toggles of the status bar choose it for
+ * every drawing, and the phone too: the photo of the camera or the scan, and what was
+ * found on it, the zone where objects belong and the holders. Neither changes what the
+ * check finds, the files for xTool Studio or a job: hidden is only not drawn.
+ */
+export interface BedView {
+  readonly photo: boolean;
+  readonly found: boolean;
+}
+
+/** The bed all shown, as the app starts the first time. */
+export const BED_SHOWN: BedView = { photo: true, found: true };
+
+/** Whether the bed has something found that the canvas outlines: a zone, a piece or a holder. */
+export function bedFound(bed: Bed | undefined): boolean {
+  return Boolean(
+    bed?.zone?.length || bed?.pieces?.length || bed?.holders?.length,
+  );
+}
+
+/** The labels of the steps that remove the photo of a camera, and a scan of the C1 or the O1. */
+export const REMOVE_PHOTO_LABEL = "Remove the bed photo";
+export const REMOVE_SCAN_LABEL = "Remove the scan";
+
+/**
+ * The step that removes the photo or the scan from its plate with all that was found
+ * on it, the zone, the pieces and the holders, as one step that undo brings back: its
+ * label and the bed that stays, the heights that the red dot measured, at which the
+ * next photo lies, or none. Null where the bed has neither a photo nor anything found.
+ */
+export function photoRemoval(
+  bed: Bed | undefined,
+): { readonly label: string; readonly bed: Bed | null } | null {
+  if (!(bed?.photo || bedFound(bed))) {
+    return null;
+  }
+  const {
+    photo,
+    zone: _zone,
+    pieces: _pieces,
+    holders: _holders,
+    ...rest
+  } = bed as Bed;
+  const scanned = photo?.camera === "scan" || photo?.camera === "board";
+  return {
+    label: scanned ? REMOVE_SCAN_LABEL : REMOVE_PHOTO_LABEL,
+    bed: rest.heights ? rest : null,
+  };
+}
+
+/**
+ * Whether a drawing has a photo of the bed now that it didn't have before, by the time
+ * it was taken: a photo or scan just taken, or one that undo brought back.
+ */
+export function newPhoto(
+  before: string | undefined,
+  bed: Bed | undefined,
+): boolean {
+  return bed?.photo !== undefined && bed.photo.taken !== before;
+}
+
+/**
  * What fitting the view shows: the artboard, and the photo of the bed where the canvas
  * shows it, which reaches beyond the artboard, in mm.
  */
 export function shownArea(
   artboard: { readonly width: number; readonly height: number },
   bed: Bed | undefined,
+  shown = true,
 ): { x: number; y: number; width: number; height: number } {
-  const photo = bed?.shown ? bed.photo : undefined;
+  const photo = shown ? bed?.photo : undefined;
   if (!photo) {
     return { x: 0, y: 0, width: artboard.width, height: artboard.height };
   }

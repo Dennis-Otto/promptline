@@ -545,10 +545,30 @@ describe("startApp", () => {
     await fake.becomeReady();
     assert.deepEqual(fake.handlers.get("printer-status")?.(), status);
     assert.equal(fake.served[0]?.printer, printer);
+    // A scan new to the drawing shows itself, where the toggle Photo/Scan hid the last.
+    const photoShown = () =>
+      (
+        fake.handlers.get("settings")?.() as
+          | { bedPhotoShown: boolean }
+          | undefined
+      )?.bedPhotoShown;
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { bedPhotoShown: false }] as never[]),
+    );
     const boardScanned = (await fake.handlers.get("printer-scan")?.(
       ...([{}] as never[]),
     )) as { ok: boolean };
     assert.equal(boardScanned.ok, true);
+    assert.equal(photoShown(), true);
+    // The chat switches the toggles of the status bar, which the settings keep.
+    const view = fake.served[0]?.bedView;
+    assert.deepEqual(view?.get(), { photo: true, found: true });
+    assert.deepEqual(view?.set({ photo: false, found: false }), {
+      photo: false,
+      found: false,
+    });
+    assert.equal(photoShown(), false);
+    assert.deepEqual(view?.set({ found: true }), { photo: false, found: true });
     assert.deepEqual(fake.handlers.get("laser-status")?.(), status);
     assert.equal(fake.served[0]?.laser, laser);
     // The C1 too, for the window and the agent.
@@ -559,6 +579,7 @@ describe("startApp", () => {
       ...([{}] as never[]),
     )) as { ok: boolean };
     assert.equal(scanned.ok, true);
+    assert.equal(photoShown(), true);
     // The chat chooses the modules of the X1, which the settings keep.
     assert.equal(fake.served[0]?.modules?.get().engrave, "55@co2");
     assert.deepEqual(fake.served[0]?.modules?.set({ engrave: "20@blue" }), {
@@ -4227,6 +4248,56 @@ describe("the project of the app", () => {
       left.map((each) => each.name),
       ["Alles"],
     );
+  });
+
+  it("gives back the pictures and the guides of a chat opened again, which its cards and the agent take", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-again-"));
+    const guide = path.join(folder, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
+    writeFileSync(
+      path.join(folder, "Box.promptline"),
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [{ type: "download", file: guide, name: "Box.pdf", size: 8 }],
+      }),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ["/opt/Promptline/promptline", "Box.promptline"],
+      folder,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    // Once the page is there, the project opens.
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    for (
+      let wait = 0;
+      wait < 1000 &&
+      (call("chat-log") as { entries: unknown[] }).entries.length === 0;
+      wait += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // The guide of the chat of before downloads again, as after a start of the app.
+    assert.equal(await call("chat-download", { file: guide }), "cancelled");
   });
 
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {

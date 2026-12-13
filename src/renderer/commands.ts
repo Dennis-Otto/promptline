@@ -422,6 +422,9 @@ export const COMMANDS: readonly Command[] = [
   }),
   menu("outline-piece", "menu.outlinePiece", "shape"),
   menu("outline-pieces", "menu.outlinePieces", "shape"),
+  menu("remove-photo", "menu.removePhoto", "laser", {
+    words: "words.bed-photo",
+  }),
   act("cut-order", "inspector.cutOrder", "laser", {
     words: "words.cut-order",
   }),
@@ -510,6 +513,8 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.material-view",
   }),
+  menu("photo-view", "menu.photoView", "view", { words: "words.bed-photo" }),
+  menu("found-view", "menu.foundView", "view", { words: "words.bed-photo" }),
   menu("live-view", "menu.liveView", "view", {
     always: true,
     words: "words.live-view",

@@ -44,10 +44,13 @@ import {
 } from "../../shared/document/background.ts";
 import {
   BED_CAMERAS,
+  BED_SHOWN,
   type BedCamera,
   type BedPhoto,
   type Point as BedPoint,
   type BedShape,
+  type BedView,
+  bedFound,
   bedOnPlate,
   MAX_HEIGHTS,
   MEASURE_LABEL,
@@ -55,6 +58,7 @@ import {
   movedLoops,
   PHOTO_MEASURE_LABEL,
   photographedBed,
+  photoRemoval,
   zoneArea,
 } from "../../shared/document/bed.ts";
 import {
@@ -257,6 +261,7 @@ import {
   MAX_KERF,
   MAX_PLATE_NAME,
   newId,
+  noSuchLayer,
   type Path,
   PROCESSES,
   type Process,
@@ -516,6 +521,7 @@ import {
   MAX_JOINT_NAME,
   MAX_JOINTS,
   MAX_LEFT_REASON,
+  type Placement,
   worldBox,
   worldPoint,
 } from "../../shared/document/assembly.ts";
@@ -550,6 +556,7 @@ import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
 import { boardScanOperations } from "../o1/ipc.ts";
 import type { BoardScan } from "../o1/printer.ts";
+import { LATE } from "../page.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import {
   type BuildResult,
@@ -575,6 +582,11 @@ const solverOf = sharedSolver;
 
 export interface Workspace {
   readonly history: History;
+  /**
+   * While run_tools runs: the layers of the agent that its calls left empty, which go
+   * only at its end, as a later call of it may still put objects on them.
+   */
+  readonly emptied?: Set<string> | undefined;
   /**
    * Saves objects as an SVG file where the user chooses, as the menu File exports the
    * selection; whether it was saved. Without it, the client saves no file.
@@ -648,6 +660,16 @@ export interface Workspace {
     | {
         readonly get: () => ProcessModules;
         readonly set: (changes: Partial<ProcessModules>) => ProcessModules;
+      }
+    | undefined;
+  /**
+   * What the canvas shows of the bed, as the toggles of the status bar choose it for
+   * every drawing, and its change, which returns it as it is then; all shown without it.
+   */
+  readonly bedView?:
+    | {
+        readonly get: () => BedView;
+        readonly set: (changes: Partial<BedView>) => BedView;
       }
     | undefined;
   /** The name of the client of the agent, which the history keeps with each step. */
@@ -872,12 +894,49 @@ function changingLibrary(workspace: Workspace): MaterialLibrary {
   return workspace.materials;
 }
 
-/** A material of the library by its id; a DocumentError where it has none. */
+/**
+ * A material of the library by its id, or by its name in English or German, as the agent
+ * may give it; a DocumentError that names the materials there are where it has none, so
+ * that the agent takes one of them at its next call rather than guessing again.
+ */
 function materialById(workspace: Workspace, id: string): Material {
-  const material = materialOf(id, libraryOf(workspace));
+  const library = libraryOf(workspace);
+  const wanted = id.trim().toLowerCase();
+  const material =
+    materialOf(id, library) ??
+    library.find(
+      (each) =>
+        each.name.en.toLowerCase() === wanted ||
+        each.name.de.toLowerCase() === wanted,
+    );
   if (!material) {
+    // One of Promptline's that the library hides, as it was deleted from it.
+    const hidden = MATERIALS.find(
+      (each) =>
+        each.id === wanted ||
+        each.name.en.toLowerCase() === wanted ||
+        each.name.de.toLowerCase() === wanted,
+    );
+    const alike = hidden
+      ? library.filter((each) => each.thickness === hidden.thickness)
+      : [];
     throw new DocumentError(
-      `The library has no material ${id}: list_materials names those it has.`,
+      [
+        `The library has no material ${id}.`,
+        ...(hidden
+          ? [
+              `It is Promptline's ${hidden.id} (${hidden.name.en}), deleted from the user's library: tell the user so, and use restore_materials only where the user agrees, as it also takes back the user's changes to Promptline's materials.`,
+              ...(alike.length > 0
+                ? [
+                    `As thick, ${hidden.thickness} mm: ${alike.map((each) => `${each.id} (${each.name.en})`).join(", ")}.`,
+                  ]
+                : []),
+            ]
+          : []),
+        `Its materials: ${library
+          .map((each) => `${each.id} (${each.name.en})`)
+          .join(", ")}.`,
+      ].join(" "),
     );
   }
   return material;
@@ -945,7 +1004,7 @@ function layerNamed(document: Document, ref: string) {
       (each) => each.name.toLowerCase() === ref.trim().toLowerCase(),
     );
   if (!layer) {
-    throw new DocumentError(`The document has no layer ${ref}.`);
+    throw noSuchLayer(document, ref);
   }
   return layer;
 }
@@ -1238,15 +1297,18 @@ function shapeSummary(shape: BedShape, index: number) {
 }
 
 /**
- * The bed of a document as a short view: its photo, whether shown and kept, its zone,
- * the pieces of material found on the photo, and the holders, each whether an area
- * kept free covers it.
+ * The bed of a document as a short view: its photo, whether the canvas shows it and
+ * what was found on it, as the toggles of the status bar, and whether the project
+ * keeps it, its zone, the pieces of material found on the photo, and the holders,
+ * each whether an area kept free covers it.
  */
-function bedSummary(document: Document) {
+function bedSummary(workspace: Workspace) {
+  const document = workspace.history.document;
   // In mm on the canvas, as the objects are, under the plate that the photo lies under.
   const bed = canvasBed(document);
   const photo = bed?.photo;
   const open = freeHolders(document);
+  const view = workspace.bedView?.get() ?? BED_SHOWN;
   return {
     photo: photo
       ? {
@@ -1259,7 +1321,9 @@ function bedSummary(document: Document) {
           height: photo.height,
         }
       : null,
-    shown: bed?.shown ?? false,
+    // What the canvas shows, as the toggles of the status bar: only what there is.
+    shown: photo !== undefined && view.photo,
+    found: bedFound(bed) && view.found,
     kept: bed?.kept ?? false,
     plate: bedPlate(document) + 1,
     zone: bed?.zone
@@ -1276,6 +1340,40 @@ function bedSummary(document: Document) {
       keptFree: !open.includes(index + 1),
     })),
   };
+}
+
+/**
+ * Refuses a job for xTool Studio while a holder that the photo of the bed found, such as
+ * a clamp, is not kept free, or a part lies on an area kept free or nearer to it than the
+ * gap: the user had to point at parts on the clamps and at the edge of the board time and
+ * again, as the agent never kept the holders free.
+ */
+async function noPartsOnHolders(workspace: Workspace): Promise<void> {
+  const document = workspace.history.document;
+  const open = freeHolders(document);
+  if (open.length > 0) {
+    throw new DocumentError(
+      `The photo of the bed found holders that hold the material down, such as clamps, which no area keeps free: ${open.map((number) => `holder ${number}`).join(", ")}. Keep them free with reserve_area and holders: true first, then check_document names each part on one or nearer to it than the gap; move those, as nest_objects does, which lays no part there. Where the user says that a holder is gone, keep it free all the same or make its area a plain helper with update_object and reserved: false.`,
+    );
+  }
+  const check = await (workspace.work ?? inlineWork).run("check", {
+    document: leanDocument(document),
+    machines: workspace.machines?.() ?? [],
+    gap: undefined,
+    accepted: false,
+  });
+  const on = check.findings.filter((finding) => finding.kind === "reserved");
+  if (on.length > 0) {
+    // The parts, not the areas that they lie on.
+    const names = on
+      .flatMap((finding) => finding.ids)
+      .map((id) => document.objects[id] as DrawObject)
+      .filter((object) => object.helper !== true)
+      .map((object) => object.name);
+    throw new DocumentError(
+      `Parts lie on an area kept free, such as a clamp, or nearer to it than ${check.gap} mm: ${[...new Set(names)].join(", ")}. Move them off first, as nest_objects does, and check_document again; where the user says it is right so, acknowledge_findings lets it stand.`,
+    );
+  }
 }
 
 /** A picture of the chat as a data URL, read by the attachments of the workspace. */
@@ -1352,8 +1450,40 @@ const LACKING: ReadonlySet<BuildProblem["kind"]> = new Set([
 /** The problems of the build behind each view of show_3d, by its still. */
 const viewChecks = new Map<string, readonly BuildProblem[]>();
 
-/** The problems of the last build of each SolidCraft, which a view without a new build shows. */
-const lastChecks = new WeakMap<object, readonly BuildProblem[]>();
+/**
+ * The problems of the last build of each SolidCraft, which a view without a new build
+ * shows, and the document that it built.
+ */
+const lastChecks = new WeakMap<
+  object,
+  { readonly document: Document; readonly problems: readonly BuildProblem[] }
+>();
+
+/** The problems of a check that mean the model lacks what the user makes, as texts. */
+function lackingTexts(problems: readonly BuildProblem[]): string[] {
+  return problems
+    .filter((problem) => LACKING.has(problem.kind))
+    .map((problem) => problemText(problem, textOf("en")));
+}
+
+const MEND_LACKING =
+  "place_parts places each missing part, on the part that it is glued on, or leaves out with why what doesn't belong in the finished piece, such as a test cut or a spare; update_layer shows a hidden layer again; place_parts gives a part the back that the check names.";
+
+/**
+ * Refuses a view of the model that the last build showed lacking what the user makes,
+ * while the design is still the one built: the agent took nine pictures of a model
+ * whose back lacked its picture, which the guide then refused one by one.
+ */
+function noKnownLack(solidcraft: object, document: Document): void {
+  const last = lastChecks.get(solidcraft);
+  const lacking =
+    last?.document === document ? lackingTexts(last.problems) : [];
+  if (lacking.length > 0) {
+    throw new DocumentError(
+      `The last build of this design lacks what the user makes, as its check says: ${lacking.join(" ")} A view of it can't go into a guide, and the user wants the model whole. Mend it first: ${MEND_LACKING} Then build again, or take the view, which builds anew.`,
+    );
+  }
+}
 
 /**
  * Refuses a guide whose 3D pictures show a model that lacks what the user makes, as the
@@ -1361,18 +1491,25 @@ const lastChecks = new WeakMap<object, readonly BuildProblem[]>();
  * as a hook glued in the lid, hidden layers, or the picture on a lid's outside.
  */
 function noLackingViews(pictures: readonly (string | undefined)[]): void {
+  const stale = [
+    ...new Set(
+      pictures.filter(
+        (picture): picture is string =>
+          picture !== undefined &&
+          lackingTexts(viewChecks.get(picture) ?? []).length > 0,
+      ),
+    ),
+  ];
   const lacking = [
     ...new Set(
-      pictures.flatMap((picture) =>
-        (picture === undefined ? [] : (viewChecks.get(picture) ?? []))
-          .filter((problem) => LACKING.has(problem.kind))
-          .map((problem) => problemText(problem, textOf("en"))),
+      stale.flatMap((picture) =>
+        lackingTexts(viewChecks.get(picture) as readonly BuildProblem[]),
       ),
     ),
   ];
   if (lacking.length > 0) {
     throw new DocumentError(
-      `The 3D pictures of the guide show a model that lacks what the user makes, as the check of its build says: ${lacking.join(" ")} Mend it first: place_parts places each missing part, on the part that it is glued on, or leaves out with why what doesn't belong in the finished piece, such as a test cut or a spare; update_layer shows a hidden layer again; place_parts gives a part the back that the check names. Then take the pictures anew with show_3d.`,
+      `The 3D pictures of the guide show a model that lacks what the user makes, as the check of its build says: ${lacking.join(" ")} Mend it first: ${MEND_LACKING} Then take these pictures anew with show_3d: ${stale.join(", ")}.`,
     );
   }
 }
@@ -1889,10 +2026,21 @@ async function templatePicture(
   );
   if (!(picture instanceof Uint8Array)) {
     throw new DocumentError(
-      `The window drew no picture of the template: ${picture.unavailable}.`,
+      `The window drew no picture of the template: ${whyNoPicture(picture.unavailable)}.`,
     );
   }
   return `data:image/png;base64,${Buffer.from(picture).toString("base64")}`;
+}
+
+/**
+ * Why the window drew no picture, for the agent: one that took too long was busy, as
+ * with a 3D view or other pictures, and the agent offered the user a button "the window
+ * is free again" instead of asking again itself.
+ */
+export function whyNoPicture(unavailable: string): string {
+  return unavailable === LATE
+    ? "the window is busy, as with a 3D view, a large photo of the bed or other pictures asked at the same time. Ask again yourself in a moment, one picture at a time; never ask the user to free the window or to say when it is"
+    : unavailable;
 }
 
 /** A light grey square that holds the place of a picture that is still being made. */
@@ -2036,11 +2184,17 @@ function step(
     author: { kind: "agent", client: workspace.client },
     operations,
   };
+  const emptied = emptiedByStep(workspace.history, transaction);
+  for (const id of emptied) {
+    workspace.emptied?.add(id);
+  }
   const document = workspace.history.commit({
     ...transaction,
     operations: [
       ...operations,
-      ...emptiedByStep(workspace.history, transaction),
+      ...(workspace.emptied
+        ? []
+        : emptied.map((id): Operation => ({ type: "remove-layer", id }))),
     ],
   });
   workspace.changed(document);
@@ -2052,10 +2206,7 @@ function step(
  * empty, as a layer of a picture that was vectorized: they go with the step, which
  * undo brings back with them. Only a step that takes objects away or moves them can.
  */
-function emptiedByStep(
-  history: History,
-  transaction: Transaction,
-): Operation[] {
+function emptiedByStep(history: History, transaction: Transaction): string[] {
   const { operations } = transaction;
   if (
     !operations.some(
@@ -2077,10 +2228,7 @@ function emptiedByStep(
   } catch {
     return [];
   }
-  return emptiedLayers(before, after, made).map((id) => ({
-    type: "remove-layer",
-    id,
-  }));
+  return emptiedLayers(before, after, made);
 }
 
 /** The id of a layer that a call names by its id or its name. */
@@ -2094,7 +2242,7 @@ function layerId(document: Document, ref: string): string {
   }
   throw new DocumentError(
     named.length === 0
-      ? `The document has no layer with the id or the name ${ref}.`
+      ? noSuchLayer(document, ref).message
       : `${named.length} layers have the name ${ref}: ${named.map((layer) => layer.id).join(", ")}; name one by its id.`,
   );
 }
@@ -2123,7 +2271,16 @@ function sourceStep(
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
 function targetLayer(document: Document, id: string | undefined): string {
   if (id) {
-    return id;
+    // A layer by its id, or by its name, as a later call of run_tools names a layer
+    // that an earlier one made, whose id it can't know yet.
+    const wanted = id.trim().toLowerCase();
+    const named = document.layers.filter(
+      (layer) => layer.name.trim().toLowerCase() === wanted,
+    );
+    return document.layers.some((layer) => layer.id === id) ||
+      named.length !== 1
+      ? id
+      : (named[0] as Document["layers"][number]).id;
   }
   const open = topOpenLayer(document);
   if (!open) {
@@ -2387,7 +2544,7 @@ export const TOOLS: readonly Tool[] = [
           "The holders that the photo of the bed found, instead of a rectangle: true for every one that no area covers yet, or their numbers from 1 as read_bed lists them",
         ),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { x, y, width, height, ids, holders, name, layer }) => {
@@ -2580,7 +2737,7 @@ export const TOOLS: readonly Tool[] = [
       radiusY: mm("The vertical radius of an ellipse").positive().optional(),
       d: z.string().optional().describe("The SVG path data of a path, in mm"),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
       ...shapeStyle,
     },
     readOnly: false,
@@ -4192,7 +4349,7 @@ export const TOOLS: readonly Tool[] = [
         .describe("The id or name of a part whose numbers change"),
       x: mm("Where it goes across").optional(),
       y: mm("Where it goes down").optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { type, numbers, id, x, y, layer }) => {
@@ -4618,7 +4775,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, whether a layer shows or is locked, its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; or how deep the knife of the C1 cuts it.",
+      "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; or how deep the knife of the C1 cuts it. Never tell the user to type a value into xTool Studio that a layer here takes.",
     input: {
       id: z.string(),
       name: z.string().min(1).optional(),
@@ -4685,7 +4842,7 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const layer = document.layers.find((each) => each.id === id);
       if (!layer) {
-        throw new DocumentError(`The document has no layer ${id}.`);
+        throw noSuchLayer(document, id);
       }
       const count = document.layers.length;
       const index = Math.max(0, count - 1 - Math.min(position, count - 1));
@@ -5098,7 +5255,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it, and which plate.",
+      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, and which plate.",
     input: {
       plate: z
         .number()
@@ -5123,6 +5280,7 @@ export const TOOLS: readonly Tool[] = [
           `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
         );
       }
+      await noPartsOnHolders(workspace);
       showPlateIn(workspace, at);
       return { opened: await workspace.openInXtool(at), plate: at + 1, plates };
     },
@@ -5131,7 +5289,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. Returns its file.",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. Returns its file.",
     input: {
       title: z
         .string()
@@ -5217,11 +5375,23 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const parts = guideParts(document, args.parts);
+      // Each reason at once: the agent tried seven times, mending one reason a time.
+      const reasons: string[] = [];
+      const check = (test: () => void) => {
+        try {
+          test();
+        } catch (error) {
+          if (!(error instanceof DocumentError)) {
+            throw error;
+          }
+          reasons.push(error.message);
+        }
+      };
       const empty = (args.parts ?? []).filter(
         (part) => !boxOfIds(document, memberIds(document, part.ids)),
       );
       if (empty.length > 0) {
-        throw new DocumentError(
+        reasons.push(
           `These parts draw nothing: ${empty.map((part) => part.name).join(", ")}.`,
         );
       }
@@ -5230,7 +5400,7 @@ export const TOOLS: readonly Tool[] = [
         .flatMap((step) => step.parts ?? [])
         .filter((letter) => !letters.has(letter));
       if (unknown.length > 0) {
-        throw new DocumentError(
+        reasons.push(
           `The steps name parts that the guide hasn't: ${[...new Set(unknown)].join(", ")}; its parts are ${[...letters].join(", ") || "none"}.`,
         );
       }
@@ -5238,29 +5408,46 @@ export const TOOLS: readonly Tool[] = [
         step.pictures?.length ? [] : [at + 1],
       );
       if (bare.length > 0) {
-        throw new DocumentError(
+        reasons.push(
           `Step ${bare.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`,
         );
       }
-      noModelGaps(workspace, "The guide");
-      noLackingViews([
-        args.picture,
-        ...args.steps.flatMap((step) => step.pictures),
-      ]);
-      // A picture by what it shows, so that the same one under two names counts once.
-      const shown = args.steps.map((step) =>
-        step.pictures.map((picture) => chatPicture(workspace, picture).url),
+      check(() => noModelGaps(workspace, "The guide"));
+      check(() =>
+        noLackingViews([
+          args.picture,
+          ...args.steps.flatMap((step) => step.pictures ?? []),
+        ]),
       );
+      // A picture by what it shows, so that the same one under two names counts once.
+      let shown: string[][] = [];
+      check(() => {
+        shown = args.steps.map((step) =>
+          (step.pictures ?? []).map(
+            (picture) => chatPicture(workspace, picture).url,
+          ),
+        );
+      });
       const steps = new Map<string, number>();
       for (const url of shown.flatMap((urls) => [...new Set(urls)])) {
         steps.set(url, (steps.get(url) ?? 0) + 1);
       }
+      // A step without a picture has its reason above.
       const borrowed = shown.flatMap((urls, at) =>
-        urls.some((url) => steps.get(url) === 1) ? [] : [at + 1],
+        urls.length === 0 || urls.some((url) => steps.get(url) === 1)
+          ? []
+          : [at + 1],
       );
       if (borrowed.length > 0) {
-        throw new DocumentError(
+        reasons.push(
           `Step ${borrowed.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.`,
+        );
+      }
+      if (reasons.length > 0) {
+        throw new DocumentError(
+          reasons.length === 1
+            ? (reasons[0] as string)
+            : `The guide waits for ${reasons.length} things, which all need mending before you call it again: ${reasons.map((reason, at) => `(${at + 1}) ${reason}`).join(" ")}`,
         );
       }
       const whole = Object.keys(document.objects);
@@ -5482,19 +5669,31 @@ export const TOOLS: readonly Tool[] = [
       const known = new Map(
         solidParts(document).map((part) => [part.id, part]),
       );
+      // A part placed before that the design no longer cuts, as one joined into another,
+      // may still be named to remove: it leaves as the others do.
+      const before = new Set([
+        ...Object.keys(document.assembly?.parts ?? {}),
+        ...Object.keys(document.assembly?.left ?? {}),
+      ]);
       const unknown = [
         ...parts.flatMap((part) =>
           part.on === undefined ? [part.id] : [part.id, part.on],
         ),
         ...leave_out.map((part) => part.id),
-        ...remove,
+        ...remove.filter((id) => !before.has(id)),
       ].filter((id) => !known.has(id));
       if (unknown.length > 0) {
         throw new DocumentError(
           `No part has the id ${unknown.join(", ")}: list_parts gives the ids of the parts.`,
         );
       }
-      const kept = clear ? {} : { ...(document.assembly?.parts ?? {}) };
+      // The places of the parts that the design still cuts: one deleted, or joined into
+      // another, leaves the assembly with its joints.
+      const kept: Record<string, Placement> = Object.fromEntries(
+        Object.entries(clear ? {} : (document.assembly?.parts ?? {})).filter(
+          ([id]) => known.has(id),
+        ),
+      );
       // The parts left out that the design still cuts.
       const left: Record<string, string> = Object.fromEntries(
         Object.entries(clear ? {} : (document.assembly?.left ?? {})).filter(
@@ -5617,10 +5816,12 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       noLayersHiddenForViews(workspace);
-      const built = await workspace.solidcraft.build(
-        workspace.history.document,
-      );
-      lastChecks.set(workspace.solidcraft, built.problems);
+      const document = workspace.history.document;
+      const built = await workspace.solidcraft.build(document);
+      lastChecks.set(workspace.solidcraft, {
+        document,
+        problems: built.problems,
+      });
       const text = JSON.stringify({
         parts: built.parts,
         thickness: built.thickness,
@@ -5707,6 +5908,16 @@ export const TOOLS: readonly Tool[] = [
           `The parts ${[...new Set(glued)].join(", ")} are glued on others and move with them: a joint moves the part that they are glued on, or place_parts frees them without on.`,
         );
       }
+      // A joint that can't move is glue: the agent held a hook and a block on the lid
+      // with hinges of 0°, which the check of the joints then took for parts stuck.
+      const still = joints
+        .filter((joint) => joint.min === 0 && joint.max === 0)
+        .map((joint) => joint.name);
+      if (still.length > 0) {
+        throw new DocumentError(
+          `The joints ${still.join(", ")} don't move, as min and max are both 0: a part that holds fast on another is glued on it, with on of place_parts, so that it moves with that part; a joint moves its part as far as it goes.`,
+        );
+      }
       const kept: Record<string, Joint> = clear
         ? {}
         : { ...(assembly.joints ?? {}) };
@@ -5781,7 +5992,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "show_3d",
     title: "Show the model in 3D in the chat",
-    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
     input: {
       title: z
         .string()
@@ -5884,6 +6095,7 @@ export const TOOLS: readonly Tool[] = [
       }
       noLayersHiddenForViews(workspace);
       noModelGaps(workspace, "A view");
+      noKnownLack(workspace.solidcraft, workspace.history.document);
       if (bare !== undefined && !workspace.said?.(bare)) {
         throw new DocumentError(
           `The user didn't write "${bare}" in the chat. Views show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for views without them: leave them in, and the design as it is.`,
@@ -5891,8 +6103,9 @@ export const TOOLS: readonly Tool[] = [
       }
       const byName = (list: readonly { joint: string; at: JointAt }[]) =>
         Object.fromEntries(list.map((each) => [each.joint, each.at]));
+      const viewed = workspace.history.document;
       const shown = await workspace.solidcraft.view(
-        workspace.history.document,
+        viewed,
         {
           look: look ?? (focus ? null : "front-right"),
           pose: byName(pose ?? []),
@@ -5908,12 +6121,16 @@ export const TOOLS: readonly Tool[] = [
         title,
       );
       if (shown.built) {
-        lastChecks.set(workspace.solidcraft, shown.built.problems);
+        lastChecks.set(workspace.solidcraft, {
+          document: viewed,
+          problems: shown.built.problems,
+        });
       }
       // The agent gives a picture of a view by its file or by its still.
-      const checked = lastChecks.get(workspace.solidcraft) ?? [];
+      const checked = lastChecks.get(workspace.solidcraft)?.problems ?? [];
       viewChecks.set(shown.file, checked);
       viewChecks.set(shown.still, checked);
+      const lacking = lackingTexts(checked);
       return {
         image: shown.view.still,
         type: "image/jpeg",
@@ -5931,6 +6148,11 @@ export const TOOLS: readonly Tool[] = [
                     problemText(problem, textOf("en")),
                   ),
                 },
+              }
+            : {}),
+          ...(lacking.length > 0
+            ? {
+                guide: `This view can't go into a guide, as the model lacks what the user makes: ${lacking.join(" ")} Mend it first: ${MEND_LACKING}`,
               }
             : {}),
         }),
@@ -6167,7 +6389,7 @@ export const TOOLS: readonly Tool[] = [
       ...topperInput,
       x: mm("The left edge").optional(),
       y: mm("The top edge").optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { x, y, layer, ...wanted }) => {
@@ -6508,7 +6730,7 @@ export const TOOLS: readonly Tool[] = [
     name: "read_bed",
     title: "Read the bed",
     description:
-      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near or scan, time, thickness, place), whether the canvas shows it and the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree). With photo, the photo itself too. Also whether an X1 and a C1 are paired.",
+      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near, scan or board, time, thickness, place), whether the canvas shows it (shown) and what was found on it (found), as the toggles Photo/Scan and Material detection of the status bar, and whether the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree). With photo, the photo itself too. Also whether an X1 and a C1 are paired.",
     input: {
       photo: z.boolean().optional().describe("Also the photo, to look at"),
     },
@@ -6516,7 +6738,7 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, { photo }) => {
       const bed = workspace.history.document.bed;
       const summary = {
-        ...bedSummary(workspace.history.document),
+        ...bedSummary(workspace),
         paired: workspace.laser?.status().paired ?? false,
         c1Paired: workspace.cutter?.status().paired ?? false,
         o1Paired: workspace.printer?.status().paired ?? false,
@@ -6623,13 +6845,13 @@ export const TOOLS: readonly Tool[] = [
             },
           },
         ]);
-        return bedSummary(workspace.history.document);
+        return bedSummary(workspace);
       }
       if (clear) {
         step(workspace, "Clear the material zone", [
           { type: "set-bed", bed: rest },
         ]);
-        return bedSummary(workspace.history.document);
+        return bedSummary(workspace);
       }
       const by = margin ?? 3;
       if (scan) {
@@ -6654,7 +6876,7 @@ export const TOOLS: readonly Tool[] = [
         step(workspace, "Find the free material", [
           { type: "set-bed", bed: { ...rest, zone: free } },
         ]);
-        return bedSummary(workspace.history.document);
+        return bedSummary(workspace);
       }
       const zone: BedPoint[][] = [
         ...(rectangles ?? [])
@@ -6697,7 +6919,7 @@ export const TOOLS: readonly Tool[] = [
           ),
         },
       ]);
-      return bedSummary(workspace.history.document);
+      return bedSummary(workspace);
     },
   }),
   tool({
@@ -6788,13 +7010,32 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "set_bed_photo",
-    title: "Show, keep or remove the bed photo",
+    title: "Show, hide, keep or remove the photo or scan",
     description:
-      "Whether the canvas shows the photo of the bed under the drawing, whether the project keeps it when it is saved, or takes the photo away while the zone stays; or lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. As one step.",
+      "The photo of the bed by the X1's camera, or the scan of the C1 or the O1, under the drawing. shown and found show or hide the photo or scan and the material detection (the material found on it, where to laser or print, and its holders), as the user's toggles Photo/Scan and Material detection of the status bar do: for every drawing and the phone, as no step. Hidden is only not drawn: the check, nesting into the zone, the files for xTool Studio and a job stay as they are, and a new photo or scan shows itself again. kept says whether the project keeps the photo when it is saved; plate lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. remove takes the photo or scan off its plate with all that was found on it, the zone, the pieces and the holders, as one step that undo brings back, the heights that the red dot measured kept; give remove alone. Returns the bed, with shown and found as the canvas shows them now.",
     input: {
-      shown: z.boolean().optional(),
-      kept: z.boolean().optional(),
-      remove: z.boolean().optional().describe("Takes the photo away"),
+      shown: z
+        .boolean()
+        .optional()
+        .describe(
+          "Shows or hides the photo or scan, as the toggle Photo/Scan of the status bar",
+        ),
+      found: z
+        .boolean()
+        .optional()
+        .describe(
+          "Shows or hides the material detection, as the toggle Material detection of the status bar",
+        ),
+      kept: z
+        .boolean()
+        .optional()
+        .describe("Whether the project keeps the photo when it is saved"),
+      remove: z
+        .boolean()
+        .optional()
+        .describe(
+          "Takes the photo or scan away with all that was found on it, as one step; alone",
+        ),
       plate: z
         .number()
         .int()
@@ -6803,33 +7044,67 @@ export const TOOLS: readonly Tool[] = [
         .describe("The plate, counted from 1, that the photo goes under"),
     },
     readOnly: false,
-    run: (workspace, { shown, kept, remove, plate }) => {
+    run: (workspace, { shown, found, kept, remove, plate }) => {
       const document = workspace.history.document;
       const bed = document.bed;
-      if (!bed) {
-        throw new DocumentError("The document has no photo of the bed yet.");
+      if (remove) {
+        if ([shown, found, kept, plate].some((each) => each !== undefined)) {
+          throw new DocumentError(
+            "remove takes the photo or scan away with all that was found on it, so nothing is left to show, keep or lay under a plate: give remove alone.",
+          );
+        }
+        const removal = photoRemoval(bed);
+        if (!removal) {
+          throw new DocumentError(
+            "The drawing has no photo or scan under it, and nothing found on one, to remove.",
+          );
+        }
+        step(workspace, removal.label, [{ type: "set-bed", bed: removal.bed }]);
+        return bedSummary(workspace);
       }
-      const plates = platesOf(document);
-      if (plate !== undefined && plate > plates) {
+      // The toggles of the status bar, which show only what the drawing has.
+      if (shown !== undefined && !bed?.photo) {
         throw new DocumentError(
-          `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
+          "The drawing has no photo or scan under it to show or hide: capture_bed, fetch_c1_scan or fetch_o1_scan takes one.",
         );
       }
-      const { photo: _photo, ...rest } = bed;
-      step(workspace, "Change the bed photo", [
-        {
-          type: "set-bed",
-          bed: bedOnPlate(
-            {
-              ...(remove ? rest : bed),
-              shown: shown ?? bed.shown,
-              kept: kept ?? bed.kept,
-            },
-            plate === undefined ? bedPlate(document) : plate - 1,
-          ),
-        },
-      ]);
-      return bedSummary(workspace.history.document);
+      if (found !== undefined && !bedFound(bed)) {
+        throw new DocumentError(
+          "Nothing was found on the bed to show or hide: set_material_zone with find finds the material on the photo or scan.",
+        );
+      }
+      if (kept !== undefined || plate !== undefined) {
+        if (!bed) {
+          throw new DocumentError("The document has no photo of the bed yet.");
+        }
+        const plates = platesOf(document);
+        if (plate !== undefined && plate > plates) {
+          throw new DocumentError(
+            `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
+          );
+        }
+        step(workspace, "Change the bed photo", [
+          {
+            type: "set-bed",
+            bed: bedOnPlate(
+              { ...bed, kept: kept ?? bed.kept },
+              plate === undefined ? bedPlate(document) : plate - 1,
+            ),
+          },
+        ]);
+      }
+      if (shown !== undefined || found !== undefined) {
+        if (!workspace.bedView) {
+          throw new DocumentError(
+            "The toggles of the status bar aren't available here.",
+          );
+        }
+        workspace.bedView.set({
+          ...(shown === undefined ? {} : { photo: shown }),
+          ...(found === undefined ? {} : { found }),
+        });
+      }
+      return bedSummary(workspace);
     },
   }),
   tool({
@@ -7156,7 +7431,7 @@ export const TOOLS: readonly Tool[] = [
       label: z.boolean().optional(),
       invert: z.boolean().optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
       id: z
         .string()
         .optional()
@@ -7494,7 +7769,7 @@ export const TOOLS: readonly Tool[] = [
       );
       if (!(picture instanceof Uint8Array)) {
         throw new DocumentError(
-          `The window drew no picture: ${picture.unavailable}.`,
+          `The window drew no picture: ${whyNoPicture(picture.unavailable)}.`,
         );
       }
       const round = (value: number) => Math.round(value * 10) / 10;
@@ -8475,10 +8750,15 @@ export const TOOLS: readonly Tool[] = [
           x: mm("The left edge"),
           y: mm("The top edge"),
           width: mm("The width").positive(),
+          height: mm(
+            "The height that the picture will take, as the proportions asked for in the prompt give it, such as half the width for a picture twice as wide as high; as high as wide unless given",
+          )
+            .positive()
+            .optional(),
         })
         .optional()
         .describe(
-          "Where the first picture goes on the drawing when it is ready: its top left corner and its width",
+          "Where the first picture goes on the drawing when it is ready: its top left corner, its width, and the height that it will take, which its placeholder holds meanwhile",
         ),
     },
     readOnly: false,
@@ -8515,7 +8795,7 @@ export const TOOLS: readonly Tool[] = [
         const held = pictureOperations(document, {
           name: freePictureName(document),
           ...place,
-          height: place.width,
+          height: place.height ?? place.width,
           src: PLACEHOLDER_URL,
         });
         step(workspace, "Hold the place of a picture", held.operations);
@@ -8808,7 +9088,7 @@ export const TOOLS: readonly Tool[] = [
     name: "replace_picture",
     title: "Replace a picture",
     description:
-      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place, keeping its engraving. The step shows before and after in the chat like any other. Returns the size in mm.",
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Returns the size in mm, and engraved with the mode where it is engraved.",
     input: {
       id: z.string().describe("The id or the name of the picture to replace"),
       file: z
@@ -8817,7 +9097,7 @@ export const TOOLS: readonly Tool[] = [
         .describe("The path of the new picture, as the chat names it"),
     },
     readOnly: false,
-    run: (workspace, { id, file }) => {
+    run: async (workspace, { id, file }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -8828,14 +9108,30 @@ export const TOOLS: readonly Tool[] = [
       const next = chatPicture(workspace, file);
       const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
       const height = (picture.width * natural.height) / natural.width;
-      step(workspace, `Replace the picture of ${picture.name}`, [
-        {
-          type: "update-object",
-          id: picture.id,
-          patch: { src: next.url, height },
+      // The new picture as it came: the engraving of the old one would stay otherwise.
+      const replace: Extract<Operation, { type: "update-object" }> = {
+        type: "update-object",
+        id: picture.id,
+        patch: {
+          src: next.url,
+          height,
+          original: undefined,
+          raster: undefined,
         },
+      };
+      const engraving = picture.raster
+        ? await engravedAnew(workspace, document, replace, picture.raster)
+        : [];
+      step(workspace, `Replace the picture of ${picture.name}`, [
+        replace,
+        ...engraving,
       ]);
-      return { id: picture.id, width: picture.width, height };
+      return {
+        id: picture.id,
+        width: picture.width,
+        height,
+        ...(picture.raster ? { engraved: picture.raster.mode } : {}),
+      };
     },
   }),
   tool({
@@ -8925,7 +9221,7 @@ export const TOOLS: readonly Tool[] = [
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, args) => {
@@ -9364,30 +9660,48 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the plate that the window shows unless given, the artboard of a drawing of one plate), on the layer given or the top one that isn't locked. Returns its id, the name of the icon and its box in mm.",
+      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the plate that the window shows unless given, the artboard of a drawing of one plate), on the layer given or the top one that isn't locked, named name, else as the icon. Returns its id, the name of the icon and its box in mm.",
     input: {
-      name: z.string().min(1).describe("The name of the icon, or a word"),
+      icon: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("The name of the icon from search_icons, or a word"),
+      name: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "The name of the new object, such as Herz innen; without icon, the icon to take",
+        ),
       x: mm("The horizontal position").optional(),
       y: mm("The vertical position").optional(),
       size: mm("The width and the height").positive().max(1000).optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: async (workspace, args) => {
+      // Before icon came, name was the icon; it is the name of the object with one.
+      const asked = args.icon ?? args.name;
+      if (!asked) {
+        throw new DocumentError(
+          "Give icon, the name of the icon from search_icons or a word.",
+        );
+      }
       const icons = await iconsOf(workspace);
-      const wanted = args.name.trim().toLowerCase();
+      const wanted = asked.trim().toLowerCase();
       const icon =
         icons.find((each) => each.name === wanted) ??
         searchIcons(icons, wanted, 1)[0];
       if (!icon) {
         throw new DocumentError(
-          `No icon fits "${args.name}"; search_icons finds them by other words.`,
+          `No icon fits "${asked}"; search_icons finds them by other words.`,
         );
       }
       const document = workspace.history.document;
       const layer = targetLayer(document, args.layer);
       if (!document.layers.some((each) => each.id === layer)) {
-        throw new DocumentError(`The document has no layer ${layer}.`);
+        throw noSuchLayer(document, layer);
       }
       const size = args.size ?? ICON_SIZE;
       const { added, ...box } = await geometryStep(workspace, {
@@ -9405,6 +9719,7 @@ export const TOOLS: readonly Tool[] = [
               (document.artboard.height - size) / 2,
           size,
           layer,
+          ...(args.icon && args.name ? { name: args.name } : {}),
         },
       });
       return { id: added[0], icon: icon.name, ...box };
@@ -9440,7 +9755,7 @@ export const TOOLS: readonly Tool[] = [
       fontFamily,
       ...textLayout,
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
       ...shapeStyle,
     },
     readOnly: false,
@@ -9583,7 +9898,7 @@ export const TOOLS: readonly Tool[] = [
       x: mm("The left edge of the row of panels").optional(),
       y: mm("The top edge of the row of panels").optional(),
       name: z.string().optional(),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { x, y, name, layer: chosen, ...size }) => {
@@ -9952,7 +10267,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
@@ -10106,6 +10421,30 @@ function keptRubber(library: MaterialLibrary): string {
   } catch (error) {
     return `${(error as Error).message} The drawing keeps the values of ${STAMP_RUBBER.name.en} all the same.`;
   }
+}
+
+/** The operations that engrave a picture just replaced as the old one was, by the window. */
+async function engravedAnew(
+  workspace: Workspace,
+  document: Document,
+  replace: Extract<Operation, { type: "update-object" }>,
+  raster: Raster,
+): Promise<readonly Operation[]> {
+  if (!workspace.geometry) {
+    throw new DocumentError(
+      "The picture is engraved; engraving the new one takes the window of Promptline.",
+    );
+  }
+  const answer = await workspace.geometry(
+    { kind: "engrave", ids: [replace.id], raster },
+    applyAll(document, [replace]).document,
+  );
+  if (answer && "unavailable" in answer) {
+    throw new DocumentError(
+      `The new picture can't be engraved: ${answer.unavailable}.`,
+    );
+  }
+  return answer?.operations ?? [];
 }
 
 async function geometryStep(

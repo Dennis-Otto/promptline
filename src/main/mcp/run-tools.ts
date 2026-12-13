@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import type { History, Transaction } from "../../shared/document/history.ts";
+import { stillEmpty } from "../../shared/document/layer-removal.ts";
 import { DocumentError } from "../../shared/document/model.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
@@ -122,6 +123,8 @@ export interface RunRequest {
 export interface Answered {
   readonly tool: string;
   readonly result: unknown;
+  /** Why a call that only reads failed, which changes nothing of the others. */
+  readonly failed?: string;
   /** How many characters the whole answer had, where it was cut. */
   readonly cut?: number;
   /** How many pictures it showed, which follow the answer of run_tools in order. */
@@ -280,7 +283,8 @@ function answersText(answers: readonly Answered[]): string {
  * Runs the calls of run_tools in order, each with the arguments that it gives, as the
  * tool would run alone; the changes of all of them are one step of the history under
  * the label, and the window gets each as it is made, with a pause after it to draw it
- * where the workspace has one. Where a call fails, the calls after it don't run, and
+ * where the workspace has one. A call that only reads and fails changed nothing: its
+ * answer says why, and the others go on. Where another call fails, the calls after it don't run, and
  * the steps of those before it are taken back, so that the drawing is as it was: the
  * DocumentError names the call, says why, and gives the answers before it. Returns the
  * answer of each call, cut where it is long, with the pictures that they showed after
@@ -296,9 +300,12 @@ export async function runTools(
   const checked = checkedCalls(calls, tools);
   const { history } = workspace;
   const made: Transaction[] = [];
+  // The layers that calls leave empty go at the end, as a later call may name them.
+  const emptied = new Set<string>();
   const space: Workspace = {
     ...workspace,
     history: recording(history, made),
+    emptied,
   };
   const answers: Answered[] = [];
   const pictures: Picture[] = [];
@@ -308,6 +315,16 @@ export async function runTools(
     try {
       result = await tool.run(space, args);
     } catch (error) {
+      // A call that only reads, such as a picture that the window drew too late, changed
+      // nothing: its failure is its answer, and the changes of the others stay.
+      if (
+        tool.readOnly &&
+        error instanceof DocumentError &&
+        made.length === before
+      ) {
+        answers.push({ tool: tool.name, result: null, failed: error.message });
+        continue;
+      }
       const dropped = history.drop(made);
       // What a step of someone else on top keeps of it, as one step all the same.
       const kept = history.merge(made, label);
@@ -341,6 +358,14 @@ export async function runTools(
     if (made.length > before && at < checked.length - 1) {
       await workspace.drawn?.();
     }
+  }
+  const gone = stillEmpty(history.document, emptied);
+  if (gone.length > 0) {
+    space.history.commit({
+      label,
+      author: { kind: "agent", client: workspace.client },
+      operations: gone.map((id) => ({ type: "remove-layer", id })),
+    });
   }
   const steps = history.merge(made, label);
   // The list of the history shows the steps as one, under the label.

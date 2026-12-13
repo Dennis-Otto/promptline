@@ -108,6 +108,8 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         },
       },
       { key: "snapping", control: { kind: "switch" } },
+      { key: "bedPhotoShown", control: { kind: "switch" } },
+      { key: "bedFoundShown", control: { kind: "switch" } },
     ],
   },
   {

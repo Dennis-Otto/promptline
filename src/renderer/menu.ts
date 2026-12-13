@@ -102,11 +102,14 @@ export const MENU_COMMANDS = [
   "clear-guides",
   "outline-view",
   "material-view",
+  "photo-view",
+  "found-view",
   "live-view",
   "save-preview",
   "keep-holders",
   "outline-piece",
   "outline-pieces",
+  "remove-photo",
 ] as const;
 export type MenuCommand = (typeof MENU_COMMANDS)[number];
 
@@ -145,6 +148,12 @@ export interface MenuState {
   readonly materialView?: boolean;
   /** Whether the canvas shows the live video of the X1, where one is paired; none without. */
   readonly liveView?: boolean | undefined;
+  /** Whether the canvas shows the photo or the scan of the bed, where the drawing has one; none without. */
+  readonly photoView?: boolean | undefined;
+  /** Whether the canvas shows what was found on the bed, where the drawing has any; none without. */
+  readonly foundView?: boolean | undefined;
+  /** Whether the drawing has a photo or a scan, or what was found on one, which can be removed. */
+  readonly removable?: boolean;
   /** Whether the selection has a path of several parts, which it can break apart. */
   readonly breakable?: boolean;
   /** Whether the selection has a path or a text with holes, which it can fill. */
@@ -273,12 +282,16 @@ export function contextMenu(
     ];
   }
   // What the photo of the bed found: the piece under the pointer and every piece as
-  // paths, and the holders kept free.
+  // paths, and the holders kept free; and the photo removed with it.
   const bed: MenuItem[] = [
     ...where(state.pieceHere, "outline-piece"),
     ...where(state.pieces, "outline-pieces"),
     ...where(state.holders, "keep-holders"),
+    ...where(state.removable, "remove-photo"),
   ];
+  // The photo and what was found on it, shown or hidden, where the drawing has them.
+  const shown = (id: MenuCommand, checked: boolean | undefined) =>
+    checked === undefined ? [] : [item(id, { checked })];
   return [
     paste,
     pasteInPlace,
@@ -293,6 +306,8 @@ export function contextMenu(
     item("snap", { checked: state.snapping }),
     item("outline-view", { checked: state.outlineView ?? false }),
     item("material-view", { checked: state.materialView ?? false }),
+    ...shown("photo-view", state.photoView),
+    ...shown("found-view", state.foundView),
     ...(state.liveView === undefined
       ? []
       : [item("live-view", { checked: state.liveView })]),

@@ -53,6 +53,12 @@ const SIDES = 6;
 const ROW_WAYS = 8;
 /** Free rectangles that differ by less than this share of the room count as alike. */
 const ALIKE_REST = 0.005;
+/**
+ * How much larger a share of the room the free rectangle must be for parts turned a
+ * degree or a few: the user takes a part askew for a slip, as with a free rectangle
+ * 4 % wider, so that a nesting askew wins only by a clear gain or more parts.
+ */
+export const FINE_GAIN = 0.05;
 
 const tidy = (value: number) => Math.round(value * 10_000) / 10_000 + 0;
 /** An angle as a whole degree from 0 to 359. */
@@ -1415,8 +1421,11 @@ function* nested(
   let best: Laid | null = null;
   let tried = 0;
   /** A way laid: the best so far where it beats it, and as it comes. */
-  const show = (laid: Laid): NestTry => {
-    if (better(laid, best, sheet.room, onward)) {
+  const show = (
+    laid: Laid,
+    wins = better(laid, best, sheet.room, onward),
+  ): NestTry => {
+    if (wins) {
       best = laid;
     }
     tried += 1;
@@ -1476,8 +1485,28 @@ function* nested(
       kind: key,
     };
   });
-  yield show(lay(finer, found.width));
+  const tilted = lay(finer, found.width);
+  yield show(tilted, clearlyBetter(tilted, found, sheet.room, onward));
   return (best as unknown as Laid).edit;
+}
+
+/**
+ * Whether a nesting with parts a few degrees askew beats the best one straight: by
+ * fewer parts left out or more laid, or by a free rectangle larger by FINE_GAIN of the
+ * room, never by a little more room alone.
+ */
+export function clearlyBetter(
+  tilted: Pick<Laid, "edit" | "placed" | "remnant" | "area">,
+  straight: Pick<Laid, "edit" | "placed" | "remnant" | "area">,
+  room: number,
+  onward: boolean,
+): boolean {
+  return (
+    better(tilted as Laid, straight as Laid, room, onward) &&
+    (tilted.edit.left < straight.edit.left ||
+      tilted.placed > straight.placed ||
+      tilted.remnant - straight.remnant > FINE_GAIN * room)
+  );
 }
 
 /**

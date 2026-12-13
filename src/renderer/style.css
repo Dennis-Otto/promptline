@@ -1406,6 +1406,12 @@ body[data-guide-drag="x"] {
   color: var(--accent);
 }
 
+/* The toggles of the photo of the bed, only where the drawing has one. */
+#toggle-photo[hidden],
+#toggle-found[hidden] {
+  display: none;
+}
+
 #grid-spacing {
   height: 22px;
   border: 0;
@@ -5834,6 +5840,23 @@ body.thinking .quick-actions {
 }
 
 #laser-sheet .device-add .lucide {
+  width: 14px;
+  height: 14px;
+}
+
+/* The button under the boxes of the photo of the bed that removes it. */
+#laser-sheet .bed-remove {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  height: 26px;
+  margin: 2px 0 6px;
+  padding: 0 6px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+#laser-sheet .bed-remove .lucide {
   width: 14px;
   height: 14px;
 }
