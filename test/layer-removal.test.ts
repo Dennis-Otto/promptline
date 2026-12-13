@@ -210,7 +210,7 @@ describe("the layers from the chat", () => {
     );
     assert.throws(
       () => call("remove_layer", { id: "Nowhere" }),
-      /no layer with the id or the name Nowhere/,
+      /has no layer Nowhere\. Its layers: /,
     );
     call("add_layer", { name: "Top", process: "cut" });
     assert.throws(

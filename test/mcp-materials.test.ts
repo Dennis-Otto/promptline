@@ -134,6 +134,22 @@ describe("the tools of the materials", () => {
     assert.equal(space.history.document.material, undefined);
   });
 
+  it("takes a material by its name too, and names those there are where none fits", () => {
+    const { space, call } = workspace();
+    call("set_material", { material: " schiefer " });
+    assert.deepEqual(space.history.document.material, {
+      id: "slate",
+      name: "Slate",
+    });
+    assert.throws(
+      () => call("set_material", { material: "oak-6" }),
+      (error: Error) =>
+        error.message.startsWith(
+          "The library has no material oak-6. Its materials: ",
+        ) && error.message.includes("slate (Slate)"),
+    );
+  });
+
   it("set the user's material, keep a layer's values as a preset and apply it to another layer", () => {
     const { space, store, call } = workspace();
     const added = call("add_material", {
@@ -320,7 +336,7 @@ describe("the tools of the materials", () => {
     );
     assert.throws(
       () => call("set_material", { material: "own-nothing" }),
-      /no material own-nothing: list_materials/,
+      /no material own-nothing\. Its materials: /,
     );
     // A drawing of a material that the library lacks, as from another computer.
     const { call: elsewhere } = workspace({

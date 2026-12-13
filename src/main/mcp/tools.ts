@@ -257,6 +257,7 @@ import {
   MAX_KERF,
   MAX_PLATE_NAME,
   newId,
+  noSuchLayer,
   type Path,
   PROCESSES,
   type Process,
@@ -783,12 +784,26 @@ function changingLibrary(workspace: Workspace): MaterialLibrary {
   return workspace.materials;
 }
 
-/** A material of the library by its id; a DocumentError where it has none. */
+/**
+ * A material of the library by its id, or by its name in English or German, as the agent
+ * may give it; a DocumentError that names the materials there are where it has none, so
+ * that the agent takes one of them at its next call rather than guessing again.
+ */
 function materialById(workspace: Workspace, id: string): Material {
-  const material = materialOf(id, libraryOf(workspace));
+  const library = libraryOf(workspace);
+  const wanted = id.trim().toLowerCase();
+  const material =
+    materialOf(id, library) ??
+    library.find(
+      (each) =>
+        each.name.en.toLowerCase() === wanted ||
+        each.name.de.toLowerCase() === wanted,
+    );
   if (!material) {
     throw new DocumentError(
-      `The library has no material ${id}: list_materials names those it has.`,
+      `The library has no material ${id}. Its materials: ${library
+        .map((each) => `${each.id} (${each.name.en})`)
+        .join(", ")}.`,
     );
   }
   return material;
@@ -856,7 +871,7 @@ function layerNamed(document: Document, ref: string) {
       (each) => each.name.toLowerCase() === ref.trim().toLowerCase(),
     );
   if (!layer) {
-    throw new DocumentError(`The document has no layer ${ref}.`);
+    throw noSuchLayer(document, ref);
   }
   return layer;
 }
@@ -2003,7 +2018,7 @@ function layerId(document: Document, ref: string): string {
   }
   throw new DocumentError(
     named.length === 0
-      ? `The document has no layer with the id or the name ${ref}.`
+      ? noSuchLayer(document, ref).message
       : `${named.length} layers have the name ${ref}: ${named.map((layer) => layer.id).join(", ")}; name one by its id.`,
   );
 }
@@ -4589,7 +4604,7 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const layer = document.layers.find((each) => each.id === id);
       if (!layer) {
-        throw new DocumentError(`The document has no layer ${id}.`);
+        throw noSuchLayer(document, id);
       }
       const count = document.layers.length;
       const index = Math.max(0, count - 1 - Math.min(position, count - 1));
@@ -9224,7 +9239,7 @@ export const TOOLS: readonly Tool[] = [
       const document = workspace.history.document;
       const layer = targetLayer(document, args.layer);
       if (!document.layers.some((each) => each.id === layer)) {
-        throw new DocumentError(`The document has no layer ${layer}.`);
+        throw noSuchLayer(document, layer);
       }
       const size = args.size ?? ICON_SIZE;
       const { added, ...box } = await geometryStep(workspace, {

@@ -11,6 +11,7 @@ import {
   DocumentError,
   type Id,
   newId,
+  noSuchLayer,
   topOpenLayer,
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
@@ -433,7 +434,7 @@ export function iconEdit(
     throw new DocumentError(
       layerId === undefined
         ? "Every layer is locked; name a layer, or unlock one first."
-        : `The document has no layer ${layerId}.`,
+        : noSuchLayer(document, layerId).message,
     );
   }
   const scale = place.size / ICON_BOX;
