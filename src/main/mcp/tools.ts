@@ -5065,7 +5065,7 @@ export const TOOLS: readonly Tool[] = [
               .min(1)
               .max(4)
               .describe(
-                "The paths of one or more pictures of the chat that show the step, which every step has: a 3D picture of the parts so far from show_3d, a photo or a generated picture",
+                "The paths of one or more pictures of the chat that show the step, which every step has, one at least of its own that no other step shows: a 3D picture of the parts so far from show_3d, a photo or a generated picture",
               ),
             tip: z.string().max(500).optional(),
             warning: z.string().max(500).optional(),
@@ -5118,6 +5118,22 @@ export const TOOLS: readonly Tool[] = [
         args.picture,
         ...args.steps.flatMap((step) => step.pictures),
       ]);
+      // A picture by what it shows, so that the same one under two names counts once.
+      const shown = args.steps.map((step) =>
+        step.pictures.map((picture) => chatPicture(workspace, picture).url),
+      );
+      const steps = new Map<string, number>();
+      for (const url of shown.flatMap((urls) => [...new Set(urls)])) {
+        steps.set(url, (steps.get(url) ?? 0) + 1);
+      }
+      const borrowed = shown.flatMap((urls, at) =>
+        urls.some((url) => steps.get(url) === 1) ? [] : [at + 1],
+      );
+      if (borrowed.length > 0) {
+        throw new DocumentError(
+          `Step ${borrowed.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.`,
+        );
+      }
       const whole = Object.keys(document.objects);
       const design = partsPicture(document, whole);
       const html = guideHtml(
@@ -5134,12 +5150,10 @@ export const TOOLS: readonly Tool[] = [
               ? { svg: design.svg }
               : null,
           parts,
-          steps: args.steps.map((step) => ({
+          steps: args.steps.map((step, at) => ({
             text: step.text,
             parts: step.parts ?? [],
-            pictures: step.pictures.map(
-              (picture) => chatPicture(workspace, picture).url,
-            ),
+            pictures: shown[at] as string[],
             tip: step.tip,
             warning: step.warning,
           })),
