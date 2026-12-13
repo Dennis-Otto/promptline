@@ -7,6 +7,15 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.25.0](https://github.com/Dennis-Otto/promptline/compare/v1.24.1...v1.25.0) (2026-12-13)
+
+
+### Features
+
+* draw on a picture of the chat in a sketch ([#448](https://github.com/Dennis-Otto/promptline/issues/448)) ([159143a](https://github.com/Dennis-Otto/promptline/commit/159143a776d8d314c84822e7c6c5078ebaa9a6ec))
+* import a PDF or an Illustrator file as vectors, true to size, on a layer for each colour ([#455](https://github.com/Dennis-Otto/promptline/issues/455)) ([abf6459](https://github.com/Dennis-Otto/promptline/commit/abf64598e37b8d4a13710904b7a94152f24dc199))
+* texts and dimensions in a sketch ([#448](https://github.com/Dennis-Otto/promptline/issues/448)) ([159143a](https://github.com/Dennis-Otto/promptline/commit/159143a776d8d314c84822e7c6c5078ebaa9a6ec))
+
 ## [1.24.1](https://github.com/Dennis-Otto/promptline/compare/v1.24.0...v1.24.1) (2026-12-13)
 
 ### Bug fixes
