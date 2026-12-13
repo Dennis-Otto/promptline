@@ -5940,13 +5940,14 @@ async function phoneLiveSteps(page, app) {
       over.full && over.zoomed && over.level === "4×",
       `The phone's picture went full screen as ${JSON.stringify(over)}.`,
     );
+    await fullScreenSettled(phone);
     await phone.click(".live-full");
     await phone.waitForFunction(
       () =>
         !document.fullscreenElement &&
         !document.querySelector(".live-stage").classList.contains("full"),
       null,
-      { timeout: 10_000 },
+      { timeout: 15_000 },
     );
     await phone.click(".live-level");
     const fitted = await zoomOf();
@@ -6838,9 +6839,10 @@ async function liveSteps(page, app) {
     full.full && full.open && /^1[.,]5×$/.test(full.level),
     `The sheet's picture went full screen as ${JSON.stringify(full)}.`,
   );
+  await fullScreenSettled(page);
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.fullscreenElement, null, {
-    timeout: 10_000,
+    timeout: 15_000,
   });
   const back = await zoomOf();
   expect(
@@ -9293,6 +9295,16 @@ async function mcpClient(page, name) {
     }),
   );
   return client;
+}
+
+/**
+ * Waits out the animation of macOS into full screen, during which the window ignores
+ * the page leaving full screen again; other systems have none.
+ */
+async function fullScreenSettled(page) {
+  if (process.platform === "darwin") {
+    await page.waitForTimeout(1500);
+  }
 }
 
 /** What a tool of the MCP server answers, as JSON, or why it failed. */
