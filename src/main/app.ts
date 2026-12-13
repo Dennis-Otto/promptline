@@ -1,5 +1,5 @@
 /**
- * Promptline: An AI-first vector editor whose chat with Claude Code or Codex draws on the canvas, for graphics that a laser, a printer or a cutter makes.
+ * Promptline: Desktop app for the xTool X1 laser, the O1 printer and the C1 cutter: an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine, builds them in 3D and opens them in xTool Studio with the settings of each layer, on Windows, macOS and Linux.
  *
  * The main process of the app, with the defaults of Electron's security checklist:
  * a sandbox for every page, no Node in the page, the pages from app://bundle/ only,
