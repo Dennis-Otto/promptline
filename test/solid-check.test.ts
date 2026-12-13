@@ -12,6 +12,7 @@ import { MESSAGES, textOf } from "../src/shared/i18n.ts";
 import {
   type BuildProblem,
   type BuiltDesign,
+  backOf,
   canvasPlace,
   centreMoves,
   checkBuild,
@@ -324,6 +325,98 @@ describe("the check of a build of a box against its plates", () => {
     assert.deepEqual(problemsOf(beside, ASSEMBLED), [
       { kind: "loose-marks", plate: 0, plateName: "1", count: 1 },
     ]);
+  });
+
+  it("names the part whose back the loose engravings are, by the name of their plate", () => {
+    const picture = {
+      id: "Picture back",
+      name: "Picture back",
+      kind: "rect",
+      width: 40,
+      height: 30,
+      cornerRadius: 0,
+      transform: [1, 0, 0, 1, 350, 30],
+      style: { fill: null, stroke: "#000", strokeWidth: 0.1 },
+      process: null,
+    } as DrawObject;
+    const turned = boxDocument(
+      { plateNames: ["Außen", "Lid outside (turned)"] },
+      [picture],
+    );
+    const { back: _, ...lid } = PLACED.lid as Placement;
+    const loose = (found: BuildProblem[]) =>
+      found.filter((problem) => problem.kind.startsWith("loose"));
+    const named = loose(problemsOf(turned, placedWith({ lid })));
+    assert.deepEqual(named, [
+      {
+        kind: "loose-back",
+        part: "Lid",
+        id: "lid",
+        x: -2.5,
+        y: 15,
+        plate: 1,
+        plateName: "Lid outside (turned)",
+        count: 2,
+      },
+    ]);
+    assert.equal(
+      problemText(named[0] as BuildProblem, textOf("en")),
+      "Plate 2: 2 engravings lie on no built part. As the name of the plate says, they are the back of Lid (lid): place_parts gives it back with plate 2, x -2.5 and y 15, turned over sideways, its middle under them, unless it lies turned otherwise.",
+    );
+    // The back that it names takes them.
+    const given = placedWith({
+      lid: { ...lid, back: { plate: 1, at: [-2.5, 15], flip: "sideways" } },
+    });
+    assert.deepEqual(loose(problemsOf(turned, given)), []);
+    const { parts, planned } = planOf(turned, placedWith({ lid }));
+    const ids = ["Picture back"];
+    const none = new Map<string, unknown>();
+    // A part that has a back, or that lies on the plate itself, is none.
+    assert.equal(
+      backOf(turned, planned, new Map([["lid", {}]]), { plate: 1, ids }),
+      null,
+    );
+    const onItsPlate = boxDocument({ plateNames: ["Lid", ""] }, [picture]);
+    assert.equal(
+      backOf(onItsPlate, planOf(onItsPlate, ASSEMBLED).planned, none, {
+        plate: 0,
+        ids,
+      }),
+      null,
+    );
+    // Marks larger than the part, marks without a box, or two parts that the name says.
+    const large = { ...picture, width: 200 } as DrawObject;
+    const big = boxDocument({ plateNames: ["", "Lid outside"] }, [large]);
+    assert.equal(
+      backOf(big, planOf(big, placedWith({ lid })).planned, none, {
+        plate: 1,
+        ids,
+      }),
+      null,
+    );
+    const { d: _d, ...unshaped } = text("Unshaped", 350, 30) as DrawObject & {
+      d?: string;
+    };
+    const shapeless = boxDocument({ plateNames: ["", "Lid outside"] }, [
+      unshaped as DrawObject,
+    ]);
+    assert.equal(
+      backOf(shapeless, planOf(shapeless, placedWith({ lid })).planned, none, {
+        plate: 1,
+        ids: ["Unshaped"],
+      }),
+      null,
+    );
+    const both = boxDocument({ plateNames: ["", "Lid and front"] }, [picture]);
+    const { back: __, ...front } = PLACED.front as Placement;
+    assert.equal(
+      backOf(both, planOf(both, placedWith({ lid, front })).planned, none, {
+        plate: 1,
+        ids,
+      }),
+      null,
+    );
+    assert.ok(parts.length > 0);
   });
 
   it("finds a lid turned over, its engraving inside, by the names of its plates", () => {
@@ -705,6 +798,16 @@ describe("the words of a problem of a build", () => {
       plate: 1,
       plateName: "Innen",
       count: 2,
+    },
+    "loose-back": {
+      kind: "loose-back",
+      plate: 6,
+      plateName: "Deckel außen (gewendet)",
+      count: 1,
+      part: "Deckel",
+      id: "path-1",
+      x: 19.8,
+      y: 13.7,
     },
     "parts-missing": {
       kind: "parts-missing",

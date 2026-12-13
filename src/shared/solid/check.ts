@@ -18,7 +18,11 @@ import {
   worldPoint,
 } from "../document/assembly.ts";
 import { boxOf } from "../document/check.ts";
-import type { Document, DrawObject } from "../document/model.ts";
+import {
+  type Document,
+  type DrawObject,
+  plateCorner,
+} from "../document/model.ts";
 import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
@@ -104,6 +108,18 @@ export type BuildProblem =
       readonly plate: number;
       readonly plateName: string;
       readonly count: number;
+    }
+  | {
+      readonly kind: "loose-back";
+      readonly plate: number;
+      readonly plateName: string;
+      readonly count: number;
+      /** The part whose back the plate's name says, by its name and its id. */
+      readonly part: string;
+      readonly id: string;
+      /** Where the corner of its box lies on the plate, turned over sideways, its middle under the marks. */
+      readonly x: number;
+      readonly y: number;
     }
   | {
       readonly kind: "parts-missing";
@@ -324,6 +340,62 @@ export function namedSide(name: string): "in" | "out" | null {
       : null;
 }
 
+/** The words of a name that say something, in small letters: three letters and more. */
+function wordsOf(name: string): Set<string> {
+  return new Set(
+    name
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((word) => word.length >= 3),
+  );
+}
+
+/**
+ * The part whose back the loose marks of a plate are, where the plate's name names
+ * exactly one built part without a back that is large enough for them, as "Deckel außen
+ * (gewendet)" names the part "Deckel": by its name and id, and where the corner of its
+ * box lies on that plate, turned over sideways, its middle under the middle of the
+ * marks; null where none or several fit.
+ */
+export function backOf(
+  document: Document,
+  planned: readonly ChosenPart[],
+  backs: ReadonlyMap<string, unknown>,
+  loose: { readonly plate: number; readonly ids: readonly string[] },
+): { part: string; id: string; x: number; y: number } | null {
+  const boxes = loose.ids
+    .map((id) => boxOf(document.objects[id] as DrawObject))
+    .filter((box) => box !== null);
+  if (boxes.length === 0) {
+    return null;
+  }
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const width = Math.max(...boxes.map((box) => box.x + box.width)) - left;
+  const height = Math.max(...boxes.map((box) => box.y + box.height)) - top;
+  const named = wordsOf(document.plateNames?.[loose.plate] ?? "");
+  const fitting = planned.filter(
+    ({ part }) =>
+      part.plate !== loose.plate &&
+      !backs.has(part.id) &&
+      part.box.width >= width - 0.5 &&
+      part.box.height >= height - 0.5 &&
+      [...wordsOf(part.name)].some((word) => named.has(word)),
+  );
+  if (fitting.length !== 1) {
+    return null;
+  }
+  const { part } = fitting[0] as ChosenPart;
+  const [x0, y0] = plateCorner(document.artboard, loose.plate);
+  const round = (value: number) => Math.round(value * 10) / 10;
+  return {
+    part: part.name,
+    id: part.id,
+    x: round(left + width / 2 - part.box.width / 2 - x0),
+    y: round(top + height / 2 - part.box.height / 2 - y0),
+  };
+}
+
 /** The name of a plate, counted from 0, or its number counted from 1. */
 function plateName(document: Document, plate: number): string {
   return document.plateNames?.[plate] || `${plate + 1}`;
@@ -411,12 +483,13 @@ export function checkBuild(
     ),
   );
   for (const loose of looseMarks(document, parts, backs)) {
+    const back = backOf(document, planned, backs, loose);
     problems.push({
-      kind: "loose-marks",
+      ...(back ? { kind: "loose-back", ...back } : { kind: "loose-marks" }),
       plate: loose.plate,
       plateName: plateName(document, loose.plate),
       count: loose.ids.length,
-    });
+    } as BuildProblem);
   }
   problems.push(
     ...missingParts(document, parts, planned, assembled),

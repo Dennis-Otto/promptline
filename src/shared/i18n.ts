@@ -1762,6 +1762,8 @@ const EN = {
     "{part}: the picture {picture} is turned by {degrees}° or mirrored against the plate.",
   "solidcraft.problem.loose-marks":
     "Plate {plate}: {count} engravings lie on no built part, as on a back that no part takes yet.",
+  "solidcraft.problem.loose-back":
+    "Plate {plate}: {count} engravings lie on no built part. As the name of the plate says, they are the back of {part} ({id}): place_parts gives it back with plate {plate}, x {x} and y {y}, turned over sideways, its middle under them, unless it lies turned otherwise.",
   "solidcraft.problem.parts-missing":
     "{count} parts of the plate {plateName} are cut but not in the model ({parts}). Place them, as where they are glued on, unless they don't belong to the build, as spares.",
   "solidcraft.problem.layer-hidden":
@@ -4373,6 +4375,8 @@ const DE: Record<MessageKey, string> = {
     "{part}: Das Bild {picture} ist gegenüber der Platte um {degrees}° gedreht oder gespiegelt.",
   "solidcraft.problem.loose-marks":
     "Platte {plate}: {count} Gravuren liegen auf keinem gebauten Teil, etwa auf einer Rückseite, die noch keinem Teil zugeordnet ist.",
+  "solidcraft.problem.loose-back":
+    "Platte {plate}: {count} Gravuren liegen auf keinem gebauten Teil. Wie der Name der Platte sagt, sind sie die Rückseite von „{part}“ ({id}), auf Platte {plate} bei x {x} und y {y}: Dem Teil zugeordnet, zeigt das Modell sie.",
   "solidcraft.problem.parts-missing":
     "{count} Teile der Platte „{plateName}“ werden gelasert, fehlen aber im Modell ({parts}). Sie gehören an ihren Platz, etwa dort, wo sie angeklebt werden, außer sie gehören nicht zum Bau, wie Ersatzteile.",
   "solidcraft.problem.layer-hidden":
