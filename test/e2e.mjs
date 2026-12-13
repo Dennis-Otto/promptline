@@ -13319,9 +13319,23 @@ async function viewerZoomSteps(phone, animated) {
   );
   await phone.click("#viewer .viewer-close");
   await phone.waitForSelector("#viewer:not([open])", { state: "attached" });
-  const closed = await phone.$eval("#viewer .viewer-stage", (stage) =>
-    stage.style.getPropertyValue("--zoom"),
-  );
+  // The dialog tells of its closing a moment after it closed.
+  const closed = await phone
+    .waitForFunction(
+      () =>
+        document
+          .querySelector("#viewer .viewer-stage")
+          .style.getPropertyValue("--zoom") === "1",
+      null,
+      { timeout: 5000 },
+    )
+    .then(
+      () => "1",
+      () =>
+        phone.$eval("#viewer .viewer-stage", (stage) =>
+          stage.style.getPropertyValue("--zoom"),
+        ),
+    );
   expect(
     closed === "1",
     `The viewer of the phone closed keeps the zoom ${closed}.`,
