@@ -51,7 +51,7 @@ import {
   listen,
   NO_EXTRAS,
   served,
-  wait,
+  until,
 } from "./phone-helpers.ts";
 
 const text = textOf("en");
@@ -331,8 +331,10 @@ describe("whether the page of the phone is in front", () => {
       assert.equal((await seen('{"visible":true}')).status, 204);
       assert.equal(running.watching(), true);
       page.close();
-      await wait(30);
-      assert.equal(running.watching(), false);
+      await until(
+        () => !running.watching(),
+        "The server hearing of the page that closed",
+      );
     } finally {
       await running.close();
     }

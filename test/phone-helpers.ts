@@ -169,6 +169,21 @@ export function listen(
 
 export const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/**
+ * Waits until `holds` is true, as the server hears of a page that closed only a moment
+ * after the page closes it, later on a busy machine; fails with `what` after five
+ * seconds.
+ */
+export async function until(holds: () => boolean, what: string) {
+  const deadline = Date.now() + 5_000;
+  while (!holds()) {
+    if (Date.now() > deadline) {
+      assert.fail(`${what} didn't happen within five seconds.`);
+    }
+    await wait(10);
+  }
+}
+
 /** A server of the phone on this computer only, at a free port, with what it was asked. */
 export async function served(
   more: Partial<PhoneOptions> = {},
