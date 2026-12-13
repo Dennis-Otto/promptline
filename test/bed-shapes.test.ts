@@ -746,10 +746,12 @@ describe("the tools of the chat", () => {
       /which no area keeps free: holder 1, holder 2\. Keep them free with reserve_area and holders: true first/,
     );
     await call(workspace, "reserve_area", { holders: true });
-    await assert.rejects(
-      async () => call(workspace, "open_in_xtool"),
-      /Parts lie on an area kept free, such as a clamp, or nearer to it than 1 mm: Lid\. Move them off first/,
-    );
+    for (const each of [workspace, { ...workspace, machines: () => [] }]) {
+      await assert.rejects(
+        async () => call(each, "open_in_xtool"),
+        /Parts lie on an area kept free, such as a clamp, or nearer to it than 1 mm: Lid\. Move them off first/,
+      );
+    }
     assert.deepEqual(opened, []);
     // Moved off the clamp, the job goes.
     history.commit({

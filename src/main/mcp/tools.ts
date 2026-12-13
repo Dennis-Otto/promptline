@@ -1341,8 +1341,9 @@ async function noPartsOnHolders(workspace: Workspace): Promise<void> {
     // The parts, not the areas that they lie on.
     const names = on
       .flatMap((finding) => finding.ids)
-      .filter((id) => document.objects[id]?.helper !== true)
-      .map((id) => document.objects[id]?.name ?? id);
+      .map((id) => document.objects[id] as DrawObject)
+      .filter((object) => object.helper !== true)
+      .map((object) => object.name);
     throw new DocumentError(
       `Parts lie on an area kept free, such as a clamp, or nearer to it than ${check.gap} mm: ${[...new Set(names)].join(", ")}. Move them off first, as nest_objects does, and check_document again; where the user says it is right so, acknowledge_findings lets it stand.`,
     );
@@ -1475,7 +1476,9 @@ function noLackingViews(pictures: readonly (string | undefined)[]): void {
   ];
   const lacking = [
     ...new Set(
-      stale.flatMap((picture) => lackingTexts(viewChecks.get(picture) ?? [])),
+      stale.flatMap((picture) =>
+        lackingTexts(viewChecks.get(picture) as readonly BuildProblem[]),
+      ),
     ),
   ];
   if (lacking.length > 0) {
