@@ -658,6 +658,11 @@ export interface Workspace {
    * DocumentError for any other file. Without it, the client can place no picture.
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /**
+   * Whether the user wrote these words in a message of the chat, for an ask out of the
+   * ordinary that an agent gives in the user's words; without it, the client takes none.
+   */
+  readonly said?: ((words: string) => boolean) | undefined;
   /** What a picture of the chat was generated from; undefined for one that the user sent. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /**
@@ -1192,7 +1197,7 @@ function noLayersHiddenForViews(workspace: Workspace): void {
   );
   if (hidden.length > 0) {
     throw new DocumentError(
-      `You hid the layers ${hidden.map((layer) => `${layer.name} (${layer.id})`).join(", ")} yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views.`,
+      `You hid the layers ${hidden.map((layer) => `${layer.name} (${layer.id})`).join(", ")} yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views. Only where the user asked in so many words for views without the engravings, give show_3d their words in bare: the view leaves them out, and the design stays as it is.`,
     );
   }
 }
@@ -5574,7 +5579,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "show_3d",
     title: "Show the model in 3D in the chat",
-    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
     input: {
       title: z
         .string()
@@ -5638,11 +5643,31 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           `How long each move, the turn round the model or each part of steps takes, in seconds: ${MOVE_SECONDS}, ${ORBIT_SECONDS} and ${STEP_SECONDS} unless given; more is slower. The user can also set the tempo of an animation from 0.25× to 4× with the slider under it in the chat, in the window and on the phone, without asking you; where they ask for one slower or faster, show it again with more or fewer, and mention the slider`,
         ),
+      bare: z
+        .string()
+        .min(8)
+        .max(300)
+        .optional()
+        .describe(
+          "Only where the user asked in so many words for views without the engravings and pictures on the parts: the words of that ask, as the user wrote them in the chat. The view leaves them out, and the design stays as it is; without it, every view shows them, as the user makes the piece. Never on your own, such as for a clearer view",
+        ),
     },
     readOnly: true,
     run: async (
       workspace,
-      { title, look, pose, moves, orbit, apart, steps, seconds, parts, focus },
+      {
+        title,
+        look,
+        pose,
+        moves,
+        orbit,
+        apart,
+        steps,
+        seconds,
+        parts,
+        focus,
+        bare,
+      },
     ) => {
       if (!workspace.solidcraft) {
         throw new DocumentError(
@@ -5656,6 +5681,11 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       noLayersHiddenForViews(workspace);
+      if (bare !== undefined && !workspace.said?.(bare)) {
+        throw new DocumentError(
+          `The user didn't write "${bare}" in the chat. Views show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for views without them: leave them in, and the design as it is.`,
+        );
+      }
       const byName = (list: readonly { joint: string; at: JointAt }[]) =>
         Object.fromEntries(list.map((each) => [each.joint, each.at]));
       const shown = await workspace.solidcraft.view(
@@ -5670,6 +5700,7 @@ export const TOOLS: readonly Tool[] = [
           seconds: seconds ?? null,
           upTo: parts ?? null,
           focus: focus ?? [],
+          pictures: bare === undefined,
         },
         title,
       );

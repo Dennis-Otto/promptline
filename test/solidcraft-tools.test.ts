@@ -662,6 +662,7 @@ describe("the model in SolidCraft, from the chat", () => {
         seconds: 3,
         upTo: 2,
         focus: [],
+        pictures: true,
       },
       "Der Deckel öffnet sich",
     ]);
@@ -683,6 +684,7 @@ describe("the model in SolidCraft, from the chat", () => {
       seconds: null,
       upTo: null,
       focus: [],
+      pictures: true,
     });
   });
 
@@ -755,7 +757,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       await assert.rejects(call(tool, { title: "Fertig" }), {
         name: "DocumentError",
         message:
-          "You hid the layers Engrave (engrave) yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views.",
+          "You hid the layers Engrave (engrave) yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views. Only where the user asked in so many words for views without the engravings, give show_3d their words in bare: the view leaves them out, and the design stays as it is.",
       });
     }
     // Shown again, the views go on.
@@ -846,6 +848,37 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       step: "/tmp/guide-2/still.jpg",
     });
     assert.deepEqual(guides, ["Box.pdf", "Box.pdf"]);
+  });
+
+  it("leaves the engravings out of a view only in the words that the user wrote", async () => {
+    const words = "die 3D-Bilder ohne Gravuren";
+    const { call, asked } = workspace(
+      assembledBox(),
+      {},
+      { said: (said) => said === words },
+    );
+    await call("show_3d", { title: "Ohne Gravuren", bare: words });
+    assert.equal((asked[0]?.[2] as ViewAsk).pictures, false);
+    await call("show_3d", { title: "Mit Gravuren" });
+    assert.equal((asked[1]?.[2] as ViewAsk).pictures, true);
+    // Words that the user didn't write, or a client without the chat, leave them in.
+    const refusal = {
+      name: "DocumentError",
+      message:
+        'The user didn\'t write "for a clearer view" in the chat. Views show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for views without them: leave them in, and the design as it is.',
+    };
+    await assert.rejects(
+      call("show_3d", { title: "Klarer", bare: "for a clearer view" }),
+      refusal,
+    );
+    await assert.rejects(
+      workspace(assembledBox()).call("show_3d", {
+        title: "Klarer",
+        bare: "for a clearer view",
+      }),
+      refusal,
+    );
+    assert.equal(asked.length, 2);
   });
 
   it("takes the check of the last build for a view that builds nothing anew", async () => {

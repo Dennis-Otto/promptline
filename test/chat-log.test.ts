@@ -3,12 +3,14 @@ import { describe, it } from "node:test";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { referencesOf } from "../src/shared/attachments.ts";
 import {
+  type ChatLog,
   chatLogFrom,
   EMPTY_CHAT,
   entryFrom,
   logged,
   MAX_CHAT_ENTRIES,
   MAX_THUMB,
+  saidInChat,
   thumbOf,
 } from "../src/shared/chat-log.ts";
 import {
@@ -33,6 +35,29 @@ const CHAT = {
     { type: "error", message: "Claude Code ended with 1." },
   ],
 } as const;
+
+describe("the words that the user wrote in the chat", () => {
+  const log = {
+    session: null,
+    entries: [
+      { type: "text", text: "Ohne Gravuren?" },
+      {
+        type: "user",
+        prompt: "Mach die 3D-Bilder bitte „ohne   Gravuren“,\nnur die Teile.",
+        chips: [],
+      },
+    ],
+  } as ChatLog;
+
+  it("finds the words of a message of the user, whatever their case, spaces and quotes", () => {
+    assert.equal(saidInChat(log, "3D-Bilder bitte OHNE gravuren"), true);
+    assert.equal(saidInChat(log, '"ohne Gravuren", nur'), true);
+    // The agent's words, words that no one wrote, and nothing are none of the user's.
+    assert.equal(saidInChat(log, "Ohne Gravuren?"), false);
+    assert.equal(saidInChat(log, "mit Gravuren"), false);
+    assert.equal(saidInChat(log, " „“ "), false);
+  });
+});
 
 describe("the chat of a project", () => {
   it("keeps what each entry shows, and leaves out what is no entry", () => {

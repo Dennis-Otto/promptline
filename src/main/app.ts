@@ -30,6 +30,7 @@ import {
   type LoggedChip,
   logged,
   missedTurns,
+  saidInChat,
   sessionOf,
   thumbOf,
   withSession,
@@ -1381,6 +1382,8 @@ export function startApp(
       // The raster methods side by side, which the window's sheet Compare shows too.
       compare: pageCompare(ipcMain, pageWindow),
       attachment: attached.read,
+      // The user's words of an ask out of the ordinary, which an agent gives back.
+      said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,

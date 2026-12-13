@@ -198,19 +198,21 @@ function turned(camera: Camera, turn: number): Camera {
 
 /**
  * The parts shown up to a count, the others hidden, with their pictures; those of the
- * parts shown see-through hidden too, as they would hang in the air.
+ * parts shown see-through hidden too, as they would hang in the air, and all of them
+ * where the user asked for a view without them.
  */
 async function showUpTo(
   link: Link,
   parts: readonly ViewPart[],
   count: number,
   through: ReadonlySet<number> = new Set(),
+  pictures = true,
 ): Promise<void> {
   await showParts(
     link,
     parts,
     (at) => at < count,
-    (at) => at < count && !through.has(at),
+    (at) => pictures && at < count && !through.has(at),
   );
 }
 
@@ -396,10 +398,10 @@ async function takeShots(
     for (const frame of frames) {
       await posed(link, frame.pose);
       if (frame.shown !== null && frame.shown !== shown) {
-        await showUpTo(link, parts, frame.shown, through);
+        await showUpTo(link, parts, frame.shown, through, request.pictures);
         shown = frame.shown;
-      } else if (shown === null && through.size > 0) {
-        await showUpTo(link, parts, parts.length, through);
+      } else if (shown === null && (through.size > 0 || !request.pictures)) {
+        await showUpTo(link, parts, parts.length, through, request.pictures);
         shown = parts.length;
       }
       if (frame.turn !== turn) {
@@ -623,6 +625,7 @@ export async function captureView(
     );
     if (
       request.focus.length > 0 ||
+      !request.pictures ||
       frames.some((frame) => frame.shown !== null)
     ) {
       await quietly(showUpTo(link, parts, parts.length));

@@ -45,6 +45,7 @@ const STILL: ViewRequest = {
   seconds: null,
   upTo: null,
   focus: [],
+  pictures: true,
 };
 
 /** The size of the fake window, in pixels. */
@@ -646,6 +647,45 @@ describe("a view of the model in SolidCraft's window", () => {
         .filter((each) => each.tool.startsWith("explode."))
         .map((each) => each.tool),
       ["explode.show", "explode.show"],
+    );
+  });
+
+  it("leaves the engravings out where the user asked, then shows them again", async () => {
+    const pictures = (asked: readonly { tool: string; args: unknown }[]) =>
+      asked
+        .filter((each) => each.tool === "canvas.edit")
+        .map(
+          (each) =>
+            `${(each.args as { canvas: string }).canvas} ${(each.args as { visible: boolean }).visible}`,
+        );
+    const window = solidWindow();
+    await captureView(
+      window.link,
+      fakeCodec,
+      { ...STILL, pictures: false },
+      PARTS,
+    );
+    assert.deepEqual(pictures(window.asked), [
+      "Front marks 1 false",
+      "Front marks 2 false",
+      // Before the window without the model, and once more as it was.
+      "Front marks 1 true",
+      "Front marks 2 true",
+      "Front marks 1 true",
+      "Front marks 2 true",
+    ]);
+    // A guide's steps without them too.
+    const steps = solidWindow();
+    await captureView(
+      steps.link,
+      fakeCodec,
+      { ...STILL, steps: true, pictures: false },
+      PARTS,
+    );
+    assert.ok(
+      pictures(steps.asked)
+        .slice(0, -4)
+        .every((each) => each.endsWith("false")),
     );
   });
 

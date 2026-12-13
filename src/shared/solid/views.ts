@@ -95,6 +95,11 @@ export interface ViewRequest {
    * them; none for a view of all.
    */
   readonly focus: readonly number[];
+  /**
+   * Whether the engravings and pictures show on the parts, as the user makes them;
+   * false only where the user asked in so many words for a view without them.
+   */
+  readonly pictures: boolean;
 }
 
 /** A frame of a view: where the joints stand, the heading of the camera, the parts shown, how long it shows. */

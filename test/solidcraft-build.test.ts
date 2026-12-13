@@ -585,6 +585,7 @@ describe("the poses of a view", () => {
     seconds: null,
     upTo: null,
     focus: [],
+    pictures: true,
     ...more,
   });
 
@@ -635,6 +636,7 @@ describe("SolidCraft as the app uses it", () => {
     seconds: null,
     upTo: null,
     focus: [],
+    pictures: true,
   };
   /** A SolidCraft that has the design of the last build open, or not. */
   function host(

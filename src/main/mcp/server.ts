@@ -47,6 +47,8 @@ export interface McpOptions {
   readonly compare?: Workspace["compare"];
   /** The bytes of a file sent with the chat, for the tools of files, such as import_svg and read_svg; refused for any other. */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /** Whether the user wrote these words in the chat, for an ask out of the ordinary. */
+  readonly said?: ((words: string) => boolean) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /** New pictures from Codex for the chat, for generate_pictures. */
@@ -256,6 +258,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       picture: options.picture,
       compare: options.compare,
       attachment: options.attachment,
+      said: options.said,
       origin: options.origin,
       generate: options.generate,
       preview: options.preview,
