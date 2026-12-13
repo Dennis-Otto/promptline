@@ -11135,7 +11135,7 @@ async function guideEditSteps(page, call, guide) {
   await page.mouse.down();
   await page.mouse.move(handle.x + handle.width / 2, top.y + 4, { steps: 8 });
   await page.mouse.up();
-  const order = await page.$eval(
+  const order = await page.$$eval(
     '#guide-editor textarea[name="text"]',
     (fields) => fields.map((field) => field.value),
   );
