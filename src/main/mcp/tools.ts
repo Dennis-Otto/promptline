@@ -8689,7 +8689,7 @@ export const TOOLS: readonly Tool[] = [
     name: "replace_picture",
     title: "Replace a picture",
     description:
-      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place, keeping its engraving. The step shows before and after in the chat like any other. Returns the size in mm.",
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Returns the size in mm, and engraved with the mode where it is engraved.",
     input: {
       id: z.string().describe("The id or the name of the picture to replace"),
       file: z
@@ -8698,7 +8698,7 @@ export const TOOLS: readonly Tool[] = [
         .describe("The path of the new picture, as the chat names it"),
     },
     readOnly: false,
-    run: (workspace, { id, file }) => {
+    run: async (workspace, { id, file }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -8709,14 +8709,30 @@ export const TOOLS: readonly Tool[] = [
       const next = chatPicture(workspace, file);
       const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
       const height = (picture.width * natural.height) / natural.width;
-      step(workspace, `Replace the picture of ${picture.name}`, [
-        {
-          type: "update-object",
-          id: picture.id,
-          patch: { src: next.url, height },
+      // The new picture as it came: the engraving of the old one would stay otherwise.
+      const replace: Extract<Operation, { type: "update-object" }> = {
+        type: "update-object",
+        id: picture.id,
+        patch: {
+          src: next.url,
+          height,
+          original: undefined,
+          raster: undefined,
         },
+      };
+      const engraving = picture.raster
+        ? await engravedAnew(workspace, document, replace, picture.raster)
+        : [];
+      step(workspace, `Replace the picture of ${picture.name}`, [
+        replace,
+        ...engraving,
       ]);
-      return { id: picture.id, width: picture.width, height };
+      return {
+        id: picture.id,
+        width: picture.width,
+        height,
+        ...(picture.raster ? { engraved: picture.raster.mode } : {}),
+      };
     },
   }),
   tool({
@@ -9981,6 +9997,30 @@ function keptRubber(library: MaterialLibrary): string {
   } catch (error) {
     return `${(error as Error).message} The drawing keeps the values of ${STAMP_RUBBER.name.en} all the same.`;
   }
+}
+
+/** The operations that engrave a picture just replaced as the old one was, by the window. */
+async function engravedAnew(
+  workspace: Workspace,
+  document: Document,
+  replace: Extract<Operation, { type: "update-object" }>,
+  raster: Raster,
+): Promise<readonly Operation[]> {
+  if (!workspace.geometry) {
+    throw new DocumentError(
+      "The picture is engraved; engraving the new one takes the window of Promptline.",
+    );
+  }
+  const answer = await workspace.geometry(
+    { kind: "engrave", ids: [replace.id], raster },
+    applyAll(document, [replace]).document,
+  );
+  if (answer && "unavailable" in answer) {
+    throw new DocumentError(
+      `The new picture can't be engraved: ${answer.unavailable}.`,
+    );
+  }
+  return answer?.operations ?? [];
 }
 
 async function geometryStep(
