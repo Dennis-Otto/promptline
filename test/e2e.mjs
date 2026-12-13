@@ -14896,7 +14896,7 @@ async function sketchOnPictureSteps(page) {
   await page.click(".composer .sketch");
   await page.waitForSelector("#sketch-sheet[open] [data-sketch-place]");
   // The list offers the pictures of the chat as the sheet of the pictures does, the
-  // newest row first; the place of the first view of the 3D model among them.
+  // newest row first; the place of the newest animation among them.
   const gif = await page.evaluate(() => {
     const rows = [
       ...document.querySelectorAll(
@@ -14905,19 +14905,21 @@ async function sketchOnPictureSteps(page) {
     ].reverse();
     const kinds = rows.flatMap((row) =>
       row.classList.contains("views")
-        ? [...row.querySelectorAll("img.view")].map(() => "view")
+        ? [...row.querySelectorAll("img.view")].map((view) =>
+            /\.gif$/i.test(view.dataset.path ?? "") ? "gif" : "view",
+          )
         : row.classList.contains("slideshow")
           ? [...row.querySelectorAll(".slide-files [data-path]")].map(
               () => "slide",
             )
           : [],
     );
-    const at = kinds.indexOf("view");
+    const at = kinds.indexOf("gif");
     return at >= 0 && at < 8 ? `picture:${at}` : null;
   });
   if (!gif) {
     console.log(
-      "The frame of an animation goes untested: no view among the newest.",
+      "The frame of an animation goes untested: no animation among the newest.",
     );
     await page.click('#sketch-sheet [data-sketch="cancel"]');
     return;
