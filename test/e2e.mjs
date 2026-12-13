@@ -10891,6 +10891,7 @@ async function phoneGuideSteps(page, app) {
         got.forged === 404,
       `The guide came to the phone as ${JSON.stringify(got)}.`,
     );
+    await guideOnPhoneSteps(phone, card);
   } finally {
     await phone.close();
   }
@@ -10902,6 +10903,118 @@ async function phoneGuideSteps(page, app) {
   );
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * The guide step by step on the phone, from the button of its card: a step a screen
+ * with its picture, its parts and its tip or caution; Next, Back and a swipe on the
+ * picture; a tick; what you need one tap away; closed and opened again, it resumes
+ * where the user was, with the tick; Next on the last step closes it.
+ */
+async function guideOnPhoneSteps(phone, card) {
+  const steps = card.locator(".download-steps");
+  await steps.click();
+  await phone.waitForSelector('#guide[open][data-step="1"]', {
+    timeout: 10_000,
+  });
+  await phone.waitForFunction(
+    () => {
+      const picture = document.querySelector("#guide .guide-picture");
+      return picture?.complete && picture.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const shownStep = () =>
+    phone.evaluate(() => {
+      const sheet = document.querySelector("#guide");
+      return {
+        step: sheet.dataset.step,
+        count: sheet.querySelector(".guide-count")?.textContent,
+        marks: [...sheet.querySelectorAll(".guide-mark")].map((mark) =>
+          [...mark.classList].filter((name) => name !== "guide-mark").join(" "),
+        ),
+        parts: [...sheet.querySelectorAll(".guide-uses .guide-letter")].map(
+          (letter) => letter.textContent,
+        ),
+        tip: sheet.querySelector(".guide-note.tip span")?.textContent,
+        warning: sheet.querySelector(".guide-note.warning span")?.textContent,
+        back: sheet.querySelector(".guide-back").disabled,
+        tick: sheet.querySelector(".guide-tick").getAttribute("aria-pressed"),
+        title: sheet.querySelector(".guide-title")?.textContent,
+      };
+    });
+  const first = await shownStep();
+  expect(
+    first.title === "Kugel" &&
+      /1\D+2/.test(first.count ?? "") &&
+      first.marks.join("|") === "here|" &&
+      first.parts.join() === "A" &&
+      first.tip === "Glatte Seite oben." &&
+      first.back &&
+      first.tick === "false",
+    `The phone shows the first step as ${JSON.stringify(first)}.`,
+  );
+  await phone.click("#guide .guide-next");
+  await phone.waitForSelector('#guide[data-step="2"]');
+  const second = await shownStep();
+  expect(
+    second.warning === "Nicht zu fest ziehen." && !second.back,
+    `The phone shows the second step as ${JSON.stringify(second)}.`,
+  );
+  await phone.click("#guide .guide-back");
+  await phone.waitForSelector('#guide[data-step="1"]');
+  await phone.click("#guide .guide-tick");
+  await phone.waitForSelector('#guide .guide-tick[aria-pressed="true"]');
+  // A swipe to the left on the picture goes on, as a finger does.
+  const stage = await phone.locator("#guide .guide-stage").boundingBox();
+  const middle = {
+    x: stage.x + stage.width / 2,
+    y: stage.y + stage.height / 2,
+  };
+  await phone.mouse.move(middle.x + 90, middle.y);
+  await phone.mouse.down();
+  await phone.mouse.move(middle.x - 90, middle.y, { steps: 6 });
+  await phone.mouse.up();
+  await phone.waitForSelector('#guide[data-step="2"]', { timeout: 5_000 });
+  // What you need, one tap away: the parts with their outlines.
+  await phone.click("#guide .guide-need-open");
+  await phone.waitForSelector(
+    "#guide .guide-need:not([hidden]) .guide-need-part",
+  );
+  await phone.waitForFunction(
+    () => {
+      const outline = document.querySelector("#guide .guide-need-outline");
+      return outline?.complete && outline.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const need = await phone.evaluate(() => ({
+    parts: document.querySelectorAll("#guide .guide-need-part").length,
+    tools: [...document.querySelectorAll("#guide .guide-tools li")].map(
+      (tool) => tool.textContent,
+    ),
+  }));
+  expect(
+    need.parts >= 1 && need.tools.join() === "Faden",
+    `What you need on the phone shows ${JSON.stringify(need)}.`,
+  );
+  await phone.click("#guide .guide-need-close");
+  await phone.click("#guide .guide-close");
+  await phone.waitForSelector("#guide:not([open])", { state: "attached" });
+  // Opened again, it resumes at the step where the user was, the tick kept.
+  await steps.click();
+  await phone.waitForSelector('#guide[open][data-step="2"]', {
+    timeout: 10_000,
+  });
+  const resumed = await shownStep();
+  expect(
+    resumed.marks.join("|") === "ticked|here" && /2\D+2/.test(resumed.count),
+    `The guide opened again at ${JSON.stringify(resumed)}.`,
+  );
+  await phone.click("#guide .guide-next");
+  await phone.waitForSelector("#guide:not([open])", { state: "attached" });
 }
 
 /** A PNG of noise, which packs as badly as a photo does, from a seed. */

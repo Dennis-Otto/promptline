@@ -5,6 +5,7 @@
  * page of the phone and the window share is here: what the phone sees, and the
  * address that the QR code of the window holds.
  */
+import type { GuideSource, GuideStepSource } from "./assembly-guide.ts";
 import type { ChatEntry, ChatLog, LoggedChip } from "./chat-log.ts";
 import type { BedCamera } from "./document/bed.ts";
 import type { Document } from "./document/model.ts";
@@ -80,6 +81,70 @@ export interface PhoneDownload {
   readonly link: string;
   /** When it was made, in milliseconds since 1970, where the chat knows it. */
   readonly made?: number;
+  /** An assembly guide that the phone shows step by step, by the key in its link. */
+  readonly guide?: true;
+}
+
+/**
+ * An assembly guide as the phone shows it step by step: its texts, its parts without
+ * their outlines, which the phone loads as pictures, and its steps, each picture by
+ * its name, which the phone loads by the key of the guide.
+ */
+export interface PhoneGuide {
+  readonly title: string;
+  readonly language: "en" | "de";
+  readonly intro?: string;
+  readonly time?: string;
+  readonly finish?: string;
+  readonly tools: readonly string[];
+  readonly parts: readonly {
+    readonly letter: string;
+    readonly name: string;
+    readonly count: number;
+    readonly width: number;
+    readonly height: number;
+  }[];
+  readonly steps: readonly GuideStepSource[];
+}
+
+/** A kept guide for the phone, without the outlines of its parts and of its design. */
+export function phoneGuide(source: GuideSource): PhoneGuide {
+  return {
+    title: source.title,
+    language: source.language,
+    ...(source.intro === undefined ? {} : { intro: source.intro }),
+    ...(source.time === undefined ? {} : { time: source.time }),
+    ...(source.finish === undefined ? {} : { finish: source.finish }),
+    tools: source.tools,
+    parts: source.parts.map(({ letter, name, count, width, height }) => ({
+      letter,
+      name,
+      count,
+      width,
+      height,
+    })),
+    steps: source.steps,
+  };
+}
+
+/** The key of a file of the chat in its link, which names an assembly guide for the phone. */
+export function linkKey(link: string): string | null {
+  return /^\/file\/([0-9a-f]{24})\//.exec(link)?.[1] ?? null;
+}
+
+/** The address of an assembly guide on the server of the phone, by its key. */
+export function guideAddress(key: string): string {
+  return `/api/guide?key=${encodeURIComponent(key)}`;
+}
+
+/** The address of a picture of an assembly guide, by the key of the guide and its name. */
+export function guidePictureAddress(key: string, name: string): string {
+  return `/api/guide/picture?key=${encodeURIComponent(key)}&name=${encodeURIComponent(name)}`;
+}
+
+/** The address of the outline of a part of an assembly guide, by the key of the guide and its letter. */
+export function guidePartAddress(key: string, letter: string): string {
+  return `/api/guide/part?key=${encodeURIComponent(key)}&letter=${encodeURIComponent(letter)}`;
 }
 
 /**
@@ -422,6 +487,7 @@ function downloadOf(
     size: entry.size,
     link: link(entry.file, entry.name),
     ...(entry.made === undefined ? {} : { made: entry.made }),
+    ...(entry.guide ? { guide: true as const } : {}),
   };
 }
 

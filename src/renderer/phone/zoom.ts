@@ -150,6 +150,18 @@ export function pinched(
   };
 }
 
+/**
+ * Which way a finger swiped from where it went down: 1 to the next, as it went left,
+ * -1 to the one before, as it went right; 0 for a move too short or too steep.
+ */
+export function swipeDirection(from: Point, to: Point): 1 | -1 | 0 {
+  const x = to.x - from.x;
+  if (Math.abs(x) <= SWIPE || Math.abs(x) <= Math.abs(to.y - from.y)) {
+    return 0;
+  }
+  return x < 0 ? 1 : -1;
+}
+
 /** A double tap: a picture whole goes in close where it was tapped, one zoomed goes whole. */
 export function tapZoom(zoom: Zoom, at: Point): Zoom {
   return zoom.scale > 1 ? UNZOOMED : zoomAround(zoom, TAP_ZOOM, at);
@@ -288,14 +300,10 @@ export class ZoomGesture {
       }
       return;
     }
-    const moved = { x: at.x - began.at.x, y: at.y - began.at.y };
-    if (
-      began.zoom.scale === 1 &&
-      Math.abs(moved.x) > SWIPE &&
-      Math.abs(moved.x) > Math.abs(moved.y)
-    ) {
+    const swiped = swipeDirection(began.at, at);
+    if (began.zoom.scale === 1 && swiped !== 0) {
       this.#tapped = null;
-      this.#place.step(moved.x < 0 ? 1 : -1);
+      this.#place.step(swiped);
       return;
     }
     if (this.#moved) {
