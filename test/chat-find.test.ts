@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  AT_END,
   awayFromEnd,
+  followsEnd,
   TO_END_AFTER,
   toEndBehavior,
 } from "../src/renderer/chat-end.ts";
@@ -204,6 +206,27 @@ describe("the arrow to the end of the chat", () => {
     assert.equal(
       awayFromEnd({ scrollHeight: 300, clientHeight: 500, scrollTop: 0 }),
       false,
+    );
+  });
+
+  it("follows the newest message until the chat is scrolled up", () => {
+    // At its end, the chat follows, wherever it came from.
+    assert.equal(followsEnd(at(1500), 0, false), true);
+    assert.equal(followsEnd(at(1500 - AT_END + 1), 1500, false), true);
+    // Scrolled up, it no longer follows.
+    assert.equal(followsEnd(at(1400), 1500, true), false);
+    // Scrolled down short of its end, it follows only where it followed before.
+    assert.equal(followsEnd(at(1400), 1300, true), true);
+    assert.equal(followsEnd(at(1400), 1300, false), false);
+    // A scroll to the end whose event comes after the list got 10 pixels shorter, as
+    // the answers to send next show below it: it still follows.
+    assert.equal(
+      followsEnd(
+        { scrollHeight: 2000, clientHeight: 490, scrollTop: 1500 },
+        1200,
+        true,
+      ),
+      true,
     );
   });
 
