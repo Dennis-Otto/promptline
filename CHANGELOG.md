@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.17.1](https://github.com/Dennis-Otto/promptline/compare/v1.17.0...v1.17.1) (2026-12-13)
 
+### Changed
 
-### Bug fixes
-
-* **icons:** keep the bicycle among the popular icons with Lucide 1.88 ([#391](https://github.com/Dennis-Otto/promptline/issues/391)) ([55a714d](https://github.com/Dennis-Otto/promptline/commit/55a714d41a396f7e4a31413e26f1f2ecc1c9f54e))
+- **The icons of Lucide 1.88.** The sheet of the icons and the chat have the icons that Lucide added up to its version 1.88. Its bicycle, which Lucide now draws with a person riding it, stays among the popular icons, and *Fahrrad* finds it first, not the motorbike.
 
 ## [1.17.0](https://github.com/Dennis-Otto/promptline/compare/v1.16.0...v1.17.0) (2026-12-13)
 
