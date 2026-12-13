@@ -32,6 +32,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
+import { longChatEntries } from "./long-chat.ts";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -5761,6 +5762,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
+  await longChatSteps(page, app);
   await historySteps(page);
   await canvasSteps(page, app);
   await givenFilesSteps(page, app);
@@ -10781,7 +10783,8 @@ function largeProject(name, parts, seed) {
 /**
  * Two large projects in two tabs, as the user works with them: each opens while the
  * window keeps answering; a click on the other tab shows it chosen at once, its
- * drawing a moment later and then its long chat; saving one packs its pictures beside
+ * drawing a moment later and then the newest part of its long chat, whose older parts
+ * come as it is read up; saving one packs its pictures beside
  * the window, which keeps answering all the while. Windows calls a window frozen that
  * doesn't answer for a few seconds; the bounds here are generous for slow runners.
  */
@@ -10860,10 +10863,13 @@ async function speedSteps(page, app) {
             await new Promise((resolve) => setTimeout(resolve, 2));
           }
           const shown = performance.now() - start;
+          // The newest part of the long chat first, the older parts as it is read up.
+          const users = () =>
+            document.querySelectorAll("#messages .message.user");
           while (
-            !document
-              .querySelector("#messages .message.user")
-              ?.dataset.prompt?.startsWith(`${n}, step 1:`) &&
+            ![...users()]
+              .at(-1)
+              ?.dataset.prompt?.startsWith(`${n}, step 100:`) &&
             performance.now() - start < 20_000
           ) {
             await new Promise((resolve) => setTimeout(resolve, 2));
@@ -10872,7 +10878,7 @@ async function speedSteps(page, app) {
             pressed,
             shown: Math.round(shown),
             chat: Math.round(performance.now() - start),
-            rows: document.querySelectorAll("#messages .message.user").length,
+            rows: users().length,
           };
         },
         [name, objects[name]],
@@ -10882,7 +10888,8 @@ async function speedSteps(page, app) {
         timing.pressed &&
           timing.shown < 2_000 &&
           timing.chat < 5_000 &&
-          timing.rows === 100 &&
+          timing.rows > 0 &&
+          timing.rows < 100 &&
           switching < 400,
         `Switching to ${name}: ${JSON.stringify({ ...timing, switching })}.`,
       );
@@ -13333,6 +13340,7 @@ async function phoneMediaSteps(page, phone) {
     `The bar of the phone holds Pictures and PDFs as ${JSON.stringify(bar)}.`,
   );
   // What the chat of the window shows, which the sheet of the window lists.
+  await wholeChat(page);
   const window = await page.evaluate(() => {
     const names = [
       ...document.querySelectorAll(
@@ -14117,6 +14125,7 @@ async function gifTempoMoving(page, app) {
  * the chat; the save dialog answers with the file given.
  */
 async function chatMediaSteps(page, app, saveTo) {
+  await wholeChat(page);
   const mod =
     (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
       ? "Meta"
@@ -15082,6 +15091,383 @@ async function depthSteps(page, app) {
       pictureModel,
     );
     server.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Draws the whole chat of the window, as the user scrolls it up to its start: the
+ * window draws the newest part of a long chat first, and checks that count all its
+ * rows need all of them.
+ */
+async function wholeChat(page) {
+  await page.click('[data-panel="chat"]');
+  const drawn = await page.evaluate(async () => {
+    const messages = document.querySelector("#messages");
+    const first = () =>
+      messages.querySelector(":scope > [data-entry]")?.dataset.entry;
+    const end = performance.now() + 15_000;
+    while (
+      first() !== undefined &&
+      first() !== "0" &&
+      performance.now() < end
+    ) {
+      messages.scrollTop = 0;
+      messages.dispatchEvent(new Event("scroll"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return first() ?? "0";
+  });
+  expect(drawn === "0", `The chat drew back only to entry ${drawn}.`);
+}
+
+/**
+ * A long chat, as a user's grows over weeks: 2000 entries with 376 pictures
+ * open in a tab of their own fast, the newest part drawn first and the older parts as
+ * the user reads up, the place read staying where it is. Pictures and PDFs lists the
+ * pictures of the whole chat and shows the oldest in the chat; the search finds words
+ * of the oldest turn and goes there. On the phone, the chat loads older entries as it
+ * is scrolled up, Show in Chat loads it back to an old picture, and a new message keeps
+ * the place read. The times go to the log; the bounds are generous for slow runners.
+ */
+async function longChatSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-long-"));
+  const file = path.join(folder, "Langer Chat.promptline");
+  writeFileSync(
+    file,
+    packProject(welcomeDocument(), "0.0.0", {
+      session: null,
+      entries: longChatEntries(2000),
+    }),
+  );
+  const { claudeCommand } = await page.evaluate(() => window.app.settings());
+  const tabOf = (name) =>
+    page.evaluate(
+      (n) =>
+        [...document.querySelectorAll("#doc-tabs [data-tab]")].find(
+          (tab) => tab.querySelector(".doc-name")?.textContent === n,
+        )?.dataset.tab,
+      name,
+    );
+  const before = await page.$eval("#title", (title) => title.textContent);
+  try {
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+    await page.click('[data-panel="chat"]');
+    const opened = await page.evaluate(async () => {
+      const long = [];
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          long.push(entry.duration);
+        }
+      });
+      observer.observe({ type: "longtask" });
+      const start = performance.now();
+      void window.app.project("open");
+      const newest = () =>
+        [...document.querySelectorAll("#messages .message.user")]
+          .at(-1)
+          ?.dataset.prompt?.startsWith("Turn 250:");
+      while (!newest() && performance.now() - start < 30_000) {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      const shown = performance.now() - start;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      observer.disconnect();
+      const messages = document.querySelector("#messages");
+      return {
+        shown: Math.round(shown),
+        rows: messages.children.length,
+        pictures: messages.querySelectorAll("img").length,
+        longest: Math.round(Math.max(0, ...long)),
+        atEnd:
+          messages.scrollHeight - messages.scrollTop - messages.clientHeight <
+          4,
+      };
+    });
+    expect(
+      opened.shown < 8_000 &&
+        opened.rows > 0 &&
+        opened.rows < 300 &&
+        opened.pictures < 120 &&
+        opened.longest < 2_000 &&
+        opened.atEnd,
+      `The long chat opened as ${JSON.stringify(opened)}.`,
+    );
+    // Read up, the older part comes before the row read, which stays where it is.
+    const readUp = await page.evaluate(async () => {
+      const messages = document.querySelector("#messages");
+      const first = () =>
+        Number(messages.querySelector(":scope > [data-entry]")?.dataset.entry);
+      const from = first();
+      messages.scrollTop = 10;
+      const top = messages.getBoundingClientRect().top;
+      const row = [...messages.querySelectorAll(":scope > [data-entry]")].find(
+        (each) => each.getBoundingClientRect().bottom > top,
+      );
+      const place = row.getBoundingClientRect().top;
+      const end = performance.now() + 5_000;
+      while (first() === from && performance.now() < end) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      // The pictures of the part before it decode a moment later.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return {
+        from,
+        now: first(),
+        row: row.dataset.entry,
+        moved: Math.round(row.getBoundingClientRect().top - place),
+        scrolled: Math.round(messages.scrollTop),
+      };
+    });
+    expect(
+      readUp.now < readUp.from &&
+        Math.abs(readUp.moved) <= 2 &&
+        readUp.scrolled >= 10,
+      `Reading up the long chat drew ${JSON.stringify(readUp)}.`,
+    );
+    // Pictures and PDFs: all of them, and the oldest shown in the chat.
+    await page.click(".chat-media-open");
+    await page.waitForSelector("#media-sheet[open] .media-tile img");
+    const sheet = await page.evaluate(() => ({
+      tiles: document.querySelectorAll("#media-sheet .media-tile").length,
+      files: document.querySelectorAll("#media-sheet .media-file").length,
+    }));
+    expect(
+      sheet.tiles === 376 && sheet.files === 62,
+      `The sheet of the long chat lists ${JSON.stringify(sheet)}, not 376 pictures and 62 guides.`,
+    );
+    await page.locator("#media-sheet .media-tile .media-view").last().click();
+    await page.click('#media-sheet [data-media-act="find"]');
+    await page.waitForSelector("#media-sheet:not([open])", {
+      state: "attached",
+    });
+    const oldest = await page.evaluate(() => {
+      const row = document.querySelector('#messages > [data-entry="6"]');
+      const box = row?.getBoundingClientRect();
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      return {
+        marked: row?.classList.contains("media-found"),
+        inView: !!box && box.bottom > frame.top && box.top < frame.bottom,
+      };
+    });
+    expect(
+      oldest.marked && oldest.inView,
+      `Show in Chat of the oldest picture of the long chat showed ${JSON.stringify(oldest)}.`,
+    );
+    // To another tab and back: the newest part again, at once.
+    const back = await page.evaluate(
+      async ([away, here]) => {
+        const click = (id) =>
+          document.querySelector(`#doc-tabs [data-tab="${id}"]`).click();
+        click(away);
+        while (
+          document.querySelector("#title")?.textContent === "Langer Chat"
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const start = performance.now();
+        click(here);
+        while (
+          ![...document.querySelectorAll("#messages .message.user")]
+            .at(-1)
+            ?.dataset.prompt?.startsWith("Turn 250:") &&
+          performance.now() - start < 20_000
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 2));
+        }
+        return {
+          shown: Math.round(performance.now() - start),
+          rows: document.querySelector("#messages").children.length,
+        };
+      },
+      [await tabOf(before), await tabOf("Langer Chat")],
+    );
+    expect(
+      back.shown < 5_000 && back.rows < 300,
+      `Back to the long chat: ${JSON.stringify(back)}.`,
+    );
+    // The search finds the words of the oldest turn, draws its part and goes there.
+    const mod =
+      (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+        ? "Meta"
+        : "Control";
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(`${mod}+F`);
+    await page.keyboard.type("Turn 1: make");
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".chat-find-count")?.textContent === "1 of 1",
+      null,
+      { timeout: 10_000 },
+    );
+    const found = await page.evaluate(() => {
+      const now = CSS.highlights.get("chat-find-now");
+      const range = now ? [...now][0] : null;
+      const box = range?.getBoundingClientRect();
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      return {
+        words: range?.toString(),
+        inView:
+          !!box && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1,
+        drawn: Boolean(document.querySelector('#messages > [data-entry="0"]')),
+      };
+    });
+    await page.focus(".chat-find-input");
+    await page.keyboard.press("Escape");
+    expect(
+      found.words === "Turn 1: make" && found.inView && found.drawn,
+      `The search of the long chat found ${JSON.stringify(found)}.`,
+    );
+    // The phone: the newest 200 entries, then the older ones as it is scrolled up.
+    const phone = await pairPhone(page, app);
+    if (!phone) {
+      console.log(
+        "The older chat on the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+      );
+    } else {
+      try {
+        // At once, as the phone asks for less motion: a window of the test behind
+        // another scrolls smoothly only when it is in front.
+        await phone.emulateMedia({ reducedMotion: "reduce" });
+        await phone.click('[data-tab="chat"]');
+        await phone.waitForFunction(
+          () =>
+            document.querySelector("#messages > [data-entry]")?.dataset
+              .entry === "1800" &&
+            document.querySelector("#messages .older-row .older"),
+          null,
+          { timeout: 10_000 },
+        );
+        const olderStarted = Date.now();
+        const loaded = await phone.evaluate(async () => {
+          const messages = document.querySelector("#messages");
+          const first = () =>
+            messages.querySelector(":scope > [data-entry]")?.dataset.entry;
+          messages.scrollTop = 0;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const row = messages.querySelector(':scope > [data-entry="1800"]');
+          const place = row.getBoundingClientRect().top;
+          const end = performance.now() + 10_000;
+          while (first() === "1800" && performance.now() < end) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          const again = messages.querySelector(':scope > [data-entry="1800"]');
+          return {
+            first: first(),
+            moved: Math.round(again.getBoundingClientRect().top - place),
+            older: Boolean(messages.querySelector(".older-row .older")),
+          };
+        });
+        expect(
+          loaded.first === "1600" &&
+            Math.abs(loaded.moved) <= 2 &&
+            loaded.older,
+          `Scrolled up, the phone loaded ${JSON.stringify(loaded)}.`,
+        );
+        const olderTime = Date.now() - olderStarted;
+        // Show in Chat of the oldest picture loads the chat back to it.
+        await phone.click(".media-open");
+        await phone.waitForSelector("#media[open] .media-grid [data-picture]", {
+          timeout: 10_000,
+        });
+        const listed = await phone.$$eval(
+          "#media .media-grid [data-picture]",
+          (tiles) => tiles.length,
+        );
+        await phone.locator("#media .media-grid .chat-picture").last().click();
+        await phone.waitForSelector(
+          "#viewer[open] .viewer-find:not([hidden])",
+          {
+            timeout: 10_000,
+          },
+        );
+        const findStarted = Date.now();
+        await phone.click("#viewer .viewer-find");
+        await phone.waitForFunction(
+          () =>
+            !document.querySelector("#viewer").open &&
+            document.querySelector("#messages .chat-picture.found"),
+          null,
+          { timeout: 20_000 },
+        );
+        const findTime = Date.now() - findStarted;
+        const shown = await phone.evaluate(() => {
+          const tile = document.querySelector("#messages .chat-picture.found");
+          const box = tile.getBoundingClientRect();
+          const frame = document
+            .querySelector("#messages")
+            .getBoundingClientRect();
+          return {
+            entry: tile.closest("[data-entry]")?.dataset.entry,
+            inView: box.bottom > frame.top && box.top < frame.bottom,
+            top: box.top,
+            older: Boolean(document.querySelector("#messages .older-row")),
+          };
+        });
+        expect(
+          listed === 376 && shown.entry === "6" && shown.inView && !shown.older,
+          `Show in Chat of the oldest picture on the phone showed ${JSON.stringify({ listed, ...shown })}.`,
+        );
+        // A new message while the phone is read so far up: the place read stays.
+        await page.evaluate(() =>
+          window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+        );
+        await page.fill('.composer textarea[name="prompt"]', "Noch eine Frage");
+        await page.press('.composer textarea[name="prompt"]', "Enter");
+        await page.waitForSelector("#messages .retry-row .retry", {
+          timeout: 20_000,
+        });
+        await phone.waitForFunction(
+          () =>
+            [...document.querySelectorAll("#messages .message.user")].some(
+              (message) => message.textContent.includes("Noch eine Frage"),
+            ),
+          null,
+          { timeout: 10_000 },
+        );
+        const kept = await phone.evaluate(() => {
+          const tile = document
+            .querySelector('#messages > [data-entry="6"]')
+            ?.querySelector(".chat-picture");
+          return { top: tile?.getBoundingClientRect().top ?? null };
+        });
+        expect(
+          kept.top !== null && Math.abs(kept.top - shown.top) <= 2,
+          `A new message moved the place read on the phone from ${shown.top} to ${kept.top}.`,
+        );
+        console.log(
+          `Older chat on the phone: a block of 200 loaded in ${olderTime} ms; Show in Chat loaded back to the oldest picture in ${findTime} ms.`,
+        );
+      } finally {
+        await unpairPhone(page, phone);
+      }
+    }
+    console.log(
+      `Long chat of 2000 entries: shown in ${opened.shown} ms with ${opened.rows} rows and ${opened.pictures} pictures drawn, the longest task ${opened.longest} ms; back from another tab in ${back.shown} ms.`,
+    );
+  } finally {
+    await page.evaluate(
+      (command) => window.app.setSettings({ claudeCommand: command }),
+      claudeCommand,
+    );
+    const id = await tabOf("Langer Chat");
+    if (id !== undefined) {
+      await page.evaluate((tab) => window.app.closeTab(Number(tab)), id);
+      await page.waitForFunction(
+        () =>
+          ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+            (name) => name.textContent === "Langer Chat",
+          ),
+        null,
+        { timeout: 10_000 },
+      );
+    }
     rmSync(folder, { recursive: true, force: true });
   }
 }

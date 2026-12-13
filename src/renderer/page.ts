@@ -870,51 +870,71 @@ export function toolRowHtml(
 }
 
 /**
- * The whole chat of a project as HTML in one piece, as the window shows it from its
- * start: each tool in one row with how it ended, as its result marked it while the
- * agent worked. The window sets it at once, so that a long chat shows without the
- * page laying it out again after each message.
+ * What the row of an entry of the chat takes from the whole of it: how each tool
+ * ended, as the last of its results marked it while the agent worked, and the places
+ * of the entries that draw the row of a tool, the first of each id.
+ */
+export interface ChatContext {
+  readonly ended: ReadonlyMap<string, boolean>;
+  readonly tools: ReadonlySet<number>;
+}
+
+/** The context of the rows of a chat, read once for all of them. */
+export function chatContext(entries: readonly ChatEntry[]): ChatContext {
+  const ended = new Map<string, boolean>();
+  const tools = new Set<number>();
+  const seen = new Set<string>();
+  entries.forEach((entry, at) => {
+    if (entry.type === "tool-result") {
+      ended.set(entry.id, entry.ok);
+    } else if (entry.type === "tool" && !seen.has(entry.id)) {
+      seen.add(entry.id);
+      tools.add(at);
+    }
+  });
+  return { ended, tools };
+}
+
+/** The row of the entry at a place of the chat, as HTML; empty for one that draws none. */
+export function chatEntryHtml(
+  entries: readonly ChatEntry[],
+  at: number,
+  context: ChatContext,
+  text: Text = ENGLISH,
+): string {
+  const entry = entries[at] as ChatEntry;
+  switch (entry.type) {
+    case "user":
+      return userMessageHtml(entry.prompt, entry.chips, text, entry.steered);
+    case "tool":
+      return context.tools.has(at)
+        ? toolRowHtml(
+            entry.id,
+            entry.name,
+            context.ended.get(entry.id),
+            text,
+            entry.input,
+          )
+        : "";
+    case "tool-result":
+      return "";
+    default:
+      return chatEventHtml(entry, text) ?? "";
+  }
+}
+
+/**
+ * The whole chat of a project as HTML in one piece: each tool in one row with how it
+ * ended, as its result marked it while the agent worked. The window draws a long chat
+ * from its newest end instead, in blocks (chat-rows.ts).
  */
 export function chatLogHtml(
   entries: readonly ChatEntry[],
   text: Text = ENGLISH,
 ): string {
-  // As each result marked the row of its tool while the agent worked, the last one.
-  const ended = new Map<string, boolean>();
-  for (const entry of entries) {
-    if (entry.type === "tool-result") {
-      ended.set(entry.id, entry.ok);
-    }
-  }
-  const rows = new Set<string>();
+  const context = chatContext(entries);
   return entries
-    .map((entry) => {
-      switch (entry.type) {
-        case "user":
-          return userMessageHtml(
-            entry.prompt,
-            entry.chips,
-            text,
-            entry.steered,
-          );
-        case "tool":
-          if (rows.has(entry.id)) {
-            return "";
-          }
-          rows.add(entry.id);
-          return toolRowHtml(
-            entry.id,
-            entry.name,
-            ended.get(entry.id),
-            text,
-            entry.input,
-          );
-        case "tool-result":
-          return "";
-        default:
-          return chatEventHtml(entry, text) ?? "";
-      }
-    })
+    .map((_, at) => chatEntryHtml(entries, at, context, text))
     .join("");
 }
 

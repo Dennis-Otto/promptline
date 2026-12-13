@@ -259,6 +259,8 @@ Promptline builds the plates of a design as the piece that they make, in SolidCr
 
 ### Searching the chat and its pictures
 
+A long chat opens fast, also one of thousands of entries with hundreds of pictures: the window draws its newest part first and the older parts as you scroll up, while the message you read stays where it is. The search and **Pictures and PDFs** cover the whole chat all the same, and a place or a picture further back draws its part of the chat and shows there.
+
 Over a chat with messages, a field searches it, as **Ctrl+F** (**Cmd+F** on macOS) does from anywhere in the window, a field included. The words are found as typed, without regard to case, in the messages, the answers, the thoughts shown and the titles of the slideshows, not on their buttons. Each place is marked, the one shown now stronger, from the newest, and the field says which of how many it is: *3 of 7*. **Enter** and the arrow up go to the one before, **Shift+Enter** and the arrow down to the one after, round at the ends, as do the two arrows beside the field. **Escape** empties the field. Where the chat changes, as the agent answers, the search goes on in the chat as it is now.
 
 Read further up than a few lines, an arrow down shows over the end of the chat; a click on it goes back to the newest message, and the arrow goes. The chat of the phone has the same arrow.
