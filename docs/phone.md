@@ -30,7 +30,7 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 | Tab | What it shows | What you do there |
 | --- | --- | --- |
-| Chat | the messages with their pictures, the new pictures that the agent made, what the agent does with each tool, and whether it is working | write to the agent, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, stop the agent |
+| Chat | the messages with their pictures, the new pictures that the agent made, what the agent does with each tool, whether it is working, and all pictures and PDFs of the chat in one sheet | write to the agent, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, stop the agent |
 | Canvas | the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it where the drawing takes several, each with its number and its name over its corner, as in the window | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; see it as lasered; take a photo of the bed; undo and redo a step |
 | Live | the live video of a camera of the X1, where an X1 is paired | switch between the overview and the close-up camera, zoom in with two fingers, watch it full screen or in picture in picture over other apps, stop it |
 
@@ -59,6 +59,8 @@ A message that you write while the agent works, on the phone or in the window, s
 Scrolled further up in the chat, an arrow down shows over its end; a tap goes back to the newest message.
 
 A file that the agent made for you, such as an assembly guide as a PDF, shows as a card in the chat, as in the window, with its name and size. **Open** shows a PDF in the browser of the phone, and **Download** saves the file. Both work from the app on the home screen too: the link of the file holds a key of its own, which Promptline makes anew at each start, so a browser without the cookie of the page gets the file as well, while the window still offers it.
+
+**Pictures and PDFs**, the button with the pictures at the top of the phone, beside the bell, shows everything that the chat made in one place, as the sheet of the window does: the pictures as tiles, the newest first, and the PDFs and other files as cards with their size and when they were made. The PDFs of one name, as an assembly guide that the chat made again, show as one card, the newest; **2 older versions** under it unfolds the others. The sheet covers the whole chat, also what lies further back than the newest 200 entries that the chat of the phone holds, and it follows the chat while it is open. A tap on a picture shows it whole, with the others an arrow or a swipe away; **Download** saves it, and **Show in Chat** closes the sheet and shows the picture in the chat, marked for a moment, where the chat of the phone still holds it. A PDF opens and downloads as from its card in the chat. A picture shown whole from the chat has **Download** too.
 
 ## Live video of the X1
 

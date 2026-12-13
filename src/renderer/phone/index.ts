@@ -8,9 +8,11 @@ import {
   type PhoneCanvas,
   type PhoneChat,
   type PhoneExtras,
+  type PhoneMedia,
   type PhoneShortcut,
   type PhoneState,
   pictureAddress,
+  pictureSaveAddress,
   shrunk,
   turnNote,
 } from "../../shared/phone.ts";
@@ -35,6 +37,7 @@ import {
   pairCodeOf,
   panView,
   phoneChatHtml,
+  phoneMediaHtml,
   phoneRepliesHtml,
   photosHtml,
   pickAt,
@@ -46,6 +49,7 @@ import {
   plateNamesHtml,
   projectsHtml,
   type Spot,
+  savedPictureName,
   shortcutFieldsHtml,
   shortcutsHtml,
   sketchSvg,
@@ -103,6 +107,8 @@ let locale: Locale = navigator.language.toLowerCase().startsWith("de")
   : "en";
 let text = textOf(locale);
 let chat: PhoneChat | null = null;
+/** The picture that Show in Chat marked, and until when: the chat drawn anew keeps the mark. */
+let marked: { key: string; until: number } | null = null;
 let canvas: PhoneCanvas | null = null;
 let extras: PhoneExtras | null = null;
 let view: View | null = null;
@@ -146,6 +152,8 @@ function localize() {
     ['[data-act="bed-photo"]', "phone.bedPhoto"],
     ['[data-act="look"]', "phone.look"],
     [".viewer-close", "phone.close"],
+    [".media-open", "chat.media"],
+    [".media-close", "phone.close"],
     ['.viewer-step[data-step="-1"]', "chat.slidePrevious"],
     ['.viewer-step[data-step="1"]', "chat.slideNext"],
   ] as const) {
@@ -158,9 +166,13 @@ function localize() {
     [".library-back", "phone.back"],
     [".library-close", "phone.close"],
     [".library-run", "phone.run"],
+    [".media-title", "chat.mediaTitle"],
+    [".viewer-find", "chat.showInChat"],
+    [".viewer-save span", "chat.download"],
   ] as const) {
     $<HTMLElement>(selector).textContent = text(key);
   }
+  showMedia(true);
   $<HTMLElement>(".turn-bar .before").title = text("chat.beforeHint");
   showTurn();
   input.placeholder = text("phone.prompt");
@@ -198,6 +210,9 @@ function showChat() {
   const atEnd =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
   messages.innerHTML = phoneChatHtml(chat.entries, text, chat.waiting);
+  if (marked && Date.now() < marked.until) {
+    pictureInChat(marked.key)?.classList.add("found");
+  }
   replies.innerHTML = phoneRepliesHtml(chat);
   working.hidden = !chat.working;
   stopButton.hidden = !chat.working;
@@ -346,6 +361,9 @@ function take(part: Partial<PhoneState>) {
     const was = chat?.working === true;
     chat = part.chat;
     showChat();
+    if (mediaSheet.open) {
+      void loadMedia();
+    }
     if (was && !chat.working) {
       signal();
     }
@@ -804,13 +822,26 @@ const viewerPicture = $<HTMLImageElement>(".viewer-picture");
 let viewed: Viewed | null = null;
 // Whether the viewer shows the pictures of a slideshow, which Use This One chooses from.
 let choosing = false;
+// Whether it shows the pictures of Pictures and PDFs, which Show in Chat finds in the chat.
+let fromMedia = false;
 const viewerChoose = $<HTMLButtonElement>(".viewer-choose");
+const viewerFind = $<HTMLButtonElement>(".viewer-find");
+const viewerSave = $<HTMLAnchorElement>(".viewer-save");
+/** The newest place in the chat that shows a picture; none for one older than the chat of the phone. */
+function pictureInChat(key: string): HTMLElement | undefined {
+  return [...messages.querySelectorAll<HTMLElement>("[data-picture]")]
+    .filter((tile) => tile.dataset.picture === key)
+    .at(-1);
+}
 function showViewed() {
   if (!viewed) {
     return;
   }
   const { keys, at } = viewed;
-  viewerPicture.src = pictureAddress(keys[at] as string, false);
+  const key = keys[at] as string;
+  viewerPicture.src = pictureAddress(key, false);
+  viewerFind.hidden = !(fromMedia && pictureInChat(key));
+  viewerSave.href = pictureSaveAddress(key, savedPictureName(key, text));
   viewerPicture.alt =
     keys.length > 1
       ? text("chat.picture", { number: at + 1, count: keys.length })
@@ -830,6 +861,7 @@ messages.addEventListener("click", (event) => {
   }
   const slides = tile.closest<HTMLElement>("[data-slides]");
   choosing = Boolean(slides);
+  fromMedia = false;
   const keys = slides?.dataset.slides?.split(" ") ?? [tile.dataset.picture];
   viewed = { keys, at: Math.max(0, keys.indexOf(tile.dataset.picture)) };
   showViewed();
@@ -846,6 +878,31 @@ for (const step of viewer.querySelectorAll<HTMLButtonElement>(".viewer-step")) {
 $<HTMLButtonElement>(".viewer-close").addEventListener("click", () =>
   viewer.close(),
 );
+/** How long Show in Chat marks the picture, in ms. */
+const MARKED_FOR = 2000;
+// Show in Chat: the chat, where the picture is, marked a moment.
+viewerFind.addEventListener("click", () => {
+  const key = viewed?.keys[viewed.at];
+  const tile = key === undefined ? undefined : pictureInChat(key);
+  if (!(key && tile)) {
+    return;
+  }
+  viewer.close();
+  mediaSheet.close();
+  $<HTMLButtonElement>('[data-tab="chat"]').click();
+  tile.scrollIntoView({
+    block: "center",
+    behavior: toEndBehavior(
+      matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+  });
+  marked = { key, until: Date.now() + MARKED_FOR };
+  tile.classList.add("found");
+  window.setTimeout(() => {
+    marked = null;
+    pictureInChat(key)?.classList.remove("found");
+  }, MARKED_FOR);
+});
 // The picture shown chosen, as Use This One does in the window: the chat goes on with it.
 viewerChoose.addEventListener("click", () => {
   const key = viewed?.keys[viewed.at];
@@ -903,6 +960,70 @@ gifTempo(
   },
   gifTexts,
 );
+
+// Pictures and PDFs of the whole chat, as in the window: the server lists them, as the
+// chat of the phone holds only its newest entries. A picture shows large on a tap,
+// with the others beside it; the list follows the chat while it is open.
+const mediaSheet = $<HTMLDialogElement>("#media");
+const mediaList = $<HTMLElement>("#media .media-list");
+let media: PhoneMedia | null = null;
+/** The list as it shows, so that the same list doesn't fold the older versions again. */
+let mediaShown = "";
+/** Whether the list loads, and whether the chat changed meanwhile, which loads it again. */
+let mediaLoading = false;
+let mediaAgain = false;
+function showMedia(always = false) {
+  const shown = JSON.stringify(media);
+  if (media && (always || shown !== mediaShown)) {
+    mediaList.innerHTML = phoneMediaHtml(media, text);
+    mediaShown = shown;
+  }
+}
+async function loadMedia() {
+  if (mediaLoading) {
+    mediaAgain = true;
+    return;
+  }
+  mediaLoading = true;
+  try {
+    const answer = await fetch("/api/media");
+    if (!answer.ok) {
+      throw new Error(`${answer.status}`);
+    }
+    media = (await answer.json()) as PhoneMedia;
+    showMedia();
+  } catch {
+    toast(text("phone.away"));
+  } finally {
+    mediaLoading = false;
+    if (mediaAgain && mediaSheet.open) {
+      mediaAgain = false;
+      void loadMedia();
+    }
+  }
+}
+$<HTMLButtonElement>(".media-open").addEventListener("click", () => {
+  mediaSheet.showModal();
+  void loadMedia();
+});
+$<HTMLButtonElement>(".media-close").addEventListener("click", () =>
+  mediaSheet.close(),
+);
+mediaList.addEventListener("click", (event) => {
+  const key = (event.target as Element).closest<HTMLElement>("[data-picture]")
+    ?.dataset.picture;
+  if (!(key && media)) {
+    return;
+  }
+  choosing = false;
+  fromMedia = true;
+  viewed = {
+    keys: media.pictures,
+    at: Math.max(0, media.pictures.indexOf(key)),
+  };
+  showViewed();
+  viewer.showModal();
+});
 
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.
 composer.addEventListener("submit", (event) => {

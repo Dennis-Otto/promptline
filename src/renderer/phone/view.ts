@@ -15,8 +15,10 @@ import { plateTitle, type Text } from "../../shared/i18n.ts";
 import {
   type PhoneCanvas,
   type PhoneChat,
+  type PhoneDownload,
   type PhoneEntry,
   type PhoneExtras,
+  type PhoneMedia,
   type PhoneShortcut,
   type PhoneWaiting,
   pictureAddress,
@@ -142,15 +144,12 @@ function slidesHtml(
  * shows it: Open shows a PDF in a browser of its own, and Download saves it; both by
  * its link, which holds without the cookie of the page.
  */
-export function downloadCardHtml(
-  entry: {
-    readonly name: string;
-    readonly size: number;
-    readonly link: string;
-    readonly made?: number;
-  },
-  text: Text,
-): string {
+export function downloadCardHtml(entry: PhoneDownload, text: Text): string {
+  return `<li class="message download">${downloadCard(entry, text)}</li>`;
+}
+
+/** The card of a file that the chat offers, in the chat or in Pictures and PDFs. */
+function downloadCard(entry: PhoneDownload, text: Text): string {
   const pdf = /\.pdf$/i.test(entry.name);
   const open =
     pdf && entry.link
@@ -159,7 +158,47 @@ export function downloadCardHtml(
   const save = entry.link
     ? `<a class="download-save" href="${escapeHtml(`${entry.link}?save=1`)}" download="${escapeHtml(entry.name)}">${iconOfSize(Download, 16)}${escapeHtml(text("chat.download"))}</a>`
     : "";
-  return `<li class="message download"><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(entry.name)}</b><small class="download-size">${escapeHtml(fileLine(entry, text))}</small></div><div class="download-actions">${open}${save}</div></div></li>`;
+  return `<div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(entry.name)}</b><small class="download-size">${escapeHtml(fileLine(entry, text))}</small></div><div class="download-actions">${open}${save}</div></div>`;
+}
+
+/**
+ * The pictures and the files of the whole chat, as Pictures and PDFs of the window
+ * shows them: the pictures in a grid, which a tap shows large, then the files, each
+ * name once with its newest, the older ones of a name folded under it; a word that
+ * the chat made none yet where it made none.
+ */
+export function phoneMediaHtml(media: PhoneMedia, text: Text): string {
+  const { pictures, files } = media;
+  if (pictures.length === 0 && files.length === 0) {
+    return `<p class="media-none">${escapeHtml(text("chat.mediaNone"))}</p>`;
+  }
+  const grid =
+    pictures.length === 0
+      ? ""
+      : `<h3 class="media-heading">${escapeHtml(text("chat.mediaPictures", { count: pictures.length }))}</h3><ul class="media-grid">${pictures
+          .map(
+            (key, at) =>
+              `<li>${pictureTileHtml(key, text("chat.mediaShow", { number: at + 1 }))}</li>`,
+          )
+          .join("")}</ul>`;
+  const named = new Map<string, PhoneDownload[]>();
+  for (const file of files) {
+    named.set(file.name, [...(named.get(file.name) ?? []), file]);
+  }
+  const card = (file: PhoneDownload) =>
+    `<li class="media-file">${downloadCard(file, text)}</li>`;
+  const rows = [...named.values()].map(([newest, ...older]) => {
+    const fold =
+      older.length === 0
+        ? ""
+        : `<li class="media-older"><details><summary>${escapeHtml(older.length === 1 ? text("chat.mediaOlderOne") : text("chat.mediaOlder", { count: older.length }))}</summary><ul class="media-files">${older.map(card).join("")}</ul></details></li>`;
+    return card(newest as PhoneDownload) + fold;
+  });
+  const list =
+    rows.length === 0
+      ? ""
+      : `<h3 class="media-heading">${escapeHtml(text("chat.mediaFiles", { count: rows.length }))}</h3><ul class="media-files">${rows.join("")}</ul>`;
+  return grid + list;
 }
 
 /**
@@ -526,6 +565,14 @@ export function staleBuild(
 export interface Viewed {
   readonly keys: readonly string[];
   readonly at: number;
+}
+
+/**
+ * The name that a picture of the chat is saved by, without its ending: Picture, and the
+ * end of its key, which names its content, so that two pictures go by two names.
+ */
+export function savedPictureName(key: string, text: Text): string {
+  return `${text("chat.pictureFile")}-${key.split("-").at(-1)}`;
 }
 
 /** The picture before or after the one that the viewer shows, round. */

@@ -12804,6 +12804,7 @@ async function chatPictureSteps(page, app) {
         null,
         { timeout: 5_000 },
       );
+      await phoneMediaSteps(page, phone);
     } finally {
       await unpairPhone(page, phone);
     }
@@ -12831,6 +12832,163 @@ async function chatPictureSteps(page, app) {
     }, before);
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * Pictures and PDFs on the phone, as in the window: the button of the bar shows the
+ * pictures and the files of the whole chat, a guide made again as one card with the
+ * older one folded under it; a picture shows whole on a tap, downloads by its name,
+ * and Show in Chat goes to it in the chat of the phone, marked.
+ */
+async function phoneMediaSteps(page, phone) {
+  // The button sits in the bar beside the bell, inside the screen of the phone.
+  const bar = await phone.evaluate(() => {
+    const box = (selector) =>
+      document.querySelector(selector).getBoundingClientRect().toJSON();
+    return {
+      media: box(".media-open"),
+      bell: box(".bell"),
+      width: innerWidth,
+      label: document.querySelector(".media-open").getAttribute("aria-label"),
+    };
+  });
+  expect(
+    bar.media.width > 0 &&
+      bar.media.right <= bar.bell.left &&
+      bar.bell.right <= bar.width &&
+      bar.label === "Pictures and PDFs",
+    `The bar of the phone holds Pictures and PDFs as ${JSON.stringify(bar)}.`,
+  );
+  // What the chat of the window shows, which the sheet of the window lists.
+  const window = await page.evaluate(() => {
+    const names = [
+      ...document.querySelectorAll(
+        "#messages > .message.download .download-name",
+      ),
+    ].map((name) => name.textContent);
+    return {
+      names: new Set(names).size,
+      files: names.length,
+      pictures:
+        document.querySelectorAll(
+          "#messages .slideshow .slide-files [data-path]",
+        ).length +
+        document.querySelectorAll("#messages > .message.views img.view").length,
+    };
+  });
+  await phone.click(".media-open");
+  await phone.waitForFunction(
+    () => {
+      const tiles = [
+        ...document.querySelectorAll("#media[open] .media-grid img"),
+      ].slice(0, 3);
+      return (
+        tiles.length === 3 &&
+        tiles.every((tile) => tile.complete && tile.naturalWidth > 0)
+      );
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const listed = await phone.evaluate(() => {
+    const outer = document.querySelector(
+      "#media .media-heading + .media-files",
+    );
+    return {
+      title: document.querySelector("#media-title")?.textContent,
+      pictures: document.querySelectorAll("#media .media-grid [data-picture]")
+        .length,
+      top: [...(outer?.children ?? [])].filter((row) =>
+        row.classList.contains("media-file"),
+      ).length,
+      cards: document.querySelectorAll("#media .media-file").length,
+      older: [...document.querySelectorAll("#media .media-older")].map(
+        (fold) => ({
+          summary: fold.querySelector("summary")?.textContent,
+          open: fold.querySelector("details")?.open,
+        }),
+      ),
+      open: document
+        .querySelector("#media .media-file .download-open")
+        ?.getAttribute("href"),
+    };
+  });
+  expect(
+    listed.title === "Pictures and PDFs of the chat" &&
+      listed.pictures >= 3 &&
+      listed.pictures <= window.pictures &&
+      listed.top === window.names &&
+      listed.cards === window.files &&
+      listed.older.length >= 1 &&
+      listed.older.every(
+        (fold) => /older versions?$/.test(fold.summary ?? "") && !fold.open,
+      ) &&
+      /^\/file\/[0-9a-f]{24}\/[\w-]{32}\//.test(listed.open ?? ""),
+    `The phone's Pictures and PDFs show ${JSON.stringify(listed)} for the window's ${JSON.stringify(window)}.`,
+  );
+  // A picture whole on a tap, the others beside it, to download by its name.
+  await phone.locator("#media .media-grid .chat-picture").first().click();
+  await phone.waitForFunction(
+    () => {
+      const whole = document.querySelector("#viewer[open] .viewer-picture");
+      return whole?.complete && whole.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const viewed = await phone.evaluate(async () => {
+    const save = document.querySelector("#viewer .viewer-save");
+    const answer = await fetch(save.getAttribute("href"));
+    await answer.arrayBuffer();
+    const find = document.querySelector("#viewer .viewer-find");
+    return {
+      count: document.querySelector("#viewer .viewer-count")?.textContent,
+      find: !find.hidden,
+      findText: find.textContent,
+      save: save.getAttribute("href"),
+      saveText: save.textContent.trim(),
+      saved: answer.headers.get("content-disposition"),
+      type: answer.headers.get("content-type"),
+    };
+  });
+  expect(
+    viewed.count === `1 / ${listed.pictures}` &&
+      viewed.find &&
+      viewed.findText === "Show in Chat" &&
+      /^\/api\/picture\?key=[\w-]+&save=Picture-\w+$/.test(viewed.save) &&
+      viewed.saveText === "Download" &&
+      /^attachment; filename="Picture-\w+\.(png|jpg|gif|webp)"/.test(
+        viewed.saved ?? "",
+      ) &&
+      /^image\//.test(viewed.type ?? ""),
+    `The phone shows the picture of Pictures and PDFs as ${JSON.stringify(viewed)}.`,
+  );
+  // Show in Chat: the chat of the phone, at the picture, marked.
+  await phone.click("#viewer .viewer-find");
+  await phone.waitForFunction(
+    () =>
+      !document.querySelector("#viewer").open &&
+      !document.querySelector("#media").open &&
+      document.querySelector("#messages .chat-picture.found"),
+    null,
+    { timeout: 5_000 },
+  );
+  const found = await phone.evaluate(() => {
+    const box = document
+      .querySelector("#messages .chat-picture.found")
+      .getBoundingClientRect();
+    const frame = document.querySelector("#messages").getBoundingClientRect();
+    return {
+      tab: document
+        .querySelector('[data-tab="chat"]')
+        .getAttribute("aria-selected"),
+      inView: box.bottom > frame.top && box.top < frame.bottom,
+    };
+  });
+  expect(
+    found.tab === "true" && found.inView,
+    `Show in Chat on the phone showed ${JSON.stringify(found)}.`,
+  );
 }
 
 /**
