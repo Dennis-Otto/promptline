@@ -265,7 +265,8 @@ describe("pictures that Codex makes for the agent", () => {
     const started = (await run(background, "generate_pictures", {
       prompt: "a baby",
       count: 2,
-      place: { x: 20, y: 30, width: 40 },
+      // A picture twice as wide as high: its placeholder holds as much meanwhile.
+      place: { x: 20, y: 30, width: 40, height: 20 },
     })) as { job: string; placeholder: string };
     assert.equal(started.job, "pictures-1");
     assert.equal(told[0]?.state, "running");
@@ -275,7 +276,7 @@ describe("pictures that Codex makes for the agent", () => {
     assert.equal(holder.name, "Picture");
     assert.deepEqual(
       [holder.transform[4], holder.transform[5], holder.width, holder.height],
-      [20, 30, 40, 40],
+      [20, 30, 40, 20],
     );
     assert.equal(
       stepLabel("Hold the place of a picture", "de"),
@@ -423,13 +424,13 @@ describe("pictures that Codex makes for the agent", () => {
     assert.ok(filled?.kind === "image" && filled.src !== PLACEHOLDER_URL);
   });
 
-  it("take the place of a picture of the drawing, as wide as it was", () => {
+  it("take the place of a picture of the drawing, as wide as it was", async () => {
     const { space, placed } = withPicture();
     const attached = attachedFiles(() => pngBytes(200, 100));
     attached.add("/codex/wide.png");
     const replacing: Workspace = { ...space, attachment: attached.read };
     assert.deepEqual(
-      run(replacing, "replace_picture", {
+      await run(replacing, "replace_picture", {
         id: placed.id,
         file: "/codex/wide.png",
       }),
@@ -445,14 +446,116 @@ describe("pictures that Codex makes for the agent", () => {
       stepLabel("Replace the picture of Baby", "de"),
       "Bild von Baby ersetzen",
     );
-    assert.throws(
-      () =>
+    await assert.rejects(
+      async () =>
         run(replacing, "replace_picture", {
           id: "frame",
           file: "/codex/wide.png",
         }),
       /Frame is no picture/,
     );
+  });
+
+  it("engrave the new picture as the old one was, never with the old dots", async () => {
+    const { space, placed } = withPicture();
+    const attached = attachedFiles(() => pngBytes(200, 100));
+    attached.add("/codex/wide.png");
+    const raster = { mode: "atkinson" as const, contrast: 20 };
+    space.history.commit({
+      label: "Engrave Baby",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: placed.id,
+          patch: {
+            src: "data:image/png;base64,OLDDOTS",
+            original: "data:image/png;base64,OLD",
+            raster,
+          },
+        },
+      ],
+    });
+    const asked: { request: unknown; src: unknown; original: unknown }[] = [];
+    const replacing: Workspace = {
+      ...space,
+      attachment: attached.read,
+      geometry: async (request, document) => {
+        const seen = document.objects[placed.id] as Picture;
+        asked.push({ request, src: seen.src, original: seen.original });
+        return {
+          label: "Engrave",
+          operations: [
+            {
+              type: "update-object",
+              id: placed.id,
+              patch: {
+                src: "data:image/png;base64,NEWDOTS",
+                original: seen.src,
+                raster,
+              },
+            },
+          ],
+        } as never;
+      },
+    };
+    assert.deepEqual(
+      await run(replacing, "replace_picture", {
+        id: placed.id,
+        file: "/codex/wide.png",
+      }),
+      { id: placed.id, width: 30, height: 15, engraved: "atkinson" },
+    );
+    // The window engraves the new picture as it came, not the old one.
+    assert.equal(asked.length, 1);
+    assert.deepEqual((asked[0] as { request: unknown }).request, {
+      kind: "engrave",
+      ids: [placed.id],
+      raster,
+    });
+    assert.match(String(asked[0]?.src), /^data:image\/png;base64,/);
+    assert.notEqual(asked[0]?.src, "data:image/png;base64,OLD");
+    assert.equal(asked[0]?.original, undefined);
+    const picture = replacing.history.document.objects[placed.id] as Picture;
+    assert.equal(picture.src, "data:image/png;base64,NEWDOTS");
+    assert.equal(picture.original, asked[0]?.src);
+    assert.deepEqual(picture.raster, raster);
+    // One step: undo takes the new picture and its engraving back together.
+    replacing.history.undo();
+    assert.equal(
+      (replacing.history.document.objects[placed.id] as Picture).original,
+      "data:image/png;base64,OLD",
+    );
+    // Without the window, or where it can't, the old engraving never stays on the new picture.
+    await assert.rejects(
+      async () =>
+        run({ ...replacing, geometry: undefined }, "replace_picture", {
+          id: placed.id,
+          file: "/codex/wide.png",
+        }),
+      /engraving the new one takes the window of Promptline/,
+    );
+    await assert.rejects(
+      async () =>
+        run(
+          {
+            ...replacing,
+            geometry: async () => ({ unavailable: "no CanvasKit" }) as never,
+          },
+          "replace_picture",
+          { id: placed.id, file: "/codex/wide.png" },
+        ),
+      /new picture can't be engraved: no CanvasKit/,
+    );
+    // A window with nothing to change leaves the new picture as it came.
+    const plain: Workspace = { ...replacing, geometry: async () => null };
+    await run(plain, "replace_picture", {
+      id: placed.id,
+      file: "/codex/wide.png",
+    });
+    const kept = plain.history.document.objects[placed.id] as Picture;
+    assert.equal(kept.original, undefined);
+    assert.equal(kept.raster, undefined);
   });
 
   it("show in the chat as a slideshow, and a chosen one stays", () => {
