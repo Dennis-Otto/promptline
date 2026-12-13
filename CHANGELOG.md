@@ -7,6 +7,23 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.19.0](https://github.com/Dennis-Otto/promptline/compare/v1.18.0...v1.19.0) (2026-12-13)
+
+### Added
+
+- **Which guide is the newest.** Each PDF and file of the chat says when it was made, on its card in the chat, on the phone and in the sheet **Pictures and PDFs**. The sheet shows the PDFs of one name, as an assembly guide that the chat made again, as one row, the newest; **older versions** under it unfolds the others, each with its date, to open or to download. A chat of before takes the time of each file while the file is there.
+
+### Changed
+
+- **Every step of an assembly guide has one or more pictures.** The chat gave pictures to a few steps of a guide only. Now each step takes one or more, side by side, such as 3D pictures of the parts so far, photos or generated pictures; the guide refuses a step without one.
+- **3D pictures without the engravings only when you ask for them.** The chat may leave the engravings out of a 3D view only where you ask for it in so many words: Promptline checks your words in the chat, and leaves out the engravings in that picture alone, while your design stays as it is.
+
+### Fixed
+
+- **The engraved pictures stay in the 3D pictures of a guide.** The chat hid the layers of the engraved pictures for clearer views, made the 3D pictures of the guide without them and showed the layers again afterwards. A build or a view in 3D now refuses while layers that the chat hid itself stay hidden; a layer that you hid stays your choice. An assembly guide also takes no 3D picture of a model that lacks parts that the laser cuts, such as the hook glued in the lid, or the picture on the outside of a lid: the chat places them, or leaves out what doesn't belong in the finished piece with why, such as a test cut, and takes the pictures anew.
+- **Everything that moves in your piece moves in 3D.** The chat gave the box a hinge for its lid only, so the wheels of the combination lock, the lock discs inside and the slide that frees the hook stood still. Promptline now finds the parts that turn in a round hole or slide in a slot, and a 3D view or an assembly guide waits until each has a joint that moves it all the way: all round for a wheel or a hub, the whole slot for a slide.
+- **The 3D model holds every part that the laser cuts.** The chat showed the model and made its guide without the hook glued in the lid, the spacer behind the panel and the grips of the lock, although the check had named them. A 3D view and an assembly guide now wait until each part is placed, a glued part on the part that holds it, or left out with a reason, such as a test cut or a spare.
+
 ## [1.18.0](https://github.com/Dennis-Otto/promptline/compare/v1.17.1...v1.18.0) (2026-12-13)
 
 ### Added
