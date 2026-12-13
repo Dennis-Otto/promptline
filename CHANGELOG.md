@@ -9,10 +9,12 @@ requests when there is none.
 
 ## [1.22.0](https://github.com/Dennis-Otto/promptline/compare/v1.21.1...v1.22.0) (2026-12-13)
 
-
 ### Features
 
-* zoom in the pictures that the phone shows large ([#430](https://github.com/Dennis-Otto/promptline/issues/430)) ([d4c977e](https://github.com/Dennis-Otto/promptline/commit/d4c977e50833991fa8f986d184dfc6c0860cd93e))
+- **Zoom in the pictures on the phone.** A picture shown large on the phone zooms with two fingers,
+  up to eight times; a double tap takes it in close and back whole, and one finger moves it around.
+  The zoom stays while an animation of the 3D model plays, and a swipe on an animation goes to the
+  next picture too, as on a photo.
 
 ## [1.21.1](https://github.com/Dennis-Otto/promptline/compare/v1.21.0...v1.21.1) (2026-12-13)
 
