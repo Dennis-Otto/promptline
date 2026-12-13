@@ -75,6 +75,35 @@ export function pictureFit(
   };
 }
 
+/** How many times larger than 640 × 360 the picture of the sheet grows at most: 1920 × 1080. */
+export const SHARP_MOST = 3;
+
+/**
+ * The size of the picture of the sheet, in its pixels: 640 × 360 as it lies in the
+ * sheet; zoomed or over the whole screen (`sharp`), as large as the camera's own
+ * pictures, up to 1920 × 1080, so that a zoom shows what the camera sees, not the
+ * pixels of the small picture. Still 16:9, so that the page shows it the same.
+ */
+export function pictureBox(
+  width: number,
+  height: number,
+  turned: boolean,
+  sharp: boolean,
+): { readonly width: number; readonly height: number } {
+  if (!(sharp && width > 0 && height > 0)) {
+    return PICTURE;
+  }
+  const [across, down] = turned ? [height, width] : [width, height];
+  const grow = Math.min(
+    SHARP_MOST,
+    Math.max(1, across / PICTURE.width, down / PICTURE.height),
+  );
+  return {
+    width: Math.round(PICTURE.width * grow),
+    height: Math.round(PICTURE.height * grow),
+  };
+}
+
 /** What the worker says of the pictures it shows. */
 export interface LiveStats {
   /** The pictures shown in the last second. */

@@ -253,6 +253,12 @@ export class LivePlayer<F extends Frame> {
     if (!shown) {
       return;
     }
+    // Its size before it closes, as a closed VideoFrame has none.
+    const last = {
+      camera: shown.camera,
+      width: shown.frame.displayWidth,
+      height: shown.frame.displayHeight,
+    };
     try {
       this.deps.show(shown.frame, shown.camera);
     } finally {
@@ -260,11 +266,7 @@ export class LivePlayer<F extends Frame> {
     }
     this.#rate.tick(this.deps.now());
     this.#frames += 1;
-    this.#last = {
-      camera: shown.camera,
-      width: shown.frame.displayWidth,
-      height: shown.frame.displayHeight,
-    };
+    this.#last = last;
     this.#tell(this.#frames === 1);
   }
 
@@ -365,6 +367,8 @@ export type LiveMessage =
   | { readonly kind: "shows"; readonly shows: LiveShows }
   /** Whether a phone that plays no video wants still pictures, sent back on the port. */
   | { readonly kind: "frames"; readonly on: boolean }
+  /** Whether the picture of the sheet is zoomed or over the whole screen, and so drawn as large as the camera's own. */
+  | { readonly kind: "sharp"; readonly on: boolean }
   /** The video stopped. */
   | { readonly kind: "reset" };
 

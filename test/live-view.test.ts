@@ -352,8 +352,13 @@ function player(supported = true) {
   const live = new LivePlayer<FakeFrame>(deps);
   const frame = (timestamp: number): FakeFrame => ({
     timestamp,
-    displayWidth: 1280,
-    displayHeight: 720,
+    // As a VideoFrame, which has no size once it is closed.
+    get displayWidth() {
+      return this.closed ? 0 : 1280;
+    },
+    get displayHeight() {
+      return this.closed ? 0 : 720;
+    },
     closed: false,
     close() {
       this.closed = true;

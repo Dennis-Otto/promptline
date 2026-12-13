@@ -4,10 +4,15 @@
 // says. The page tells the app every few seconds that it still watches, whether it is
 // in front or in picture-in-picture, and whether it was touched. The app on the home
 // screen of an iPhone, which has no picture-in-picture, opens the live video in Safari
-// by a link that pairs it (safari.ts). docs/phone.md
+// by a link that pairs it (safari.ts). Two fingers zoom the picture, one moves it, a
+// double tap fits it (../../zoomable/index.ts), and the button in its corner shows it
+// over the whole screen: by the browser's full screen, else over the page, as on an
+// iPhone, whose Safari has none for a page. docs/phone.md
 import type { BedCamera } from "../../../shared/document/bed.ts";
 import type { Text } from "../../../shared/i18n.ts";
 import type { PhoneLiveMode, PhoneLiveState } from "../../../shared/phone.ts";
+import { type Size, zoomed, zoomText } from "../../live-zoom.ts";
+import { zoomable } from "../../zoomable/index.ts";
 import {
   BoxReader,
   boxType,
@@ -104,6 +109,71 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     },
     localStorage.getItem(MODE_KEY),
   );
+
+  // The zoom of the picture, which stays as it is on entering and leaving full screen
+  // and fits again for the other camera's.
+  const levelButton = $<HTMLButtonElement>(".live-level");
+  const fullButton = $<HTMLButtonElement>(".live-full");
+  const language = () =>
+    document.documentElement.lang === "de" ? ("de" as const) : ("en" as const);
+  const zoom = zoomable(stage, $<HTMLElement>(".live-zoom"), {
+    // The still's size, or the video's, standing where the page turns it.
+    picture: (): Size =>
+      mode === "jpeg"
+        ? { width: still.naturalWidth, height: still.naturalHeight }
+        : video.dataset.turn === "true"
+          ? { width: video.videoHeight, height: video.videoWidth }
+          : { width: video.videoWidth, height: video.videoHeight },
+    changed: (now) => {
+      levelButton.hidden = !zoomed(now);
+      levelButton.textContent = zoomText(now, language());
+    },
+  });
+  levelButton.addEventListener("click", () => zoom.fit());
+  still.addEventListener("load", () => zoom.refresh());
+
+  /** The stage over the page, where the browser has no full screen for it. */
+  let overPage = false;
+  const full = () => overPage || document.fullscreenElement === stage;
+  const showFull = () => {
+    const on = full();
+    stage.classList.toggle("full", overPage);
+    fullButton.setAttribute("aria-pressed", String(on));
+    fullButton.setAttribute(
+      "aria-label",
+      host.text()(on ? "live.fullExit" : "live.full"),
+    );
+  };
+  /** Shows the stage over the whole screen, or ends it. */
+  const setFull = (on: boolean) => {
+    if (on === full()) {
+      return;
+    }
+    if (!on) {
+      overPage = false;
+      if (document.fullscreenElement === stage) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+    } else if (
+      typeof stage.requestFullscreen === "function" &&
+      document.fullscreenEnabled
+    ) {
+      void stage.requestFullscreen().catch(() => {
+        overPage = true;
+        showFull();
+      });
+    } else {
+      overPage = true;
+    }
+    showFull();
+  };
+  fullButton.addEventListener("click", () => setFull(!full()));
+  document.addEventListener("fullscreenchange", showFull);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      setFull(false);
+    }
+  });
 
   let state: PhoneLiveState | null = null;
   let tabShown = false;
@@ -581,6 +651,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
         state?.camera === "near",
       ),
     );
+    zoom.refresh();
   };
   video.addEventListener("loadedmetadata", turn);
   video.addEventListener("resize", turn);
@@ -632,6 +703,7 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     startButton.hidden = !start;
     video.hidden = mode === "jpeg";
     still.hidden = mode !== "jpeg" || !playing;
+    zoom.refresh();
     badge.hidden = noteText !== null;
     showFps();
     const way = pipWay(pipFeatures(), mode);
@@ -814,6 +886,9 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
         );
       }
       $<HTMLElement>(".live-badge b").textContent = text("live.mark");
+      levelButton.setAttribute("aria-label", text("live.zoomFit"));
+      levelButton.textContent = zoomText(zoom.zoom(), language());
+      showFull();
       $<HTMLElement>(".live-again span").textContent = text("live.again");
       $<HTMLElement>(".live-start span").textContent = text("phone.liveStart");
       $<HTMLElement>(".live-pip span").textContent = text("phone.livePip");
@@ -881,6 +956,10 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     },
     shown(on) {
       tabShown = on;
+      // Another tab ends the full screen of the picture, which would cover it.
+      if (!on) {
+        setFull(false);
+      }
       sync();
     },
     open() {

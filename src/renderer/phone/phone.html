@@ -137,6 +137,7 @@
     <section id="canvas" class="panel" role="tabpanel" hidden>
       <button type="button" class="ask" hidden></button>
       <svg id="drawing" class="drawing-view" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" role="img" aria-label="Canvas"></svg>
+      <div class="plate-names" aria-hidden="true"></div>
       <div class="canvas-tools">
         <button type="button" data-act="bed-photo" aria-label="Photo of the bed" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -188,10 +189,27 @@
           <span>Close-up</span>
         </button>
       </fieldset>
+      <!-- The picture zooms by two fingers, moves by one and fits by a double tap; the
+           button in its corner shows it over the whole screen and closes it again. -->
       <div class="live-stage" data-state="off">
-        <video class="live-video" playsinline muted autoplay autopictureinpicture></video>
-        <img class="live-still" alt="" hidden />
+        <div class="live-zoom">
+          <video class="live-video" playsinline muted autoplay autopictureinpicture></video>
+          <img class="live-still" alt="" hidden />
+        </div>
         <span class="live-badge" hidden><b>LIVE</b><span class="live-fps"></span></span>
+        <button type="button" class="live-level" aria-label="Fit the picture" hidden>1×</button>
+        <button type="button" class="live-full" aria-pressed="false" aria-label="Full screen">
+          <svg class="live-full-open" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+            <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
+          <svg class="live-full-close" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
         <div class="live-message" hidden>
           <p class="live-note" role="status"></p>
           <button type="button" class="live-again" hidden>
