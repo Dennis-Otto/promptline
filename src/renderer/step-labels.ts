@@ -401,6 +401,8 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
   [/^Insert (.+)$/, (a) => `${a} einfügen`],
   [/^Start (\d) variants$/, (a) => `${a} Varianten beginnen`],
   [/^Put into variant ([ABC])$/, (a) => `In Variante ${a} legen`],
+  [/^Put (.+) on (.+)$/, (a, b) => `${a} auf ${b} legen`],
+  [/^Cut (.+) to (.+)$/, (a, b) => `${a} auf ${b} zuschneiden`],
   [/^Take variant ([ABC])$/, (a) => `Variante ${a} nehmen`],
   [/^Write (.+)$/, (a) => `${a} schreiben`],
   [/^Crop (.+)$/, (a) => `${a} zuschneiden`],

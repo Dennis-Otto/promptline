@@ -318,6 +318,58 @@ export interface Picture extends Common {
   readonly generated?: Generated;
   /** Where the picture is a depth map: the picture that it was made from, and how. */
   readonly depth?: DepthOf;
+  /**
+   * The part or the shape whose outline the picture is cut to, by the id that
+   * list_parts gives or the id of the object, as put_picture_on_part cut it: clear
+   * outside it, so that nothing of it reaches the parts beside it.
+   */
+  readonly clip?: string;
+}
+
+/** The longest name of what a picture is cut to. */
+export const MAX_CLIP = 200;
+
+/** Why what a picture is cut to is wrong, or null for one that is right. */
+export function clipProblem(clip: unknown): string | null {
+  return typeof clip === "string" && clip.length > 0 && clip.length <= MAX_CLIP
+    ? null
+    : `it names a part or a shape in at most ${MAX_CLIP} characters`;
+}
+
+/**
+ * Where a picture that the picture model drew from a picture of a part lies over that
+ * part, in mm from the top left corner of the part's box: the margin round the part
+ * that it drew too, and the size of the part's box when it was drawn, which says
+ * whether the part is still the same.
+ */
+export interface Frame {
+  /** The part, by the id that list_parts gives, or the object or group it shows. */
+  readonly part: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly box: { readonly width: number; readonly height: number };
+}
+
+/** Why the frame of a picture is wrong, or null for one that is right. */
+export function frameProblem(frame: unknown): string | null {
+  const raw = (frame ?? {}) as Record<string, unknown>;
+  const box = (raw.box ?? {}) as Record<string, unknown>;
+  const length = (value: unknown, positive: boolean) =>
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Math.abs(value) <= 100_000 &&
+    (!positive || value > 0);
+  return clipProblem(raw.part) === null &&
+    length(raw.x, false) &&
+    length(raw.y, false) &&
+    length(raw.width, true) &&
+    length(raw.height, true) &&
+    length(box.width, true) &&
+    length(box.height, true)
+    ? null
+    : "it names a part, where the picture lies from the corner of its box and how large, and the size of that box, in mm";
 }
 
 /** How a depth map is made: here on the computer by Depth Anything, or by the picture model. */
@@ -352,6 +404,8 @@ export interface Generated {
   /** The provider, such as chatgpt for Codex with the plan of the user, or openai. */
   readonly provider: string;
   readonly model?: string;
+  /** Where it lies over the part that it was drawn from a picture of, if it was. */
+  readonly frame?: Frame;
 }
 
 /** Why the request of a generated picture is wrong, else null. */
@@ -362,9 +416,10 @@ export function generatedProblem(generated: unknown): string | null {
     typeof raw.provider === "string" &&
     /^[a-z0-9-]{1,40}$/.test(raw.provider) &&
     (raw.model === undefined ||
-      (typeof raw.model === "string" && raw.model.length <= 80))
+      (typeof raw.model === "string" && raw.model.length <= 80)) &&
+    (raw.frame === undefined || frameProblem(raw.frame) === null)
     ? null
-    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, and a model of at most 80 characters";
+    : "it has a prompt of at most 4000 characters, a provider such as chatgpt, a model of at most 80 characters, and where it lies over its part";
 }
 
 export type DrawObject = Rect | Ellipse | Path | Text | Picture;
@@ -1100,6 +1155,14 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `What the depth map ${what} was made from is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.clip !== undefined) {
+        const problem = clipProblem(object.clip);
+        if (problem) {
+          throw new DocumentError(
+            `What ${what} is cut to is wrong: ${problem}.`,
           );
         }
       }

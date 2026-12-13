@@ -12,6 +12,7 @@ import type { Topper, TopperText } from "./document/letters.ts";
 import type { Material } from "./document/materials.ts";
 import type { DepthMethod, Document } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
+import type { Point } from "./document/path-data.ts";
 import type { Stamp } from "./document/stamp.ts";
 import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
 
@@ -82,6 +83,19 @@ export type GeometryRequest =
       readonly tolerance: number;
       /** How many times larger the picture is made first, 1 to 4. */
       readonly upscale: number;
+    }
+  | {
+      /**
+       * The one picture cut to the closed outlines of a part or a shape, in mm on the
+       * artboard, filled even-odd: clear outside them, engraved again where it was
+       * engraved.
+       */
+      readonly kind: "clip";
+      readonly ids: readonly string[];
+      readonly loops: readonly (readonly Point[])[];
+      /** The part or the shape, by its id, and its name, which the step names. */
+      readonly part: string;
+      readonly name: string;
     }
   | {
       /**

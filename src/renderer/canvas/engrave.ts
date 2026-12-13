@@ -6,6 +6,7 @@
  */
 
 import { clearedBackground } from "../../shared/document/background.ts";
+import { clipPixels, pictureLoops } from "../../shared/document/clip.ts";
 import {
   type Area,
   compareArea,
@@ -39,6 +40,7 @@ import type {
   Id,
   Picture,
 } from "../../shared/document/model.ts";
+import type { Point } from "../../shared/document/path-data.ts";
 import {
   traceColors,
   traceDrawing,
@@ -241,6 +243,35 @@ export function clearedPicture(
     ? engravedUrl(kit, cleared.rgba, made.width, made.height)
     : null;
   return cleared && src ? { src, share: cleared.share } : null;
+}
+
+/**
+ * A picture as it came cut to closed outlines in mm on the artboard, filled even-odd,
+ * at its own pixels: clear outside them, as a data URL of PNG, and how many of its
+ * pixels show something still; null where CanvasKit can't, or the picture is flat.
+ */
+export function clippedPicture(
+  kit: Kit,
+  picture: Picture,
+  loops: readonly (readonly Point[])[],
+): { src: string; shown: number } | null {
+  let own = { width: 1, height: 1 };
+  const pixels = picturePixels(
+    kit,
+    picture,
+    (size) => {
+      own = size;
+      return size;
+    },
+    false,
+  );
+  const inPicture = pixels && pictureLoops(picture, loops, own);
+  if (!(pixels && inPicture)) {
+    return null;
+  }
+  const made = clipPixels(pixels, own.width, own.height, inPicture);
+  const src = engravedUrl(kit, made.rgba, own.width, own.height);
+  return src ? { src, shown: made.shown } : null;
 }
 
 /** A size scaled down evenly until it is at most `longest` either way and has at most MAX_RASTER_PIXELS. */

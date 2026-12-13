@@ -210,10 +210,11 @@ describe("pictures that Codex makes for the agent", () => {
         ],
       },
     ]);
+    // A shape is drawn by the window as a picture of a part, which this client lacks.
     await assert.rejects(
       async () =>
         run(generating, "generate_pictures", { prompt: "x", from: ["Frame"] }),
-      /Frame is no picture/,
+      /draws the part as a picture/,
     );
     await assert.rejects(
       async () =>

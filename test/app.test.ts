@@ -2282,6 +2282,27 @@ describe("the chat of the app", () => {
       Object.keys(options?.history.document.objects ?? {}).length,
       before + 1,
     );
+    // A picture drawn for a part goes onto that part, cut by the window, which
+    // still loads here: it stays in the chat alone.
+    await options?.generate?.("metal", 1, [], {
+      frame: {
+        part: "frame",
+        x: -2,
+        y: -2,
+        width: 24,
+        height: 24,
+        box: { width: 20, height: 20 },
+      },
+      shape: "square",
+    });
+    assert.equal(await pick(picture, true), true);
+    assert.equal(
+      Object.keys(options?.history.document.objects ?? {}).length,
+      before + 1,
+    );
+    // The pictures that the tools show the agent are kept as files of the chat.
+    const kept = options?.keep?.(new Uint8Array([1]), "image/png") ?? "";
+    assert.equal(path.basename(kept), "picture-1.png");
     // An assembly guide as a PDF in the chat, which its card downloads and opens.
     const asked = Date.now();
     const guide =
