@@ -57,8 +57,14 @@ export function zoomable(
   let zoom: Zoom = FIT;
   let shape = options.picture();
   let size: Size = { width: frame.clientWidth, height: frame.clientHeight };
+  // A picture without a size for a moment, as while its video starts again, keeps the
+  // shape it had, and with it the zoom.
+  const picture = (): Size => {
+    const now = options.picture();
+    return now.width > 0 && now.height > 0 ? now : shape;
+  };
   const geometry = (of: Size = size): Frame =>
-    (options.frame ?? frameOf)(of, options.picture());
+    (options.frame ?? frameOf)(of, picture());
   const show = (next: Zoom) => {
     if (next.scale === zoom.scale && next.x === zoom.x && next.y === zoom.y) {
       return;
@@ -147,7 +153,7 @@ export function zoomable(
     fit: () => show(FIT),
     step: (direction) => show(stepZoom(zoom, direction, geometry())),
     refresh() {
-      const now = options.picture();
+      const now = picture();
       if (!sameShape(now, shape)) {
         shape = now;
         show(FIT);
