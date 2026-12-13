@@ -280,6 +280,82 @@ describe("the pictures that a phone loads", () => {
     assert.equal(pictures.get("other", log, false), null);
   });
 
+  it("name the picture that a sketch marks up, as the agent knows it", () => {
+    const pictures = new ChatPictures(read, () => null);
+    pictures.add("sent", "/sent/b.jpg");
+    const marked: ChatLog = {
+      session: null,
+      entries: [
+        ...log.entries,
+        {
+          type: "user",
+          prompt: "Like this",
+          chips: [
+            { name: "Lid.jpg", key: "sent" },
+            { name: "Old.jpg", key: "old" },
+            { name: "plan.pdf" },
+          ],
+        },
+        {
+          type: "views",
+          title: "From the front",
+          pictures: [{ path: "/solid/front.gif", key: "front" }],
+        },
+      ],
+    };
+    assert.deepEqual(pictures.named({ key: "bare" }, marked), {
+      kind: "generated",
+      key: "bare",
+      path: "/codex/bare.png",
+      number: { at: 3, of: 3 },
+    });
+    assert.deepEqual(pictures.named({ path: "/codex/a.png" }, marked), {
+      kind: "generated",
+      key: "a",
+      path: "/codex/a.png",
+      number: { at: 1, of: 3 },
+    });
+    assert.deepEqual(
+      pictures.named(
+        { path: "/solid/front.gif", still: { at: 2, of: 9 } },
+        marked,
+      ),
+      {
+        kind: "view",
+        key: "front",
+        path: "/solid/front.gif",
+        title: "From the front",
+      },
+    );
+    assert.deepEqual(pictures.named({ key: chatPictureKey(PNG) }, marked), {
+      kind: "chosen",
+      key: chatPictureKey(PNG),
+    });
+    // A photo that the user sent, by its file while the app has it.
+    assert.deepEqual(pictures.named({ key: "sent" }, marked), {
+      kind: "photo",
+      key: "sent",
+      name: "Lid.jpg",
+      path: "/sent/b.jpg",
+    });
+    assert.deepEqual(pictures.named({ key: "old" }, marked), {
+      kind: "photo",
+      key: "old",
+      name: "Old.jpg",
+    });
+    // One that the chat no longer shows: by its key alone, never by a file it names.
+    assert.deepEqual(pictures.named({ key: "nowhere" }, marked), {
+      kind: "unknown",
+      key: "nowhere",
+    });
+    assert.deepEqual(pictures.named({ path: "/elsewhere.png" }, marked), {
+      kind: "unknown",
+    });
+    // The photo of the bed is no picture of the chat, and no picture is none.
+    assert.equal(pictures.named({ bed: true }, marked), undefined);
+    assert.equal(pictures.named(undefined, marked), undefined);
+  });
+
   it("come small: the preview of a slideshow as it is, any other made once", () => {
     let made = 0;
     const pictures = new ChatPictures(read, (bytes) => {

@@ -103,16 +103,17 @@ describe("the pointers that Promptline draws", () => {
     assert.ok(parts(sketchCursor("pen", "#1d1d1f", 1000, 1)).width <= 127);
   });
 
-  it("shows the eraser as a ring of what it takes away, and the shapes as the crosshair", () => {
+  it("shows the eraser as a ring of what it takes away, the text as the I-beam, and the shapes as the crosshair", () => {
     const eraser = parts(sketchCursor("eraser", "#1d1d1f", 8, 1));
     assert.match(eraser.svg, /r='16' fill='none' stroke='#ffffff'/);
     assert.match(eraser.svg, /r='16' fill='none' stroke='#1d1d1f'/);
     assert.deepEqual([eraser.width, eraser.x], [37, 18]);
     assert.ok(parts(sketchCursor("eraser", "#1d1d1f", 100, 1)).width <= 127);
     assert.match(sketchCursor("eraser", "#1d1d1f", 2, 0), /r='1'/);
-    for (const tool of ["line", "rect", "ellipse"] as const) {
+    for (const tool of ["line", "rect", "ellipse", "dimension"] as const) {
       assert.equal(sketchCursor(tool, "#ff3b30", 4, 1), crosshairCursor());
     }
+    assert.equal(sketchCursor("text", "#ff3b30", 4, 1), textCursor());
   });
 });
 

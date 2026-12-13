@@ -2490,15 +2490,37 @@ describe("the chat of the app", () => {
           { name: "Sketch.png", data: png, sketch: { frame } },
           { name: "Sketch.png", data: png, sketch: { frame: null } },
           { name: "photo.png", data: png },
+          // A mark-up of a picture of the chat, with a dimension written on it.
+          {
+            name: "Mark.png",
+            data: png,
+            sketch: {
+              frame: null,
+              picture: { key: "k-1" },
+              marks: [
+                {
+                  kind: "dimension",
+                  value: "30 mm",
+                  from: { x: 0, y: 0 },
+                  to: { x: 60, y: 0 },
+                  color: "red",
+                },
+              ],
+            },
+          },
         ],
       ] as never[]),
     );
     const prompt = runs[0]?.prompt ?? "";
     assert.ok(
       prompt.startsWith(
-        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n\nThe user drew these sketches by hand",
+        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n- /agent/attachments/1/Mark.png\n\nThe user drew these sketches by hand",
       ),
       prompt,
+    );
+    assert.match(
+      prompt,
+      /Mark\.png: a mark-up of a picture of the chat \(its key in the chat: k-1\): drawn over that picture.*\n {2}Written on it by the user, in pixels of the sketch from its top left:\n {2}- dimension "30 mm" in red, from pixel 0, 0 \(0 % from the left, 0 % from the top\) to pixel 60, 0 \(10 % from the left, 0 % from the top\), 60 pixels long as drawn/,
     );
     assert.match(
       prompt,

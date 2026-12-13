@@ -86,8 +86,9 @@ export function textCursor(): string {
  * The pointer of the pad of a sketch: for its tool, the colour and the width of its
  * pen in pixels of the picture, and how many pixels of the page a pixel of the picture
  * takes. The pen shows a dot of its colour and width in a white ring and a dark one,
- * which show it on any paper; the eraser a ring as large as what it takes away; a line,
- * a rectangle and an ellipse the crosshair.
+ * which show it on any paper; the eraser a ring as large as what it takes away; the
+ * text the I-beam of the canvas; a line, a rectangle, an ellipse and a dimension the
+ * crosshair.
  */
 export function sketchCursor(
   tool: SketchTool,
@@ -119,5 +120,5 @@ export function sketchCursor(
     const size = oddAbove(2 * radius + 4);
     return pointer(ring(size / 2, radius), size, size, "crosshair");
   }
-  return crosshairCursor();
+  return tool === "text" ? textCursor() : crosshairCursor();
 }
