@@ -587,6 +587,31 @@ describe("a picture put on a part", () => {
     assert.deepEqual([laid.width, laid.height], [361.6, 180.8]);
   });
 
+  it("cuts a picture to a group of closed shapes, by the group's name", async () => {
+    const { space, chat, asked } = onParts();
+    space.history.commit({
+      label: "Group",
+      author: { kind: "user" },
+      operations: [
+        { type: "add-group", group: { id: "badge", name: "Badge" } },
+        { type: "update-object", id: "star", patch: { group: "badge" } },
+        { type: "update-object", id: "circle", patch: { group: "badge" } },
+      ],
+    });
+    const put = (await run(space, "put_picture_on_part", {
+      picture: chat,
+      part: "Badge",
+      engrave: false,
+    })) as Record<string, unknown>;
+    assert.equal(put.part, "Badge");
+    const request = asked.at(-1)?.request as Extract<
+      GeometryRequest,
+      { kind: "clip" }
+    >;
+    assert.equal(request.name, "Badge");
+    assert.ok(request.loops.length >= 2);
+  });
+
   it("refuses what it can't cut, and says why", async () => {
     const { space, chat } = onParts();
     await assert.rejects(

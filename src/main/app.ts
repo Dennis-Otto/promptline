@@ -1640,9 +1640,9 @@ export function startApp(
         if (place === true && frame) {
           const tool = TOOLS.find(
             (each) => each.name === "put_picture_on_part",
-          );
+          ) as (typeof TOOLS)[number];
           try {
-            await tool?.run(
+            await tool.run(
               {
                 history,
                 client: "Promptline",
