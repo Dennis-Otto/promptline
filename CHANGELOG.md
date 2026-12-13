@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.25.0](https://github.com/Dennis-Otto/promptline/compare/v1.24.1...v1.25.0) (2026-12-13)
+
+### Features
+
+- **PDF and Illustrator files as vectors.** A PDF, or an Illustrator file saved with *Create PDF Compatible File*, comes in as lines and curves true to size, by *Import*, dropped onto the canvas or pasted: a layer for each colour, its pictures where they lie, and each further page on a plate of its own. Text comes in as outlines where the PDF holds its font; text in a font that it only names stays out, and Promptline names it, as it names what it changed, such as dashed lines drawn solid. In the chat, the agent places a PDF that you send the same way, true to size or at the size you ask for, and the export to xTool Studio keeps the sizes and the layers.
+- **Draw on a picture of the chat.** **Draw on It** under a picture shown large, in **Pictures and PDFs** of the window or in the viewer of the phone, opens the pad of a sketch over that picture: a picture that the agent made, a view of the 3D model, a photo, of an animation the frame that showed. The list of the pad offers the newest pictures of the chat and the photo of the bed too. The agent learns which picture you marked up, by its key in the chat, and takes your marks as a change of it, such as "make this thicker here", never as a drawing to trace.
+- **Texts and dimensions in a sketch.** The pad has a text tool, a click and a few words in the colour of the pen, and a dimension tool, a line with arrowheads and its value, such as *30 mm*, which over the drawing offers the length drawn. The agent reads each text and dimension as a line of its own, over the drawing with its place in mm, so it takes the size you mean, not the size you drew. The eraser and **Undo** work on them, and both tools work on the phone.
+
 ## [1.24.1](https://github.com/Dennis-Otto/promptline/compare/v1.24.0...v1.24.1) (2026-12-13)
 
 ### Bug fixes
