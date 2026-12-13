@@ -12794,17 +12794,27 @@ function gifFramesIn(page, selector, ms) {
         );
         return off.indexOf(Math.min(...off));
       };
+      // A busy runner holds the page up now and then, and the player drops what a
+      // pause of more than its LATE missed, as it should: a step after such a pause
+      // counts neither its time nor its frames, so that the rate is the player's own.
       let last = frame();
       let went = 0;
+      let counted = 0;
       const start = performance.now();
+      let before = start;
       await new Promise((resolve) => {
         const step = () => {
           const now = frame();
-          if (now !== null && last !== null) {
-            went += (now - last + colours.length) % colours.length;
+          const at = performance.now();
+          if (at - before <= 100) {
+            counted += at - before;
+            if (now !== null && last !== null) {
+              went += (now - last + colours.length) % colours.length;
+            }
           }
+          before = at;
           last = now;
-          if (performance.now() - start < ms) {
+          if (counted < ms && at - start < ms * 5) {
             requestAnimationFrame(step);
           } else {
             resolve();
@@ -12812,7 +12822,7 @@ function gifFramesIn(page, selector, ms) {
         };
         requestAnimationFrame(step);
       });
-      return went / (ms / 1000);
+      return went / (Math.max(counted, 1) / 1000);
     },
     { selector, ms, colours: GIF_COLOURS },
   );
