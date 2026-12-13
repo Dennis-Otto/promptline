@@ -9,11 +9,13 @@ requests when there is none.
 
 ## [1.21.1](https://github.com/Dennis-Otto/promptline/compare/v1.21.0...v1.21.1) (2026-12-13)
 
-
 ### Bug fixes
 
-* the chat stays at its newest message when a turn ends, and the pictures come out the same each run ([#429](https://github.com/Dennis-Otto/promptline/issues/429)) ([1888d9a](https://github.com/Dennis-Otto/promptline/commit/1888d9a8cbff4e07d5cb85cdbfa22a728ff94f0f))
-* the grid on every plate and on the place of each variant ([#426](https://github.com/Dennis-Otto/promptline/issues/426)) ([6d9e36b](https://github.com/Dennis-Otto/promptline/commit/6d9e36b2d02418fec8b893d9534ed2dc9d171eb4))
+- **The chat stays at its newest message when a turn ends.** As the agent finished, the answers to send next showed below the chat in the same moment as its last row, and the chat could stop a few pixels short of its end and no longer follow the next messages until you scrolled down. It now stays at its end. The pictures of the README and the website come out the same from run to run as well, so the screenshot bot proposes new ones only when the app changed.
+
+### Fixed
+
+- **The grid on every plate.** The grid of the canvas showed only on the first plate, the artboard itself. Now it lies on each further plate and on the place of each variant beside the artboard as well, in the same sharp lines that follow the zoom. Only the lines that the window shows are drawn, so that many plates at a close zoom stay fast.
 
 ## [1.21.0](https://github.com/Dennis-Otto/promptline/compare/v1.20.0...v1.21.0) (2026-12-13)
 
