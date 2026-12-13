@@ -193,11 +193,11 @@ describe("the page of an assembly guide", () => {
       {
         text: "Stecke die Stifte B in die Löcher von A.\nDrücke fest.",
         parts: ["A", "B", "X"],
-        picture: PICTURE,
+        pictures: [PICTURE, PICTURE],
         tip: "Ein Tropfen Leim genügt.",
         warning: "Nicht <zu> fest drücken.",
       },
-      { text: "Lass es trocknen.", parts: [] },
+      { text: "Lass es trocknen.", parts: [], pictures: [] },
     ],
     finish: "Fertig zum Gebrauch.",
   };
@@ -233,8 +233,8 @@ describe("the page of an assembly guide", () => {
       /<div class="part"><div class="head"><span class="letter">B<\/span><span class="count">4×<\/span><\/div><div class="shape"><svg[\s\S]*?<\/svg><\/div><div class="name">Peg &lt;small&gt;<\/div><div class="size">5\.3 × 8 mm<\/div><\/div>/,
     );
     assert.match(html, /<div class="size">120 × 80 mm<\/div>/);
-    // A step: its number, its words with their lines, its parts known, its picture,
-    // its tip and its caution.
+    // A step: its number, its words with their lines, its parts known, its pictures
+    // side by side, its tip and its caution.
     assert.match(
       html,
       /<div class="step"><div class="number">1<\/div><div><h3>Schritt 1<\/h3><p>Stecke die Stifte B in die Löcher von A\.<br>Drücke fest\.<\/p><div class="uses"><div class="use"><span class="letter">A<\/span>/,
@@ -243,7 +243,7 @@ describe("the page of an assembly guide", () => {
     assert.doesNotMatch(html, /class="letter">X</);
     assert.match(
       html,
-      /<div class="picture"><img src="data:image\/png;base64,iVBORw0KGgo=" alt=""><\/div><div class="note tip"><b>Tipp<\/b><span>Ein Tropfen Leim genügt\.<\/span><\/div><div class="note warning"><b>Achtung<\/b><span>Nicht &lt;zu&gt; fest drücken\.<\/span><\/div>/,
+      /<div class="pictures"><div class="picture"><img src="data:image\/png;base64,iVBORw0KGgo=" alt=""><\/div><div class="picture"><img src="data:image\/png;base64,iVBORw0KGgo=" alt=""><\/div><\/div><div class="note tip"><b>Tipp<\/b><span>Ein Tropfen Leim genügt\.<\/span><\/div><div class="note warning"><b>Achtung<\/b><span>Nicht &lt;zu&gt; fest drücken\.<\/span><\/div>/,
     );
     assert.match(
       html,
@@ -257,7 +257,7 @@ describe("the page of an assembly guide", () => {
       tools: [],
       cover: { svg: "<svg></svg>" },
       parts: parts.slice(0, 1),
-      steps: [{ text: "Sand it.", parts: [] }],
+      steps: [{ text: "Sand it.", parts: [], pictures: [] }],
     };
     const html = guideHtml(plain, en);
     assert.match(
@@ -313,8 +313,8 @@ describe("the chat tool make_assembly_guide", () => {
       language: "de",
       picture: photo,
       steps: [
-        { text: "Leg A hin.", parts: ["A"], picture: photo, tip: "Gerade." },
-        { text: "Steck B ein.", parts: ["B"] },
+        { text: "Leg A hin.", parts: ["A"], pictures: [photo], tip: "Gerade." },
+        { text: "Steck B ein.", parts: ["B"], pictures: [photo, photo] },
       ],
     } as never);
     assert.deepEqual(made, {
@@ -327,8 +327,30 @@ describe("the chat tool make_assembly_guide", () => {
     assert.match(pages[0]?.html ?? "", /<h3>Schritt 1<\/h3>/);
     assert.equal(
       pages[0]?.html.match(/<img src="data:image\/png;base64,/g)?.length,
-      2,
+      4,
     );
+  });
+
+  it("refuses a step without a picture, as the user wants one or more in each", async () => {
+    assert.ok(tool);
+    const { workspace, pages } = space(design);
+    await assert.rejects(
+      async () =>
+        await tool.run(workspace, {
+          title: "Box",
+          steps: [
+            { text: "Leg A hin.", pictures: [photo] },
+            { text: "Steck B ein.", pictures: [] },
+            { text: "Fertig." },
+          ],
+        } as never),
+      {
+        name: "DocumentError",
+        message:
+          "Step 2, 3 has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.",
+      },
+    );
+    assert.deepEqual(pages, []);
   });
 
   it("shows the whole design on the cover without a picture, and none for an empty one", async () => {
@@ -336,16 +358,19 @@ describe("the chat tool make_assembly_guide", () => {
     const { workspace, pages } = space(design);
     await tool.run(workspace, {
       title: "Box",
-      steps: [{ text: "Sand it." }],
+      steps: [{ text: "Sand it.", pictures: [photo] }],
     } as never);
     assert.match(pages[0]?.html ?? "", /<div class="picture"><svg /);
     assert.match(pages[0]?.html ?? "", /<h3>Step 1<\/h3>/);
     const empty = space(createDocument());
     await tool.run(empty.workspace, {
       title: "Nothing",
-      steps: [{ text: "Wait." }],
+      steps: [{ text: "Wait.", pictures: [photo] }],
     } as never);
-    assert.doesNotMatch(empty.pages[0]?.html ?? "", /class="picture"/);
+    assert.doesNotMatch(
+      empty.pages[0]?.html ?? "",
+      /<\/h1><div class="picture">/,
+    );
   });
 
   it("refuses letters that the guide hasn't, and a client that saves no PDF", async () => {

@@ -12,6 +12,7 @@ import type { CapturedView } from "../src/main/solidcraft/views.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { type BuildProblem, problemText } from "../src/shared/solid/check.ts";
 import {
   assembledBox,
   BOX_PARTS,
@@ -20,14 +21,17 @@ import {
 } from "./solidcraft-fakes.ts";
 
 /** What a build of the box gave: Lid refused, a problem of the check, a picture or none. */
-function built(picture: Uint8Array | null): BuildResult {
+function built(
+  picture: Uint8Array | null,
+  problems: readonly BuildProblem[] = [{ kind: "body-missing", part: "Lid" }],
+): BuildResult {
   return {
     parts: 2,
     thickness: 3,
     assembled: true,
     file: "/projects/Box.sc",
     refused: [{ part: "Lid", why: "The sketch doesn't close." }],
-    problems: [{ kind: "body-missing", part: "Lid" }],
+    problems,
     picture,
     views: [],
     joints: ["Lid"],
@@ -52,7 +56,11 @@ function workspace(
     picture?: Uint8Array | null;
     rebuilt?: boolean;
     read?: ReadBack;
+    /** The problems of each new build, and the still of each view, in turn. */
+    problems?: (readonly BuildProblem[])[];
+    stills?: string[];
   } | null = {},
+  more: Partial<Workspace> = {},
 ) {
   const asked: unknown[][] = [];
   const space: Workspace = {
@@ -64,15 +72,17 @@ function workspace(
           solidcraft: {
             build: async (shown: Document) => {
               asked.push(["build", shown]);
-              return built(solid.picture ?? null);
+              return built(solid.picture ?? null, solid.problems?.shift());
             },
             view: async (shown: Document, ask: ViewAsk, title: string) => {
               asked.push(["view", shown, ask, title]);
               return {
                 view: VIEW,
-                built: solid.rebuilt ? built(null) : null,
+                built: solid.rebuilt
+                  ? built(null, solid.problems?.shift())
+                  : null,
                 file: "/tmp/view/view.gif",
-                still: "/tmp/view/still.jpg",
+                still: solid.stills?.shift() ?? "/tmp/view/still.jpg",
               };
             },
             readBack: async (shown: Document) => {
@@ -82,6 +92,7 @@ function workspace(
           },
         }
       : {}),
+    ...more,
   };
   const call = (name: string, args: Record<string, unknown> = {}) => {
     const tool = TOOLS.find((each) => each.name === name);
@@ -651,6 +662,7 @@ describe("the model in SolidCraft, from the chat", () => {
         seconds: 3,
         upTo: 2,
         focus: [],
+        pictures: true,
       },
       "Der Deckel öffnet sich",
     ]);
@@ -672,6 +684,7 @@ describe("the model in SolidCraft, from the chat", () => {
       seconds: null,
       upTo: null,
       focus: [],
+      pictures: true,
     });
   });
 
@@ -732,6 +745,279 @@ describe("the model in SolidCraft, from the chat", () => {
     ]) {
       assert.match(REFUSED[name] ?? "", /call it on its own/);
     }
+  });
+});
+
+describe("the engravings and parts of the 3D pictures, from the chat", () => {
+  it("refuses a build and a view while layers that the agent hid itself stay hidden", async () => {
+    const { space, call } = workspace(assembledBox(), { rebuilt: true });
+    // The agent hides the layer of the engravings for clearer views.
+    await call("update_layer", { id: "engrave", visible: false });
+    for (const tool of ["show_3d", "build_in_solidcraft"]) {
+      await assert.rejects(call(tool, { title: "Fertig" }), {
+        name: "DocumentError",
+        message:
+          "You hid the layers Engrave (engrave) yourself, so the model and its pictures would lack what they engrave, as the laser's job would: the user wants the engravings and pictures on the 3D model, in its views and in a guide. Show them again with update_layer first; never hide a layer for the model or its views. Only where the user asked in so many words for views without the engravings, give show_3d their words in bare: the view leaves them out, and the design stays as it is.",
+      });
+    }
+    // Shown again, the views go on.
+    await call("update_layer", { id: "engrave", visible: true });
+    assert.equal(
+      (await call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+    // A layer that the user hid stays the user's, out of the laser's job and the model.
+    space.history.commit({
+      label: "Hide the engravings",
+      author: { kind: "user" },
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { visible: false } },
+      ],
+    });
+    assert.equal(
+      (await call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+    await call("build_in_solidcraft");
+  });
+
+  it("refuses a guide whose 3D pictures show a model that lacks parts or the back of one", async () => {
+    const png = new Uint8Array(24);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    new DataView(png.buffer).setUint32(16, 60);
+    new DataView(png.buffer).setUint32(20, 40);
+    const guides: string[] = [];
+    const lacking: BuildProblem[] = [
+      {
+        kind: "parts-missing",
+        plate: 2,
+        plateName: "Lock parts",
+        count: 1,
+        parts: "Hook",
+      },
+      { kind: "body-missing", part: "Lid" },
+    ];
+    const hidden: BuildProblem = {
+      kind: "layer-hidden",
+      layer: "Pictures",
+      count: 2,
+    };
+    const { call } = workspace(
+      assembledBox(),
+      {
+        rebuilt: true,
+        problems: [lacking, [hidden]],
+        stills: [
+          "/tmp/guide-1/still.jpg",
+          "/tmp/guide-2/still.jpg",
+          "/tmp/guide-3/still.jpg",
+        ],
+      },
+      {
+        attachment: () => png,
+        offerGuide: async (_html, name) => {
+          guides.push(name);
+          return `/chat/guides/${name}`;
+        },
+      },
+    );
+    const photo = "/chat/5/Photo.png";
+    const guide = (pictures: { cover?: string; step?: string }) =>
+      call("make_assembly_guide", {
+        title: "Box",
+        ...(pictures.cover ? { picture: pictures.cover } : {}),
+        steps: [
+          {
+            text: "Glue the hook into the lid.",
+            pictures: [photo, ...(pictures.step ? [pictures.step] : [])],
+          },
+        ],
+      });
+    await call("show_3d", { title: "Step 1", parts: 1 });
+    const refusal = {
+      name: "DocumentError",
+      message: `The 3D pictures of the guide show a model that lacks what the user makes, as the check of its build says: ${problemText(lacking[0] as BuildProblem, textOf("en"))} Mend it first: place_parts places each missing part, on the part that it is glued on, or leaves out with why what doesn't belong in the finished piece, such as a test cut or a spare; update_layer shows a hidden layer again; place_parts gives a part the back that the check names. Then take the pictures anew with show_3d.`,
+    };
+    await assert.rejects(guide({ step: "/tmp/guide-1/still.jpg" }), refusal);
+    await assert.rejects(guide({ cover: "/tmp/guide-1/still.jpg" }), refusal);
+    // A picture that isn't a view of the model, such as a photo, says nothing of it.
+    await guide({});
+    // Placed since and built anew, the layer that the user hid stays out rightly.
+    await call("show_3d", { title: "Step 1", parts: 1 });
+    await guide({
+      cover: "/tmp/guide-2/still.jpg",
+      step: "/tmp/guide-2/still.jpg",
+    });
+    assert.deepEqual(guides, ["Box.pdf", "Box.pdf"]);
+  });
+
+  it("waits with views and the guide until each part is placed or left out with why", async () => {
+    const { lid: _lid, ...placed } = BOX_PARTS;
+    const { call, asked } = workspace(
+      { ...assembledBox(null), assembly: { parts: placed } },
+      {},
+      { attachment: () => new Uint8Array(), offerGuide: async () => "" },
+    );
+    const missing = problemText(
+      {
+        kind: "parts-missing",
+        plate: 0,
+        plateName: "1",
+        count: 1,
+        parts: "Lid",
+      },
+      textOf("en"),
+    );
+    const rest = `waits until the model is the whole piece and moves as it does: ${missing} Place each part with place_parts, a part glued on another with on, such as a hook in a lid, a spacer behind a panel or the grip of a slide; leave out with leave_out and why only what doesn't belong in the finished piece, such as a test cut or a spare.`;
+    await assert.rejects(call("show_3d", { title: "Fertig" }), {
+      name: "DocumentError",
+      message: `A view ${rest}`,
+    });
+    await assert.rejects(
+      call("make_assembly_guide", {
+        title: "Box",
+        steps: [{ text: "Done.", pictures: ["/chat/5/Photo.png"] }],
+      }),
+      { name: "DocumentError", message: `The guide ${rest}` },
+    );
+    assert.deepEqual(asked, []);
+    // Left out with why, it stays out rightly.
+    await call("place_parts", {
+      leave_out: [{ id: "lid", why: "Ersatzteil" }],
+    });
+    assert.equal(
+      (await call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+  });
+
+  it("waits with views until each part that moves has a joint that moves it all the way", async () => {
+    // A peg, round, in the hole of the lid at (125, 15), which turns in it.
+    const box = assembledBox();
+    const peg = {
+      ...(box.objects["hinge-1"] as DrawObject),
+      id: "peg",
+      name: "Peg",
+      transform: [1, 0, 0, 1, 250, 100],
+      radiusX: 1.8,
+      radiusY: 1.8,
+    } as DrawObject;
+    const pegged = (joints: NonNullable<Document["assembly"]>): Document => ({
+      ...box,
+      layers: box.layers.map((layer) =>
+        layer.id === "cut"
+          ? { ...layer, objects: [...layer.objects, "peg"] }
+          : layer,
+      ),
+      objects: { ...box.objects, peg },
+      assembly: joints,
+    });
+    const parts = {
+      ...BOX_PARTS,
+      peg: { at: [3.2, 56.8, 46], facing: "up", turn: 0 },
+    } as const;
+    const turning = workspace(pegged({ parts, joints: LID_JOINT }));
+    await assert.rejects(turning.call("show_3d", { title: "Fertig" }), {
+      name: "DocumentError",
+      message: `A view waits until the model is the whole piece and moves as it does: ${problemText({ kind: "turns-free", part: "Peg", base: "Lid" }, textOf("en"))} The user wants everything that moves to move in 3D, all the way: give each part that moves a joint with set_joints, a hinge along the axis of its round hole, all round for a wheel or a disc, and a slide along its slot as far as it goes; glue with on what holds fast, such as a wheel and a lock disc on their axle.`,
+    });
+    // With a hinge that turns it all round, it shows.
+    const turned = workspace(
+      pegged({
+        parts,
+        joints: {
+          ...LID_JOINT,
+          Peg: {
+            kind: "hinge",
+            part: "peg",
+            base: "lid",
+            from: [5, 55, 40],
+            to: [5, 55, 50],
+            min: -180,
+            max: 180,
+          },
+        },
+      }),
+    );
+    assert.equal(
+      (await turned.call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+    // Without a thickness to build with, nothing moves yet.
+    const unknown = workspace({
+      ...pegged({ parts, joints: LID_JOINT }),
+      material: { id: "unknown", name: "Unknown" },
+    });
+    assert.equal(
+      (await unknown.call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+  });
+
+  it("leaves the engravings out of a view only in the words that the user wrote", async () => {
+    const words = "die 3D-Bilder ohne Gravuren";
+    const { call, asked } = workspace(
+      assembledBox(),
+      {},
+      { said: (said) => said === words },
+    );
+    await call("show_3d", { title: "Ohne Gravuren", bare: words });
+    assert.equal((asked[0]?.[2] as ViewAsk | undefined)?.pictures, false);
+    await call("show_3d", { title: "Mit Gravuren" });
+    assert.equal((asked[1]?.[2] as ViewAsk | undefined)?.pictures, true);
+    // Words that the user didn't write, or a client without the chat, leave them in.
+    const refusal = {
+      name: "DocumentError",
+      message:
+        'The user didn\'t write "for a clearer view" in the chat. Views show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for views without them: leave them in, and the design as it is.',
+    };
+    await assert.rejects(
+      call("show_3d", { title: "Klarer", bare: "for a clearer view" }),
+      refusal,
+    );
+    await assert.rejects(
+      workspace(assembledBox()).call("show_3d", {
+        title: "Klarer",
+        bare: "for a clearer view",
+      }),
+      refusal,
+    );
+    assert.equal(asked.length, 2);
+  });
+
+  it("takes the check of the last build for a view that builds nothing anew", async () => {
+    const { call } = workspace(
+      assembledBox(),
+      {
+        problems: [
+          [
+            {
+              kind: "loose-back",
+              plate: 6,
+              plateName: "Lid outside (turned)",
+              count: 2,
+              part: "Lid",
+              id: "lid",
+              x: 10,
+              y: 20,
+            },
+          ],
+        ],
+        stills: ["/tmp/guide-4/still.jpg", "/tmp/guide-5/still.jpg"],
+      },
+      { attachment: () => new Uint8Array(), offerGuide: async () => "" },
+    );
+    // Without a build of its SolidCraft yet, a view knows no problems.
+    await call("show_3d", { title: "Before" });
+    await call("build_in_solidcraft");
+    await call("show_3d", { title: "After" });
+    await assert.rejects(
+      call("make_assembly_guide", {
+        title: "Box",
+        steps: [{ text: "Done.", pictures: ["/tmp/guide-5/still.jpg"] }],
+      }),
+      /lacks what the user makes, as the check of its build says: Plate 7: 2 engravings lie on no built part/,
+    );
   });
 });
 

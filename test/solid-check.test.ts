@@ -7,6 +7,7 @@ import {
   type Placement,
   worldPoint,
 } from "../src/shared/document/assembly.ts";
+import type { Transaction } from "../src/shared/document/history.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { MESSAGES, textOf } from "../src/shared/i18n.ts";
 import {
@@ -21,6 +22,7 @@ import {
   dialMarks,
   faceSides,
   fitProblems,
+  hiddenByAgent,
   hiddenLayers,
   missingParts,
   namedSide,
@@ -29,6 +31,7 @@ import {
   type PlannedPart,
   problemText,
   type StoredCanvas,
+  unplacedParts,
   uprightProblems,
 } from "../src/shared/solid/check.ts";
 import {
@@ -750,6 +753,144 @@ describe("the parts that the build leaves out, and the hidden layers", () => {
   });
 });
 
+describe("the parts that the design places, without a build", () => {
+  it("names the parts cut but neither placed nor left out, none before any is placed", () => {
+    const parts = [
+      { id: "a", plate: 0, name: "Haken" },
+      { id: "b", plate: 0, name: "Boden" },
+    ] as never;
+    const placed = (ids: string[]): Document =>
+      ({
+        ...NAMED,
+        assembly: {
+          parts: Object.fromEntries(ids.map((id) => [id, PLACED.bottom])),
+        },
+      }) as Document;
+    assert.deepEqual(
+      unplacedParts(placed(["b"]), parts).map(
+        (problem) => problem.kind === "parts-missing" && problem.parts,
+      ),
+      ["Haken"],
+    );
+    assert.deepEqual(unplacedParts(placed([]), parts), []);
+    const { assembly: _, ...unassembled } = placed([]);
+    assert.deepEqual(unplacedParts(unassembled, parts), []);
+  });
+});
+
+describe("the layers that the agent hid itself", () => {
+  /** A step that shows or hides layers, by the user or by the agent. */
+  const shown = (
+    by: "user" | "agent",
+    changes: Readonly<Record<string, boolean>>,
+  ): Transaction => ({
+    label: "Show or hide",
+    author:
+      by === "user"
+        ? { kind: "user" }
+        : { kind: "agent", client: "Claude Code" },
+    operations: Object.entries(changes).map(([id, visible]) => ({
+      type: "update-layer",
+      id,
+      patch: { visible },
+    })),
+  });
+  /** The box with its layers of engravings, of helpers and of no process hidden. */
+  const document = (): Document => {
+    const box = NAMED;
+    const first = box.layers[0] as Document["layers"][number];
+    const objects = box.objects;
+    const ids = Object.keys(objects);
+    const helper = {
+      ...(objects[ids[0] as string] as DrawObject),
+      id: "helper",
+      helper: true,
+    } as DrawObject;
+    const plain = {
+      ...(objects[ids[0] as string] as DrawObject),
+      id: "plain",
+      process: "none",
+    } as DrawObject;
+    return {
+      ...box,
+      objects: { ...objects, helper, plain },
+      layers: [
+        ...box.layers,
+        {
+          ...first,
+          id: "pictures",
+          name: "Pictures",
+          visible: false,
+          process: "engrave-raster",
+          objects: [ids[0] as string, "gone"],
+        },
+        {
+          ...first,
+          id: "helpers",
+          name: "Helpers",
+          visible: false,
+          process: "engrave-raster",
+          objects: ["helper", "plain"],
+        },
+        {
+          ...first,
+          id: "none",
+          name: "None",
+          visible: false,
+          process: "none",
+          objects: [ids[0] as string],
+        },
+        {
+          ...first,
+          id: "kept",
+          name: "Kept",
+          visible: false,
+          process: "cut",
+          objects: [ids[0] as string],
+        },
+      ],
+    } as Document;
+  };
+  const names = (steps: readonly Transaction[]) =>
+    hiddenByAgent(document(), steps).map((layer) => layer.name);
+
+  it("names the hidden layers that make something whose last change of showing was the agent's", () => {
+    // Hidden by the agent, then a name changed: still the agent's.
+    assert.deepEqual(
+      names([
+        shown("user", { pictures: true }),
+        shown("agent", { pictures: false, kept: false }),
+        {
+          label: "Rename",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "update-layer",
+              id: "pictures",
+              patch: { name: "Pictures" },
+            },
+          ],
+        },
+      ]),
+      ["Pictures", "Kept"],
+    );
+    // Hidden by the user after the agent, or hidden as the file holds it: the user's.
+    assert.deepEqual(
+      names([
+        shown("agent", { pictures: false }),
+        shown("user", { pictures: false }),
+      ]),
+      [],
+    );
+    assert.deepEqual(names([]), []);
+    // Layers of helpers, of objects of no process, or of no process themselves make nothing.
+    assert.deepEqual(
+      names([shown("agent", { helpers: false, none: false })]),
+      [],
+    );
+  });
+});
+
 describe("the words of a problem of a build", () => {
   /** One problem of each kind, which the types keep complete. */
   const EACH: { [K in BuildProblem["kind"]]: BuildProblem & { kind: K } } = {
@@ -831,6 +972,21 @@ describe("the words of a problem of a build", () => {
     },
     "mark-sideways": { kind: "mark-sideways", part: "Lid", marks: "A, B" },
     "joint-left": { kind: "joint-left", joint: "Hinge" },
+    "turns-free": { kind: "turns-free", part: "Wheel", base: "Front" },
+    "slides-free": {
+      kind: "slides-free",
+      part: "Pin",
+      base: "Front",
+      length: 7.6,
+    },
+    "joint-short": {
+      kind: "joint-short",
+      joint: "Bolt",
+      part: "Pin",
+      base: "Front",
+      range: "3 mm",
+      length: "7.6 mm",
+    },
     "joint-failed": {
       kind: "joint-failed",
       joint: "Hinge",

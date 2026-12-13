@@ -11685,13 +11685,21 @@ async function sizesSteps(page, app) {
   // A bauble of 40 mm round (50, 60) with a hanger on top, in a file of 200 mm.
   const top = 60 - Math.sqrt(40 * 40 - 4 * 4);
   const bauble = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200mm" height="200mm"><path d="M54 ${top} A40 40 0 1 1 46 ${top} L46 ${top - 12} L54 ${top - 12} Z" fill="none" stroke="#000"/></svg>`;
-  // The file goes with a message of the chat, which only import_svg reads; the agent
-  // of this test doesn't start, and the file is kept all the same.
-  await page.setInputFiles('.composer input[name="files"]', {
-    name: "Kugel.svg",
-    mimeType: "image/svg+xml",
-    buffer: Buffer.from(bauble),
-  });
+  // The file goes with a message of the chat, which only import_svg reads, with a photo
+  // of the bauble for the steps of its guide; the agent of this test doesn't start, and
+  // the files are kept all the same.
+  await page.setInputFiles('.composer input[name="files"]', [
+    {
+      name: "Kugel.svg",
+      mimeType: "image/svg+xml",
+      buffer: Buffer.from(bauble),
+    },
+    {
+      name: "Kugel-Foto.png",
+      mimeType: "image/png",
+      buffer: noisePng(64, 48, 7),
+    },
+  ]);
   await page.click('[data-panel="chat"]');
   const sentBefore = await page.$$eval(
     "#messages .message.user",
@@ -11717,6 +11725,8 @@ async function sizesSteps(page, app) {
     .filter((file) => existsSync(file))
     .at(-1);
   expect(sent, `The chat kept no Kugel.svg in ${attachments}.`);
+  const photo = path.join(path.dirname(sent), "Kugel-Foto.png");
+  expect(existsSync(photo), `The chat kept no photo beside ${sent}.`);
   const agent = new Client({ name: "e2e-sizes", version: "1.0.0" });
   await agent.connect(
     new StreamableHTTPClientTransport(new URL(url), {
@@ -11810,8 +11820,17 @@ async function sizesSteps(page, app) {
     difficulty: "easy",
     tools: ["Faden"],
     steps: [
-      { text: "Leg Teil A vor dich.", parts: ["A"], tip: "Glatte Seite oben." },
-      { text: "Fädle den Faden ein.", warning: "Nicht zu fest ziehen." },
+      {
+        text: "Leg Teil A vor dich.",
+        parts: ["A"],
+        pictures: [photo],
+        tip: "Glatte Seite oben.",
+      },
+      {
+        text: "Fädle den Faden ein.",
+        pictures: [photo, photo],
+        warning: "Nicht zu fest ziehen.",
+      },
     ],
   });
   expect(
@@ -11884,7 +11903,7 @@ async function sizesSteps(page, app) {
     time: "10 min",
     difficulty: "easy",
     tools: ["Faden"],
-    steps: [{ text: "Leg Teil A vor dich.", parts: ["A"] }],
+    steps: [{ text: "Leg Teil A vor dich.", parts: ["A"], pictures: [photo] }],
   });
   expect(
     againGuide.file?.endsWith("Kugel.pdf") && againGuide.file !== guide.file,

@@ -18,9 +18,11 @@ import {
   worldPoint,
 } from "../document/assembly.ts";
 import { boxOf } from "../document/check.ts";
+import type { Transaction } from "../document/history.ts";
 import {
   type Document,
   type DrawObject,
+  type Layer,
   plateCorner,
 } from "../document/model.ts";
 import { plateObjects } from "../document/plates.ts";
@@ -28,6 +30,7 @@ import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
 import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits } from "./fit.ts";
 import { backArea, faceObjects, frontArea, looseMarks } from "./marks.ts";
+import { moveProblems } from "./moves.ts";
 import type { SolidPart } from "./parts.ts";
 
 /** How far a body or a picture may lie from where it should, in mm. */
@@ -152,6 +155,28 @@ export type BuildProblem =
       readonly marks: string;
     }
   | { readonly kind: "joint-left"; readonly joint: string }
+  /** A part that turns in a round hole of another, or slides in its slot, without a joint. */
+  | {
+      readonly kind: "turns-free";
+      readonly part: string;
+      readonly base: string;
+    }
+  | {
+      readonly kind: "slides-free";
+      readonly part: string;
+      readonly base: string;
+      /** How far it slides, in mm. */
+      readonly length: number;
+    }
+  /** A joint that moves its part only part of the way that its hole gives, each with its unit. */
+  | {
+      readonly kind: "joint-short";
+      readonly joint: string;
+      readonly part: string;
+      readonly base: string;
+      readonly range: string;
+      readonly length: string;
+    }
   | {
       readonly kind: "joint-failed";
       readonly joint: string;
@@ -537,6 +562,9 @@ export function checkBuild(
       ...oddSides(unnamed),
       ...uprightProblems(document, planned, assembled),
       ...fitProblems(planned, thickness, assembled),
+      ...(assembled
+        ? moveProblems(planned, thickness, document.assembly?.joints ?? {})
+        : []),
     ]),
   );
   for (const overlap of built.overlaps) {
@@ -828,7 +856,7 @@ export function outOfBuild(name: string): boolean {
 export function missingParts(
   document: Document,
   parts: readonly SolidPart[],
-  planned: readonly ChosenPart[],
+  planned: readonly { readonly part: { readonly id: string } }[],
   assembled: boolean,
 ): BuildProblem[] {
   if (!assembled) {
@@ -862,6 +890,63 @@ export function missingParts(
         names.slice(0, PARTS_NAMED).join(", ") +
         (names.length > PARTS_NAMED ? ", …" : ""),
     }));
+}
+
+/**
+ * The parts that the laser cuts but that the assembly of the design neither places nor
+ * leaves out with why, as the check of a build names them, without a build: none while
+ * no part is placed.
+ */
+export function unplacedParts(
+  document: Document,
+  parts: readonly SolidPart[],
+): BuildProblem[] {
+  const placed = document.assembly?.parts ?? {};
+  return missingParts(
+    document,
+    parts,
+    parts
+      .filter((part) => placed[part.id] !== undefined)
+      .map((part) => ({ part })),
+    Object.keys(placed).length > 0,
+  );
+}
+
+/**
+ * The hidden layers that hold what the laser makes and that the agent hid itself: the
+ * last change of whether each shows, among the steps that undo can take back, is the
+ * agent's. The agent hid the layers of the engraved pictures for clearer views of the
+ * model, which then showed none of them; a layer that the user hid stays the user's.
+ */
+export function hiddenByAgent(
+  document: Document,
+  steps: readonly Transaction[],
+): Layer[] {
+  return document.layers.filter((layer) => {
+    const makes = layer.objects.some((id) => {
+      const object = document.objects[id];
+      return (
+        object !== undefined &&
+        !object.helper &&
+        (object.process ?? layer.process) !== "none"
+      );
+    });
+    if (layer.visible || layer.process === "none" || !makes) {
+      return false;
+    }
+    for (const step of [...steps].reverse()) {
+      const shown = step.operations.findLast(
+        (operation) =>
+          operation.type === "update-layer" &&
+          operation.id === layer.id &&
+          operation.patch.visible !== undefined,
+      );
+      if (shown) {
+        return step.author.kind === "agent";
+      }
+    }
+    return false;
+  });
 }
 
 /**

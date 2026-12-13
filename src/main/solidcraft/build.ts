@@ -168,6 +168,7 @@ const STILL = {
   seconds: null,
   upTo: null,
   focus: [],
+  pictures: true,
 } as const;
 
 /** Builds the parts of a design in SolidCraft and checks them against the plates. */
@@ -369,6 +370,8 @@ export interface ViewAsk {
   readonly upTo: number | null;
   /** The parts that a step of a guide adds, by their places from 1; none for a view of all. */
   readonly focus: readonly number[];
+  /** Whether the engravings and pictures show, as the user makes them; false only where the user asked. */
+  readonly pictures: boolean;
 }
 
 /** The poses of a view by the joints of the assembly, "min" and "max" as far as each goes. */

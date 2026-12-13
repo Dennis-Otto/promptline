@@ -1792,6 +1792,12 @@ const EN = {
     "{part}: engravings lie on their sides ({marks}): the wall is turned by 90°.",
   "solidcraft.problem.joint-left":
     "The joint {joint} stays out: its parts aren't both placed.",
+  "solidcraft.problem.turns-free":
+    "{part} turns in the round hole of {base}, but no joint lets it turn: give it a hinge along the axis of the hole, or glue it on {base} where it holds fast.",
+  "solidcraft.problem.slides-free":
+    "{part} slides {length} mm in the slot of {base}, but no joint lets it slide: give it a slide along the slot, or glue it on {base} where it holds fast.",
+  "solidcraft.problem.joint-short":
+    "The joint {joint} moves {part} only {range} of the {length} that the hole of {base} gives: set min and max to the whole way.",
   "solidcraft.problem.joint-failed":
     "SolidCraft didn't make the joint {joint}: {why}",
   "solidcraft.problem.joint-blocked":
@@ -4408,6 +4414,12 @@ const DE: Record<MessageKey, string> = {
     "{part}: Gravuren liegen quer ({marks}): Die Wand ist um 90° verdreht.",
   "solidcraft.problem.joint-left":
     "Das Gelenk {joint} fehlt: Seine Teile sind nicht beide platziert.",
+  "solidcraft.problem.turns-free":
+    "{part} dreht sich im runden Loch von {base}, aber kein Gelenk lässt es drehen: Gib ihm ein Drehgelenk entlang der Achse des Lochs, oder klebe es auf {base}, wo es fest sitzt.",
+  "solidcraft.problem.slides-free":
+    "{part} gleitet {length} mm im Schlitz von {base}, aber kein Gelenk lässt es gleiten: Gib ihm ein Schiebegelenk entlang des Schlitzes, oder klebe es auf {base}, wo es fest sitzt.",
+  "solidcraft.problem.joint-short":
+    "Das Gelenk {joint} bewegt {part} nur {range} von den {length}, die das Loch von {base} hergibt: Stell min und max auf den ganzen Weg.",
   "solidcraft.problem.joint-failed":
     "SolidCraft hat das Gelenk {joint} nicht angelegt: {why}",
   "solidcraft.problem.joint-blocked":

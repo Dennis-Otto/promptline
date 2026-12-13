@@ -1690,6 +1690,9 @@ describe("the chat of the app", () => {
       log.entries.find((entry) => entry.type === "text"),
       said,
     );
+    // The tools know the user's words, for an ask out of the ordinary.
+    assert.equal(fake.served[0]?.said?.("a  CIRCLE"), true);
+    assert.equal(fake.served[0]?.said?.("A square"), false);
     // A click on one of them stays with the default of Claude Code, which a new
     // process would take, and goes to the fast model from a model the chat chose.
     await fake.handlers.get("chat")?.(...([event, "Red"] as never[]));

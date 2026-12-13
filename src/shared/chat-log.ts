@@ -141,6 +141,31 @@ export interface ChatLog {
   readonly entries: readonly ChatEntry[];
 }
 
+/** Words as the user writes them and as an agent gives them back: small, the spaces one. */
+function plain(words: string): string {
+  return words
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[„“”"«»‚‘’']/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Whether the user wrote these words in a message of the chat, so that an agent that
+ * gives them as the user's ask for something out of the ordinary, such as views of the
+ * model without its engravings, gives words that the user wrote.
+ */
+export function saidInChat(log: ChatLog, words: string): boolean {
+  const wanted = plain(words);
+  return (
+    wanted.length > 0 &&
+    log.entries.some(
+      (entry) => entry.type === "user" && plain(entry.prompt).includes(wanted),
+    )
+  );
+}
+
 /** The chat of a new project. */
 export const EMPTY_CHAT: ChatLog = { session: null, entries: [] };
 

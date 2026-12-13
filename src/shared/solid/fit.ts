@@ -96,7 +96,7 @@ function onPlate(
 }
 
 /** Whether a point of the world lies in the material of a placed part. */
-function within(
+export function within(
   chosen: ChosenPart,
   frame: Frame,
   thickness: number,

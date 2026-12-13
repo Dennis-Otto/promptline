@@ -309,6 +309,7 @@ const ASK: ViewAsk = {
   seconds: null,
   upTo: null,
   focus: [],
+  pictures: true,
 };
 
 /** The label of the menu item that builds in SolidCraft. */

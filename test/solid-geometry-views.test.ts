@@ -35,6 +35,7 @@ const PICTURE: ViewRequest = {
   seconds: null,
   upTo: null,
   focus: [],
+  pictures: true,
 };
 
 /** The times of frames, in ms, rounded to a hundredth. */
