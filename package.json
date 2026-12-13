@@ -36,6 +36,7 @@
     "gifenc": "1.0.3",
     "lucide": "^1.84.0",
     "opentype.js": "^2.0.0",
+    "pdfjs-dist": "^6.5.438",
     "qrcode-generator": "2.0.4",
     "zod": "^4.6.7"
   },

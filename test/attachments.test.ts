@@ -28,6 +28,7 @@ describe("files that go with a message of the chat", () => {
       "a.PNG",
       "b.jpeg",
       "plan.pdf",
+      "Box.ai",
       "parts.csv",
       "x.dxf",
       "Probe.xs",
@@ -134,7 +135,7 @@ describe("files that go with a message of the chat", () => {
     assert.deepEqual(mixed.taken, [2, 4]);
     assert.equal(
       leftOutLine(mixed.left, text),
-      "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, SVG, DXF, TXT or XS. Left out: setup.exe. A file has at most 20 MB. Left out: huge.pdf. The files of a message have at most 200 MB together. Left out: more.pdf.",
+      "Only pictures, PDFs, text and projects of xTool Studio go with a message, such as PNG, JPEG, PDF, AI, SVG, DXF, TXT or XS. Left out: setup.exe. A file has at most 20 MB. Left out: huge.pdf. The files of a message have at most 200 MB together. Left out: more.pdf.",
     );
     assert.equal(
       leftOutLine(admitted([], { count: 0, bytes: 0 }).left, text),
@@ -164,9 +165,16 @@ describe("files that go with a message of the chat", () => {
   it("go with the prompt as paths for the agent to read", () => {
     assert.equal(withAttachments("Draw this", []), "Draw this");
     assert.equal(
-      withAttachments("Draw this", ["/a/s.png", "/a/p.pdf"]),
-      "Draw this\n\nThe user attached these files for reference; read each with the Read tool:\n- /a/s.png\n- /a/p.pdf",
+      withAttachments("Draw this", ["/a/s.png", "/a/p.txt"]),
+      "Draw this\n\nThe user attached these files for reference; read each with the Read tool:\n- /a/s.png\n- /a/p.txt",
     );
+    // A PDF or a file of Illustrator the agent places as vectors with import_pdf.
+    for (const file of ["/a/p.pdf", "/a/Box.ai"]) {
+      assert.match(
+        withAttachments("Cut this", [file]),
+        /\nWhere the user wants a PDF or an Illustrator file \(\.ai\) on the canvas, such as a template to cut, place it as vectors with import_pdf, true to size/,
+      );
+    }
     assert.equal(
       withAttachments("", ["/a/s.png"]),
       "The user attached these files for reference; read each with the Read tool:\n- /a/s.png",
@@ -199,7 +207,7 @@ describe("files that go with a message of the chat", () => {
     );
     assert.equal(
       withShownAttachments("", ["/a/s.png", "/a/p.pdf"], 2),
-      "The user attached these files:\n- /a/s.png\n- /a/p.pdf\nThe 2 pictures and documents among them come with this message, in this order.",
+      "The user attached these files:\n- /a/s.png\n- /a/p.pdf\nThe 2 pictures and documents among them come with this message, in this order.\nWhere the user wants a PDF or an Illustrator file (.ai) on the canvas, such as a template to cut, place it as vectors with import_pdf, true to size, rather than drawing it again or placing a picture of it; tell the user of text without outlines that it reports. Don't read a file .ai yourself: import_pdf reads it.",
     );
     // The SVG files and the projects of xTool Studio the tools read by their paths.
     const tools = withShownAttachments("Place", ["/a/Star.svg", "/a/P.xs"], 0);
