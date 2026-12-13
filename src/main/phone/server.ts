@@ -36,6 +36,7 @@ import {
   type PhoneWaiting,
   phoneCanvas,
   phoneChat,
+  phoneMedia,
   photoKey,
 } from "../../shared/phone.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
@@ -254,23 +255,45 @@ function answer(
     .end(body === null ? undefined : JSON.stringify(body));
 }
 
+/** The ending of the name of a picture that the phone saves, by its type. */
+const PICTURE_ENDINGS: Readonly<Record<string, string>> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+
+/** The longest name, without its ending, that a picture saved by the phone takes. */
+const MAX_SAVED_NAME = 100;
+
 /**
  * A picture that the phone asks for by its key, which names its content: the phone
- * keeps it a year. None found is a 404.
+ * keeps it a year. One that the phone saves comes by `save`, the name it goes by,
+ * with the ending of its kind. None found is a 404.
  */
 function picture(
   response: ServerResponse,
   found: { readonly type: string; readonly data: Uint8Array } | null,
   error: string,
+  save: string | null = null,
 ): void {
   if (!found) {
     answer(response, 404, { error });
     return;
   }
+  const ending = PICTURE_ENDINGS[found.type];
   response
     .writeHead(200, {
       "content-type": found.type,
       "cache-control": "private, max-age=31536000, immutable",
+      ...(save
+        ? {
+            "content-disposition": dispositionOf(
+              `${save.slice(0, MAX_SAVED_NAME)}${ending ? `.${ending}` : ""}`,
+              false,
+            ),
+          }
+        : {}),
     })
     .end(found.data);
 }
@@ -742,7 +765,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           options.photo(url.searchParams.get("key") ?? ""),
           "photo",
         );
-      // A picture of the chat, small in the chat and whole on a tap.
+      // A picture of the chat, small in the chat, whole on a tap, and saved by its name.
       case "GET /api/picture":
         return picture(
           response,
@@ -751,7 +774,11 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
             url.searchParams.get("size") === "thumb",
           ),
           "picture",
+          url.searchParams.get("save"),
         );
+      // The pictures and the files of the whole chat, for Pictures and PDFs of the phone.
+      case "GET /api/media":
+        return answer(response, 200, phoneMedia(options.chat().log, fileLink));
       case "POST /api/chat": {
         const message = messageOf(await bodyOf(request, MAX_BODY));
         if (!message) {

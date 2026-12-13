@@ -73,6 +73,15 @@ export interface PhoneCanvas {
   } | null;
 }
 
+/** A file that the chat offers, such as a guide as a PDF, by a link of its own, not its path. */
+export interface PhoneDownload {
+  readonly name: string;
+  readonly size: number;
+  readonly link: string;
+  /** When it was made, in milliseconds since 1970, where the chat knows it. */
+  readonly made?: number;
+}
+
 /**
  * An entry of the chat as the phone gets it: a picture by its key alone, never its
  * data or its file, which the phone loads small, and whole on a tap.
@@ -83,15 +92,7 @@ export type PhoneEntry =
       { readonly type: "picture" | "pictures" | "download" | "views" }
     >
   | { readonly type: "picture"; readonly key: string }
-  /** A file that the chat offers, such as a guide as a PDF, by a link of its own, not its path. */
-  | {
-      readonly type: "download";
-      readonly name: string;
-      readonly size: number;
-      readonly link: string;
-      /** When it was made, in milliseconds since 1970, where the chat knows it. */
-      readonly made?: number;
-    }
+  | ({ readonly type: "download" } & PhoneDownload)
   | {
       readonly type: "pictures";
       readonly keys: readonly string[];
@@ -373,13 +374,7 @@ export function phoneChat(
   return {
     entries: log.entries.slice(-PHONE_ENTRIES).map((entry): PhoneEntry => {
       if (entry.type === "download") {
-        return {
-          type: "download",
-          name: entry.name,
-          size: entry.size,
-          link: link(entry.file, entry.name),
-          ...(entry.made === undefined ? {} : { made: entry.made }),
-        };
+        return { type: "download", ...downloadOf(entry, link) };
       }
       if (entry.type === "picture") {
         return { type: "picture", key: chatPictureKey(entry.src) };
@@ -403,6 +398,56 @@ export function phoneChat(
     working,
     ...(waiting.length > 0 ? { waiting } : {}),
   };
+}
+
+/** A file that the chat offers, for the phone: by the link that `link` gives it, without its path. */
+function downloadOf(
+  entry: ChatEntry & { readonly type: "download" },
+  link: (file: string, name: string) => string,
+): PhoneDownload {
+  return {
+    name: entry.name,
+    size: entry.size,
+    link: link(entry.file, entry.name),
+    ...(entry.made === undefined ? {} : { made: entry.made }),
+  };
+}
+
+/**
+ * The pictures and the files of the whole chat, as Pictures and PDFs of the phone
+ * shows them, as the window's does: the newest first, the pictures of a slideshow or
+ * of views of the 3D model in their order, each picture once, by its key.
+ */
+export interface PhoneMedia {
+  readonly pictures: readonly string[];
+  readonly files: readonly PhoneDownload[];
+}
+
+/**
+ * The pictures and the files of the whole chat for the phone, not only of its newest
+ * entries that the chat of the phone shows; each file by the link that `link` gives it.
+ */
+export function phoneMedia(
+  log: ChatLog,
+  link: (file: string, name: string) => string = () => "",
+): PhoneMedia {
+  const pictures = new Set<string>();
+  const files: PhoneDownload[] = [];
+  for (const entry of [...log.entries].reverse()) {
+    if (entry.type === "pictures" || entry.type === "views") {
+      for (const picture of entry.pictures) {
+        pictures.add(picture.key);
+      }
+    } else if (entry.type === "download") {
+      files.push(downloadOf(entry, link));
+    }
+  }
+  return { pictures: [...pictures], files };
+}
+
+/** The address that saves a picture of the chat whole, by `name` and the ending of its kind. */
+export function pictureSaveAddress(key: string, name: string): string {
+  return `${pictureAddress(key, false)}&save=${encodeURIComponent(name)}`;
 }
 
 /**
