@@ -380,6 +380,49 @@ describe("the parts to build in 3D, from the chat", () => {
     });
   });
 
+  it("lets a part that the design no longer cuts leave the assembly, never failing on it", async () => {
+    // A part placed before, then joined into another, as combine_shapes does: its id is gone.
+    const { space, call } = workspace({
+      ...assembledBox(),
+      assembly: {
+        parts: { ...BOX_PARTS, gone: BOX_PARTS.front as never },
+        joints: {
+          Gone: {
+            ...(LID_JOINT.Lid as NonNullable<typeof LID_JOINT.Lid>),
+            part: "gone",
+          },
+        },
+      },
+    });
+    const placed = (await call("place_parts", {
+      parts: [{ id: "front", at: [0, 0, 43], facing: "front" }],
+    })) as { placed: { id: string; name: string }[] };
+    assert.deepEqual(
+      placed.placed.map((part) => part.id),
+      Object.keys(BOX_PARTS),
+    );
+    assert.equal(
+      "gone" in (space.history.document.assembly?.parts ?? {}),
+      false,
+    );
+    assert.equal("joints" in (space.history.document.assembly ?? {}), false);
+    // Named to remove, a part placed before that is gone leaves without an error.
+    const again = workspace({
+      ...assembledBox(),
+      assembly: {
+        parts: { gone: BOX_PARTS.front as never },
+        left: { old: "Probe" },
+      },
+    });
+    await again.call("place_parts", { remove: ["gone", "old"] });
+    assert.equal(again.space.history.document.assembly, undefined);
+    // An id that was never placed is still refused.
+    assert.throws(
+      () => again.call("place_parts", { remove: ["never"] }),
+      /No part has the id never/,
+    );
+  });
+
   it("drops a joint whose base leaves, and all joints and parts left out where it clears", async () => {
     const based = {
       Lid: {

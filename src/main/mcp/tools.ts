@@ -514,6 +514,7 @@ import {
   MAX_JOINT_NAME,
   MAX_JOINTS,
   MAX_LEFT_REASON,
+  type Placement,
   worldBox,
   worldPoint,
 } from "../../shared/document/assembly.ts";
@@ -5354,19 +5355,31 @@ export const TOOLS: readonly Tool[] = [
       const known = new Map(
         solidParts(document).map((part) => [part.id, part]),
       );
+      // A part placed before that the design no longer cuts, as one joined into another,
+      // may still be named to remove: it leaves as the others do.
+      const before = new Set([
+        ...Object.keys(document.assembly?.parts ?? {}),
+        ...Object.keys(document.assembly?.left ?? {}),
+      ]);
       const unknown = [
         ...parts.flatMap((part) =>
           part.on === undefined ? [part.id] : [part.id, part.on],
         ),
         ...leave_out.map((part) => part.id),
-        ...remove,
+        ...remove.filter((id) => !before.has(id)),
       ].filter((id) => !known.has(id));
       if (unknown.length > 0) {
         throw new DocumentError(
           `No part has the id ${unknown.join(", ")}: list_parts gives the ids of the parts.`,
         );
       }
-      const kept = clear ? {} : { ...(document.assembly?.parts ?? {}) };
+      // The places of the parts that the design still cuts: one deleted, or joined into
+      // another, leaves the assembly with its joints.
+      const kept: Record<string, Placement> = Object.fromEntries(
+        Object.entries(clear ? {} : (document.assembly?.parts ?? {})).filter(
+          ([id]) => known.has(id),
+        ),
+      );
       // The parts left out that the design still cuts.
       const left: Record<string, string> = Object.fromEntries(
         Object.entries(clear ? {} : (document.assembly?.left ?? {})).filter(
