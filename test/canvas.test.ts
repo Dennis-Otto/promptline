@@ -1765,6 +1765,7 @@ describe("mount", () => {
     openIssue: async () => {},
     orderFiles: async () => null,
     plate: async () => 0,
+    onPlateShown: () => {},
     recentFiles: async () => [],
     updateState: async () => ({ state: "off" as const }),
     checkUpdates: async () => ({ state: "off" as const }),

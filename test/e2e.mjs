@@ -373,7 +373,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -8345,9 +8345,11 @@ async function gridOnPlatesSteps(page) {
  * plates: a double click on the second plate names it Eiche, which the bar and the
  * tag over the plate show beside its number, and Escape keeps the old name of
  * another; the sketch of the window offers each plate by its number and name, and a
- * plate chosen keeps the strokes drawn. The paired phone shows the numbers and the
- * name over the plates, and its sketch starts on the plate that its canvas shows and
- * offers the others.
+ * plate chosen keeps the strokes drawn. The agent shows a plate by its name, as a
+ * click does: the window marks it and glides to it. The paired phone shows the
+ * numbers and the name over the plates, and its sketch starts on the plate that its
+ * canvas shows and offers the others; a plate that the agent shows, the phone marks
+ * and glides to as well.
  */
 async function plateNamesSteps(page, app) {
   await page.dblclick('#plate-bar [data-plate="1"]');
@@ -8501,8 +8503,10 @@ async function plateNamesSteps(page, app) {
   await page.waitForSelector("#sketch-sheet:not([open])", {
     state: "attached",
   });
+  const agent = await agentShowsPlateSteps(page, app, shownBefore);
   const phone = await pairPhone(page, app);
   if (!phone) {
+    await agent?.close();
     console.log(
       "The plates on the phone go untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests them.",
     );
@@ -8570,9 +8574,136 @@ async function plateNamesSteps(page, app) {
       { timeout: 5_000 },
     );
     await phone.click('#sketch [data-sketch="cancel"]');
+    if (agent) {
+      await phoneFollowsPlateSteps(page, app, phone, agent, shownBefore);
+    }
   } finally {
+    await agent?.close();
     await unpairPhone(page, phone);
   }
+}
+
+/**
+ * The agent shows a plate by its name, as the user's click on it does: the bar and
+ * the name over the plate mark it, the main process knows it, list_plates says it,
+ * and the view glides to it, the plate then filling the canvas; a plate that the
+ * drawing doesn't take is refused with those that it does. The plate shown before
+ * shows again after, with all the plates in view. Returns the client of the agent,
+ * for the phone; null where another Promptline holds the port of the MCP server.
+ */
+async function agentShowsPlateSteps(page, app, shownBefore) {
+  const client = await mcpClient(page, "e2e-show-plate");
+  if (!client) {
+    console.log(
+      "The agent showing a plate goes untested here: another Promptline holds the port.",
+    );
+    return null;
+  }
+  const lefts = () =>
+    page.$$eval("#plate-tags [data-plate]", (tags) =>
+      tags.map((tag) => Number.parseFloat(tag.style.left)),
+    );
+  const apart = (places) => places[1] - places[0];
+  const before = apart(await lefts());
+  const shown = await callTool(client, "show_plate", { plate: "eiche" });
+  expect(
+    shown.plate === 2 && shown.name === "Eiche" && shown.plates === 3,
+    `show_plate answered ${JSON.stringify(shown)}.`,
+  );
+  await page.waitForSelector(
+    '#plate-bar [data-plate="1"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.waitForSelector(
+    '#plate-tags [data-plate="1"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  // The glide ends, and the plate fills the canvas: the plates lie further apart.
+  await page.waitForTimeout(800);
+  const after = await lefts();
+  const canvasBox = await page.locator("#canvas").boundingBox();
+  const there = {
+    main: await page.evaluate(() => window.app.plate()),
+    listed: (await callTool(client, "list_plates")).shown,
+    before,
+    after: apart(after),
+    left: after[1],
+    canvas: [canvasBox.x, canvasBox.x + canvasBox.width],
+  };
+  expect(
+    there.main === 1 &&
+      there.listed === 2 &&
+      there.after > there.before * 1.5 &&
+      there.left >= there.canvas[0] &&
+      there.left < there.canvas[1],
+    `The window didn't glide to the plate that the agent showed: ${JSON.stringify(there)}.`,
+  );
+  const refused = await client.callTool({
+    name: "show_plate",
+    arguments: { plate: 9 },
+  });
+  const why = refused.content.find((each) => each.type === "text")?.text ?? "";
+  expect(
+    refused.isError && /There is no plate 9: the drawing takes 3/.test(why),
+    `show_plate of a plate that the drawing lacks answered ${why}.`,
+  );
+  await showPlateAgain(page, app, client, shownBefore);
+  return client;
+}
+
+/** The plate shown before shows again, by the agent, with all the plates in view. */
+async function showPlateAgain(page, app, client, shownBefore) {
+  await callTool(client, "show_plate", { plate: Number(shownBefore) + 1 });
+  await page.waitForSelector(
+    `#plate-bar [data-plate="${shownBefore}"][aria-pressed="true"]`,
+    { timeout: 5_000 },
+  );
+  await page.waitForTimeout(400);
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "zoom-fit",
+    ),
+  );
+  await page.waitForTimeout(600);
+}
+
+/**
+ * The phone follows a plate that the agent shows: it marks its name over the plate
+ * and glides to it, the plate in the middle of its canvas.
+ */
+async function phoneFollowsPlateSteps(page, app, phone, agent, shownBefore) {
+  await phone.click('[data-tab="canvas"]');
+  await callTool(agent, "show_plate", { plate: 3 });
+  await phone.waitForFunction(
+    () =>
+      /^(Plate|Platte) 3$/.test(
+        document.querySelector('#canvas .plate-tag[aria-current="true"]')
+          ?.textContent ?? "",
+      ),
+    null,
+    { timeout: 10_000 },
+  );
+  await phone.waitForTimeout(800);
+  const view = await phone.evaluate(() => {
+    const [x, , width] = (
+      document.querySelector("#drawing")?.getAttribute("viewBox") ?? ""
+    )
+      .split(" ")
+      .map(Number);
+    const third = document.querySelectorAll("#canvas .artboard")[2];
+    return {
+      middle: x + width / 2,
+      plate:
+        Number(third?.getAttribute("x") ?? 0) +
+        Number(third?.getAttribute("width") ?? 0) / 2,
+    };
+  });
+  expect(
+    Math.abs(view.middle - view.plate) < 1,
+    `The phone didn't glide to the plate that the agent showed: ${JSON.stringify(view)}.`,
+  );
+  await showPlateAgain(page, app, agent, shownBefore);
 }
 
 /**

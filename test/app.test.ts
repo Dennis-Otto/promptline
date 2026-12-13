@@ -3330,6 +3330,20 @@ describe("the chat of the app", () => {
     try {
       // No turn yet: nothing to keep, take back or look before.
       assert.equal((await extras()).turn, null);
+      // The plate that the window shows, which the phone marks: the agent shows the
+      // second of two, each window glides to it, and the phone hears it.
+      assert.equal((await extras()).plate, 0);
+      call("edit", {
+        label: "Two plates",
+        operations: [{ type: "set-plates", plates: 2 }],
+      });
+      fake.served[0]?.showPlate?.(1);
+      assert.deepEqual(
+        fake.sent.filter(([channel]) => channel === "plate-shown").at(-1),
+        ["plate-shown", 1],
+      );
+      assert.equal((await extras()).plate, 1);
+      assert.equal(fake.served[0]?.shownPlate?.(), 1);
       assert.deepEqual(
         await (await ask("POST", "/api/act", { type: "keep" })).json(),
         {

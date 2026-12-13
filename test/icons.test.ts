@@ -35,6 +35,7 @@ import {
   parsePath,
   transformedPath,
 } from "../src/shared/document/path-data.ts";
+import { plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
 
@@ -458,14 +459,18 @@ describe("the icons in the main process", () => {
 
 describe("the icons in the chat", () => {
   /** A workspace whose window puts an icon in as the page does, with a fake of CanvasKit. */
-  function workspace(library: readonly Icon[] | null = icons) {
-    const history = new History(welcomeDocument());
+  function workspace(library: readonly Icon[] | null = icons, shown = 0) {
+    const history = new History(
+      applyAll(welcomeDocument(), [{ type: "set-plates", plates: shown + 1 }])
+        .document,
+    );
     const asked: GeometryRequest[] = [];
     const space: Workspace = {
       history,
       client: "Test",
       changed: () => {},
       icons: library ? async () => library : undefined,
+      shownPlate: () => shown,
       geometry: async (request, document) => {
         asked.push(request);
         if (request.kind !== "icon") {
@@ -532,6 +537,17 @@ describe("the icons in the chat", () => {
       layer: "layer-1",
     });
     assert.ok(history.document.layers[0]?.objects.includes("path-2"));
+  });
+
+  it("puts one in the middle of the plate that the window shows", async () => {
+    const { history, asked, call } = workspace(icons, 2);
+    await call("add_icon", { name: "heart" });
+    assert.deepEqual(asked[0]?.kind === "icon" && asked[0].place, {
+      x: plateLeft(history.document, 2) + 135,
+      y: plateTop(history.document, 2) + 85,
+      size: 30,
+      layer: "engrave",
+    });
   });
 
   it("says why where no icon fits, the layer is missing or the window is closed", async () => {

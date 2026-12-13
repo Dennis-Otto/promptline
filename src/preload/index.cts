@@ -216,6 +216,10 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("order-files", plates),
     // The plate that the window shows, which xTool Studio opens.
     plate: (at?: number): Promise<unknown> => ipcRenderer.invoke("plate", at),
+    // A plate that the agent shows, as a click on it does, which the window glides to.
+    onPlateShown: (listener: (at: unknown) => void): void => {
+        ipcRenderer.on("plate-shown", (_event, at) => listener(at));
+    },
     // The phone in the home network: on or off, its QR code, the phones paired, and
     // each message of a phone, which the page sends as its own.
     phone: {
