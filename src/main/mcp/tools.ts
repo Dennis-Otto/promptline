@@ -304,6 +304,11 @@ import {
 } from "../../shared/document/parametric.ts";
 import { type Draft, parsePath } from "../../shared/document/path-data.ts";
 import {
+  notesOf,
+  PDF_LEFT_OUT,
+  pdfImportEdit,
+} from "../../shared/document/pdf-import.ts";
+import {
   DEFAULT_BORDER,
   DEFAULT_TAB,
   MAX_BORDER,
@@ -477,6 +482,7 @@ import {
   nestShown,
   personalShown,
 } from "../nesting.ts";
+import { isPdf, MAX_PDF_PAGES, noPdf, PDF_FILE, readPdf } from "../pdf-read.ts";
 import { personalFonts, planOf } from "../personalize.ts";
 import {
   NO_PICTURE_DEFAULTS,
@@ -1577,7 +1583,11 @@ function chatPicture(
   }
   const size = pictureSize(bytes);
   if (!size) {
-    throw new DocumentError("Only a PNG or a JPEG can be placed.");
+    throw new DocumentError(
+      isPdf(bytes)
+        ? "Only a PNG or a JPEG can be placed as a picture: place a PDF as vectors with import_pdf."
+        : "Only a PNG or a JPEG can be placed.",
+    );
   }
   return {
     bytes,
@@ -1586,8 +1596,11 @@ function chatPicture(
   };
 }
 
-/** The markup of an SVG file that the user sent with a message of the chat. */
-function chatSvg(workspace: Workspace, file: string): SvgFile {
+/** The name and the bytes of a file that the user sent with a message of the chat, of 20 MB at most. */
+function chatFile(
+  workspace: Workspace,
+  file: string,
+): { name: string; bytes: Uint8Array } {
   if (!workspace.attachment) {
     throw new DocumentError(
       "This client can place no files: only the chat of Promptline sends them.",
@@ -1598,6 +1611,17 @@ function chatSvg(workspace: Workspace, file: string): SvgFile {
   if (bytes.length > MAX_PICTURE) {
     throw new DocumentError(
       `${name} has ${Math.round(bytes.length / 1024 / 1024)} MB, more than 20 MB.`,
+    );
+  }
+  return { name, bytes };
+}
+
+/** The markup of an SVG file that the user sent with a message of the chat; a PDF goes to import_pdf. */
+function chatSvg(workspace: Workspace, file: string): SvgFile {
+  const { name, bytes } = chatFile(workspace, file);
+  if (PDF_FILE.test(name)) {
+    throw new DocumentError(
+      `${name} is a PDF: place it with import_pdf, which reads its paths as vectors, true to size.`,
     );
   }
   return { name, markup: Buffer.from(bytes).toString("utf8") };
@@ -10005,6 +10029,146 @@ export const TOOLS: readonly Tool[] = [
         turned: made.turned,
         skipped: made.skipped,
         boxes: drawnBoxes(workspace.history.document, made.groups),
+      };
+    },
+  }),
+  tool({
+    name: "import_pdf",
+    title: "Place a PDF",
+    description:
+      "Places the drawing of a PDF, or of an Illustrator file .ai with its PDF inside, that the user sent with a message of the chat, by the path that the message names, as vectors rather than a picture: its paths, lines, curves and rectangles with their colours and the widths of their lines, clipped where the PDF clips them, its text as outlines where the PDF holds its font, and its pictures where they lie. Don't read the file yourself and don't draw its paths again: this tool reads it. Each page comes true to size, 1 pt being 25.4/72 mm, unless a size is given: the first onto the plate that the window shows, each further page onto a new plate of its own, where it lies as on the page, or with x, y from the top left corner of its plate. The paths go onto a new layer for each colour, named after the file and the colour, as xTool Studio tells its layers by colour; such a layer does nothing until it gets a process with update_layer. The pictures go onto a new layer that engraves them; with layer, all of it goes onto that one. Returns how many pages the PDF has, each page placed with its plate, its scale and the box of what it draws on the canvas in mm, the layers with their colours and how many objects each took, how many paths and pictures came in, the text without outlines, which stayed out as the PDF doesn't hold its font and which you tell the user, and what else it changed or left out.",
+    input: {
+      file: z
+        .string()
+        .min(1)
+        .describe(
+          "The path of the PDF or the .ai, as the message of the chat names it",
+        ),
+      pages: z
+        .array(z.number().int().min(1))
+        .min(1)
+        .max(MAX_PDF_PAGES)
+        .optional()
+        .describe(
+          "The pages to place, counted from 1; all of them, up to 50, unless given",
+        ),
+      own_size: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether each page keeps the size that the PDF gives; true unless a size is given",
+        ),
+      size: mm("The longer side of what each page draws").positive().optional(),
+      width: mm("The width of what each page draws, in place of size")
+        .positive()
+        .optional(),
+      height: mm("The height of what each page draws, in place of size")
+        .positive()
+        .optional(),
+      x: mm(
+        "The left edge of what each page draws, from the left edge of its plate; where the page puts it unless given",
+      ).optional(),
+      y: mm(
+        "The top edge of what each page draws, from the top edge of its plate; where the page puts it unless given",
+      ).optional(),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id or name of the layer for all of it; else a new layer for each colour",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, args) => {
+      const sizes = (["size", "width", "height"] as const).filter(
+        (key) => args[key] !== undefined,
+      );
+      if (sizes.length > 1) {
+        throw new DocumentError("Give one of size, width and height.");
+      }
+      const by = sizes[0];
+      if (args.own_size === true && by !== undefined) {
+        throw new DocumentError(
+          "Give own_size without a size: each page keeps the size of the PDF.",
+        );
+      }
+      const { name, bytes } = chatFile(workspace, args.file);
+      if (!PDF_FILE.test(name) || !isPdf(bytes)) {
+        throw new DocumentError(noPdf(name));
+      }
+      const document = workspace.history.document;
+      const layer =
+        args.layer === undefined ? undefined : layerNamed(document, args.layer);
+      if (layer?.locked) {
+        throw new DocumentError(`The layer ${layer.name} is locked.`);
+      }
+      let read: Awaited<ReturnType<typeof readPdf>>;
+      let edit: ReturnType<typeof pdfImportEdit>;
+      try {
+        read = await readPdf(bytes, args.pages);
+        edit = pdfImportEdit(
+          document,
+          read.pages,
+          name.replace(PDF_FILE, ""),
+          shownPlate(workspace),
+          undefined,
+          {
+            ...(by
+              ? {
+                  size: {
+                    by: by === "size" ? "longer" : by,
+                    mm: args[by] as number,
+                  },
+                }
+              : {}),
+            x: args.x,
+            y: args.y,
+            layer: layer?.id,
+          },
+        );
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      sourceStep(workspace, edit.label, [...edit.operations]);
+      const notes = notesOf(read.pages);
+      const placed = new Set(edit.plates.map((each) => each.page));
+      const objects = edit.operations.filter(
+        (operation) => operation.type === "add-object",
+      );
+      return {
+        pages: read.count,
+        placed: edit.plates.map((each) => ({
+          page: each.page,
+          plate: each.plate + 1,
+          scale: each.scale,
+          box: each.box,
+        })),
+        layers: edit.layers,
+        paths: objects.filter((operation) => operation.object.kind !== "image")
+          .length,
+        pictures: objects.filter(
+          (operation) => operation.object.kind === "image",
+        ).length,
+        textWithoutOutlines: notes.loose
+          .filter((text) => placed.has(text.page))
+          .map((text) => ({
+            page: text.page,
+            text: text.text,
+            x: Math.round(text.x * 100) / 100,
+            y: Math.round(text.y * 100) / 100,
+            size: Math.round(text.size * 100) / 100,
+          })),
+        changed: notes.leftOut.map((kind) => PDF_LEFT_OUT[kind]),
+        beyondClips: notes.partly,
+        pagesLeft: [
+          ...edit.pagesLeft,
+          ...(args.pages
+            ? []
+            : Array.from(
+                { length: read.count - read.pages.length },
+                (_, at) => read.pages.length + at + 1,
+              )),
+        ],
       };
     },
   }),

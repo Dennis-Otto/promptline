@@ -4821,6 +4821,38 @@ body.resizing-sidebar {
   touch-action: none;
 }
 
+/*
+ * The field of a text, where it begins, or of the value of a dimension, over its
+ * middle, as large as its letters show on the paper, in the colour of the pen.
+ */
+#sketch-sheet .sketch-type {
+  position: absolute;
+  width: auto;
+  min-width: 9em;
+  height: auto;
+  margin: 0;
+  padding: 1px 6px;
+  border: 1.5px solid var(--accent);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 92%);
+  font-weight: 600;
+  line-height: 1.25;
+  transform: translateY(-50%);
+  field-sizing: content;
+}
+
+#sketch-sheet .sketch-type.centred {
+  transform: translate(-50%, -50%);
+}
+
+#sketch-sheet .sketch-type::placeholder {
+  color: #8e8e93;
+}
+
+#sketch-sheet .sketch-type[hidden] {
+  display: none;
+}
+
 :is(#sketch-sheet, #region-sheet) .sketch-foot {
   display: flex;
   align-items: center;
@@ -4837,7 +4869,7 @@ body.resizing-sidebar {
   margin: 0;
 }
 
-/* Which part of the drawing shows behind the sketch, of a drawing of several plates. */
+/* What shows behind the sketch: a plate of several, the photo of the bed, or a picture of the chat. */
 :is(#sketch-sheet, #region-sheet) .sketch-place {
   width: auto;
   max-width: 240px;

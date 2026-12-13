@@ -406,8 +406,10 @@ export interface AppApi {
   onAlert(listener: (alert: AskedAlert) => void): void;
   /** Answers an alert with the number of the button that the user pressed. */
   answerAlert(id: number, response: number): void;
-  /** What the clipboard of the system holds: the SVG of shapes, or a picture. */
+  /** What the clipboard of the system holds: the SVG of shapes, a picture, or a PDF. */
   readClipboard(): Promise<Pasted>;
+  /** Imports the PDF that the clipboard of the system holds, as File → Import does; false without one. */
+  pastePdf(): Promise<boolean>;
   /** Puts the SVG of what Promptline copied onto the clipboard of the system. */
   writeClipboard(svg: string): Promise<boolean>;
   /** Puts a text of the chat onto the clipboard as plain text. */

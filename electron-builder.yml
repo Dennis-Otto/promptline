@@ -14,6 +14,13 @@ files:
   - package.json
   # The page bundles CanvasKit into dist/renderer/, so its package stays out.
   - "!node_modules/canvaskit-wasm/**"
+  # The main process reads PDFs with the build of pdf.js for Node, its character
+  # maps and its decoders in WebAssembly. Its viewer, its other builds, their source
+  # maps and the canvas with which it would render stay out: Promptline only reads.
+  - "!node_modules/pdfjs-dist/{build,web,image_decoders,iccs,standard_fonts,types}/**"
+  - "!node_modules/pdfjs-dist/legacy/{web,image_decoders}/**"
+  - "!node_modules/pdfjs-dist/legacy/build/{*.map,*.min.mjs,pdf.renderer.mjs,pdf.sandbox.mjs}"
+  - "!node_modules/@napi-rs/**"
 # A double click on a project opens it in Promptline, as with any other app: each
 # installer tells the system that the app opens files .promptline, which then show
 # its icon. Each system names the type its own way, so each has its own entry.

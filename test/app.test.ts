@@ -53,6 +53,7 @@ import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { sizedPdf } from "./pdf-fixtures.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -2580,15 +2581,37 @@ describe("the chat of the app", () => {
           { name: "Sketch.png", data: png, sketch: { frame } },
           { name: "Sketch.png", data: png, sketch: { frame: null } },
           { name: "photo.png", data: png },
+          // A mark-up of a picture of the chat, with a dimension written on it.
+          {
+            name: "Mark.png",
+            data: png,
+            sketch: {
+              frame: null,
+              picture: { key: "k-1" },
+              marks: [
+                {
+                  kind: "dimension",
+                  value: "30 mm",
+                  from: { x: 0, y: 0 },
+                  to: { x: 60, y: 0 },
+                  color: "red",
+                },
+              ],
+            },
+          },
         ],
       ] as never[]),
     );
     const prompt = runs[0]?.prompt ?? "";
     assert.ok(
       prompt.startsWith(
-        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n\nThe user drew these sketches by hand",
+        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n- /agent/attachments/1/Mark.png\n\nThe user drew these sketches by hand",
       ),
       prompt,
+    );
+    assert.match(
+      prompt,
+      /Mark\.png: a mark-up of a picture of the chat \(its key in the chat: k-1\): drawn over that picture.*\n {2}Written on it by the user, in pixels of the sketch from its top left:\n {2}- dimension "30 mm" in red, from pixel 0, 0 \(0 % from the left, 0 % from the top\) to pixel 60, 0 \(10 % from the left, 0 % from the top\), 60 pixels long as drawn/,
     );
     assert.match(
       prompt,
@@ -3236,7 +3259,7 @@ describe("the chat of the app", () => {
     // After the end of the turn, it goes with the message that goes on.
     assert.match(
       written[2] ?? "",
-      /^The user wrote this while you were working; take it into account from now on:\n\nThe user attached these files:\n- \/agent\/attachments\/Round\.pdf\n- \/agent\/attachments\/Skizze\.png\nThe 2 pictures and documents among them come with this message, in this order\.\n\nThe user drew this sketch by hand/,
+      /^The user wrote this while you were working; take it into account from now on:\n\nThe user attached these files:\n- \/agent\/attachments\/Round\.pdf\n- \/agent\/attachments\/Skizze\.png\nThe 2 pictures and documents among them come with this message, in this order\.\nWhere the user wants a PDF or an Illustrator file \(\.ai\) on the canvas[^\n]*\n\nThe user drew this sketch by hand/,
     );
     assert.deepEqual(parts[2], [
       {
@@ -4027,8 +4050,31 @@ describe("the project of the app", () => {
     await fake.becomeReady();
     assert.deepEqual(
       await fake.handlers.get("read-clipboard")?.(...([{}] as never[])),
-      { svg: "<svg></svg>", picture: null },
+      { pdf: false, svg: "<svg></svg>", picture: null },
     );
+    // Without a PDF on the clipboard, or where it can't be read, a paste of one does nothing.
+    const pastePdf = () =>
+      fake.handlers.get("paste-pdf")?.(...([{}] as never[]));
+    assert.equal(await pastePdf(), false);
+    const clipboard = fake.electron.clipboard as {
+      read: () => Promise<unknown>;
+    };
+    clipboard.read = async () => {
+      throw new Error("no access");
+    };
+    assert.equal(await pastePdf(), false);
+    // A PDF copied as data comes in as an import does, on a layer of its colour.
+    clipboard.read = async () => [
+      {
+        types: ["application/pdf"],
+        getType: async () => new Blob([sizedPdf() as BlobPart]),
+      },
+    ];
+    assert.equal(await pastePdf(), true);
+    const pasted = fake.handlers.get("document")?.(
+      ...([{}] as never[]),
+    ) as Document;
+    assert.equal(pasted.layers.at(-1)?.name, "Pasted PDF");
     assert.equal(
       await fake.handlers.get("write-clipboard")?.(
         ...([{}, "<svg></svg>"] as never[]),
@@ -4490,6 +4536,11 @@ describe("the project of the app", () => {
     assert.equal(layers().length, before);
     assert.equal(await call(svg), true);
     assert.equal(layers().at(-1)?.name, "Probe");
+    // A PDF comes in as vectors, on a layer of its colour.
+    const pdf = path.join(folder, "Template.pdf");
+    writeFileSync(pdf, sizedPdf());
+    assert.equal(await call(pdf), true);
+    assert.equal(layers().at(-1)?.name, "Template");
     assert.equal(await call(xs), true);
     assert.equal(
       await fake.handlers.get("project")?.(...([{}] as never[])),
