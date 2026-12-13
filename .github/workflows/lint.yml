@@ -14,7 +14,7 @@ on:
   pull_request:
   # At the time of the CI, so that one commit of the fix bot holds what both fix.
   schedule:
-    - cron: "8 4 * * 1"
+    - cron: "35 4 * * 4"
   workflow_dispatch:
 
 permissions:

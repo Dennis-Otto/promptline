@@ -54,7 +54,7 @@ on:
   # request whose fix passed its checks: every merge into main is a push of the
   # release app or of a person, and GitHub runs schedules as it can, often hours late.
   schedule:
-    - cron: "47 */6 * * *"
+    - cron: "15 */6 * * *"
   # By hand, and by the bots after the checks when a required check of a pull request
   # failed for good, which moves the line on to the next pull request: they name the
   # run of that check, and the bot first asks whether GitHub started it.

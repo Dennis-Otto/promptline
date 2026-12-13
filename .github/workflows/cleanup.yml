@@ -9,7 +9,7 @@ name: Clean-up
 
 on:
   schedule:
-    - cron: "18 5 * * 5"
+    - cron: "45 5 * * 1"
   workflow_dispatch:
 
 permissions: {}

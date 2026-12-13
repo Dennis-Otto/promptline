@@ -30,7 +30,7 @@ name: Quick checks
 on:
   pull_request:
   schedule:
-    - cron: "33 4 * * 3"
+    - cron: "1 4 * * 6"
   workflow_dispatch:
     inputs:
       base_ref:
