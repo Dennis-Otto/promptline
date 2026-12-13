@@ -405,19 +405,91 @@ describe("the parts to build in 3D, from the chat", () => {
     });
   });
 
+  it("glues a part on another while both stay placed, never round in a ring nor with a joint of its own", async () => {
+    const { space, call } = workspace(assembledBox());
+    await call("place_parts", {
+      parts: [{ id: "front", at: [0, 0, 43], facing: "front", on: "lid" }],
+    });
+    assert.deepEqual(space.history.document.assembly?.parts.front, {
+      ...BOX_PARTS.front,
+      on: "lid",
+    });
+    // Each part glued on the next round in a ring holds nothing.
+    assert.throws(
+      () =>
+        call("place_parts", {
+          parts: [{ id: "lid", at: [0, 60, 46], facing: "up", on: "front" }],
+        }),
+      {
+        name: "DocumentError",
+        message:
+          "The parts front, lid are glued on each other round in a ring: glue each on a part that it moves with, and one of them on none.",
+      },
+    );
+    // The lid moves by its hinge: glued on another, it would move by both.
+    assert.throws(
+      () =>
+        call("place_parts", {
+          parts: [{ id: "lid", at: [0, 60, 46], facing: "up", on: "bottom" }],
+        }),
+      {
+        message:
+          "The parts lid move by joints of their own: a part is glued on another or moves by a joint, not both; set_joints takes the joint away.",
+      },
+    );
+    // Nor does a joint move a part glued on another.
+    assert.throws(
+      () =>
+        call("set_joints", {
+          joints: [
+            {
+              name: "Flap",
+              kind: "hinge",
+              part: "front",
+              from: [0, 0, 0],
+              to: [1, 0, 0],
+              min: 0,
+              max: 90,
+            },
+          ],
+        }),
+      {
+        message:
+          "The parts front are glued on others and move with them: a joint moves the part that they are glued on, or place_parts frees them without on.",
+      },
+    );
+    // Cleared, the lid may be glued, as its hinge goes too.
+    await call("place_parts", {
+      clear: true,
+      parts: [
+        { id: "bottom", at: [0, 60, 3], facing: "up" },
+        { id: "lid", at: [0, 60, 46], facing: "up", on: "bottom" },
+      ],
+    });
+    assert.equal(space.history.document.assembly?.parts.lid?.on, "bottom");
+    // The part that it is glued on leaves: it holds on its own.
+    await call("place_parts", { leave_out: [{ id: "bottom", why: "Probe" }] });
+    assert.deepEqual(space.history.document.assembly?.parts, {
+      lid: BOX_PARTS.lid,
+    });
+  });
+
   it("refuses an id that no part has", () => {
     const { space, call } = workspace();
     assert.throws(
       () =>
         call("place_parts", {
-          parts: [{ id: "door", at: [0, 0, 0], facing: "up" }],
+          parts: [
+            { id: "door", at: [0, 0, 0], facing: "up" },
+            { id: "lid", at: [0, 0, 0], facing: "up", on: "frame" },
+          ],
           leave_out: [{ id: "shelf", why: "Ersatz" }],
           remove: ["lid", "hinge"],
         }),
       {
         name: "DocumentError",
         message:
-          "No part has the id door, shelf, hinge: list_parts gives the ids of the parts.",
+          "No part has the id door, frame, shelf, hinge: list_parts gives the ids of the parts.",
       },
     );
     assert.equal(space.history.steps.length, 0);

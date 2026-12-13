@@ -9,6 +9,7 @@ import {
   FLIPS,
   faceFrame,
   frameOf,
+  gluedRoot,
   JOINT_KINDS,
   type Joint,
   jointProblem,
@@ -18,6 +19,7 @@ import {
   MAX_JOINT_NAME,
   MAX_JOINTS,
   MAX_LEFT_REASON,
+  MAX_PART_ID,
   MAX_REACH,
   type Placement,
   placementProblem,
@@ -324,6 +326,36 @@ describe("the problems of a placement", () => {
         String(turn),
       );
     }
+  });
+
+  it("say what is wrong with the part that it is glued on", () => {
+    assert.equal(placementProblem({ ...FLAT, on: "lid" }), null);
+    for (const on of ["", "x".repeat(MAX_PART_ID + 1), 5, null]) {
+      assert.equal(
+        placementProblem({ ...FLAT, on }),
+        `the part that it is glued on is an id of 1 to ${MAX_PART_ID} characters`,
+        String(on),
+      );
+    }
+  });
+
+  it("follow the parts that a part is glued on to the one glued on none", () => {
+    const parts: Record<string, Placement> = {
+      lid: FLAT,
+      hook: { ...FLAT, on: "lid" },
+      block: { ...FLAT, on: "hook" },
+      loose: { ...FLAT, on: "shelf" },
+      a: { ...FLAT, on: "b" },
+      b: { ...FLAT, on: "a" },
+      self: { ...FLAT, on: "self" },
+    };
+    assert.equal(gluedRoot(parts, "lid"), "lid");
+    assert.equal(gluedRoot(parts, "block"), "lid");
+    // Glued on a part that isn't placed: it holds on its own.
+    assert.equal(gluedRoot(parts, "loose"), "loose");
+    assert.equal(gluedRoot(parts, "a"), null);
+    assert.equal(gluedRoot(parts, "self"), null);
+    assert.equal(gluedRoot(parts, "none"), "none");
   });
 
   it("say what is wrong with its back", () => {

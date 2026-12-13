@@ -54,6 +54,12 @@ export interface Placement {
   readonly turn: number;
   /** Where the engravings of its back are drawn; none for a part engraved on one face. */
   readonly back?: BackSide;
+  /**
+   * The part that it is glued or fixed on, by its id, so that it moves with that part,
+   * as a hook glued on a lid turns with the lid; none for a part that stays or moves by
+   * a joint of its own.
+   */
+  readonly on?: string;
 }
 
 /** How the parts of a design go together. */
@@ -80,6 +86,9 @@ export const MAX_REACH = 100_000;
 
 /** The thickest material that an assembly takes, in mm. */
 export const MAX_ASSEMBLY_THICKNESS = 500;
+
+/** The longest id of a part. */
+export const MAX_PART_ID = 200;
 
 /** The longest reason why a part stays out of the assembly. */
 export const MAX_LEFT_REASON = 200;
@@ -281,7 +290,41 @@ export function placementProblem(raw: unknown): string | null {
   if (!isNumber(placement.turn, 360)) {
     return "it turns by a number of degrees from -360 to 360";
   }
+  if (
+    placement.on !== undefined &&
+    !(
+      typeof placement.on === "string" &&
+      placement.on.length > 0 &&
+      placement.on.length <= MAX_PART_ID
+    )
+  ) {
+    return `the part that it is glued on is an id of 1 to ${MAX_PART_ID} characters`;
+  }
   return placement.back === undefined ? null : backProblem(placement.back);
+}
+
+/**
+ * The part that a part is glued on at last, through the parts that it is glued on in
+ * turn: itself where it is glued on none; null where the parts are glued on each other
+ * round in a ring, which holds nothing.
+ */
+export function gluedRoot(
+  parts: Readonly<Record<string, Placement>>,
+  id: string,
+): string | null {
+  const seen = new Set<string>();
+  let at = id;
+  for (;;) {
+    const on = parts[at]?.on;
+    if (on === undefined || parts[on] === undefined) {
+      return at;
+    }
+    if (seen.has(at)) {
+      return null;
+    }
+    seen.add(at);
+    at = on;
+  }
 }
 
 /** Why the back of a part is wrong, or null for one that is right. */
@@ -417,8 +460,8 @@ export function assemblyProblem(raw: unknown): string | null {
     return `it places at most ${MAX_ASSEMBLY_PARTS} parts`;
   }
   for (const [id, placement] of entries) {
-    if (id === "" || id.length > 200) {
-      return "the id of each part is 1 to 200 characters";
+    if (id === "" || id.length > MAX_PART_ID) {
+      return `the id of each part is 1 to ${MAX_PART_ID} characters`;
     }
     const problem = placementProblem(placement);
     if (problem) {
@@ -450,8 +493,8 @@ function leftProblem(raw: unknown): string | null {
     return `it leaves out at most ${MAX_ASSEMBLY_PARTS} parts`;
   }
   for (const [id, why] of entries) {
-    if (id === "" || id.length > 200) {
-      return "the id of each part is 1 to 200 characters";
+    if (id === "" || id.length > MAX_PART_ID) {
+      return `the id of each part is 1 to ${MAX_PART_ID} characters`;
     }
     if (
       typeof why !== "string" ||

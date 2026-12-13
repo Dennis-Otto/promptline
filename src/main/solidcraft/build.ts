@@ -25,7 +25,9 @@ import {
   type PlannedPart,
 } from "../../shared/solid/check.ts";
 import {
+  buildGlues,
   buildJoints,
+  glueStep,
   groundSteps,
   jointStep,
   jointStop,
@@ -234,21 +236,34 @@ export async function buildInSolidcraft(
     await link.command("file.save", { path: design });
     canvases = designCanvases(options.read(design));
   }
-  // The joints: the parts that stay grounded, each joint holding its part as built.
+  // The joints: the parts that stay grounded, each part glued on another held to it,
+  // and each joint holding its part as built.
   const assembled = Object.keys(document.assembly?.parts ?? {}).length > 0;
+  const glued = assembled
+    ? buildGlues(chosen)
+    : { built: [], left: [] as { name: string }[] };
   const { built: joints, left } = assembled
-    ? buildJoints(document.assembly?.joints ?? {}, chosen)
+    ? buildJoints(document.assembly?.joints ?? {}, chosen, glued.built)
     : { built: [], left: [] };
-  const jointProblems: BuildProblem[] = left.map(({ name }) => ({
-    kind: "joint-left",
-    joint: name,
-  }));
+  const jointProblems: BuildProblem[] = [...glued.left, ...left].map(
+    ({ name }) => ({ kind: "joint-left", joint: name }),
+  );
   const made: typeof joints = [];
-  if (joints.length > 0) {
+  if (joints.length > 0 || glued.built.length > 0) {
     await link.call("batch", {
-      commands: groundSteps(chosen, joints),
+      commands: groundSteps(chosen, joints, glued.built),
       verbose: false,
     });
+    for (const glue of glued.built) {
+      const step = glueStep(glue);
+      await link.command(step.command, step.params).catch((error: Error) => {
+        jointProblems.push({
+          kind: "joint-failed",
+          joint: glue.name,
+          why: error.message,
+        });
+      });
+    }
     for (const joint of joints) {
       const step = jointStep(joint);
       try {

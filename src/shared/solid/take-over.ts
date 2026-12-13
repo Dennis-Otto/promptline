@@ -52,7 +52,7 @@ export interface TakeOver {
 /** The style of a new part's outline: a hairline, as the laser cuts it. */
 const HAIRLINE = { fill: null, stroke: "#000000", strokeWidth: 0.1 } as const;
 
-/** The placements, joints and parts left out of an assembly under the new ids of their parts. */
+/** The placements, the parts that they are glued on, joints and parts left out of an assembly under the new ids of their parts. */
 function renamedAssembly(
   assembly: Assembly,
   renamed: ReadonlyMap<string, string>,
@@ -63,7 +63,9 @@ function renamedAssembly(
     parts: Object.fromEntries(
       Object.entries(assembly.parts).map(([id, placement]) => [
         named(id),
-        placement,
+        placement.on === undefined
+          ? placement
+          : { ...placement, on: named(placement.on) },
       ]),
     ),
     ...(assembly.joints
