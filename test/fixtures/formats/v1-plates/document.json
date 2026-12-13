@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "units": "mm",
+  "artboard": {
+    "width": 430,
+    "height": 390
+  },
+  "layers": [
+    {
+      "id": "layer-1",
+      "name": "Cut",
+      "visible": true,
+      "locked": false,
+      "process": "cut",
+      "objects": ["base", "side", "back", "lid"]
+    }
+  ],
+  "objects": {
+    "base": {
+      "id": "base",
+      "kind": "rect",
+      "name": "Base",
+      "transform": [1, 0, 0, 1, 20, 20],
+      "style": {
+        "fill": null,
+        "stroke": "#d6336c",
+        "strokeWidth": 0.1
+      },
+      "process": null,
+      "width": 100,
+      "height": 50,
+      "cornerRadius": 0
+    },
+    "side": {
+      "id": "side",
+      "kind": "rect",
+      "name": "Side",
+      "transform": [1, 0, 0, 1, 470, 20],
+      "style": {
+        "fill": null,
+        "stroke": "#d6336c",
+        "strokeWidth": 0.1
+      },
+      "process": null,
+      "width": 100,
+      "height": 50,
+      "cornerRadius": 0,
+      "formulas": {
+        "x": "470",
+        "y": "20",
+        "width": "100"
+      }
+    },
+    "back": {
+      "id": "back",
+      "kind": "path",
+      "name": "Back",
+      "transform": [1, 0, 0, 1, 0, 0],
+      "style": {
+        "fill": null,
+        "stroke": "#d6336c",
+        "strokeWidth": 0.1
+      },
+      "process": null,
+      "d": "M 920 30 L 980 30 L 980 90 L 920 90 Z"
+    },
+    "lid": {
+      "id": "lid",
+      "kind": "ellipse",
+      "name": "Lid",
+      "transform": [1, 0, 0, 1, 1400, 100],
+      "style": {
+        "fill": null,
+        "stroke": "#d6336c",
+        "strokeWidth": 0.1
+      },
+      "process": null,
+      "radiusX": 40,
+      "radiusY": 40
+    }
+  },
+  "plates": 4,
+  "plateNames": ["Base", "", "", "Lid"]
+}

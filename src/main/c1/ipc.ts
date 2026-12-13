@@ -15,7 +15,7 @@ import {
 } from "../../shared/document/bed.ts";
 import type { History } from "../../shared/document/history.ts";
 import type { Document } from "../../shared/document/model.ts";
-import { plateLeft } from "../../shared/document/model.ts";
+import { plateLeft, plateTop } from "../../shared/document/model.ts";
 import { turning } from "../../shared/document/trace.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
 import type { FoundLaser } from "../x1/discovery.ts";
@@ -139,6 +139,7 @@ export function cutterHandlers(
         movedLoops(
           scanLoops(photo, (src) => cutter.picture(src)),
           plateLeft(history.document, plate),
+          plateTop(history.document, plate),
         ),
         {
           title: text("scanCut.title"),

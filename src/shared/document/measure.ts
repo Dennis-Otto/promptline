@@ -16,6 +16,7 @@ import {
   IDENTITY,
   type Id,
   plateLeft,
+  plateTop,
   withoutHelpers,
 } from "./model.ts";
 import { plateObjects } from "./plates.ts";
@@ -488,13 +489,14 @@ export function freeRectangle(
   const view = withoutHelpers(document);
   const { width, height } = document.artboard;
   const left = plateLeft(document, plate);
+  const top = plateTop(document, plate);
   const cell = Math.max(width, height) / cells;
   const columns = Math.ceil(width / cell);
   const rows = Math.ceil(height / cell);
   const taken = new Uint8Array(columns * rows);
   const mark = (x: number, y: number) => {
     const column = Math.floor((x - left) / cell);
-    const row = Math.floor(y / cell);
+    const row = Math.floor((y - top) / cell);
     if (column >= 0 && column < columns && row >= 0 && row < rows) {
       taken[row * columns + column] = 1;
     }
@@ -529,7 +531,7 @@ export function freeRectangle(
     // What each closed outline holds, row by row through the middles of the cells.
     for (const loop of outlines.loops) {
       for (let row = 0; row < rows; row += 1) {
-        const y = (row + 0.5) * cell;
+        const y = top + (row + 0.5) * cell;
         const crossings: number[] = [];
         loop.forEach((from, at) => {
           const to = loop[(at + 1) % loop.length] as Point;
@@ -586,12 +588,12 @@ export function freeRectangle(
     return null;
   }
   const x = left + best.from * cell;
-  const y = (best.row - best.height + 1) * cell;
+  const y = top + (best.row - best.height + 1) * cell;
   const free = {
     x,
     y,
     width: Math.min(left + width, left + best.to * cell) - x,
-    height: Math.min(height, (best.row + 1) * cell) - y,
+    height: Math.min(top + height, top + (best.row + 1) * cell) - y,
   };
   return {
     plate,

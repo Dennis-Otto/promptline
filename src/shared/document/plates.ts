@@ -1,8 +1,8 @@
 /**
  * Plates: a drawing that takes more material than one artboard holds lies on several
- * plates of the size of the artboard, side by side from the artboard to the right,
- * PLATE_SPACE apart. An object belongs to the plate that the middle of its box lies
- * on, and each plate is a job of its own: the laser runs one after the other, and each
+ * plates of the size of the artboard, in rows of PLATE_COLUMNS from the artboard to the
+ * right and down (plateCorner). An object belongs to the plate that the middle of its
+ * box lies on, and each plate is a job of its own: the laser runs one after the other, and each
  * becomes a file of its own for xTool Studio. Nesting fills each plate with as much of
  * the parts as it takes, from all of them still to lay, and lays the rest onto the
  * next. Plain functions, so that the window, the chat and the phone count the plates
@@ -18,19 +18,18 @@ import {
   type DrawObject,
   type Id,
   MAX_PLATES,
-  type Matrix,
   plateAt,
   plateLeft,
   plateNameOf,
-  plateStride,
   platesOf,
+  plateTop,
   tidyPlateName,
   withOnly,
 } from "./model.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
 import { variantsOf } from "./variants.ts";
 
-export { plateAt, plateLeft, plateStride, platesOf };
+export { plateAt, plateLeft, platesOf, plateTop };
 
 /**
  * The plate, counted from 0, that an object lies on, by the middle of its box; by its
@@ -42,10 +41,13 @@ export function plateOf(document: Document, id: Id): number {
     return 0;
   }
   const box = boxOf(object);
-  return plateAt(
-    document,
-    box ? box.x + box.width / 2 : (object.transform[4] as number),
-  );
+  return box
+    ? plateAt(document, box.x + box.width / 2, box.y + box.height / 2)
+    : plateAt(
+        document,
+        object.transform[4] as number,
+        object.transform[5] as number,
+      );
 }
 
 /**
@@ -59,6 +61,37 @@ export function plateObjects(document: Document, at: number): Id[] {
       return (!variant || variant === "A") && plateOf(document, id) === at;
     }),
   );
+}
+
+/**
+ * The middle of what the laser makes on a plate, in mm on the plate as the laser takes
+ * it: of the box around its objects on layers that show, helpers left out; null for a
+ * plate with none, as an empty one.
+ */
+export function plateMiddle(
+  document: Document,
+  at: number,
+): [number, number] | null {
+  const boxes = plateObjects(document, at).flatMap((id) => {
+    const shows = document.layers.some(
+      (layer) => layer.visible && layer.objects.includes(id),
+    );
+    const object = document.objects[id] as DrawObject;
+    const box = shows && !object.helper ? boxOf(object) : null;
+    return box ? [box] : [];
+  });
+  if (boxes.length === 0) {
+    return null;
+  }
+  const left = Math.min(...boxes.map((box) => box.x));
+  const top = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  const tidy = (value: number) => Math.round(value * 100) / 100 + 0;
+  return [
+    tidy((left + right) / 2 - plateLeft(document, at)),
+    tidy((top + bottom) / 2 - plateTop(document, at)),
+  ];
 }
 
 /**
@@ -80,30 +113,41 @@ export function blocksNesting(document: Document, id: Id): boolean {
   );
 }
 
-/** A transform moved across by a distance. */
-function across([a, b, c, d, e, f]: Matrix, by: number): Matrix {
-  return [a, b, c, d, Math.round((e + by) * 10_000) / 10_000 + 0, f];
+/** A length moved by a distance, without the noise of adding. */
+function plus(at: number, by: number): number {
+  return Math.round((at + by) * 10_000) / 10_000 + 0;
 }
 
-/** An object moved across, without its formula of x, which would put it back. */
-function acrossPatch(object: DrawObject, by: number): ObjectPatch {
-  const { x, ...formulas } = object.formulas ?? {};
+/**
+ * An object moved across and down, without its formulas of x and y, which would put
+ * it back.
+ */
+function movedPatch(object: DrawObject, by: number, down: number): ObjectPatch {
+  const [a, b, c, d, e, f] = object.transform;
+  const { x, y, ...formulas } = object.formulas ?? {};
   return {
-    transform: across(object.transform, by),
-    ...(x === undefined ? {} : { formulas }),
+    transform: [a, b, c, d, plus(e, by), plus(f, down)],
+    ...(x === undefined && y === undefined ? {} : { formulas }),
   };
 }
 
-/** The steps that move objects across by a distance, in mm. */
-export function movedAcross(
+/** The steps that move objects across and down by distances, in mm. */
+export function movedBy(
   document: Document,
   ids: readonly Id[],
   by: number,
+  down: number,
 ): Operation[] {
   return ids.flatMap((id) => {
     const object = document.objects[id];
     return object
-      ? [{ type: "update-object" as const, id, patch: acrossPatch(object, by) }]
+      ? [
+          {
+            type: "update-object" as const,
+            id,
+            patch: movedPatch(object, by, down),
+          },
+        ]
       : [];
   });
 }
@@ -119,7 +163,7 @@ export function plateDocument(document: Document, at: number): Document {
   const only = withOnly(document, ids);
   const moved = applyAll(
     only,
-    movedAcross(only, ids, -plateLeft(document, at)),
+    movedBy(only, ids, -plateLeft(document, at), -plateTop(document, at)),
   ).document;
   const { plates: _plates, plateNames: _names, bed, ...alone } = moved;
   if (!bed || at !== bedPlate(document)) {
@@ -183,9 +227,9 @@ export function addPlateEdit(document: Document): PlatesEdit | null {
 }
 
 /**
- * The step that takes an empty plate away, the plates after it moving one place to the
- * left with what lies on them; null for a plate that holds objects, for the only plate
- * and for one that doesn't exist.
+ * The step that takes an empty plate away, the plates after it moving one place back
+ * with what lies on them, the first of a row to the end of the row above; null for a
+ * plate that holds objects, for the only plate and for one that doesn't exist.
  */
 export function removePlateEdit(
   document: Document,
@@ -201,10 +245,7 @@ export function removePlateEdit(
   ) {
     return null;
   }
-  const after = Array.from(
-    { length: plates - at - 1 },
-    (_, k) => at + 1 + k,
-  ).flatMap((each) => plateObjects(document, each));
+  const after = Array.from({ length: plates - at - 1 }, (_, k) => at + 1 + k);
   // The names of the plates after it move along with them, and the photo of the bed
   // with the plate that it lies under.
   const names = document.plateNames;
@@ -213,7 +254,14 @@ export function removePlateEdit(
   return {
     label: `Remove plate ${at + 1}`,
     operations: [
-      ...movedAcross(document, after, -plateStride(document)),
+      ...after.flatMap((each) =>
+        movedBy(
+          document,
+          plateObjects(document, each),
+          plateLeft(document, each - 1) - plateLeft(document, each),
+          plateTop(document, each - 1) - plateTop(document, each),
+        ),
+      ),
       ...(bed && under > at
         ? [{ type: "set-bed", bed: bedOnPlate(bed, under - 1) } as const]
         : []),
@@ -359,18 +407,18 @@ export function nestParts(
     : all;
 }
 
-/** Of a nesting of a plate's view, the ids that it laid and the steps that put them onto the plate. */
+/** Of a nesting of a plate's view, the ids that it laid and the steps that put them onto the plate at its corner. */
 function placed(
   view: Document,
   nested: Nested,
-  left: number,
+  [left, top]: readonly [number, number],
 ): { moved: Set<Id>; step: Operation[] } {
   const updates = nested.operations.filter(
     (operation) => operation.type === "update-object",
   );
   const moved = new Set(updates.map((operation) => operation.id));
   const laid = applyAll(view, updates).document;
-  return { moved, step: movedAcross(laid, [...moved], left) };
+  return { moved, step: movedBy(laid, [...moved], left, top) };
 }
 
 /**
@@ -413,9 +461,9 @@ export function* plateNestSteps<T extends Nested = Nested>(
   let used = 0;
   let last: Nested | null = null;
   for (let at = from; remaining.length > 0 && at < most; at += 1) {
-    const left = plateLeft(document, at);
+    const corner = [plateLeft(document, at), plateTop(document, at)] as const;
     // The plate as an artboard of its own: what lies on it and isn't nested, and the
-    // parts still to lay, all of them moved by as much as the plate lies to the right.
+    // parts still to lay, all of them moved by as much as the plate lies away.
     const staying =
       at < platesOf(working)
         ? plateObjects(working, at).filter(
@@ -425,7 +473,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
     const ids = remaining.flat();
     const view = applyAll(
       withOnly(working, [...staying, ...ids]),
-      movedAcross(working, staying, -left),
+      movedBy(working, staying, -corner[0], -corner[1]),
     ).document;
     const steps = nest(view, ids, at, staying, at + 1 < most);
     let next = steps.next();
@@ -435,7 +483,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
         nested: next.value,
         operations: [
           ...operations,
-          ...placed(view, next.value, left).step,
+          ...placed(view, next.value, corner).step,
           // A plate that the drawing takes only now shows as the nesting fills it.
           ...(at >= platesOf(document)
             ? [{ type: "set-plates" as const, plates: at + 1 }]
@@ -446,7 +494,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
     }
     const nested = next.value;
     const { moved, step } = nested
-      ? placed(view, nested, left)
+      ? placed(view, nested, corner)
       : { moved: new Set<Id>(), step: [] };
     const onPlate = remaining.filter((part) =>
       part.some((id) => moved.has(id)),
@@ -463,7 +511,7 @@ export function* plateNestSteps<T extends Nested = Nested>(
     working = applyAll(working, step).document;
     turned += (nested as Nested).turned;
     used = at + 1;
-    last = { ...(nested as Nested), rest: moveRest(nested as Nested, left) };
+    last = { ...(nested as Nested), rest: moveRest(nested as Nested, corner) };
     remaining = remaining.filter((part) => !onPlate.includes(part));
   }
   let plates = Math.max(platesOf(document), used);
@@ -492,11 +540,18 @@ export function* plateNestSteps<T extends Nested = Nested>(
   };
 }
 
-/** The free rectangle of a nesting of a plate's view, moved onto the plate. */
-function moveRest(nested: Nested, left: number): Box | null {
+/** The free rectangle of a nesting of a plate's view, moved onto the plate at its corner. */
+function moveRest(
+  nested: Nested,
+  [left, top]: readonly [number, number],
+): Box | null {
   const rest = nested.rest;
   return rest
-    ? { ...rest, x: Math.round((rest.x + left) * 1000) / 1000 }
+    ? {
+        ...rest,
+        x: Math.round((rest.x + left) * 1000) / 1000,
+        y: Math.round((rest.y + top) * 1000) / 1000,
+      }
     : null;
 }
 

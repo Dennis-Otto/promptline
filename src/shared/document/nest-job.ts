@@ -14,6 +14,7 @@ import {
   type Id,
   plateAt,
   plateLeft,
+  plateTop,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
@@ -129,6 +130,7 @@ function partBox(document: Document, part: readonly Id[]) {
     x,
     y,
     right: Math.max(...boxes.map((box) => box.x + box.width)),
+    bottom: Math.max(...boxes.map((box) => box.y + box.height)),
   };
 }
 
@@ -147,7 +149,11 @@ export function placedOf(
       return [];
     }
     const box = partBox(after, part);
-    const plate = plateAt(after, (box.x + box.right) / 2);
+    const plate = plateAt(
+      after,
+      (box.x + box.right) / 2,
+      (box.y + box.bottom) / 2,
+    );
     const group = after.objects[first]?.group;
     const turned =
       angleOf(after.objects[first] as DrawObject) -
@@ -157,7 +163,7 @@ export function placedOf(
         id: part.length > 1 && group ? group : first,
         plate,
         x: tidy(box.x - plateLeft(after, plate)),
-        y: tidy(box.y),
+        y: tidy(box.y - plateTop(after, plate)),
         degrees: ((Math.round(turned) % 360) + 360) % 360,
       },
     ];

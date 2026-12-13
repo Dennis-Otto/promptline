@@ -451,12 +451,13 @@ export function shownArea(
   };
 }
 
-/** Loops in mm moved across by a distance, such as a zone onto the plate that it lies under. */
+/** Loops in mm moved across and down by distances, such as a zone onto the plate that it lies under. */
 export function movedLoops(
   loops: readonly (readonly Point[])[],
   by: number,
+  down: number,
 ): Point[][] {
-  return loops.map((loop) => loop.map(([x, y]): Point => [x + by, y]));
+  return loops.map((loop) => loop.map(([x, y]): Point => [x + by, y + down]));
 }
 
 /** The bed under a plate, counted from 0: its places stay, as they are those of the plate's artboard. */
@@ -466,22 +467,30 @@ export function bedOnPlate(bed: Bed, plate: number): Bed {
 }
 
 /**
- * The bed moved across by a distance in mm, its photo, zone, pieces, holders and
- * heights together: as it lies on the canvas under a plate after the first.
+ * The bed moved across and down by distances in mm, its photo, zone, pieces, holders
+ * and heights together: as it lies on the canvas under a plate after the first.
  */
-export function movedBed(bed: Bed, by: number): Bed {
+export function movedBed(bed: Bed, by: number, down: number): Bed {
   return {
     ...bed,
-    ...(bed.photo ? { photo: { ...bed.photo, x: bed.photo.x + by } } : {}),
-    ...(bed.zone ? { zone: movedLoops(bed.zone, by) } : {}),
+    ...(bed.photo
+      ? { photo: { ...bed.photo, x: bed.photo.x + by, y: bed.photo.y + down } }
+      : {}),
+    ...(bed.zone ? { zone: movedLoops(bed.zone, by, down) } : {}),
     ...(bed.pieces
-      ? { pieces: bed.pieces.map((piece) => movedLoops(piece, by)) }
+      ? { pieces: bed.pieces.map((piece) => movedLoops(piece, by, down)) }
       : {}),
     ...(bed.holders
-      ? { holders: bed.holders.map((holder) => movedLoops(holder, by)) }
+      ? { holders: bed.holders.map((holder) => movedLoops(holder, by, down)) }
       : {}),
     ...(bed.heights
-      ? { heights: bed.heights.map((at) => ({ ...at, x: at.x + by })) }
+      ? {
+          heights: bed.heights.map((at) => ({
+            ...at,
+            x: at.x + by,
+            y: at.y + down,
+          })),
+        }
       : {}),
   };
 }

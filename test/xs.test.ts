@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -13,7 +19,7 @@ import {
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, DEFAULT_STYLE } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
-import { movedAcross } from "../src/shared/document/plates.ts";
+import { movedBy, plateLeft } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 
@@ -707,10 +713,15 @@ describe("xTool Studio", () => {
 });
 
 describe("the button Open in xTool Studio", () => {
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-xtool-"));
-  const dialogs = () => {
+  /** Fake dialogs: what they were asked, and where a save goes, a folder of its own each time. */
+  const dialogs = (named = "Box") => {
     const asked: string[] = [];
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-beside-"));
     const fake = {
+      save: async (suggested: string, why?: string) => {
+        asked.push(`save ${suggested} ${why ?? ""}`);
+        return path.join(folder, named);
+      },
       failed: async (message: string, detail?: string) => {
         asked.push(`failed ${message} ${detail ?? ""}`);
       },
@@ -718,14 +729,11 @@ describe("the button Open in xTool Studio", () => {
         asked.push(`warned ${message}`);
       },
     };
-    return { fake: fake as never, asked };
+    return { fake: fake as never, asked, folder };
   };
-
-  it("writes the project and opens it, saying what it left out", async () => {
-    const { fake, asked } = dialogs();
-    const opened: string[] = [];
-    const project = new Project(
-      new History(onX1()),
+  const opening = (history: History, fake: never, opened: string[]) =>
+    new Project(
+      history,
       fake,
       "0.1.0",
       () => {},
@@ -737,19 +745,63 @@ describe("the button Open in xTool Studio", () => {
         opened.push(file);
         return null;
       },
-      folder,
     );
+
+  it("saves a project without a file first, writes the file beside it and opens it, saying what it left out", async () => {
+    const { fake, asked, folder } = dialogs();
+    const opened: string[] = [];
+    const project = opening(new History(onX1()), fake, opened);
     assert.equal(await project.run("open-in-xtool"), true);
-    assert.equal(opened.length, 1);
-    assert.ok(existsSync(opened[0] as string));
-    // The name and the time, so that each click opens a tab of its own.
-    assert.match(opened[0] as string, /Untitled \d\d\.\d\d\.\d\d\.xs$/);
+    assert.deepEqual(opened, [path.join(folder, "Box.xs")]);
+    assert.ok(existsSync(path.join(folder, "Box.promptline")));
     assert.ok(unpack(readFileSync(opened[0] as string))["project.json"]);
-    assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
+    assert.deepEqual(asked, [
+      "save Untitled.promptline Save the project first: the file for xTool Studio goes beside it",
+      "warned xTool Studio got all but 2 object(s).",
+    ]);
+    // Saved, it asks no more.
+    assert.equal(await project.openInXtool(), true);
+    assert.equal(asked.length, 3);
+  });
+
+  it("opens no file where the user doesn't save the project", async () => {
+    const { fake, asked } = dialogs();
+    Object.assign(fake as object, { save: async () => null });
+    const opened: string[] = [];
+    const project = opening(new History(onX1()), fake, opened);
+    assert.equal(await project.openInXtool(), false);
+    assert.deepEqual(opened, []);
+    assert.deepEqual(asked, []);
+  });
+
+  it("takes the place of its own file, never of one changed since, which keeps its name", async () => {
+    const { fake, folder } = dialogs();
+    const opened: string[] = [];
+    const project = opening(new History(welcomeDocument()), fake, opened);
+    const own = path.join(folder, "Box.xs");
+    const next = path.join(folder, "Box (2).xs");
+    assert.equal(await project.openInXtool(), true);
+    assert.equal(await project.openInXtool(), true);
+    assert.deepEqual(opened, [own, own]);
+    // xTool Studio saved the file: it stays, and the next takes a number.
+    writeFileSync(own, "changed in xTool Studio");
+    assert.equal(await project.openInXtool(), true);
+    assert.equal(readFileSync(own, "utf8"), "changed in xTool Studio");
+    assert.equal(opened.at(-1), next);
+    // The numbered one is its own now, which the next takes the place of.
+    assert.equal(await project.openInXtool(), true);
+    assert.equal(opened.at(-1), next);
+    // A file that Promptline didn't write, such as one there before, stays too.
+    const other = dialogs("Other");
+    writeFileSync(path.join(other.folder, "Other.xs"), "the user's");
+    const theirs: string[] = [];
+    const second = opening(new History(welcomeDocument()), other.fake, theirs);
+    assert.equal(await second.openInXtool(), true);
+    assert.deepEqual(theirs, [path.join(other.folder, "Other (2).xs")]);
   });
 
   it("opens a plate of a drawing of several alone, and saves a file for each that holds something", async () => {
-    const { fake } = dialogs();
+    const { fake, folder } = dialogs();
     let into: string | null = mkdtempSync(
       path.join(tmpdir(), "promptline-each-"),
     );
@@ -759,34 +811,17 @@ describe("the button Open in xTool Studio", () => {
     // Three plates, the second holding one object of the welcome and the third none.
     const drawing = applyAll(start, [
       { type: "set-plates", plates: 3 },
-      ...movedAcross(start, [moved], start.artboard.width + 20),
+      ...movedBy(start, [moved], plateLeft(start, 1), 0),
     ]).document;
     const opened: string[] = [];
-    const project = new Project(
-      new History(drawing),
-      fake,
-      "0.1.0",
-      () => {},
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      (file) => {
-        opened.push(file);
-        return null;
-      },
-      folder,
-    );
+    const project = opening(new History(drawing), fake, opened);
     assert.equal(project.plate, 0);
     assert.equal(await project.openInXtool(1), true);
     assert.equal(project.plate, 1);
-    assert.match(
-      opened[0] as string,
-      /Untitled – plate 2 of 3 \d\d\.\d\d\.\d\d\.xs$/,
-    );
+    assert.equal(opened[0], path.join(folder, "Box – plate 2 of 3.xs"));
     // The menu opens the plate that the window shows.
     assert.equal(await project.run("open-in-xtool"), true);
-    assert.match(opened[1] as string, /Untitled – plate 2 of 3 /);
+    assert.equal(opened[1], opened[0]);
     // A plate past the last is the last; one that is no plate, the first.
     project.plate = 7;
     assert.equal(project.plate, 2);
@@ -798,7 +833,7 @@ describe("the button Open in xTool Studio", () => {
     const files = await project.saveXtool();
     assert.deepEqual(
       files?.map((file) => path.basename(file)),
-      ["Untitled – plate 1 of 2.xs", "Untitled – plate 2 of 2.xs"],
+      ["Box – plate 1 of 2.xs", "Box – plate 2 of 2.xs"],
     );
     assert.equal(await project.run("save-xtool"), true);
     // A drawing with nothing on it is one file all the same; a cancelled folder, none.
@@ -817,41 +852,27 @@ describe("the button Open in xTool Studio", () => {
   });
 
   it("names the files of the plates after the names of the plates", async () => {
-    const { fake } = dialogs();
+    const { fake, folder } = dialogs();
     const into = mkdtempSync(path.join(tmpdir(), "promptline-named-"));
     Object.assign(fake as object, { folder: async () => into });
     const start = welcomeDocument();
     const moved = Object.keys(start.objects)[0] as string;
     const drawing = applyAll(start, [
       { type: "set-plates", plates: 3, names: ["", "Oak/Ash", "Spare"] },
-      ...movedAcross(start, [moved], start.artboard.width + 20),
+      ...movedBy(start, [moved], plateLeft(start, 1), 0),
     ]).document;
     const opened: string[] = [];
-    const project = new Project(
-      new History(drawing),
-      fake,
-      "0.1.0",
-      () => {},
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      (file) => {
-        opened.push(file);
-        return null;
-      },
-      folder,
-    );
+    const project = opening(new History(drawing), fake, opened);
     assert.equal(await project.openInXtool(1), true);
-    assert.match(
-      opened[0] as string,
-      /Untitled – plate 2 of 3 – Oak_Ash \d\d\.\d\d\.\d\d\.xs$/,
+    assert.equal(
+      opened[0],
+      path.join(folder, "Box – plate 2 of 3 – Oak_Ash.xs"),
     );
     // The third plate is empty, so no file; the first has no name.
     const files = await project.saveXtool();
     assert.deepEqual(
       files?.map((file) => path.basename(file)),
-      ["Untitled – plate 1 of 2.xs", "Untitled – plate 2 of 2 – Oak_Ash.xs"],
+      ["Box – plate 1 of 2.xs", "Box – plate 2 of 2 – Oak_Ash.xs"],
     );
   });
 
@@ -865,47 +886,36 @@ describe("the button Open in xTool Studio", () => {
     assert.deepEqual(asked, ["warned xTool Studio got all but 2 object(s)."]);
   });
 
-  it("says why where xTool Studio is missing, the folder can't be written, or the kerf fails", async () => {
-    const plain = new History(welcomeDocument());
+  it("says why where xTool Studio is missing, the file can't be written, or the kerf fails", async () => {
+    const plain = () => new History(welcomeDocument());
     const missing = dialogs();
     assert.equal(
-      await new Project(plain, missing.fake, "0.1.0", () => {}).openInXtool(),
+      await new Project(plain(), missing.fake, "0.1.0", () => {}).openInXtool(),
       false,
     );
     assert.match(
-      missing.asked[0] as string,
+      missing.asked[1] as string,
       /^failed The drawing couldn't be opened in xTool Studio\. xTool Studio isn't available here\./,
     );
-    // A file where the folder should be.
-    const blocked = path.join(folder, "blocked");
-    writeFileSync(blocked, "");
+    // A folder where the file should be.
     const unwritable = dialogs();
+    mkdirSync(path.join(unwritable.folder, "Box.xs"));
     assert.equal(
-      await new Project(
-        plain,
-        unwritable.fake,
-        "0.1.0",
-        () => {},
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        () => null,
-        blocked,
-      ).openInXtool(),
+      await opening(plain(), unwritable.fake, []).openInXtool(),
       false,
     );
-    assert.match(unwritable.asked[0] as string, /^failed The drawing couldn't/);
+    assert.match(unwritable.asked[1] as string, /^failed The drawing couldn't/);
     // A layer with a kerf, which the window makes up for, or can't.
-    const kerfed = new History(
-      applyAll(welcomeDocument(), [
-        { type: "update-layer", id: "layer-1", patch: { kerf: 0.2 } },
-      ]).document,
-    );
+    const kerfed = () =>
+      new History(
+        applyAll(welcomeDocument(), [
+          { type: "update-layer", id: "layer-1", patch: { kerf: 0.2 } },
+        ]).document,
+      );
     const noWindow = dialogs();
     assert.equal(
       await new Project(
-        kerfed,
+        kerfed(),
         noWindow.fake,
         "0.1.0",
         () => {},
@@ -914,17 +924,16 @@ describe("the button Open in xTool Studio", () => {
         undefined,
         async () => ({ unavailable: "no window" }),
         () => null,
-        folder,
       ).openInXtool(),
       false,
     );
-    assert.deepEqual(noWindow.asked, [
+    assert.deepEqual(noWindow.asked.slice(1), [
       "failed The drawing couldn't be opened in xTool Studio. no window",
     ]);
     const window = dialogs();
     assert.equal(
       await new Project(
-        kerfed,
+        kerfed(),
         window.fake,
         "0.1.0",
         () => {},
@@ -933,7 +942,6 @@ describe("the button Open in xTool Studio", () => {
         undefined,
         async (document) => document,
         () => null,
-        folder,
       ).openInXtool(),
       true,
     );

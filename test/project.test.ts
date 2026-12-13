@@ -32,6 +32,7 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  FORMAT_VERSION,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
@@ -57,7 +58,7 @@ describe("the project file", () => {
     ]);
     assert.deepEqual(
       JSON.parse(new TextDecoder().decode(files["manifest.json"])),
-      { format: "promptline", version: 1, app: "0.1.0" },
+      { format: "promptline", version: FORMAT_VERSION, app: "0.1.0" },
     );
     assert.deepEqual(unpackProject(bytes), welcome);
   });
@@ -90,8 +91,10 @@ describe("the project file", () => {
     assert.throws(() => documentFrom(null), /no object/);
     assert.throws(() => documentFrom("x"), /no object/);
     broken(
-      { version: 2 },
-      /format 2; this Promptline reads up to the format 1/,
+      { version: FORMAT_VERSION + 1 },
+      new RegExp(
+        `format ${FORMAT_VERSION + 1}; this Promptline reads up to the format ${FORMAT_VERSION}`,
+      ),
     );
     broken({ units: "in" }, /units are in/);
     broken({ layers: [] }, /no layers/);
@@ -301,7 +304,6 @@ describe("the project of the window", () => {
       undefined,
       undefined,
       undefined,
-      null,
       null,
       slow,
     );

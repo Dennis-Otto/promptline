@@ -102,8 +102,9 @@ export function orderFileText(bytes: ArrayBuffer | Uint8Array): string {
 }
 
 /**
- * What the canvas shows while the sheet is open: the plates side by side from the
- * artboard, and nothing else of the drawing, as the files will hold them.
+ * What the canvas shows while the sheet is open: the plates in rows from the artboard,
+ * as the plates of a drawing lie, and nothing else of the drawing, as the files will
+ * hold them.
  */
 export function orderPreview(document: Document, order: Order): Operation[] {
   const kept = new Set(

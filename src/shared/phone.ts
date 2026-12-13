@@ -57,7 +57,7 @@ export interface PhoneCanvas {
   /** The artboard, in mm. */
   readonly width: number;
   readonly height: number;
-  /** How many plates of its size lie side by side, PLATE_SPACE apart, where more than one. */
+  /** How many plates of its size lie in their rows (plateCorner), where more than one. */
   readonly plates?: number;
   /** The names of the plates, "" for a plate without one, where one has a name. */
   readonly names?: readonly string[];
@@ -78,7 +78,10 @@ export interface PhoneCanvas {
  * data or its file, which the phone loads small, and whole on a tap.
  */
 export type PhoneEntry =
-  | Exclude<ChatEntry, { readonly type: "picture" | "pictures" | "download" }>
+  | Exclude<
+      ChatEntry,
+      { readonly type: "picture" | "pictures" | "download" | "views" }
+    >
   | { readonly type: "picture"; readonly key: string }
   /** A file that the chat offers, such as a guide as a PDF, by a link of its own, not its path. */
   | {
@@ -92,6 +95,12 @@ export type PhoneEntry =
       readonly keys: readonly string[];
       /** The place of the picture chosen, from 0, once the user chose one. */
       readonly chosen?: number;
+    }
+  /** Views of the 3D model, by their keys, with what they show. */
+  | {
+      readonly type: "views";
+      readonly title: string;
+      readonly keys: readonly string[];
     };
 
 /** A message that the user wrote while the agent works, which it reads at its next step. */
@@ -371,6 +380,13 @@ export function phoneChat(
       }
       if (entry.type === "picture") {
         return { type: "picture", key: chatPictureKey(entry.src) };
+      }
+      if (entry.type === "views") {
+        return {
+          type: "views",
+          title: entry.title,
+          keys: entry.pictures.map((picture) => picture.key),
+        };
       }
       if (entry.type === "pictures") {
         return {

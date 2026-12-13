@@ -20,12 +20,12 @@ import {
   type Id,
   type Layer,
   type Process,
-  plateLeft,
+  plateCorner,
   type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
-import { movedAcross } from "./plates.ts";
+import { movedBy } from "./plates.ts";
 import { type NestEdit, shapeNestEdit } from "./shape-nest.ts";
 import { type ImportedShape, importSvg } from "./svg-import.ts";
 
@@ -363,16 +363,17 @@ function nestedAt(
   const after = applyAll(document, [...placed.operations]).document;
   // Nested on the artboard into the zone of the material, then moved onto the plate
   // that the photo of the bed lies under, whose material it is.
-  const left = plateLeft(document, bedPlate(document));
+  const [left, top] = plateCorner(document.artboard, bedPlate(document));
   const onPlate = (nested: readonly Operation[]): Operation[] =>
-    left === 0
+    left === 0 && top === 0
       ? [...nested]
       : [
           ...nested,
-          ...movedAcross(
+          ...movedBy(
             applyAll(after, nested).document,
             placed.members,
             left,
+            top,
           ),
         ];
   // Every drawing has a size, so that there is always a nesting.

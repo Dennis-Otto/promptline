@@ -398,16 +398,24 @@ describe("the pad of a sketch", () => {
     assert.match(svg, /<rect x="10" y="10" width="50" height="40"/);
     // The photo of the bed stays out, as an SVG drawn as a picture can't load it.
     assert.doesNotMatch(svg, /api\/photo/);
-    // A plate of several: the part of the canvas where it lies.
-    const canvas = { width: 300, height: 200, plates: 3, svg: "", photo: null };
+    // A plate of several: the part of the canvas where it lies, 30 mm beside the
+    // first, a tenth of its width.
+    const canvas = { width: 300, height: 200, plates: 4, svg: "", photo: null };
     const second = plateFrame(canvas, 1);
-    assert.deepEqual(second, { x: 320, y: 0, width: 300, height: 200 });
+    assert.deepEqual(second, { x: 330, y: 0, width: 300, height: 200 });
     const plate = sketchSvg(canvas, 600, 400, second);
-    assert.match(plate, /viewBox="320 0 300 200">/);
+    assert.match(plate, /viewBox="330 0 300 200">/);
     assert.match(
       plate,
-      /<rect x="320" y="0" width="300" height="200" fill="#ffffff"\/>/,
+      /<rect x="330" y="0" width="300" height="200" fill="#ffffff"\/>/,
     );
+    // The fourth, under the first, 40 mm below it.
+    assert.deepEqual(plateFrame(canvas, 3), {
+      x: 0,
+      y: 240,
+      width: 300,
+      height: 200,
+    });
   });
 
   it("takes first the plate that the middle of the phone's canvas shows", () => {

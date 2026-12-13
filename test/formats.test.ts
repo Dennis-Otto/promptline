@@ -7,8 +7,13 @@ import {
   packProject,
   unpackProjectFile,
 } from "../src/shared/document/file.ts";
-import { MIGRATIONS, migrated } from "../src/shared/document/migrations.ts";
+import {
+  MIGRATIONS,
+  migrated,
+  platesInRows,
+} from "../src/shared/document/migrations.ts";
 import { FORMAT_VERSION } from "../src/shared/document/model.ts";
+import { plateOf } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 // Each fixture is a folder of the files of a project, which Git keeps as text to
@@ -66,6 +71,73 @@ describe("the files of every format so far", () => {
     // The start of the C1 keeps its working area.
     const c1 = unpackProjectFile(fixtureFile("v1-blank-c1")).document;
     assert.deepEqual(c1.artboard, { width: 304.8, height: 304.8 });
+  });
+});
+
+describe("the plates of the format 1, side by side in one row", () => {
+  it("move into rows of three, each object with its plate", () => {
+    const old = unpackProjectFile(fixtureFile("v1-plates")).document;
+    const today = unpackProjectFile(fixtureFile("v2-plates")).document;
+    assert.deepEqual(old, today);
+    assert.deepEqual(
+      Object.keys(old.objects).map((id) => plateOf(old, id)),
+      [0, 1, 2, 3],
+    );
+    // The first plate stays; the second moves by the wider space, without its
+    // formulas of x and y; a path by the middle of its outline; the fourth under the
+    // first.
+    assert.deepEqual(old.objects.base?.transform, [1, 0, 0, 1, 20, 20]);
+    assert.deepEqual(old.objects.side?.transform, [1, 0, 0, 1, 495, 20]);
+    assert.deepEqual(old.objects.side?.formulas, { width: "100" });
+    assert.deepEqual(old.objects.back?.transform, [1, 0, 0, 1, 50, 0]);
+    assert.deepEqual(old.objects.lid?.transform, [1, 0, 0, 1, 50, 570]);
+  });
+
+  it("leave a drawing of one plate, the drafts of variants and data that is no drawing as they are", () => {
+    const one = { version: 1, plates: 1, objects: {} };
+    assert.equal(platesInRows(one), one);
+    for (const raw of [
+      { plates: 2, objects: {} },
+      { plates: 2, artboard: { width: 100 }, objects: {} },
+      { plates: 2, artboard: { width: 100, height: 100 } },
+      { plates: 2, artboard: { width: 100, height: 100 }, objects: "none" },
+    ]) {
+      assert.equal(platesInRows(raw), raw);
+    }
+    const square = (x: number, more: object = {}) => ({
+      kind: "rect",
+      transform: [1, 0, 0, 1, x, 0],
+      width: 10,
+      height: 10,
+      ...more,
+    });
+    const moved = platesInRows({
+      plates: 3,
+      artboard: { width: 100, height: 100 },
+      objects: {
+        draft: square(130, { variant: "B" }),
+        chosen: square(130, { variant: "A" }),
+        odd: { kind: "rect" },
+        broken: { kind: "path", transform: [1, 0, 0, 1, 250, 0], d: 5 },
+        empty: { kind: "path", transform: [1, 0, 0, 1, 260, 0], d: "" },
+        plain: square(10),
+      },
+    }).objects as Record<string, { transform?: number[] }>;
+    // A small plate keeps the space of 20 mm beside it, so that the second row is
+    // the first to move; an object that can't be measured counts by its origin.
+    assert.deepEqual(moved.draft?.transform, [1, 0, 0, 1, 130, 0]);
+    assert.deepEqual(moved.chosen?.transform, [1, 0, 0, 1, 130, 0]);
+    assert.deepEqual(moved.odd, { kind: "rect" });
+    assert.deepEqual(moved.broken?.transform, [1, 0, 0, 1, 250, 0]);
+    // A path of nothing has no box: its origin counts too.
+    assert.deepEqual(moved.empty?.transform, [1, 0, 0, 1, 260, 0]);
+    assert.deepEqual(moved.plain?.transform, [1, 0, 0, 1, 10, 0]);
+    const four = platesInRows({
+      plates: 4,
+      artboard: { width: 100, height: 100 },
+      objects: { last: square(370) },
+    }).objects as Record<string, { transform?: number[] }>;
+    assert.deepEqual(four.last?.transform, [1, 0, 0, 1, 10, 140]);
   });
 });
 
