@@ -177,7 +177,7 @@ export function mediaHtml(items: readonly ChatMedia[], text: Text): string {
 
 /**
  * One picture of the chat large, with arrows to the others where there are more: back
- * to all of them, to find it in the chat, and to download it.
+ * to all of them, to find it in the chat, to draw a sketch on it, and to download it.
  */
 export function mediaViewHtml(
   src: string,
@@ -191,6 +191,6 @@ export function mediaViewHtml(
       : "";
   return (
     `<div class="media-stage"><img class="media-big" src="${escapeHtml(src)}" alt="${escapeHtml(text("chat.picture", { number: at + 1, count }))}">${arrows}</div>` +
-    `<div class="media-actions"><button type="button" class="media-act" data-media-act="all">${escapeHtml(text("chat.mediaAll"))}</button><button type="button" class="media-act" data-media-act="find">${escapeHtml(text("chat.showInChat"))}</button><button type="button" class="media-act primary" data-media-act="download">${DOWNLOAD}${escapeHtml(text("chat.download"))}</button></div>`
+    `<div class="media-actions"><button type="button" class="media-act" data-media-act="all">${escapeHtml(text("chat.mediaAll"))}</button><button type="button" class="media-act" data-media-act="find">${escapeHtml(text("chat.showInChat"))}</button><button type="button" class="media-act" data-media-act="draw">${escapeHtml(text("chat.drawOn"))}</button><button type="button" class="media-act primary" data-media-act="download">${DOWNLOAD}${escapeHtml(text("chat.download"))}</button></div>`
   );
 }

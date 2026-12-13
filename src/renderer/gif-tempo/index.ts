@@ -361,6 +361,23 @@ function consider(
   mount(picture, session, place);
 }
 
+/**
+ * The animation that plays in the place of a picture as it shows now: its canvas, the
+ * frame that it shows, from 1, and how many it has; null for a picture that plays none.
+ */
+export function shownStill(
+  picture: HTMLImageElement,
+): { canvas: HTMLCanvasElement; at: number; of: number } | null {
+  const mount = mounts.get(picture);
+  return mount?.canvas.isConnected
+    ? {
+        canvas: mount.canvas,
+        at: mount.session.player.frame + 1,
+        of: mount.session.player.frames,
+      }
+    : null;
+}
+
 /** Plays the GIFs of a place under a root of a page at the tempo of each, from now on. */
 export function gifTempo(
   root: HTMLElement,
