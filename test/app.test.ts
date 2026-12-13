@@ -45,6 +45,7 @@ import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
+import { newOwnMachine } from "../src/shared/document/machines.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
@@ -2330,6 +2331,18 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // A file that the agent exported, on a card of its own, which the card reads.
+    const png =
+      (await options?.offerFile?.(new Uint8Array([1, 2]), "Sign.png")) ?? "";
+    assert.equal(path.basename(png), "Sign.png");
+    assert.deepEqual(readFileSync(png), Buffer.from([1, 2]));
+    const exported = fake.sent.at(-1) as [
+      string,
+      { name: string; size: number },
+    ];
+    assert.equal(exported[1].name, "Sign.png");
+    assert.equal(exported[1].size, 2);
+    assert.equal(await call("chat-download", { file: png }), "cancelled");
     // A picture of the chat whole for the sheet of its pictures; none of elsewhere.
     assert.match(
       String(await call("chat-picture", picture)),
@@ -5714,6 +5727,39 @@ describe("the files of an order", () => {
         (name) => name.startsWith("Box") && name.endsWith(".xs"),
       ),
     );
+    // The agent saves the project as the menu File does: in its file, and anew.
+    const box = path.join(folder, "Box.promptline");
+    assert.deepEqual(await fake.served[0]?.saveProject?.(false), {
+      saved: true,
+      file: box,
+    });
+    assert.deepEqual(await fake.served[0]?.saveProject?.(true), {
+      saved: true,
+      file: box,
+    });
+    // The user's own machines, which the agent keeps in the settings.
+    const machine = newOwnMachine({ width: 200, height: 100 }, [], "Mine");
+    assert.deepEqual(fake.served[0]?.keepMachines?.([machine]), [machine]);
+    assert.deepEqual(fake.served[0]?.machines?.(), [machine]);
+    // The view of the window, which the page answers as the user's clicks change it.
+    const shown = fake.windows[0];
+    assert.ok(shown);
+    shown.loading = false;
+    const viewed = fake.served[0]?.view?.({ grid: false });
+    const asked = fake.sent
+      .filter(([channel]) => channel === "agent-view")
+      .at(-1)?.[1] as { id: number; grid: boolean };
+    assert.equal(asked.grid, false);
+    fake.ipcListeners.get("agent-view-answer")?.(
+      ...([
+        { sender: shown.webContents },
+        asked.id,
+        "the window shows no drawing yet",
+      ] as never[]),
+    );
+    assert.deepEqual(await viewed, {
+      unavailable: "the window shows no drawing yet",
+    });
     // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
     fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
     const items = fake.menus.at(-1)?.template as {

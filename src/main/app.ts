@@ -95,6 +95,7 @@ import {
   sketchNoteOf,
   withSketches,
 } from "../shared/sketch.ts";
+import { pageView } from "./agent-view.ts";
 import {
   autoModel,
   FAST_MODEL,
@@ -133,7 +134,12 @@ import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
-import { downloadChatFile, fileMade, openChatFile } from "./chat-download.ts";
+import {
+  downloadChatFile,
+  fileMade,
+  keptDownload,
+  openChatFile,
+} from "./chat-download.ts";
 import {
   ChatPictures,
   fileKey,
@@ -1210,6 +1216,28 @@ export function startApp(
     const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles();
+    /**
+     * A file that the chat offers the user on a card with Download, which only the
+     * card may read: logged with the chat, and shown in each window; its file.
+     */
+    const offered = (
+      kept: { readonly file: string; readonly size: number },
+      name: string,
+    ) => {
+      attached.add(kept.file);
+      const event = {
+        type: "download",
+        file: kept.file,
+        name,
+        size: kept.size,
+        made: Date.now(),
+      } as const;
+      chatLog = logged(chatLog, event);
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+      return kept.file;
+    };
     // The pictures of the chat for the phone, small as the codec of Electron makes them.
     const shrink = shrinker(electron.nativeImage);
     const shownPictures = new ChatPictures(attached.read, (bytes) =>
@@ -1410,6 +1438,8 @@ export function startApp(
       drawn: livePause,
       geometry: askGeometry,
       picture: askPicture,
+      // The view of the window, which the agent reads and sets as the user's clicks do.
+      view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
       compare: pageCompare(ipcMain, pageWindow),
       attachment: attached.read,
@@ -1433,6 +1463,11 @@ export function startApp(
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
+      // The user's own machines, kept in the settings as the inspector keeps them.
+      keepMachines: (machines) => {
+        changeSettings({ machines });
+        return settings.machines;
+      },
       // What the canvas shows of the bed, as the toggles of the status bar, which the
       // chat turns too.
       bedView: {
@@ -1535,8 +1570,13 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
-      openInXtool: (plate) => opened.openInXtool(plate),
+      openInXtool: (plate, ids) => opened.openInXtool(plate, ids),
       shownPlate: () => opened.plate,
+      // The project saved as the menu File saves it, the dialog first where it asks.
+      saveProject: async (as) => ({
+        saved: await opened.run(as ? "save-as" : "save"),
+        file: opened.file,
+      }),
       // A plate that the agent shows, as the user's click on it does: each window
       // glides to it and marks it, and the phone follows by its extras.
       showPlate: (at) => {
@@ -1553,22 +1593,11 @@ export function startApp(
         return files ? files.length : null;
       },
       // An assembly guide as a PDF in the chat, which the user downloads or opens from its card.
-      offerGuide: async (html, name) => {
-        const kept = await keptGuide(electron, html, name);
-        attached.add(kept.file);
-        const event = {
-          type: "download",
-          file: kept.file,
-          name,
-          size: kept.size,
-          made: Date.now(),
-        } as const;
-        chatLog = logged(chatLog, event);
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", event);
-        }
-        return kept.file;
-      },
+      offerGuide: async (html, name) =>
+        offered(await keptGuide(electron, html, name), name),
+      // A file that the agent exported, on a card of the chat as the guide is.
+      offerFile: async (bytes, name) =>
+        offered(keptDownload(bytes, name), name),
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
