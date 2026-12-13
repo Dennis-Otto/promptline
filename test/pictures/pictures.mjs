@@ -76,6 +76,8 @@ async function launch(theme, sync) {
       selfCheck: false,
       claudeCommand: agent,
       chatEffort: "medium",
+      // Without the setup of the first start, whose sheet would cover the window.
+      welcomed: true,
     }),
   );
   const app = await electron.launch({
@@ -97,13 +99,24 @@ async function launch(theme, sync) {
     window.setContentSize(size.width, size.height);
     window.setPosition(0, 0);
   }, SIZE);
+  // The app starts with one new document. A second tab opens the sample from its start
+  // page in its place, and the first keeps its start page for the chat.
+  await page.locator("#doc-tabs [data-new-tab]").click({ timeout: 60_000 });
+  await page.waitForFunction(
+    () => document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
+    null,
+    { timeout: 60_000 },
+  );
+  await page.locator('[data-start="sample"]').click({ timeout: 60_000 });
   await page.waitForFunction(
     () =>
-      document.querySelector("#canvas")?.dataset.objects !== undefined &&
+      Number(document.querySelector("#canvas")?.dataset.objects) > 20 &&
       document.querySelectorAll("#doc-tabs [data-tab]").length === 2,
     null,
     { timeout: 60_000 },
   );
+  await page.locator("#doc-tabs [data-tab]").first().click();
+  await page.locator('[data-start="chat"]').waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1500);
   return { app, page };
 }
@@ -278,12 +291,15 @@ async function type(field, prompt, frame, send) {
 }
 
 const chatField = (page) => page.locator('textarea[name="prompt"]');
-const startField = (page) =>
-  page.getByRole("textbox", { name: "What do you want to make?" });
+/** The chat's field, as the button of the start page shows it. */
+async function startField(page) {
+  await page.locator('[data-start="chat"]').click();
+  return chatField(page);
+}
 
 /**
- * Runs `scene` in an app of its own, which starts with the sample project and an
- * empty tab that shows its start page: each chat that a GIF records is the first one
+ * Runs `scene` in an app of its own, which starts with an empty tab that shows its
+ * start page and the sample project beside it: each chat that a GIF records is the first one
  * of its app, on that tab. (In the virtual screen, a chat on a tab opened later
  * stops the pictures of the window.)
  */
@@ -320,9 +336,9 @@ async function clockAndSample(page, sync, suffix) {
       sync,
       "clock",
       suffix,
-      (frame) =>
-        type(startField(page), PROMPTS.clock, frame, () =>
-          page.locator(".start-send").click(),
+      async (frame) =>
+        type(await startField(page), PROMPTS.clock, frame, () =>
+          page.keyboard.press("Enter"),
         ),
       1,
       () => page.locator("#toggle-look").click(),
@@ -332,7 +348,7 @@ async function clockAndSample(page, sync, suffix) {
   }
   // The sample project, as the laser makes it: the material preview, with the layers
   // and their processes beside it.
-  await page.click("#doc-tabs [data-tab]:first-child");
+  await page.locator("#doc-tabs [data-tab]").nth(1).click();
   await page.waitForFunction(
     () => Number(document.querySelector("#canvas").dataset.objects) > 20,
   );
@@ -396,8 +412,8 @@ async function box(page, sync, suffix) {
     "box",
     suffix,
     async (frame) => {
-      await type(startField(page), PROMPTS.box, frame, () =>
-        page.locator(".start-send").click(),
+      await type(await startField(page), PROMPTS.box, frame, () =>
+        page.keyboard.press("Enter"),
       );
       await page.waitForFunction(
         () => document.querySelectorAll("#messages .turn-row").length > 0,
@@ -425,9 +441,9 @@ async function series(page, sync, suffix) {
     sync,
     "series",
     suffix,
-    (frame) =>
-      type(startField(page), PROMPTS.series, frame, () =>
-        page.locator(".start-send").click(),
+    async (frame) =>
+      type(await startField(page), PROMPTS.series, frame, () =>
+        page.keyboard.press("Enter"),
       ),
     1,
   );
