@@ -345,20 +345,34 @@ export interface OnMaterial {
   readonly operations: Operation[];
   /** Whether the design lies wholly on the piece, at the margin from its edges. */
   readonly fits: boolean;
+  /** The piece that it lies on. */
+  readonly piece: BedPiece;
+}
+
+/** A piece of material by its outline and holes, as a photo of the bed found it. */
+export function pieceOf(loops: readonly (readonly Point[])[]): BedPiece {
+  const outline = loops[0] as readonly Point[];
+  return {
+    loops,
+    box: leastBox(outline),
+    bounds: boundsOf([outline]) as Bounds,
+  };
 }
 
 /**
  * The step that lays a design onto the material found on the bed, as it is to be
- * lasered: in the middle of the largest piece, at its own size, never larger or
- * smaller; turned as the piece lies, or a quarter more, where it then lies wholly on
- * it, else upright. `fits` says whether it lies wholly on the piece at the margin.
+ * lasered: in the middle of the piece given, else of the largest piece, at its own
+ * size, never larger or smaller; turned as the piece lies, or a quarter more, where it
+ * then lies wholly on it, else upright. `fits` says whether it lies wholly on the piece
+ * at the margin.
  */
 export function onMaterialEdit(
   document: Document,
   ids: readonly Id[],
   margin = PIECE_MARGIN,
+  chosen?: BedPiece,
 ): OnMaterial {
-  const pieces = bedPieces(canvasZone(document));
+  const pieces = chosen ? [chosen] : bedPieces(canvasZone(document));
   if (pieces.length === 0) {
     throw new DocumentError(
       "No pieces were found on the bed: a photo of the X1 that finds the material shows them.",
@@ -394,6 +408,7 @@ export function onMaterialEdit(
     label: "Place on the material",
     operations: laidOperations(objects, fitting ?? placing(from, to, 0, 1)),
     fits: fitting !== undefined,
+    piece,
   };
 }
 

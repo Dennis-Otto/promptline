@@ -782,7 +782,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:cut-scan": ["cut_scan"],
   "laser:free": ["set_material_zone"],
   "laser:live": ["live_view"],
-  "laser:on-material": ["capture_bed", "move_objects", "open_in_xtool"],
+  "laser:on-material": ["capture_bed", "place_on_material", "open_in_xtool"],
   "laser:scan": ["fetch_c1_scan"],
 };
 

@@ -327,7 +327,12 @@ import {
   SHRUNK,
   shapesAround,
 } from "../../shared/document/personalize.ts";
-import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
+import {
+  materialDesign,
+  onMaterialEdit,
+  pieceOf,
+  piecesSeriesEdit,
+} from "../../shared/document/pieces.ts";
 import {
   addPlateEdit,
   namePlateEdit,
@@ -362,7 +367,11 @@ import {
   membersOf,
   namedOf,
 } from "../../shared/document/refs.ts";
-import { type Bounds, outlinesOf } from "../../shared/document/region.ts";
+import {
+  type Bounds,
+  leastBox,
+  outlinesOf,
+} from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
@@ -1329,7 +1338,11 @@ function bedSummary(workspace: Workspace) {
           ),
         }
       : null,
-    pieces: (bed?.pieces ?? []).map(shapeSummary),
+    // Each piece also with the angle that it lies at, which place_on_material turns by.
+    pieces: (bed?.pieces ?? []).map((piece, index) => ({
+      ...shapeSummary(piece, index),
+      angle: tenth(leastBox(piece[0] as BedPoint[]).angle),
+    })),
     holders: (bed?.holders ?? []).map((holder, index) => ({
       ...shapeSummary(holder, index),
       keptFree: !open.includes(index + 1),
@@ -2633,6 +2646,66 @@ export const TOOLS: readonly Tool[] = [
       const edit = pieceOutlinesEdit(workspace.history.document, pieces, layer);
       step(workspace, edit.label, edit.operations);
       return { ids: edit.ids };
+    },
+  }),
+  tool({
+    name: "place_on_material",
+    title: "Place on the material",
+    description:
+      "Lays the design onto the material that the photo of the bed found, as Place on Material of the sheet of the devices does, as one step that undo takes back: in the middle of the piece, at its own size, never larger or smaller; turned as the piece lies, or a quarter more, where it then lies wholly on it at a margin from its edges, else upright in its middle. Name objects, groups or layers, else the design of the plate that the window shows: every object drawn on a visible layer that isn't locked, without helpers or the drafts of variants. Name a piece by its number as read_bed lists them, else the largest. Take the photo first with capture_bed, which finds the pieces; read_bed gives each with its box and the angle it lies at. Put each part of a job on its piece with a call each. It refuses where the photo found no material, objects that a click can't select (on a hidden or locked layer, or locked), and a design that draws nothing. Returns whether it fits wholly on the piece, the piece (its box in mm on the canvas and its angle) and the box of the design after; where it doesn't fit, make the design smaller or take a larger piece. Opening it in xTool Studio is open_in_xtool's.",
+    input: {
+      ids: z.array(z.string()).min(1).optional().describe(GROUPED),
+      piece: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "The piece by its number as read_bed lists them; the largest unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids: refs, piece }) => {
+      const document = workspace.history.document;
+      const ids = refs
+        ? idsOf(document, refs)
+        : materialDesign(document, [], shownPlate(workspace));
+      if (ids.length === 0) {
+        throw new DocumentError(
+          "The plate that the window shows has nothing to lay onto the material: name the objects, or show the plate that holds them with show_plate.",
+        );
+      }
+      const blocked = unselectable(document, ids);
+      if (blocked.length > 0) {
+        throw new DocumentError(
+          `${blocked.join("; ")}: the window doesn't move them onto the material either. Unlock or show them with update_layer or update_object first, or leave them out.`,
+        );
+      }
+      const found = canvasBed(document)?.pieces ?? [];
+      const shape = piece === undefined ? undefined : found[piece - 1];
+      if (piece !== undefined && !shape) {
+        throw new DocumentError(
+          found.length === 0
+            ? "The photo of the bed found no pieces to choose from: capture_bed finds them, or leave out piece to take the material found."
+            : `There is no piece ${piece}: read_bed lists ${found.length}.`,
+        );
+      }
+      const laid = onMaterialEdit(
+        document,
+        ids,
+        undefined,
+        shape && pieceOf(shape),
+      );
+      step(workspace, laid.label, laid.operations);
+      const { bounds, box } = laid.piece;
+      return {
+        fits: laid.fits,
+        piece: {
+          box: boxReport(bounds),
+          angle: tenth(box.angle),
+        },
+        ...boxAfter(workspace.history.document, ids),
+      };
     },
   }),
   tool({
@@ -7858,9 +7931,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      const shown = ids
-        ? withOnly(document, idsOf(document, ids))
-        : document;
+      const shown = ids ? withOnly(document, idsOf(document, ids)) : document;
       const { width, height } = shown.artboard;
       // Of several plates, the plate that the window shows, where the user looks.
       const plate = shownPlate(workspace);
