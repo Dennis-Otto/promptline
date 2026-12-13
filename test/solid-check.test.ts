@@ -972,6 +972,21 @@ describe("the words of a problem of a build", () => {
     },
     "mark-sideways": { kind: "mark-sideways", part: "Lid", marks: "A, B" },
     "joint-left": { kind: "joint-left", joint: "Hinge" },
+    "turns-free": { kind: "turns-free", part: "Wheel", base: "Front" },
+    "slides-free": {
+      kind: "slides-free",
+      part: "Pin",
+      base: "Front",
+      length: 7.6,
+    },
+    "joint-short": {
+      kind: "joint-short",
+      joint: "Bolt",
+      part: "Pin",
+      base: "Front",
+      range: "3 mm",
+      length: "7.6 mm",
+    },
     "joint-failed": {
       kind: "joint-failed",
       joint: "Hinge",

@@ -868,7 +868,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       },
       textOf("en"),
     );
-    const rest = `waits until each part that the laser cuts is in the model or left out with why: ${missing} The user wants the whole piece in 3D: place each with place_parts, a part glued on another with on, such as a hook in a lid, a spacer behind a panel or the grip of a slide; leave out with leave_out and why only what doesn't belong in the finished piece, such as a test cut or a spare.`;
+    const rest = `waits until the model is the whole piece and moves as it does: ${missing} Place each part with place_parts, a part glued on another with on, such as a hook in a lid, a spacer behind a panel or the grip of a slide; leave out with leave_out and why only what doesn't belong in the finished piece, such as a test cut or a spare.`;
     await assert.rejects(call("show_3d", { title: "Fertig" }), {
       name: "DocumentError",
       message: `A view ${rest}`,
@@ -891,6 +891,69 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
     );
   });
 
+  it("waits with views until each part that moves has a joint that moves it all the way", async () => {
+    // A peg, round, in the hole of the lid at (125, 15), which turns in it.
+    const box = assembledBox();
+    const peg = {
+      ...(box.objects["hinge-1"] as DrawObject),
+      id: "peg",
+      name: "Peg",
+      transform: [1, 0, 0, 1, 250, 100],
+      radiusX: 1.8,
+      radiusY: 1.8,
+    } as DrawObject;
+    const pegged = (joints: NonNullable<Document["assembly"]>): Document => ({
+      ...box,
+      layers: box.layers.map((layer) =>
+        layer.id === "cut"
+          ? { ...layer, objects: [...layer.objects, "peg"] }
+          : layer,
+      ),
+      objects: { ...box.objects, peg },
+      assembly: joints,
+    });
+    const parts = {
+      ...BOX_PARTS,
+      peg: { at: [3.2, 56.8, 46], facing: "up", turn: 0 },
+    } as const;
+    const turning = workspace(pegged({ parts, joints: LID_JOINT }));
+    await assert.rejects(turning.call("show_3d", { title: "Fertig" }), {
+      name: "DocumentError",
+      message: `A view waits until the model is the whole piece and moves as it does: ${problemText({ kind: "turns-free", part: "Peg", base: "Lid" }, textOf("en"))} The user wants everything that moves to move in 3D, all the way: give each part that moves a joint with set_joints, a hinge along the axis of its round hole, all round for a wheel or a disc, and a slide along its slot as far as it goes; glue with on what holds fast, such as a wheel and a lock disc on their axle.`,
+    });
+    // With a hinge that turns it all round, it shows.
+    const turned = workspace(
+      pegged({
+        parts,
+        joints: {
+          ...LID_JOINT,
+          Peg: {
+            kind: "hinge",
+            part: "peg",
+            base: "lid",
+            from: [5, 55, 40],
+            to: [5, 55, 50],
+            min: -180,
+            max: 180,
+          },
+        },
+      }),
+    );
+    assert.equal(
+      (await turned.call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+    // Without a thickness to build with, nothing moves yet.
+    const unknown = workspace({
+      ...pegged({ parts, joints: LID_JOINT }),
+      material: { id: "unknown", name: "Unknown" },
+    });
+    assert.equal(
+      (await unknown.call("show_3d", { title: "Fertig" })).type,
+      "image/jpeg",
+    );
+  });
+
   it("leaves the engravings out of a view only in the words that the user wrote", async () => {
     const words = "die 3D-Bilder ohne Gravuren";
     const { call, asked } = workspace(
@@ -899,9 +962,9 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       { said: (said) => said === words },
     );
     await call("show_3d", { title: "Ohne Gravuren", bare: words });
-    assert.equal((asked[0]?.[2] as ViewAsk).pictures, false);
+    assert.equal((asked[0]?.[2] as ViewAsk | undefined)?.pictures, false);
     await call("show_3d", { title: "Mit Gravuren" });
-    assert.equal((asked[1]?.[2] as ViewAsk).pictures, true);
+    assert.equal((asked[1]?.[2] as ViewAsk | undefined)?.pictures, true);
     // Words that the user didn't write, or a client without the chat, leave them in.
     const refusal = {
       name: "DocumentError",

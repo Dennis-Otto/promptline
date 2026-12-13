@@ -30,6 +30,7 @@ import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
 import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits } from "./fit.ts";
 import { backArea, faceObjects, frontArea, looseMarks } from "./marks.ts";
+import { moveProblems } from "./moves.ts";
 import type { SolidPart } from "./parts.ts";
 
 /** How far a body or a picture may lie from where it should, in mm. */
@@ -154,6 +155,28 @@ export type BuildProblem =
       readonly marks: string;
     }
   | { readonly kind: "joint-left"; readonly joint: string }
+  /** A part that turns in a round hole of another, or slides in its slot, without a joint. */
+  | {
+      readonly kind: "turns-free";
+      readonly part: string;
+      readonly base: string;
+    }
+  | {
+      readonly kind: "slides-free";
+      readonly part: string;
+      readonly base: string;
+      /** How far it slides, in mm. */
+      readonly length: number;
+    }
+  /** A joint that moves its part only part of the way that its hole gives, each with its unit. */
+  | {
+      readonly kind: "joint-short";
+      readonly joint: string;
+      readonly part: string;
+      readonly base: string;
+      readonly range: string;
+      readonly length: string;
+    }
   | {
       readonly kind: "joint-failed";
       readonly joint: string;
@@ -539,6 +562,9 @@ export function checkBuild(
       ...oddSides(unnamed),
       ...uprightProblems(document, planned, assembled),
       ...fitProblems(planned, thickness, assembled),
+      ...(assembled
+        ? moveProblems(planned, thickness, document.assembly?.joints ?? {})
+        : []),
     ]),
   );
   for (const overlap of built.overlaps) {

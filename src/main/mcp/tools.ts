@@ -522,12 +522,14 @@ import {
   narrower,
 } from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
+import { buildParts } from "../../shared/solid/build.ts";
 import {
   type BuildProblem,
   hiddenByAgent,
   problemText,
   unplacedParts,
 } from "../../shared/solid/check.ts";
+import { moveProblems } from "../../shared/solid/moves.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
 import {
@@ -1205,16 +1207,43 @@ function noLayersHiddenForViews(workspace: Workspace): void {
 
 /**
  * Refuses a view of the model or a guide of it while parts that the laser cuts are
- * neither placed nor left out with why, once any part is placed: the agent went on
- * showing the model and making its guide without the hook glued in the lid, the spacer
- * of a panel and the grips of a lock, past the check that named them.
+ * neither placed nor left out with why, once any part is placed, or while parts that
+ * move have no joint that moves them all the way: the agent went on showing the model
+ * and making its guide without the hook glued in the lid, the spacer of a panel and the
+ * grips of a lock, past the check that named them, and with a hinge for the lid alone,
+ * while the wheels of the lock and its slide stood still.
  */
-function noPartsMissing(workspace: Workspace, what: string): void {
+function noModelGaps(workspace: Workspace, what: string): void {
   const document = workspace.history.document;
-  const missing = unplacedParts(document, solidParts(document));
-  if (missing.length > 0) {
+  const parts = solidParts(document);
+  const missing = unplacedParts(document, parts);
+  const thickness = buildThickness(document, libraryOf(workspace));
+  const moving =
+    document.assembly && thickness !== null
+      ? moveProblems(
+          buildParts(parts, document.assembly, thickness),
+          thickness,
+          document.assembly.joints ?? {},
+        )
+      : [];
+  if (missing.length + moving.length > 0) {
     throw new DocumentError(
-      `${what} waits until each part that the laser cuts is in the model or left out with why: ${missing.map((problem) => problemText(problem, textOf("en"))).join(" ")} The user wants the whole piece in 3D: place each with place_parts, a part glued on another with on, such as a hook in a lid, a spacer behind a panel or the grip of a slide; leave out with leave_out and why only what doesn't belong in the finished piece, such as a test cut or a spare.`,
+      [
+        `${what} waits until the model is the whole piece and moves as it does:`,
+        ...[...missing, ...moving].map((problem) =>
+          problemText(problem, textOf("en")),
+        ),
+        ...(missing.length > 0
+          ? [
+              "Place each part with place_parts, a part glued on another with on, such as a hook in a lid, a spacer behind a panel or the grip of a slide; leave out with leave_out and why only what doesn't belong in the finished piece, such as a test cut or a spare.",
+            ]
+          : []),
+        ...(moving.length > 0
+          ? [
+              "The user wants everything that moves to move in 3D, all the way: give each part that moves a joint with set_joints, a hinge along the axis of its round hole, all round for a wheel or a disc, and a slide along its slot as far as it goes; glue with on what holds fast, such as a wheel and a lock disc on their axle.",
+            ]
+          : []),
+      ].join(" "),
     );
   }
 }
@@ -5084,7 +5113,7 @@ export const TOOLS: readonly Tool[] = [
           `Step ${bare.join(", ")} has no picture, and the user wants one or more in every step: take a 3D picture of the parts so far with show_3d, its still with parts and the new parts of the step as focus, or give a photo or a generated picture of the chat.`,
         );
       }
-      noPartsMissing(workspace, "The guide");
+      noModelGaps(workspace, "The guide");
       noLackingViews([
         args.picture,
         ...args.steps.flatMap((step) => step.pictures),
@@ -5467,7 +5496,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "set_joints",
     title: "Set the joints in 3D",
-    description: `Sets how placed parts move, as hinges and slides, each by its name, so that build_in_solidcraft makes them, checks how far each moves before its part runs into another, and show_3d moves them: agree with the user which parts move, about what and how far. A joint moves its part from where place_parts placed it, which is 0, on another placed part, its base, or on the world without one. A hinge turns about the line from \`from\` to \`to\`, points of the world in mm as place_parts gives them, anticlockwise as one looks from \`to\` toward \`from\`, by degrees: a lid hinged at its back along x opens upward with positive angles where \`from\` lies at its right end (the larger x) and \`to\` at its left; through the middles of the holes of its hinge, as list_parts gives them in the world. A slide moves along the line toward \`to\`, by mm. \`min\` and \`max\` say how far it may move each way, 0 between them, such as 0 and 110 for a lid that opens by 110°. One step of the history. Returns the joints.`,
+    description: `Sets how placed parts move, as hinges and slides, each by its name, so that build_in_solidcraft makes them, checks how far each moves before its part runs into another, and show_3d moves them: everything that moves in the piece moves in 3D, all the way. Each part that sits in a round hole or a slot of another without glue moves, as the check finds: a view and a guide wait until it has a joint, a hinge along the axis of its hole, all round for a round part such as a wheel, a hub or a lock disc, and a slide along its slot as far as it goes; glue with on what holds fast, such as a wheel and a lock disc on their axle, so that they turn as one. A joint moves its part from where place_parts placed it, which is 0, on another placed part, its base, or on the world without one. A hinge turns about the line from \`from\` to \`to\`, points of the world in mm as place_parts gives them, anticlockwise as one looks from \`to\` toward \`from\`, by degrees: a lid hinged at its back along x opens upward with positive angles where \`from\` lies at its right end (the larger x) and \`to\` at its left; through the middles of the holes of its hinge, as list_parts gives them in the world. A slide moves along the line toward \`to\`, by mm. \`min\` and \`max\` say how far it may move each way, 0 between them, such as 0 and 110 for a lid that opens by 110°. One step of the history. Returns the joints.`,
     input: {
       joints: z
         .array(
@@ -5711,7 +5740,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       noLayersHiddenForViews(workspace);
-      noPartsMissing(workspace, "A view");
+      noModelGaps(workspace, "A view");
       if (bare !== undefined && !workspace.said?.(bare)) {
         throw new DocumentError(
           `The user didn't write "${bare}" in the chat. Views show the engravings and pictures, as the user makes the piece, unless the user asks in so many words for views without them: leave them in, and the design as it is.`,
