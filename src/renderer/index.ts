@@ -335,7 +335,7 @@ import {
   recipePrompts,
 } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
-import type { Settings } from "../shared/settings.ts";
+import type { GridChoice, Settings } from "../shared/settings.ts";
 import {
   DEFAULT_SETTINGS,
   MODULE_SETTINGS,
@@ -348,6 +348,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
+import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
@@ -3363,33 +3364,119 @@ function sayTabbed(shown: Document, ids: readonly string[]) {
   });
 }
 /**
+ * The view that a zoom of the title bar, the menu View or the agent goes to from the
+ * view `from`: the whole drawing, the real size, a step nearer or farther about the
+ * middle, or the box of the selection, which is the whole drawing when nothing is
+ * selected.
+ */
+function zoomedView(shown: Document, from: View, how: Zoom): View {
+  const middle = [canvas.width / 2, canvas.height / 2] as const;
+  const fitted = (box: Box) =>
+    fitBox(box, canvas.width, canvas.height, insets());
+  switch (how) {
+    case "actual":
+      return zoom(
+        from,
+        realScale(window.devicePixelRatio) / from.scale,
+        ...middle,
+      );
+    case "in":
+      return zoom(from, 1.25, ...middle);
+    case "out":
+      return zoom(from, 0.8, ...middle);
+    case "selection": {
+      const box = frameOf(
+        stillThere(shown, selection).flatMap((id) => {
+          const each = boundsOf(shown.objects[id] as DrawObject, measure);
+          return each ? [each] : [];
+        }),
+      );
+      return fitted(box ?? wholeArea(shown));
+    }
+    case "fit":
+      return fitted(wholeArea(shown));
+  }
+}
+
+/**
  * Fits the artboard into the view, with the plates beside it, and the photo of the bed
  * where the canvas shows it.
  */
 function fitArtboard() {
-  if (current) {
+  if (current && view) {
+    glide(zoomedView(current, view, "fit"));
+  } else if (current) {
     glide(fitBox(wholeArea(current), canvas.width, canvas.height, insets()));
   }
 }
 
 /** Zooms to the box of the selection; to the artboard when nothing is selected. */
 function zoomToSelection() {
+  if (current && view) {
+    glide(zoomedView(current, view, "selection"));
+  }
+}
+
+// The view that the agent reads and sets: the page does what the clicks of the user do,
+// the selection, a zoom and the switches of the status bar, so that the user watches
+// it happen, and answers how the view stands then.
+window.app.onAgentView((asked) => {
   if (!current) {
+    window.app.answerAgentView(asked.id, "the window shows no drawing yet");
     return;
   }
   const shown = current;
-  const box = frameOf(
-    stillThere(shown, selection).flatMap((id) => {
-      const each = boundsOf(shown.objects[id] as DrawObject, measure);
-      return each ? [each] : [];
-    }),
-  );
-  if (!box) {
-    fitArtboard();
-    return;
+  if (asked.select) {
+    selection = stillThere(shown, [...asked.select]);
+    if (selection.length > 0) {
+      chooseTool("select");
+    }
   }
-  glide(fitBox(box, canvas.width, canvas.height, insets()));
-}
+  const switched = (
+    button: HTMLButtonElement,
+    now: boolean,
+    wanted: boolean | undefined,
+  ) => {
+    if (wanted !== undefined && wanted !== now) {
+      button.click();
+    }
+  };
+  switched(gridButton, gridShown, asked.grid);
+  switched(snapButton, snapping, asked.snap);
+  switched(outlineButton, outlineView, asked.outline);
+  switched(lookButton, materialView, asked.look);
+  if (asked.spacing !== undefined && spacingSelect.value !== asked.spacing) {
+    spacingSelect.value = asked.spacing;
+    spacingSelect.dispatchEvent(new Event("change"));
+  }
+  // The selection shows, and a view comes where the canvas had none yet.
+  repaint();
+  const from = view as View;
+  const target = asked.region
+    ? fitBox(asked.region, canvas.width, canvas.height, insets())
+    : asked.zoom
+      ? zoomedView(shown, from, asked.zoom)
+      : from;
+  if (target !== from) {
+    glide(target);
+  }
+  const panel = document.querySelector<HTMLElement>(
+    '[data-panel][aria-selected="true"]',
+  );
+  window.app.answerAgentView(asked.id, {
+    selection,
+    zoom: zoomPercent(target.scale, window.devicePixelRatio),
+    visible: visibleRegion(target, canvas.width, canvas.height, insets()),
+    grid: gridShown,
+    spacing: spacingSelect.value as GridChoice,
+    snap: snapping,
+    outline: outlineView,
+    look: materialView,
+    live: liveOnCanvas,
+    tool: canvas.dataset.activeTool ?? "select",
+    panel: panel?.dataset.panel ?? "",
+  });
+});
 
 // The "+" of the tools: what it adds, in groups, each with a line of what it is for,
 // beside the button; a click on an entry adds it, Escape or a click elsewhere closes.
@@ -3505,7 +3592,6 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
   );
-  const middle = [canvas.width / 2, canvas.height / 2] as const;
   switch (button?.dataset.command) {
     case "settings":
       return openSettings();
@@ -3526,9 +3612,9 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     case "phone":
       return void openPhoneSheet();
     case "zoom-in":
-      return view && glide(zoom(view, 1.25, ...middle));
+      return current && view && glide(zoomedView(current, view, "in"));
     case "zoom-out":
-      return view && glide(zoom(view, 0.8, ...middle));
+      return current && view && glide(zoomedView(current, view, "out"));
     case "zoom-fit":
       return fitArtboard();
     case "sidebar": {
@@ -7513,14 +7599,7 @@ async function run(command: MenuCommand) {
     case "zoom-actual":
       // The real size, about the middle of the canvas.
       if (view) {
-        repaint(
-          zoom(
-            view,
-            realScale(window.devicePixelRatio) / view.scale,
-            canvas.width / 2,
-            canvas.height / 2,
-          ),
-        );
+        repaint(zoomedView(current, view, "actual"));
       }
       return;
     case "grid":
