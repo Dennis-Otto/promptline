@@ -265,7 +265,8 @@ describe("pictures that Codex makes for the agent", () => {
     const started = (await run(background, "generate_pictures", {
       prompt: "a baby",
       count: 2,
-      place: { x: 20, y: 30, width: 40 },
+      // A picture twice as wide as high: its placeholder holds as much meanwhile.
+      place: { x: 20, y: 30, width: 40, height: 20 },
     })) as { job: string; placeholder: string };
     assert.equal(started.job, "pictures-1");
     assert.equal(told[0]?.state, "running");
@@ -275,7 +276,7 @@ describe("pictures that Codex makes for the agent", () => {
     assert.equal(holder.name, "Picture");
     assert.deepEqual(
       [holder.transform[4], holder.transform[5], holder.width, holder.height],
-      [20, 30, 40, 40],
+      [20, 30, 40, 20],
     );
     assert.equal(
       stepLabel("Hold the place of a picture", "de"),

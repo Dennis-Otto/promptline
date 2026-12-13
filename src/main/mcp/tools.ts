@@ -8351,10 +8351,15 @@ export const TOOLS: readonly Tool[] = [
           x: mm("The left edge"),
           y: mm("The top edge"),
           width: mm("The width").positive(),
+          height: mm(
+            "The height that the picture will take, as the proportions asked for in the prompt give it, such as half the width for a picture twice as wide as high; as high as wide unless given",
+          )
+            .positive()
+            .optional(),
         })
         .optional()
         .describe(
-          "Where the first picture goes on the drawing when it is ready: its top left corner and its width",
+          "Where the first picture goes on the drawing when it is ready: its top left corner, its width, and the height that it will take, which its placeholder holds meanwhile",
         ),
     },
     readOnly: false,
@@ -8391,7 +8396,7 @@ export const TOOLS: readonly Tool[] = [
         const held = pictureOperations(document, {
           name: freePictureName(document),
           ...place,
-          height: place.width,
+          height: place.height ?? place.width,
           src: PLACEHOLDER_URL,
         });
         step(workspace, "Hold the place of a picture", held.operations);
