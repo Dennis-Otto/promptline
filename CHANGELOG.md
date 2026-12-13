@@ -9,27 +9,14 @@ requests when there is none.
 
 ## [1.24.1](https://github.com/Dennis-Otto/promptline/compare/v1.24.0...v1.24.1) (2026-12-13)
 
-
 ### Bug fixes
 
-* a material deleted from the library is named as such, with those as thick ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* a preview that the busy window draws late is asked again by the agent, not the user ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* a replaced picture engraves itself, never with the dots of the old one ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* a wrong layer or material id names those there are ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* add_icon takes the icon and the name of the object apart, and a search finds an icon by some of its words ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* an icon whose paths start with a relative move keeps its shape ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* Claude Code waits for a long 3D view instead of giving up after 5 minutes ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* nesting turns parts a few degrees askew only for a clear gain ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* no job goes to xTool Studio with a part on a clamp ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* place_parts no longer fails on a part that the design no longer cuts ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* run_tools keeps its work past a late picture and a layer emptied on the way ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* set_joints refuses a joint that can't move, and points to glue ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* the agent knows that a layer takes the dot duration and the dpi ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* the agent takes the length of a name as its width ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* the guide names every reason at once, and no view is taken of a model known to lack a part ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* the pictures and guides of a chat stay usable after a start of the app ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* the placeholder of a new picture holds the height it will take ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
-* the rounded corners of a part are no empty slots in the 3D check ([adaa50d](https://github.com/Dennis-Otto/promptline/commit/adaa50d20117f7e3e9e0067efbc1c8657c22a6c9))
+- **The 3D model and its guide, mended at once.** A guide that the chat can't make yet now names every reason at once, with each 3D picture to take anew, instead of one reason per try. The agent no longer takes views of a model whose last build lacked a part or the back of one, which the guide would refuse; a view that finds it says so right away. Rounded corners of a part no longer count as empty slots, a hinge that can't move is refused with a pointer to gluing, a part that the design no longer cuts leaves the assembly without an error, and Claude Code waits up to 15 minutes for a long 3D view instead of giving up after 5.
+- **Icons keep their shape.** Many icons of the library, the snowflake among them, came apart and grew, as each of their lines started where the one before ended; they now come in as drawn, in the window and from the chat. The agent names the icon and the new object apart, and a search of several words, such as *christmas tree*, finds the icons that fit some of them.
+- **No part on a clamp.** Opening in xTool Studio from the chat waits until the clamps and other holders that the photo of the bed found are kept free and no part lies on one or nearer than the gap. Nesting turns parts a few degrees askew only for a clear gain, and a name that you want 10 cm long is made 10 cm wide.
+- **Materials and layer settings the agent knows.** Where a material of Promptline's was deleted from your library, the agent now says so, names the materials just as thick, and restores the library only with your yes. The agent also knows that a layer takes the dot duration and the dpi, and no longer sends you to xTool Studio for them.
+- **Pictures in the chat.** A picture that the agent puts in place of an engraved one is now engraved anew with the same settings; before, the engraving went on showing the old picture. The placeholder of a picture still being made is as high as the picture will be. The pictures and assembly guides of a chat stay usable after Promptline starts again. A preview that the busy window draws late now has half a minute, and the agent asks again itself instead of asking you whether the window is free.
+- **The agent's batches keep their work.** Many calls of the agent in one go no longer lose everything over a preview that came late: the run goes on and names the call that failed. A layer that the agent empties on the way stays until the end of the run, so a later call can still put things on it. Layers are found by their names too, and a wrong layer or material names those there are.
 
 ## [1.24.0](https://github.com/Dennis-Otto/promptline/compare/v1.23.0...v1.24.0) (2026-12-13)
 
