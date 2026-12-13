@@ -122,7 +122,7 @@ export class ChatPictures {
         break;
       }
       const slide =
-        entry.type === "pictures"
+        entry.type === "pictures" || entry.type === "views"
           ? entry.pictures.find((picture) => picture.key === key)
           : undefined;
       if (slide) {

@@ -1,0 +1,721 @@
+/**
+ * The check of a build against the plates, as decision 0000 says: after each build,
+ * Promptline reads back what SolidCraft made, its bodies as it measures them and its
+ * pictures as its design file keeps them, and compares each with what the plates say.
+ * So a part that is missing, too thin, in the wrong place or mirrored, a picture that is
+ * missing, turned, on the wrong face or stretched, marks that lie on no part, a laser
+ * side that faces in where its plate says outside, and parts that run into each other
+ * show at once, to the chat and to the user, before anyone looks.
+ *
+ * Plain functions, so that the window, the chat and the tests check alike.
+ */
+
+import { strFromU8, unzipSync } from "fflate";
+import {
+  frameOf,
+  type Vector,
+  worldBox,
+  worldPoint,
+} from "../document/assembly.ts";
+import type { Document, DrawObject } from "../document/model.ts";
+import type { MessageKey, Text } from "../i18n.ts";
+import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
+import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits } from "./fit.ts";
+import { backArea, faceObjects, frontArea, looseMarks } from "./marks.ts";
+import type { SolidPart } from "./parts.ts";
+
+/** How far a body or a picture may lie from where it should, in mm. */
+export const PLACE_TOLERANCE = 0.2;
+
+/** How far the middle of a body's material may lie from where it should, in mm. */
+export const SHAPE_TOLERANCE = 0.5;
+
+/** How far a picture may turn from where it should, in degrees. */
+export const TURN_TOLERANCE = 0.5;
+
+/** The smallest overlap of two parts that counts, in mm³. */
+export const OVERLAP_VOLUME = 1;
+
+/** A body as SolidCraft measures it. */
+export interface MeasuredBody {
+  readonly name: string;
+  readonly bbox: { readonly min: Vector; readonly max: Vector };
+  readonly volume_mm3?: number;
+  readonly center_of_mass?: Vector;
+}
+
+/** A picture as SolidCraft's design file keeps it. */
+export interface StoredCanvas {
+  readonly name: string;
+  /** Its middle on its plane, in mm from the plane's origin. */
+  readonly center: readonly [number, number];
+  /** How far it turns on its plane, in radians. */
+  readonly angle: number;
+  readonly width: number;
+  readonly pixels: readonly [number, number];
+  readonly flip?: boolean;
+  readonly plane: {
+    readonly plane: {
+      readonly origin: Vector;
+      readonly x_dir: Vector;
+      readonly y_dir: Vector;
+    };
+  };
+}
+
+/** Two parts that run into each other, as SolidCraft finds them. */
+export interface Overlap {
+  readonly a: string;
+  readonly b: string;
+  readonly volume_mm3: number;
+}
+
+/** What the check found, each with what the chat and the user need to mend it. */
+export type BuildProblem =
+  | { readonly kind: "body-missing"; readonly part: string }
+  | {
+      readonly kind: "body-volume";
+      readonly part: string;
+      readonly expected: number;
+      readonly actual: number;
+    }
+  | { readonly kind: "body-place"; readonly part: string }
+  | { readonly kind: "body-shape"; readonly part: string }
+  | {
+      readonly kind:
+        | "picture-missing"
+        | "picture-type"
+        | "picture-place"
+        | "picture-side"
+        | "picture-size";
+      readonly part: string;
+      readonly picture: string;
+    }
+  | {
+      readonly kind: "picture-turned";
+      readonly part: string;
+      readonly picture: string;
+      readonly degrees: number;
+    }
+  | {
+      readonly kind: "loose-marks";
+      readonly plate: number;
+      readonly plateName: string;
+      readonly count: number;
+    }
+  | {
+      readonly kind: "side-in" | "side-out" | "side-odd";
+      readonly part: string;
+      readonly plateName: string;
+    }
+  | {
+      readonly kind: "fit-empty" | "fit-inside" | "below-floor";
+      readonly part: string;
+      readonly length: number;
+    }
+  | { readonly kind: "floating"; readonly part: string }
+  | {
+      readonly kind: "mark-upside-down" | "mark-sideways";
+      readonly part: string;
+      /** The names of the marks, the first few. */
+      readonly marks: string;
+    }
+  | { readonly kind: "joint-left"; readonly joint: string }
+  | {
+      readonly kind: "joint-failed";
+      readonly joint: string;
+      readonly why: string;
+    }
+  | {
+      readonly kind: "joint-blocked";
+      readonly joint: string;
+      readonly reached: number;
+      readonly wanted: number;
+      /** The part that it runs into. */
+      readonly by: string;
+    }
+  | {
+      readonly kind: "joint-unchecked";
+      readonly joint: string;
+      /** How far SolidCraft checked it before its time ran out. */
+      readonly reached: number;
+    }
+  | {
+      readonly kind: "overlap";
+      readonly a: string;
+      readonly b: string;
+      readonly volume: number;
+    };
+
+/** What a build made, as the check compares it. */
+export interface BuiltDesign {
+  readonly bodies: readonly MeasuredBody[];
+  readonly canvases: readonly StoredCanvas[];
+  readonly overlaps: readonly Overlap[];
+}
+
+/** A built part with its pictures, as the build planned them. */
+export interface PlannedPart extends ChosenPart {
+  readonly decals: readonly DecalPlan[];
+}
+
+function dot(a: Vector, b: Vector): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross([a, b, c]: Vector, [d, e, f]: Vector): Vector {
+  return [b * f - c * e, c * d - a * f, a * e - b * d];
+}
+
+function along(origin: Vector, ...steps: [Vector, number][]): Vector {
+  return steps.reduce<Vector>(
+    (point, [direction, length]) => [
+      point[0] + direction[0] * length,
+      point[1] + direction[1] * length,
+      point[2] + direction[2] * length,
+    ],
+    origin,
+  );
+}
+
+function distance(a: Vector, b: Vector): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+/** Where a picture lies in the world, and which way it reads, as SolidCraft keeps it. */
+export function canvasPlace(canvas: StoredCanvas): {
+  centre: Vector;
+  right: Vector;
+  normal: Vector;
+  height: number;
+} {
+  const { origin, x_dir, y_dir } = canvas.plane.plane;
+  return {
+    centre: along(origin, [x_dir, canvas.center[0]], [y_dir, canvas.center[1]]),
+    right: along(
+      [0, 0, 0],
+      [x_dir, Math.cos(canvas.angle)],
+      [y_dir, Math.sin(canvas.angle)],
+    ),
+    normal: cross(x_dir, y_dir),
+    height: (canvas.width * canvas.pixels[1]) / canvas.pixels[0],
+  };
+}
+
+/** What is wrong with a picture, or null where it lies as it should. */
+function pictureProblem(
+  part: string,
+  plan: DecalPlan,
+  canvas: StoredCanvas | undefined,
+): BuildProblem | null {
+  const picture = plan.name;
+  if (plan.source.kind === "picture" && plan.source.type === null) {
+    return { kind: "picture-type", part, picture };
+  }
+  if (!canvas) {
+    return { kind: "picture-missing", part, picture };
+  }
+  const place = canvasPlace(canvas);
+  const { origin } = canvas.plane.plane;
+  if (
+    dot(place.normal, plan.normal) < 0.999 ||
+    Math.abs(
+      dot(
+        [
+          origin[0] - plan.centre[0],
+          origin[1] - plan.centre[1],
+          origin[2] - plan.centre[2],
+        ],
+        plan.normal,
+      ),
+    ) > PLACE_TOLERANCE
+  ) {
+    return { kind: "picture-side", part, picture };
+  }
+  const turned =
+    (Math.atan2(
+      dot(cross(plan.right, place.right), plan.normal),
+      dot(plan.right, place.right),
+    ) *
+      180) /
+    Math.PI;
+  if (
+    Math.abs(turned) > TURN_TOLERANCE ||
+    Boolean(canvas.flip) !== plan.mirrored
+  ) {
+    return {
+      kind: "picture-turned",
+      part,
+      picture,
+      degrees: Math.round(turned),
+    };
+  }
+  if (distance(place.centre, plan.centre) > PLACE_TOLERANCE) {
+    return { kind: "picture-place", part, picture };
+  }
+  return Math.abs(canvas.width - plan.width) > PLACE_TOLERANCE ||
+    Math.abs(place.height - plan.height) >
+      Math.max(PLACE_TOLERANCE, plan.height * 0.01)
+    ? { kind: "picture-size", part, picture }
+    : null;
+}
+
+/** What is wrong with a body, or null where it is as the plate says. */
+function bodyProblem(
+  chosen: ChosenPart,
+  body: MeasuredBody | undefined,
+  thickness: number,
+): BuildProblem | null {
+  const part = chosen.name;
+  if (!body) {
+    return { kind: "body-missing", part };
+  }
+  const expected = chosen.part.area * thickness;
+  const actual = body.volume_mm3 ?? 0;
+  if (Math.abs(actual - expected) > Math.max(1, expected * 0.01)) {
+    return {
+      kind: "body-volume",
+      part,
+      expected: Math.round(expected),
+      actual: Math.round(actual),
+    };
+  }
+  const box = worldBox(chosen.placement, chosen.part.box, thickness);
+  const off = (a: Vector, b: Vector) =>
+    a.some(
+      (value, at) => Math.abs(value - (b[at] as number)) > PLACE_TOLERANCE,
+    );
+  if (off(box.min, body.bbox.min) || off(box.max, body.bbox.max)) {
+    return { kind: "body-place", part };
+  }
+  const { centroid, box: plate } = chosen.part;
+  const middle = worldPoint(
+    frameOf(chosen.placement),
+    [centroid[0] - plate.x, centroid[1] - plate.y],
+    thickness / 2,
+  );
+  return body.center_of_mass &&
+    distance(middle, body.center_of_mass) > SHAPE_TOLERANCE
+    ? { kind: "body-shape", part }
+    : null;
+}
+
+/** What a plate's name says of the face it holds: inside, outside, or nothing. */
+export function namedSide(name: string): "in" | "out" | null {
+  return /(au(ß|ss)en|outside|outer|exterior)/i.test(name)
+    ? "out"
+    : /(innen|inside|inner|interior)/i.test(name)
+      ? "in"
+      : null;
+}
+
+/** The name of a plate, counted from 0, or its number counted from 1. */
+function plateName(document: Document, plate: number): string {
+  return document.plateNames?.[plate] || `${plate + 1}`;
+}
+
+/** The middle value of numbers, the mean of the two middle ones for an even count. */
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const half = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[half] as number)
+    : ((sorted[half - 1] as number) + (sorted[half] as number)) / 2;
+}
+
+/**
+ * Which way the faces of the assembled parts look: out of the assembly, or into it, by
+ * whether their normal points away from its middle. Null while the parts lie flat.
+ */
+export function faceSides(
+  planned: readonly PlannedPart[],
+  thickness: number,
+  assembled: boolean,
+): Map<string, "in" | "out"> | null {
+  if (!assembled || planned.length < 2) {
+    return null;
+  }
+  const centres = planned.map((each) => {
+    const box = worldBox(each.placement, each.part.box, thickness);
+    return [0, 1, 2].map(
+      (axis) => ((box.min[axis] as number) + (box.max[axis] as number)) / 2,
+    ) as unknown as Vector;
+  });
+  // The middle of the assembly, as the middle of the parts' middles on each axis, which
+  // a part in a wrong place doesn't move, as it would the middle of their box.
+  const middle = [0, 1, 2].map((axis) =>
+    median(centres.map((centre) => centre[axis] as number)),
+  ) as unknown as Vector;
+  return new Map(
+    planned.map((each, at) => {
+      const centre = centres[at] as Vector;
+      const outward = dot(frameOf(each.placement).normal, [
+        centre[0] - middle[0],
+        centre[1] - middle[1],
+        centre[2] - middle[2],
+      ]);
+      return [each.name, outward < 0 ? "in" : "out"];
+    }),
+  );
+}
+
+/** Checks a build against the plates; an empty list where all is as the plates say. */
+export function checkBuild(
+  document: Document,
+  parts: readonly SolidPart[],
+  planned: readonly PlannedPart[],
+  thickness: number,
+  assembled: boolean,
+  built: BuiltDesign,
+): BuildProblem[] {
+  const problems: BuildProblem[] = [];
+  const canvases = new Map(built.canvases.map((each) => [each.name, each]));
+  for (const each of planned) {
+    const body = bodyProblem(
+      each,
+      built.bodies.find((measured) => measured.name === each.name),
+      thickness,
+    );
+    if (body) {
+      problems.push(body);
+    }
+    for (const decal of each.decals) {
+      const problem = pictureProblem(
+        each.name,
+        decal,
+        canvases.get(decal.name),
+      );
+      if (problem) {
+        problems.push(problem);
+      }
+    }
+  }
+  const backs = new Map(
+    planned.flatMap((each) =>
+      each.placement.back ? [[each.part.id, each.placement.back] as const] : [],
+    ),
+  );
+  for (const loose of looseMarks(document, parts, backs)) {
+    problems.push({
+      kind: "loose-marks",
+      plate: loose.plate,
+      plateName: plateName(document, loose.plate),
+      count: loose.ids.length,
+    });
+  }
+  const sides = faceSides(planned, thickness, assembled);
+  // The engraved parts whose plates say no side, each by the way its laser side faces,
+  // as a back faces the other way by design: where most face out, one that faces in is
+  // likely turned over, and the other way round.
+  const unnamed: { part: string; side: "in" | "out"; plateName: string }[] = [];
+  const turned: BuildProblem[] = [];
+  for (const each of sides ? planned : []) {
+    const front = sides?.get(each.name) as "in" | "out";
+    const back: "in" | "out" = front === "in" ? "out" : "in";
+    const faces: { side: "in" | "out"; plate: number; marked: string }[] = [
+      { side: front, plate: each.part.plate, marked: "front" },
+      ...(each.placement.back
+        ? [{ side: back, plate: each.placement.back.plate, marked: "back" }]
+        : []),
+    ];
+    let vote: string | null = null;
+    let wrong = false;
+    for (const face of faces) {
+      const name = plateName(document, face.plate);
+      const named = namedSide(name);
+      const marked = each.decals.some((decal) => decal.side === face.marked);
+      if (marked && named === null) {
+        vote ??= name;
+      } else if (marked && named !== face.side) {
+        wrong = true;
+        turned.push({
+          kind: face.side === "in" ? "side-in" : "side-out",
+          part: each.name,
+          plateName: name,
+        });
+      }
+    }
+    if (vote !== null && !wrong) {
+      unnamed.push({ part: each.name, side: front, plateName: vote });
+    }
+  }
+  problems.push(
+    ...culprits([
+      ...turned,
+      ...oddSides(unnamed),
+      ...uprightProblems(document, planned, assembled),
+      ...fitProblems(planned, thickness, assembled),
+    ]),
+  );
+  for (const overlap of built.overlaps) {
+    if (overlap.volume_mm3 >= OVERLAP_VOLUME) {
+      problems.push({
+        kind: "overlap",
+        a: overlap.a,
+        b: overlap.b,
+        volume: Math.round(overlap.volume_mm3),
+      });
+    }
+  }
+  return problems;
+}
+
+/** A problem of a build in words, in the language of a text. */
+export function problemText(problem: BuildProblem, text: Text): string {
+  const { kind, ...values } = problem;
+  return text(
+    `solidcraft.problem.${kind}` as MessageKey,
+    Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [
+        key,
+        key === "plate" ? (value as number) + 1 : (value as string | number),
+      ]),
+    ),
+  );
+}
+
+/**
+ * The steps that put each picture's middle where the plate has it: SolidCraft puts it
+ * on the point where it finds the face, which lies on the material, where the middle
+ * may lie over a hole.
+ */
+export function centreMoves(
+  planned: readonly PlannedPart[],
+  canvases: readonly StoredCanvas[],
+): SolidStep[] {
+  const kept = new Map(canvases.map((each) => [each.name, each]));
+  return planned.flatMap((each) =>
+    each.decals.flatMap((decal) => {
+      const canvas = kept.get(decal.name);
+      if (
+        !canvas ||
+        distance(canvasPlace(canvas).centre, decal.centre) < 0.01
+      ) {
+        return [];
+      }
+      const { origin, x_dir, y_dir } = canvas.plane.plane;
+      const offset: Vector = [
+        decal.centre[0] - origin[0],
+        decal.centre[1] - origin[1],
+        decal.centre[2] - origin[2],
+      ];
+      return [
+        {
+          command: "canvas.edit",
+          params: {
+            canvas: decal.name,
+            center: [dot(offset, x_dir), dot(offset, y_dir)],
+          },
+        },
+      ];
+    }),
+  );
+}
+
+/** The pictures that a design file of SolidCraft keeps, as the check reads them. */
+export function designCanvases(file: Uint8Array): StoredCanvas[] {
+  const data = unzipSync(file, {
+    filter: (entry) => entry.name === "document.json",
+  })["document.json"];
+  const design = data
+    ? (JSON.parse(strFromU8(data)) as { canvases?: unknown })
+    : {};
+  return Array.isArray(design.canvases)
+    ? (design.canvases as StoredCanvas[]).filter(
+        (each) =>
+          typeof each?.name === "string" &&
+          Array.isArray(each.plane?.plane?.origin),
+      )
+    : [];
+}
+
+/**
+ * What the fit of the assembled parts shows, without SolidCraft: slots that stay empty,
+ * fingers inside other parts, parts below the floor or touching nothing. None while the
+ * parts lie flat.
+ */
+export function fitProblems(
+  planned: readonly ChosenPart[],
+  thickness: number,
+  assembled: boolean,
+): BuildProblem[] {
+  if (!assembled || planned.length < 2) {
+    return [];
+  }
+  return partFits(planned, thickness)
+    .filter(fitsWrong)
+    .flatMap((fit): BuildProblem[] => [
+      ...(fit.below > 0.2
+        ? [
+            {
+              kind: "below-floor" as const,
+              part: fit.name,
+              length: Math.round(fit.below),
+            },
+          ]
+        : []),
+      ...(fit.touches ? [] : [{ kind: "floating" as const, part: fit.name }]),
+      ...(fit.empty > fit.slots * FIT_SHARE && fit.empty >= FIT_LENGTH
+        ? [
+            {
+              kind: "fit-empty" as const,
+              part: fit.name,
+              length: Math.round(fit.empty),
+            },
+          ]
+        : []),
+      ...(fit.inside >= FIT_LENGTH
+        ? [
+            {
+              kind: "fit-inside" as const,
+              part: fit.name,
+              length: Math.round(fit.inside),
+            },
+          ]
+        : []),
+    ]);
+}
+
+/** How far a face may lean from upright and still count as a wall, as the z of its normal. */
+const WALL_LEAN = 0.5;
+
+/**
+ * Where the top of a text or a picture points on its plate, x to the right and y down;
+ * null for other marks, whose top means nothing.
+ */
+function markTop(object: DrawObject): readonly [number, number] | null {
+  if (object.kind !== "text" && object.kind !== "image") {
+    return null;
+  }
+  const [, , c, d] = object.transform;
+  return [-c, -d];
+}
+
+/**
+ * The texts and pictures on the walls of the assembly that don't stand upright: each
+ * one whose top points down, or to the side, shows a wall turned or upside down, as
+ * the plates have them upright. None while the parts lie flat.
+ */
+export function uprightProblems(
+  document: Document,
+  planned: readonly ChosenPart[],
+  assembled: boolean,
+): BuildProblem[] {
+  if (!assembled) {
+    return [];
+  }
+  return planned.flatMap((each) => {
+    const frame = frameOf(each.placement);
+    if (Math.abs(frame.normal[2]) > WALL_LEAN) {
+      return [];
+    }
+    const { back } = each.placement;
+    const faces = [
+      { area: frontArea(each.part), turn: (x: number, y: number) => [x, y] },
+      ...(back
+        ? [
+            {
+              area: backArea(document, each.part, back),
+              turn: (x: number, y: number) =>
+                back.flip === "sideways" ? [-x, y] : [x, -y],
+            },
+          ]
+        : []),
+    ];
+    const wrong = {
+      "mark-upside-down": [] as string[],
+      "mark-sideways": [] as string[],
+    };
+    for (const { area, turn } of faces) {
+      for (const id of faceObjects(document, area)) {
+        const object = document.objects[id] as DrawObject;
+        const top = markTop(object);
+        if (!top) {
+          continue;
+        }
+        const [x, y] = turn(top[0], top[1]) as [number, number];
+        // Up in the world, as the plate's right and down lie there.
+        const up = (x * frame.x[2] + y * frame.down[2]) / Math.hypot(x, y);
+        if (up < WALL_LEAN) {
+          wrong[up <= -WALL_LEAN ? "mark-upside-down" : "mark-sideways"].push(
+            object.name,
+          );
+        }
+      }
+    }
+    return (["mark-upside-down", "mark-sideways"] as const).flatMap(
+      (kind): BuildProblem[] =>
+        wrong[kind].length === 0
+          ? []
+          : [
+              {
+                kind,
+                part: each.name,
+                marks:
+                  wrong[kind].slice(0, MARKS_NAMED).join(", ") +
+                  (wrong[kind].length > MARKS_NAMED ? ", …" : ""),
+              },
+            ],
+    );
+  });
+}
+
+/** How many marks a problem names, before it says that there are more. */
+const MARKS_NAMED = 3;
+
+/**
+ * The problems of the fit and of upright marks, the parts that lie wrong first: where
+ * some part shows by itself that it lies wrong, as its marks aren't upright, or it
+ * reaches below the floor or touches nothing, the empty slots of the parts beside it
+ * follow from it, so only its own problems stay, and the next build shows what is left.
+ */
+export function culprits(problems: readonly BuildProblem[]): BuildProblem[] {
+  const own = new Set(
+    problems.flatMap((problem) =>
+      problem.kind === "mark-upside-down" ||
+      problem.kind === "mark-sideways" ||
+      problem.kind === "side-in" ||
+      problem.kind === "side-out" ||
+      problem.kind === "side-odd" ||
+      problem.kind === "below-floor" ||
+      problem.kind === "floating"
+        ? [problem.part]
+        : [],
+    ),
+  );
+  return own.size === 0
+    ? [...problems]
+    : problems.filter(
+        (problem) =>
+          !(problem.kind === "fit-empty" || problem.kind === "fit-inside") ||
+          own.has(problem.part),
+      );
+}
+
+/**
+ * The engraved parts whose laser side faces the other way than most, where the plates
+ * don't say a side: of a box whose engravings face out, a wall whose laser side faces in
+ * is likely turned over. None where as many face in as out, or fewer than two face the
+ * usual way.
+ */
+export function oddSides(
+  faces: readonly {
+    readonly part: string;
+    readonly side: "in" | "out";
+    readonly plateName: string;
+  }[],
+): BuildProblem[] {
+  const out = faces.filter((face) => face.side === "out").length;
+  const usual =
+    out * 2 > faces.length ? "out" : out * 2 < faces.length ? "in" : null;
+  const count = usual === "out" ? out : faces.length - out;
+  return usual === null || count < 2
+    ? []
+    : faces
+        .filter((face) => face.side !== usual)
+        .map((face) => ({
+          kind: "side-odd" as const,
+          part: face.part,
+          plateName: face.plateName,
+        }));
+}

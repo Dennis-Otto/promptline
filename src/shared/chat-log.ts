@@ -108,7 +108,19 @@ export type ChatEntry =
       readonly pictures: readonly SlidePicture[];
       /** The place of the picture that the user chose, from 0, once chosen. */
       readonly chosen?: number;
+    }
+  /**
+   * Views of the 3D model to look at, not to choose, as SolidCraft drew them: pictures
+   * and animations, each by its file, its key and a small preview, with what they show.
+   */
+  | {
+      readonly type: "views";
+      readonly title: string;
+      readonly pictures: readonly SlidePicture[];
     };
+
+/** The longest title of views of the 3D model. */
+export const MAX_VIEW_TITLE = 200;
 
 /** The longest data URL of a picture that the chat keeps, as the import takes pictures. */
 export const MAX_PICTURE_URL = 28 * 1024 * 1024;
@@ -297,6 +309,18 @@ export function entryFrom(raw: unknown): ChatEntry | null {
             (chosen as number) < pictures.length
               ? { chosen: chosen as number }
               : {}),
+          }
+        : null;
+    }
+    case "views": {
+      const pictures = Array.isArray(entry.pictures)
+        ? entry.pictures.slice(0, MAX_SLIDES).flatMap(slidePictureFrom)
+        : [];
+      return pictures.length > 0 && typeof entry.title === "string"
+        ? {
+            type: "views",
+            title: entry.title.slice(0, MAX_VIEW_TITLE),
+            pictures,
           }
         : null;
     }

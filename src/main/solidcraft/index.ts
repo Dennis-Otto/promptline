@@ -1,0 +1,97 @@
+/**
+ * The link to SolidCraft on this computer: its programs where its installer put them,
+ * its window started by itself, and its MCP server through the MCP client of
+ * Promptline, which reads its replies with their data and pictures.
+ */
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import net from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import {
+  Solidcraft,
+  SolidcraftError,
+  type SolidcraftReply,
+  type SolidcraftSession,
+  solidcraftPrograms,
+} from "./link.ts";
+
+/** How long one tool of SolidCraft may take, as a batch of a large part does, in ms. */
+const TOOL_TIME = 10 * 60_000;
+
+function listening(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port });
+    const done = (open: boolean) => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.setTimeout(1000, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+}
+
+async function open(
+  cli: string,
+  args: readonly string[],
+): Promise<SolidcraftSession> {
+  const client = new Client({ name: "promptline", version: "1" });
+  await client.connect(
+    new StdioClientTransport({
+      command: cli,
+      args: [...args],
+      stderr: "ignore",
+    }),
+  );
+  return {
+    async call(tool, input): Promise<SolidcraftReply> {
+      const reply = await client.callTool(
+        { name: tool, arguments: { ...input } },
+        undefined,
+        { timeout: TOOL_TIME, resetTimeoutOnProgress: true },
+      );
+      const content = (reply.content ?? []) as {
+        type: string;
+        text?: string;
+        data?: string;
+      }[];
+      const text = content
+        .flatMap((each) =>
+          each.type === "text" && each.text ? [each.text] : [],
+        )
+        .join("\n");
+      if (reply.isError) {
+        throw new SolidcraftError(
+          "failed",
+          text || `SolidCraft refused ${tool}.`,
+        );
+      }
+      return {
+        text,
+        data:
+          (reply.structuredContent as { result?: unknown } | undefined)
+            ?.result ?? null,
+        pictures: content.flatMap((each) =>
+          each.type === "image" && each.data
+            ? [new Uint8Array(Buffer.from(each.data, "base64"))]
+            : [],
+        ),
+      };
+    },
+    close: () => client.close(),
+  };
+}
+
+/** The link to SolidCraft on this computer. */
+export function solidcraft(): Solidcraft {
+  return new Solidcraft({
+    programs: () =>
+      solidcraftPrograms(process.platform, process.env, existsSync),
+    listening,
+    launch: (program, args) =>
+      spawn(program, [...args], { detached: true, stdio: "ignore" }).unref(),
+    open,
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+}

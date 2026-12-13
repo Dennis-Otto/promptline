@@ -1,0 +1,392 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { Joint, Placement } from "../src/shared/document/assembly.ts";
+import type { ChosenPart } from "../src/shared/solid/build.ts";
+import {
+  FIT_LENGTH,
+  FIT_SHARE,
+  FIT_STEP,
+  fitsWrong,
+  type PartFit,
+  partFits,
+} from "../src/shared/solid/fit.ts";
+import {
+  type BuiltJoint,
+  buildJoints,
+  groundSteps,
+  JOINT_TOLERANCE,
+  jointStep,
+  jointStop,
+  occurrenceOf,
+  SWEEP_BUDGET,
+  SWEEP_STEP,
+  sweepSteps,
+} from "../src/shared/solid/joints.ts";
+import type { SolidPart } from "../src/shared/solid/parts.ts";
+import {
+  BASE_PLACED,
+  boxDesign,
+  chosen,
+  partsById,
+  WALL_PLACED,
+} from "./solid-geometry-fixtures.ts";
+
+const PARTS = partsById(boxDesign());
+const BASE = PARTS.base as SolidPart;
+const WALL = PARTS.wall as SolidPart;
+
+/** The fits of the base and the wall where they lie, in material of 3 mm. */
+function fits(base: Placement, wall: Placement): PartFit[] {
+  return partFits([chosen(BASE, base), chosen(WALL, wall)], 3);
+}
+
+/** A fit that is right, but for what a test changes. */
+const RIGHT: PartFit = {
+  name: "Part",
+  slots: 40,
+  empty: 0,
+  inside: 0,
+  below: 0,
+  touches: true,
+};
+
+describe("the fit of the assembled parts", () => {
+  it("takes points 1 mm apart, and counts 3 mm of misfit, of which a tenth of the slots may be empty", () => {
+    assert.deepEqual([FIT_STEP, FIT_LENGTH, FIT_SHARE], [1, 3, 0.1]);
+  });
+
+  it("finds the finger of the wall in the slot of the base, and the base in the gaps of the wall", () => {
+    const [base, wall] = fits(BASE_PLACED, WALL_PLACED);
+    // The base's slot is 10 mm long; the wall's gaps beside its finger 20 mm each.
+    assert.deepEqual(base, {
+      name: "Base",
+      slots: 10,
+      empty: 0,
+      inside: 0,
+      below: 0,
+      touches: true,
+    });
+    assert.deepEqual(wall, {
+      name: "Wall",
+      slots: 40,
+      empty: 0,
+      inside: 0,
+      below: 0,
+      touches: true,
+    });
+    assert.equal(fitsWrong(base as PartFit), false);
+    assert.equal(fitsWrong(wall as PartFit), false);
+  });
+
+  it("finds a wall moved along the edge: the slot empty, the finger in the base", () => {
+    const [base, wall] = fits(BASE_PLACED, { ...WALL_PLACED, at: [10, 0, 43] });
+    assert.deepEqual(
+      [
+        base?.slots,
+        base?.empty,
+        base?.inside,
+        wall?.slots,
+        wall?.empty,
+        wall?.inside,
+      ],
+      [10, 10, 10, 40, 20, 10],
+    );
+    assert.equal(fitsWrong(base as PartFit), true);
+    assert.equal(fitsWrong(wall as PartFit), true);
+  });
+
+  it("finds a base turned the wrong way round: its slot at the back", () => {
+    const [base, wall] = fits(
+      { at: [50, 0, 3], facing: "up", turn: 180 },
+      WALL_PLACED,
+    );
+    assert.deepEqual(
+      [base?.empty, base?.inside, wall?.empty, wall?.inside],
+      [10, 10, 0, 10],
+    );
+    assert.equal(fitsWrong(base as PartFit), true);
+  });
+
+  it("finds a wall that reaches below the floor, into the base", () => {
+    const [base, wall] = fits(BASE_PLACED, { ...WALL_PLACED, at: [0, 0, 41] });
+    assert.equal(wall?.below, 2);
+    assert.equal(wall?.empty, 40);
+    assert.ok((base?.inside as number) >= FIT_LENGTH);
+    assert.equal(fitsWrong(wall as PartFit), true);
+  });
+
+  it("finds parts that touch nothing", () => {
+    const [base, wall] = fits(BASE_PLACED, {
+      ...WALL_PLACED,
+      at: [200, 0, 43],
+    });
+    assert.equal(base?.touches, false);
+    assert.equal(wall?.touches, false);
+    assert.equal(fitsWrong(wall as PartFit), true);
+    const [alone] = partFits([chosen(BASE, BASE_PLACED)], 3);
+    assert.deepEqual(alone, {
+      name: "Base",
+      slots: 10,
+      empty: 10,
+      inside: 0,
+      below: 0,
+      touches: false,
+    });
+  });
+
+  it("counts parts 0.2 mm apart as touching, but not farther", () => {
+    const near = fits(BASE_PLACED, { ...WALL_PLACED, at: [50.2, 0, 43] });
+    assert.equal(near[0]?.touches, true);
+    const far = fits(BASE_PLACED, { ...WALL_PLACED, at: [50.3, 0, 43] });
+    assert.equal(far[0]?.touches, false);
+  });
+
+  it("takes the name that the build gives a part", () => {
+    const [fit] = partFits([chosen(BASE, BASE_PLACED, "Base 2")], 3);
+    assert.equal(fit?.name, "Base 2");
+  });
+});
+
+describe("a fit that shows a part lying wrong", () => {
+  it("is none for a part whose slots are full and which touches another", () => {
+    assert.equal(fitsWrong(RIGHT), false);
+  });
+
+  it("has slots empty for 3 mm and more than a tenth of them", () => {
+    assert.equal(fitsWrong({ ...RIGHT, empty: 2 }), false);
+    // 3 mm of 40 is less than a tenth, as the rounded ends of slots leave.
+    assert.equal(fitsWrong({ ...RIGHT, empty: 3 }), false);
+    assert.equal(fitsWrong({ ...RIGHT, empty: 5 }), true);
+    assert.equal(fitsWrong({ ...RIGHT, slots: 10, empty: 3 }), true);
+  });
+
+  it("has 3 mm inside another part, or reaches below the floor", () => {
+    assert.equal(fitsWrong({ ...RIGHT, inside: 2 }), false);
+    assert.equal(fitsWrong({ ...RIGHT, inside: 3 }), true);
+    assert.equal(fitsWrong({ ...RIGHT, below: 0.2 }), false);
+    assert.equal(fitsWrong({ ...RIGHT, below: 0.3 }), true);
+  });
+
+  it("touches no other part", () => {
+    assert.equal(fitsWrong({ ...RIGHT, touches: false }), true);
+  });
+});
+
+/** The lid of a box as a part of its own, the wall's outline under another id. */
+const LID: SolidPart = { ...WALL, id: "lid", name: "Lid" };
+
+/** The base, the wall and the lid, where they lie. */
+const CHOSEN: readonly ChosenPart[] = [
+  chosen(BASE, BASE_PLACED),
+  chosen(WALL, WALL_PLACED),
+  chosen(LID, { at: [0, 50, 46], facing: "up", turn: 0 }),
+];
+
+/** A hinge of the lid on the wall, about the wall's top edge, opening 110 degrees. */
+const HINGE: Joint = {
+  kind: "hinge",
+  part: "lid",
+  base: "wall",
+  from: [0, 3, 43],
+  to: [50, 3, 43],
+  min: 0,
+  max: 110,
+};
+
+/** A slide of the wall on the world, along y, 5 mm back and 20 forward. */
+const SLIDE: Joint = {
+  kind: "slide",
+  part: "wall",
+  base: null,
+  from: [0, 0, 0],
+  to: [0, 4, 3],
+  min: -5,
+  max: 20,
+};
+
+describe("the joints that the build makes", () => {
+  it("name each placement of a part with its number", () => {
+    assert.equal(occurrenceOf("Lid"), "Lid:1");
+  });
+
+  it("take the names of their parts, and a part that stays for the world", () => {
+    const { built, left } = buildJoints({ hinge: HINGE, slide: SLIDE }, CHOSEN);
+    assert.deepEqual(built, [
+      { name: "hinge", joint: HINGE, part: "Lid", base: "Wall" },
+      { name: "slide", joint: SLIDE, part: "Wall", base: "Base" },
+    ]);
+    assert.deepEqual(left, []);
+  });
+
+  it("leave out those whose parts aren't placed", () => {
+    const { built, left } = buildJoints(
+      {
+        drawer: { ...SLIDE, part: "drawer" },
+        loose: { ...HINGE, base: "shelf" },
+        hinge: HINGE,
+      },
+      CHOSEN,
+    );
+    assert.deepEqual(
+      built.map((each) => each.name),
+      ["hinge"],
+    );
+    assert.deepEqual(left, [{ name: "drawer" }, { name: "loose" }]);
+  });
+
+  it("leave out a joint on the world where every part moves", () => {
+    const { built, left } = buildJoints(
+      {
+        slide: SLIDE,
+        lid: { ...HINGE, base: null },
+        base: { ...SLIDE, part: "base" },
+      },
+      CHOSEN,
+    );
+    assert.deepEqual(built, []);
+    assert.deepEqual(left, [
+      { name: "slide" },
+      { name: "lid" },
+      { name: "base" },
+    ]);
+  });
+
+  it("ground the parts that stay and free those that move", () => {
+    const { built } = buildJoints({ hinge: HINGE }, CHOSEN);
+    assert.deepEqual(groundSteps(CHOSEN, built), [
+      {
+        command: "occurrence.ground",
+        params: { occurrence: "Base:1", grounded: true },
+      },
+      {
+        command: "occurrence.ground",
+        params: { occurrence: "Wall:1", grounded: true },
+      },
+      {
+        command: "occurrence.ground",
+        params: { occurrence: "Lid:1", grounded: false },
+      },
+    ]);
+  });
+
+  it("make a hinge turn about its axis and a slide move along it, held as built", () => {
+    const { built } = buildJoints({ hinge: HINGE, slide: SLIDE }, CHOSEN);
+    const [hinge, slide] = built as [BuiltJoint, BuiltJoint];
+    assert.deepEqual(jointStep(hinge), {
+      command: "joint.as_built",
+      params: {
+        type: "revolute",
+        a: "Wall:1",
+        b: "Lid:1",
+        at: { occurrence: "Wall:1", point: [0, 3, 43], z: [1, 0, 0] },
+        name: "hinge",
+        limits: [[0, 110]],
+        quiet: true,
+      },
+    });
+    const step = jointStep(slide);
+    assert.equal(step.params.type, "slider");
+    assert.equal(step.params.a, "Base:1");
+    // The axis of length 1, from 0, 0, 0 toward 0, 4, 3.
+    assert.deepEqual((step.params.at as { z: number[] }).z, [0, 0.8, 0.6]);
+    assert.deepEqual(step.params.limits, [[-5, 20]]);
+  });
+});
+
+describe("the sweeps of a joint", () => {
+  const { built } = buildJoints({ hinge: HINGE, slide: SLIDE }, CHOSEN);
+  const [hinge, slide] = built as [BuiltJoint, BuiltJoint];
+
+  it("go toward each limit that isn't 0, the part against the others only", () => {
+    assert.deepEqual(sweepSteps(hinge, ["Base", "Wall", "Lid"]), [
+      {
+        side: "max",
+        step: {
+          command: "joint.sweep",
+          params: {
+            joint: "hinge",
+            from: 0,
+            to: 110,
+            occurrences: ["Lid:1"],
+            against: ["Base:1", "Wall:1"],
+            step: SWEEP_STEP.hinge,
+            refine: 0.05,
+            budget_s: SWEEP_BUDGET,
+          },
+        },
+      },
+    ]);
+  });
+
+  it("go both ways for a joint that moves both ways, in steps of mm for a slide", () => {
+    const steps = sweepSteps(slide, ["Base", "Wall", "Lid"]);
+    assert.deepEqual(
+      steps.map((each) => [
+        each.side,
+        each.step.params.to,
+        each.step.params.step,
+      ]),
+      [
+        ["min", -5, 1],
+        ["max", 20, 1],
+      ],
+    );
+    assert.deepEqual(steps[0]?.step.params.against, ["Base:1", "Lid:1"]);
+    assert.deepEqual(SWEEP_STEP, { hinge: 0.5, slide: 1 });
+  });
+
+  it("are none for a joint held at 0 both ways", () => {
+    assert.deepEqual(
+      sweepSteps({ ...hinge, joint: { ...HINGE, max: 0 } }, ["Base"]),
+      [],
+    );
+  });
+});
+
+describe("where a joint stops", () => {
+  const { built } = buildJoints({ hinge: HINGE, slide: SLIDE }, CHOSEN);
+  const [hinge, slide] = built as [BuiltJoint, BuiltJoint];
+
+  it("is nowhere where it reaches its limit, or within the tolerance of it", () => {
+    assert.equal(JOINT_TOLERANCE, 0.5);
+    assert.equal(jointStop(hinge, "max", {}), null);
+    assert.equal(jointStop(hinge, "max", { stopped_at: null }), null);
+    assert.equal(jointStop(hinge, "max", { stopped_at: 110 }), null);
+    assert.equal(jointStop(hinge, "max", { stopped_at: 109.5 }), null);
+    assert.equal(jointStop(slide, "min", { stopped_at: -4.6 }), null);
+  });
+
+  it("says how far it got and the part that it ran into, whichever side SolidCraft names", () => {
+    assert.deepEqual(
+      jointStop(hinge, "max", {
+        stopped_at: 87.46,
+        stopped_by: { a: "Lid:1", b: "Base:1" },
+      }),
+      { side: "max", reached: 87.5, by: "Base" },
+    );
+    assert.deepEqual(
+      jointStop(slide, "min", {
+        stopped_at: -2.04,
+        stopped_by: { a: "Lid:1", b: "Wall:1" },
+      }),
+      { side: "min", reached: -2, by: "Lid" },
+    );
+  });
+
+  it("names no part where SolidCraft ran out of time or names none it knows", () => {
+    for (const stopped_by of [
+      null,
+      undefined,
+      "Base:1",
+      { a: 5, b: "Base:1" },
+      { a: "Lid:1", b: 7 },
+      {},
+    ]) {
+      assert.deepEqual(
+        jointStop(hinge, "max", { stopped_at: 30, stopped_by }),
+        { side: "max", reached: 30, by: null },
+        JSON.stringify(stopped_by),
+      );
+    }
+  });
+});

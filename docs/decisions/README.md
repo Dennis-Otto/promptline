@@ -45,3 +45,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0373](0373-the-photo-of-the-bed-lies-under-any-plate.md) | The photo of the bed lies under any plate | accepted |
 | [0378](0378-a-double-click-opens-a-project-and-files-go-with-a-message-written-in-between.md) | A double click opens a project, and files go with a message written in between | accepted |
 | [0381](0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md) | The O1 is only read, and its board comes from xTool Studio | accepted |
+| [0383](0383-promptline-builds-the-plates-in-3d-in-solidcraft.md) | Promptline builds the plates in 3D in SolidCraft, checks the model against them, and reads changes back | accepted |

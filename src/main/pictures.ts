@@ -43,9 +43,14 @@ export interface PictureHost {
   folder?(): string;
 }
 
+/** Whether a picture is a GIF, by its first bytes, such as an animation of the 3D model. */
+function isGif(bytes: Uint8Array): boolean {
+  return Buffer.from(bytes.subarray(0, 3)).toString("latin1") === "GIF";
+}
+
 /** A picture as a data URL, of its own kind. */
 export function pictureUrl(bytes: Uint8Array): string {
-  const type = pictureSize(bytes)?.type ?? "png";
+  const type = isGif(bytes) ? "gif" : (pictureSize(bytes)?.type ?? "png");
   return `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 

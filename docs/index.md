@@ -50,6 +50,12 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     Open outlines, lines that burn twice, parts that cross, details finer than the machine and anything beyond its working area, found before the job.
 
+- :material-cube-outline:{ .lg .middle } **The plates in 3D**
+
+    ---
+
+    The chat builds the parts as the piece they make, in SolidCraft as you watch: exactly as cut, as thick as the material, the engravings on their faces, hinges that turn. Promptline checks the model against the plates, shows it in the chat as pictures and GIFs, on the phone too, and takes changes made in 3D back into the plates ([3D in SolidCraft](mcp.md#3d-in-solidcraft)).
+
 - :material-factory:{ .lg .middle } **Small production**
 
     ---

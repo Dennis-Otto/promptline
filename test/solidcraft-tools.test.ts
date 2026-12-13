@@ -1,0 +1,694 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { REFUSED } from "../src/main/mcp/run-tools.ts";
+import {
+  TOOLS,
+  type ToolImage,
+  type Workspace,
+} from "../src/main/mcp/tools.ts";
+import type { ReadBack } from "../src/main/solidcraft/back.ts";
+import type { BuildResult, ViewAsk } from "../src/main/solidcraft/build.ts";
+import type { CapturedView } from "../src/main/solidcraft/views.ts";
+import { History } from "../src/shared/document/history.ts";
+import type { Document, DrawObject } from "../src/shared/document/model.ts";
+import { textOf } from "../src/shared/i18n.ts";
+import {
+  assembledBox,
+  BOX_PARTS,
+  boxDocument,
+  LID_JOINT,
+} from "./solidcraft-fakes.ts";
+
+/** What a build of the box gave: Lid refused, a problem of the check, a picture or none. */
+function built(picture: Uint8Array | null): BuildResult {
+  return {
+    parts: 2,
+    thickness: 3,
+    assembled: true,
+    file: "/projects/Box.sc",
+    refused: [{ part: "Lid", why: "The sketch doesn't close." }],
+    problems: [{ kind: "body-missing", part: "Lid" }],
+    picture,
+    views: [],
+    joints: ["Lid"],
+  };
+}
+
+/** A view of the model, as SolidCraft's window gave it. */
+const VIEW: CapturedView = {
+  kind: "animation",
+  bytes: new Uint8Array([0x47, 0x49, 0x46]),
+  still: new Uint8Array([0xff, 0xd8]),
+  frames: 24,
+};
+
+/**
+ * The tools with a workspace of a document, and SolidCraft as the window gives it, which
+ * builds, shows and reads back as it is told and notes what it was asked.
+ */
+function workspace(
+  document: Document = boxDocument(),
+  solid: {
+    picture?: Uint8Array | null;
+    rebuilt?: boolean;
+    read?: ReadBack;
+  } | null = {},
+) {
+  const asked: unknown[][] = [];
+  const space: Workspace = {
+    history: new History(document),
+    client: "Test agent",
+    changed: () => {},
+    ...(solid
+      ? {
+          solidcraft: {
+            build: async (shown: Document) => {
+              asked.push(["build", shown]);
+              return built(solid.picture ?? null);
+            },
+            view: async (shown: Document, ask: ViewAsk, title: string) => {
+              asked.push(["view", shown, ask, title]);
+              return {
+                view: VIEW,
+                built: solid.rebuilt ? built(null) : null,
+                file: "/tmp/view/view.gif",
+                still: "/tmp/view/still.jpg",
+              };
+            },
+            readBack: async (shown: Document) => {
+              asked.push(["readBack", shown]);
+              return solid.read as ReadBack;
+            },
+          },
+        }
+      : {}),
+  };
+  const call = (name: string, args: Record<string, unknown> = {}) => {
+    const tool = TOOLS.find((each) => each.name === name);
+    assert.ok(tool, name);
+    return tool.run(space, args as never) as Promise<Record<string, unknown>>;
+  };
+  return { space, call, asked };
+}
+
+/** The box with a shelf on a second plate, named, whose first plate's name says its face. */
+function twoPlates(): Document {
+  const box = boxDocument();
+  const shelf: DrawObject = {
+    ...(box.objects.bottom as DrawObject),
+    id: "shelf",
+    name: "Shelf",
+    transform: [1, 0, 0, 1, 340, 20],
+  } as DrawObject;
+  return {
+    ...box,
+    plates: 2,
+    plateNames: ["Box outside"],
+    layers: box.layers.map((layer) =>
+      layer.id === "cut"
+        ? { ...layer, objects: [...layer.objects, "shelf"] }
+        : layer,
+    ),
+    objects: { ...box.objects, shelf },
+  };
+}
+
+describe("the parts to build in 3D, from the chat", () => {
+  it("lists the parts plate by plate, the holes of each, and where each placed part lies", async () => {
+    const { call } = workspace({
+      ...twoPlates(),
+      assembly: { parts: { lid: BOX_PARTS.lid as never } },
+    });
+    const listed = (await call("list_parts")) as {
+      thickness: number;
+      parts: Record<string, unknown>[];
+    };
+    assert.equal(listed.thickness, 3);
+    assert.deepEqual(
+      listed.parts.map((part) => [part.id, part.plate, part.plateName]),
+      [
+        ["bottom", 1, "Box outside"],
+        ["lid", 1, "Box outside"],
+        ["front", 1, "Box outside"],
+        ["shelf", 2, undefined],
+      ],
+    );
+    const [bottom, lid, , shelf] = listed.parts;
+    assert.deepEqual(bottom, {
+      id: "bottom",
+      name: "Bottom",
+      plate: 1,
+      plateName: "Box outside",
+      x: 10,
+      y: 10,
+      width: 100,
+      height: 60,
+      area: 6000,
+      holes: 0,
+      holeBoxes: [],
+    });
+    // On its own plate, from that plate's left edge; no name, as the plate has none.
+    assert.deepEqual(
+      [shelf?.x, shelf?.y, "plateName" in (shelf ?? {})],
+      [10, 20, false],
+    );
+    // The lid's two holes, each with its middle half through the placed lid.
+    const holes = lid?.holeBoxes as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      middle: number[];
+    }[];
+    assert.equal(holes.length, 2);
+    assert.deepEqual(
+      holes.map((hole) => [
+        Math.round(hole.x + hole.width / 2),
+        Math.round(hole.y + hole.height / 2),
+      ]),
+      [
+        [125, 15],
+        [215, 15],
+      ],
+    );
+    assert.deepEqual(
+      holes.map((hole) => hole.middle.map(Math.round)),
+      [
+        [5, 55, 45],
+        [95, 55, 45],
+      ],
+    );
+    assert.equal(holes[0]?.middle[2], 44.5);
+    assert.deepEqual(lid?.placed, {
+      ...BOX_PARTS.lid,
+      box: { min: [0, 0, 43], max: [100, 60, 46] },
+    });
+    assert.equal("placed" in (bottom ?? {}), false);
+    // Only those of a plate.
+    const second = (await call("list_parts", { plate: 2 })) as {
+      parts: { id: string }[];
+    };
+    assert.deepEqual(
+      second.parts.map((part) => part.id),
+      ["shelf"],
+    );
+    // Before any part is placed, the holes have no middle in the world.
+    const loose = (await workspace().call("list_parts")) as {
+      parts: { id: string; holeBoxes: object[]; placed?: unknown }[];
+    };
+    const unplaced = loose.parts.find((part) => part.id === "lid");
+    assert.equal(unplaced?.holeBoxes.length, 2);
+    assert.equal("middle" in (unplaced?.holeBoxes[0] ?? {}), false);
+    assert.equal(unplaced?.placed, undefined);
+  });
+
+  it("places a part without a thickness flat on its face, as thick as nothing", async () => {
+    const { material: _material, ...bare } = boxDocument();
+    const { call } = workspace({
+      ...bare,
+      assembly: { parts: { lid: BOX_PARTS.lid as never } },
+    });
+    const listed = (await call("list_parts")) as {
+      thickness: null;
+      parts: {
+        id: string;
+        holeBoxes: { middle: number[] }[];
+        placed: unknown;
+      }[];
+    };
+    assert.equal(listed.thickness, null);
+    const lid = listed.parts.find((part) => part.id === "lid");
+    assert.equal(lid?.holeBoxes[0]?.middle[2], 46);
+    assert.deepEqual((lid?.placed as { box: unknown } | undefined)?.box, {
+      min: [0, 0, 46],
+      max: [100, 60, 46],
+    });
+  });
+
+  it("places parts, one step each, turned over where another plate holds their back", async () => {
+    const { space, call } = workspace();
+    const placed = await call("place_parts", {
+      parts: [
+        { id: "bottom", at: [0, 60, 3], facing: "up" },
+        {
+          id: "lid",
+          at: [0, 60, 46],
+          facing: "down",
+          turn: 90,
+          back: { plate: 1, x: 120, y: 80 },
+        },
+        {
+          id: "front",
+          at: [0, 0, 43],
+          facing: "front",
+          back: { plate: 1, x: 10, y: 150, flip: "upside-down" },
+        },
+      ],
+      thickness: 4,
+    });
+    assert.equal(space.history.steps.at(-1)?.label, "Place 3 parts in 3D");
+    assert.equal(placed.thickness, 4);
+    assert.deepEqual(space.history.document.assembly, {
+      parts: {
+        bottom: { at: [0, 60, 3], facing: "up", turn: 0 },
+        lid: {
+          at: [0, 60, 46],
+          facing: "down",
+          turn: 90,
+          back: { plate: 0, at: [120, 80], flip: "sideways" },
+        },
+        front: {
+          at: [0, 0, 43],
+          facing: "front",
+          turn: 0,
+          back: { plate: 0, at: [10, 150], flip: "upside-down" },
+        },
+      },
+      thickness: 4,
+    });
+    assert.deepEqual(
+      (placed.placed as { id: string; name: string; box: unknown }[])[0],
+      {
+        id: "bottom",
+        name: "Bottom",
+        box: { min: [0, 0, -1], max: [100, 60, 3] },
+      },
+    );
+    // One part placed again, one removed; the thickness stays.
+    await call("place_parts", {
+      parts: [{ id: "bottom", at: [0, 60, 4], facing: "up" }],
+      remove: ["front"],
+    });
+    assert.equal(space.history.steps.at(-1)?.label, "Place 1 part in 3D");
+    assert.deepEqual(
+      Object.keys(space.history.document.assembly?.parts ?? {}),
+      ["bottom", "lid"],
+    );
+    assert.equal(space.history.document.assembly?.thickness, 4);
+  });
+
+  it("clears the placed parts, and the assembly with them where no thickness stays", async () => {
+    const { space, call } = workspace(assembledBox(null));
+    const cleared = await call("place_parts", { clear: true });
+    assert.equal(space.history.steps.at(-1)?.label, "Change the parts in 3D");
+    assert.equal(space.history.document.assembly, undefined);
+    // The material's thickness, as no part is placed.
+    assert.deepEqual(cleared, { thickness: 3, placed: [] });
+    // A thickness alone keeps an assembly without parts.
+    await call("place_parts", { thickness: 6 });
+    assert.deepEqual(space.history.document.assembly, {
+      parts: {},
+      thickness: 6,
+    });
+    // Without a thickness anywhere, a part placed lies as thick as nothing.
+    const { material: _material, ...bare } = boxDocument();
+    const thin = workspace(bare);
+    const flat = await thin.call("place_parts", {
+      parts: [{ id: "bottom", at: [0, 0, 0], facing: "up" }],
+    });
+    assert.equal(flat.thickness, null);
+    assert.deepEqual((flat.placed as unknown[])[0], {
+      id: "bottom",
+      name: "Bottom",
+      box: { min: [0, -60, 0], max: [100, 0, 0] },
+    });
+  });
+
+  it("refuses an id that no part has", () => {
+    const { space, call } = workspace();
+    assert.throws(
+      () =>
+        call("place_parts", {
+          parts: [{ id: "door", at: [0, 0, 0], facing: "up" }],
+          remove: ["lid", "hinge"],
+        }),
+      {
+        name: "DocumentError",
+        message:
+          "No part has the id door, hinge: list_parts gives the ids of the parts.",
+      },
+    );
+    assert.equal(space.history.steps.length, 0);
+  });
+});
+
+describe("the joints in 3D, from the chat", () => {
+  const hinge = {
+    name: "Lid",
+    kind: "hinge",
+    part: "lid",
+    from: [100, 58, 44.5],
+    to: [0, 58, 44.5],
+    min: 0,
+    max: 110,
+  };
+
+  it("sets joints on the world and on parts, changes one, removes and clears them", async () => {
+    const { space, call } = workspace(assembledBox(null));
+    const set = await call("set_joints", {
+      joints: [
+        hinge,
+        {
+          name: "Drawer",
+          kind: "slide",
+          part: "front",
+          base: "bottom",
+          from: [0, 0, 0],
+          to: [0, 1, 0],
+          min: -20,
+          max: 30,
+        },
+      ],
+    });
+    assert.equal(space.history.steps.at(-1)?.label, "Set the joints in 3D");
+    assert.deepEqual(set.joints, {
+      Lid: { ...LID_JOINT.Lid },
+      Drawer: {
+        kind: "slide",
+        part: "front",
+        base: "bottom",
+        from: [0, 0, 0],
+        to: [0, 1, 0],
+        min: -20,
+        max: 30,
+      },
+    });
+    // The placements stay as they are.
+    assert.deepEqual(space.history.document.assembly?.parts, BOX_PARTS);
+    // One removed, one changed: the lid opens less far.
+    const changed = await call("set_joints", {
+      joints: [{ ...hinge, max: 90 }],
+      remove: ["Drawer"],
+    });
+    assert.deepEqual(Object.keys(changed.joints as object), ["Lid"]);
+    assert.equal(
+      (changed.joints as Record<string, { max: number }>).Lid?.max,
+      90,
+    );
+    // Cleared, the assembly has no joints at all.
+    assert.deepEqual(await call("set_joints", { clear: true }), { joints: {} });
+    assert.equal("joints" in (space.history.document.assembly ?? {}), false);
+    // Without anything given, nothing changes but a step.
+    assert.deepEqual(await call("set_joints"), { joints: {} });
+  });
+
+  it("refuses joints before parts are placed, and on parts that aren't", () => {
+    assert.throws(() => workspace().call("set_joints", { joints: [hinge] }), {
+      name: "DocumentError",
+      message:
+        "No part is placed yet: place_parts places them, then joints move them.",
+    });
+    const unplaced = workspace({ ...boxDocument(), assembly: { parts: {} } });
+    assert.throws(
+      () => unplaced.call("set_joints", {}),
+      /No part is placed yet/,
+    );
+    const { call } = workspace({
+      ...boxDocument(),
+      assembly: { parts: { lid: BOX_PARTS.lid as never } },
+    });
+    assert.throws(
+      () =>
+        call("set_joints", {
+          joints: [
+            { ...hinge, base: "bottom" },
+            { ...hinge, name: "Other", part: "front", base: "bottom" },
+          ],
+        }),
+      {
+        message:
+          "No placed part has the id bottom, front: list_parts gives the ids, place_parts places the parts.",
+      },
+    );
+  });
+});
+
+describe("the model in SolidCraft, from the chat", () => {
+  it("builds the design and gives its picture with what it built and the problems in words", async () => {
+    const picture = new Uint8Array([0xff, 0xd8, 0xff]);
+    const { space, call, asked } = workspace(boxDocument(), { picture });
+    const answer = (await call(
+      "build_in_solidcraft",
+    )) as unknown as ToolImage & { text: string };
+    assert.equal(answer.image, picture);
+    assert.equal(answer.type, "image/jpeg");
+    assert.deepEqual(JSON.parse(answer.text), {
+      parts: 2,
+      thickness: 3,
+      assembled: true,
+      file: "/projects/Box.sc",
+      refused: [{ part: "Lid", why: "The sketch doesn't close." }],
+      problems: [
+        textOf("en")("solidcraft.problem.body-missing", { part: "Lid" }),
+      ],
+    });
+    assert.deepEqual(asked, [["build", space.history.document]]);
+    // Without a picture, the answer alone.
+    const bare = workspace(boxDocument(), { picture: null });
+    assert.equal((await bare.call("build_in_solidcraft")).parts, 2);
+  });
+
+  it("shows the model as asked, the joints by their names, and the build where it made one", async () => {
+    const { call, asked } = workspace(assembledBox(), { rebuilt: true });
+    const answer = (await call("show_3d", {
+      title: "Der Deckel öffnet sich",
+      look: "top",
+      pose: [{ joint: "Lid", at: 10 }],
+      moves: [[{ joint: "Lid", at: "max" }], [{ joint: "Lid", at: "min" }]],
+      orbit: true,
+      apart: true,
+      steps: true,
+      parts: 2,
+      seconds: 3,
+    })) as unknown as ToolImage & { text: string };
+    assert.equal(answer.image, VIEW.still);
+    assert.equal(answer.type, "image/jpeg");
+    assert.deepEqual(JSON.parse(answer.text), {
+      shown: "animation",
+      frames: 24,
+      file: "/tmp/view/view.gif",
+      still: "/tmp/view/still.jpg",
+      built: {
+        parts: 2,
+        refused: [{ part: "Lid", why: "The sketch doesn't close." }],
+        problems: [
+          textOf("en")("solidcraft.problem.body-missing", { part: "Lid" }),
+        ],
+      },
+    });
+    assert.deepEqual(asked[0]?.slice(2), [
+      {
+        look: "top",
+        pose: { Lid: 10 },
+        moves: [{ Lid: "max" }, { Lid: "min" }],
+        orbit: true,
+        apart: true,
+        steps: true,
+        seconds: 3,
+        upTo: 2,
+        focus: [],
+      },
+      "Der Deckel öffnet sich",
+    ]);
+  });
+
+  it("shows the model as it stands from the front corner unless asked otherwise", async () => {
+    const { call, asked } = workspace(assembledBox());
+    const answer = (await call("show_3d", { title: "Assembled" })) as {
+      text: string;
+    };
+    assert.equal("built" in JSON.parse(answer.text), false);
+    assert.deepEqual(asked[0]?.[2], {
+      look: "front-right",
+      pose: {},
+      moves: [],
+      orbit: false,
+      apart: false,
+      steps: false,
+      seconds: null,
+      upTo: null,
+      focus: [],
+    });
+  });
+
+  it("aims at the parts of a step of a guide, from where they show best unless a look is given", async () => {
+    const { call, asked } = workspace(assembledBox());
+    await call("show_3d", { title: "Schritt 2", parts: 3, focus: [3, 2] });
+    await call("show_3d", {
+      title: "Schritt 2 von oben",
+      parts: 3,
+      focus: [3],
+      look: "top",
+    });
+    // All shown where parts isn't given.
+    await call("show_3d", { title: "Schritt 3", focus: [3] });
+    assert.deepEqual(
+      asked.map((each) => {
+        const ask = each[2] as { look: unknown; upTo: unknown; focus: unknown };
+        return [ask.look, ask.upTo, ask.focus];
+      }),
+      [
+        [null, 3, [3, 2]],
+        ["top", 3, [3]],
+        [null, null, [3]],
+      ],
+    );
+    // A part of focus that the view doesn't show.
+    await assert.rejects(
+      call("show_3d", { title: "Schritt 1", parts: 2, focus: [1, 3, 4] }),
+      {
+        name: "DocumentError",
+        message:
+          "focus names part 3, 4, which the view doesn't show: parts shows the first 2. Give parts at least as many as the last part of focus.",
+      },
+    );
+    assert.equal(asked.length, 3);
+  });
+
+  it("needs the window of Promptline, which starts SolidCraft", async () => {
+    const { call } = workspace(boxDocument(), null);
+    for (const [name, args] of [
+      ["build_in_solidcraft", {}],
+      ["show_3d", { title: "Box" }],
+      ["read_from_solidcraft", {}],
+    ] as const) {
+      await assert.rejects(call(name, args), {
+        name: "DocumentError",
+        message:
+          "This takes the window of Promptline, which starts SolidCraft.",
+      });
+    }
+  });
+
+  it("stays out of run_tools, as it works SolidCraft", () => {
+    for (const name of [
+      "build_in_solidcraft",
+      "show_3d",
+      "read_from_solidcraft",
+    ]) {
+      assert.match(REFUSED[name] ?? "", /call it on its own/);
+    }
+  });
+});
+
+describe("the changes read back from SolidCraft, from the chat", () => {
+  /** The lid as SolidCraft has it after the user cut it shorter, its holes gone. */
+  const shorter = [
+    [
+      [0, 0],
+      [100, 0],
+      [100, 40],
+      [0, 40],
+    ],
+  ] as const;
+  const size = (width: number, height: number) => ({
+    area: width * height,
+    holes: 0,
+    box: { x: 0, y: 0, width, height },
+    pieces: 1,
+  });
+  const read: ReadBack = {
+    parts: [
+      { id: "bottom", name: "Bottom", change: "same", deviation: 0 },
+      {
+        id: "lid",
+        name: "Lid",
+        change: "changed",
+        deviation: 20,
+        after: size(100, 40),
+        loops: shorter as never,
+      },
+      { id: "front", name: "Front", change: "gone" },
+    ],
+    added: [
+      {
+        name: "Peg",
+        thickness: 3,
+        loops: [
+          [
+            [0, 0],
+            [20, 0],
+            [20, 10],
+            [0, 10],
+          ],
+        ],
+        size: size(20, 10),
+      },
+    ],
+    thickness: 3,
+  };
+
+  it("says what changed without the outlines, and changes nothing", async () => {
+    const { space, call } = workspace(boxDocument(), { read });
+    const answer = await call("read_from_solidcraft");
+    assert.deepEqual(answer, {
+      parts: [
+        { id: "bottom", name: "Bottom", change: "same", deviation: 0 },
+        {
+          id: "lid",
+          name: "Lid",
+          change: "changed",
+          deviation: 20,
+          after: size(100, 40),
+        },
+        { id: "front", name: "Front", change: "gone" },
+      ],
+      added: [{ name: "Peg", thickness: 3, size: size(20, 10) }],
+      thickness: 3,
+    });
+    assert.equal(space.history.steps.length, 0);
+  });
+
+  it("takes the changes into the plates in one step: the new outline, the new part on a plate of its own", async () => {
+    const { space, call } = workspace(boxDocument(), { read });
+    const answer = await call("read_from_solidcraft", { apply: true });
+    assert.equal(
+      space.history.steps.at(-1)?.label,
+      "Take over the changes from SolidCraft",
+    );
+    assert.equal(space.history.steps.length, 1);
+    const document = space.history.document;
+    const replaced = answer.replaced as { id: string; now: string }[];
+    assert.deepEqual(
+      replaced.map((each) => each.id),
+      ["lid"],
+    );
+    // The lid's rectangle and its holes give way to one path, on the plate where it was.
+    assert.equal(document.objects.lid, undefined);
+    assert.equal(document.objects["hinge-1"], undefined);
+    const lid = document.objects[replaced[0]?.now as string];
+    assert.equal(lid?.name, "Lid");
+    assert.equal(
+      (lid as { d: string }).d,
+      "M 120 10 L 220 10 L 220 50 L 120 50 Z",
+    );
+    // The peg on a new plate, named for SolidCraft.
+    assert.equal(answer.plate, 2);
+    assert.equal(document.plates, 2);
+    assert.equal(document.plateNames?.[1], "SolidCraft");
+    assert.deepEqual(
+      (answer.made as { name: string }[]).map((each) => each.name),
+      ["Peg"],
+    );
+    assert.deepEqual(answer.kept, []);
+    assert.equal("loops" in ((answer.parts as object[])[1] ?? {}), false);
+  });
+
+  it("changes nothing where nothing changed", async () => {
+    const same: ReadBack = {
+      parts: read.parts.slice(0, 1),
+      added: [],
+      thickness: 3,
+    };
+    const { space, call } = workspace(boxDocument(), { read: same });
+    const answer = await call("read_from_solidcraft", { apply: true });
+    assert.deepEqual(answer, {
+      parts: [read.parts[0]],
+      added: [],
+      replaced: [],
+      made: [],
+      kept: [],
+    });
+    assert.equal(space.history.steps.length, 0);
+  });
+});

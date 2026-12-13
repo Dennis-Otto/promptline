@@ -1,0 +1,429 @@
+/**
+ * How the parts of a design go together in 3D: where each part that the laser cuts
+ * out lies in the world, as the chat and the user agree on it, so that SolidCraft
+ * builds the design assembled, as decision 0000 says. The world is in mm, x to the
+ * right, y to the back and z up.
+ *
+ * A part lies by the face that the laser worked on, its laser side: which way that
+ * side faces, how far it turns about that direction, and where the top left corner of
+ * its box, as the plate shows it, lies on that side. Its material lies behind that
+ * side, as thick as the material. Plain functions, so that the window, the chat and
+ * the tests place the parts alike.
+ */
+import type { Point } from "./path-data.ts";
+import type { Bounds } from "./region.ts";
+
+/** A point or a direction in the world, in mm: x to the right, y to the back, z up. */
+export type Vector = readonly [number, number, number];
+
+/** Which way the laser side of a part faces. */
+export const FACINGS = [
+  "up",
+  "down",
+  "front",
+  "back",
+  "left",
+  "right",
+] as const;
+export type Facing = (typeof FACINGS)[number];
+
+/** How a part was turned over to engrave its back: about its up and down, or about its left and right. */
+export const FLIPS = ["sideways", "upside-down"] as const;
+export type Flip = (typeof FLIPS)[number];
+
+/**
+ * Where the engravings of the back of a part are drawn: on another plate, the part
+ * turned over on it, as for a lid engraved on both faces.
+ */
+export interface BackSide {
+  /** The plate, counted from 0. */
+  readonly plate: number;
+  /** Where the top left corner of the part's box lies on that plate, turned over, in mm from the plate's corner. */
+  readonly at: Point;
+  /** How the part was turned over. */
+  readonly flip: Flip;
+}
+
+/** Where a part lies in the world. */
+export interface Placement {
+  /** Where the top left corner of its box, as the plate shows it, lies on its laser side. */
+  readonly at: Vector;
+  /** Which way its laser side faces. */
+  readonly facing: Facing;
+  /** How far it turns about that direction, in degrees, anticlockwise as one looks at its laser side. */
+  readonly turn: number;
+  /** Where the engravings of its back are drawn; none for a part engraved on one face. */
+  readonly back?: BackSide;
+}
+
+/** How the parts of a design go together. */
+export interface Assembly {
+  /** Where each part lies, by its id; a part without a place stays out of the assembly. */
+  readonly parts: Readonly<Record<string, Placement>>;
+  /** The thickness of the material in mm, where the material of the drawing doesn't say it. */
+  readonly thickness?: number;
+  /** How parts move, as hinges and slides, by their names. */
+  readonly joints?: Readonly<Record<string, Joint>>;
+}
+
+/** The most parts that an assembly places. */
+export const MAX_ASSEMBLY_PARTS = 2000;
+
+/** How far from the origin a part may lie, in mm. */
+export const MAX_REACH = 100_000;
+
+/** The thickest material that an assembly takes, in mm. */
+export const MAX_ASSEMBLY_THICKNESS = 500;
+
+/**
+ * The directions of a part that faces a way: that of its x to the right on the plate,
+ * that of its y down on the plate, and the normal of its laser side. Each normal is x
+ * crossed with the opposite of y, so that the laser side reads as on the plate.
+ */
+const BASES: Readonly<Record<Facing, readonly [Vector, Vector, Vector]>> = {
+  up: [
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+  ],
+  down: [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+  ],
+  front: [
+    [1, 0, 0],
+    [0, 0, -1],
+    [0, -1, 0],
+  ],
+  back: [
+    [-1, 0, 0],
+    [0, 0, -1],
+    [0, 1, 0],
+  ],
+  right: [
+    [0, 1, 0],
+    [0, 0, -1],
+    [1, 0, 0],
+  ],
+  left: [
+    [0, -1, 0],
+    [0, 0, -1],
+    [-1, 0, 0],
+  ],
+};
+
+/** The frame of a placed part: its corner and the directions of its plate in the world. */
+export interface Frame {
+  /** The top left corner of its box on its laser side. */
+  readonly origin: Vector;
+  /** The direction of its x, to the right on the plate. */
+  readonly x: Vector;
+  /** The direction of its y, down on the plate. */
+  readonly down: Vector;
+  /** The normal of its laser side, out of the material. */
+  readonly normal: Vector;
+}
+
+/** A number without the dust of sines, such as 6e-17 for 0. */
+function clean(value: number): number {
+  const rounded = Math.round(value * 1e12) / 1e12;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function cross([a, b, c]: Vector, [d, e, f]: Vector): Vector {
+  return [b * f - c * e, c * d - a * f, a * e - b * d];
+}
+
+function plus(...vectors: Vector[]): Vector {
+  return vectors.reduce<Vector>(
+    ([x, y, z], [a, b, c]) => [x + a, y + b, z + c],
+    [0, 0, 0],
+  );
+}
+
+function times([x, y, z]: Vector, factor: number): Vector {
+  return [x * factor, y * factor, z * factor];
+}
+
+/** A vector turned by an angle about a unit axis that stands upright on it. */
+function turned(vector: Vector, axis: Vector, degrees: number): Vector {
+  const angle = (degrees * Math.PI) / 180;
+  const [x, y, z] = plus(
+    times(vector, Math.cos(angle)),
+    times(cross(axis, vector), Math.sin(angle)),
+  );
+  return [clean(x), clean(y), clean(z)];
+}
+
+/**
+ * The directions of an image that SolidCraft lays on a face that faces a way, as it
+ * reads from outside: its right and its up, as the plate of a part that faces that way
+ * without a turn.
+ */
+export function faceFrame(normal: Vector): { right: Vector; up: Vector } {
+  const facing = FACINGS.find((each) =>
+    BASES[each][2].every(
+      (value, at) => value === Math.round(normal[at] as number),
+    ),
+  ) as Facing;
+  const [right, [a, b, c]] = BASES[facing];
+  return { right, up: [clean(-a), clean(-b), clean(-c)] };
+}
+
+/**
+ * How far an image on a face turns from SolidCraft's way, in degrees anticlockwise as
+ * one looks at the face: that of its right from the right of the face.
+ */
+export function decalAngle(right: Vector, normal: Vector): number {
+  const frame = faceFrame(normal);
+  const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  return clean(
+    (Math.atan2(dot(right, frame.up), dot(right, frame.right)) * 180) / Math.PI,
+  );
+}
+
+/** The frame of a placement. */
+export function frameOf(placement: Placement): Frame {
+  const [x, down, normal] = BASES[placement.facing];
+  return {
+    origin: placement.at,
+    x: turned(x, normal, placement.turn),
+    down: turned(down, normal, placement.turn),
+    normal,
+  };
+}
+
+/**
+ * Where a point of a part lies in the world: the point on the plate, from the top left
+ * corner of the part's box, and how deep in the material, from its laser side.
+ */
+export function worldPoint(frame: Frame, [x, y]: Point, depth = 0): Vector {
+  const [a, b, c] = plus(
+    frame.origin,
+    times(frame.x, x),
+    times(frame.down, y),
+    times(frame.normal, -depth),
+  );
+  return [clean(a), clean(b), clean(c)];
+}
+
+/** The box in the world of a part of a size, as thick as the material, where it lies. */
+export function worldBox(
+  placement: Placement,
+  size: { readonly width: number; readonly height: number },
+  thickness: number,
+): { readonly min: Vector; readonly max: Vector } {
+  const frame = frameOf(placement);
+  const points: Point[] = [
+    [0, 0],
+    [size.width, 0],
+    [0, size.height],
+    [size.width, size.height],
+  ];
+  const corners = [0, thickness].flatMap((depth) =>
+    points.map((point) => worldPoint(frame, point, depth)),
+  );
+  const axis = (at: 0 | 1 | 2, pick: (...values: number[]) => number) =>
+    pick(...corners.map((corner) => corner[at]));
+  return {
+    min: [axis(0, Math.min), axis(1, Math.min), axis(2, Math.min)],
+    max: [axis(0, Math.max), axis(1, Math.max), axis(2, Math.max)],
+  };
+}
+
+/**
+ * Where a part lies before the chat places it: flat on the floor, its laser side up,
+ * where it lies on its plate, so that the plates lie side by side as the window shows
+ * them.
+ */
+export function laidFlat(box: Bounds, thickness: number): Placement {
+  return {
+    at: [clean(box.x), clean(-box.y), thickness],
+    facing: "up",
+    turn: 0,
+  };
+}
+
+function isNumber(value: unknown, limit: number): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Math.abs(value) <= limit
+  );
+}
+
+/** Why a placement is wrong, or null for one that is right. */
+export function placementProblem(raw: unknown): string | null {
+  const placement = (raw ?? {}) as Record<string, unknown>;
+  const at = placement.at;
+  if (
+    !(
+      Array.isArray(at) &&
+      at.length === 3 &&
+      at.every((value) => isNumber(value, MAX_REACH))
+    )
+  ) {
+    return `its corner is three numbers of mm, x, y and z, each within ${MAX_REACH}`;
+  }
+  if (!FACINGS.includes(placement.facing as Facing)) {
+    return `it faces ${FACINGS.join(", ")}`;
+  }
+  if (!isNumber(placement.turn, 360)) {
+    return "it turns by a number of degrees from -360 to 360";
+  }
+  return placement.back === undefined ? null : backProblem(placement.back);
+}
+
+/** Why the back of a part is wrong, or null for one that is right. */
+function backProblem(raw: unknown): string | null {
+  const back = (raw ?? {}) as Record<string, unknown>;
+  const at = back.at;
+  if (
+    !(
+      Number.isInteger(back.plate) &&
+      (back.plate as number) >= 0 &&
+      (back.plate as number) < 1000
+    )
+  ) {
+    return "the plate of its back is a whole number from 0";
+  }
+  if (
+    !(
+      Array.isArray(at) &&
+      at.length === 2 &&
+      at.every((value) => isNumber(value, MAX_REACH))
+    )
+  ) {
+    return "the corner of its back is two numbers of mm, x and y";
+  }
+  return FLIPS.includes(back.flip as Flip)
+    ? null
+    : `its back is turned over ${FLIPS.join(" or ")}`;
+}
+
+/** What a joint does: a hinge turns about its axis, a slide moves along it. */
+export const JOINT_KINDS = ["hinge", "slide"] as const;
+export type JointKind = (typeof JOINT_KINDS)[number];
+
+/** The most joints of an assembly. */
+export const MAX_JOINTS = 100;
+
+/** The longest name of a joint. */
+export const MAX_JOINT_NAME = 60;
+
+/**
+ * A joint of the assembly, by its name: a part that moves on another, or on the world,
+ * from where it is placed, which is 0. A hinge turns about the line from `from` to
+ * `to`, anticlockwise as one looks from `to` toward `from`, by degrees; a slide moves
+ * along it, toward `to`, by mm. It moves from `min` to `max`, as far as it may.
+ */
+export interface Joint {
+  readonly kind: JointKind;
+  /** The part that moves, by its id. */
+  readonly part: string;
+  /** The part that it moves on, by its id; null for the world, as the parts that stay. */
+  readonly base: string | null;
+  readonly from: Vector;
+  readonly to: Vector;
+  readonly min: number;
+  readonly max: number;
+}
+
+/** What is wrong with a joint, in words; null for a right one. */
+export function jointProblem(raw: unknown): string | null {
+  const joint = (raw ?? {}) as Record<string, unknown>;
+  if (!JOINT_KINDS.includes(joint.kind as JointKind)) {
+    return `its kind is one of ${JOINT_KINDS.join(", ")}`;
+  }
+  if (
+    typeof joint.part !== "string" ||
+    joint.part === "" ||
+    !(joint.base === null || (typeof joint.base === "string" && joint.base))
+  ) {
+    return "it names the part that moves and the part that it moves on, or null";
+  }
+  if (joint.part === joint.base) {
+    return "a part moves on another";
+  }
+  const vector = (value: unknown) =>
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((each) => isNumber(each, MAX_REACH));
+  if (!vector(joint.from) || !vector(joint.to)) {
+    return `from and to are points x, y and z within ${MAX_REACH} mm`;
+  }
+  const [from, to] = [joint.from as Vector, joint.to as Vector];
+  if (Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) < 0.1) {
+    return "from and to lie at least 0.1 mm apart";
+  }
+  const reach = joint.kind === "hinge" ? 360 : MAX_REACH;
+  return isNumber(joint.min, reach) &&
+    isNumber(joint.max, reach) &&
+    joint.min <= 0 &&
+    joint.max >= 0
+    ? null
+    : `min is at most 0 and max at least 0, within ${reach} ${joint.kind === "hinge" ? "degrees" : "mm"}`;
+}
+
+/** What is wrong with the joints of an assembly, in words; null for right ones. */
+function jointsProblem(raw: unknown): string | null {
+  if (raw === undefined) {
+    return null;
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return "its joints are named";
+  }
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > MAX_JOINTS) {
+    return `it has at most ${MAX_JOINTS} joints`;
+  }
+  for (const [name, joint] of entries) {
+    if (name.trim() === "" || name.length > MAX_JOINT_NAME) {
+      return `the name of each joint is 1 to ${MAX_JOINT_NAME} characters`;
+    }
+    const problem = jointProblem(joint);
+    if (problem) {
+      return `the joint ${name} is wrong: ${problem}`;
+    }
+  }
+  return null;
+}
+
+/** Why an assembly is wrong, or null for one that is right. */
+export function assemblyProblem(raw: unknown): string | null {
+  const assembly = (raw ?? {}) as Record<string, unknown>;
+  const parts = assembly.parts;
+  if (
+    raw === null ||
+    typeof raw !== "object" ||
+    !parts ||
+    typeof parts !== "object" ||
+    Array.isArray(parts)
+  ) {
+    return "it places its parts by their ids";
+  }
+  const entries = Object.entries(parts as Record<string, unknown>);
+  if (entries.length > MAX_ASSEMBLY_PARTS) {
+    return `it places at most ${MAX_ASSEMBLY_PARTS} parts`;
+  }
+  for (const [id, placement] of entries) {
+    if (id === "" || id.length > 200) {
+      return "the id of each part is 1 to 200 characters";
+    }
+    const problem = placementProblem(placement);
+    if (problem) {
+      return `the part ${id} is wrong: ${problem}`;
+    }
+  }
+  if (
+    assembly.thickness !== undefined &&
+    !(
+      isNumber(assembly.thickness, MAX_ASSEMBLY_THICKNESS) &&
+      assembly.thickness > 0
+    )
+  ) {
+    return `its thickness is more than 0 and at most ${MAX_ASSEMBLY_THICKNESS} mm`;
+  }
+  return jointsProblem(assembly.joints);
+}

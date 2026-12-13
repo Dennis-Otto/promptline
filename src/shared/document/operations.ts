@@ -3,6 +3,8 @@
  * docs/decisions/0006-every-change-is-an-operation.md decides: each one is a value,
  * and applying it gives the new document and the operation that undoes it.
  */
+
+import { type Assembly, assemblyProblem } from "./assembly.ts";
 import { type Bed, bedProblem } from "./bed.ts";
 import { type BoxSize, boxProblem } from "./box.ts";
 import { type Folding, foldingProblem } from "./folding.ts";
@@ -109,6 +111,11 @@ export type Operation =
       /** What the check keeps with the drawing, all of it at once, or nothing. */
       readonly type: "set-check";
       readonly check: CheckMarks | null;
+    }
+  | {
+      /** How the parts go together in 3D, all of it at once, or not at all. */
+      readonly type: "set-assembly";
+      readonly assembly: Assembly | null;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -437,6 +444,23 @@ function applyWhole(
                 },
               },
         inverse: { type: "set-material", material: document.material ?? null },
+      };
+    }
+    case "set-assembly": {
+      const problem =
+        operation.assembly === null
+          ? null
+          : assemblyProblem(operation.assembly);
+      if (problem) {
+        throw new DocumentError(`The assembly is wrong: ${problem}.`);
+      }
+      const { assembly: _assembly, ...rest } = document;
+      return {
+        document:
+          operation.assembly === null
+            ? rest
+            : { ...rest, assembly: operation.assembly },
+        inverse: { type: "set-assembly", assembly: document.assembly ?? null },
       };
     }
     case "set-bed": {

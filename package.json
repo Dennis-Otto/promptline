@@ -33,6 +33,7 @@
     "canvaskit-wasm": "^0.42.0",
     "electron-updater": "^6.8.11",
     "fflate": "^0.8.3",
+    "gifenc": "1.0.3",
     "lucide": "^1.84.0",
     "opentype.js": "^2.0.0",
     "qrcode-generator": "2.0.4",

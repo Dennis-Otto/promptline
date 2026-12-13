@@ -31,6 +31,16 @@ export interface Piece {
  * of others is the outline of a piece, each loop right inside it a hole of it.
  */
 export function piecesOf(loops: readonly (readonly Point[])[]): Piece[] {
+  return pieceLoops(loops).map((piece) => ({
+    outline: loops[piece.outline] as readonly Point[],
+    holes: piece.holes.map((at) => loops[at] as readonly Point[]),
+  }));
+}
+
+/** The pieces of loops as piecesOf finds them, by the places of their loops in the list. */
+export function pieceLoops(
+  loops: readonly (readonly Point[])[],
+): { readonly outline: number; readonly holes: readonly number[] }[] {
   const around = loops.map((loop, index) =>
     loops.flatMap((other, at) =>
       at !== index && inZone([other], loop[0] as Point) ? [at] : [],
@@ -45,12 +55,14 @@ export function piecesOf(loops: readonly (readonly Point[])[]): Piece[] {
       -1,
     ),
   );
-  return loops.flatMap((loop, index) =>
+  return loops.flatMap((_, index) =>
     (depth[index] as number) % 2 === 0
       ? [
           {
-            outline: loop,
-            holes: loops.filter((_, at) => parent[at] === index),
+            outline: index,
+            holes: loops.flatMap((__, at) =>
+              parent[at] === index ? [at] : [],
+            ),
           },
         ]
       : [],

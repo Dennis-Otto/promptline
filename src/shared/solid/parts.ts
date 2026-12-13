@@ -1,0 +1,275 @@
+/**
+ * The parts of a design as the laser cuts them out, for SolidCraft to build them in 3D
+ * as decision 0000 hands them over. A part is each closed outline that a shown layer
+ * cuts on a plate, with the closed outlines right inside it as its holes, by the rule
+ * of even and odd. It doesn't matter whether they are parts of one path or objects of
+ * their own, as the walls of a box and the holes for its axles are.
+ *
+ * Each part keeps its outline exactly, its curves as curves: SVG in mm, its top left
+ * corner at 0, 0. What is engraved, scored or printed on it comes as a picture of the
+ * same size, which lies on the face that the laser worked on. These are plain
+ * functions, so that the window, the chat and the tests take the same parts.
+ */
+import { inZone } from "../document/bed.ts";
+import {
+  type Document,
+  type DrawObject,
+  IDENTITY,
+  type Id,
+  type Process,
+  platesOf,
+} from "../document/model.ts";
+import {
+  type Draft,
+  type Point,
+  parsePath,
+  toPathData,
+  transformedPath,
+} from "../document/path-data.ts";
+import { plateObjects } from "../document/plates.ts";
+import {
+  type Bounds,
+  boundsOf,
+  outlinesOf,
+  outlinesOfData,
+  pieceLoops,
+} from "../document/region.ts";
+import { elementOf, svgNumber } from "../document/svg.ts";
+import { madeBy } from "./marks.ts";
+
+/** The processes whose closed outlines cut a part out of the plate. */
+const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
+
+/** A part that the laser cuts out, as SolidCraft builds it. */
+export interface SolidPart {
+  /** Its id: that of the object of its outline, with the place of its outline where the object gives several parts. */
+  readonly id: string;
+  readonly name: string;
+  /** The plate that it is cut from, counted from 0. */
+  readonly plate: number;
+  /** Its box on the artboard, in mm. */
+  readonly box: Bounds;
+  /** The area of its material, its holes left out, in mm². */
+  readonly area: number;
+  /** How many holes it has. */
+  readonly holes: number;
+  /** A point of its material on the artboard: inside its outline and in none of its holes. */
+  readonly inside: Point;
+  /** Its outline and its holes as SVG elements in mm on the artboard. */
+  readonly elements: readonly string[];
+  /** Its outline on the artboard, as short lines. */
+  readonly outline: readonly Point[];
+  /** Its holes on the artboard, as short lines. */
+  readonly holeLines: readonly (readonly Point[])[];
+  /** The middle of its material on the artboard, its holes left out: where it balances. */
+  readonly centroid: Point;
+  /**
+   * The objects of its outline and its holes, the outline first, each with the place of
+   * the loop in its path; null for a rectangle or an ellipse.
+   */
+  readonly sources: readonly {
+    readonly object: Id;
+    readonly index: number | null;
+  }[];
+}
+
+/** A closed outline that a layer cuts: where it comes from, its line and its element. */
+interface CutLoop {
+  readonly object: DrawObject;
+  /** Its place among the closed outlines of its path; null for a rectangle or an ellipse. */
+  readonly index: number | null;
+  readonly points: readonly Point[];
+  readonly element: string;
+}
+
+/** The area and the middle of a closed line. */
+function middleOf(points: readonly Point[]): { area: number; at: Point } {
+  let twice = 0;
+  let x = 0;
+  let y = 0;
+  for (let at = 0; at < points.length; at += 1) {
+    const [x0, y0] = points[at] as Point;
+    const [x1, y1] = points[(at + 1) % points.length] as Point;
+    const cross = x0 * y1 - x1 * y0;
+    twice += cross;
+    x += (x0 + x1) * cross;
+    y += (y0 + y1) * cross;
+  }
+  return { area: Math.abs(twice) / 2, at: [x / (3 * twice), y / (3 * twice)] };
+}
+
+/** The middle of the material of a part, each hole taken out of its outline. */
+function centroidOf(
+  outline: readonly Point[],
+  holes: readonly (readonly Point[])[],
+): Point {
+  const loops = [middleOf(outline), ...holes.map(middleOf)];
+  const signs = loops.map((_, at) => (at === 0 ? 1 : -1));
+  const area = loops.reduce(
+    (sum, loop, at) => sum + (signs[at] as number) * loop.area,
+    0,
+  );
+  const sum = (axis: 0 | 1) =>
+    loops.reduce(
+      (total, loop, at) =>
+        total + (signs[at] as number) * loop.area * loop.at[axis],
+      0,
+    ) / area;
+  return [sum(0), sum(1)];
+}
+
+/** Whether a part of a path closes: by its Z, or by ending where it starts. */
+function closes(draft: Draft): boolean {
+  const first = draft.anchors[0]?.at;
+  const last = draft.anchors[draft.anchors.length - 1]?.at;
+  return (
+    draft.closed ||
+    (draft.anchors.length > 2 &&
+      first !== undefined &&
+      last !== undefined &&
+      Math.hypot(last[0] - first[0], last[1] - first[1]) < 1e-6)
+  );
+}
+
+/** The closed outlines that an object cuts, in mm on the artboard. */
+function loopsOf(object: DrawObject): CutLoop[] {
+  if (object.kind === "rect" || object.kind === "ellipse") {
+    const points = outlinesOf(object).loops[0] as readonly Point[];
+    const element = elementOf(object, "cut") as string;
+    return [{ object, index: null, points, element }];
+  }
+  const drafts =
+    (object.kind === "path" || object.kind === "text") && object.d
+      ? (parsePath(object.d) ?? [])
+      : [];
+  return drafts.filter(closes).flatMap((draft, index) => {
+    const d = transformedPath(
+      toPathData([{ ...draft, closed: true }]),
+      object.transform,
+    ) as string;
+    const points = outlinesOfData(d, IDENTITY, true).loops[0];
+    return points && points.length > 2
+      ? [{ object, index, points, element: `<path d="${d}"/>` }]
+      : [];
+  });
+}
+
+/** The objects of a plate on shown layers, each with the process of its layer. */
+function plateMade(
+  document: Document,
+  plate: number,
+  processes: readonly Process[],
+): DrawObject[] {
+  const on = new Set(plateObjects(document, plate));
+  return document.layers
+    .filter((layer) => layer.visible)
+    .flatMap((layer) =>
+      layer.objects.flatMap((id) => {
+        const object = document.objects[id] as DrawObject;
+        return on.has(id) && madeBy(object, layer.process, processes)
+          ? [object]
+          : [];
+      }),
+    );
+}
+
+/** A point of the material of a part: inside its outline and in none of its holes. */
+function insideOf(loops: readonly (readonly Point[])[], box: Bounds): Point {
+  for (let steps = 2; steps <= 256; steps *= 2) {
+    for (let row = 1; row < steps; row += 1) {
+      for (let column = 1; column < steps; column += 1) {
+        const point: Point = [
+          box.x + (box.width * column) / steps,
+          box.y + (box.height * row) / steps,
+        ];
+        if (inZone(loops, point)) {
+          return point;
+        }
+      }
+    }
+  }
+  // A part thinner than the finest grid: a point of its outline.
+  return loops[0]?.[0] as Point;
+}
+
+/**
+ * The parts of a design that the laser cuts out, plate by plate, each in the order of
+ * its outline on the layers. A path that gives several parts gives each a number after
+ * its name; a part keeps its id while the design changes elsewhere.
+ */
+export function solidParts(document: Document): SolidPart[] {
+  const parts: SolidPart[] = [];
+  for (let plate = 0; plate < platesOf(document); plate += 1) {
+    const loops = plateMade(document, plate, CUTTING).flatMap(loopsOf);
+    const pieces = pieceLoops(loops.map((loop) => loop.points));
+    // How many parts each object gives, which says whether a name needs a number.
+    const counts = new Map<Id, number>();
+    for (const piece of pieces) {
+      const object = (loops[piece.outline] as CutLoop).object.id;
+      counts.set(object, (counts.get(object) ?? 0) + 1);
+    }
+    const numbered = new Map<Id, number>();
+    for (const piece of pieces) {
+      const outline = loops[piece.outline] as CutLoop;
+      const holes = piece.holes.map((at) => loops[at] as CutLoop);
+      const lines = [outline.points, ...holes.map((hole) => hole.points)];
+      const box = boundsOf([outline.points]) as Bounds;
+      const several = (counts.get(outline.object.id) as number) > 1;
+      const number = (numbered.get(outline.object.id) ?? 0) + 1;
+      numbered.set(outline.object.id, number);
+      parts.push({
+        id: several
+          ? `${outline.object.id}:${outline.index}`
+          : outline.object.id,
+        name: several
+          ? `${outline.object.name} ${number}`
+          : outline.object.name,
+        plate,
+        box,
+        area:
+          middleOf(outline.points).area -
+          holes.reduce((sum, hole) => sum + middleOf(hole.points).area, 0),
+        holes: holes.length,
+        inside: insideOf(lines, box),
+        elements: [outline.element, ...holes.map((hole) => hole.element)],
+        outline: outline.points,
+        holeLines: holes.map((hole) => hole.points),
+        centroid: centroidOf(
+          outline.points,
+          holes.map((hole) => hole.points),
+        ),
+        sources: [outline, ...holes].map((loop) => ({
+          object: loop.object.id,
+          index: loop.index,
+        })),
+      });
+    }
+  }
+  return parts;
+}
+
+/** The outline and the holes of a part as SVG in mm, its top left corner that of its box. */
+export function partSvg(part: SolidPart): string {
+  const { x, y, width, height } = part.box;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgNumber(width)}mm" height="${svgNumber(height)}mm" viewBox="0 0 ${svgNumber(width)} ${svgNumber(height)}"><g transform="translate(${svgNumber(-x)} ${svgNumber(-y)})"><g fill="#000000" fill-rule="evenodd" stroke="none">${part.elements.join("")}</g></g></svg>`;
+}
+
+/**
+ * The thickness of the material in mm: as the user's library has the material of the
+ * drawing, or as its name says it, as in "Poplar plywood 6 mm"; null where neither does.
+ */
+export function materialThickness(
+  document: Document,
+  library: readonly { readonly id: string; readonly thickness: number }[],
+): number | null {
+  const material = document.material;
+  if (!material) {
+    return null;
+  }
+  const own = library.find((each) => each.id === material.id);
+  if (own) {
+    return own.thickness;
+  }
+  const said = /(\d+(?:[.,]\d+)?)\s*mm\b/i.exec(material.name);
+  return said ? Number((said[1] as string).replace(",", ".")) : null;
+}
