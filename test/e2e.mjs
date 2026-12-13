@@ -12664,7 +12664,7 @@ async function pdfSteps(page, app) {
     },
   ]);
   await page.click('[data-panel="chat"]');
-  const sentBefore = await page.$eval(
+  const sentBefore = await page.$$eval(
     "#messages .message.user",
     (messages) => messages.length,
   );
