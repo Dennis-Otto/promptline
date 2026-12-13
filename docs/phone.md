@@ -56,6 +56,8 @@ Each answer of the agent ends with up to four buttons of what you'll likely say 
 
 A message that you write while the agent works, on the phone or in the window, shows at the end of the chat at once, dashed and marked *Read at the next step*, as it waits over the field of the window. Once the agent reads it, it stays in the chat, marked as written while the agent worked; **Stop** before that takes it from the phone and puts it back into the field of the window.
 
+Pictures from a prompt work as in the window. Under the field, *Picture style for the laser* and *Without background* choose how the next pictures come, and the style of the project shows there, with a switch that turns it off for new pictures. The row of a job that runs counts its drafts as they come and has **Cancel**. Under a picture of a slideshow, **Change only this** shows it large: mark the spot with a finger, as a brush or a lasso, say what changes there, and only that spot is made anew. **As style of the project** makes the picture the style of later ones.
+
 Scrolled further up in the chat, an arrow down shows over its end; a tap goes back to the newest message.
 
 A file that the agent made for you, such as an assembly guide as a PDF, shows as a card in the chat, as in the window, with its name and size. **Open** shows a PDF in the browser of the phone, and **Download** saves the file. Both work from the app on the home screen too: the link of the file holds a key of its own, which Promptline makes anew at each start, so a browser without the cookie of the page gets the file as well, while the window still offers it.
