@@ -1233,6 +1233,39 @@ function bedSummary(document: Document) {
   };
 }
 
+/**
+ * Refuses a job for xTool Studio while a holder that the photo of the bed found, such as
+ * a clamp, is not kept free, or a part lies on an area kept free or nearer to it than the
+ * gap: the user had to point at parts on the clamps and at the edge of the board time and
+ * again, as the agent never kept the holders free.
+ */
+async function noPartsOnHolders(workspace: Workspace): Promise<void> {
+  const document = workspace.history.document;
+  const open = freeHolders(document);
+  if (open.length > 0) {
+    throw new DocumentError(
+      `The photo of the bed found holders that hold the material down, such as clamps, which no area keeps free: ${open.map((number) => `holder ${number}`).join(", ")}. Keep them free with reserve_area and holders: true first, then check_document names each part on one or nearer to it than the gap; move those, as nest_objects does, which lays no part there. Where the user says that a holder is gone, keep it free all the same or make its area a plain helper with update_object and reserved: false.`,
+    );
+  }
+  const check = await (workspace.work ?? inlineWork).run("check", {
+    document: leanDocument(document),
+    machines: workspace.machines?.() ?? [],
+    gap: undefined,
+    accepted: false,
+  });
+  const on = check.findings.filter((finding) => finding.kind === "reserved");
+  if (on.length > 0) {
+    // The parts, not the areas that they lie on.
+    const names = on
+      .flatMap((finding) => finding.ids)
+      .filter((id) => document.objects[id]?.helper !== true)
+      .map((id) => document.objects[id]?.name ?? id);
+    throw new DocumentError(
+      `Parts lie on an area kept free, such as a clamp, or nearer to it than ${check.gap} mm: ${[...new Set(names)].join(", ")}. Move them off first, as nest_objects does, and check_document again; where the user says it is right so, acknowledge_findings lets it stand.`,
+    );
+  }
+}
+
 /** A picture of the chat as a data URL, read by the attachments of the workspace. */
 /**
  * Refuses a build or a view of the model while layers that the agent hid itself hold
@@ -5075,7 +5108,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the first unless another is named, as each plate is a job of its own; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. Returns whether xTool Studio opened it.",
+      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the first unless another is named, as each plate is a job of its own; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it.",
     input: {
       plate: z
         .number()
@@ -5098,6 +5131,7 @@ export const TOOLS: readonly Tool[] = [
           `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
         );
       }
+      await noPartsOnHolders(workspace);
       return { opened: await workspace.openInXtool(at), plate: at + 1, plates };
     },
   }),
