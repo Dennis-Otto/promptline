@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { type ElectronApi, startApp } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
@@ -220,11 +220,15 @@ function fakeElectron(codec?: PictureCodec) {
   };
 }
 
+// The list of the files written for xTool Studio, in a folder of its own that no other
+// test or program writes in.
+const writtenFolder = mkdtempSync(path.join(tmpdir(), "promptline-written-"));
+after(() => rmSync(writtenFolder, { recursive: true, force: true }));
+
 const paths = {
   renderer: path.resolve("dist", "renderer"),
   preload: path.resolve("dist", "preload", "index.cjs"),
-  // The files written for xTool Studio, kept where no test writes one.
-  written: path.join(tmpdir(), `promptline-written-${process.pid}.json`),
+  written: path.join(writtenFolder, "xtool-files.json"),
 };
 
 /** What a build of the box gave, with a problem of its check. */
