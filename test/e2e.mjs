@@ -374,7 +374,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -8508,6 +8508,7 @@ async function plateNamesSteps(page, app) {
     state: "attached",
   });
   const agent = await agentShowsPlateSteps(page, app, shownBefore);
+  await agentViewSteps(page);
   const phone = await pairPhone(page, app);
   if (!phone) {
     await agent?.close();
@@ -8653,6 +8654,75 @@ async function agentShowsPlateSteps(page, app, shownBefore) {
   );
   await showPlateAgain(page, app, client, shownBefore);
   return client;
+}
+
+/**
+ * The agent sees the view and changes it as the user's clicks do, so the user
+ * watches it: the grid of the status bar turns off and on again, the zoom of the
+ * status bar follows, and a selection of the agent is the window's own, which a
+ * hidden layer refuses. The view is as it was after.
+ */
+async function agentViewSteps(page) {
+  const client = await mcpClient(page, "e2e-agent-view");
+  if (!client) {
+    console.log(
+      "The agent's view goes untested here: another Promptline holds the port.",
+    );
+    return;
+  }
+  try {
+    const before = await callTool(client, "get_view");
+    expect(
+      typeof before.zoom === "number" &&
+        Array.isArray(before.selected) &&
+        before.plate >= 1 &&
+        before.visible.width > 0,
+      `get_view answered ${JSON.stringify(before)}.`,
+    );
+    const pressed = () => page.getAttribute("#toggle-grid", "aria-pressed");
+    const gridWas = await pressed();
+    const turned = await callTool(client, "set_view", {
+      grid: gridWas !== "true",
+    });
+    await page.waitForFunction(
+      (was) =>
+        document.querySelector("#toggle-grid")?.getAttribute("aria-pressed") !==
+        was,
+      gridWas,
+      { timeout: 5_000 },
+    );
+    expect(
+      turned.grid === (gridWas !== "true"),
+      `set_view of the grid answered ${JSON.stringify(turned)}.`,
+    );
+    await callTool(client, "set_view", { grid: gridWas === "true" });
+    expect(
+      (await pressed()) === gridWas,
+      "The grid didn't come back as the agent turned it on again.",
+    );
+    const zoomed = await callTool(client, "set_view", { zoom: "in" });
+    await page.waitForTimeout(600);
+    const shownZoom = await page.textContent("#zoom");
+    expect(
+      zoomed.zoom > before.zoom && shownZoom?.includes(String(zoomed.zoom)),
+      `The zoom of the agent, ${zoomed.zoom} %, isn't what the status bar shows: ${shownZoom}.`,
+    );
+    await callTool(client, "set_view", { zoom: "fit" });
+    const all = await callTool(client, "select_objects", { all: true });
+    const read = await callTool(client, "get_view");
+    expect(
+      all.selected.length > 0 &&
+        JSON.stringify(read.selected) === JSON.stringify(all.selected),
+      `The window didn't keep the agent's selection: ${JSON.stringify({ all: all.selected.length, read: read.selected.length })}.`,
+    );
+    await callTool(client, "select_objects", { none: true });
+    expect(
+      (await callTool(client, "get_view")).selected.length === 0,
+      "The agent's empty selection left objects selected.",
+    );
+  } finally {
+    await client.close();
+  }
 }
 
 /** The plate shown before shows again, by the agent, with all the plates in view. */

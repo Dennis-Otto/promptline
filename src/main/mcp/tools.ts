@@ -119,6 +119,17 @@ import {
   unconstrainEdit,
 } from "../../shared/document/constraints.ts";
 import {
+  type Arrangement,
+  arrangeEdit,
+  COPY_OFFSET,
+  copiesEdit,
+  copyOf,
+  layerCopyEdit,
+  type Sameness,
+  selectAll,
+  selectSame,
+} from "../../shared/document/copies.ts";
+import {
   DIMENSION_LAYERS,
   dimensionEdit,
 } from "../../shared/document/dimension.ts";
@@ -128,6 +139,7 @@ import {
   type Raster,
   unadjusted,
 } from "../../shared/document/dither.ts";
+import { documentDxf } from "../../shared/document/dxf.ts";
 import { featureTree } from "../../shared/document/features.ts";
 import {
   FIT_MARGIN,
@@ -210,9 +222,12 @@ import {
 } from "../../shared/document/letters.ts";
 import {
   allMachines,
+  MACHINE_RANGES,
   MACHINES,
+  MAX_OWN_MACHINES,
   type Machine,
   machineOf,
+  newOwnMachine,
 } from "../../shared/document/machines.ts";
 import {
   builtIn,
@@ -230,6 +245,7 @@ import {
   presetsOf,
   renamedPreset,
   withoutPreset,
+  withoutSample,
   withPreset,
 } from "../../shared/document/material-library.ts";
 import {
@@ -324,7 +340,12 @@ import {
   SHRUNK,
   shapesAround,
 } from "../../shared/document/personalize.ts";
-import { piecesSeriesEdit } from "../../shared/document/pieces.ts";
+import {
+  materialDesign,
+  onMaterialEdit,
+  pieceOf,
+  piecesSeriesEdit,
+} from "../../shared/document/pieces.ts";
 import {
   addPlateEdit,
   namePlateEdit,
@@ -359,7 +380,11 @@ import {
   membersOf,
   namedOf,
 } from "../../shared/document/refs.ts";
-import { type Bounds, outlinesOf } from "../../shared/document/region.ts";
+import {
+  type Bounds,
+  leastBox,
+  outlinesOf,
+} from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
@@ -464,6 +489,13 @@ import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { GRID_CHOICES } from "../../shared/settings.ts";
+import {
+  type NoView,
+  type WindowAsk,
+  type WindowView,
+  ZOOMS,
+} from "../../shared/window-view.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
 import {
   guidePage,
@@ -608,12 +640,17 @@ export interface Workspace {
    * Saves objects as an SVG file where the user chooses, as the menu File exports the
    * selection; whether it was saved. Without it, the client saves no file.
    */
-  readonly saveSvg?: ((ids: readonly string[]) => Promise<boolean>) | undefined;
+  readonly saveSvg?:
+    | ((ids?: readonly string[]) => Promise<boolean>)
+    | undefined;
   /**
    * Opens a plate of the drawing, counted from 0, in xTool Studio, as the menu File
-   * does; whether it opened. Without it, the client opens nothing.
+   * does, or those objects of it alone; whether it opened. Without it, the client
+   * opens nothing.
    */
-  readonly openInXtool?: ((plate: number) => Promise<boolean>) | undefined;
+  readonly openInXtool?:
+    | ((plate: number, ids?: readonly string[]) => Promise<boolean>)
+    | undefined;
   /**
    * The plate, counted from 0, that the window shows, which a new photo of the bed lies
    * under. Without it, the first.
@@ -624,6 +661,29 @@ export interface Workspace {
    * to it and marks it, and so does the phone. Without it, the client shows none.
    */
   readonly showPlate?: ((at: number) => void) | undefined;
+  /**
+   * The view of the window, which does what a click of the user would of what the
+   * agent asks, such as a selection, a zoom or the grid, and answers how the view
+   * stands then, or why it can't. Without it, the client sees no window.
+   */
+  readonly view?:
+    | ((ask: WindowAsk) => Promise<WindowView | NoView>)
+    | undefined;
+  /**
+   * Saves the project as the menu File does, in its file, or in one that the user
+   * chooses in the dialog where it has none or `as` asks for a new one: whether it
+   * saved, and its file then. Without it, the client saves no project.
+   */
+  readonly saveProject?:
+    | ((as: boolean) => Promise<{ saved: boolean; file: string | null }>)
+    | undefined;
+  /**
+   * Keeps the user's own machines in the settings, as the inspector of the artboard
+   * does, and gives them as they are then. Without it, the client keeps none.
+   */
+  readonly keepMachines?:
+    | ((machines: readonly Machine[]) => readonly Machine[])
+    | undefined;
   /**
    * Saves a file for xTool Studio for each plate, in a folder that the user chooses;
    * how many, or null where the user cancelled. Without it, the client saves none.
@@ -649,6 +709,13 @@ export interface Workspace {
         }[];
         read(file: string): ReadGuide | null;
       }
+    | undefined;
+  /**
+   * Keeps a file that the agent exported, which the chat offers to download under its
+   * name; its file. Without it, the client offers none.
+   */
+  readonly offerFile?:
+    | ((bytes: Uint8Array, name: string) => Promise<string>)
     | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
@@ -1359,7 +1426,11 @@ function bedSummary(workspace: Workspace) {
           ),
         }
       : null,
-    pieces: (bed?.pieces ?? []).map(shapeSummary),
+    // Each piece also with the angle that it lies at, which place_on_material turns by.
+    pieces: (bed?.pieces ?? []).map((piece, index) => ({
+      ...shapeSummary(piece, index),
+      angle: tenth(leastBox(piece[0] as BedPoint[]).angle),
+    })),
     holders: (bed?.holders ?? []).map((holder, index) => ({
       ...shapeSummary(holder, index),
       keptFree: !open.includes(index + 1),
@@ -2015,14 +2086,11 @@ export function objectId(document: Document, ref: string): string {
 
 /**
  * The objects that a call names by their ids or names, each once: a group stands for
- * all its objects, and where the call takes them, a layer for all of its objects.
+ * all its objects, and a layer, by its id or its name, for all of its objects, as the
+ * agent names one where it means them all.
  */
-function idsOf(
-  document: Document,
-  refs: readonly string[],
-  layers = false,
-): string[] {
-  return memberIds(document, refs, { layers });
+function idsOf(document: Document, refs: readonly string[]): string[] {
+  return memberIds(document, refs, { layers: true });
 }
 
 /** The group that a call names by its id or its name, where no object has it. */
@@ -2035,7 +2103,7 @@ function groupNamed(document: Document, ref: string) {
 
 /** How a list of ids describes itself, for the tools that take groups. */
 const GROUPED =
-  "Ids or names of objects, or of groups, which stand for all their objects";
+  "Ids or names of objects, or of groups or layers, which stand for all their objects";
 
 /** Whether a key names a kind of finding and objects or groups of the document. */
 function knownKey(document: Document, key: string): boolean {
@@ -2381,10 +2449,19 @@ function targetLayer(document: Document, id: string | undefined): string {
     const named = document.layers.filter(
       (layer) => layer.name.trim().toLowerCase() === wanted,
     );
-    return document.layers.some((layer) => layer.id === id) ||
-      named.length !== 1
-      ? id
-      : (named[0] as Document["layers"][number]).id;
+    if (document.layers.some((layer) => layer.id === id)) {
+      return id;
+    }
+    // Two layers of one name, such as a new Gravur beside the Gravur of a new
+    // document: the call names one by its id, rather than hear that none exists.
+    if (named.length > 1) {
+      throw new DocumentError(
+        `${named.length} layers have the name ${id}: ${named.map((layer) => `${layer.id} (${layer.process})`).join(", ")}; name one by its id.`,
+      );
+    }
+    return named.length === 1
+      ? (named[0] as Document["layers"][number]).id
+      : id;
   }
   const open = topOpenLayer(document);
   if (!open) {
@@ -2435,6 +2512,107 @@ function gradientOf(
   value: z.infer<typeof gradient> | undefined,
 ): Gradient | null | undefined {
   return value ? { ...value, angle: value.angle ?? 0 } : value;
+}
+
+/** The layer that holds an object, which every object has. */
+function layerHolding(document: Document, id: string): Layer {
+  return document.layers.find((layer) => layer.objects.includes(id)) as Layer;
+}
+
+/**
+ * The view of the window as asked: what it does of the ask, as a click of the user
+ * would, and how it stands then; a DocumentError says why the agent sees none.
+ */
+async function askView(
+  workspace: Workspace,
+  ask: WindowAsk,
+): Promise<WindowView> {
+  if (!workspace.view) {
+    throw new DocumentError(
+      "This client sees no window of Promptline whose view it could read or change.",
+    );
+  }
+  const view = await workspace.view(ask);
+  if ("unavailable" in view) {
+    throw new DocumentError(
+      `The view of the window can't be read: ${view.unavailable}.`,
+    );
+  }
+  return view;
+}
+
+/**
+ * The view as the agent learns it: the selection with the names, kinds and layers of
+ * its objects, the plate shown from 1, and the rest as the window answered.
+ */
+function viewReport(workspace: Workspace, view: WindowView) {
+  const document = workspace.history.document;
+  return {
+    selected: view.selection.flatMap((id) => {
+      const object = document.objects[id];
+      return object
+        ? [
+            {
+              id,
+              name: object.name,
+              kind: object.kind,
+              layer: layerHolding(document, id).name,
+            },
+          ]
+        : [];
+    }),
+    plate: shownPlate(workspace) + 1,
+    plates: platesOf(document),
+    zoom: view.zoom,
+    visible: view.visible,
+    grid: view.grid,
+    spacing: view.spacing,
+    snap: view.snap,
+    outline: view.outline,
+    look: view.look,
+    live: view.live,
+    tool: view.tool,
+    panel: view.panel,
+  };
+}
+
+/**
+ * Why a click can't select each of the objects: its layer hidden or locked, or it
+ * locked itself; empty where the window can select them all.
+ */
+function unselectable(document: Document, ids: readonly string[]): string[] {
+  const open = new Set(selectAll(document));
+  return ids
+    .filter((id) => !open.has(id))
+    .map((id) => {
+      const object = document.objects[id] as DrawObject;
+      const layer = layerHolding(document, id);
+      return !layer.visible
+        ? `${object.name} lies on the hidden layer ${layer.name}`
+        : layer.locked
+          ? `${object.name} lies on the locked layer ${layer.name}`
+          : `${object.name} is locked`;
+    });
+}
+
+/** The density of a PNG that export_file makes, as File > Export draws it. */
+const EXPORT_DPI = 300;
+
+/** The numbers of each parametric shape of add_shape, which update_shape changes. */
+const SHAPE_NUMBERS = {
+  polygon: ["sides", "radius"],
+  star: ["points", "outer", "inner"],
+  hinge: ["slit", "bridge", "spacing"],
+} as const;
+
+/** The names of objects for a message, the first few and how many more. */
+function namesOf(document: Document, ids: readonly string[]): string {
+  const names = ids
+    .slice(0, 5)
+    .map((id) => (document.objects[id] as DrawObject).name);
+  return ids.length > 5
+    ? `${names.join(", ")} and ${ids.length - 5} more`
+    : names.join(", ");
 }
 
 export const TOOLS: readonly Tool[] = [
@@ -2743,6 +2921,66 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "place_on_material",
+    title: "Place on the material",
+    description:
+      "Lays the design onto the material that the photo of the bed found, as Place on Material of the sheet of the devices does, as one step that undo takes back: in the middle of the piece, at its own size, never larger or smaller; turned as the piece lies, or a quarter more, where it then lies wholly on it at a margin from its edges, else upright in its middle. Name objects, groups or layers, else the design of the plate that the window shows: every object drawn on a visible layer that isn't locked, without helpers or the drafts of variants. Name a piece by its number as read_bed lists them, else the largest. Take the photo first with capture_bed, which finds the pieces; read_bed gives each with its box and the angle it lies at. Put each part of a job on its piece with a call each. It refuses where the photo found no material, objects that a click can't select (on a hidden or locked layer, or locked), and a design that draws nothing. Returns whether it fits wholly on the piece, the piece (its box in mm on the canvas and its angle) and the box of the design after; where it doesn't fit, make the design smaller or take a larger piece. Opening it in xTool Studio is open_in_xtool's.",
+    input: {
+      ids: z.array(z.string()).min(1).optional().describe(GROUPED),
+      piece: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "The piece by its number as read_bed lists them; the largest unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids: refs, piece }) => {
+      const document = workspace.history.document;
+      const ids = refs
+        ? idsOf(document, refs)
+        : materialDesign(document, [], shownPlate(workspace));
+      if (ids.length === 0) {
+        throw new DocumentError(
+          "The plate that the window shows has nothing to lay onto the material: name the objects, or show the plate that holds them with show_plate.",
+        );
+      }
+      const blocked = unselectable(document, ids);
+      if (blocked.length > 0) {
+        throw new DocumentError(
+          `${blocked.join("; ")}: the window doesn't move them onto the material either. Unlock or show them with update_layer or update_object first, or leave them out.`,
+        );
+      }
+      const found = canvasBed(document)?.pieces ?? [];
+      const shape = piece === undefined ? undefined : found[piece - 1];
+      if (piece !== undefined && !shape) {
+        throw new DocumentError(
+          found.length === 0
+            ? "The photo of the bed found no pieces to choose from: capture_bed finds them, or leave out piece to take the material found."
+            : `There is no piece ${piece}: read_bed lists ${found.length}.`,
+        );
+      }
+      const laid = onMaterialEdit(
+        document,
+        ids,
+        undefined,
+        shape && pieceOf(shape),
+      );
+      step(workspace, laid.label, laid.operations);
+      const { bounds, box } = laid.piece;
+      return {
+        fits: laid.fits,
+        piece: {
+          box: boxReport(bounds),
+          angle: tenth(box.angle),
+        },
+        ...boxAfter(workspace.history.document, ids),
+      };
+    },
+  }),
+  tool({
     name: "order_cuts",
     title: "Order the cuts",
     description:
@@ -2790,12 +3028,137 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "export_svg",
-    title: "Read the SVG for xTool Studio",
+    title: "Read or save the SVG for xTool Studio",
     description:
-      "The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. To save it, the user chooses File > Export as SVG.",
-    input: {},
+      "The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Only these objects, groups or layers, by ids or names, as Export Selection",
+        ),
+      save: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the user saves it in the dialog of File > Export, as SVG, DXF or PNG",
+        ),
+    },
     readOnly: true,
-    run: (workspace) => documentSvg(withoutHelpers(workspace.history.document)),
+    run: (workspace, { ids: refs, save }) => {
+      const document = workspace.history.document;
+      const ids = refs ? idsOf(document, refs) : undefined;
+      const hidden = (ids ?? []).filter(
+        (id) => !layerHolding(document, id).visible,
+      );
+      if (hidden.length > 0) {
+        throw new DocumentError(
+          `${namesOf(document, hidden)} lie(s) on a hidden layer, which the export leaves out: show the layer first with update_layer and visible true, or leave them out.`,
+        );
+      }
+      if (save) {
+        if (!workspace.saveSvg) {
+          throw new DocumentError(
+            "This client saves no file: the user exports it with File > Export.",
+          );
+        }
+        // The SVG at once where it only reads, a promise where the user saves it.
+        return workspace.saveSvg(ids).then((saved) => ({ saved }));
+      }
+      return documentSvg(
+        withoutHelpers(ids ? withOnly(document, ids) : document),
+      );
+    },
+  }),
+  tool({
+    name: "export_file",
+    title: "Export a file for the user",
+    description:
+      "Makes a file of the drawing for the user to download from the chat, as File > Export writes it, without its dialog: an SVG or a DXF in mm, or a PNG at 300 dpi, the density of raster engraving, as the window draws it. With ids, only those objects, groups or layers, a PNG cut to their box, such as two pictures that the user asks for as PNG; else the whole artboard. The chat shows the file on a card with Download, which saves it where the user chooses: tell the user that it is there, and never that a file can't be had. Objects on a hidden layer are refused, as the export leaves them out. Returns the file, its name and size in bytes, and what an SVG or a DXF leaves out, such as text before the text tool.",
+    input: {
+      format: z
+        .enum(["svg", "dxf", "png"])
+        .describe(
+          "svg or dxf for the lines in mm, png for a picture at 300 dpi",
+        ),
+      ids: z.array(z.string()).min(1).optional().describe(GROUPED),
+      name: z
+        .string()
+        .min(1)
+        .max(80)
+        .optional()
+        .describe(
+          "The name of the file without its extension, Promptline unless given",
+        ),
+    },
+    readOnly: true,
+    run: async (workspace, { format, ids: refs, name }) => {
+      const offer = workspace.offerFile;
+      if (!offer) {
+        throw new DocumentError(
+          "This client offers no files: only the chat of Promptline does. export_svg gives the SVG as text.",
+        );
+      }
+      const document = workspace.history.document;
+      const ids = refs && idsOf(document, refs);
+      const hidden = (ids ?? []).filter(
+        (id) => !layerHolding(document, id).visible,
+      );
+      if (hidden.length > 0) {
+        throw new DocumentError(
+          `${namesOf(document, hidden)} lie(s) on a hidden layer, which the export leaves out: show the layer first with update_layer and visible true, or leave them out.`,
+        );
+      }
+      const chosen = withoutHelpers(ids ? withOnly(document, ids) : document);
+      let bytes: Uint8Array;
+      let skipped: readonly string[] = [];
+      if (format === "png") {
+        const box = ids && boxOfIds(document, ids);
+        if (ids && !box) {
+          throw new DocumentError(
+            `${namesOf(document, ids)} draw(s) nothing to export as a picture.`,
+          );
+        }
+        if (!workspace.picture) {
+          throw new DocumentError(
+            "A PNG takes the window of Promptline, which draws it: export svg or dxf here.",
+          );
+        }
+        const drawn = await workspace.picture(
+          chosen,
+          EXPORT_DPI,
+          false,
+          box ? { region: box } : undefined,
+        );
+        if (!(drawn instanceof Uint8Array)) {
+          throw new DocumentError(
+            `The window didn't draw the picture: ${drawn.unavailable}.`,
+          );
+        }
+        bytes = drawn;
+      } else {
+        const made =
+          format === "dxf"
+            ? (({ dxf, skipped }) => ({ text: dxf, skipped }))(
+                documentDxf(chosen),
+              )
+            : (({ svg, skipped }) => ({ text: svg, skipped }))(
+                documentSvg(chosen),
+              );
+        bytes = new TextEncoder().encode(made.text);
+        skipped = made.skipped;
+      }
+      const named = `${(name ?? "Promptline").replace(/[\\/:*?"<>|\p{Cc}]+/gu, "_")}.${format}`;
+      const file = await offer(bytes, named);
+      return {
+        file,
+        name: named,
+        size: bytes.length,
+        ...(skipped.length > 0 ? { skipped } : {}),
+      };
+    },
   }),
   tool({
     name: "add_shape",
@@ -3317,7 +3680,7 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { ids, point, ...reshape }) => {
       const document = workspace.history.document;
-      const done = reshapeEdit(document, idsOf(document, ids, true), {
+      const done = reshapeEdit(document, idsOf(document, ids), {
         ...reshape,
         point: point && [point.x, point.y],
       });
@@ -3655,7 +4018,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_material_sample",
     title: "Keep an example photo of a material",
     description:
-      "Keeps an example photo of a material of the library, which the recognition of a photo of the bed compares with from then on, so that it suggests the user's own material: from the photo of the bed under the drawing, the rectangle given in mm on the artboard, else the zone where material was found, else the whole photo; or from a picture file that the user sent with a message of the chat, its middle. A photo of the bed under the fill light is the better example. Returns how many the material has.",
+      "Keeps an example photo of a material of the library, which the recognition of a photo of the bed compares with from then on, so that it suggests the user's own material: from the photo of the bed under the drawing, the rectangle given in mm on the artboard, else the zone where material was found, else the whole photo; or from a picture file that the user sent with a message of the chat, its middle. A photo of the bed under the fill light is the better example. Returns how many the material has. With remove, it deletes the example photo of that number instead, counted from 1 in the order that the library shows them, the oldest first, as its button in the library does; list_materials says how many a material has.",
     input: {
       material: z.string().describe("The id of the material"),
       file: z
@@ -3666,10 +4029,37 @@ export const TOOLS: readonly Tool[] = [
       y: mm("The top edge").optional(),
       width: mm("The width").positive().optional(),
       height: mm("The height").positive().optional(),
+      remove: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "The number of an example photo to delete, from 1, the oldest first",
+        ),
     },
     readOnly: false,
-    run: (workspace, { material, file, x, y, width, height }) => {
+    run: (workspace, { material, file, x, y, width, height, remove }) => {
       const library = changingLibrary(workspace);
+      if (remove !== undefined) {
+        if ([file, x, y, width, height].some((each) => each !== undefined)) {
+          throw new DocumentError(
+            "remove deletes an example photo: name no file or part of the bed with it.",
+          );
+        }
+        const kept = materialById(workspace, material);
+        const samples = kept.samples ?? [];
+        const sample = samples[remove - 1];
+        if (!sample) {
+          throw new DocumentError(
+            samples.length === 0
+              ? `${material} has no example photo to delete.`
+              : `${material} has ${samples.length} example photo(s): remove takes a number from 1 to ${samples.length}.`,
+          );
+        }
+        const left = library.save(withoutSample(kept, sample.id));
+        return { material, samples: left.samples?.length ?? 0 };
+      }
       let made: Material;
       if (file) {
         if (!workspace.attachment) {
@@ -4437,6 +4827,90 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "update_shape",
+    title: "Change the numbers of a shape",
+    description:
+      "Changes the numbers of a parametric polygon, star or living hinge that add_shape made, as its fields in the inspector do, and draws its outline again from them, as one step: sides and radius of a polygon; points, outer and inner of a star; slit, bridge and spacing of a hinge. It refuses numbers that the shape doesn't have and numbers that it can't be drawn from, an object that is no such shape (update_object changes those, add_part and add_puzzle the parts) and one that is locked or lies on a locked layer. Returns its numbers and the box of what it draws after.",
+    input: {
+      id: z.string().describe("The id or name of the shape"),
+      sides: z
+        .number()
+        .int()
+        .min(3)
+        .optional()
+        .describe("The corners of a polygon"),
+      radius: mm("The radius of the corners of a polygon")
+        .positive()
+        .optional(),
+      points: z
+        .number()
+        .int()
+        .min(3)
+        .optional()
+        .describe("The points of a star"),
+      outer: mm("The radius of the points of a star").positive().optional(),
+      inner: mm("The radius of the inner corners of a star")
+        .positive()
+        .optional(),
+      slit: mm("How long a slit of a hinge is").positive().optional(),
+      bridge: mm("How much material stays between two slits of a hinge")
+        .positive()
+        .optional(),
+      spacing: mm("How far the columns of slits of a hinge lie apart")
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id, ...asked }) => {
+      const document = workspace.history.document;
+      const object = document.objects[objectId(document, id)] as DrawObject;
+      const generator = object.kind === "path" ? object.generator : undefined;
+      const names =
+        generator &&
+        SHAPE_NUMBERS[generator.type as keyof typeof SHAPE_NUMBERS];
+      if (!(generator && names)) {
+        throw new DocumentError(
+          `${object.name} is no polygon, star or hinge of numbers: update_object changes it, add_part and add_puzzle change a part.`,
+        );
+      }
+      if (object.locked === true || layerHolding(document, object.id).locked) {
+        throw new DocumentError(
+          `${object.name} is locked or lies on a locked layer: unlock it first.`,
+        );
+      }
+      const numbers = definedOf(asked);
+      const given = Object.keys(numbers);
+      const foreign = given.filter(
+        (name) => !(names as readonly string[]).includes(name),
+      );
+      if (given.length === 0 || foreign.length > 0) {
+        throw new DocumentError(
+          `${given.length === 0 ? "Name the numbers to change" : `A ${generator.type} has no ${foreign.join(", ")}`}: those of a ${generator.type} are ${names.join(", ")}.`,
+        );
+      }
+      const next = { ...generator, ...numbers } as Generator;
+      const problem = generatorProblem(next);
+      if (problem) {
+        throw new DocumentError(`The ${generator.type} is wrong: ${problem}.`);
+      }
+      const after = step(workspace, `Change the ${generator.type}`, [
+        {
+          type: "update-object",
+          id: object.id,
+          patch: { generator: next, d: generatorPath(next) },
+        },
+      ]);
+      return {
+        id: object.id,
+        type: generator.type,
+        numbers: Object.fromEntries(
+          names.map((name) => [name, (next as Record<string, unknown>)[name]]),
+        ),
+        ...boxAfter(after, [object.id]),
+      };
+    },
+  }),
+  tool({
     name: "add_part",
     title: "Add or change a part of the workshop",
     description:
@@ -4852,11 +5326,48 @@ export const TOOLS: readonly Tool[] = [
     name: "add_layer",
     title: "Add a layer",
     description:
-      "Adds a layer on top, with what the machine does with its objects. Returns its id.",
-    input: { name: z.string().min(1), process },
+      "Adds a layer on top, with a name and what the machine does with its objects; or with from, a copy of a layer with its objects and its settings right above it, open, as Duplicate of the menu of a layer does, under the name given, else the name of the layer and copy. Returns its id, and the ids of the copied objects.",
+    input: {
+      name: z.string().min(1).optional(),
+      process: process.optional(),
+      from: z
+        .string()
+        .optional()
+        .describe(
+          "A layer, by id or name, to copy with its objects and settings",
+        ),
+    },
     readOnly: false,
-    run: (workspace, { name, process: chosen }) => {
+    run: (workspace, { name, process: chosen, from }) => {
       const document = workspace.history.document;
+      if (from !== undefined) {
+        const source = layerId(document, from);
+        const made = layerCopyEdit(
+          document,
+          source,
+          (of) => name ?? `${of} copy`,
+        ) as NonNullable<ReturnType<typeof layerCopyEdit>>;
+        const operations = chosen
+          ? [
+              ...made.edit.operations,
+              {
+                type: "update-layer",
+                id: made.layer,
+                patch: { process: chosen },
+              } as Operation,
+            ]
+          : made.edit.operations;
+        const after = step(workspace, made.edit.label, operations);
+        const layer = after.layers.find(
+          (each) => each.id === made.layer,
+        ) as Layer;
+        return { id: made.layer, name: layer.name, objects: layer.objects };
+      }
+      if (name === undefined || chosen === undefined) {
+        throw new DocumentError(
+          "Give the name and the process of the new layer, or from, a layer to copy.",
+        );
+      }
       const id = newId(document, "layer");
       step(workspace, `Add the layer ${name}`, [
         {
@@ -5095,7 +5606,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
       ids: z
         .array(z.string())
@@ -5115,12 +5626,26 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "Whether what doesn't fit goes onto further plates, true unless given; false keeps to the first",
+          "Whether what doesn't fit goes onto further plates, true unless given; false keeps to the first, or to plate",
+        ),
+      plate: z
+        .union([
+          z.number().int().min(1),
+          z
+            .string()
+            .min(1)
+            .max(MAX_PLATE_NAME * 2),
+        ])
+        .optional()
+        .describe(
+          "The plate to nest onto, by its number counted from 1 or its name, the plates before it left as they are; the first unless given",
         ),
     },
     readOnly: false,
-    run: async (workspace, { ids, gap, margin, turn, plates }) => {
+    run: async (workspace, { ids, gap, margin, turn, plates, plate }) => {
       const document = workspace.history.document;
+      const from =
+        plate === undefined ? undefined : plateNamed(document, plate);
       const found = idsOf(document, ids);
       if (found.every((id) => !boxOf(document.objects[id] as DrawObject))) {
         throw new DocumentError("None of the objects has a size to nest.");
@@ -5136,7 +5661,8 @@ export const TOOLS: readonly Tool[] = [
         gap,
         margin,
         turn,
-        limit: plates === false ? 1 : undefined,
+        limit: plates === false ? (from ?? 0) + 1 : undefined,
+        from,
       };
       const commit = (made: NestResult) => {
         if (made.operations.length > 0) {
@@ -5359,7 +5885,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. A file there that xTool Studio or the user changed stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, and which plate.",
+      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time; a changed design takes the place of the file that Promptline wrote last, unless xTool Studio or the user changed that file, which stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, and which plate.",
     input: {
       plate: z
         .number()
@@ -5369,16 +5895,49 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The plate, counted from 1, the one that the window shows unless given",
         ),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Only these objects, groups or layers of one plate, such as a part of a job, which opens on the plate that they lie on",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { plate }) => {
-      if (!workspace.openInXtool) {
+    run: async (workspace, { plate, ids: refs }) => {
+      const open = workspace.openInXtool;
+      if (!open) {
         throw new DocumentError(
           "This client opens nothing in xTool Studio: only the window of Promptline does.",
         );
       }
-      const plates = platesOf(workspace.history.document);
-      const at = plate === undefined ? shownPlate(workspace) : plate - 1;
+      const document = workspace.history.document;
+      const plates = platesOf(document);
+      const ids = refs && idsOf(document, refs);
+      const hidden = (ids ?? []).filter(
+        (id) => !layerHolding(document, id).visible,
+      );
+      if (hidden.length > 0) {
+        throw new DocumentError(
+          `${namesOf(document, hidden)} lie(s) on a hidden layer, which xTool Studio doesn't get: show the layer first with update_layer and visible true, or leave them out.`,
+        );
+      }
+      const lying = [
+        ...new Set((ids ?? []).map((id) => plateOf(document, id))),
+      ];
+      if (
+        lying.length > 1 ||
+        (plate !== undefined && ids && lying[0] !== plate - 1)
+      ) {
+        throw new DocumentError(
+          `The objects lie on plate(s) ${lying.map((at) => at + 1).join(", ")}: each plate is a job of its own, so open the objects of one plate at a time, and name no other plate with them.`,
+        );
+      }
+      const at = ids
+        ? (lying[0] as number)
+        : plate === undefined
+          ? shownPlate(workspace)
+          : plate - 1;
       if (at >= plates) {
         throw new DocumentError(
           `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
@@ -5386,7 +5945,12 @@ export const TOOLS: readonly Tool[] = [
       }
       await noPartsOnHolders(workspace);
       showPlateIn(workspace, at);
-      return { opened: await workspace.openInXtool(at), plate: at + 1, plates };
+      return {
+        opened: await open(at, ids),
+        plate: at + 1,
+        plates,
+        ...(ids ? { objects: ids.length } : {}),
+      };
     },
   }),
   tool({
@@ -7374,18 +7938,46 @@ export const TOOLS: readonly Tool[] = [
     name: "measure_height",
     title: "Measure the height with the red dot",
     description:
-      "Measures the height of the material on the bed of the user's X1 with its red dot, at 1 to 9 points of the artboard in mm, as xTool Studio does: once the user lets the head move in a window of Promptline, the head goes to each point, measures roughly, raises the bed where the material lies low and measures precisely, then goes home and lowers the bed. A height counts from the red dot's zero, as xTool Studio shows it: 49.3 for 3 mm plywood on the honeycomb of an X1 as it came, not the thickness. The heights become one step of the history: the canvas marks each point with its height, and the overview camera's photos lie at their mean, the last one made straight again where the X1 still has it. Several points on warped material show how far it bends. Returns the heights and their mean, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+      "Measures the height of the material on the bed of the user's X1 with its red dot, at 1 to 9 points of the artboard in mm, as xTool Studio does: once the user lets the head move in a window of Promptline, the head goes to each point, measures roughly, raises the bed where the material lies low and measures precisely, then goes home and lowers the bed. A height counts from the red dot's zero, as xTool Studio shows it: 49.3 for 3 mm plywood on the honeycomb of an X1 as it came, not the thickness. The heights become one step of the history: the canvas marks each point with its height, and the overview camera's photos lie at their mean, the last one made straight again where the X1 still has it. Several points on warped material show how far it bends. Returns the heights and their mean, or that the user didn't let the head move. The user pairs the X1 in the window first. With forget, it forgets the heights measured for the document instead, as the button of the sheet of the devices does, without the X1: the next photos lie for the thickness of the material again.",
     input: {
       points: z
         .array(z.tuple([z.number(), z.number()]))
         .min(1)
         .max(MAX_HEIGHTS)
+        .optional()
         .describe(
           "The points to measure at, [x, y] in mm on the canvas, all on one plate, inside the material and away from its edges; the photo of the bed goes under that plate",
         ),
+      forget: z
+        .boolean()
+        .optional()
+        .describe("Forgets the heights measured for the document instead"),
     },
     readOnly: false,
-    run: async (workspace, { points }) => {
+    run: async (workspace, { points, forget }) => {
+      if (forget === true) {
+        const bed = workspace.history.document.bed;
+        if (points) {
+          throw new DocumentError(
+            "forget forgets the heights measured: name no points with it.",
+          );
+        }
+        if (!bed?.heights) {
+          throw new DocumentError(
+            "No height is measured for the document: there is nothing to forget.",
+          );
+        }
+        const { heights, ...rest } = bed;
+        step(workspace, "Forget the measured height", [
+          { type: "set-bed", bed: rest },
+        ]);
+        return { forgotten: heights.length };
+      }
+      if (!points) {
+        throw new DocumentError(
+          "Name the points to measure at, or forget the heights measured.",
+        );
+      }
       const laser = pairedLaser(workspace);
       const allowed =
         (await workspace.confirmMove?.({ kind: "measure" })) ?? false;
@@ -7980,9 +8572,7 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      const shown = ids
-        ? withOnly(document, idsOf(document, ids, true))
-        : document;
+      const shown = ids ? withOnly(document, idsOf(document, ids)) : document;
       const { width, height } = shown.artboard;
       // Of several plates, the plate that the window shows, where the user looks.
       const plate = shownPlate(workspace);
@@ -10655,9 +11245,413 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "get_view",
+    title: "Read the view of the window",
+    description:
+      "How the window shows the drawing to the user now, without changing it: the objects selected there with their names, kinds and layers, in the order of their selection, which is what the user means by this one or the selected ones; the plate shown, from 1, and how many there are; the zoom in percent of the real size and the part of the canvas in sight between the controls, in mm; whether the grid shows and its spacing, whether moves snap to it, whether the canvas shows the outlines alone (outline) or the design made of its material (look), and whether the live video of the X1 shows under it; the tool and the panel of the sidebar that the user chose. set_view and select_objects change it as the user would.",
+    input: {},
+    readOnly: true,
+    run: async (workspace) =>
+      viewReport(workspace, await askView(workspace, {})),
+  }),
+  tool({
+    name: "set_view",
+    title: "Change the view of the window",
+    description:
+      "Changes how the window shows the drawing, as the buttons of the title bar and of the status bar do, for the user to watch: one zoom, fit (the whole drawing, every plate), actual (the real size, 100 %), in or out (a step, as the buttons) or selection (the box of what is selected); or ids, whose box the canvas fits, such as to show the user what a call made; or a region in mm. Besides or alone: the grid on or off and its spacing, snapping to it, the outline view (each shape as the hairline of its outline, as the laser runs it) and the material preview (look: the design made of its material, as a customer sees it). It refuses objects on a hidden layer, which the canvas doesn't show, and the zoom to the selection while nothing is selected. It changes nothing of the drawing and makes no step of the history. Returns the view after, as get_view.",
+    input: {
+      zoom: z
+        .enum(ZOOMS)
+        .optional()
+        .describe(
+          "fit: the whole drawing; actual: the real size, 100 %; in or out: a step nearer or farther; selection: the box of what is selected",
+        ),
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Objects, groups or layers, by ids or names, whose box the canvas fits",
+        ),
+      region: z
+        .object({
+          x: mm("The left edge"),
+          y: mm("The top edge"),
+          width: mm("The width").positive(),
+          height: mm("The height").positive(),
+        })
+        .optional()
+        .describe("A box of the canvas that it fits"),
+      grid: z.boolean().optional().describe("Whether the grid shows"),
+      spacing: z
+        .enum(GRID_CHOICES)
+        .optional()
+        .describe("The spacing of the grid in mm, or auto by the zoom"),
+      snap: z
+        .boolean()
+        .optional()
+        .describe("Whether moves and new shapes snap to the grid"),
+      outline: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the canvas shows each shape as the hairline of its outline",
+        ),
+      look: z
+        .boolean()
+        .optional()
+        .describe("Whether the canvas shows the design made of its material"),
+    },
+    readOnly: true,
+    run: async (workspace, { zoom, ids: refs, region, ...switches }) => {
+      const ways = [zoom, refs, region].filter(
+        (each) => each !== undefined,
+      ).length;
+      const toggles = definedOf(switches);
+      if (ways === 0 && Object.keys(toggles).length === 0) {
+        throw new DocumentError(
+          "Name what to change of the view: zoom, ids or region, grid, spacing, snap, outline or look.",
+        );
+      }
+      if (ways > 1) {
+        throw new DocumentError("Zoom one way at a time: zoom, ids or region.");
+      }
+      const document = workspace.history.document;
+      let fitted = region;
+      if (refs) {
+        const ids = idsOf(document, refs);
+        const hidden = ids.filter((id) => !layerHolding(document, id).visible);
+        if (hidden.length > 0) {
+          throw new DocumentError(
+            `${namesOf(document, hidden)} lie(s) on a hidden layer, which the canvas doesn't show: show the layer first with update_layer and visible true, or leave them out.`,
+          );
+        }
+        const box = boxOfIds(document, ids);
+        if (!box) {
+          throw new DocumentError(
+            `${refs.join(", ")} draw(s) nothing whose box the canvas could fit.`,
+          );
+        }
+        fitted = { x: box.x, y: box.y, width: box.width, height: box.height };
+      }
+      if (
+        zoom === "selection" &&
+        (await askView(workspace, {})).selection.length === 0
+      ) {
+        throw new DocumentError(
+          "Nothing is selected in the window to zoom to: select it first with select_objects, or name ids.",
+        );
+      }
+      const ask: WindowAsk = {
+        ...toggles,
+        ...(zoom ? { zoom } : {}),
+        ...(fitted ? { region: fitted } : {}),
+      };
+      return viewReport(workspace, await askView(workspace, ask));
+    },
+  }),
+  tool({
+    name: "select_objects",
+    title: "Select objects in the window",
+    description:
+      "Selects objects in the window, as clicks of the user do, so that the user sees which ones the agent means and can go on with them by hand: ids (objects, or groups and layers for all their objects) in place of the selection, or added to it with add; all, every object that a click could select; same, every object like the first of ids, or of the selection, in its colours (color: fill, gradient and stroke) or in what the machine does with it (process), as Select Same does; none to select nothing. It refuses what a click can't select: an object on a hidden or a locked layer, or one locked itself. It changes nothing of the drawing. Returns the view after, as get_view.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .optional()
+        .describe(
+          "Objects, groups or layers, by ids or names, which become the selection",
+        ),
+      add: z
+        .boolean()
+        .optional()
+        .describe("Adds to the selection instead of replacing it"),
+      all: z
+        .boolean()
+        .optional()
+        .describe("Every object that a click could select"),
+      same: z
+        .enum(["color", "process"])
+        .optional()
+        .describe(
+          "Every object like the first of ids, or of the selection, in its colours or its process",
+        ),
+      none: z.boolean().optional().describe("Selects nothing"),
+    },
+    readOnly: true,
+    run: async (workspace, { ids: refs, add, all, same, none }) => {
+      const ways = [
+        refs !== undefined && same === undefined,
+        all === true,
+        none === true,
+        same !== undefined,
+      ].filter(Boolean).length;
+      if (ways !== 1) {
+        throw new DocumentError(
+          "Name one way to select: ids, all, same (with ids or the selection) or none.",
+        );
+      }
+      const document = workspace.history.document;
+      const named = refs ? idsOf(document, refs) : [];
+      const refused = unselectable(document, named);
+      if (refused.length > 0) {
+        throw new DocumentError(
+          `The window can't select what a click can't: ${refused.join("; ")}. Show or unlock it first with update_layer or update_object, or leave it out.`,
+        );
+      }
+      const before =
+        add === true || (same !== undefined && !refs)
+          ? (await askView(workspace, {})).selection.filter(
+              (id) => document.objects[id] !== undefined,
+            )
+          : [];
+      let chosen: string[] = named;
+      if (all) {
+        chosen = selectAll(document);
+      } else if (none) {
+        chosen = [];
+      } else if (same) {
+        const from = refs ? named : before;
+        if (from.length === 0) {
+          throw new DocumentError(
+            "Nothing is selected to compare with: name the object to match in ids.",
+          );
+        }
+        chosen = selectSame(document, from, same as Sameness);
+      }
+      const selection = add
+        ? [...before, ...chosen.filter((id) => !before.includes(id))]
+        : chosen;
+      return viewReport(
+        workspace,
+        await askView(workspace, { select: selection }),
+      );
+    },
+  }),
+  tool({
+    name: "duplicate_objects",
+    title: "Duplicate objects",
+    description:
+      "Copies objects as one step, as Duplicate, Copy and Paste, and Paste in Place of the menu Edit do: each copy on the layer of its original where that is open, else on the top open layer, or all on the layer named; a group whose every object is copied comes as a group of its own, with the numbers of a box or a part. dx and dy move the copies from their originals, 5 mm each unless given; 0 and 0 lay them in place. It refuses a locked layer to put them on. Returns the ids of the copies, their layers and their box in mm.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      dx: mm("How far right of their originals the copies lie").optional(),
+      dy: mm("How far down of their originals the copies lie").optional(),
+      layer: z
+        .string()
+        .optional()
+        .describe("The layer, by id or name, that takes all the copies"),
+    },
+    readOnly: false,
+    run: (workspace, { ids: refs, dx, dy, layer }) => {
+      const document = workspace.history.document;
+      const ids = idsOf(document, refs);
+      const into = layer === undefined ? undefined : layerId(document, layer);
+      const target = document.layers.find((each) => each.id === into);
+      if (target?.locked) {
+        throw new DocumentError(
+          `The layer ${target.name} is locked: unlock it first with update_layer, or name another.`,
+        );
+      }
+      const made = copiesEdit(
+        document,
+        copyOf(document, ids),
+        dx ?? COPY_OFFSET,
+        dy ?? COPY_OFFSET,
+        "Duplicate",
+        into,
+      );
+      if (!made) {
+        throw new DocumentError(
+          "Every layer is locked, so the copies have no layer to go onto: unlock one first with update_layer.",
+        );
+      }
+      const after = step(workspace, made.edit.label, made.edit.operations);
+      const box = boxOfIds(after, made.ids) as Bounds;
+      return {
+        copies: made.ids,
+        layers: [
+          ...new Set(made.ids.map((id) => layerHolding(after, id).name)),
+        ],
+        box: boxReport(box),
+      };
+    },
+  }),
+  tool({
+    name: "stack_objects",
+    title: "Change where objects lie in their layer",
+    description:
+      "Changes where objects lie in the stack of their layer as one step, as Arrange of the context menu does: front and back to the top or the bottom, forward and backward one place past the next object that isn't named; each object stays on its layer. What lies above covers what lies below on the canvas, in the material preview and in the pictures of the export. It refuses locked objects and those on a locked layer, and a call that moves nothing. Returns each layer that changed with its objects from the bottom up.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      to: z
+        .enum(["front", "forward", "backward", "back"])
+        .describe(
+          "front: on top of the layer; forward: one place up; backward: one place down; back: at the bottom",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids: refs, to }) => {
+      const document = workspace.history.document;
+      const ids = idsOf(document, refs);
+      const locked = ids.filter(
+        (id) =>
+          (document.objects[id] as DrawObject).locked === true ||
+          layerHolding(document, id).locked,
+      );
+      if (locked.length > 0) {
+        throw new DocumentError(
+          `${namesOf(document, locked)} is locked or lies on a locked layer, which keeps its place in the stack: unlock it first, or leave it out.`,
+        );
+      }
+      const edit = arrangeEdit(document, ids, to as Arrangement);
+      if (!edit) {
+        throw new DocumentError(
+          `Nothing moves: ${namesOf(document, ids)} already lie(s) ${to === "front" || to === "forward" ? "on top" : "at the bottom"} of the stack of their layer.`,
+        );
+      }
+      const after = step(workspace, edit.label, edit.operations);
+      const touched = new Set(ids.map((id) => layerHolding(after, id).id));
+      return {
+        layers: after.layers
+          .filter((each) => touched.has(each.id))
+          .map((each) => ({
+            id: each.id,
+            name: each.name,
+            objects: each.objects,
+          })),
+      };
+    },
+  }),
+  tool({
+    name: "save_project",
+    title: "Save the project",
+    description:
+      "Saves the project as File > Save does, in its file; where it has none yet, or with as, as File > Save As, the user chooses the file in the dialog, which the call waits for. Returns whether it was saved, and its file then.",
+    input: {
+      as: z
+        .boolean()
+        .optional()
+        .describe("Whether the user chooses a new file, as Save As"),
+    },
+    readOnly: true,
+    run: async (workspace, { as }) => {
+      if (!workspace.saveProject) {
+        throw new DocumentError(
+          "This client saves no project: the user saves it with File > Save.",
+        );
+      }
+      return workspace.saveProject(as === true);
+    },
+  }),
+  tool({
+    name: "save_machine",
+    title: "Keep the artboard as a machine of the user's own",
+    description:
+      "Keeps the size of the artboard as a machine of the user's own, as the button of the inspector of the artboard does, which list_machines, set_artboard and every project offer then and the artboard names, with a name, the finest detail it lasers and its lines per mm; or changes those of the own machine that the artboard names; or with remove deletes that one, the artboard keeping its size. The machines are a setting for every project. It refuses more than 20 own machines, and remove where the artboard names none of the user's own. Returns the machine.",
+    input: {
+      name: z.string().trim().min(1).max(60).optional(),
+      finest: mm("The finest detail that it lasers")
+        .min(MACHINE_RANGES.finest[0])
+        .max(MACHINE_RANGES.finest[1])
+        .optional(),
+      linesPerMm: z
+        .number()
+        .min(MACHINE_RANGES.linesPerMm[0])
+        .max(MACHINE_RANGES.linesPerMm[1])
+        .optional()
+        .describe("The lines per mm of its raster engraving"),
+      remove: z
+        .boolean()
+        .optional()
+        .describe("Deletes the own machine that the artboard names"),
+    },
+    readOnly: false,
+    run: (workspace, { name, finest, linesPerMm, remove }) => {
+      const keepMachines = workspace.keepMachines;
+      if (!keepMachines) {
+        throw new DocumentError(
+          "This client keeps no machines of the user's own.",
+        );
+      }
+      // The machine as the settings keep it; they refuse one that they can't take.
+      const kept = (machines: readonly Machine[], id: string): Machine => {
+        const machine = keepMachines(machines).find((each) => each.id === id);
+        if (!machine) {
+          throw new DocumentError(
+            "The settings didn't keep the machine: its name, finest detail or lines per mm are out of range.",
+          );
+        }
+        return machine;
+      };
+      const { artboard } = workspace.history.document;
+      const own = workspace.machines?.() ?? [];
+      const named = own.find((each) => each.id === artboard.machine);
+      const fields = definedOf({ name, finest, linesPerMm });
+      if (remove) {
+        if (!named) {
+          throw new DocumentError(
+            "The artboard names no machine of the user's own, so there is none to delete; list_machines names them.",
+          );
+        }
+        keepMachines(own.filter((each) => each !== named));
+        step(workspace, `Delete the machine ${named.name}`, [
+          {
+            type: "set-artboard",
+            artboard: { width: artboard.width, height: artboard.height },
+          },
+        ]);
+        return {
+          removed: named.id,
+          artboard: workspace.history.document.artboard,
+        };
+      }
+      if (named) {
+        if (Object.keys(fields).length === 0) {
+          throw new DocumentError(
+            `The artboard names ${named.name}, a machine of the user's own already: give a name, finest or linesPerMm to change it, or remove.`,
+          );
+        }
+        const changed: Machine = { ...named, ...fields };
+        return {
+          machine: kept(
+            own.map((each) => (each === named ? changed : each)),
+            named.id,
+          ),
+        };
+      }
+      if (own.length >= MAX_OWN_MACHINES) {
+        throw new DocumentError(
+          `The settings keep at most ${MAX_OWN_MACHINES} machines of the user's own: delete one first.`,
+        );
+      }
+      const machine: Machine = {
+        ...newOwnMachine(
+          artboard,
+          own,
+          name ?? `${artboard.width} × ${artboard.height} mm`,
+        ),
+        ...definedOf({ finest, linesPerMm }),
+      };
+      const saved = kept([...own, machine], machine.id);
+      step(workspace, `Keep the artboard as the machine ${saved.name}`, [
+        {
+          type: "set-artboard",
+          artboard: {
+            width: saved.width,
+            height: saved.height,
+            machine: saved.id,
+          },
+        },
+      ]);
+      return { machine: saved };
+    },
+  }),
+  tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine (generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft); and what changes the user's library of materials or templates (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
@@ -11102,10 +12096,12 @@ function drawnBoxes(document: Document, groups: readonly string[]) {
 }
 
 /** The fields of an object that are given, without those left out. */
-function definedOf<T extends object>(fields: T): Partial<T> {
+function definedOf<T extends object>(
+  fields: T,
+): { [K in keyof T]?: Exclude<T[K], undefined> } {
   return Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined),
-  ) as Partial<T>;
+  ) as { [K in keyof T]?: Exclude<T[K], undefined> };
 }
 
 /** A topper as it is to be; a DocumentError for one that can't be. */

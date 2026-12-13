@@ -129,6 +129,64 @@ describe("plates from the chat", () => {
     );
   });
 
+  it("nests onto one plate, the plates before it left as they are", async () => {
+    const { space, call } = workspace();
+    const ids = ["s0", "s1", "s2", "s3", "s4"];
+    await call("nest_objects", { ids, gap: 2, margin: 0 });
+    const first = plateObjects(space.history.document, 0);
+    assert.equal(first.length, 4);
+    // Three more squares, nested onto the second plate alone, by its number.
+    space.history.commit({
+      label: "Add squares",
+      author: { kind: "user" },
+      operations: ["t0", "t1", "t2", "t3"].map(
+        (id, index) =>
+          ({
+            type: "add-object",
+            layer: space.history.document.layers[0]?.id as string,
+            index: 0,
+            object: square(id, 600 + index * 50, 600, 45),
+          }) as Operation,
+      ),
+    });
+    const made = (await call("nest_objects", {
+      ids: ["t0", "t1", "t2", "t3", "s4"],
+      gap: 2,
+      margin: 0,
+      plate: 2,
+      plates: false,
+    })) as { left: number; parts: { plate: number }[] };
+    const document = space.history.document;
+    assert.deepEqual(plateObjects(document, 0), first);
+    assert.equal(made.left, 1);
+    assert.deepEqual(
+      made.parts.map((part) => part.plate),
+      [2, 2, 2, 2],
+    );
+    // The part that no longer fits stays where it lay.
+    assert.deepEqual(
+      ["t0", "t1", "t2", "t3", "s4"].filter((id) =>
+        plateObjects(document, 1).includes(id),
+      ),
+      ["t0", "t1", "t2", "t3", "s4"],
+    );
+    // By its name the same, and onto the plates after it where it is full.
+    await call("name_plate", { plate: 2, name: "Rest" });
+    const onward = (await call("nest_objects", {
+      ids: ["t0", "t1", "t2", "t3", "s4"],
+      gap: 2,
+      margin: 0,
+      plate: "rest",
+    })) as { left: number; plates: number };
+    assert.equal(onward.left, 0);
+    assert.equal(onward.plates, 3);
+    assert.deepEqual(plateObjects(space.history.document, 0), first);
+    await assert.rejects(
+      async () => call("nest_objects", { ids, plate: 9 }),
+      /There is no plate 9/,
+    );
+  });
+
   it("keeps to the first plate where asked, and says what has no size", async () => {
     const { space, call } = workspace();
     const made = (await call("nest_objects", {
@@ -366,9 +424,11 @@ describe("plates from the chat", () => {
 
   it("opens a plate in xTool Studio and saves the files, where the window does", async () => {
     const opened: number[] = [];
-    const { call } = workspace(5, {
-      openInXtool: async (plate) => {
+    const parts: (readonly string[] | undefined)[] = [];
+    const { call, space } = workspace(5, {
+      openInXtool: async (plate, ids) => {
         opened.push(plate);
+        parts.push(ids);
         return true;
       },
       saveXtool: async () => 2,
@@ -392,6 +452,41 @@ describe("plates from the chat", () => {
     await assert.rejects(
       async () => call("open_in_xtool", { plate: 3 }),
       /takes 2 plate\(s\), so there is no plate 3/,
+    );
+    // Objects of one plate alone, on the plate that they lie on.
+    assert.deepEqual(await call("open_in_xtool", { ids: ["s4"] }), {
+      opened: true,
+      plate: 2,
+      plates: 2,
+      objects: 1,
+    });
+    assert.deepEqual(
+      await call("open_in_xtool", { ids: ["s0", "s1"], plate: 1 }),
+      { opened: true, plate: 1, plates: 2, objects: 2 },
+    );
+    assert.deepEqual(parts.slice(2), [["s4"], ["s0", "s1"]]);
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["s0", "s4"] }),
+      /lie on plate\(s\) 1, 2: each plate is a job of its own/,
+    );
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["s0"], plate: 2 }),
+      /lie on plate\(s\) 1/,
+    );
+    space.history.commit({
+      label: "Hide",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-layer",
+          id: space.history.document.layers[0]?.id as string,
+          patch: { visible: false },
+        },
+      ],
+    });
+    await assert.rejects(
+      async () => call("open_in_xtool", { ids: ["s0"] }),
+      /s0 lie\(s\) on a hidden layer, which xTool Studio doesn't get/,
     );
     assert.deepEqual(await call("save_xtool_files"), { saved: 2 });
     const cancelled = workspace(1, { saveXtool: async () => null });
