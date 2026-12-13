@@ -7,8 +7,11 @@
 
 import { z } from "zod";
 import {
+  editedSteps,
+  GUIDE_LIMITS,
   type GuideRefusal,
   type GuideSource,
+  type GuideStepEdit,
   type GuideStepSource,
   guideFileName,
   guideParts,
@@ -456,7 +459,12 @@ import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
-import { guidePage, guidePictureName, type KeptGuide } from "../guide-pdf.ts";
+import {
+  guidePage,
+  guidePictureName,
+  type KeptGuide,
+  type ReadGuide,
+} from "../guide-pdf.ts";
 import { inlayShown } from "../inlay.ts";
 import {
   fillShown,
@@ -614,6 +622,19 @@ export interface Workspace {
    */
   readonly offerGuide?:
     | ((html: string, name: string, kept?: KeptGuide) => Promise<string>)
+    | undefined;
+  /**
+   * The guides of the chat that keep what they are made of, the oldest first, and one
+   * of them read by its file; null where it is gone. Without it, no guide is edited.
+   */
+  readonly guides?:
+    | {
+        list(): readonly {
+          readonly file: string;
+          readonly name: string;
+        }[];
+        read(file: string): ReadGuide | null;
+      }
     | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
@@ -1449,6 +1470,40 @@ function guidePictureIn(
   const name = guidePictureName(picture.bytes, picture.type);
   pictures.set(name, picture.bytes);
   return name;
+}
+
+/** A text of a guide changed: as it was where none is given, gone where it is empty. */
+function cleared(
+  was: string | undefined,
+  given: string | undefined,
+): string | undefined {
+  return given === undefined ? was : given || undefined;
+}
+
+/**
+ * The pictures that a guide shows, by their names: the new ones of the chat, and the
+ * others from the guide that it was made from; a DocumentError where those are gone.
+ */
+function keptPictures(
+  source: GuideSource,
+  fresh: ReadonlyMap<string, Uint8Array>,
+  from: ReadGuide,
+): Map<string, Uint8Array> {
+  const names = new Set([
+    ...(source.cover === null ? [] : [source.cover]),
+    ...source.steps.flatMap((step) => step.pictures),
+  ]);
+  return new Map(
+    [...names].map((name) => {
+      const bytes = fresh.get(name) ?? from.picture(name);
+      if (!bytes) {
+        throw new DocumentError(
+          "The pictures of the guide are gone with its files, as after Promptline started again: give each step pictures of the chat anew, or make the guide anew with make_assembly_guide.",
+        );
+      }
+      return [name, bytes] as const;
+    }),
+  );
 }
 
 /** The markup of an SVG file that the user sent with a message of the chat. */
@@ -5323,6 +5378,199 @@ export const TOOLS: readonly Tool[] = [
         kept,
       );
       return { file, parts: parts.length, steps: args.steps.length };
+    },
+  }),
+  tool({
+    name: "edit_assembly_guide",
+    title: "Edit an assembly guide",
+    description:
+      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. It keeps every rule of make_assembly_guide: each step has one or more pictures of the chat, one at least of its own that no other step shows, and names only parts that the guide has; the parts stay as the guide made them. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has.',
+    input: {
+      guide: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "The guide by its file, as make_assembly_guide returned it, or by its name, such as Box.pdf; the newest guide of the chat unless given",
+        ),
+      title: z.string().min(1).max(GUIDE_LIMITS.title).optional(),
+      subtitle: z
+        .string()
+        .max(GUIDE_LIMITS.subtitle)
+        .optional()
+        .describe("Empty takes it away"),
+      intro: z
+        .string()
+        .max(GUIDE_LIMITS.intro)
+        .optional()
+        .describe("Empty takes it away"),
+      language: z.enum(["en", "de"]).optional(),
+      time: z
+        .string()
+        .max(GUIDE_LIMITS.time)
+        .optional()
+        .describe("Empty takes it away"),
+      difficulty: z.enum(["easy", "medium", "hard"]).optional(),
+      tools: z
+        .array(z.string().min(1).max(GUIDE_LIMITS.tool))
+        .max(GUIDE_LIMITS.tools)
+        .optional()
+        .describe("All tools and material besides the parts"),
+      picture: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a picture of the chat for the cover; empty for the whole design",
+        ),
+      finish: z
+        .string()
+        .max(GUIDE_LIMITS.finish)
+        .optional()
+        .describe("Empty takes it away"),
+      steps: z
+        .array(
+          z.object({
+            op: z
+              .enum(["change", "move", "add", "remove"])
+              .describe("What the change does to the steps"),
+            step: z
+              .number()
+              .int()
+              .min(1)
+              .optional()
+              .describe("The step to change, move or remove, counted from 1"),
+            to: z
+              .number()
+              .int()
+              .min(1)
+              .optional()
+              .describe("Where move puts the step, counted from 1"),
+            after: z
+              .number()
+              .int()
+              .min(0)
+              .optional()
+              .describe(
+                "The step after which add puts the new one; 0 for the first",
+              ),
+            text: z.string().min(1).max(GUIDE_LIMITS.text).optional(),
+            parts: z
+              .array(z.string())
+              .max(GUIDE_LIMITS.stepParts)
+              .optional()
+              .describe("All letters of the parts that the step takes"),
+            pictures: z
+              .array(z.string().min(1))
+              .min(1)
+              .max(GUIDE_LIMITS.pictures)
+              .optional()
+              .describe(
+                "All pictures of the step, the paths of pictures of the chat, one at least of its own that no other step shows",
+              ),
+            tip: z
+              .string()
+              .max(GUIDE_LIMITS.note)
+              .optional()
+              .describe("Empty takes it away"),
+            warning: z
+              .string()
+              .max(GUIDE_LIMITS.note)
+              .optional()
+              .describe("The caution; empty takes it away"),
+          }),
+        )
+        .max(GUIDE_LIMITS.steps * 2)
+        .optional()
+        .describe("The changes of the steps, one after another"),
+    },
+    readOnly: true,
+    run: async (workspace, args) => {
+      if (!(workspace.offerGuide && workspace.guides)) {
+        throw new DocumentError(
+          "This client edits no guide: only the chat of Promptline does.",
+        );
+      }
+      const changes = Object.entries(args).filter(
+        ([key, value]) => key !== "guide" && value !== undefined,
+      );
+      if (changes.length === 0) {
+        throw new DocumentError(
+          "Nothing to change: give the title, another field or the changes of the steps.",
+        );
+      }
+      const guides = workspace.guides.list();
+      const chosen =
+        args.guide === undefined
+          ? guides.at(-1)
+          : (guides.findLast((guide) => guide.file === args.guide) ??
+            guides.findLast(
+              (guide) =>
+                guide.name === args.guide ||
+                guide.name === guideFileName(args.guide as string),
+            ));
+      if (!chosen) {
+        throw new DocumentError(
+          guides.length === 0
+            ? "The chat has no guide to edit: make one with make_assembly_guide."
+            : `The chat has no guide ${args.guide}; its guides are ${[...new Set(guides.map((guide) => guide.name))].join(", ")}.`,
+        );
+      }
+      const read = workspace.guides.read(chosen.file);
+      if (!read) {
+        throw new DocumentError(
+          `The guide ${chosen.name} is gone with its files, as after Promptline started again: make it anew with make_assembly_guide.`,
+        );
+      }
+      const old = read.source;
+      noLackingViews([
+        args.picture,
+        ...(args.steps ?? []).flatMap((edit) => edit.pictures ?? []),
+      ]);
+      const pictures = new Map<string, Uint8Array>();
+      const named = (file: string) => guidePictureIn(workspace, file, pictures);
+      const edits: GuideStepEdit[] = (args.steps ?? []).map((edit) => ({
+        ...edit,
+        pictures: edit.pictures?.map(named),
+      }));
+      const steps = editedSteps(old.steps, edits);
+      if (steps.length === 0 || steps.length > GUIDE_LIMITS.steps) {
+        throw new DocumentError(
+          `A guide has 1 to ${GUIDE_LIMITS.steps} steps; the changes leave ${steps.length}.`,
+        );
+      }
+      const refusals = guideRefusals(
+        steps,
+        old.parts.map((part) => part.letter),
+      );
+      if (refusals.length > 0) {
+        throw new DocumentError(refusals.map(guideRefusalText).join(" "));
+      }
+      const cover =
+        args.picture === undefined
+          ? old.cover
+          : args.picture === ""
+            ? null
+            : named(args.picture);
+      const source: GuideSource = {
+        ...old,
+        title: args.title ?? old.title,
+        subtitle: cleared(old.subtitle, args.subtitle),
+        intro: cleared(old.intro, args.intro),
+        language: args.language ?? old.language,
+        time: cleared(old.time, args.time),
+        difficulty: args.difficulty ?? old.difficulty,
+        tools: args.tools ?? old.tools,
+        cover,
+        steps,
+        finish: cleared(old.finish, args.finish),
+      };
+      const kept = { source, pictures: keptPictures(source, pictures, read) };
+      const file = await workspace.offerGuide(
+        guidePage(kept),
+        guideFileName(source.title),
+        kept,
+      );
+      return { file, from: chosen.file, steps: steps.length };
     },
   }),
   tool({
