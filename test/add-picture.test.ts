@@ -197,7 +197,12 @@ describe("pictures that Codex makes for the agent", () => {
         prompt: "a cartoon",
         from: [placed.id, "Baby", baby],
       }),
-      { files: ["/codex/a.png"] },
+      {
+        files: ["/codex/a.png"],
+        shape: "square",
+        transparent: false,
+        styleReference: false,
+      },
     );
     assert.deepEqual(asked, [
       {
@@ -306,7 +311,12 @@ describe("pictures that Codex makes for the agent", () => {
     const plain = (await run(failing, "generate_pictures", {
       prompt: "x",
     })) as Record<string, unknown>;
-    assert.deepEqual(plain, { job: "pictures-2" });
+    assert.deepEqual(plain, {
+      job: "pictures-2",
+      shape: "square",
+      transparent: false,
+      styleReference: false,
+    });
     await assert.rejects(
       async () => run(failing, "wait_for_pictures", { job: "pictures-2" }),
       /Codex made no picture: not signed in/,

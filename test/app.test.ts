@@ -50,6 +50,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
+import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import { FakeClock } from "./x1-fakes.ts";
@@ -2693,7 +2694,8 @@ describe("the chat of the app", () => {
       options?.preview?.(new Uint8Array([1])),
       new Uint8Array([0xff, 0xd8, 1]),
     );
-    await options?.generate?.("Two badges", 2, []);
+    // One run of Codex that made both, as the stand-in answers each run alike.
+    await options?.generate?.("Two badges", 1, []);
     const chatLog = () => fake.handlers.get("chat-log")?.() as ChatLog;
     const chat = fake.handlers.get("chat");
     const chip = "data:image/png;base64,iVBORw0KGgo=";
@@ -6148,6 +6150,366 @@ describe("depth maps in the app", () => {
         /missing\.png that stands in for the picture model isn't there/,
       );
     } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the pictures of the chat in the app", () => {
+  /** A PNG of one pixel, as a picture of the chat and a picture of the drawing. */
+  const PNG = encodePng({
+    width: 2,
+    height: 2,
+    rgba: new Uint8Array(16).fill(200),
+  });
+  const PNG_URL = `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`;
+  /** The mask of the whole picture, in magenta. */
+  const MASK = encodePng({
+    width: 2,
+    height: 2,
+    rgba: new Uint8Array([
+      255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255,
+    ]),
+  });
+  /** A drawing with an engraved picture, which the window makes sharp. */
+  function withPicture(): History {
+    const history = new History(welcomeDocument());
+    history.commit({
+      label: "Add a picture",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: history.document.layers[0]?.id as string,
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Muster",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: "engrave-raster",
+            width: 20,
+            height: 20,
+            src: PNG_URL,
+          },
+        },
+      ],
+    });
+    return history;
+  }
+  /** The app with a file standing in for the picture model, and a codec that makes pictures small. */
+  async function started(environment: Record<string, string>, models?: string) {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+    const standIn = path.join(folder, "drawn.png");
+    writeFileSync(standIn, PNG);
+    const fake = fakeElectron(false);
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      // Anything shorter than a PNG of a pixel isn't a picture.
+      createFromBuffer: (bytes: Uint8Array) => ({
+        isEmpty: () => bytes.length < 8,
+        getSize: () => ({ width: 2, height: 2 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
+      }),
+    };
+    const history = withPicture();
+    startApp(
+      fake.electron,
+      { ...paths, ...(models ? { models } : {}) },
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_PICTURE_STAND_IN: standIn, ...environment },
+    );
+    await fake.becomeReady();
+    const options = fake.served[0] as McpOptions;
+    const handle = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    return { fake, history, options, handle, folder };
+  }
+
+  it("cancels a job of the window, and the chat says so, with how many came", async () => {
+    const { fake, options, handle, folder } = await started({});
+    try {
+      const jobs = options.pictureJobs as NonNullable<
+        McpOptions["pictureJobs"]
+      >;
+      const stopped = (run: { signal: AbortSignal }) =>
+        new Promise<{ why: string }>((resolve) =>
+          run.signal.addEventListener("abort", () =>
+            resolve({ why: "stopped" }),
+          ),
+        );
+      const id = jobs.start(1, stopped);
+      assert.equal(await handle("picture-cancel", id), true);
+      assert.equal(await handle("picture-cancel", id), false);
+      assert.equal(await handle("picture-cancel", 7), false);
+      await jobs.wait(id);
+      const notes = () =>
+        fake.sent
+          .filter(
+            ([channel, event]) =>
+              channel === "chat-event" &&
+              (event as { type: string }).type === "note",
+          )
+          .map(([, event]) => (event as { text: string }).text);
+      assert.deepEqual(notes(), ["Pictures cancelled."]);
+      // One that brought a picture keeps it.
+      const kept = jobs.start(2, (run) => {
+        run.landed([path.join(folder, "drawn.png")]);
+        return stopped(run);
+      });
+      jobs.cancel(kept);
+      await jobs.wait(kept);
+      assert.deepEqual(
+        notes().at(-1),
+        "Pictures cancelled; the 1 that came stay.",
+      );
+      // The style and the background that the user chose under the chat go to the agent.
+      assert.deepEqual(options.pictureDefaults?.(), {
+        style: "",
+        clear: false,
+        module: DEFAULT_SETTINGS.engraveModule,
+      });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the style of the project as the user changes it under the chat, and remakes one spot of a picture", async () => {
+    const { history, options, handle, folder } = await started({});
+    try {
+      const made = (await options.generate?.("a fox", 1, [])) as {
+        files: string[];
+      };
+      const file = made.files[0] as string;
+      const steps = () => history.steps.map((step) => step.label);
+      const style = () => history.document.styleReference;
+      // Another picture of the chat makes it, as one step of the user.
+      assert.equal(await handle("style-reference", { file }), true);
+      assert.equal(steps().at(-1), "Keep the style of the project");
+      assert.deepEqual(history.document.styleReference, {
+        src: "data:image/jpeg;base64,/9gB",
+        prompt: "a fox",
+      });
+      // Off and on again, and taken away.
+      assert.equal(await handle("style-reference", { use: false }), true);
+      assert.equal(style()?.off, true);
+      assert.equal(await handle("style-reference", { use: true }), true);
+      assert.equal(style()?.off, undefined);
+      assert.equal(await handle("style-reference", { remove: true }), true);
+      assert.equal(history.document.styleReference, undefined);
+      assert.deepEqual(steps().slice(-3), [
+        "Turn the style of the project off",
+        "Turn the style of the project on",
+        "Remove the style of the project",
+      ]);
+      // Nothing to change, a file that is none of the chat, or none at all.
+      assert.equal(await handle("style-reference", { use: true }), false);
+      assert.equal(await handle("style-reference", { remove: true }), false);
+      assert.equal(await handle("style-reference", {}), false);
+      assert.equal(await handle("style-reference", undefined), false);
+      assert.equal(
+        await handle("style-reference", { file: path.join(folder, "x.png") }),
+        false,
+      );
+      // A file of the chat that is no picture.
+      const broken = options.keep?.(new Uint8Array([1, 2]), "image/png") ?? "";
+      assert.equal(await handle("style-reference", { file: broken }), false);
+      // One spot remade: a job of the picture model.
+      const asked = (await handle("region-edit", {
+        file,
+        mask: MASK,
+        prompt: " red eyes ",
+      })) as { job: string };
+      assert.match(asked.job, /^pictures-\d+$/);
+      const done = await options.pictureJobs?.wait(asked.job);
+      assert.ok(done && "files" in done);
+      assert.deepEqual(
+        await handle("region-edit", { file, mask: MASK, prompt: "" }),
+        { problem: "mask" },
+      );
+      assert.deepEqual(
+        await handle("region-edit", {
+          file: path.join(folder, "gone.png"),
+          mask: MASK,
+          prompt: "x",
+        }),
+        { problem: "gone" },
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("makes a picture sharp by the inspector's button, the window making it with the model it downloads", async () => {
+    const models = mkdtempSync(path.join(tmpdir(), "promptline-upscale-"));
+    const { fake, history, handle, folder } = await started(
+      {
+        // A model of its own, which the fake network answers with "file".
+        PROMPTLINE_UPSCALE_MODEL_URL: "https://example.com/up.onnx",
+        PROMPTLINE_UPSCALE_MODEL_SHA256: createHash("sha256")
+          .update("file")
+          .digest("hex"),
+      },
+      models,
+    );
+    try {
+      const window = fake.windows[0];
+      assert.ok(window);
+      window.loading = false;
+      type Asked = [string, { id: number; request: Record<string, unknown> }];
+      const asked = () =>
+        fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+      const answer = (made: boolean) => {
+        const last = asked().at(-1)?.[1];
+        assert.ok(last);
+        fake.ipcListeners.get("geometry-answer")?.(
+          ...([
+            { sender: window.webContents },
+            last.id,
+            made && {
+              label: "Make Muster sharper",
+              operations: [
+                {
+                  type: "update-object",
+                  id: "photo",
+                  patch: { src: PNG_URL },
+                },
+              ],
+            },
+          ] as never[]),
+        );
+      };
+      const making = handle("upscale-picture", { id: "photo", factor: 2.4 });
+      await until(() => asked().length === 1);
+      assert.deepEqual(asked()[0]?.[1].request, {
+        kind: "upscale",
+        ids: ["photo"],
+        factor: 2,
+        method: "model",
+      });
+      answer(true);
+      assert.deepEqual(await making, {
+        id: "photo",
+        factor: 2,
+        method: "model",
+      });
+      assert.equal(history.steps.at(-1)?.label, "Make Muster sharper");
+      assert.equal(history.steps.at(-1)?.author.kind, "user");
+      // The worker gets the model, downloaded once.
+      const bytes = (await handle("upscale-model")) as Uint8Array;
+      assert.equal(new TextDecoder().decode(bytes), "file");
+      // As much as its size needs, where no factor or a wrong one is asked; nothing
+      // where the window made nothing, or no picture is named.
+      const again = handle("upscale-picture", { id: "photo", factor: 9 });
+      await until(() => asked().length === 2);
+      assert.equal(asked()[1]?.[1].request.factor, 4);
+      answer(false);
+      assert.equal(await again, null);
+      assert.equal(await handle("upscale-picture", { id: 3 }), null);
+      assert.equal(await handle("upscale-picture", undefined), null);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("gives no model where it doesn't download, or there is no folder for it", async () => {
+    const models = mkdtempSync(path.join(tmpdir(), "promptline-upscale-"));
+    const wrong = await started({}, models);
+    const none = await started({});
+    try {
+      // The real model, which the fake network answers with something else.
+      assert.equal(await wrong.handle("upscale-model"), null);
+      assert.equal(await none.handle("upscale-model"), null);
+    } finally {
+      for (const each of [wrong.folder, none.folder, models]) {
+        rmSync(each, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("takes the style, the cancel and a spot to remake from the phone", async () => {
+    const { fake, history, options, folder } = await started({});
+    const phone = await pairedPhone(fake);
+    try {
+      const made = (await options.generate?.("a fox", 1, [])) as {
+        files: string[];
+      };
+      const key = fileKey(PNG);
+      const act = async (action: unknown) =>
+        (await phone.ask("POST", "/api/act", action)).json();
+      // The style of the list and the clear background, chosen on the phone.
+      assert.deepEqual(
+        await act({ type: "picture-style", style: "woodcut", clear: true }),
+        { ok: true },
+      );
+      const settings = (await fake.handlers.get("settings")?.()) as Settings;
+      assert.equal(settings.pictureStyle, "woodcut");
+      assert.equal(settings.pictureClear, true);
+      // A picture of the slideshow as the style of the project, off and on.
+      assert.deepEqual(await act({ type: "style-reference", key }), {
+        ok: true,
+      });
+      assert.ok(history.document.styleReference);
+      assert.deepEqual(await act({ type: "style-reference", use: false }), {
+        ok: true,
+      });
+      assert.equal(history.document.styleReference?.off, true);
+      assert.deepEqual((await phone.extras()).pictures, {
+        style: "woodcut",
+        clear: true,
+        reference: {
+          src: history.document.styleReference?.src,
+          on: false,
+        },
+      });
+      assert.deepEqual(await act({ type: "style-reference", key: "other" }), {
+        ok: false,
+      });
+      // One spot remade from the phone, with the mask that the finger drew.
+      const mask = Buffer.from(MASK).toString("base64");
+      assert.deepEqual(
+        await act({ type: "region-edit", key, mask, prompt: "red eyes" }),
+        { ok: true },
+      );
+      assert.deepEqual(
+        await act({ type: "region-edit", key: "other", mask, prompt: "x" }),
+        { ok: false, message: "That picture isn't in the chat any more." },
+      );
+      const clearMask = Buffer.from(
+        encodePng({ width: 2, height: 2, rgba: new Uint8Array(16) }),
+      ).toString("base64");
+      assert.deepEqual(
+        await act({ type: "region-edit", key, mask: clearMask, prompt: "x" }),
+        {
+          ok: false,
+          message: "Mark the spot that changes first.",
+        },
+      );
+      // A job cancelled on the phone.
+      const jobs = options.pictureJobs as NonNullable<
+        McpOptions["pictureJobs"]
+      >;
+      const id = jobs.start(
+        1,
+        (run) =>
+          new Promise((resolve) =>
+            run.signal.addEventListener("abort", () =>
+              resolve({ why: "stopped" }),
+            ),
+          ),
+      );
+      assert.deepEqual(await act({ type: "cancel-pictures", id }), {
+        ok: true,
+      });
+      assert.deepEqual(await act({ type: "cancel-pictures", id }), {
+        ok: false,
+      });
+      assert.ok(made.files.length === 1);
+    } finally {
+      await phone.quit();
       rmSync(folder, { recursive: true, force: true });
     }
   });

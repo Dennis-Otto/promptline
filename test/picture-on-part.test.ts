@@ -696,6 +696,9 @@ describe("new pictures drawn from a picture of a part", () => {
       files: ["/codex/metal.png"],
       part: "frame",
       reference: "/kept/picture-1.png",
+      shape: "landscape",
+      transparent: false,
+      styleReference: false,
     });
     assert.deepEqual(kept, ["2 image/png"]);
     const [{ prompt, from, framed }] = asked as [
@@ -730,7 +733,13 @@ describe("new pictures drawn from a picture of a part", () => {
     const { space } = generating();
     assert.deepEqual(
       await run(space, "generate_pictures", { prompt: "x", from: ["star"] }),
-      { files: ["/codex/metal.png"], part: "star" },
+      {
+        files: ["/codex/metal.png"],
+        part: "star",
+        shape: "square",
+        transparent: false,
+        styleReference: false,
+      },
     );
     await assert.rejects(
       async () =>

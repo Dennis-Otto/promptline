@@ -518,7 +518,7 @@ describe("the picture that stands in for the picture model", () => {
           folder: () => into,
         },
         file,
-        DEPTH_PROMPT,
+        { prompt: DEPTH_PROMPT, count: 1, from: [] },
       );
       const copy = path.join(into, "drawn.png");
       assert.deepEqual(made, { files: [copy] });
@@ -549,9 +549,13 @@ describe("the picture that stands in for the picture model", () => {
           folder: () => beside,
         },
         file,
-        "metal",
-        [PIXEL],
-        { frame, shape: "square" },
+        {
+          prompt: "metal",
+          count: 1,
+          from: [PIXEL],
+          framed: { frame, shape: "square" },
+          shape: "square",
+        },
       );
       assert.deepEqual(
         readFileSync(path.join(beside, "from-1.png")),

@@ -299,7 +299,12 @@ describe("the pictures that the agent sees", () => {
       image: new Uint8Array([9, 1]),
       type: "image/jpeg",
       files: ["/codex/a.png"],
-      text: JSON.stringify({ files: ["/codex/a.png"] }),
+      text: JSON.stringify({
+        files: ["/codex/a.png"],
+        shape: "square",
+        transparent: false,
+        styleReference: false,
+      }),
     });
     // Where none can be made small, or the client makes no previews, the paths alone.
     const unread = space({
@@ -307,6 +312,9 @@ describe("the pictures that the agent sees", () => {
     });
     assert.deepEqual(await run(unread, "generate_pictures", { prompt: "x" }), {
       files: ["/codex/text.txt", "/elsewhere.png"],
+      shape: "square",
+      transparent: false,
+      styleReference: false,
     });
     const bare = space({
       preview: undefined,
@@ -314,6 +322,9 @@ describe("the pictures that the agent sees", () => {
     });
     assert.deepEqual(await run(bare, "generate_pictures", { prompt: "x" }), {
       files: ["/codex/a.png"],
+      shape: "square",
+      transparent: false,
+      styleReference: false,
     });
   });
 

@@ -10,7 +10,12 @@ import {
   OPENAI_MODEL,
   openaiPictures,
 } from "../src/main/openai-pictures.ts";
-import { keyPictures, type ShownPicture } from "../src/main/pictures.ts";
+import { PictureJobs } from "../src/main/picture-jobs.ts";
+import {
+  keyPictures,
+  pictureRequest,
+  type ShownPicture,
+} from "../src/main/pictures.ts";
 import { ProviderKeys, type Sealer } from "../src/main/provider-keys.ts";
 import { generatedText, inspect } from "../src/renderer/inspector.ts";
 import { providerKeysHtml } from "../src/renderer/provider-keys-view.ts";
@@ -24,6 +29,8 @@ import {
 } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { KEY_LIMIT } from "../src/shared/keys.ts";
+import { decodePng, encodePng, type Pixels } from "../src/shared/png.ts";
+import { apiMask, regionWords } from "../src/shared/region-edit.ts";
 
 /** A keychain that seals by turning the text round, which a test can read. */
 function keychain(available = true, backend?: string): Sealer {
@@ -224,6 +231,65 @@ describe("pictures from the API of OpenAI", () => {
     );
   });
 
+  it("asks for a clear background and a shape, and stops as the job is cancelled", async () => {
+    const stop = new AbortController();
+    const fresh = api(() => pictures(1));
+    const where = folder();
+    const made = await openaiPictures(
+      fresh.fetcher,
+      "sk-1",
+      { prompt: "a fox", count: 1, from: [], shape: "landscape", clear: true },
+      where,
+      stop.signal,
+      "picture-2",
+    );
+    assert.deepEqual(made, { files: [path.join(where, "picture-2-1.png")] });
+    assert.deepEqual(JSON.parse(String(fresh.asked[0]?.init.body)), {
+      model: OPENAI_MODEL,
+      prompt: "a fox",
+      n: 1,
+      size: "1536x1024",
+      background: "transparent",
+    });
+    assert.equal(fresh.asked[0]?.init.signal, stop.signal);
+    // An edit of one region goes with its mask, and with a clear background where asked.
+    const edit = api(() => pictures(1));
+    const mask = new Uint8Array([1, 2, 3]);
+    await openaiPictures(
+      edit.fetcher,
+      "sk-1",
+      {
+        prompt: "a hat",
+        count: 1,
+        from: ["data:image/png;base64,AAAA"],
+        clear: true,
+        mask,
+      },
+      folder(),
+      stop.signal,
+    );
+    const form = edit.asked[0]?.init.body as FormData;
+    assert.equal(form.get("background"), "transparent");
+    assert.equal(form.get("size"), "1024x1024");
+    const sent = form.get("mask") as File;
+    assert.equal(sent.name, "mask.png");
+    assert.equal(sent.type, "image/png");
+    assert.deepEqual(new Uint8Array(await sent.arrayBuffer()), mask);
+    assert.equal(edit.asked[0]?.init.signal, stop.signal);
+    // Without a mask or a clear background, the form has neither.
+    const plain = api(() => pictures(1));
+    await openaiPictures(
+      plain.fetcher,
+      "sk-1",
+      { prompt: "a hat", count: 1, from: ["data:image/png;base64,AAAA"] },
+      folder(),
+    );
+    const plainForm = plain.asked[0]?.init.body as FormData;
+    assert.equal(plainForm.get("background"), null);
+    assert.equal(plainForm.get("mask"), null);
+    assert.equal("signal" in (plain.asked[0]?.init ?? {}), false);
+  });
+
   it("says why there are none", async () => {
     const ask = (answer: () => Response | Promise<Response>) =>
       openaiPictures(
@@ -259,14 +325,11 @@ describe("pictures from the API of OpenAI", () => {
       show: (pictures: readonly ShownPicture[]) => shown.push([...pictures]),
     };
     assert.deepEqual(
-      await keyPictures(
-        host,
-        null,
-        api(() => pictures(1)).fetcher,
-        "a fox",
-        1,
-        [],
-      ),
+      await keyPictures(host, null, api(() => pictures(1)).fetcher, {
+        prompt: "a fox",
+        count: 1,
+        from: [],
+      }),
       {
         why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
       },
@@ -275,9 +338,7 @@ describe("pictures from the API of OpenAI", () => {
       host,
       "sk-1",
       api(() => pictures(1)).fetcher,
-      "a fox",
-      1,
-      [],
+      { prompt: "a fox", count: 1, from: [] },
     );
     assert.ok("files" in made);
     const file = made.files[0] as string;
@@ -297,15 +358,13 @@ describe("pictures from the API of OpenAI", () => {
       box: { width: 300, height: 40 },
     };
     const wide = api(() => pictures(1));
-    const framed = await keyPictures(
-      host,
-      "sk-1",
-      wide.fetcher,
-      "metal",
-      1,
-      ["data:image/png;base64,AAAA"],
-      { frame, shape: "landscape" },
-    );
+    const framed = await keyPictures(host, "sk-1", wide.fetcher, {
+      prompt: "metal",
+      count: 1,
+      from: ["data:image/png;base64,AAAA"],
+      framed: { frame, shape: "landscape" },
+      shape: "landscape",
+    });
     assert.ok("files" in framed);
     assert.equal(
       (wide.asked[0]?.init.body as FormData | undefined)?.get("size"),
@@ -328,17 +387,123 @@ describe("pictures from the API of OpenAI", () => {
       JSON.parse(String(tall.asked[0]?.init.body)).size,
       "1024x1536",
     );
+    // On a clear background, the API is asked for one.
+    const clear = api(() => pictures(1));
+    await keyPictures(host, "sk-1", clear.fetcher, {
+      prompt: "a fox",
+      count: 1,
+      from: [],
+      clear: true,
+    });
+    assert.equal(
+      JSON.parse(String(clear.asked[0]?.init.body)).background,
+      "transparent",
+    );
     // A refusal shows nothing.
     const where = folder();
     await keyPictures(
       { ...host, folder: () => where },
       "sk-1",
       api(() => Response.json({})).fetcher,
-      "a fox",
-      1,
-      [],
+      { prompt: "a fox", count: 1, from: [] },
     );
-    assert.equal(shown.length, 2);
+    assert.equal(shown.length, 3);
+  });
+
+  it("change only one region of a picture with its mask, a request for each draft, each shown as it comes", async () => {
+    const attached = attachedFiles();
+    const shown: { pictures: ShownPicture[]; job?: string | undefined }[] = [];
+    const where = folder();
+    const host = {
+      program: async () => null,
+      home: "",
+      attached,
+      show: (pictures: readonly ShownPicture[], job?: string) =>
+        shown.push({ pictures: [...pictures], job }),
+      folder: () => where,
+    };
+    const grey = (width: number, height: number, value: number): Pixels => ({
+      width,
+      height,
+      rgba: new Uint8Array(width * height * 4).map((_, at) =>
+        at % 4 === 3 ? 255 : value,
+      ),
+    });
+    const original = grey(4, 2, 100);
+    // The right half changes.
+    const region = new Float32Array([0, 0, 1, 1, 0, 0, 1, 1]);
+    const fresh = encodePng(grey(4, 2, 200));
+    const edit = api(() =>
+      Response.json({
+        data: [{ b64_json: Buffer.from(fresh).toString("base64") }],
+      }),
+    );
+    const jobs = new PictureJobs(() => {});
+    const id = jobs.start(2, (run) =>
+      keyPictures(
+        host,
+        "sk-1",
+        edit.fetcher,
+        pictureRequest("a hat", 2, ["data:image/png;base64,AAAA"], undefined, {
+          region: { original, region },
+        }),
+        run,
+      ),
+    );
+    const made = await jobs.wait(id);
+    // Each draft laid into the region, in the folder of the request.
+    assert.deepEqual(made, {
+      files: [
+        path.join(where, "picture-1-1-1-region.png"),
+        path.join(where, "picture-2-1-2-region.png"),
+      ],
+    });
+    assert.deepEqual(
+      shown.map((each) => [each.job, each.pictures.length]),
+      [
+        [id, 1],
+        [id, 1],
+      ],
+    );
+    const laid = decodePng(
+      new Uint8Array(
+        readFileSync(path.join(where, "picture-1-1-1-region.png")),
+      ),
+    );
+    assert.ok(laid);
+    // The left half stays exactly as it was.
+    for (const pixel of [0, 1, 4, 5]) {
+      assert.deepEqual(
+        [...laid.rgba.subarray(pixel * 4, pixel * 4 + 4)],
+        [100, 100, 100, 255],
+      );
+    }
+    assert.notDeepEqual(
+      [...laid.rgba.subarray(2 * 4, 2 * 4 + 4)],
+      [100, 100, 100, 255],
+    );
+    assert.deepEqual(
+      attached.origin(path.join(where, "picture-1-1-1-region.png")),
+      { prompt: "a hat", provider: "openai", model: OPENAI_MODEL },
+    );
+    // The API gets the picture alone, with the region as its mask, and is told it.
+    assert.equal(edit.asked.length, 2);
+    const form = edit.asked[0]?.init.body as FormData;
+    const images = form.getAll("image[]") as File[];
+    assert.equal(images.length, 1);
+    assert.deepEqual(
+      decodePng(new Uint8Array(await (images[0] as File).arrayBuffer())),
+      original,
+    );
+    const mask = decodePng(
+      new Uint8Array(await (form.get("mask") as File).arrayBuffer()),
+    );
+    assert.deepEqual(mask, apiMask(region, 4, 2));
+    assert.equal(
+      form.get("prompt"),
+      regionWords("a hat", { x: 0.5, y: 0, width: 0.5, height: 1 }, false),
+    );
+    assert.equal(form.get("size"), "1024x1024");
   });
 });
 
