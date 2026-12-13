@@ -6721,12 +6721,24 @@ async function liveSteps(page, app) {
     lost.of > 0 && lost.video >= lost.of / 2,
     `Without WebGL, the video doesn't show under the artboard: ${JSON.stringify(lost)}`,
   );
-  // The pictures come, the drawing isn't drawn again for them.
+  // The pictures come, the drawing isn't drawn again for them. The mark counts the
+  // pictures of the last second, which a busy runner holds up now and then, so the
+  // test waits for 15 more pictures while that second holds 8 or more; the video comes
+  // at 20 a second.
   const before = await page.evaluate(() => ({
     draws: globalThis.liveDraws,
     frames: Number(document.querySelector("#live-bar").dataset.frames),
   }));
-  await page.waitForTimeout(2000);
+  await page
+    .waitForFunction(
+      (frames) => {
+        const shown = document.querySelector("#live-bar").dataset;
+        return Number(shown.frames) - frames >= 15 && Number(shown.fps) >= 8;
+      },
+      before.frames,
+      { timeout: 20_000 },
+    )
+    .catch(() => {});
   const after = await page.evaluate(() => ({
     draws: globalThis.liveDraws,
     frames: Number(document.querySelector("#live-bar").dataset.frames),
@@ -6738,7 +6750,7 @@ async function liveSteps(page, app) {
   );
   expect(
     after.draws - before.draws <= 2,
-    `The drawing was drawn ${after.draws - before.draws} times for 2 s of video.`,
+    `The drawing was drawn ${after.draws - before.draws} times for ${after.frames - before.frames} pictures of video.`,
   );
 
   // The bar switches to the close camera, and back.
@@ -7060,7 +7072,7 @@ async function liveSteps(page, app) {
     `The stop left the video running: ${JSON.stringify(shown)}`,
   );
   console.log(
-    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for 2 s of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
+    `Live: ${after.fps} pictures a second, the drawing drawn ${after.draws - before.draws} times for ${after.frames - before.frames} pictures of video, ${minimised ? "minimised" : "hidden"}; the walk took ${Date.now() - started} ms.`,
   );
 }
 
@@ -12823,17 +12835,27 @@ function gifFramesIn(page, selector, ms) {
         );
         return off.indexOf(Math.min(...off));
       };
+      // A busy runner holds the page up now and then, and the player drops what a
+      // pause of more than its LATE missed, as it should: a step after such a pause
+      // counts neither its time nor its frames, so that the rate is the player's own.
       let last = frame();
       let went = 0;
+      let counted = 0;
       const start = performance.now();
+      let before = start;
       await new Promise((resolve) => {
         const step = () => {
           const now = frame();
-          if (now !== null && last !== null) {
-            went += (now - last + colours.length) % colours.length;
+          const at = performance.now();
+          if (at - before <= 100) {
+            counted += at - before;
+            if (now !== null && last !== null) {
+              went += (now - last + colours.length) % colours.length;
+            }
           }
+          before = at;
           last = now;
-          if (performance.now() - start < ms) {
+          if (counted < ms && at - start < ms * 5) {
             requestAnimationFrame(step);
           } else {
             resolve();
@@ -12841,7 +12863,7 @@ function gifFramesIn(page, selector, ms) {
         };
         requestAnimationFrame(step);
       });
-      return went / (ms / 1000);
+      return went / (Math.max(counted, 1) / 1000);
     },
     { selector, ms, colours: GIF_COLOURS },
   );

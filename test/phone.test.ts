@@ -76,7 +76,7 @@ import {
   listen,
   NO_EXTRAS,
   served,
-  wait,
+  until,
   withPhoto,
 } from "./phone-helpers.ts";
 
@@ -825,22 +825,20 @@ describe("the server of the phone", () => {
       assert.deepEqual(Object.keys(page.parts[4] as object), ["canvas"]);
       // Nothing changes: now and then a line that says the server is still there. It
       // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
-      for (
-        let waited = 0;
-        waited < 2_000 && !page.raw().includes(": still here");
-        waited += 20
-      ) {
-        await wait(20);
-      }
-      assert.match(page.raw(), /: still here/);
+      await until(
+        () => page.raw().includes(": still here"),
+        "The line that says the server is still there",
+      );
       // A second page of the same phone, then both close.
       const second = await listen(running.port, cookie);
       await second.next(1);
       assert.equal(running.connected(), 2);
       page.close();
       second.close();
-      await wait(50);
-      assert.equal(running.connected(), 0);
+      await until(
+        () => running.connected() === 0,
+        "The server hearing of both pages that closed",
+      );
       assert.ok(asked.filter((each) => each === "changed").length >= 5);
     } finally {
       await running.close();
