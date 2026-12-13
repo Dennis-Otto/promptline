@@ -15882,6 +15882,8 @@ async function answerUndoSteps(page, app) {
   await page.evaluate(() =>
     window.app.setSettings({ selfCheck: false, language: "de" }),
   );
+  // The layer that the agent put its parts on, which the user hides in between.
+  let partsLayer;
   const parts = () =>
     page.evaluate(async () =>
       Object.values((await window.app.document()).objects)
@@ -16032,15 +16034,21 @@ async function answerUndoSteps(page, app) {
         (await parts()).length === 3,
       `Redo of the answer left ${JSON.stringify({ redone, keyUndone })}.`,
     );
-    // A step of the user after the answer: asked first, then both go back as one.
-    await page.evaluate(() =>
-      window.app.edit("Mine", [
-        {
-          type: "update-layer",
-          id: "engrave",
-          patch: { visible: false },
-        },
-      ]),
+    // A step of the user after the answer, the layer of the parts hidden: asked first,
+    // then both go back as one.
+    partsLayer = await page.evaluate(async () => {
+      const document = await window.app.document();
+      const part = Object.keys(document.objects).find(
+        (id) => document.objects[id].name === "Teil 1",
+      );
+      return document.layers.find((layer) => layer.objects.includes(part))?.id;
+    });
+    await page.evaluate(
+      (layer) =>
+        window.app.edit("Mine", [
+          { type: "update-layer", id: layer, patch: { visible: false } },
+        ]),
+      partsLayer,
     );
     await page.click("#messages .turn-row:last-child .undo-answer");
     await page.waitForSelector("#alert[open] #alert-title");
@@ -16067,37 +16075,41 @@ async function answerUndoSteps(page, app) {
       null,
       { timeout: 5_000 },
     );
-    const both = await page.evaluate(async () => ({
-      engrave: (await window.app.document()).layers.find(
-        (layer) => layer.id === "engrave",
-      )?.visible,
-      undone: (await window.app.history()).undone.length,
-    }));
+    const both = await page.evaluate(
+      async (id) => ({
+        shown: (await window.app.document()).layers.find(
+          (layer) => layer.id === id,
+        )?.visible,
+        undone: (await window.app.history()).undone.length,
+      }),
+      partsLayer,
+    );
     expect(
-      both.engrave === true && both.undone === 1,
+      both.shown === true && both.undone === 1,
       `Undo of the answer and the step after it left ${JSON.stringify(both)}.`,
     );
     // Both come back: the parts, on the layer hidden again by the step after them.
     await page.click("#messages .turn-row:last-child .redo-answer");
     await page.waitForFunction(
-      async () => {
+      async (id) => {
         const document = await window.app.document();
         return (
           Object.values(document.objects).filter((object) =>
             /^Teil \d$/.test(object.name),
           ).length === 3 &&
-          document.layers.find((layer) => layer.id === "engrave")?.visible ===
-            false
+          document.layers.find((layer) => layer.id === id)?.visible === false
         );
       },
-      null,
+      partsLayer,
       { timeout: 5_000 },
     );
     // The layer shown again, as a step of its own.
-    await page.evaluate(() =>
-      window.app.edit("Mine", [
-        { type: "update-layer", id: "engrave", patch: { visible: true } },
-      ]),
+    await page.evaluate(
+      (layer) =>
+        window.app.edit("Mine", [
+          { type: "update-layer", id: layer, patch: { visible: true } },
+        ]),
+      partsLayer,
     );
     await page.waitForFunction(
       () => document.querySelector("#canvas").dataset.objects === "3",
@@ -16154,16 +16166,22 @@ async function answerUndoSteps(page, app) {
       `Undo of an answer of 3 steps: the canvas followed in ${Math.round(undoTime)} ms.`,
     );
   } finally {
-    await page.evaluate(async () => {
+    await page.evaluate(async (layer) => {
       const shown = await window.app.document();
       await window.app.edit("Clear the parts", [
         ...Object.keys(shown.objects).map((id) => ({
           type: "remove-object",
           id,
         })),
-        { type: "update-layer", id: "engrave", patch: { visible: true } },
+        ...shown.layers
+          .filter((each) => each.id === layer && !each.visible)
+          .map((each) => ({
+            type: "update-layer",
+            id: each.id,
+            patch: { visible: true },
+          })),
       ]);
-    });
+    }, partsLayer);
     await page.evaluate((restored) => window.app.setSettings(restored), {
       ...restore,
       selfCheck,
