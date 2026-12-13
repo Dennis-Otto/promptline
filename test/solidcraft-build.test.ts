@@ -247,12 +247,15 @@ describe("a build in SolidCraft", () => {
       ],
       verbose: false,
     });
+    // Saved, saved after the pictures moved and once more after its own picture, which
+    // marks the design changed though it is as built.
     assert.deepEqual(
       fake.asked
         .filter((each) => each.tool === "file.save")
         .map((each) => each.args),
-      [{ path: design }, { path: design }],
+      [{ path: design }, { path: design }, { path: design }],
     );
+    assert.equal(fake.names().at(-1), "file.save");
     assert.deepEqual(kept.read, [design, design]);
     // The check: Lid was refused, a picture of a kind SolidCraft doesn't take, one
     // missing, the parts running into each other.
@@ -544,7 +547,8 @@ describe("a build in SolidCraft", () => {
     assert.deepEqual(built.joints, []);
     assert.equal(fake.names().includes("joint.as_built"), false);
     assert.equal(fake.names().includes("document.close"), false);
-    assert.equal(fake.names().filter((step) => step === "file.save").length, 1);
+    // Saved, and again after the picture that it tried.
+    assert.equal(fake.names().filter((step) => step === "file.save").length, 2);
   });
 
   it("says why it builds nothing: no thickness, or nothing cut out", async () => {
@@ -702,6 +706,95 @@ describe("SolidCraft as the app uses it", () => {
     const changed = await solid.view(boxDocument(), project, still);
     assert.ok(changed.built);
     assert.equal(builds(), 2);
+  });
+
+  it("shows the tab of its build, not an earlier one of the file that the user changed, and keeps it saved", async () => {
+    const file = path.join(FOLDER, "Box.sc");
+    // An earlier build that the user changed stays open before the new one; the new one
+    // is in front once built, and changed by each view until saved again.
+    let tabs: {
+      document_id: string;
+      path: string;
+      dirty: boolean;
+      active?: boolean;
+    }[] = [{ document_id: "old", path: file, dirty: true }];
+    let opens = true;
+    let saves = true;
+    const kept = files();
+    const fake = fakeLink({
+      ...WINDOW,
+      "document.list": () => ({ documents: tabs }),
+      "file.save": () => {
+        if (!saves) {
+          throw new Error("The disk is full.");
+        }
+        return {};
+      },
+      "file.new": () => {
+        if (opens) {
+          tabs = [
+            ...tabs.map((each) => ({ ...each, active: false })),
+            { document_id: "new", path: file, dirty: false, active: true },
+          ];
+        }
+        return {};
+      },
+    });
+    const solid = solidcraftHost(fake.link, FOLDER, {
+      write: kept.write,
+      read: kept.readFile,
+      codec: fakeCodec,
+    });
+    const document = boxDocument();
+    await solid.view(document, project, still);
+    const saved = () =>
+      fake.names().filter((step) => step === "file.save").length;
+    const afterBuild = saved();
+    // The view of the build, not of the changed tab before it, saved again after.
+    const again = await solid.view(document, project, still);
+    assert.equal(again.built, null);
+    assert.deepEqual(
+      fake.asked.findLast((each) => each.tool === "document.activate")?.args,
+      { document_id: "new" },
+    );
+    assert.equal(saved(), afterBuild + 1);
+    assert.equal(fake.names().at(-1), "file.save");
+    // Read back from the tab of the build, too.
+    await solid.readBack(document, project);
+    assert.deepEqual(
+      fake.asked.findLast((each) => each.tool === "document.activate")?.args,
+      { document_id: "new" },
+    );
+    // Changed by the user since, the view leaves it unsaved.
+    tabs = tabs.map((each) => ({ ...each, dirty: true }));
+    await solid.view(document, project, still);
+    assert.equal(saved(), afterBuild + 1);
+    // Gone, it builds again; a tab in front of another file names none of the build,
+    // which then is the last of its file.
+    tabs = [];
+    const rebuilt = await solid.view(document, project, still);
+    assert.ok(rebuilt.built);
+    opens = false;
+    tabs = [
+      { document_id: "a", path: file, dirty: true, active: false },
+      { document_id: "b", path: file, dirty: true, active: false },
+      {
+        document_id: "other",
+        path: path.join(FOLDER, "Other.sc"),
+        dirty: false,
+        active: true,
+      },
+    ];
+    await solid.build(document, project);
+    // Saved by the build; where saving again after the view fails, the view is there all the same.
+    tabs = tabs.map((each) => ({ ...each, dirty: false }));
+    saves = false;
+    const shown = await solid.view(document, project, still);
+    assert.equal(shown.view.kind, "picture");
+    assert.deepEqual(
+      fake.asked.findLast((each) => each.tool === "document.activate")?.args,
+      { document_id: "b" },
+    );
   });
 
   it("takes views asked for all at once one after another, as the steps of a guide", async () => {

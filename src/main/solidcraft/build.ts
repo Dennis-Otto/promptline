@@ -333,6 +333,11 @@ export async function buildInSolidcraft(
         .then((view) => view.still)
         .catch(() => null)
     : null;
+  if (options.codec) {
+    // The picture moved the camera and hid parts, which marks the design changed though
+    // it is as built: saved again, the next build closes its tab as one the user didn't change.
+    await link.command("file.save", { path: design });
+  }
   return {
     parts: chosen.length - refused.length,
     thickness,
@@ -390,20 +395,64 @@ export function viewPoses(
   return { pose: resolved(ask.pose), moves: ask.moves.map(resolved) };
 }
 
-/** Whether SolidCraft still has a design open, which then shows in its window. */
+/** The tabs of SolidCraft that have a design open, by its file. */
+async function openDesigns(
+  link: Pick<Solidcraft, "command">,
+  file: string,
+): Promise<
+  { readonly id: string; readonly dirty: boolean; readonly active: boolean }[]
+> {
+  const listed = await link.command("document.list").catch(() => null);
+  const documents = ((listed?.data as { documents?: unknown[] } | null)
+    ?.documents ?? []) as {
+    document_id?: string;
+    path?: unknown;
+    dirty?: boolean;
+    active?: boolean;
+  }[];
+  return documents.flatMap((each) =>
+    sameFile(each.path, file) && each.document_id
+      ? [
+          {
+            id: each.document_id,
+            dirty: each.dirty === true,
+            active: each.active === true,
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * The tab of a build that was just made: the one in front with its file, else the last
+ * with it, as a new tab comes last; null where SolidCraft names none.
+ */
+async function builtDesign(
+  link: Pick<Solidcraft, "command">,
+  file: string,
+): Promise<string | null> {
+  const open = await openDesigns(link, file);
+  return (open.find((each) => each.active) ?? open.at(-1))?.id ?? null;
+}
+
+/**
+ * Whether SolidCraft still has a design open, which then shows in its window: the tab of
+ * the build where its id is known, not an earlier one of the same file that the user
+ * changed and kept; with whether it was changed since it was saved.
+ */
 async function shownDesign(
   link: Pick<Solidcraft, "command">,
   file: string,
-): Promise<boolean> {
-  const listed = await link.command("document.list").catch(() => null);
-  const documents = ((listed?.data as { documents?: unknown[] } | null)
-    ?.documents ?? []) as { document_id?: string; path?: unknown }[];
-  const open = documents.find((each) => sameFile(each.path, file));
-  if (!open?.document_id) {
-    return false;
+  id: string | null = null,
+): Promise<{ readonly dirty: boolean } | null> {
+  const open = (await openDesigns(link, file)).find(
+    (each) => id === null || each.id === id,
+  );
+  if (!open) {
+    return null;
   }
-  await link.command("document.activate", { document_id: open.document_id });
-  return true;
+  await link.command("document.activate", { document_id: open.id });
+  return { dirty: open.dirty };
 }
 
 /** SolidCraft as the app uses it: whether it is there, a build of a design, and views of it. */
@@ -453,14 +502,18 @@ export function solidcraftHost(
     queue = done.catch(() => undefined);
     return done;
   };
-  let last: { document: Document; result: BuildResult } | null = null;
+  let last: {
+    document: Document;
+    result: BuildResult;
+    id: string | null;
+  } | null = null;
   const build: SolidcraftHost["build"] = async (document, project) => {
     const result = await buildInSolidcraft(link, document, {
       ...project,
       folder,
       ...files,
     });
-    last = { document, result };
+    last = { document, result, id: await builtDesign(link, result.file) };
     return result;
   };
   return {
@@ -475,12 +528,16 @@ export function solidcraftHost(
           );
         }
         const { pose, moves } = viewPoses(document, ask);
-        const kept = last as { document: Document; result: BuildResult } | null;
-        const fresh =
-          kept !== null &&
-          kept.document === document &&
-          (await shownDesign(link, kept.result.file));
-        const built = fresh ? null : await build(document, project);
+        const kept = last as {
+          document: Document;
+          result: BuildResult;
+          id: string | null;
+        } | null;
+        const open =
+          kept !== null && kept.document === document
+            ? await shownDesign(link, kept.result.file, kept.id)
+            : null;
+        const built = open ? null : await build(document, project);
         const result = (built ?? kept?.result) as BuildResult;
         const request = { ...ask, pose, moves };
         // A view that takes more frames than a few hundred would take minutes.
@@ -489,19 +546,30 @@ export function solidcraftHost(
             `A view takes at most ${MAX_FRAMES} frames: fewer moves or fewer seconds.`,
           );
         }
-        return {
-          view: await captureView(link, codec, request, result.views),
-          built,
-        };
+        try {
+          return {
+            view: await captureView(link, codec, request, result.views),
+            built,
+          };
+        } finally {
+          // The view puts all back as built, yet marks the design changed: one that was
+          // saved before is saved again, so that the next build closes its tab.
+          if (built !== null || open?.dirty === false) {
+            await link
+              .command("file.save", { path: result.file })
+              .catch(() => undefined);
+          }
+        }
       }),
     readBack: (document, project) =>
       inTurn(async () => {
-        const kept = (last as { result: BuildResult } | null)?.result.file;
+        const kept = last as { result: BuildResult; id: string | null } | null;
         const saved = project.file ?? null;
         const shown =
-          (kept !== undefined && (await shownDesign(link, kept))) ||
+          (kept !== null &&
+            (await shownDesign(link, kept.result.file, kept.id)) !== null) ||
           (saved !== null &&
-            ((await shownDesign(link, saved)) ||
+            ((await shownDesign(link, saved)) !== null ||
               (await link
                 .command("doc.open", { path: saved, new_tab: true })
                 .then(
