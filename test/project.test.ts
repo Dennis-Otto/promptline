@@ -655,6 +655,96 @@ describe("the project of the window", () => {
     }
   });
 
+  /** A project of xTool Creative Space with a path to cut and a display of another kind. */
+  const xcs = (
+    name: string,
+    displays: unknown[] = [{ id: "b", type: "STAR" }],
+  ) => {
+    const file = path.join(folder, name);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        canvasId: "c1",
+        extId: "M1Ultra",
+        canvas: [
+          {
+            id: "c1",
+            displays: [
+              {
+                id: "a",
+                type: "PATH",
+                dPath: "M0 0 L10 0 L10 10 Z",
+                offsetX: 100,
+                offsetY: 20,
+              },
+              ...displays,
+            ],
+          },
+        ],
+        device: {
+          data: {
+            dataType: "Map",
+            value: [
+              [
+                "c1",
+                {
+                  mode: "LASER_PLANE",
+                  displays: {
+                    dataType: "Map",
+                    value: [
+                      [
+                        "a",
+                        {
+                          processingType: "VECTOR_CUTTING",
+                          data: {
+                            VECTOR_CUTTING: {
+                              materialType: "customize",
+                              parameter: {
+                                customize: { power: 80, speed: 8, repeat: 1 },
+                              },
+                            },
+                          },
+                        },
+                      ],
+                    ],
+                  },
+                },
+              ],
+            ],
+          },
+        },
+      }),
+    );
+    return file;
+  };
+
+  it("opens and imports a project of xTool Creative Space as one of xTool Studio, and says why one doesn't open", async () => {
+    const { history, opened, asked } = project({ open: xcs("Alt.xcs") });
+    assert.equal(await opened.run("open"), true);
+    assert.equal(opened.title, "Alt");
+    assert.equal(opened.file, null);
+    assert.deepEqual(
+      history.document.layers.map((layer) => [
+        layer.name,
+        layer.process,
+        layer.laser,
+      ]),
+      [["Cut", "cut", { power: 80, speed: 8, passes: 1 }]],
+    );
+    assert.deepEqual(asked, [
+      "open",
+      "warned Alt.xcs came in without some of its elements. Promptline doesn't draw these yet: STAR.",
+    ]);
+    const imported = project({ importFrom: xcs("Flieger.XCS", []) });
+    assert.equal(await imported.opened.run("import"), true);
+    assert.equal(imported.history.steps.at(-1)?.label, "Import Flieger");
+    const broken = path.join(folder, "Broken.xcs");
+    writeFileSync(broken, "PK");
+    const failing = project({ open: broken });
+    assert.equal(await failing.opened.run("open"), false);
+    assert.equal(failing.asked.at(-1), "failed Broken.xcs couldn't be opened.");
+  });
+
   it("imports a project of xTool Studio onto layers of its own as one step, and refuses one without objects", async () => {
     const { history, opened, asked } = project({ importFrom: xs("Muster.xs") });
     assert.equal(await opened.run("import"), true);

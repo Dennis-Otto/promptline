@@ -154,12 +154,16 @@ export function electronDialogs(
       return result.canceled || !result.filePath ? null : result.filePath;
     },
     open: async () => {
-      // A project of xTool Studio opens too, as a document without a file.
+      // A project of xTool Studio or of xTool Creative Space opens too, as a document
+      // without a file.
       const result = await show(
         dialog.showOpenDialog as Show<Electron.OpenDialogReturnValue>,
         {
           filters: [
-            { name: text("file.openKind"), extensions: [EXTENSION, "xs"] },
+            {
+              name: text("file.openKind"),
+              extensions: [EXTENSION, "xs", "xcs"],
+            },
           ],
           properties: ["openFile"],
         },
@@ -221,7 +225,7 @@ export function electronDialogs(
           filters: [
             {
               name: text("file.importKind"),
-              extensions: ["svg", "dxf", "png", "jpg", "jpeg", "xs"],
+              extensions: ["svg", "dxf", "png", "jpg", "jpeg", "xs", "xcs"],
             },
           ],
           properties: ["openFile"],
