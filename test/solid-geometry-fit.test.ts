@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Joint, Placement } from "../src/shared/document/assembly.ts";
+import type { Point } from "../src/shared/document/path-data.ts";
 import type { ChosenPart } from "../src/shared/solid/build.ts";
 import {
   FIT_LENGTH,
@@ -10,6 +11,7 @@ import {
   type PartFit,
   partFits,
   SQUARE_SHARE,
+  slotsOf,
   squareShare,
 } from "../src/shared/solid/fit.ts";
 import {
@@ -162,6 +164,32 @@ describe("the fit of the assembled parts", () => {
     assert.ok(squareShare(circle) < SQUARE_SHARE);
     assert.equal(squareShare(BASE.outline), 1);
     const [fit] = partFits([chosen(wheel, BASE_PLACED)], 3);
+    assert.equal(fit?.slots, 0);
+    assert.equal(fit?.empty, 0);
+  });
+
+  it("finds no slots in the rounded corners of a base", () => {
+    // A base of 100 by 60 mm whose corners round off by 6 mm.
+    const corner = (cx: number, cy: number, from: number): Point[] =>
+      Array.from({ length: 9 }, (_, at) => {
+        const angle = ((from + at * 11.25) * Math.PI) / 180;
+        return [cx + 6 * Math.cos(angle), cy + 6 * Math.sin(angle)];
+      });
+    const outline = [
+      ...corner(94, 6, 270),
+      ...corner(94, 54, 0),
+      ...corner(6, 54, 90),
+      ...corner(6, 6, 180),
+    ];
+    const rounded: SolidPart = {
+      ...BASE,
+      name: "Sockel",
+      box: { x: 0, y: 0, width: 100, height: 60 },
+      outline,
+      holeLines: [],
+    };
+    assert.ok(squareShare(outline) >= SQUARE_SHARE);
+    const [fit] = partFits([chosen(rounded, BASE_PLACED)], 3);
     assert.equal(fit?.slots, 0);
     assert.equal(fit?.empty, 0);
   });
@@ -509,5 +537,36 @@ describe("the parts glued on others", () => {
     );
     assert.deepEqual(built[0]?.glued, ["Block"]);
     assert.equal(built[0]?.base, "Lid");
+  });
+});
+
+describe("the slots along an edge", () => {
+  const T = true;
+  const F = false;
+  const all = () => true;
+  it("are gaps between fingers, or open toward a corner, with straight walls", () => {
+    // Between two fingers.
+    assert.deepEqual(slotsOf([F, F, T, T, F, F], [T, T, F, F, T, T], all), [
+      F,
+      F,
+      T,
+      T,
+      F,
+      F,
+    ]);
+    // Open toward a corner whose notch the other edge has.
+    assert.deepEqual(slotsOf([F, T, T, F], [F, F, F, T], all), [F, T, T, F]);
+    // An edge that is all gap.
+    assert.deepEqual(slotsOf([T, T], [F, F], all), [T, T]);
+  });
+
+  it("leave out the gaps of a rounded corner, which the material comes back to slowly", () => {
+    // Material at the middle of the edge's depth, but none right at the edge yet.
+    assert.deepEqual(
+      slotsOf([T, T, F, F], [F, F, T, T], (at) => at >= 3),
+      [F, F, F, F],
+    );
+    // A run past a point without material that the material comes back before.
+    assert.deepEqual(slotsOf([F, F, T, F], [T, F, F, T], all), [F, F, F, F]);
   });
 });

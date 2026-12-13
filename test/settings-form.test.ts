@@ -49,6 +49,7 @@ describe("the sheet of the settings", () => {
       ...DEFAULT_SETTINGS,
       theme: "dark",
       gridShown: false,
+      bedFoundShown: false,
       nudge: 0.5,
       claudeCommand: "C:\\Tools\\<claude>.cmd",
     });
@@ -61,6 +62,15 @@ describe("the sheet of the settings", () => {
     assert.match(
       html,
       /<input type="checkbox" role="switch" name="snapping" id="setting-snapping" checked>/,
+    );
+    // The toggles of the photo of the bed and of what was found on it, as the status bar left them.
+    assert.match(
+      html,
+      /<label for="setting-bedPhotoShown">Show the photo or scan<\/label>.*<input type="checkbox" role="switch" name="bedPhotoShown" id="setting-bedPhotoShown" checked>/s,
+    );
+    assert.match(
+      html,
+      /<input type="checkbox" role="switch" name="bedFoundShown" id="setting-bedFoundShown">/,
     );
     assert.match(
       html,
@@ -81,7 +91,7 @@ describe("the sheet of the settings", () => {
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
     assert.match(html, /<option value="x1" selected>xTool X1<\/option>/);
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 21);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 23);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

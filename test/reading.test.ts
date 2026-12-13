@@ -365,7 +365,7 @@ describe("the document as get_document reads it", () => {
         (error: unknown) =>
           error instanceof DocumentError && message.test(error.message),
       );
-    refused({ layer: "Nowhere" }, /no layer with the id or the name Nowhere/);
+    refused({ layer: "Nowhere" }, /has no layer Nowhere\. Its layers: /);
     refused({ layer: "Muster" }, /2 layers have the name Muster/);
     refused({ group: "Nowhere" }, /no group with the id or the name Nowhere/);
     refused({ group: "Probe 1" }, /2 groups have the name Probe 1/);

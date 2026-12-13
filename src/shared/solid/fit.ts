@@ -126,6 +126,55 @@ function edgePoints(chosen: ChosenPart, inset: number): Point[][] {
   ];
 }
 
+/**
+ * Which gaps along an edge are slots: a run of gaps with a straight wall on each side,
+ * a finger, or open toward a corner. A rounded corner leaves gaps too, which the
+ * material comes back to slowly, not at a wall: four builds of a base with rounded
+ * corners were wrongly said to leave 8 mm of its slots empty.
+ */
+export function slotsOf(
+  gap: readonly boolean[],
+  solid: readonly boolean[],
+  nearEdge: (at: number) => boolean,
+): boolean[] {
+  const slot = gap.map(() => false);
+  const last = gap.length - 1;
+  let start = 0;
+  while (start <= last) {
+    if (!gap[start]) {
+      start += 1;
+      continue;
+    }
+    let end = start;
+    while (end < last && gap[end + 1]) {
+      end += 1;
+    }
+    // Each side of the run: a wall where a finger stands beside it, straight up to the
+    // very edge; open where no material comes before the end of the edge, as at a
+    // corner; else material that comes back slowly, as round a rounded corner.
+    const side = (from: number, step: number): "wall" | "open" | "slow" => {
+      if (from + step >= 0 && from + step <= last) {
+        if (solid[from + step] === true && nearEdge(from + step)) {
+          return "wall";
+        }
+      }
+      for (let at = from + step; at >= 0 && at <= last; at += step) {
+        if (solid[at]) {
+          return "slow";
+        }
+      }
+      return "open";
+    };
+    if (side(start, -1) !== "slow" && side(end, 1) !== "slow") {
+      for (let at = start; at <= end; at += 1) {
+        slot[at] = true;
+      }
+    }
+    start = end + 1;
+  }
+  return slot;
+}
+
 /** How the placed parts fit: each with its slots, the empty ones, the fingers inside others. */
 export function partFits(
   placed: readonly ChosenPart[],
@@ -156,19 +205,25 @@ export function partFits(
     let inside = 0;
     const jointed = squareShare(chosen.part.outline) >= SQUARE_SHARE;
     const deep = edgePoints(chosen, thickness * 1.5);
+    const near = edgePoints(chosen, thickness * 0.15);
     edgePoints(chosen, thickness / 2).forEach((edge, side) => {
-      edge.forEach((point, at) => {
-        const solid = material(chosen, point);
-        // A slot: no material where the fingers of another part go in, but material
-        // behind it, as a finger is as long as the material is thick.
-        const slot =
+      const solid = edge.map((point) => material(chosen, point));
+      // A gap: no material where the fingers of another part go in, but material
+      // behind it, as a finger is as long as the material is thick.
+      const gap = edge.map(
+        (_, at) =>
           jointed &&
-          !solid &&
-          material(chosen, (deep[side] as Point[])[at] as Point);
-        if (slot) {
+          !solid[at] &&
+          material(chosen, (deep[side] as Point[])[at] as Point),
+      );
+      const slot = slotsOf(gap, solid, (at) =>
+        material(chosen, (near[side] as Point[])[at] as Point),
+      );
+      edge.forEach((point, at) => {
+        if (slot[at]) {
           slots += FIT_STEP;
           empty += filled(point) ? 0 : FIT_STEP;
-        } else if (solid && filled(point)) {
+        } else if (solid[at] && filled(point)) {
           inside += FIT_STEP;
         }
       });

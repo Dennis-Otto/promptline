@@ -15,7 +15,11 @@ import {
 } from "../src/main/mcp/tools.ts";
 import type { Capture, Measured } from "../src/main/x1/laser.ts";
 import { CROSSES } from "../src/shared/camera/cross.ts";
-import type { BedHeight, BedPhoto } from "../src/shared/document/bed.ts";
+import type {
+  BedHeight,
+  BedPhoto,
+  BedView,
+} from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -705,6 +709,7 @@ describe("the tools of the X1's bed", () => {
     assert.deepEqual(await bare.call("read_bed", { photo: true }), {
       photo: null,
       shown: false,
+      found: false,
       kept: false,
       plate: 1,
       zone: null,
@@ -818,22 +823,86 @@ describe("the tools of the X1's bed", () => {
     });
   });
 
-  it("show, keep and remove the photo, the zone staying", async () => {
+  it("show or hide the photo and what was found as the toggles do, keep it, and remove it with all found", async () => {
+    // Nothing to show, hide, keep or remove without a photo.
     await assert.rejects(
       workspace().call("set_bed_photo", { shown: false }),
+      /no photo or scan under it to show or hide/,
+    );
+    await assert.rejects(
+      workspace().call("set_bed_photo", { found: false }),
+      /Nothing was found on the bed to show or hide/,
+    );
+    await assert.rejects(
+      workspace().call("set_bed_photo", { kept: true }),
       /no photo of the bed yet/,
     );
+    await assert.rejects(
+      workspace().call("set_bed_photo", { remove: true }),
+      /no photo or scan under it, and nothing found on one, to remove/,
+    );
     const { space, call } = workspace(fakeLaser().laser);
-    await call("capture_bed", { thickness: 3 });
-    await call("set_bed_photo", { shown: false, kept: true });
-    assert.equal(space.history.document.bed?.shown, false);
+    let view: BedView = { photo: true, found: true };
+    (space as { bedView?: Workspace["bedView"] }).bedView = {
+      get: () => view,
+      set: (changes) => {
+        view = { ...view, ...changes };
+        return view;
+      },
+    };
+    await call("capture_bed", { thickness: 3, measure: false });
+    const steps = space.history.steps.length;
+    // The toggles of the status bar: no step, nothing of the drawing changes.
+    const hidden = await call("set_bed_photo", { shown: false, found: false });
+    assert.deepEqual(view, { photo: false, found: false });
+    assert.equal(hidden.shown, false);
+    assert.equal(hidden.found, false);
+    assert.equal(space.history.steps.length, steps);
+    assert.equal(space.history.document.bed?.shown, true);
+    const kept = await call("set_bed_photo", { kept: true, shown: true });
     assert.equal(space.history.document.bed?.kept, true);
-    await call("set_bed_photo", {});
-    assert.equal(space.history.document.bed?.shown, false);
+    assert.deepEqual([kept.shown, kept.found], [true, false]);
+    assert.equal(space.history.steps.at(-1)?.label, "Change the bed photo");
+    await call("set_bed_photo", { found: true });
+    assert.deepEqual(view, { photo: true, found: true });
+    // Nothing given reads the bed as it is.
+    assert.equal((await call("set_bed_photo", {})).kept, true);
+    // Remove alone takes the photo and all that was found on it, as one step.
+    for (const more of [
+      { shown: true },
+      { found: false },
+      { kept: false },
+      { plate: 1 },
+    ]) {
+      await assert.rejects(
+        call("set_bed_photo", { remove: true, ...more }),
+        /give remove alone/,
+      );
+    }
     const removed = await call("set_bed_photo", { remove: true });
     assert.equal(removed.photo, null);
-    assert.equal(space.history.document.bed?.photo, undefined);
+    assert.equal(removed.zone, null);
+    assert.deepEqual(removed.pieces, []);
+    assert.equal(space.history.document.bed === undefined, true);
+    assert.equal(space.history.steps.at(-1)?.label, "Remove the bed photo");
+    // Undo brings it back, with what was found on it.
+    space.history.undo();
     assert.deepEqual(space.history.document.bed?.zone, ZONE);
+    assert.ok(space.history.document.bed?.photo);
+    // Without the toggles, as a client of the tools alone, they show all and stay.
+    const bare = workspace(fakeLaser().laser);
+    await bare.call("capture_bed", { thickness: 3, measure: false });
+    assert.deepEqual(
+      [
+        (await bare.call("read_bed")).shown,
+        (await bare.call("read_bed")).found,
+      ],
+      [true, true],
+    );
+    await assert.rejects(
+      bare.call("set_bed_photo", { shown: false }),
+      /toggles of the status bar aren't available here/,
+    );
   });
 
   it("add the test cross on a layer that scores it", async () => {
@@ -1147,11 +1216,11 @@ describe("the bed under any plate, from the chat", () => {
       [50 + 2 * STRIDE, 0],
     );
     assert.equal((read.photo as { x: number }).x, PHOTO.x + 2 * STRIDE);
-    // The photo goes under another plate, and stays there when it is hidden.
+    // The photo goes under another plate, and stays there when it is kept.
     await call("set_bed_photo", { plate: 1 });
     assert.equal(space.history.document.bed?.plate, undefined);
     await call("set_bed_photo", { plate: 2 });
-    await call("set_bed_photo", { shown: false });
+    await call("set_bed_photo", { kept: true });
     assert.equal(space.history.document.bed?.plate, 1);
     await assert.rejects(
       call("set_bed_photo", { plate: 4 }),

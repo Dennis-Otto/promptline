@@ -706,7 +706,7 @@ async function steps(page, app) {
     });
     const added = await iconAgent.callTool({
       name: "add_icon",
-      arguments: { name: "Herz", size: 40 },
+      arguments: { icon: "Herz", name: "Herz innen", size: 40 },
     });
     await iconAgent.close();
     const foundIcons = JSON.parse(found.content[0].text).icons;
@@ -717,6 +717,7 @@ async function steps(page, app) {
       foundIcons[0]?.name === "heart" &&
         addedIcon.icon === "heart" &&
         heart?.kind === "path" &&
+        heart.name === "Herz innen" &&
         heart.style.fill === "#000000",
       `The agent's heart didn't come in: ${JSON.stringify({ foundIcons, addedIcon })}`,
     );
@@ -887,6 +888,7 @@ async function steps(page, app) {
       scannedBoard.said.includes("Found 1 piece(s)"),
     `The scan of the O1's board gave ${JSON.stringify(scannedBoard)}.`,
   );
+  await bedLayerSteps(app, page);
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await deviceButton("xTool X1");
@@ -9650,6 +9652,253 @@ function coloursAt(page, png, points) {
     },
     { png, points },
   );
+}
+
+/**
+ * The scan of the board and the card found on it, each behind a toggle of the status
+ * bar beside the grid's: off, the scan or the outline of the card leaves the canvas,
+ * which the settings keep, and on again it comes back, the drawing as it was. The
+ * context menu of the canvas removes the scan with all found on it as one step, and
+ * its toggles with it; undo brings it back. The sheet of the devices opens again, on
+ * its list.
+ */
+async function bedLayerSteps(app, page) {
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="close"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await page.waitForSelector("#toggle-photo:not([hidden])", { timeout: 5_000 });
+  await page.waitForSelector("#toggle-found:not([hidden])", { timeout: 5_000 });
+  const drawing = async () =>
+    JSON.stringify((await page.evaluate(() => window.app.document())).objects);
+  const before = await drawing();
+  // The grey of the card against the board's, and the green of the zone's outline at
+  // the middles of its edges, as the canvas shows them now.
+  const layers = async () => {
+    const box = await page.locator("#canvas").boundingBox();
+    const { card, board, edges } = await page.evaluate(async () => {
+      const canvas = document.querySelector("#canvas");
+      const frame = canvas.getBoundingClientRect();
+      const [scale, offsetX, offsetY] = canvas.dataset.view
+        .split(",")
+        .map(Number);
+      const at = ([x, y], dx = 0, dy = 0) => [
+        (offsetX + x * scale + dx) / frame.width,
+        (offsetY + y * scale + dy) / frame.height,
+      ];
+      const grid = (left, top, right, bottom) => {
+        const points = [];
+        for (let u = 0; u < 5; u += 1) {
+          for (let v = 0; v < 5; v += 1) {
+            points.push(
+              at([
+                left + ((right - left) * (u + 0.5)) / 5,
+                top + ((bottom - top) * (v + 0.5)) / 5,
+              ]),
+            );
+          }
+        }
+        return points;
+      };
+      const loop = (await window.app.document()).bed.zone[0];
+      const edges = [];
+      for (let index = 0; index < loop.length; index += 1) {
+        const [a, b] = [loop[index], loop[(index + 1) % loop.length]];
+        const middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        for (let dx = -3; dx <= 3; dx += 1) {
+          for (let dy = -3; dy <= 3; dy += 1) {
+            edges.push(at(middle, dx, dy));
+          }
+        }
+      }
+      // The card lies at 132 to 182 by 26 to 96 mm, the board around it.
+      return {
+        card: grid(140, 34, 174, 88),
+        board: grid(20, 20, 110, 100),
+        edges,
+      };
+    });
+    const png = (await page.screenshot({ clip: box })).toString("base64");
+    const colours = await coloursAt(page, png, [...card, ...board, ...edges]);
+    const median = (list) => {
+      const sorted = list
+        .map(([r, g, b]) => (r + g + b) / 3)
+        .sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    const flags = await page.$eval("#canvas", (canvas) => ({
+      photo: canvas.dataset.bedPhoto,
+      found: canvas.dataset.bedFound,
+    }));
+    return {
+      ...flags,
+      contrast: Math.round(
+        median(colours.slice(0, card.length)) -
+          median(colours.slice(card.length, card.length + board.length)),
+      ),
+      green: colours
+        .slice(card.length + board.length)
+        .filter(([r, g, b]) => g - r > 50 && g - b > 20).length,
+    };
+  };
+  const shown = await layers();
+  expect(
+    shown.photo === "true" &&
+      shown.found === "true" &&
+      shown.contrast > 60 &&
+      shown.green > 0,
+    `The scan and the card found on it didn't show: ${JSON.stringify(shown)}`,
+  );
+  const pressed = (id) =>
+    page.$eval(id, (button) => button.getAttribute("aria-pressed"));
+  const kept = () => page.evaluate(() => window.app.settings());
+  // Off, each leaves the canvas alone, the other staying.
+  await page.click("#toggle-photo");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.bedPhoto === "false",
+    null,
+    { timeout: 5_000 },
+  );
+  const noPhoto = await layers();
+  expect(
+    (await pressed("#toggle-photo")) === "false" &&
+      !(await kept()).bedPhotoShown &&
+      noPhoto.found === "true" &&
+      Math.abs(noPhoto.contrast) < 15 &&
+      noPhoto.green > 0,
+    `The toggle Photo/Scan didn't hide the scan alone: ${JSON.stringify(noPhoto)}`,
+  );
+  await page.click("#toggle-found");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.bedFound === "false",
+    null,
+    { timeout: 5_000 },
+  );
+  const nothing = await layers();
+  expect(
+    (await pressed("#toggle-found")) === "false" &&
+      !(await kept()).bedFoundShown &&
+      nothing.photo === "false" &&
+      nothing.green === 0,
+    `The toggle Material Detection didn't hide the outline: ${JSON.stringify(nothing)}`,
+  );
+  // On again, both come back.
+  await page.click("#toggle-photo");
+  await page.click("#toggle-found");
+  await page.waitForFunction(
+    () => {
+      const { bedPhoto, bedFound } = document.querySelector("#canvas").dataset;
+      return bedPhoto === "true" && bedFound === "true";
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const again = await layers();
+  const settings = await kept();
+  expect(
+    again.contrast > 60 &&
+      again.green > 0 &&
+      settings.bedPhotoShown &&
+      settings.bedFoundShown &&
+      (await drawing()) === before,
+    `The toggles didn't bring the scan and the card back: ${JSON.stringify(again)}`,
+  );
+  // The context menu of the canvas, where no object lies, removes the scan.
+  await recordMenus(app);
+  const box = await page.locator("#canvas").boundingBox();
+  let offered = false;
+  for (const [x, y] of [
+    [box.x + box.width / 2, box.y + 20],
+    [box.x + 20, box.y + box.height / 2],
+    [box.x + box.width - 20, box.y + box.height - 20],
+    [box.x + box.width / 2, box.y + box.height - 20],
+  ]) {
+    await page.mouse.click(x, y, { button: "right" });
+    for (let tries = 0; tries < 10 && !offered; tries += 1) {
+      await page.waitForTimeout(100);
+      offered = await app.evaluate(() =>
+        (globalThis.recordedMenus.at(-1) ?? []).some(
+          (each) => each.label === "Remove the Photo/Scan",
+        ),
+      );
+    }
+    if (offered) {
+      break;
+    }
+    await page.keyboard.press("Escape");
+  }
+  const offers = await app.evaluate(() =>
+    (globalThis.recordedMenus.at(-1) ?? []).map((each) => ({
+      label: each.label,
+      checked: each.checked,
+    })),
+  );
+  expect(
+    offered &&
+      offers.some(
+        (each) => each.label === "Show the Photo/Scan" && each.checked,
+      ) &&
+      offers.some(
+        (each) => each.label === "Show the Material Detection" && each.checked,
+      ),
+    `The context menu of the canvas offers ${JSON.stringify(offers)}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((each) => each.label === "Remove the Photo/Scan")
+      .click(),
+  );
+  await page.waitForSelector("#toggle-photo", {
+    state: "hidden",
+    timeout: 5_000,
+  });
+  const removed = await page.evaluate(async () => ({
+    bed: (await window.app.document()).bed ?? null,
+    found: document.querySelector("#toggle-found").hidden,
+  }));
+  expect(
+    removed.bed === null && removed.found && (await drawing()) === before,
+    `Removing the scan left ${JSON.stringify(removed)}.`,
+  );
+  // Undo brings the scan back with the card found on it, and the toggles.
+  const undone = await page.evaluate(() => window.app.undo());
+  await page.waitForSelector("#toggle-photo:not([hidden])", { timeout: 5_000 });
+  const back = await page.evaluate(async () => {
+    const { bed } = await window.app.document();
+    return {
+      camera: bed?.photo?.camera,
+      pieces: bed?.pieces?.length,
+      zone: bed?.zone?.length,
+    };
+  });
+  expect(
+    undone === "Remove the scan" &&
+      back.camera === "board" &&
+      back.pieces === 1 &&
+      back.zone > 0,
+    `Undo of "${undone}" brought back ${JSON.stringify(back)}.`,
+  );
+  const restored = await layers();
+  expect(
+    restored.contrast > 60 && restored.green > 0,
+    `After undo the scan and the card didn't show: ${JSON.stringify(restored)}`,
+  );
+  await app.evaluate(({ Menu }) => {
+    Menu.buildFromTemplate = globalThis.buildMenu;
+  });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "devices",
+    ),
+  );
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="back"]');
 }
 
 /** Drops a file of the disk onto the window, as one dragged from the Explorer or the Finder. */

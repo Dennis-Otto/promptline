@@ -358,6 +358,23 @@ describe("the chat tool make_assembly_guide", () => {
       },
     );
     assert.deepEqual(pages, []);
+    // A picture that can't be read for another cause than the user's stops the guide as it is.
+    await assert.rejects(
+      async () =>
+        await tool.run(
+          {
+            ...workspace,
+            attachment: () => {
+              throw new RangeError("disk gone");
+            },
+          },
+          {
+            title: "Box",
+            steps: [{ text: "Leg A hin.", pictures: [photo] }],
+          } as never,
+        ),
+      RangeError,
+    );
   });
 
   it("refuses a step that shows only pictures of other steps, as the user wants a picture of each step", async () => {
