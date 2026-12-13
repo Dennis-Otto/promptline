@@ -1,5 +1,5 @@
 ---
-description: "How Promptline reaches the X1 and the C1 of xTool: what it asks each one for, what moves, and what has been tested."
+description: "How Promptline reaches the X1, the O1 and the C1 of xTool: what it asks each one for, what moves, and what has been tested."
 ---
 
 # The xTool devices
