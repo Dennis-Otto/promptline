@@ -148,12 +148,12 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
 - **Open in xTool Studio.** The project opens in xTool Studio's mode *UV print* on the board of the artboard, as xTool's own projects of the O1 do: white under the colour, one layer of each, at 720 dpi. Set white, varnish and the quality there for the material; Studio prints. Lay the board in the O1 that the drawing is made for, as xTool Studio checks it before it prints.
 - **Projects of xTool Studio.** A project of the O1 opens on its board, its prints on a layer of *Print*, its pictures of *Raster*.
 - **DTF and DTG.** xTool Studio offers them only on an O1 that prints on textiles; Promptline doesn't write them.
-- **What moves.** Promptline moves the O1 only for a scan of its board that the user starts and confirms, and prints nothing: xTool Studio prints ([decision 0381](decisions/0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md), its scan by [decision 0000](decisions/0000-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)).
+- **What moves.** Promptline moves the O1 only for a scan of its board that the user starts and confirms, and prints nothing: xTool Studio prints ([decision 0381](decisions/0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md), its scan by [decision 0496](decisions/0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)).
 
 ### The board under the drawing
 
 - **The scan from xTool Studio.** Each time xTool Studio shows the O1's board, it keeps the picture that it put together from the O1's scanner, 10 pixels per mm. *Fetch last scan* takes the newest of them, of the paired O1 where Studio keeps one of it, cut to the board, or the scan that *Start scan* made where that is newer: the artboard becomes the board that it shows, the scan lies under the drawing, and the material on it is found as on a scan of the C1, the board's own grey left out. This is one step, which undo takes back, and needs no pairing; `fetch_o1_scan` does the same in the chat.
-- **Start scan.** Paired, the O1 scans its board as xTool Studio does ([decision 0000](decisions/0000-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)):
+- **Start scan.** Paired, the O1 scans its board as xTool Studio does ([decision 0496](decisions/0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)):
   - First Promptline asks the O1, which moves nothing: whether its lid is closed, which board lies in it, whether it works on something else, and how its scanner is calibrated. An open lid, the board for textiles and a busy O1 say so, and nothing starts.
   - A window of Promptline then names the board and the time, about 1 minute for the small board and 2 for the large one; only its default button starts the scan.
   - The O1 goes home, measures how high the board stands, at one place on the small board and two on the large one, raises its scanner by the offset that it keeps, and runs it along the board once for each strip, at xTool Studio's speeds.
@@ -178,7 +178,7 @@ The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the 
 - **Finding and pairing.** The window finds the C1 by mDNS, with a question for the service `_ucp._tcp.local`, or at its IP address. The pairing waits for the button of the C1.
 - **The certificate.** It is of Let's Encrypt for `<serial>.xtooldevice.com`. The pairing checks that it names the serial number that the C1 gives and pins that name ([decision 0243](decisions/0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md)); the keychain of the system seals the token of the pairing.
 - **The last scan.** The fixed line scanner sees the mat as the rollers pull it through, so a new scan feeds the mat. *Fetch last scan* asks the scanner for its last result, a JPEG at 300 dpi, and downloads it.
-- **Start scan.** The C1 scans the loaded mat as xTool Studio's button of the scan does ([decision 0000](decisions/0000-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)):
+- **Start scan.** The C1 scans the loaded mat as xTool Studio's button of the scan does ([decision 0496](decisions/0496-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)):
   - First Promptline asks the C1 for its status, which moves nothing: no mat loaded, or a C1 that runs, feeds or scans already, says so, and nothing starts.
   - A window of Promptline then asks; only its default button starts the scan.
   - The C1 pulls the mat through by itself, and Promptline asks every 1.5 s until its last result names a new scan, for three minutes at most. The bar above the canvas and the sheet say each step.
