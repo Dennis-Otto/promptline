@@ -571,15 +571,14 @@ export function readXsFiles(
     if (over) {
       // xTool Studio gives the size of a part in the scale of its component, which
       // processes it on its layer, its data on top of the part's own.
-      const own = xsMatrix(display);
-      const across = (at: 0 | 2) =>
-        Math.hypot(matrix[at], matrix[at + 1]) /
-        Math.hypot(own[at], own[at + 1]);
+      const [a, b, c, d] = matrix;
+      const [oa, ob, oc, od] = xsMatrix(display);
       shown = {
         processingType: over.processingType,
         ...display,
-        width: number(display.width) * across(0),
-        height: number(display.height) * across(2),
+        width: (number(display.width) * Math.hypot(a, b)) / Math.hypot(oa, ob),
+        height:
+          (number(display.height) * Math.hypot(c, d)) / Math.hypot(oc, od),
         layerColor: over.layerColor ?? display.layerColor,
         customData: {
           ...record(display.customData),
