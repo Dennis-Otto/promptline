@@ -1586,6 +1586,34 @@ describe("pictures on the canvas", () => {
     assert.ok(fake.calls.includes("image.delete"));
   });
 
+  it("keeps the picture drawn last, however many others came after it was decoded", () => {
+    const fake = fakeKit();
+    const decoded: string[] = [];
+    const kit = {
+      ...fake.kit,
+      MakeImageFromEncoded: (bytes: Uint8Array) => {
+        decoded.push(Buffer.from(bytes).toString());
+        return fake.kit.MakeImageFromEncoded(bytes);
+      },
+    } as typeof fake.kit;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    const alone = (id: string, bytes: string) =>
+      applyAll(createDocument(), [picture(id, bytes)]).document;
+    // The canvas draws its photo between pictures of parts of it, more than are kept.
+    const photo = alone("bed", "the photo that the canvas shows");
+    drawDocument(kit, fake.canvas, photo, view);
+    for (let at = 0; at <= PICTURES; at += 1) {
+      drawDocument(kit, fake.canvas, alone("part", `a part ${at}`), view);
+      drawDocument(kit, fake.canvas, photo, view);
+    }
+    assert.equal(
+      decoded.filter((bytes) => bytes === "the photo that the canvas shows")
+        .length,
+      1,
+    );
+    assert.equal(decoded.length, PICTURES + 2);
+  });
+
   it("draws a depth map on a sheet of the artboard, so the photo under it doesn't show through", () => {
     const photo = picture("photo", "four");
     const map = picture("map", "depth", 0);
@@ -1928,6 +1956,7 @@ describe("mount", () => {
     answerAlert: () => {},
     onGeometry: () => {},
     answerGeometry: () => {},
+    geometryProgress: () => {},
     onAgentView: () => {},
     answerAgentView: () => {},
     onPicture: () => {},
