@@ -18,6 +18,7 @@ export {
 } from "../shared/solid/assemble.ts";
 export { materialThickness, solidParts } from "../shared/solid/parts.ts";
 export {
+  freeKitAt,
   livingSheetHtml,
   mechanismSheetHtml,
   readLivingSheet,

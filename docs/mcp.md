@@ -324,7 +324,7 @@ The model also turns in Promptline itself, without SolidCraft: in the window and
 Promptline makes the parts that move and puts the parts together by itself.
 
 - **Kits that move.** *Hinge, Latch or Lock…* of the + and `add_mechanism` make a pin hinge for a lid, a sliding latch or a number lock with its code, each as a kit of parts to cut. The thickness of the material, the play of what moves and the kerf size them.
-  - The sheet asks the kind first, then only the numbers of that kind, each with a value that works. The canvas shows the kit as the numbers change.
+  - The sheet asks the kind first, then only the numbers of that kind, each with a value that works. The canvas shows the kit as the numbers change, where the pointer was, else in the free room of the plate, clear of what lies there.
   - Numbers that leave a web thinner than the check of the drawing asks for, or a fit with less than 0.1 mm of play for a part, are refused, in the sheet and by the chat alike. The kits keep that web with the widest kerf of the materials, so the check never finds a web of a kit thin. Their press fits and the parts that turn on a pin are no findings either.
   - The inspector of a kit opens its sheet with its numbers again, as `update_mechanism` does.
 - **A box with a hinged lid.** *Lid on a hinge* of the box sheet and the inspector, and `hinged` of `add_finger_box` and `update_box`, give a box a lid without fingers, which a pin hinge at its back opens.

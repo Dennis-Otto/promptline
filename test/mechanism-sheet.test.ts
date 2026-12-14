@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  freeKitAt,
+  KIT_MARGIN,
   livingSheetHtml,
   mechanismSheetHtml,
   readLivingSheet,
   readMechanismSheet,
 } from "../src/renderer/mechanism-sheet.ts";
+import { boxEdit } from "../src/shared/document/box.ts";
+import { boxOfIds } from "../src/shared/document/measure.ts";
+import {
+  MECHANISM_DEFAULTS,
+  mechanismEdit,
+} from "../src/shared/document/mechanism.ts";
+import { createDocument } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
 
 describe("the sheet of a hinge or a lock", () => {
   it("asks the kind, then only the numbers of that kind, each with a value that works", () => {
@@ -322,5 +332,50 @@ describe("the sheet of a living hinge", () => {
       readLivingSheet({ radius: "2", angle: "90", thickness: "3" }),
       "A bend of 2 mm is tighter than 3 mm material bends: a radius of 3 mm at least.",
     );
+  });
+});
+
+describe("where a new kit goes", () => {
+  it("goes into the free room of the plate, clear of a box at its corner, or at the corner of a full plate", () => {
+    const hinge = MECHANISM_DEFAULTS["pin-hinge"];
+    // On an empty plate, at its top left, a margin in.
+    const empty = createDocument({ width: 400, height: 300 });
+    assert.deepEqual(freeKitAt(empty, hinge, "layer-1", 0), [
+      KIT_MARGIN,
+      KIT_MARGIN,
+    ]);
+    // Beside the parts of a box at the corner, not on them.
+    const boxed = applyAll(
+      empty,
+      boxEdit(
+        empty,
+        { width: 100, depth: 80, height: 50, thickness: 3, lid: true },
+        { x: 10, y: 10, layer: "layer-1" },
+      ).operations,
+    ).document;
+    const [x, y] = freeKitAt(boxed, hinge, "layer-1", 0);
+    const kit = mechanismEdit(boxed, hinge, { x, y, layer: "layer-1" });
+    const after = applyAll(boxed, kit.operations).document;
+    const kitBox = boxOfIds(after, kit.parts) as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+    const panels = Object.values(after.objects).filter(
+      (object) => object.group !== kit.group,
+    );
+    const panelBox = boxOfIds(
+      after,
+      panels.map((object) => object.id),
+    ) as typeof kitBox;
+    assert.ok(
+      kitBox.y >= panelBox.y + panelBox.height ||
+        kitBox.x >= panelBox.x + panelBox.width,
+      JSON.stringify({ kitBox, panelBox }),
+    );
+    // A plate too small for it: its top left corner.
+    const small = createDocument({ width: 20, height: 20 });
+    assert.deepEqual(freeKitAt(small, hinge, "layer-1", 0), [10, 10]);
   });
 });

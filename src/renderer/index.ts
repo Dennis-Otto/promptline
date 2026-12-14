@@ -17322,7 +17322,8 @@ const mechanismSheet = document.querySelector(
 const mechanismForm = document.querySelector(
   "#mechanism-form",
 ) as HTMLFormElement;
-let mechanismAt: [number, number] = [10, 10];
+/** Where the pointer was as the sheet opened; null for the free room of the plate. */
+let mechanismAt: [number, number] | null = null;
 /** The group of the kit that the sheet changes; null for a new one. */
 let mechanismChanging: string | null = null;
 async function openMechanismSheet(changing: string | null = null) {
@@ -17332,7 +17333,7 @@ async function openMechanismSheet(changing: string | null = null) {
   }
   mechanismAt = pointer
     ? [Math.round(pointer[0]), Math.round(pointer[1])]
-    : [10, 10];
+    : null;
   mechanismChanging = changing;
   const kit = changing ? current.groups?.[changing]?.mechanism : undefined;
   showMechanismForm(kit?.kind ?? "pin-hinge", kit);
@@ -17392,11 +17393,9 @@ function mechanismMade(): (Edit & { group: string }) | string | null {
     if (!layer) {
       return null;
     }
-    return generators.mechanismEdit(current, kit, {
-      x: mechanismAt[0],
-      y: mechanismAt[1],
-      layer: layer.id,
-    });
+    const [x, y] =
+      mechanismAt ?? generators.freeKitAt(current, kit, layer.id, plateShown);
+    return generators.mechanismEdit(current, kit, { x, y, layer: layer.id });
   } catch (error) {
     return (error as Error).message;
   }

@@ -4,14 +4,24 @@
  * by its bend. A change of the kind draws the sheet again for that kind. As plain
  * functions, so that the tests run them without a page.
  */
+import { plateGrid } from "../shared/document/free-place.ts";
+import { boxOfIds } from "../shared/document/measure.ts";
 import {
   keptMechanism,
   MECHANISM_KINDS,
   type Mechanism,
   type MechanismKind,
   mechanismDefaults,
+  mechanismEdit,
   mechanismRefusal,
 } from "../shared/document/mechanism.ts";
+import {
+  type Document,
+  type Id,
+  plateLeft,
+  plateTop,
+} from "../shared/document/model.ts";
+import { applyAll } from "../shared/document/operations.ts";
 import {
   formatNumber,
   type Locale,
@@ -237,4 +247,36 @@ export function readLivingSheet(
     });
   }
   return { radius, angle, line: values.line === "across" ? "across" : "down" };
+}
+
+/** How far a new kit stays from what lies on its plate, in mm. */
+export const KIT_MARGIN = 5;
+
+/**
+ * Where a new kit goes when the pointer is on no place of the canvas: at the top left of
+ * the free room of the plate, KIT_MARGIN from what lies there, rather than on the parts
+ * of a box that the sheet of the box put at the same corner. Where the plate has no room
+ * for it, at the top left of the plate. Throws as mechanismEdit does for numbers that
+ * make no kit.
+ */
+export function freeKitAt(
+  document: Document,
+  kit: Mechanism,
+  layer: Id,
+  plate: number,
+): [number, number] {
+  const trial = mechanismEdit(document, kit, { x: 0, y: 0, layer });
+  const box = boxOfIds(
+    applyAll(document, trial.operations).document,
+    trial.parts,
+  ) as { x: number; y: number; width: number; height: number };
+  const spot = plateGrid(document, plate).place(
+    box.width,
+    box.height,
+    "top-left",
+    KIT_MARGIN,
+  );
+  return spot
+    ? [Math.ceil(spot.x - box.x), Math.ceil(spot.y - box.y)]
+    : [plateLeft(document, plate) + 10, plateTop(document, plate) + 10];
 }
