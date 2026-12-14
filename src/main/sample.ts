@@ -235,7 +235,8 @@ export function ticks(
 /**
  * The windows of a wheel between its curved spokes, as one path: the spokes leave the
  * hub and meet the rim straight, and bend by `sweep` between, as on the wheels of a
- * clock; each keeps its width.
+ * clock; each keeps its width across it, also where it bends, so that no spoke is a
+ * thinner web than the check lets stand.
  */
 export function crossings(
   cx: number,
@@ -251,7 +252,14 @@ export function crossings(
     (spoke / spokes) * 2 * Math.PI +
     sweep * (t - Math.sin(2 * Math.PI * t) / (2 * Math.PI));
   const radius = (t: number) => hub + (rim - hub) * t;
-  const half = (r: number) => width / 2 / r;
+  // Half the width as an angle at a radius, wider where the spoke runs aslant: how far
+  // its angle turns for each mm outwards, times the radius, is the tangent of its slant.
+  const half = (t: number) =>
+    (width / 2 / radius(t)) *
+    Math.hypot(
+      1,
+      (radius(t) * sweep * (1 - Math.cos(2 * Math.PI * t))) / (rim - hub),
+    );
   const along = Array.from({ length: steps + 1 }, (_, k) => k / steps);
   return Array.from({ length: spokes }, (_, spoke) => {
     const next = spoke + 1;
@@ -259,27 +267,25 @@ export function crossings(
       [
         // Out along the one spoke, round the rim, in along the next, round the hub.
         ...along.map((t) =>
-          polar(cx, cy, radius(t), centre(spoke, t) + half(radius(t))),
+          polar(cx, cy, radius(t), centre(spoke, t) + half(t)),
         ),
         ...arc(
           cx,
           cy,
           rim,
-          centre(spoke, 1) + half(rim),
-          centre(next, 1) - half(rim),
+          centre(spoke, 1) + half(1),
+          centre(next, 1) - half(1),
           steps,
         ).slice(1, -1),
         ...[...along]
           .reverse()
-          .map((t) =>
-            polar(cx, cy, radius(t), centre(next, t) - half(radius(t))),
-          ),
+          .map((t) => polar(cx, cy, radius(t), centre(next, t) - half(t))),
         ...arc(
           cx,
           cy,
           hub,
-          centre(next, 0) - half(hub),
-          centre(spoke, 0) + half(hub),
+          centre(next, 0) - half(0),
+          centre(spoke, 0) + half(0),
           steps,
         ).slice(1, -1),
       ],
@@ -769,7 +775,7 @@ export async function drawSample(call: ToolCall): Promise<void> {
   const [ex, ey] = [560, 52];
   await cut({
     kind: "path",
-    d: `${escapeWheel(ex, ey, 30, 26, 21.5)} ${crossings(ex, ey, 6, 17.5, 4, 2.4, 0.9)}`,
+    d: `${escapeWheel(ex, ey, 30, 26, 21.5)} ${crossings(ex, ey, 6, 17.5, 4, 2.8, 0.9)}`,
     x: 0,
     y: 0,
     name: "Hemmungsrad",

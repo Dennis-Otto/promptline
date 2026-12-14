@@ -274,8 +274,8 @@ describe("a mechanism in 3D", () => {
       kind: "hinge",
       part: "lid",
       base: null,
-      from: [55.6, 84.6, 64.6],
-      to: [44.4, 84.6, 64.6],
+      from: [55.6, 84.9, 64.9],
+      to: [44.4, 84.9, 64.9],
       min: 0,
       max: 110,
     });
@@ -456,7 +456,7 @@ describe("a mechanism in 3D", () => {
           top: 10,
           walls: 7,
         }),
-      /The knuckles reach 12\.2 mm down the back, more than the box is high \(10 mm\)\./,
+      /The knuckles reach 12\.8 mm down the back, more than the box is high \(10 mm\)\./,
     );
     assert.throws(
       () =>

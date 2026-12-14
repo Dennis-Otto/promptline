@@ -337,6 +337,9 @@ describe("assembling for the chat", () => {
   /** A built model, as SolidCraft's window gives it. */
   const built: BuildResult = {
     parts: 27,
+    rebuilt: 27,
+    kept: 0,
+    incremental: false,
     thickness: 3,
     assembled: true,
     file: "/projects/Box.sc",

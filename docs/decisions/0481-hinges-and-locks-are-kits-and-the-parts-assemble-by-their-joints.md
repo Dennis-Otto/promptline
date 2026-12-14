@@ -34,7 +34,7 @@ Option 2 for the mechanisms and option 3 for the assembly.
 
 - **Three kits:** a pin hinge for a lid, a sliding latch and a number lock with its code.
   - The thickness, the play (0.2 mm unless given) and the kerf size every part.
-  - Every web round a hole or beside a slot keeps at least `minWeb`: three quarters of the thickness, and at least 1.5 mm.
+  - Every web round a hole or beside a slot keeps at least `minWeb`. That is the web that the check of the drawing asks for (`webWidth` of `web.ts`: 80 % of the thickness, at least 1.5 mm, plus the kerf), taken with the widest kerf of the materials, 0.2 mm. One rule serves both, so the check never finds a web of a kit thin.
   - Every pin, axle, bolt and bar keeps at least 0.1 mm of play.
   - Numbers that break either rule are refused with the least value that works. The sheet of the window and `add_mechanism` refuse alike, as the rules of the agent are refusals of its tools.
 - **A living hinge for a bend** takes the slits of the "hinge" generator. They run as long as the middle of the material round the bend, between webs that bend rather than break.
@@ -51,7 +51,10 @@ Option 2 for the mechanisms and option 3 for the assembly.
     Each way is tried both ways round. The one kept is where the fit of the nearby parts finds no finger inside another and no slot empty.
   - Tests, samples, spares and jigs stay out. Parts that nothing joins lie beside the others, by name.
   - The result is one step of the document that undo takes back. It holds the placements and joints that `place_parts` and `set_joints` would have made.
-- **The fit check takes the overlap of a press fit.** The kerf widens the fingers of both parts of a joint, so they overlap at their sides by as much as the kerf. A point of a finger counts as inside another part only where that part also holds the points 0.4 mm beside it along the edge. Before, every box with a kerf, such as the box sheet's default of 0.1 mm, was wrongly said to lie wrong.
+- **The fit checks take the overlap of a press fit.** Outlines that make up for the kerf widen the fingers and pins and narrow the slots and holes, so in the drawing they overlap by as much as the kerf. One rule in `fit.ts` serves the fingers and the pins of the check of the drawing:
+  - **Fingers.** A point of a finger counts as inside another part only where that part also holds the points beside it along the edge, `FIT_PRESS` = 0.4 mm away. That is the give of the material (`PIN_TOLERANCE`, 0.2 mm) plus the widest kerf of the materials. Before, every box with a kerf, such as the box sheet's default of 0.1 mm, was wrongly said to lie wrong.
+  - **Pins.** A pin is `pin-tight` only where it reaches into the material round its hole further than `PIN_TOLERANCE` plus the kerf by which the outlines of its box or kit overlap.
+  - **Turning holes.** A hole that turns on its pin by a hinge of the assembly is never `pin-loose`, such as the knuckles of a lid or the discs of a lock.
 
 ## Consequences
 

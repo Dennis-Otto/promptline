@@ -5,8 +5,10 @@
  * the edge that the window of the measure takes from it; patches smaller than a coin
  * are none, as the pins of the bed are. Where a light material has a mark much darker
  * than itself, a burn of an earlier job, that is no material either; a hole shows the
- * honeycomb through it, which is no material by itself. The zone where objects belong
- * is the material less a margin from each edge, each hole and each burn. A clear
+ * honeycomb through it, which is no material by itself. A mark of colour on it, such as
+ * print or a knot of the wood, is the material's own, as the grain is. The zone where
+ * objects belong is the material less a margin from each edge, each hole and each
+ * burn. A clear
  * acrylic shows the honeycomb through it and isn't found: the user or the assistant
  * names it then. What the photo doesn't show, clear where a straight photo ends, and
  * what lies outside the area asked for, the laser's reach, is no material either.
@@ -28,6 +30,15 @@ export const MIN_PIECE = 400;
  * piece's own.
  */
 export const MIN_HOLE = 2;
+/**
+ * How colourful a gap in a piece is at least, as the largest less the smallest of its
+ * mean red, green and blue, to be a mark of the material, as print or a knot of the
+ * wood is, which the material keeps: the honeycomb that a hole shows is grey, and a
+ * burn of an earlier job is black or nearly so.
+ */
+export const MARK_CHROMA = 40;
+/** The share of a gap that the photo may leave unseen, as a scan clears the bare mat, and still be a mark. */
+const MARK_UNSEEN = 0.1;
 
 /** How far around a pixel the grey is measured, in pixels: a window of 5.5 mm. */
 const REACH = 5;
@@ -1118,14 +1129,43 @@ function grownPiece(
   return pixels;
 }
 
+/** What tells a gap in a piece apart: the photo, which pixels it shows, and the holders found. */
+interface MarkLook {
+  readonly photo: Rgba;
+  readonly scale: number;
+  /** 1 where the photo shows a pixel, 0 where it is clear, as a scan clears the bare mat. */
+  readonly seen: Uint8Array;
+  /** 1 where a holder lies, which is no material whatever its colour. */
+  readonly held: Uint8Array;
+}
+
+/**
+ * Whether a gap in a piece, by its pixels in the whole mask, is a mark of the material
+ * rather than a hole or a burn: the photo shows it all but a little, no holder lies in
+ * it, and its mean colour is colourful, as print or a knot is.
+ */
+function isMark(
+  gap: readonly number[],
+  width: number,
+  look: MarkLook,
+): boolean {
+  const unseen = gap.filter((at) => !look.seen[at]).length;
+  if (unseen > MARK_UNSEEN * gap.length || gap.some((at) => look.held[at])) {
+    return false;
+  }
+  const colour = colourOf(look.photo, look.scale, gap, width);
+  return Math.max(...colour) - Math.min(...colour) >= MARK_CHROMA;
+}
+
 /**
  * The pixels of a patch with the specks of its grain filled, the gaps in it smaller
- * than MIN_HOLE; in order.
+ * than MIN_HOLE, and its marks, the gaps of colour that are print or a knot; in order.
  */
 function withoutSpecks(
   pixels: readonly number[],
   width: number,
   height: number,
+  look: MarkLook,
 ): number[] {
   const part = partAround(pixels, width, height, 1);
   const filled = [...pixels];
@@ -1135,8 +1175,12 @@ function withoutSpecks(
     height: part.height,
   });
   for (const gap of gaps) {
-    if (gap.length < MIN_HOLE * MATERIAL_SCALE * MATERIAL_SCALE) {
-      filled.push(...gap.map((at) => inWhole(part, width, at)));
+    const whole = gap.map((at) => inWhole(part, width, at));
+    if (
+      gap.length < MIN_HOLE * MATERIAL_SCALE * MATERIAL_SCALE ||
+      isMark(whole, width, look)
+    ) {
+      filled.push(...whole);
     }
   }
   return filled.sort((one, two) => one - two);
@@ -1238,10 +1282,17 @@ export function materialOf(
     );
     ({ pieces: kept, holders } = holdersAmong(kept, patches, width, height));
   }
-  // The specks of the grain are the material's, no holes of it.
+  // The specks of the grain and the marks of colour are the material's, no holes of it.
+  const held = new Uint8Array(width * height);
+  for (const { pixels } of holders) {
+    for (const at of pixels) {
+      held[at] = 1;
+    }
+  }
+  const look = { photo, scale, seen, held };
   kept = kept.map((each) => ({
     ...each,
-    pixels: withoutSpecks(each.pixels, width, height),
+    pixels: withoutSpecks(each.pixels, width, height, look),
   }));
   const mask = new Uint8Array(width * height);
   for (const { pixels } of kept) {

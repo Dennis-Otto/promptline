@@ -55,7 +55,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    Open outlines, lines that burn twice, parts that cross, details finer than the machine and anything beyond its working area, found before the job.
+    Open outlines, lines that burn twice, parts that cross, details finer than the machine, webs too thin to hold, holes that don't fit their pins and anything beyond its working area, found before the job.
 
 - :material-cube-outline:{ .lg .middle } **The plates in 3D**
 

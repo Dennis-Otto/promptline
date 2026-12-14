@@ -6,11 +6,22 @@
  * the tests run them without a page.
  */
 import { Check } from "lucide";
-import type { Finding, Severity } from "../shared/document/check.ts";
+import type {
+  Finding,
+  FindingKind,
+  Severity,
+} from "../shared/document/check.ts";
 import type { Document, Process } from "../shared/document/model.ts";
 import { formatNumber, type Locale, type Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+
+/** The kinds of findings that the list counts by their places, not by their objects. */
+const PLACE_COUNTED: readonly FindingKind[] = [
+  "thin-web",
+  "pin-tight",
+  "pin-loose",
+];
 
 /** The worst severity of the findings, or "ok" without any that count. */
 export function worstOf(findings: readonly Finding[]): Severity | "ok" {
@@ -49,11 +60,14 @@ export function checkListHtml(
   const items = findings.map((finding, index) => {
     const layer = document.layers.find((each) => each.id === finding.layer);
     const message = text(`check.${finding.kind}`, {
-      // The objects on areas kept free, without the areas, which come second.
+      // The objects on areas kept free, without the areas, which come second; the webs
+      // and the holes by their places, each between two objects.
       count:
         finding.kind === "reserved"
           ? new Set(finding.places.map((place) => place.ids[0])).size
-          : finding.ids.length,
+          : PLACE_COUNTED.includes(finding.kind)
+            ? finding.places.length
+            : finding.ids.length,
       layer: layer?.name ?? "",
       machine: finding.machine ?? "",
       process: finding.process

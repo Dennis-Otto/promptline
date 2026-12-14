@@ -38,6 +38,7 @@ import { apply, type Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
 import { singleLineFont } from "./single-line.ts";
 import { capShare, movedPath, type OutlineFont } from "./text.ts";
+import { KERF_WIDEST, webWidth } from "./web.ts";
 
 export const MECHANISM_KINDS = ["pin-hinge", "latch", "number-lock"] as const;
 export type MechanismKind = (typeof MECHANISM_KINDS)[number];
@@ -121,11 +122,12 @@ const tidy6 = (value: number) => Math.round(value * 1e6) / 1e6 + 0;
 const mm = (value: number) => String(Math.round(value * 100) / 100 + 0);
 
 /**
- * The thinnest material that the kits leave round a hole or beside a slot, in mm: three
- * quarters of the thickness, at least 1.5 mm, as thinner webs of plywood break.
+ * The thinnest material that the kits leave round a hole or beside a slot, in mm. It is
+ * the web that the check of the drawing asks for (webWidth), with the widest kerf of the
+ * materials, so that the check finds no web of a kit thin, whatever material cuts it.
  */
 export function minWeb(thickness: number): number {
-  return round1(Math.max(1.5, 0.75 * thickness));
+  return webWidth(thickness, KERF_WIDEST);
 }
 
 /** The thinnest material between the columns of slits of a living hinge, in mm, which bends rather than breaks. */

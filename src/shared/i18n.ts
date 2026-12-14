@@ -321,7 +321,7 @@ const EN = {
   "chat.tool.read_from_solidcraft": "Read back from SolidCraft",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
-  "chat.tool.cut_scan": "Cut around the print on the scan",
+  "chat.tool.cut_scan": "Cut around the print on a scan or photo",
   "chat.tool.set_bed_photo": "Show, hide, keep or remove the photo or scan",
   "chat.tool.add_test_cross": "Add the test cross",
   "chat.tool.align_camera": "Align the camera with the laser",
@@ -649,6 +649,7 @@ const EN = {
     "Prints the selection and cuts its contour at the distance, for the C1 or a printer with registration marks",
   "sticker.layer": "Cut",
   "scanCut.title": "Scan cut",
+  "photoCut.title": "Photo cut",
   "scanCut.line": "line",
   "bed.holderName": "Holder",
   "bed.outlineName": "Outline of piece",
@@ -836,6 +837,12 @@ const EN = {
     "{count} parts to cut cross each other: they come out in pieces.",
   "check.too-fine":
     "{count} part(s) to cut have details or gaps narrower than {size} mm, which the laser burns away.",
+  "check.thin-web":
+    "{count} web(s) of material between the cuts of a part are narrower than {size} mm, as between a hole and the edge: they break or burn through.",
+  "check.pin-tight":
+    "{count} hole(s) are smaller than the part through them, which reaches {size} mm into the material: it doesn't go in or splits the part.",
+  "check.pin-loose":
+    "{count} hole(s) are only {size} % filled by the part through them: it turns loose or doesn't grip.",
   "check.reserved":
     "{count} object(s) lie on an area kept free, or nearer to it than {size} mm.",
   "check.overlap": "{count} part(s) lie on each other.",
@@ -2049,6 +2056,13 @@ const EN = {
   "solidcraft.refused":
     "SolidCraft built {parts} parts, but not these: {names}.",
   "solidcraft.checked": "The 3D model differs from the plates",
+  "solidcraft.built": "Built {count} parts in SolidCraft.",
+  "solidcraft.builtOne": "Built 1 part in SolidCraft.",
+  "solidcraft.incremental": "{rebuilt}, {kept}.",
+  "solidcraft.rebuilt": "Rebuilt {count} parts",
+  "solidcraft.rebuiltOne": "Rebuilt 1 part",
+  "solidcraft.kept": "kept {count} as built",
+  "solidcraft.keptOne": "kept 1 as built",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft didn't build this part.",
   "solidcraft.problem.body-volume":
@@ -2092,6 +2106,10 @@ const EN = {
   "solidcraft.problem.below-floor":
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
+  "solidcraft.problem.pin-tight":
+    "{pin} is larger than its hole in {part}: it reaches {length} mm into the material around it. Make the hole as large as {pin}.",
+  "solidcraft.problem.pin-loose":
+    "{pin} fills only {share} % of its hole in {part}: it turns loose or doesn't grip. Give the hole the shape and the size of {pin}.",
   "solidcraft.problem.mark-upside-down":
     "{part}: engravings stand on their heads ({marks}): the wall is turned upside down.",
   "solidcraft.problem.mark-sideways":
@@ -2176,6 +2194,25 @@ const EN = {
   "laser.cutHint":
     "Shapes printed on paper: scan the sheet at the C1, then this fetches the scan and draws a cut line around each shape, 1.5 mm away, in one step.",
   "laser.cut": "Cut around print",
+  "laser.cutPrint": "Cut around print",
+  "laser.tipCutPrint":
+    "Draw a cut line around each shape printed on the material in the photo",
+  "laser.cutPrintHint":
+    "Material printed before, such as on the O1: lay it on the bed and take a photo or a detail photo, then this draws a cut line around each printed shape, 1.5 mm away, where the photo shows it, in one step. A hole or a holder that is lighter than the material is no print.",
+  "laser.cuttingPrint": "Finding the print on the photo …",
+  "laser.cutPrintDone":
+    "{count} cut line(s) around the print, on the layer that cuts. Leave the material on the bed as it was photographed.",
+  "laser.cutPrintNone":
+    "Nothing on the photo is printed clearly darker or more colourful than the material.",
+  "laser.problemNoPhoto":
+    "The drawing has no photo of the X1's bed under it: take a photo or a detail photo first.",
+  "laser.o1Cut": "Cut around print",
+  "laser.tipO1Cut":
+    "Fetch the scan from xTool Studio and draw a cut line around each printed shape",
+  "laser.o1CutHint":
+    "What the O1 printed: scan the board in xTool Studio, then this fetches the scan and draws a cut line around each printed shape, 1.5 mm away, in one step. The O1 cuts nothing: a laser or the C1 cuts the lines.",
+  "laser.o1CutDone":
+    "{count} cut line(s) around the print, on the layer that cuts, where the scan shows it on the board.",
   "laser.cutting": "Fetching the scan and finding the print …",
   "laser.cutDone":
     "{count} cut line(s) around the print, on the layer that cuts. Leave the sheet on the mat as it was scanned.",
@@ -3278,7 +3315,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.read_from_solidcraft": "Aus SolidCraft zurücklesen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
-  "chat.tool.cut_scan": "Um den Druck des Scans schneiden",
+  "chat.tool.cut_scan": "Um den Druck auf Scan oder Foto schneiden",
   "chat.tool.set_bed_photo":
     "Foto/Scan ein- oder ausblenden, behalten oder entfernen",
   "chat.tool.add_test_cross": "Testkreuz hinzufügen",
@@ -3609,6 +3646,7 @@ const DE: Record<MessageKey, string> = {
     "Druckt die Auswahl und schneidet ihre Kontur im Abstand, für den C1 oder einen Drucker mit Passermarken",
   "sticker.layer": "Schnitt",
   "scanCut.title": "Scan-Schnitt",
+  "photoCut.title": "Foto-Schnitt",
   "bed.holderName": "Halter",
   "bed.outlineName": "Umriss Stück",
   "scanCut.line": "Linie",
@@ -3794,6 +3832,12 @@ const DE: Record<MessageKey, string> = {
     "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
   "check.too-fine":
     "{count} Teil(e) zum Schneiden haben Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
+  "check.thin-web":
+    "{count} Steg(e) zwischen den Schnitten eines Teils sind schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: Sie brechen oder brennen durch.",
+  "check.pin-tight":
+    "{count} Bohrung(en) sind kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
+  "check.pin-loose":
+    "{count} Bohrung(en) füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
   "check.reserved":
     "{count} Objekt(e) liegen auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
   "check.overlap": "{count} Teil(e) liegen übereinander.",
@@ -5031,6 +5075,13 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
   "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",
+  "solidcraft.built": "{count} Teile in SolidCraft gebaut.",
+  "solidcraft.builtOne": "1 Teil in SolidCraft gebaut.",
+  "solidcraft.incremental": "{rebuilt}, {kept}.",
+  "solidcraft.rebuilt": "{count} Teile neu gebaut",
+  "solidcraft.rebuiltOne": "1 Teil neu gebaut",
+  "solidcraft.kept": "{count} unverändert übernommen",
+  "solidcraft.keptOne": "1 unverändert übernommen",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft hat dieses Teil nicht gebaut.",
   "solidcraft.problem.body-volume":
@@ -5073,6 +5124,10 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
+  "solidcraft.problem.pin-tight":
+    "{pin} ist größer als sein Loch in {part}: Es ragt {length} mm ins Material darum. Mach das Loch so groß wie {pin}.",
+  "solidcraft.problem.pin-loose":
+    "{pin} füllt nur {share} % seines Lochs in {part}: Es dreht sich lose oder greift nicht. Gib dem Loch die Form und die Größe von {pin}.",
   "solidcraft.problem.mark-upside-down":
     "{part}: Gravuren stehen auf dem Kopf ({marks}): Die Wand ist verkehrt herum eingebaut.",
   "solidcraft.problem.mark-sideways":
@@ -5157,6 +5212,25 @@ const DE: Record<MessageKey, string> = {
   "laser.cutHint":
     "Auf Papier gedruckte Formen: Scanne den Bogen am C1, dann holt dies den Scan und zieht um jede Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt.",
   "laser.cut": "Druck ausschneiden",
+  "laser.cutPrint": "Druck ausschneiden",
+  "laser.tipCutPrint":
+    "Um jede gedruckte Form auf dem Material im Foto eine Schnittlinie ziehen",
+  "laser.cutPrintHint":
+    "Zuvor bedrucktes Material, etwa vom O1: Leg es aufs Bett und mach ein Foto oder ein Detailfoto, dann zieht dies um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, dort, wo das Foto sie zeigt, in einem Schritt. Ein Loch oder ein Halter, der heller als das Material ist, ist kein Druck.",
+  "laser.cuttingPrint": "Suche den Druck auf dem Foto …",
+  "laser.cutPrintDone":
+    "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett, wie es fotografiert wurde.",
+  "laser.cutPrintNone":
+    "Nichts auf dem Foto ist deutlich dunkler oder bunter als das Material gedruckt.",
+  "laser.problemNoPhoto":
+    "Unter der Zeichnung liegt kein Foto vom Bett des X1: Mach zuerst ein Foto oder ein Detailfoto.",
+  "laser.o1Cut": "Druck ausschneiden",
+  "laser.tipO1Cut":
+    "Den Scan aus xTool Studio holen und um jede gedruckte Form eine Schnittlinie ziehen",
+  "laser.o1CutHint":
+    "Was der O1 gedruckt hat: Scanne die Platte in xTool Studio, dann holt dies den Scan und zieht um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt. Der O1 schneidet nichts: Ein Laser oder der C1 schneidet die Linien.",
+  "laser.o1CutDone":
+    "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet, dort, wo der Scan ihn auf der Platte zeigt.",
   "laser.cutting": "Hole den Scan und suche den Druck …",
   "laser.cutDone":
     "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass den Bogen so auf der Matte, wie er gescannt wurde.",

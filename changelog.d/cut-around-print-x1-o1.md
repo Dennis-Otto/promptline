@@ -1,0 +1,3 @@
+### Features
+
+- **Cut around print on the X1's photo and the O1's scan.** Material printed before, such as on the O1, gets a cut line around each printed shape where it lies: *Cut around print* in the sheet of the X1 works on the photo of the bed or the detail photo under the drawing, and the one in the sheet of the O1 fetches the last scan of its board from xTool Studio and cuts in the same step. The photo lies in mm on the bed by the calibration of the camera, so the lines lie on the print; a hole that shows the honeycomb, or a white magnet, is no print. The chat's `cut_scan` takes `from`: `c1`, `o1` or `photo`, and picks the X1's photo or the O1's scan by itself where the drawing has one.

@@ -27,6 +27,7 @@ import {
   type Group,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import { KERF_WIDEST, webWidth } from "../src/shared/document/web.ts";
 
 const HINGE = MECHANISM_DEFAULTS["pin-hinge"];
 const LATCH = MECHANISM_DEFAULTS.latch;
@@ -79,10 +80,13 @@ function members(document: Document, group: string): DrawObject[] {
 }
 
 describe("the webs and the numbers of a mechanism", () => {
-  it("keeps three quarters of the material round a hole, a little less between slits", () => {
-    assert.equal(minWeb(1), 1.5);
-    assert.equal(minWeb(3), 2.3);
-    assert.equal(minWeb(10), 7.5);
+  it("keeps the web that the check asks for round a hole, with the widest kerf, a little less between slits", () => {
+    // 80 % of the thickness, at least 1.5 mm, and the widest kerf of the materials.
+    assert.equal(KERF_WIDEST, 0.2);
+    assert.equal(minWeb(1), 1.7);
+    assert.equal(minWeb(3), 2.6);
+    assert.equal(minWeb(10), 8.2);
+    assert.equal(minWeb(3), webWidth(3, KERF_WIDEST));
     assert.equal(flexWeb(1), 1);
     assert.equal(flexWeb(3), 1.2);
     assert.equal(flexWeb(5), 2);
@@ -104,14 +108,14 @@ describe("the webs and the numbers of a mechanism", () => {
     assert.deepEqual(mechanismDefaults("latch", 20), {
       kind: "latch",
       thickness: 20,
-      width: 30,
-      length: 70,
+      width: 32.4,
+      length: 72.4,
       travel: 20,
     });
     assert.deepEqual(mechanismDefaults("number-lock", 3), LOCK);
     assert.equal(
       (mechanismDefaults("number-lock", 10) as { diameter: number }).diameter,
-      59,
+      60,
     );
     assert.deepEqual(mechanismDefaults("pin-hinge", 4), {
       ...HINGE,
@@ -184,15 +188,15 @@ describe("the webs and the numbers of a mechanism", () => {
       ],
       [
         { ...HINGE, radius: 3 },
-        "The knuckles leave 0.77 mm round the pin hole, less than the 2.3 mm that 3 mm material keeps whole: a radius of 4.6 mm at least.",
+        "The knuckles leave 0.77 mm round the pin hole, less than the 2.6 mm that 3 mm material keeps whole: a radius of 4.9 mm at least.",
       ],
       [
         { ...HINGE, pin: 6, radius: 4 },
-        "The knuckles leave 0.9 mm round the pin hole, less than the 2.3 mm that 3 mm material keeps whole: a radius of 5.4 mm at least.",
+        "The knuckles leave 0.9 mm round the pin hole, less than the 2.6 mm that 3 mm material keeps whole: a radius of 5.7 mm at least.",
       ],
       [
         { ...HINGE, pin: 9, radius: 4 },
-        "The knuckles leave 0 mm round the pin hole, less than the 2.3 mm that 3 mm material keeps whole: a radius of 6.9 mm at least.",
+        "The knuckles leave 0 mm round the pin hole, less than the 2.6 mm that 3 mm material keeps whole: a radius of 7.2 mm at least.",
       ],
       [
         { ...LATCH, width: 0 },
@@ -200,7 +204,7 @@ describe("the webs and the numbers of a mechanism", () => {
       ],
       [
         { ...LATCH, width: 4 },
-        "The bolt of 4 mm is narrower than the 4.6 mm that 3 mm material keeps whole: a width of 4.6 mm at least.",
+        "The bolt of 4 mm is narrower than the 5.2 mm that 3 mm material keeps whole: a width of 5.2 mm at least.",
       ],
       [
         { ...LATCH, travel: 2 },
@@ -208,7 +212,7 @@ describe("the webs and the numbers of a mechanism", () => {
       ],
       [
         { ...LATCH, length: 20 },
-        "The bolt of 20 mm leaves less than the 2.3 mm that 3 mm material keeps whole at the ends of the slot of its knob: a length of 21.6 mm at least.",
+        "The bolt of 20 mm leaves less than the 2.6 mm that 3 mm material keeps whole at the ends of the slot of its knob: a length of 22.2 mm at least.",
       ],
       [{ ...LOCK, code: "12a" }, "The code of a number lock is 1 to 6 digits."],
       [{ ...LOCK, code: 123 }, "The code of a number lock is 1 to 6 digits."],
@@ -222,7 +226,7 @@ describe("the webs and the numbers of a mechanism", () => {
       ],
       [
         { ...LOCK, diameter: 20.5 },
-        "The discs of 20.5 mm leave 0.9 mm for their digits, less than the 2 mm that the laser scores readably: a diameter of 25 mm at least.",
+        "The discs of 20.5 mm leave 0.7 mm for their digits, less than the 2 mm that the laser scores readably: a diameter of 25 mm at least.",
       ],
       [
         { ...LOCK, diameter: 10 },
@@ -233,16 +237,16 @@ describe("the webs and the numbers of a mechanism", () => {
       assert.equal(mechanismProblem(raw), message, JSON.stringify(raw));
     }
     // What works just so.
-    assert.equal(mechanismProblem({ ...HINGE, radius: 4.6 }), null);
+    assert.equal(mechanismProblem({ ...HINGE, radius: 4.9 }), null);
     assert.equal(
-      mechanismProblem({ ...LATCH, width: 4.6, length: 21.6 }),
+      mechanismProblem({ ...LATCH, width: 5.2, length: 22.2 }),
       null,
     );
     assert.equal(mechanismProblem({ ...LOCK, diameter: 25, kerf: 0 }), null);
     assert.throws(
       () => mechanismParts({ ...HINGE, radius: 3 }),
       (error) =>
-        error instanceof RangeError && /4\.6 mm at least/.test(error.message),
+        error instanceof RangeError && /4\.9 mm at least/.test(error.message),
     );
     assert.throws(() => mechanismFits({ ...LOCK, code: "" }), RangeError);
   });
@@ -260,9 +264,9 @@ describe("the parts of a pin hinge", () => {
         pivot,
       ]),
       [
-        ["lid-knuckle", "knuckle 1", 21.4, 9.2, [16.8, 4.6]],
-        ["body-knuckle", "knuckle 2", 21.4, 9.2, [16.8, 4.6]],
-        ["lid-knuckle", "knuckle 3", 21.4, 9.2, [16.8, 4.6]],
+        ["lid-knuckle", "knuckle 1", 22.6, 9.8, [17.7, 4.9]],
+        ["body-knuckle", "knuckle 2", 22.6, 9.8, [17.7, 4.9]],
+        ["lid-knuckle", "knuckle 3", 22.6, 9.8, [17.7, 4.9]],
         ["pin", "pin", 11.2, 3, [5.6, 1.5]],
       ],
     );
@@ -270,17 +274,17 @@ describe("the parts of a pin hinge", () => {
     // the box's hold it in a square as thick as the material.
     assert.equal(
       parts[0]?.d,
-      "M0 0 L16.8 0 A4.6 4.6 0 0 1 21.4 4.6 A4.6 4.6 0 0 1 16.8 9.2 L0 9.2 Z " +
-        "M19.025 4.6 A2.225 2.225 0 0 1 16.8 6.825 A2.225 2.225 0 0 1 14.575 4.6 A2.225 2.225 0 0 1 16.8 2.375 A2.225 2.225 0 0 1 19.025 4.6 Z",
+      "M0 0 L17.7 0 A4.9 4.9 0 0 1 22.6 4.9 A4.9 4.9 0 0 1 17.7 9.8 L0 9.8 Z " +
+        "M19.925 4.9 A2.225 2.225 0 0 1 17.7 7.125 A2.225 2.225 0 0 1 15.475 4.9 A2.225 2.225 0 0 1 17.7 2.675 A2.225 2.225 0 0 1 19.925 4.9 Z",
     );
     assert.equal(
       parts[1]?.d,
-      "M0 0 L16.8 0 A4.6 4.6 0 0 1 21.4 4.6 A4.6 4.6 0 0 1 16.8 9.2 L0 9.2 Z M15.3 3.1 L18.3 3.1 L18.3 6.1 L15.3 6.1 Z",
+      "M0 0 L17.7 0 A4.9 4.9 0 0 1 22.6 4.9 A4.9 4.9 0 0 1 17.7 9.8 L0 9.8 Z M16.2 3.4 L19.2 3.4 L19.2 6.4 L16.2 6.4 Z",
     );
     assert.equal(parts[3]?.d, "M0 0 L11.2 0 L11.2 3 L0 3 Z");
     assert.equal(parts[0]?.marks, undefined);
     // The web round the hole is the least that 3 mm material keeps.
-    assert.ok(4.6 - 4.45 / 2 >= minWeb(3));
+    assert.ok(4.9 - 4.45 / 2 >= minWeb(3));
   });
 
   it("take a bought round pin without a pin of their own, and make up for the kerf", () => {
@@ -290,8 +294,8 @@ describe("the parts of a pin hinge", () => {
       ["lid-knuckle", "body-knuckle"],
     );
     // The lid's hole is the pin and its play, the box's as wide as the pin.
-    assert.match(bought[0]?.d ?? "", / M18\.3 4\.4 A2\.1 2\.1 /);
-    assert.match(bought[1]?.d ?? "", / M18\.2 4\.4 A2 2 /);
+    assert.match(bought[0]?.d ?? "", / M19\.2 4\.7 A2\.1 2\.1 /);
+    assert.match(bought[1]?.d ?? "", / M19\.1 4\.7 A2 2 /);
     const kerf = mechanismParts({ ...HINGE, kerf: 0.2, radius: 5 });
     assert.deepEqual(
       [kerf[0]?.width, kerf[0]?.height, kerf[0]?.pivot],
@@ -346,12 +350,12 @@ describe("the parts of a latch", () => {
       "M0 0 L15.2 0 L15.2 16.2 L0 16.2 L0 13.2 L12.2 13.2 L12.2 3 L0 3 Z",
     );
     // A narrow bolt has a knob as wide as the material.
-    const narrow = mechanismParts({ ...LATCH, width: 5, kerf: 0.2 });
+    const narrow = mechanismParts({ ...LATCH, width: 5.2, kerf: 0.2 });
     assert.deepEqual(
       [narrow[3]?.width, narrow[0]?.d],
       [
         3.2,
-        "M0 0 L53.2 0 L53.2 3.2 L3.2 3.2 L3.2 8.2 L53.2 8.2 L53.2 11.4 L0 11.4 Z",
+        "M0 0 L53.2 0 L53.2 3.2 L3.2 3.2 L3.2 8.4 L53.2 8.4 L53.2 11.6 L0 11.6 Z",
       ],
     );
   });
@@ -372,10 +376,10 @@ describe("the parts of a number lock", () => {
         ["disc", "disc 1", 30, 30, [15, 15]],
         ["disc", "disc 2", 30, 30, [15, 15]],
         ["disc", "disc 3", 30, 30, [15, 15]],
-        ["washer", "washer 1", 9, 9, [4.5, 4.5]],
-        ["washer", "washer 2", 9, 9, [4.5, 4.5]],
-        ["washer", "washer 3", 9, 9, [4.5, 4.5]],
-        ["washer", "washer 4", 9, 9, [4.5, 4.5]],
+        ["washer", "washer 1", 9.6, 9.6, [4.8, 4.8]],
+        ["washer", "washer 2", 9.6, 9.6, [4.8, 4.8]],
+        ["washer", "washer 3", 9.6, 9.6, [4.8, 4.8]],
+        ["washer", "washer 4", 9.6, 9.6, [4.8, 4.8]],
         ["side", "side 1", 36, 40, [18, 24]],
         ["side", "side 2", 36, 40, [18, 24]],
         ["axle", "axle", 27.8, 3, [13.9, 1.5]],
@@ -402,7 +406,10 @@ describe("the parts of a number lock", () => {
     }
     assert.equal(parts[4]?.marks, undefined);
     // The washers and the side plates hold on the axle in square holes.
-    assert.match(parts[3]?.d ?? "", / M3 3 L6 3 L6 6 L3 6 Z$/);
+    assert.match(
+      parts[3]?.d ?? "",
+      / M3\.3 3\.3 L6\.3 3\.3 L6\.3 6\.3 L3\.3 6\.3 Z$/,
+    );
     assert.match(
       parts[7]?.d ?? "",
       / M16\.5 22\.5 L19\.5 22\.5 L19\.5 25\.5 L16\.5 25\.5 Z M16\.4 3 L19\.6 3 L19\.6 12 L16\.4 12 Z$/,
@@ -527,10 +534,10 @@ describe("a mechanism on the canvas", () => {
         [80, 20],
         [80, 20],
         [115, 20],
-        [129, 20],
-        [143, 20],
-        [157, 20],
-        [171, 20],
+        [129.6, 20],
+        [144.2, 20],
+        [158.8, 20],
+        [173.4, 20],
         [10, 65],
         [51, 65],
         [83.8, 65],
@@ -769,8 +776,8 @@ describe("a living hinge by its bend", () => {
         type: "hinge",
         width: 18.0642,
         height: 44,
-        slit: 13.1333,
-        bridge: 2.3,
+        slit: 12.9333,
+        bridge: 2.6,
         spacing: 1.2,
       },
       flex: 18.0642,
@@ -781,11 +788,11 @@ describe("a living hinge by its bend", () => {
       thickness: 3,
       radius: 3,
       angle: 180,
-      across: 18.5,
+      across: 19,
       spacing: 2,
-      bridge: 2.5,
+      bridge: 2.6,
     });
-    assert.equal(narrow.generator.slit, 5);
+    assert.equal(narrow.generator.slit, 5.2);
     assert.equal(narrow.margin, 3);
     const wide = livingHinge({
       thickness: 3,
@@ -793,8 +800,8 @@ describe("a living hinge by its bend", () => {
       angle: 45,
       across: 200,
     });
-    assert.equal(wide.generator.slit, 19.5111);
-    assert.ok(generatorPath(wide.generator).startsWith("M0 0 L0 19.5111 "));
+    assert.equal(wide.generator.slit, 19.2444);
+    assert.ok(generatorPath(wide.generator).startsWith("M0 0 L0 19.2444 "));
   });
 
   it("refuses a bend that the material doesn't take, and webs that break, with the least that works", () => {
@@ -821,11 +828,11 @@ describe("a living hinge by its bend", () => {
       ],
       [
         { thickness: 3, radius: 10, angle: 90, across: 50, bridge: 1 },
-        "The bridges of 1 mm are thinner than the 2.3 mm that 3 mm material keeps whole: bridges of 2.3 mm at least.",
+        "The bridges of 1 mm are thinner than the 2.6 mm that 3 mm material keeps whole: bridges of 2.6 mm at least.",
       ],
       [
         { thickness: 3, radius: 10, angle: 90, across: 15 },
-        "The part is 15 mm across the bend, less than the 17.5 mm that two slits in a column, their bridge and the edges take: 17.5 mm across at least.",
+        "The part is 15 mm across the bend, less than the 19 mm that two slits in a column, their bridge and the edges take: 19 mm across at least.",
       ],
       [
         { thickness: 3, radius: 1000, angle: 360, across: 2000 },

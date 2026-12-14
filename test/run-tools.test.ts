@@ -588,7 +588,7 @@ describe("run_tools", () => {
     );
     await refused(
       [{ tool: "cut_scan" }],
-      /it fetches the scan of the user's C1/,
+      /it may fetch the last scan of the user's C1 or O1/,
     );
     await refused(
       [

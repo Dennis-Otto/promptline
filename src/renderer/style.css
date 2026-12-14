@@ -3847,6 +3847,28 @@ body.resizing-sidebar {
   display: none;
 }
 
+/* What a build in SolidCraft did, such as the parts it built anew and those it kept: a
+   capsule above the canvas in the place and the look of the bar of a nesting, for a while. */
+#solid-built {
+  position: absolute;
+  top: 36px;
+  left: 50%;
+  z-index: 5;
+  max-width: min(560px, calc(100% - 24px));
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: white;
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#solid-built[hidden] {
+  display: none;
+}
+
 /* How a depth map comes along, in the place and the look of the bar of a nesting: the
    download of the model with a bar, then the map with the button that makes it the
    other way. The bar takes clicks only on its buttons. */

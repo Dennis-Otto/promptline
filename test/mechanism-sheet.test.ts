@@ -61,7 +61,7 @@ describe("the sheet of a hinge or a lock", () => {
     for (const [name, value] of [
       ["thickness", "10"],
       ["kerf", "0.1"],
-      ["width", "15"],
+      ["width", "16.4"],
       ["length", "50"],
       ["travel", "12"],
     ]) {
@@ -235,7 +235,7 @@ describe("the sheet of a hinge or a lock", () => {
     );
     assert.equal(
       readMechanismSheet({ ...hinge, radius: "3" }),
-      "The knuckles leave 0.77 mm round the pin hole, less than the 2.3 mm that 3 mm material keeps whole: a radius of 4.6 mm at least.",
+      "The knuckles leave 0.77 mm round the pin hole, less than the 2.6 mm that 3 mm material keeps whole: a radius of 4.9 mm at least.",
     );
     assert.equal(
       readMechanismSheet({
