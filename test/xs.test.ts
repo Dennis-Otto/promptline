@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -20,7 +19,7 @@ import {
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, DEFAULT_STYLE } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
-import { movedBy, plateLeft } from "../src/shared/document/plates.ts";
+import { movedBy, plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 
@@ -711,6 +710,34 @@ describe("xTool Studio", () => {
     // A program on its own, which goes on without Promptline.
     launchDetached(process.execPath, ["-e", ""]);
   });
+
+  it("gives the file of a test to its stand-in, a line each, and starts no xTool Studio", () => {
+    const launched: string[] = [];
+    const standIn = path.join(
+      mkdtempSync(path.join(tmpdir(), "promptline-xtool-stand-in-")),
+      "opened.txt",
+    );
+    const env = {
+      LOCALAPPDATA: "C:\\L",
+      PROMPTLINE_XTOOL_STAND_IN: standIn,
+    };
+    for (const file of ["C:\\a.xs", "C:\\a (2).xs"]) {
+      assert.equal(
+        openInXtool(
+          file,
+          "win32",
+          env,
+          () => true,
+          (program) => {
+            launched.push(program);
+          },
+        ),
+        null,
+      );
+    }
+    assert.deepEqual(launched, []);
+    assert.equal(readFileSync(standIn, "utf8"), "C:\\a.xs\nC:\\a (2).xs\n");
+  });
 });
 
 describe("the button Open in xTool Studio", () => {
@@ -762,7 +789,7 @@ describe("the button Open in xTool Studio", () => {
     ]);
     // Saved, it asks no more; the same design opens its file again, of which it said
     // what it lacks already.
-    assert.equal(await project.openInXtool(), true);
+    assert.deepEqual(await project.openInXtool(), { tab: "Box" });
     assert.equal(asked.length, 2);
     assert.deepEqual(opened, [
       path.join(folder, "Box.xs"),
@@ -775,18 +802,17 @@ describe("the button Open in xTool Studio", () => {
     Object.assign(fake as object, { save: async () => null });
     const opened: string[] = [];
     const project = opening(new History(onX1()), fake, opened);
-    assert.equal(await project.openInXtool(), false);
+    assert.equal(await project.openInXtool(), null);
     assert.deepEqual(opened, []);
     assert.deepEqual(asked, []);
   });
 
-  it("takes the place of its own file, never of one changed since, which keeps its name", async () => {
+  it("opens a new state in a new file, as xTool Studio only shows the tab of a file that it has open, and keeps the files before", async () => {
     const { fake, folder } = dialogs();
     const opened: string[] = [];
     const history = new History(welcomeDocument());
     const project = opening(history, fake, opened);
-    const own = path.join(folder, "Box.xs");
-    const next = path.join(folder, "Box (2).xs");
+    const file = (tab: string) => path.join(folder, `${tab}.xs`);
     const nudge = () =>
       history.commit({
         label: "Move",
@@ -798,49 +824,129 @@ describe("the button Open in xTool Studio", () => {
           0,
         ),
       });
-    assert.equal(await project.openInXtool(), true);
-    assert.equal(await project.openInXtool(), true);
-    assert.deepEqual(opened, [own, own]);
+    assert.deepEqual(await project.openInXtool(), { tab: "Box" });
+    // The same design opens its file again, whose tab xTool Studio brings to the front.
+    assert.deepEqual(await project.openInXtool(), { tab: "Box" });
+    assert.deepEqual(opened, [file("Box"), file("Box")]);
     // xTool Studio saved the file: the same design opens it again, as it was left,
     // rather than a copy each time.
-    writeFileSync(own, "changed in xTool Studio");
-    assert.equal(await project.openInXtool(), true);
-    assert.equal(opened.at(-1), own);
-    assert.equal(readFileSync(own, "utf8"), "changed in xTool Studio");
-    // A changed design: the changed file stays, and the next takes a number.
+    writeFileSync(file("Box"), "changed in xTool Studio");
+    assert.deepEqual(await project.openInXtool(), { tab: "Box" });
+    assert.equal(opened.at(-1), file("Box"));
+    // A changed design goes into a new file, which xTool Studio opens in a new tab
+    // beside the tab of the state before; the file of that tab stays as it is.
     nudge();
-    assert.equal(await project.openInXtool(), true);
-    assert.equal(readFileSync(own, "utf8"), "changed in xTool Studio");
-    assert.equal(opened.at(-1), next);
-    // The numbered one is its own now, which the next design takes the place of.
+    assert.deepEqual(await project.openInXtool(), {
+      tab: "Box (2)",
+      earlier: "Box",
+    });
+    assert.equal(opened.at(-1), file("Box (2)"));
+    assert.equal(readFileSync(file("Box"), "utf8"), "changed in xTool Studio");
+    const second = readFileSync(file("Box (2)"));
+    // Changed again, the next number: never in the place of a file that a tab may show.
     nudge();
-    assert.equal(await project.openInXtool(), true);
-    assert.equal(opened.at(-1), next);
-    // The file of a design that is gone is written anew.
-    rmSync(next);
-    assert.equal(await project.openInXtool(), true);
-    assert.equal(opened.at(-1), next);
-    assert.ok(existsSync(next));
+    assert.deepEqual(await project.openInXtool(), {
+      tab: "Box (3)",
+      earlier: "Box (2)",
+    });
+    assert.deepEqual(readFileSync(file("Box (2)")), second);
+    // Back to the state before: its file and its tab again, and the next new state
+    // names that tab as the one before.
+    history.undo();
+    assert.deepEqual(await project.openInXtool(), { tab: "Box (2)" });
+    history.redo();
+    assert.deepEqual(await project.openInXtool(), { tab: "Box (3)" });
+    history.undo();
+    assert.deepEqual(await project.openInXtool(), { tab: "Box (2)" });
+    // A file that is gone: its design goes into a new file, never into its path, which
+    // a tab of xTool Studio may still show.
+    rmSync(file("Box (2)"));
+    assert.deepEqual(await project.openInXtool(), {
+      tab: "Box (4)",
+      earlier: "Box (2)",
+    });
+    assert.ok(!existsSync(file("Box (2)")));
+    // The list of the files, kept for the next start, knows the design of each: a new
+    // project of the same file opens the file of its design again.
+    const restarted = opening(history, fake, opened);
+    restarted.written = project.written;
+    await restarted.saveAs();
+    assert.deepEqual(await restarted.openInXtool(), { tab: "Box (4)" });
     // Objects alone go into a file named after the first, and how many more.
     const [first, beside] = Object.keys(history.document.objects) as [
       string,
       string,
     ];
     const name = (id: string) => history.document.objects[id]?.name;
-    assert.equal(await project.openInXtool(undefined, [first]), true);
-    assert.equal(opened.at(-1), path.join(folder, `Box – ${name(first)}.xs`));
-    assert.equal(await project.openInXtool(undefined, [first, beside]), true);
-    assert.equal(
-      opened.at(-1),
-      path.join(folder, `Box – ${name(first)} +1.xs`),
-    );
+    assert.deepEqual(await project.openInXtool(undefined, [first]), {
+      tab: `Box – ${name(first)}`,
+    });
+    assert.deepEqual(await project.openInXtool(undefined, [first, beside]), {
+      tab: `Box – ${name(first)} +1`,
+    });
     // A file that Promptline didn't write, such as one there before, stays too.
     const other = dialogs("Other");
     writeFileSync(path.join(other.folder, "Other.xs"), "the user's");
     const theirs: string[] = [];
-    const second = opening(new History(welcomeDocument()), other.fake, theirs);
-    assert.equal(await second.openInXtool(), true);
+    const third = opening(new History(welcomeDocument()), other.fake, theirs);
+    assert.deepEqual(await third.openInXtool(), { tab: "Other (2)" });
     assert.deepEqual(theirs, [path.join(other.folder, "Other (2).xs")]);
+    assert.equal(
+      readFileSync(path.join(other.folder, "Other.xs"), "utf8"),
+      "the user's",
+    );
+  });
+
+  it("opens each new state of a plate in a new tab on every machine, a front and a back too", async () => {
+    const { fake, folder } = dialogs();
+    const start = welcomeDocument();
+    const [front, back, print, cutter] = Object.keys(start.objects) as [
+      string,
+      string,
+      string,
+      string,
+    ];
+    // The X1 engraves both sides of the first plate; the O1 prints the third, the C1
+    // cuts the fourth.
+    const plated = applyAll(start, [
+      {
+        type: "set-plates",
+        plates: 4,
+        machines: ["", "", "o1", "c1"],
+        backs: [{ plate: 1, flip: "sideways", align: "frame" }],
+      },
+    ]).document;
+    const drawing = applyAll(plated, [
+      ...[back, print, cutter].flatMap((id, at) =>
+        movedBy(
+          plated,
+          [id],
+          plateLeft(plated, at + 1),
+          plateTop(plated, at + 1),
+        ),
+      ),
+    ]).document;
+    const history = new History(drawing);
+    const opened: string[] = [];
+    const project = opening(history, fake, opened);
+    for (const [at, id] of [front, back, print, cutter].entries()) {
+      const first = await project.openInXtool(at);
+      assert.ok(
+        first && !first.earlier,
+        `plate ${at + 1} opened ${JSON.stringify(first)}`,
+      );
+      history.commit({
+        label: "Move",
+        author: { kind: "user" },
+        operations: movedBy(history.document, [id], 0, 1),
+      });
+      assert.deepEqual(await project.openInXtool(at), {
+        tab: `${first.tab} (2)`,
+        earlier: first.tab,
+      });
+      assert.ok(existsSync(path.join(folder, `${first.tab}.xs`)));
+    }
+    assert.equal(new Set(opened).size, 8);
   });
 
   it("opens a plate of a drawing of several alone, and saves a file for each that holds something", async () => {
@@ -859,7 +965,9 @@ describe("the button Open in xTool Studio", () => {
     const opened: string[] = [];
     const project = opening(new History(drawing), fake, opened);
     assert.equal(project.plate, 0);
-    assert.equal(await project.openInXtool(1), true);
+    assert.deepEqual(await project.openInXtool(1), {
+      tab: "Box – plate 2 of 3",
+    });
     assert.equal(project.plate, 1);
     assert.equal(opened[0], path.join(folder, "Box – plate 2 of 3.xs"));
     // The menu opens the plate that the window shows.
@@ -906,7 +1014,9 @@ describe("the button Open in xTool Studio", () => {
     ]).document;
     const opened: string[] = [];
     const project = opening(new History(drawing), fake, opened);
-    assert.equal(await project.openInXtool(1), true);
+    assert.deepEqual(await project.openInXtool(1), {
+      tab: "Box – plate 2 of 3 – Oak_Ash",
+    });
     assert.equal(
       opened[0],
       path.join(folder, "Box – plate 2 of 3 – Oak_Ash.xs"),
@@ -934,19 +1044,18 @@ describe("the button Open in xTool Studio", () => {
     const missing = dialogs();
     assert.equal(
       await new Project(plain(), missing.fake, "0.1.0", () => {}).openInXtool(),
-      false,
+      null,
     );
     assert.match(
       missing.asked[1] as string,
       /^failed The drawing couldn't be opened in xTool Studio\. xTool Studio isn't available here\./,
     );
-    // A folder where the file should be.
+    // The folder of the project gone since it was saved.
     const unwritable = dialogs();
-    mkdirSync(path.join(unwritable.folder, "Box.xs"));
-    assert.equal(
-      await opening(plain(), unwritable.fake, []).openInXtool(),
-      false,
-    );
+    const gone = opening(plain(), unwritable.fake, []);
+    assert.ok(await gone.saveAs());
+    rmSync(unwritable.folder, { recursive: true });
+    assert.equal(await gone.openInXtool(), null);
     assert.match(unwritable.asked[1] as string, /^failed The drawing couldn't/);
     // A layer with a kerf, which the window makes up for, or can't.
     const kerfed = () =>
@@ -968,13 +1077,13 @@ describe("the button Open in xTool Studio", () => {
         async () => ({ unavailable: "no window" }),
         () => null,
       ).openInXtool(),
-      false,
+      null,
     );
     assert.deepEqual(noWindow.asked.slice(1), [
       "failed The drawing couldn't be opened in xTool Studio. no window",
     ]);
     const window = dialogs();
-    assert.equal(
+    assert.deepEqual(
       await new Project(
         kerfed(),
         window.fake,
@@ -986,7 +1095,7 @@ describe("the button Open in xTool Studio", () => {
         async (document) => document,
         () => null,
       ).openInXtool(),
-      true,
+      { tab: "Box" },
     );
   });
 });

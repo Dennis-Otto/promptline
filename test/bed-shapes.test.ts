@@ -762,7 +762,7 @@ describe("the tools of the chat", () => {
       changed: () => {},
       openInXtool: async (plate) => {
         opened.push(plate);
-        return true;
+        return { tab: "Lid" };
       },
     };
     await assert.rejects(
@@ -793,6 +793,7 @@ describe("the tools of the chat", () => {
       opened: true,
       plate: 1,
       plates: 1,
+      tab: "Lid",
     });
     assert.deepEqual(opened, [0]);
   });

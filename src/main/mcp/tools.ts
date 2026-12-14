@@ -554,7 +554,7 @@ import { readXtool, XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
-import type { NestLook } from "../../shared/nest-look.ts";
+import { mosaicLook, type NestLook } from "../../shared/nest-look.ts";
 import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
@@ -738,11 +738,15 @@ export interface Workspace {
     | undefined;
   /**
    * Opens a plate of the drawing, counted from 0, in xTool Studio, as the menu File
-   * does, or those objects of it alone; whether it opened. Without it, the client
-   * opens nothing.
+   * does, or those objects of it alone: the tab of xTool Studio that shows it, and the
+   * tab of the state before where this state went into a new tab; null where nothing
+   * opened. Without it, the client opens nothing.
    */
   readonly openInXtool?:
-    | ((plate: number, ids?: readonly string[]) => Promise<boolean>)
+    | ((
+        plate: number,
+        ids?: readonly string[],
+      ) => Promise<{ readonly tab: string; readonly earlier?: string } | null>)
     | undefined;
   /**
    * The plate, counted from 0, that the window shows, which a new photo of the bed lies
@@ -2223,7 +2227,7 @@ export interface BedLaser {
     area: Area | null,
     thickness: number,
     ask: (plan: MosaicPlan) => Promise<boolean>,
-    progress?: (done: number, of: number) => void,
+    progress?: (done: number, of: number, so?: BedPhoto) => void,
     height?: number,
   ): Promise<MosaicResult>;
   alignCamera(thickness: number): Promise<Alignment>;
@@ -6823,7 +6827,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time; a changed design takes the place of the file that Promptline wrote last, unless xTool Studio or the user changed that file, which stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, and which plate.",
+      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that the new state is in the new tab and that they may close the tab of the state before: note says which. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, and a note where it is a new tab beside the one of the state before.',
     input: {
       plate: z
         .number()
@@ -6883,11 +6887,18 @@ export const TOOLS: readonly Tool[] = [
       }
       await noPartsOnHolders(workspace);
       showPlateIn(workspace, at);
+      const went = await open(at, ids);
       return {
-        opened: await open(at, ids),
+        opened: went !== null,
         plate: at + 1,
         plates,
         ...(ids ? { objects: ids.length } : {}),
+        ...(went ? { tab: went.tab } : {}),
+        ...(went?.earlier
+          ? {
+              note: `xTool Studio only brings the tab of a file that it has open to the front, as it was, so this state went into a new file, which opened in a new tab, "${went.tab}". Tell the user once that the new state is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before, where it is still open.`,
+            }
+          : {}),
       };
     },
   }),
@@ -8598,7 +8609,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_detail_photo",
     title: "Take a detail photo with the close camera",
     description:
-      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 130 × 150 mm each at 8 px/mm, into one sharp detail photo, their seams blended, each made straight at the top of the material: at the heights that the red dot measured for the document (measure_height, capture_bed), else for material of the thickness given, so that what lies on it, such as an engraving, lies where it is; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the canvas, on the plate whose material it is, which the photo then lies under; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm, under the plate that the window shows (show_plate chooses it). A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 130 × 150 mm each at 8 px/mm, into one sharp detail photo, each made straight at the top of the material: at the heights that the red dot measured for the document (measure_height, capture_bed), else for material of the thickness given, so that what lies on it, such as an engraving, lies where it is. Where the photos overlap, it matches them and corrects how high the material lies and where the head stopped, so that their seams meet within some 0.2 mm; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the canvas, on the plate whose material it is, which the photo then lies under; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm, under the plate that the window shows (show_plate chooses it). A window of Promptline asks the user first, with how many stops and about how long: some 7 s a stop, 1 to 2 minutes for the whole bed. The window shows each photo where it lands, as the bed's photo under the drawing; Escape there ends it after the photo of the moment. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
     input: {
       x: mm("The left edge of the area").optional(),
       y: mm("The top edge of the area").optional(),
@@ -8651,18 +8662,50 @@ export const TOOLS: readonly Tool[] = [
             } as Area);
       // The photos lie at the heights measured for the document, as capture_bed's.
       const measured = meanHeight(document.bed?.heights);
-      const made = await laser.captureMosaic(
-        area,
-        thicknessOf(thickness, material, libraryOf(workspace)),
-        (plan) =>
-          workspace.confirmMove?.({
-            kind: "mosaic",
-            stops: plan.stops.length,
-            seconds: plan.seconds,
-          } satisfies HeadMove) ?? Promise.resolve(false),
-        undefined,
-        measured ?? undefined,
-      );
+      // The canvas shows each photo where it lands, until the detail photo lies under
+      // the drawing.
+      const show = workspace.progress;
+      let looked = false;
+      let made: MosaicResult;
+      try {
+        made = await laser.captureMosaic(
+          area,
+          thicknessOf(thickness, material, libraryOf(workspace)),
+          (plan) =>
+            workspace.confirmMove?.({
+              kind: "mosaic",
+              stops: plan.stops.length,
+              seconds: plan.seconds,
+            } satisfies HeadMove) ?? Promise.resolve(false),
+          (done, of, so) => {
+            if (so && show) {
+              looked = true;
+              show(mosaicLook(workspace.history.document, so, plate, done, of));
+            }
+          },
+          measured ?? undefined,
+        );
+        if (made.result === "taken") {
+          const { capture } = made;
+          step(workspace, "Take a detail photo", [
+            {
+              type: "set-bed",
+              bed: photographedBed(
+                workspace.history.document.bed,
+                capture.photo,
+                capture.zone,
+                workspace.history.document.bed?.heights,
+                capture.outlines,
+                plate,
+              ),
+            },
+          ]);
+        }
+      } finally {
+        if (looked) {
+          show?.(null);
+        }
+      }
       if (made.result !== "taken") {
         return {
           taken: false,
@@ -8673,19 +8716,6 @@ export const TOOLS: readonly Tool[] = [
         };
       }
       const { capture } = made;
-      step(workspace, "Take a detail photo", [
-        {
-          type: "set-bed",
-          bed: photographedBed(
-            workspace.history.document.bed,
-            capture.photo,
-            capture.zone,
-            workspace.history.document.bed?.heights,
-            capture.outlines,
-            plate,
-          ),
-        },
-      ]);
       const { photo } = capture;
       return {
         image: dataBytes(photo.src),

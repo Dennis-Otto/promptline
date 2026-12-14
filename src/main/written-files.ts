@@ -1,8 +1,9 @@
 /**
  * The files that Promptline wrote beside a project for xTool Studio, each with a digest
- * of what it wrote, so that the next one takes the place of its own file but never of a
- * file that xTool Studio or the user changed since. They live in a file of their own in
- * the user's data, as the recent projects do, since they are no choice of the user.
+ * of the design that it holds, so that the same design opens its file again, after a
+ * start too, and a new state of a design knows the file, and so the tab of xTool
+ * Studio, of the state before it. They live in a file of their own in the user's data,
+ * as the recent projects do, since they are no choice of the user.
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -12,13 +13,13 @@ export const MAX_WRITTEN = 500;
 
 /** The files written, by their paths. */
 export interface WrittenFiles {
-  /** The digest of what Promptline last wrote to the file, if it wrote it. */
-  get(file: string): string | undefined;
-  /** Notes what Promptline wrote to the file. */
-  set(file: string, digest: string): void;
+  /** Each file that Promptline wrote, with the digest of its design, the oldest first. */
+  entries(): (readonly [file: string, design: string])[];
+  /** Notes the design that Promptline wrote to the file. */
+  set(file: string, design: string): void;
 }
 
-/** The digest of the bytes of a file. */
+/** The digest of some bytes, such as those of a design. */
 export function digestOf(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -27,10 +28,10 @@ export function digestOf(bytes: Uint8Array): string {
 export function memoryWritten(): WrittenFiles {
   const files = new Map<string, string>();
   return {
-    get: (file) => files.get(file),
-    set: (file, digest) => {
+    entries: () => [...files],
+    set: (file, design) => {
       files.delete(file);
-      files.set(file, digest);
+      files.set(file, design);
     },
   };
 }
@@ -47,11 +48,11 @@ export function writtenFiles(file: string): WrittenFiles {
       files = new Map();
       try {
         const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-        for (const [path, digest] of Object.entries(
+        for (const [path, design] of Object.entries(
           typeof raw === "object" && raw !== null ? raw : {},
         )) {
-          if (typeof digest === "string") {
-            files.set(path, digest);
+          if (typeof design === "string") {
+            files.set(path, design);
           }
         }
       } catch {
@@ -61,11 +62,11 @@ export function writtenFiles(file: string): WrittenFiles {
     return files;
   };
   return {
-    get: (path) => read().get(path),
-    set: (path, digest) => {
+    entries: () => [...read()],
+    set: (path, design) => {
       const held = read();
       held.delete(path);
-      held.set(path, digest);
+      held.set(path, design);
       for (const oldest of [...held.keys()].slice(
         0,
         Math.max(0, held.size - MAX_WRITTEN),

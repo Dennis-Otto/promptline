@@ -28,6 +28,7 @@ import { documentMaterial } from "../../shared/document/look.ts";
 import { MATERIALS, type Material } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { LiveStatus } from "../../shared/live.ts";
+import { mosaicLook, type NestLook } from "../../shared/nest-look.ts";
 import type { ScanCut } from "../c1/ipc.ts";
 import type { FoundLaser } from "./discovery.ts";
 import type {
@@ -338,6 +339,8 @@ export function laserHandlers(
   library: () => readonly Material[] = () => MATERIALS,
   // The plate that the window shows, which a new photo of the bed lies under.
   shown: () => number = () => 0,
+  // Shows each window the drawing as a detail photo lays it so far; null when it ends.
+  look: (look: NestLook | null) => void = () => undefined,
 ): PhoneLaser {
   const measuring = () => confirm({ kind: "measure" });
   ipcMain.handle("laser-status", () => laser.status());
@@ -442,33 +445,47 @@ export function laserHandlers(
   );
   // The detail photo: the main process asks before the head moves, with how many stops
   // and how long; the window hears of each photo, and may cancel after the one of the
-  // moment.
+  // moment. The canvas shows each photo where it lands, until the detail photo lies
+  // under the drawing.
   ipcMain.handle("laser-capture-mosaic", (event, thickness, area) =>
     answered(async (): Promise<MosaicShot> => {
-      // Its photos lie at the heights measured for the document, as a photo's.
-      const made = await laser.captureMosaic(
-        areaIn(area),
-        thicknessIn(thickness),
-        (plan) =>
-          confirm({
-            kind: "mosaic",
-            stops: plan.stops.length,
-            seconds: plan.seconds,
-          }),
-        (done, of) => event.sender.send("laser-mosaic-progress", done, of),
-        heightOf(measuredHeights()),
-      );
-      return made.result === "taken"
-        ? {
-            result: "taken",
-            stops: made.stops,
-            ...photographed(
-              made.capture,
-              measuredHeights(),
-              "Take a detail photo",
-            ),
-          }
-        : made;
+      let looked = false;
+      try {
+        // Its photos lie at the heights measured for the document, as a photo's.
+        const made = await laser.captureMosaic(
+          areaIn(area),
+          thicknessIn(thickness),
+          (plan) =>
+            confirm({
+              kind: "mosaic",
+              stops: plan.stops.length,
+              seconds: plan.seconds,
+            }),
+          (done, of, so) => {
+            event.sender.send("laser-mosaic-progress", done, of);
+            if (so) {
+              looked = true;
+              look(mosaicLook(history.document, so, shown(), done, of, true));
+            }
+          },
+          heightOf(measuredHeights()),
+        );
+        return made.result === "taken"
+          ? {
+              result: "taken",
+              stops: made.stops,
+              ...photographed(
+                made.capture,
+                measuredHeights(),
+                "Take a detail photo",
+              ),
+            }
+          : made;
+      } finally {
+        if (looked) {
+          look(null);
+        }
+      }
     }),
   );
   ipcMain.handle("laser-cancel-mosaic", () => laser.cancelMosaic());

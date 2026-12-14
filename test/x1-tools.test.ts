@@ -29,6 +29,7 @@ import {
   type DrawObject,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import type { NestLook } from "../src/shared/nest-look.ts";
 
 const JPEG = "data:image/jpeg;base64,/9j/4AAQ";
 const PHOTO: BedPhoto = {
@@ -134,7 +135,13 @@ function fakeLaser(
       };
     },
     // Three photos where the user lets the head move; cancelled after one for 9 mm.
-    captureMosaic: async (area, thickness, ask, _progress, height) => {
+    captureMosaic: async (
+      area,
+      thickness,
+      ask,
+      progress = () => {},
+      height,
+    ) => {
       const allowed = await ask({
         area: area ?? { x: 0, y: 0, width: 615, height: 320 },
         stops: [
@@ -153,9 +160,24 @@ function fakeLaser(
       if (!allowed) {
         return { result: "declined" };
       }
+      // The detail photo so far, small, after each photo.
+      const so = {
+        src: "data:image/png;base64,AAAA",
+        x: 100,
+        y: 50,
+        width: 200,
+        height: 100,
+        taken: "2026-12-14T10:00:00.000Z",
+        camera: "near" as const,
+        thickness,
+      };
+      progress(0, 3);
+      progress(1, 3, so);
       if (thickness === 9) {
         return { result: "cancelled", done: 1, of: 3 };
       }
+      progress(2, 3, so);
+      progress(3, 3, so);
       const shot = await laser.capture("near", thickness);
       return {
         result: "taken",
@@ -617,12 +639,39 @@ describe("the tools of the X1's bed", () => {
     );
     assert.equal(space.history.document.bed?.photo?.camera, "near");
     assert.equal(space.history.steps.at(-1)?.label, "Take a detail photo");
+    // With a window to show it, each photo where it lands, as the bed's photo under
+    // the drawing, until the detail photo lies there.
+    const looks: (NestLook | null)[] = [];
+    (space as { progress?: Workspace["progress"] }).progress = (look) =>
+      looks.push(look);
     // Without an area, the largest piece of the zone that the photo found.
     await call("capture_detail_photo", { thickness: 3 });
+    assert.deepEqual(
+      looks.map((look) =>
+        look?.kind === "mosaic"
+          ? [look.done, look.of, look.window, look.document.bed?.photo?.src]
+          : look,
+      ),
+      [
+        [1, 3, undefined, "data:image/png;base64,AAAA"],
+        [2, 3, undefined, "data:image/png;base64,AAAA"],
+        [3, 3, undefined, "data:image/png;base64,AAAA"],
+        null,
+      ],
+    );
+    assert.equal(
+      space.history.document.bed?.photo?.src.startsWith("data:image/jpeg"),
+      true,
+    );
+    looks.length = 0;
     assert.deepEqual(await call("capture_detail_photo", { thickness: 9 }), {
       taken: false,
       why: "The user cancelled it after 1 of 3 photos; the head went home, and the bed photo stays as it was.",
     });
+    assert.deepEqual(
+      looks.map((look) => look?.kind ?? null),
+      ["mosaic", null],
+    );
     assert.deepEqual(moves, [
       { kind: "mosaic", stops: 3, seconds: 21 },
       { kind: "mosaic", stops: 3, seconds: 21 },

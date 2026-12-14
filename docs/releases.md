@@ -16,6 +16,10 @@ The SBOMs, the licenses of the third-party components and the signed provenance 
 
 A beta, such as `2.0.0-beta.1`, carries its installers as well; it is marked as a prerelease, so an installed app takes it only when its code allows prereleases (`autoUpdater.allowPrerelease`).
 
+## The same build again
+
+`npm run build` writes the same bytes for the same commit, in every file of `dist/`, the built app that the installers pack with its dependencies, the sample project `dist/examples/Promptline.promptline` included: its entries carry the time of `SOURCE_DATE_EPOCH`, else of the commit, never of the build, as a test of `test/sample.test.ts` checks in two time zones a day apart. The installers themselves have not been compared byte for byte.
+
 ## Versions and your files
 
 From 1.0.0 on, the version says what a release changes, as [Semantic Versioning](https://semver.org) asks: a patch fixes, a minor version adds, and only a major version takes something away or changes how you work with the app.

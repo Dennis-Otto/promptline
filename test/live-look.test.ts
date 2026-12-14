@@ -99,6 +99,20 @@ describe("what a nesting tries, in words", () => {
     );
   });
 
+  it("counts the photos of a detail photo taken so far, then joins them", () => {
+    assert.deepEqual(
+      nestLookText(
+        { kind: "mosaic", document: board, done: 4, of: 9, window: true },
+        "de",
+      ),
+      { title: "Detailfoto", detail: "4 von 9 Fotos" },
+    );
+    assert.deepEqual(
+      nestLookText({ kind: "mosaic", document: board, done: 9, of: 9 }, "en"),
+      { title: "Detail photo", detail: "Joining the 9 photos" },
+    );
+  });
+
   it("counts the copies that fit so far, in the language of the user", () => {
     assert.deepEqual(
       nestLookText({ kind: "fitting", document: board, count: 7 }, "de"),

@@ -1462,6 +1462,102 @@ async function steps(page, app) {
       mosaicAsked[0][0] === givenThickness[0],
     `The detail photo said ${progressed} for ${JSON.stringify(mosaicAsked)}`,
   );
+  // Each photo lands on the canvas as it is taken: the main process sends the detail
+  // photo so far as the bed's photo under the drawing. The sheet steps out of the way,
+  // the bar above the canvas counts the photos, and Escape ends it after the photo of
+  // the moment, when the sheet comes back and says what became of it.
+  const beforeLook = await page.evaluate(() => window.app.document());
+  await app.evaluate(({ ipcMain, nativeImage }, shown) => {
+    globalThis.mosaicLooked = [];
+    ipcMain.removeHandler("laser-capture-mosaic");
+    ipcMain.handle("laser-capture-mosaic", async (event, thickness) => {
+      // The first photo, 20 × 10 mm at 2 px/mm, clear where no photo lies yet.
+      const pixels = Buffer.alloc(40 * 20 * 4);
+      for (let at = 0; at < 40 * 20; at += 1) {
+        pixels.set(at % 40 < 20 ? [40, 160, 220, 255] : [0, 0, 0, 0], at * 4);
+      }
+      const src = `data:image/png;base64,${nativeImage
+        .createFromBitmap(pixels, { width: 40, height: 20 })
+        .toPNG()
+        .toString("base64")}`;
+      const photo = {
+        src,
+        x: 100,
+        y: 100,
+        width: 20,
+        height: 10,
+        taken: new Date().toISOString(),
+        camera: "near",
+        thickness,
+      };
+      event.sender.send("laser-mosaic-progress", 0, 9);
+      event.sender.send("nest-progress", {
+        kind: "mosaic",
+        document: { ...shown, bed: { ...shown.bed, photo } },
+        done: 1,
+        of: 9,
+        window: true,
+      });
+      event.sender.send("laser-mosaic-progress", 1, 9);
+      await new Promise((resolve) => {
+        globalThis.mosaicCancel = resolve;
+      });
+      event.sender.send("nest-progress", null);
+      return { ok: true, value: { result: "cancelled", done: 1, of: 9 } };
+    });
+    ipcMain.removeHandler("laser-cancel-mosaic");
+    ipcMain.handle("laser-cancel-mosaic", () => {
+      globalThis.mosaicLooked.push("cancelled");
+      globalThis.mosaicCancel?.();
+    });
+  }, beforeLook);
+  await page.click(
+    '#laser-sheet [data-laser="capture-mosaic"]:not([disabled])',
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#nest-look")?.hidden === false &&
+      document.querySelector("#nest-look .try")?.textContent ===
+        "1 von 9 Fotos",
+    null,
+    { timeout: 15_000 },
+  );
+  const growing = await page.evaluate(() => ({
+    title: document.querySelector("#nest-look .title")?.textContent,
+    stop: document.querySelector("#nest-look .nest-stop")?.hidden === false,
+    tip: document.querySelector("#nest-look .nest-stop")?.dataset.tip,
+    sheet: document.querySelector("#laser-sheet")?.open,
+    photo: document.querySelector("#canvas")?.dataset.bedPhoto,
+  }));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#laser-sheet")?.open &&
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent?.startsWith("Nach 1 von 9 Fotos abgebrochen"),
+    null,
+    { timeout: 15_000 },
+  );
+  const afterLook = await page.evaluate(() => ({
+    bar: document.querySelector("#nest-look")?.hidden,
+    photo: document.querySelector("#canvas")?.dataset.bedPhoto,
+  }));
+  const looked = await app.evaluate(() => globalThis.mosaicLooked);
+  const stillShown = await page.evaluate(() => window.app.document());
+  expect(
+    growing.title === "Detailfoto" &&
+      growing.stop &&
+      growing.tip === "Detailfoto abbrechen (Esc)" &&
+      growing.sheet === false &&
+      growing.photo === "true" &&
+      afterLook.bar === true &&
+      String(afterLook.photo) === String(beforeLook.bed?.photo !== undefined) &&
+      JSON.stringify(looked) === '["cancelled"]' &&
+      JSON.stringify(stillShown.bed ?? null) ===
+        JSON.stringify(beforeLook.bed ?? null),
+    `The detail photo grew on the canvas as ${JSON.stringify(growing)}, then ${JSON.stringify(afterLook)} after ${JSON.stringify(looked)}`,
+  );
   // Pairing another device: the search leaves out the X1 that is paired already, and
   // says so where it finds nothing else.
   const discovered = (devices) =>
@@ -5765,6 +5861,7 @@ The folder holds: ${JSON.stringify(saved)}`,
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
   await platesSteps(page, app);
+  await xtoolAgainSteps(page, app);
   await laserModulesSteps(page);
   await o1PrintSteps(page);
   await plateMachinesSteps(page);
@@ -10055,6 +10152,187 @@ async function bedUnderPlateSteps(page, command) {
   );
   await page.click('#laser-sheet [data-laser="back"]');
   await page.waitForSelector('#laser-sheet[open] [data-laser="close"]');
+}
+
+/**
+ * Open in xTool Studio again after a change, as the user and the chat agent go, with a
+ * stand-in that notes each file that xTool Studio would get: xTool Studio only brings
+ * the tab of a file that it has open to the front, as it was, so the same design opens
+ * its file again, and a changed one a new file, which it opens in a new tab; the chat
+ * of the window says so once, and the file of the old tab stays as it was. The agent's
+ * answer names the new tab with a note for the user, and the window adds no word of
+ * its own. No xTool Studio starts.
+ */
+async function xtoolAgainSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-xtool-again-"));
+  const standIn = path.join(folder, "opened.txt");
+  const file = (tab) => path.join(folder, `${tab}.xs`);
+  /** The files that xTool Studio got, in order. */
+  const opened = () =>
+    existsSync(standIn)
+      ? readFileSync(standIn, "utf8").split("\n").filter(Boolean)
+      : [];
+  const got = async (count) => {
+    const until = Date.now() + 15_000;
+    while (opened().length < count && Date.now() < until) {
+      await page.waitForTimeout(50);
+    }
+    expect(
+      opened().length === count,
+      `xTool Studio got ${JSON.stringify(opened())}, not ${count} file(s).`,
+    );
+    return opened().at(-1);
+  };
+  const notes = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#messages .message.note")].map(
+        (each) => each.textContent,
+      ),
+    );
+  await page.evaluate(() => window.app.project("new-tab"));
+  const { active: tab } = await page.evaluate(() => window.app.tabs());
+  const before = await app.evaluate(
+    ({ dialog }, { standIn, project }) => {
+      globalThis.xtoolAgainSave = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: project,
+      });
+      const was = process.env.PROMPTLINE_XTOOL_STAND_IN ?? null;
+      process.env.PROMPTLINE_XTOOL_STAND_IN = standIn;
+      return was;
+    },
+    { standIn, project: path.join(folder, "Again.promptline") },
+  );
+  const client = await mcpClient(page, "e2e-xtool-again");
+  try {
+    const refused = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("A part for xTool Studio", [
+        {
+          type: "add-object",
+          layer: shown.layers[0].id,
+          index: 0,
+          object: {
+            id: "again-part",
+            kind: "rect",
+            name: "Again part",
+            transform: [1, 0, 0, 1, 20, 20],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 40,
+            height: 20,
+            cornerRadius: 0,
+          },
+        },
+      ]);
+    });
+    expect(!refused, `The part for xTool Studio was refused: ${refused}.`);
+    const notesBefore = (await notes()).length;
+    // As the user: the button of the title bar saves the project first, then opens its
+    // file; the same design again opens the same file, whose tab xTool Studio shows.
+    await page.click('[data-command="open-in-xtool"]');
+    expect(
+      (await got(1)) === file("Again"),
+      `The first open gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    await page.click('[data-command="open-in-xtool"]');
+    expect(
+      (await got(2)) === file("Again"),
+      `The same design opened again gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    const first = readFileSync(file("Again"));
+    // Changed, the design goes into a new file, which xTool Studio opens in a new tab,
+    // and the chat says so once; the file of the old tab stays as it was.
+    await page.evaluate(() =>
+      window.app.edit("Wider", [
+        { type: "update-object", id: "again-part", patch: { width: 60 } },
+      ]),
+    );
+    await page.click('[data-command="open-in-xtool"]');
+    expect(
+      (await got(3)) === file("Again (2)"),
+      `The changed design gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    const said =
+      "xTool Studio shows the new state in a new tab, “Again (2)”. You may close the tab “Again” with the state before, if it is still open.";
+    await page.waitForFunction(
+      (said) =>
+        [...document.querySelectorAll("#messages .message.note")].some(
+          (each) => each.textContent === said,
+        ),
+      said,
+      { timeout: 15_000 },
+    );
+    expect(
+      (await notes()).length === notesBefore + 1 &&
+        Buffer.compare(readFileSync(file("Again")), first) === 0,
+      `After the change the chat says ${JSON.stringify(await notes())}, and the old file changed: ${Buffer.compare(readFileSync(file("Again")), first) !== 0}.`,
+    );
+    // As the chat agent: the same design opens its tab again, a change a new file in a
+    // new tab, which the answer names with a note for the user; the window adds none.
+    if (client) {
+      const call = (name, input) => callTool(client, name, input);
+      const again = await call("open_in_xtool");
+      expect(
+        again.opened && again.tab === "Again (2)" && !again.note,
+        `open_in_xtool of the same design answered ${JSON.stringify(again)}.`,
+      );
+      expect(
+        (await got(4)) === file("Again (2)"),
+        `The agent's open of the same design gave xTool Studio ${JSON.stringify(opened())}.`,
+      );
+      await call("update_object", { id: "again-part", height: 30 });
+      const changed = await call("open_in_xtool");
+      expect(
+        changed.opened &&
+          changed.tab === "Again (3)" &&
+          /new tab, "Again \(3\)"/.test(changed.note ?? "") &&
+          /close the tab "Again \(2\)"/.test(changed.note ?? ""),
+        `open_in_xtool after a change answered ${JSON.stringify(changed)}.`,
+      );
+      expect(
+        (await got(5)) === file("Again (3)") &&
+          existsSync(file("Again (2)")) &&
+          (await notes()).length === notesBefore + 1,
+        `The agent's open after a change gave xTool Studio ${JSON.stringify(opened())}, and the chat says ${JSON.stringify(await notes())}.`,
+      );
+    } else {
+      console.log(
+        "open_in_xtool goes untested here: another Promptline holds the port of MCP.",
+      );
+    }
+  } finally {
+    await app.evaluate(({ dialog }, was) => {
+      dialog.showSaveDialog = globalThis.xtoolAgainSave;
+      if (was === null) {
+        delete process.env.PROMPTLINE_XTOOL_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_XTOOL_STAND_IN = was;
+      }
+    }, before);
+    await client?.close();
+    // The tab goes again, its changes since the save with it.
+    await page.evaluate((id) => {
+      void window.app.closeTab(id);
+    }, tab);
+    await page.waitForFunction(
+      (id) =>
+        !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
+        document.querySelector("#alert")?.open,
+      tab,
+      { timeout: 15_000 },
+    );
+    if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
+      await page.click('#alert button[data-answer="1"]');
+    }
+    await page.waitForFunction(
+      (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+      tab,
+      { timeout: 15_000 },
+    );
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 async function platesSteps(page, app) {
