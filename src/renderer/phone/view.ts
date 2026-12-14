@@ -356,7 +356,8 @@ export function canvasSvg(canvas: PhoneCanvas): string {
     : "";
   const sheets = Array.from({ length: plates }, (_, at) => {
     const [x, y] = plateCorner(canvas, at);
-    return `<rect class="artboard"${x > 0 ? ` x="${x}"` : ""}${y > 0 ? ` y="${y}"` : ""} width="${width}" height="${height}"/>`;
+    const size = canvas.sizes?.[at] ?? { width, height };
+    return `<rect class="artboard"${x > 0 ? ` x="${x}"` : ""}${y > 0 ? ` y="${y}"` : ""} width="${size.width}" height="${size.height}"/>`;
   }).join("");
   return `${sheets}${under}<g class="drawing">${canvas.svg}</g>`;
 }
@@ -464,7 +465,8 @@ export function sketchSvg(
 /** The plate, counted from 0, that a plate of the canvas is, as a frame of the sketch. */
 export function plateFrame(canvas: PhoneCanvas, at: number): SketchFrame {
   const [x, y] = plateCorner(canvas, at);
-  return { x, y, width: canvas.width, height: canvas.height };
+  const { width, height } = canvas.sizes?.[at] ?? canvas;
+  return { x, y, width, height };
 }
 
 /** The plate that the photo of the bed lies under, counted from 0, by its middle; the first without a photo. */
@@ -496,7 +498,7 @@ export function plateInView(
 
 /** The canvas as it looks lasered: the picture of the window over the artboard, which a new version loads anew. */
 export function lookSvg(canvas: PhoneCanvas, version: number): string {
-  const { width, height } = canvas;
+  const { width, height } = canvas.sizes?.[0] ?? canvas;
   return `<rect class="artboard" width="${width}" height="${height}"/><image class="look" href="/api/look?v=${version}" width="${width}" height="${height}" preserveAspectRatio="none"/>`;
 }
 

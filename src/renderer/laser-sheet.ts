@@ -64,8 +64,13 @@ import {
   materialOf,
   type ProcessModules,
 } from "../shared/document/materials.ts";
-import type { Document } from "../shared/document/model.ts";
+import {
+  backAt,
+  type Document,
+  plateArtboard,
+} from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import { plateMachineEdit } from "../shared/document/plates.ts";
 import {
   formatNumber,
   type Locale,
@@ -275,6 +280,33 @@ export function deviceEdit(
   return operations.length === 0
     ? null
     : { label: USE_LABELS[device], operations };
+}
+
+/**
+ * The step that sets a plate, counted from 0, up for a device: the first plate the
+ * whole drawing, as deviceEdit does; a plate after it, or the back of one, made on the
+ * device's machine, as each plate is a job of its own; null where it is already, or
+ * where the plate can't be made on it, as a plate of two sides on the O1.
+ */
+export function plateDeviceEdit(
+  document: Document,
+  plate: number,
+  device: SheetDevice,
+): Edit | null {
+  const front = backAt(document, plate) ? plate - 1 : plate;
+  if (front <= 0) {
+    return deviceEdit(document, device);
+  }
+  const now = plateArtboard(document, front).machine;
+  try {
+    return plateMachineEdit(
+      document,
+      front,
+      device === "o1" && isO1(now) ? (now as string) : device,
+    );
+  } catch {
+    return null;
+  }
 }
 
 /** The step that makes the artboard a board of the O1, as the O1 says it lies in it; null where it is already. */

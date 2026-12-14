@@ -28,6 +28,7 @@ import {
   bedPlate,
   canvasZone,
   isReserved,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateTop,
@@ -35,6 +36,7 @@ import {
   withoutHelpers,
 } from "./model.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
+import { offBlank } from "./sides.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -56,6 +58,7 @@ export const FINDINGS = [
   "no-process",
   "hidden",
   "coarse",
+  "off-blank",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -111,6 +114,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "no-process": "info",
   hidden: "info",
   coarse: "warning",
+  "off-blank": "warning",
 };
 
 /**
@@ -544,11 +548,27 @@ export function checkReport(
   ) => {
     items.push({ kind, key: findingKey(kind, keyed), ids, at, ...more });
   };
-  const { width, height } = document.artboard;
-  // The machine whose working area the artboard is, which lies as xTool Studio places
-  // the design on its bed, unturned.
-  const machine = machineOf(document.artboard, own);
-  const named = machine ? { machine: machine.name } : {};
+  // The artboard of each plate, and the machine whose working area it is, which lies
+  // as xTool Studio places the design on its bed, unturned: the artboard's, or the
+  // machine of the plate's own.
+  const plateBoards = new Map<
+    number,
+    { width: number; height: number; machine: Machine | undefined }
+  >();
+  const boardOf = (plate: number) => {
+    const known = plateBoards.get(plate);
+    if (known) {
+      return known;
+    }
+    const artboard = plateArtboard(document, plate);
+    const board = {
+      width: artboard.width,
+      height: artboard.height,
+      machine: machineOf(artboard, own),
+    };
+    plateBoards.set(plate, board);
+    return board;
+  };
   // The outlines that the machine follows, and those that it cuts out, by the width of
   // the finest detail of their layer.
   const following: Line[] = [];
@@ -650,8 +670,8 @@ export function checkReport(
         }
       }
       const box = boxOf(object);
-      // Each plate is an artboard of its own, as far away as it lies; the material
-      // that the camera found lies on the plate of its photo.
+      // Each plate is an artboard of its own, as far away as it lies, made on its
+      // machine; the material that the camera found lies on the plate of its photo.
       let plate = 0;
       if (box) {
         plate = plateAt(
@@ -659,6 +679,10 @@ export function checkReport(
           box.x + box.width / 2,
           box.y + box.height / 2,
         );
+      }
+      const { width, height, machine } = boardOf(plate);
+      const named = machine ? { machine: machine.name } : {};
+      if (box) {
         const x = box.x - plateLeft(document, plate);
         const y = box.y - plateTop(document, plate);
         if (
@@ -758,6 +782,10 @@ export function checkReport(
     ...met.crossings.map((spot) => ({ ...spot, distance: 0, crossing: true })),
   ];
   items.push(...partItems(drawn, made, areas, near, processes, gap));
+  // What the back of a plate engraves off its blank lands on the sheet round it.
+  for (const id of offBlank(document)) {
+    add("off-blank", [id], boxed(document.objects[id] as DrawObject));
+  }
   items.push(...later);
   return report(items, drawn);
 }
