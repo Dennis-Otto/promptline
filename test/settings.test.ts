@@ -42,6 +42,8 @@ describe("the checks of the settings", () => {
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
+      pictureStyle: "woodcut",
+      pictureClear: true,
       chatEffort: "low",
       selfCheck: false,
       startMachine: "own-1",
@@ -84,6 +86,8 @@ describe("the checks of the settings", () => {
       chatAgent: "codex",
       codexModel: "gpt-6.2-sol",
       pictureModel: "off",
+      pictureStyle: "woodcut",
+      pictureClear: true,
       chatEffort: "low",
       selfCheck: false,
       machines: [
@@ -156,6 +160,32 @@ describe("the checks of the settings", () => {
       assert.equal(check({ claudeCommand: command }).refused.length, 1);
     }
     assert.equal(check({ nudge: Number.NaN }).refused.length, 1);
+  });
+
+  it("take any style of new pictures or one of the list, a clear background or not, and refuse the rest", () => {
+    assert.deepEqual(
+      [DEFAULT_SETTINGS.pictureStyle, DEFAULT_SETTINGS.pictureClear],
+      ["", false],
+    );
+    const styled = checkSettings(
+      { ...DEFAULT_SETTINGS, pictureStyle: "relief", pictureClear: true },
+      { pictureStyle: "", pictureClear: false },
+    );
+    assert.deepEqual(styled, { settings: DEFAULT_SETTINGS, refused: [] });
+    assert.equal(
+      check({ pictureStyle: "stipple" }).settings.pictureStyle,
+      "stipple",
+    );
+    for (const style of ["neon", "Woodcut", " line", null, 3]) {
+      const { settings, refused } = check({ pictureStyle: style });
+      assert.deepEqual(refused, ["pictureStyle"], String(style));
+      assert.equal(settings.pictureStyle, "");
+    }
+    for (const clear of ["yes", 1, null]) {
+      const { settings, refused } = check({ pictureClear: clear });
+      assert.deepEqual(refused, ["pictureClear"], String(clear));
+      assert.equal(settings.pictureClear, false);
+    }
   });
 
   it("ignore names they don't know, and anything that is no object", () => {

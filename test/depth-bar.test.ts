@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { depthLookText } from "../src/renderer/depth-bar.ts";
+
+describe("the bar of a picture made sharp", () => {
+  it("says how far the model that makes pictures sharp downloaded, in German too", () => {
+    assert.deepEqual(
+      depthLookText(
+        { kind: "upscale-download", received: 3_400_000, total: 67_000_000 },
+        "de",
+        0,
+      ),
+      {
+        title: "Lade das Modell zum Schärfen, einmalig",
+        detail: "3,4 von 67 MB",
+        share: 3_400_000 / 67_000_000,
+        busy: true,
+      },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "upscale-download", received: 1_000_000, total: 0 },
+        "en",
+        0,
+      ),
+      {
+        title: "Downloading the model that makes pictures sharp, once",
+        detail: "1.0 of 0.0 MB",
+        share: 0,
+        busy: true,
+      },
+    );
+    assert.equal(
+      depthLookText(
+        { kind: "upscale-download", received: 90, total: 30 },
+        "en",
+        0,
+      ).share,
+      1,
+    );
+  });
+
+  it("counts the parts of the picture made larger and fills the bar by them", () => {
+    assert.deepEqual(
+      depthLookText({ kind: "upscaling", done: 3, total: 12 }, "en", 0),
+      {
+        title: "Making the picture larger and sharp",
+        detail: "3 of 12 parts",
+        share: 0.25,
+        busy: true,
+      },
+    );
+    assert.deepEqual(
+      depthLookText({ kind: "upscaling", done: 0, total: 0 }, "de", 0),
+      {
+        title: "Bild wird scharf vergrößert",
+        detail: "0 von 0 Teilen",
+        share: 0,
+        busy: true,
+      },
+    );
+  });
+
+  it("says by how much the picture grew, and where the model didn't download", () => {
+    assert.deepEqual(
+      depthLookText(
+        { kind: "upscaled", id: "image-1", factor: 4, method: "model" },
+        "en",
+        0,
+      ),
+      { title: "Made 4× larger and sharp", detail: "", busy: false },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "upscaled", id: "image-1", factor: 2, method: "local" },
+        "de",
+        0,
+      ),
+      {
+        title: "2× vergrößert, ohne Modell, das sich nicht laden ließ",
+        detail: "",
+        busy: false,
+      },
+    );
+  });
+});

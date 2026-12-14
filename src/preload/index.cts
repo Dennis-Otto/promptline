@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld("app", {
     ): Promise<unknown> =>
         ipcRenderer.invoke("depth-map", { id, method, invert }),
     depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
+    upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
+    upscalePicture: (id: string, factor?: number): Promise<unknown> =>
+        ipcRenderer.invoke("upscale-picture", { id, factor }),
     // An inlay that the page made, its inserts nested beside the main process.
     inlay: (label: string, operations: readonly unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("inlay", { label, operations }),
@@ -59,17 +62,18 @@ contextBridge.exposeInMainWorld("app", {
     onChatEvent: (listener: (event: unknown) => void): void => {
         ipcRenderer.on("chat-event", (_event, chat) => listener(chat));
     },
-    // The drawing before the steps of the turn of the agent, for a look at it.
-    turnBefore: (count: number): Promise<unknown> =>
-        ipcRenderer.invoke("turn-before", count),
-    // Takes back the steps of the turn of the agent, as many as it made.
-    undoTurn: (count: number): Promise<unknown> =>
-        ipcRenderer.invoke("undo-turn", count),
-    // The steps of the turn kept, which a phone then has no more to decide on.
-    turnKeep: (): Promise<unknown> => ipcRenderer.invoke("turn-keep"),
-    // The steps of the turn kept or taken back on a phone.
-    onTurnClosed: (listener: (closed: unknown) => void): void => {
-        ipcRenderer.on("turn-closed", (_event, closed) => listener(closed));
+    // The drawing before the steps of an answer of the agent, for a look at it.
+    turnBefore: (turn: string): Promise<unknown> =>
+        ipcRenderer.invoke("turn-before", turn),
+    // Takes back the steps of an answer as one step, with those after it where asked.
+    undoTurn: (turn: string, all: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("undo-turn", turn, all),
+    // Brings back the steps of an answer taken back.
+    redoTurn: (turn: string): Promise<unknown> =>
+        ipcRenderer.invoke("redo-turn", turn),
+    // Where the steps of each answer stand in the history, as they change.
+    onTurnsChanged: (listener: (turns: unknown) => void): void => {
+        ipcRenderer.on("turns-changed", (_event, turns) => listener(turns));
     },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
@@ -118,6 +122,16 @@ contextBridge.exposeInMainWorld("app", {
     // A picture chosen in the slideshow of the chat: kept, and placed where wanted.
     pickPicture: (file: string, place: boolean): Promise<boolean> =>
         ipcRenderer.invoke("picture-pick", file, place),
+    cancelPictures: (job: string): Promise<boolean> =>
+        ipcRenderer.invoke("picture-cancel", job),
+    regionEdit: (ask: {
+        file: string;
+        mask: Uint8Array;
+        prompt: string;
+    }): Promise<{ job: string } | { problem: string }> =>
+        ipcRenderer.invoke("region-edit", ask),
+    styleReference: (change: unknown): Promise<boolean> =>
+        ipcRenderer.invoke("style-reference", change),
     // A file of the chat, such as a guide or a picture, saved where the user chooses.
     downloadFile: (asked: {
         file?: string;
@@ -175,6 +189,7 @@ contextBridge.exposeInMainWorld("app", {
     materials: (): Promise<unknown> => ipcRenderer.invoke("materials"),
     // The design of the tab that shows, built in 3D in SolidCraft's window.
     solidcraft: (): Promise<unknown> => ipcRenderer.invoke("solidcraft-build"),
+    model3d: (): Promise<unknown> => ipcRenderer.invoke("model3d"),
     saveMaterial: (material: unknown): Promise<unknown> =>
         ipcRenderer.invoke("material-save", material),
     addMaterial: (name: string, from: string): Promise<unknown> =>

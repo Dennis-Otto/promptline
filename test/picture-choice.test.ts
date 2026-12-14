@@ -288,6 +288,7 @@ describe("the pictures that the agent sees", () => {
       image: new Uint8Array([9, 1]),
       type: "image/jpeg",
       more: [{ image: new Uint8Array([9, 2]), type: "image/jpeg" }],
+      files: ["/codex/a.png", "/codex/b.png"],
       text: JSON.stringify({ files: ["/codex/a.png", "/codex/b.png"] }),
     });
     // Without the jobs of the app, generate_pictures shows them itself; one alone.
@@ -297,7 +298,13 @@ describe("the pictures that the agent sees", () => {
     assert.deepEqual(await run(waiting, "generate_pictures", { prompt: "x" }), {
       image: new Uint8Array([9, 1]),
       type: "image/jpeg",
-      text: JSON.stringify({ files: ["/codex/a.png"] }),
+      files: ["/codex/a.png"],
+      text: JSON.stringify({
+        files: ["/codex/a.png"],
+        shape: "square",
+        transparent: false,
+        styleReference: false,
+      }),
     });
     // Where none can be made small, or the client makes no previews, the paths alone.
     const unread = space({
@@ -305,6 +312,9 @@ describe("the pictures that the agent sees", () => {
     });
     assert.deepEqual(await run(unread, "generate_pictures", { prompt: "x" }), {
       files: ["/codex/text.txt", "/elsewhere.png"],
+      shape: "square",
+      transparent: false,
+      styleReference: false,
     });
     const bare = space({
       preview: undefined,
@@ -312,6 +322,9 @@ describe("the pictures that the agent sees", () => {
     });
     assert.deepEqual(await run(bare, "generate_pictures", { prompt: "x" }), {
       files: ["/codex/a.png"],
+      shape: "square",
+      transparent: false,
+      styleReference: false,
     });
   });
 
@@ -325,6 +338,7 @@ describe("the pictures that the agent sees", () => {
         image: new Uint8Array([9, 2]),
         type: "image/jpeg",
         more: [{ image: new Uint8Array([9, 1]), type: "image/jpeg" }],
+        files: ["/codex/b.png", "/codex/a.png"],
         text: JSON.stringify({ files: ["/codex/b.png", "/codex/a.png"] }),
       },
     );

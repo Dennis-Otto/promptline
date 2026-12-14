@@ -13,6 +13,8 @@ import {
 import { PairedPhones } from "../src/main/phone/phones.ts";
 import {
   actionOf,
+  MAX_ACT,
+  MAX_MASK_TEXT,
   MAX_RUN_FIELDS,
   MAX_RUN_NAME,
   MAX_RUN_VALUE,
@@ -23,6 +25,7 @@ import {
   MAX_PHONE_TEMPLATES,
   phoneShortcuts,
 } from "../src/main/phone/shortcuts.ts";
+import { MAX_REGION_PROMPT } from "../src/main/region-job.ts";
 import {
   lookSvg,
   MAX_PICKS,
@@ -478,11 +481,162 @@ describe("the steps of the last turn on the phone", () => {
     ]) {
       assert.equal(actionOf({ ...run, ...wrong }), null);
     }
-    assert.deepEqual(actionOf({ type: "discard", more: 1 }), {
-      type: "discard",
-    });
-    for (const wrong of [null, {}, { type: "nap" }, "keep"]) {
+    assert.deepEqual(
+      actionOf({ type: "undo-answer", turn: "turn-a", more: 1 }),
+      {
+        type: "undo-answer",
+        turn: "turn-a",
+        all: false,
+      },
+    );
+    assert.deepEqual(
+      actionOf({ type: "undo-answer", turn: "turn-a", all: true }),
+      { type: "undo-answer", turn: "turn-a", all: true },
+    );
+    assert.deepEqual(
+      actionOf({ type: "redo-answer", turn: "turn-a", all: true }),
+      {
+        type: "redo-answer",
+        turn: "turn-a",
+      },
+    );
+    for (const wrong of [
+      null,
+      {},
+      { type: "nap" },
+      "keep",
+      { type: "discard" },
+      { type: "undo-answer" },
+      { type: "redo-answer", turn: "a b" },
+      { type: "undo-answer", turn: "x".repeat(101) },
+    ]) {
       assert.equal(actionOf(wrong), null);
+    }
+  });
+
+  it("cancel a job of pictures by its id, and nothing that is no job's", () => {
+    assert.deepEqual(
+      actionOf({ type: "cancel-pictures", id: "pictures-12", more: 1 }),
+      { type: "cancel-pictures", id: "pictures-12" },
+    );
+    for (const id of [
+      undefined,
+      12,
+      "pictures-",
+      "pictures-1234567890",
+      "codex-1",
+      "pictures-1 ",
+    ]) {
+      assert.equal(actionOf({ type: "cancel-pictures", id }), null, `${id}`);
+    }
+  });
+
+  it("choose the style and the background of new pictures, any style too", () => {
+    assert.deepEqual(
+      actionOf({ type: "picture-style", style: "woodcut", clear: true }),
+      { type: "picture-style", style: "woodcut", clear: true },
+    );
+    assert.deepEqual(
+      actionOf({ type: "picture-style", style: "", clear: false, more: 1 }),
+      { type: "picture-style", style: "", clear: false },
+    );
+    for (const wrong of [
+      { style: "neon", clear: true },
+      { style: "line" },
+      { style: "line", clear: "yes" },
+      { clear: true },
+      { style: null, clear: false },
+    ]) {
+      assert.equal(
+        actionOf({ type: "picture-style", ...wrong }),
+        null,
+        JSON.stringify(wrong),
+      );
+    }
+  });
+
+  it("turn the style of the project on or off, take it away, or make a picture of the chat it", () => {
+    const style = (body: Record<string, unknown>) =>
+      actionOf({ type: "style-reference", ...body });
+    assert.deepEqual(style({ remove: true }), {
+      type: "style-reference",
+      remove: true,
+    });
+    // Taking it away comes before the switch, and the switch before a picture.
+    assert.deepEqual(style({ remove: true, use: true, key: "slide-1" }), {
+      type: "style-reference",
+      remove: true,
+    });
+    assert.deepEqual(style({ use: false }), {
+      type: "style-reference",
+      use: false,
+    });
+    assert.deepEqual(style({ use: true, key: "slide-1" }), {
+      type: "style-reference",
+      use: true,
+    });
+    assert.deepEqual(style({ key: "slide-1", remove: false }), {
+      type: "style-reference",
+      key: "slide-1",
+    });
+    for (const wrong of [
+      {},
+      { remove: "yes" },
+      { use: "on" },
+      { key: "../slide" },
+      { key: 5 },
+      { key: null },
+    ]) {
+      assert.equal(style(wrong), null, JSON.stringify(wrong));
+    }
+  });
+
+  it("change one spot of a picture of the chat by its mask and what changes there, trimmed", () => {
+    const region = {
+      type: "region-edit",
+      key: "slide-2",
+      mask: "iVBORw0KGgo=",
+      prompt: "  a red hat \n",
+    };
+    assert.deepEqual(actionOf({ ...region, more: 1 }), {
+      type: "region-edit",
+      key: "slide-2",
+      mask: "iVBORw0KGgo=",
+      prompt: "a red hat",
+    });
+    // As long as the body of an action takes, with room for the rest.
+    assert.ok(MAX_MASK_TEXT < MAX_ACT);
+    const longest = "A".repeat(MAX_MASK_TEXT);
+    assert.equal(
+      (actionOf({ ...region, mask: longest }) as { mask: string }).mask.length,
+      MAX_MASK_TEXT,
+    );
+    assert.equal(
+      (
+        actionOf({
+          ...region,
+          prompt: "x".repeat(MAX_REGION_PROMPT),
+        }) as { prompt: string }
+      ).prompt.length,
+      MAX_REGION_PROMPT,
+    );
+    for (const wrong of [
+      { key: undefined },
+      { key: "a/b" },
+      { mask: 7 },
+      { mask: "" },
+      { mask: `${longest}A` },
+      { mask: "not base64!" },
+      { mask: "AAAA===" },
+      { prompt: 3 },
+      { prompt: " \n " },
+      { prompt: "x".repeat(MAX_REGION_PROMPT + 1) },
+    ]) {
+      assert.equal(
+        actionOf({ ...region, ...wrong }),
+        null,
+        JSON.stringify(wrong).slice(0, 60),
+      );
     }
   });
 
@@ -496,10 +650,10 @@ describe("the steps of the last turn on the phone", () => {
         (page.parts[0] as { extras: unknown }).extras,
         NO_EXTRAS,
       );
-      set.extras({ ...NO_EXTRAS, turn: { count: 2 } });
+      set.extras({ ...NO_EXTRAS, turn: { turn: "turn-a", count: 2 } });
       await page.next(2);
       assert.deepEqual(page.parts[1], {
-        extras: { ...NO_EXTRAS, turn: { count: 2 } },
+        extras: { ...NO_EXTRAS, turn: { turn: "turn-a", count: 2 } },
       });
       const act = (body: string) =>
         call(running.port, "POST", "/api/act", { headers: { cookie }, body });

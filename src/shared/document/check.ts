@@ -21,6 +21,7 @@ import {
   narrowSpots,
   type PartLine,
 } from "./fabrication.ts";
+import { pictureSize } from "./image.ts";
 import { type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import {
@@ -33,6 +34,7 @@ import {
   withOnly,
   withoutHelpers,
 } from "./model.ts";
+import { pictureSharpness, srcPixels } from "./sharpness.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -53,6 +55,7 @@ export const FINDINGS = [
   "text",
   "no-process",
   "hidden",
+  "coarse",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -107,6 +110,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   text: "warning",
   "no-process": "info",
   hidden: "info",
+  coarse: "warning",
 };
 
 /**
@@ -608,6 +612,25 @@ export function checkReport(
         continue;
       }
       processes.set(object.id, process);
+      // A picture with fewer pixels than its size and process need engraves or prints
+      // blurred: the inspector makes it sharp.
+      if (object.kind === "image") {
+        const sharp = pictureSharpness(
+          document,
+          object,
+          process,
+          srcPixels(object.original ?? object.src, pictureSize),
+        );
+        if (sharp?.coarse) {
+          later.push({
+            kind: "coarse",
+            key: findingKey("coarse", [object.id]),
+            ids: [object.id],
+            at: boxed(object),
+            size: sharp.dpi,
+          });
+        }
+      }
       // Its outlines on the artboard, read once for every check of it.
       const placed = placedLines(object);
       // A part is a group, or an object to cut alone; an engraving or a score of no
@@ -982,6 +1005,26 @@ export function sourceKeys(
 }
 
 /**
+ * The head of a PNG alone, as many pixels wide and high as a picture, so that the
+ * check still knows how sharp it is without its pixels; none where it can't be read.
+ */
+export function sizeOnly(src: string): string {
+  const size = srcPixels(src, pictureSize);
+  if (!size) {
+    return "";
+  }
+  const head = new Uint8Array(24);
+  head.set([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+    0x44, 0x52,
+  ]);
+  const view = new DataView(head.buffer);
+  view.setUint32(16, size.width);
+  view.setUint32(20, size.height);
+  return `data:image/png;base64,${btoa(String.fromCharCode(...head))}`;
+}
+
+/**
  * The document as the check reads it: without the pixels of its pictures, its photo
  * of the bed and its fonts, which the check never looks at and which would only be
  * copied to the worker that checks it.
@@ -991,7 +1034,10 @@ export function leanDocument(document: Document): Document {
   for (const [id, object] of Object.entries(document.objects)) {
     if (object.kind === "image") {
       const { original: _original, ...picture } = object;
-      objects[id] = { ...picture, src: "" };
+      objects[id] = {
+        ...picture,
+        src: sizeOnly(object.original ?? object.src),
+      };
     } else {
       objects[id] = object;
     }

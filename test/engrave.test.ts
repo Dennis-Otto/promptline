@@ -5,6 +5,8 @@ import {
   engravePicture,
   engravePictureBy,
   KEPT_PIXELS,
+  ownPixels,
+  pixelsUrl,
   pngOf,
   rasterEdit,
 } from "../src/renderer/canvas/engrave.ts";
@@ -398,6 +400,7 @@ describe("the engraving in the window", () => {
     const kit = {
       Paint,
       parseColorString: (color: string) => color,
+      Color4f: (r: number, g: number, b: number, a: number) => [r, g, b, a],
       XYWHRect: (x: number, y: number, w: number, h: number) => [x, y, w, h],
       ColorType: { RGBA_8888: "rgba" },
       AlphaType: { Unpremul: "unpremul" },
@@ -512,6 +515,42 @@ describe("the engraving in the window", () => {
         fail,
       );
     }
+  });
+
+  it("reads the pixels of a picture as it came at its own size, onto nothing", () => {
+    const fake = fakeKit();
+    assert.deepEqual(ownPixels(fake.kit, picture), {
+      width: 2,
+      height: 1,
+      rgba: flat(30, 2, 1),
+    });
+    assert.deepEqual(fake.calls, [
+      "clear 0,0,0,0",
+      "draw 0,0,2,1 0,0,2,1",
+      "paint.delete",
+      "image.delete",
+      "snapshot.delete",
+      "surface.delete",
+    ]);
+    // The pixels before an engraving, not those of the engraving.
+    const engraved = {
+      ...picture,
+      src: "data:image/png;base64,AAAA",
+      original: PIXEL,
+    };
+    assert.equal(ownPixels(fakeKit().kit, engraved)?.width, 2);
+    for (const fail of ["decode", "surface", "read"] as const) {
+      assert.equal(ownPixels(fakeKit(fail).kit, picture), null, fail);
+    }
+  });
+
+  it("encodes pixels as a data URL of PNG, or gives nothing where CanvasKit can't", () => {
+    const pixels = { width: 1, height: 2, rgba: flat(0, 1, 2) };
+    const fake = fakeKit();
+    assert.equal(pixelsUrl(fake.kit, pixels), "data:image/png;base64,AQID");
+    assert.deepEqual(fake.calls, ["make 8", "engraved.delete"]);
+    assert.equal(pixelsUrl(fakeKit("make").kit, pixels), null);
+    assert.equal(pixelsUrl(fakeKit("encode").kit, pixels), null);
   });
 });
 
