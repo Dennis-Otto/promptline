@@ -25,6 +25,7 @@ import {
   MEASURE_MODE,
   MEASURE_TIMEOUT,
   MOSAIC_LIGHT_WAIT,
+  MOSAIC_SETTLE,
   MOVE,
   MOVE_EVENT,
   MOVE_TIMEOUT,
@@ -56,6 +57,7 @@ import {
   type Camera,
   cameraCentre,
   cameraOf,
+  pixelOf,
   type Rgba,
   scaledCamera,
   straightened,
@@ -189,6 +191,7 @@ function service(
   clock.quick.add(EXPOSURE_WAIT.dark).add(EXPOSURE_WAIT.changed);
   const photos = new Map<number, Rgba>([[1, plain(400, 200)]]);
   const encoded: Rgba[] = [];
+  const previews: Rgba[] = [];
   const studio = new Map<string, string>();
   const links: [string, string | null][] = [];
   let kept = record;
@@ -222,6 +225,10 @@ function service(
         encoded.push(image);
         return new Uint8Array([0xff, 0xd8, 0xff]);
       },
+      png: (image) => {
+        previews.push(image);
+        return new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+      },
     },
     studioFile: (_serial, name) => studio.get(name) ?? null,
     now: () => now,
@@ -233,6 +240,7 @@ function service(
     laser,
     photos,
     encoded,
+    previews,
     studio,
     links,
     writes,
@@ -989,6 +997,7 @@ describe("a measurement of the height by the red dot", () => {
     offset = { laserDotCo2OffsetX: 0, laserDotCo2OffsetY: 0 },
     v = 2,
     home = true,
+    record = PAIRED,
   }: {
     thick?: number;
     honeycomb?: number;
@@ -998,8 +1007,9 @@ describe("a measurement of the height by the red dot", () => {
     offset?: unknown;
     v?: number;
     home?: boolean;
+    record?: LaserRecord;
   } = {}) {
-    const setup = service(PAIRED);
+    const setup = service(record);
     const { x1 } = setup;
     const state = { x: 100, y: 50, v };
     const moves: Record<string, number>[] = [];
@@ -1069,6 +1079,8 @@ describe("a measurement of the height by the red dot", () => {
       });
       return { code: 0 };
     });
+    // The head comes to rest at each stop of a detail photo, which the fake X1 needs not.
+    setup.clock.quick.add(MOSAIC_SETTLE);
     return { ...setup, state, moves, measured };
   }
 
@@ -1751,23 +1763,54 @@ describe("a measurement of the height by the red dot", () => {
     return [left + sumX / count / scale, top + sumY / count / scale];
   }
 
+  /**
+   * Lets the close camera of a fake X1 take each photo as a file of its own, which
+   * shows what a camera sees with the head where it stopped: each file decodes to the
+   * same photo whenever it is decoded, also after the head went home.
+   */
+  function nearFiles(
+    setup: ReturnType<typeof bench>,
+    seen: (head: Head) => Rgba,
+  ): void {
+    const { x1, photos, state } = setup;
+    const heads = new Map<number, Head>();
+    const made = new Map<number, Rgba>();
+    x1.answers.set("/v1/platform/camera/snap", (request) => {
+      const { name } = request.params as { name: string };
+      if (name !== "near") {
+        return { code: 0, data: { filename: `${name}.jpg` } };
+      }
+      // Files from 10 on, one byte each, which the codec decodes by that byte.
+      const key = 10 + heads.size;
+      heads.set(key, { ...state });
+      x1.files.set(`near-${key}.jpg`, new Uint8Array([key]));
+      return { code: 0, data: { filename: `near-${key}.jpg` } };
+    });
+    const plainOf = photos.get.bind(photos);
+    photos.get = (key) => {
+      const head = heads.get(key);
+      if (!head) {
+        return plainOf(key);
+      }
+      const known = made.get(key) ?? seen(head);
+      made.set(key, known);
+      return known;
+    };
+  }
+
   /** A fake X1 on a bench whose close camera is that one, seeing the mark at a point. */
   function nearBench(mark: Point, top: number, v = 0) {
     const setup = bench({ v });
     setup.x1.files.set("local_cam.json", encoder.encode(NEAR_LENS));
     setup.x1.files.set("local_calib.json", encoder.encode(NEAR_CALIBRATION));
-    setup.x1.files.set("near.jpg", new Uint8Array([2]));
-    const { photos, state } = setup;
-    const plainOf = photos.get.bind(photos);
-    photos.get = (key) =>
-      key === 2 ? nearPhoto(state, top, mark) : plainOf(key);
+    nearFiles(setup, (head) => nearPhoto(head, top, mark));
     return setup;
   }
 
   it("takes a detail photo once the user lets the head move: a grid of photos of the close camera, the light on for all, and home", async () => {
     const { x1, clock, laser, moves } = bench();
     const plans: unknown[] = [];
-    const steps: [number, number][] = [];
+    const steps: unknown[][] = [];
     const made = await passing(
       clock,
       MOSAIC_LIGHT_WAIT,
@@ -1778,7 +1821,22 @@ describe("a measurement of the height by the red dot", () => {
           plans.push(plan);
           return true;
         },
-        (done, of) => steps.push([done, of]),
+        (done, of, so) =>
+          steps.push(
+            so
+              ? [
+                  done,
+                  of,
+                  so.src.slice(0, 22),
+                  so.x,
+                  so.y,
+                  so.width,
+                  so.height,
+                  so.camera,
+                  so.thickness,
+                ]
+              : [done, of],
+          ),
       ),
     );
     assert.deepEqual(plans, [
@@ -1789,7 +1847,7 @@ describe("a measurement of the height by the red dot", () => {
           [285, 160],
         ],
         scale: 8,
-        seconds: 15,
+        seconds: 17,
       },
     ]);
     assert.deepEqual(moves, [
@@ -1797,11 +1855,15 @@ describe("a measurement of the height by the red dot", () => {
       { x: 285, y: 160 },
       { x: 0, y: 0 },
     ]);
+    // After each photo, the detail photo so far, small, as a PNG that is clear where
+    // no photo lies yet.
     assert.deepEqual(steps, [
       [0, 2],
-      [1, 2],
-      [2, 2],
+      [1, 2, "data:image/png;base64,", 100, 50, 200, 100, "near", 3],
+      [2, 2, "data:image/png;base64,", 100, 50, 200, 100, "near", 3],
     ]);
+    // The head came to rest before each photo.
+    assert.equal(clock.waits.filter((ms) => ms === MOSAIC_SETTLE).length, 2);
     assert.equal(made.result, "taken");
     const { capture, stops } = made as Extract<
       typeof made,
@@ -1833,7 +1895,7 @@ describe("a measurement of the height by the red dot", () => {
         // The whole bed, at a scale that keeps the photo within its pixels.
         assert.deepEqual(
           [plan.stops.length, plan.scale, plan.seconds],
-          [18, 6.37, 111],
+          [18, 6.37, 129],
         );
         return false;
       }),
@@ -1913,6 +1975,22 @@ describe("a measurement of the height by the red dot", () => {
     assert.equal(failing.laser.status().busy, false);
   });
 
+  it("leaves the detail photo clear where a photo's frame misses it, as where the head can't stop for it", async () => {
+    // A camera 400 mm right of the head: the head stops at the left edge of the bed,
+    // and the frame lies far right of the area.
+    const { clock, laser, encoded } = bench({
+      record: { ...PAIRED, near: [400, 0] },
+    });
+    const made = await passing(
+      clock,
+      MOSAIC_LIGHT_WAIT,
+      laser.captureMosaic(AREA, 3, async () => true),
+    );
+    assert.equal(made.result, "taken");
+    const image = encoded.at(-1) as Rgba;
+    assert.ok(image.data.every((value) => value === 0));
+  });
+
   it("lays a detail photo where what lies on the material lies, such as an engraving", async () => {
     // A mark on 6 mm plywood on the honeycomb, the bed down, where two photos overlap.
     const mark: Point = [210, 100];
@@ -1944,6 +2022,311 @@ describe("a measurement of the height by the red dot", () => {
       Math.hypot(x - mark[0], y - mark[1]) < 0.3,
       `The mark lies at ${x}, ${y}.`,
     );
+  });
+
+  /**
+   * A close camera like the X1's, its numbers rounded, its sensor a quarter as large:
+   * 1052 × 780 pixels on its side, the rational model of its lens, which bends the
+   * photo towards its corners, and the calibration's board 1.9 mm deep in its frame of
+   * 130 × 150 mm, the camera some 121 mm above it, a little tilted.
+   */
+  const X1_SENSOR = { width: 1052, height: 780 };
+  const X1_LENS = {
+    fx: 637.5,
+    fy: 637.7,
+    cx: 546.2,
+    cy: 389.6,
+    k1: 23,
+    k2: 5.7,
+    k3: 15.1,
+    k4: 23,
+    k5: 4.9,
+    k6: 16.3,
+    p1: 0.0001,
+    p2: 0.0001,
+  };
+  const X1_POSE = {
+    camera_rvec: [0.009, 0.0002, 0.0007],
+    camera_tvec: [-63.1, -86.9, 121.1],
+  };
+  /** The calibration of that camera, its board's pixels where its model puts them. */
+  const X1_CALIBRATION = (() => {
+    const board: Point[] = [];
+    for (let y = 15; y <= 135; y += 30) {
+      for (let x = 5; x <= 125; x += 30) {
+        board.push([x, y]);
+      }
+    }
+    const calibration = (pixels: Point[]) => ({
+      once_calib: {
+        ...X1_POSE,
+        object_points: board.flatMap(([x, y]) => [x, y, 1.9]),
+        img_points: pixels.flat(),
+        img_w: X1_SENSOR.width,
+        img_h: X1_SENSOR.height,
+        work_w: 130,
+        work_h: 150,
+        z: 1.9,
+      },
+    });
+    // A first camera with the board anywhere, whose shift says how far the model puts
+    // its pixels from there: the board's pixels then are where the model puts them.
+    const first = cameraOf(
+      JSON.stringify(X1_LENS),
+      calibration(board),
+      true,
+    ) as Camera;
+    return JSON.stringify(
+      calibration(
+        board.map(([x, y]): Point => {
+          const [u, v] = pixelOf(first, x, y, 1.9);
+          return [u + first.shift[0], v + first.shift[1]];
+        }),
+      ),
+    );
+  })();
+
+  /** The point of the frame in mm, at a depth, that a pixel of a camera's photo sees. */
+  function frameAt(camera: Camera, u: number, v: number, z: number): Point {
+    const { lens } = camera;
+    const [k1, k2, k3, k4, k5, k6] = lens.k;
+    const xd = (u + camera.shift[0] - lens.cx) / lens.fx;
+    const yd = (v + camera.shift[1] - lens.cy) / lens.fy;
+    let [x, y] = [xd, yd];
+    for (let step = 0; step < 12; step += 1) {
+      const r2 = x * x + y * y;
+      const radial =
+        (1 + r2 * (k1 + r2 * (k2 + r2 * k3))) /
+        (1 + r2 * (k4 + r2 * (k5 + r2 * k6)));
+      const dx = 2 * lens.p1 * x * y + lens.p2 * (r2 + 2 * x * x);
+      const dy = lens.p1 * (r2 + 2 * y * y) + 2 * lens.p2 * x * y;
+      [x, y] = [(xd - dx) / radial, (yd - dy) / radial];
+    }
+    const r = camera.rotation as number[];
+    // The ray in the frame, from the camera's centre.
+    const ray = [0, 1, 2].map(
+      (axis) =>
+        (r[axis] as number) * x +
+        (r[3 + axis] as number) * y +
+        (r[6 + axis] as number),
+    ) as [number, number, number];
+    const centre = cameraCentre(camera);
+    const along = (z - centre[2]) / ray[2];
+    return [centre[0] + along * ray[0], centre[1] + along * ray[1]];
+  }
+
+  /**
+   * Material with dark round marks of 1 mm on it, 4 mm apart, each a little off the
+   * grid, so that no two places look alike: its grey at a point of the bed in mm, the
+   * marks' edges soft over a pixel of the photo.
+   */
+  function marked(x: number, y: number, soft: number): number {
+    const column = Math.round(x / 4);
+    const row = Math.round(y / 4);
+    let near = Number.POSITIVE_INFINITY;
+    for (let dy = -1; dy <= 1; dy += 1) {
+      for (let dx = -1; dx <= 1; dx += 1) {
+        const at = ((row + dy + 50) * 300 + column + dx + 50) * 2;
+        near = Math.min(
+          near,
+          Math.hypot(x - (MARKS[at] as number), y - (MARKS[at + 1] as number)),
+        );
+      }
+    }
+    const dark = Math.min(1, Math.max(0, 0.5 + (1 - near) / soft));
+    return 210 - 160 * dark;
+  }
+
+  /** Where the marks lie, by their row and column on the grid of 4 mm, from -50 on. */
+  const MARKS = (() => {
+    const marks = new Float64Array(300 * 300 * 2);
+    for (let r = -50; r < 250; r += 1) {
+      for (let c = -50; c < 250; c += 1) {
+        const hash = Math.sin(c * 12.9898 + r * 78.233) * 43758.5453;
+        const jitter = hash - Math.floor(hash);
+        marks.set(
+          [
+            c * 4 + (jitter - 0.5) * 1.6,
+            r * 4 + ((jitter * 7.13) % 1) * 1.6 - 0.8,
+          ],
+          ((r + 50) * 300 + c + 50) * 2,
+        );
+      }
+    }
+    return marks;
+  })();
+
+  /**
+   * The raw photo that the X1-like close camera takes of that material, the head where
+   * it stopped, its top at a height above the red dot's zero, the bed at v: its fill
+   * light falls off from the middle of its frame.
+   */
+  function scenePhoto(camera: Camera, head: Head, top: number): Rgba {
+    const { width, height } = X1_SENSOR;
+    const z = NEAR_DOT_ZERO_Z - top - head.v;
+    const [cornerX, cornerY] = [
+      head.x + NEAR_OFFSET[0],
+      head.y + NEAR_OFFSET[1],
+    ];
+    // Where each pixel looks in the frame, the same for each photo at that depth.
+    const key = `${z}`;
+    let seen = sceneRays.get(key);
+    if (!seen) {
+      seen = new Float64Array(width * height * 2);
+      for (let v = 0; v < height; v += 1) {
+        for (let u = 0; u < width; u += 1) {
+          // The pixel on the photo turned left, which the camera describes.
+          seen.set(frameAt(camera, v, width - 1 - u, z), (v * width + u) * 2);
+        }
+      }
+      sceneRays.set(key, seen);
+    }
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let v = 0; v < height; v += 1) {
+      for (let u = 0; u < width; u += 1) {
+        const fx = seen[(v * width + u) * 2] as number;
+        const fy = seen[(v * width + u) * 2 + 1] as number;
+        const light =
+          1.05 - 0.4 * (((fx - 65) / 100) ** 2 + ((fy - 75) / 100) ** 2);
+        const grey = marked(cornerX + fx, cornerY + fy, 0.17) * light;
+        const at = (v * width + u) * 4;
+        data.fill(grey, at, at + 3);
+        data[at + 3] = 255;
+      }
+    }
+    return { data, width, height };
+  }
+
+  /** Where the pixels of the X1-like close camera look in its frame, by the depth. */
+  const sceneRays = new Map<string, Float64Array>();
+
+  /**
+   * How a picture of a scale in px/mm, its corner at a point of the bed, matches the
+   * material where it shows it, in a square of 6 mm around a point: the shift in mm
+   * within a mm each way at which its grey correlates best with the material's, and
+   * how well, from -1 to 1. A part of a picture that shows a mark twice, as two
+   * photos laid over each other a little apart, matches far worse than one that
+   * shows it once, and one that lies off matches best shifted.
+   */
+  function matchAt(
+    image: Rgba,
+    scale: number,
+    [left, top]: Point,
+    [x, y]: Point,
+  ): { shift: Point; alike: number } {
+    const half = 3 * scale;
+    const [cx, cy] = [
+      Math.round((x - left) * scale),
+      Math.round((y - top) * scale),
+    ];
+    const reach = scale;
+    const side = 2 * half;
+    const truth = new Float64Array(side * side);
+    for (let py = 0; py < side; py += 1) {
+      for (let px = 0; px < side; px += 1) {
+        truth[py * side + px] = marked(
+          left + (cx - half + px + 0.5) / scale,
+          top + (cy - half + py + 0.5) / scale,
+          1 / scale,
+        );
+      }
+    }
+    let best = { alike: -2, shift: [0, 0] as Point };
+    for (let dy = -reach; dy <= reach; dy += 1) {
+      for (let dx = -reach; dx <= reach; dx += 1) {
+        let [n, sa, sb, saa, sbb, sab] = [0, 0, 0, 0, 0, 0];
+        for (let py = 0; py < side; py += 1) {
+          for (let px = 0; px < side; px += 1) {
+            const at =
+              ((cy - half + py + dy) * image.width + cx - half + px + dx) * 4;
+            const a = image.data[at] as number;
+            const b = truth[py * side + px] as number;
+            n += 1;
+            sa += a;
+            sb += b;
+            saa += a * a;
+            sbb += b * b;
+            sab += a * b;
+          }
+        }
+        const alike =
+          (sab - (sa * sb) / n) /
+          Math.sqrt((saa - (sa * sa) / n) * (sbb - (sb * sb) / n));
+        if (alike > best.alike) {
+          best = { alike, shift: [dx / scale, dy / scale] };
+        }
+      }
+    }
+    return best;
+  }
+
+  it("joins nine photos of the close camera into one clean photo, where the material lies 2 mm higher than said and the head stops a little off", async () => {
+    // Material 5 mm thick on the honeycomb, the bed down, though the user said 3 mm;
+    // the head stops up to 0.3 mm off where it was sent, as it says it is there.
+    const setup = bench({ v: 0 });
+    setup.x1.files.set(
+      "local_cam.json",
+      encoder.encode(JSON.stringify(X1_LENS)),
+    );
+    setup.x1.files.set("local_calib.json", encoder.encode(X1_CALIBRATION));
+    const camera = scaledCamera(
+      cameraOf(JSON.stringify(X1_LENS), X1_CALIBRATION, true) as Camera,
+      X1_SENSOR.height,
+      X1_SENSOR.width,
+    );
+    const top = DOT_ZERO_Z - BED_Z + 5;
+    const astray = ({ x, y }: Head): Point => [
+      0.3 * Math.sin(x * 0.7 + y),
+      0.3 * Math.cos(x * 1.3 - y * 0.4),
+    ];
+    nearFiles(setup, (head) => {
+      const [dx, dy] = astray(head);
+      return scenePhoto(
+        camera,
+        { ...head, x: head.x + dx, y: head.y + dy },
+        top,
+      );
+    });
+    const { clock, laser, encoded, previews } = setup;
+    const area = { x: 150, y: 15, width: 250, height: 290 };
+    const made = await passing(
+      clock,
+      MOSAIC_LIGHT_WAIT,
+      laser.captureMosaic(area, 3, async () => true),
+    );
+    const { capture, stops } = made as Extract<
+      typeof made,
+      { result: "taken" }
+    >;
+    assert.equal(stops, 9);
+    const image = encoded.at(-1) as Rgba;
+    const corner: Point = [capture.photo.x, capture.photo.y];
+    // Along each seam, in the middle of each overlap, and through the middle of the
+    // first photo, every 15 mm.
+    const places: Point[] = [];
+    for (let y = 25; y <= 295; y += 15) {
+      places.push([245, y], [305, y], [215, y]);
+    }
+    for (let x = 160; x <= 390; x += 15) {
+      places.push([x, 125], [x, 195], [x, 90]);
+    }
+    const found = places.map((place) => ({
+      place,
+      ...matchAt(image, SCALES.near, corner, place),
+    }));
+    // Before, the photos lay where the head was said to stop, made straight 2 mm too
+    // deep, and were averaged over all of their overlaps: up to 1 mm apart, each mark
+    // there showed twice, 0.5 mm off either way; and the light of each photo showed
+    // as a step where the next began.
+    const off = found.filter(({ shift }) => Math.hypot(...shift) >= 0.25);
+    const twice = found.filter(({ alike }) => alike < 0.9);
+    assert.deepEqual(off, [], "Parts of the detail photo lie off.");
+    assert.deepEqual(twice, [], "Parts of the detail photo show marks twice.");
+    // Each photo showed on the canvas as it landed, small, clear where none lay yet.
+    assert.equal(previews.length, 9);
+    const first = previews[0] as Rgba;
+    assert.equal(first.data[3], 255);
+    assert.equal(first.data.at(-1), 0);
   });
 
   it("lays a photo of the close camera at the height that the red dot measured, the bed raised, and its live picture with it", async () => {

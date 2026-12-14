@@ -227,11 +227,11 @@ export class StandInO1 implements PrinterLink {
 
   readonly options: StandInOptions;
   private readonly clock: Clock;
-  private readonly codec: Codec;
+  private readonly codec: Pick<Codec, "jpeg">;
 
   constructor(
     clock: Clock,
-    codec: Codec,
+    codec: Pick<Codec, "jpeg">,
     options: Partial<StandInOptions> = {},
   ) {
     this.clock = clock;

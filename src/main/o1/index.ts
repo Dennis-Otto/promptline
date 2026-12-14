@@ -14,7 +14,10 @@ import { Printer, type PrinterRecord } from "./printer.ts";
 import { STAND_IN_RECORD, StandInO1, standInOptions } from "./stand-in.ts";
 import { studioRoot, studioScan } from "./studio.ts";
 
-export function o1Printer(userData: string, codec: Codec): Printer {
+export function o1Printer(
+  userData: string,
+  codec: Pick<Codec, "decode" | "jpeg">,
+): Printer {
   const kept = store<PrinterRecord>(path.join(userData, "o1.json"));
   const standIn = () => process.env.PROMPTLINE_O1_STAND_IN;
   return new Printer({

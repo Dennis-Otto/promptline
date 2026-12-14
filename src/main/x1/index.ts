@@ -152,6 +152,14 @@ export const codec = {
       })
       .toJPEG(82);
   },
+  png(image: Rgba): Uint8Array {
+    return nativeImage
+      .createFromBitmap(Buffer.from(swapped(image.data as Uint8Array)), {
+        width: image.width,
+        height: image.height,
+      })
+      .toPNG();
+  },
 };
 
 /** The record in a file, its token encrypted where the system can, otherwise not kept. */

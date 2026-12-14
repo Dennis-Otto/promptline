@@ -43,7 +43,9 @@ import { FakeClock, type Json, settle } from "./x1-fakes.ts";
 const RESOLUTION = 0.1;
 
 /** A codec that keeps each picture and gives it back by the number in its bytes. */
-function memoryCodec(): Codec & { readonly kept: Rgba[] } {
+function memoryCodec(): Pick<Codec, "decode" | "jpeg"> & {
+  readonly kept: Rgba[];
+} {
   const kept: Rgba[] = [];
   return {
     kept,

@@ -3120,6 +3120,16 @@ function sayNested(selected: string) {
 }
 /** Whether a nesting searches now, of the window or of an agent, which Escape ends. */
 let nestSearching = false;
+// Whether a detail photo of the X1 grows on the canvas, and whether its sheet closed for
+// it, which comes back with what it found.
+let mosaicGrowing = false;
+let sheetAfterMosaic = false;
+/** Ends what the bar above the canvas shows: a nesting or a series, or a detail photo. */
+function stopLook(): Promise<unknown> {
+  return mosaicGrowing
+    ? window.app.laser.cancelMosaic()
+    : window.app.nestCancel();
+}
 /**
  * Nests the selection by its shapes beside the main process, which shows each way that
  * it tries on the canvas (onNestProgress) and makes the best one step; the button then
@@ -3170,16 +3180,25 @@ function showNestLook(look: NestLook | null, chat = true) {
     bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><span class="try"></span><button type="button" class="nest-stop" data-tip="${escapeHtml(text("nest.look.stop"))}" aria-label="${escapeHtml(text("nest.look.stop"))}">${iconSvg(X).replace('width="24" height="24"', 'width="12" height="12"')}</button>`;
     (bar.querySelector(".nest-stop") as HTMLElement).addEventListener(
       "click",
-      () => void window.app.nestCancel(),
+      () => void stopLook(),
     );
     canvas.parentElement?.append(bar);
   }
   const words = look ? nestLookText(look, locale, text) : null;
   bar.hidden = words === null;
-  // Only a nesting or a series can be ended; a search for a size ends with its tool.
-  (bar.querySelector(".nest-stop") as HTMLElement).hidden = !(
-    look?.kind === "nesting" || look?.kind === "series"
+  // Only a nesting, a series or a detail photo can be ended; a search for a size ends
+  // with its tool.
+  const stop = bar.querySelector(".nest-stop") as HTMLElement;
+  stop.hidden = !(
+    look?.kind === "nesting" ||
+    look?.kind === "series" ||
+    look?.kind === "mosaic"
   );
+  const tip = text(
+    look?.kind === "mosaic" ? "mosaic.look.stop" : "nest.look.stop",
+  );
+  stop.dataset.tip = tip;
+  stop.setAttribute("aria-label", tip);
   (bar.querySelector(".title") as HTMLElement).textContent = words?.title ?? "";
   (bar.querySelector(".try") as HTMLElement).textContent = words?.detail ?? "";
   const running = messages.querySelectorAll<HTMLElement>(
@@ -3293,13 +3312,25 @@ window.app.onDepthProgress((look) => {
   );
 });
 // While a nesting searches, the canvas shows each try and says which; the step that
-// follows takes its place. One of the window's button shows nothing in the chat.
+// follows takes its place. One of the window's button shows nothing in the chat. A
+// detail photo shows each photo where it lands, the sheet of the X1 out of the way
+// until it ends.
 window.app.onNestProgress((look) => {
   looking = look?.document ?? null;
   nestSearching = look?.kind === "nesting" || look?.kind === "series";
+  mosaicGrowing = look?.kind === "mosaic";
+  if (look?.kind === "mosaic" && look.window && laserSheet.open) {
+    laserSheet.close();
+    sheetAfterMosaic = true;
+  }
   showNestLook(
     look,
-    !((look?.kind === "nesting" || look?.kind === "series") && look.window),
+    !(
+      (look?.kind === "nesting" ||
+        look?.kind === "series" ||
+        look?.kind === "mosaic") &&
+      look.window
+    ),
   );
   const shown = looking ?? current;
   if (shown) {
@@ -4108,9 +4139,10 @@ addEventListener("keydown", (event) => {
     void window.app[step]();
     return;
   }
-  // Escape ends a nesting that searches, and the parts stay where they were.
-  if (event.key === "Escape" && nestSearching) {
-    void window.app.nestCancel();
+  // Escape ends a nesting that searches, and the parts stay where they were; a detail
+  // photo after its photo of the moment.
+  if (event.key === "Escape" && (nestSearching || mosaicGrowing)) {
+    void stopLook();
     return;
   }
   // Escape ends cropping before it does anything else.
@@ -15896,6 +15928,11 @@ laserForm.addEventListener("click", (event) => {
           leaveStart();
           fitArtboard();
         }
+        // The sheet, out of the way while the photos landed, says what came of them.
+        if (sheetAfterMosaic && laserState && !laserSheet.open) {
+          laserSheet.showModal();
+        }
+        sheetAfterMosaic = false;
         showLaser(shot ? mosaicChanges(shot) : { mosaic: null });
       });
     } else if (action === "align") {

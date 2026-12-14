@@ -86,7 +86,7 @@ export interface PrinterDeps {
   udp(): Udp;
   readonly clock: Clock;
   readonly store: PrinterStore;
-  readonly codec: Codec;
+  readonly codec: Pick<Codec, "decode" | "jpeg">;
   /**
    * The newest scan of a board that xTool Studio keeps, of the O1 of a serial number
    * where Studio knows it, else of any O1; null for none.
