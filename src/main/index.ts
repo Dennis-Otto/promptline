@@ -268,6 +268,7 @@ startApp(
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
     mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
     fontCache: path.join(app.getPath("userData"), "font-cache.json"),
+    chatFiles: path.join(app.getPath("userData"), "chat-files"),
     phones: path.join(app.getPath("userData"), "phones.json"),
     phoneCertificate: path.join(
       app.getPath("userData"),

@@ -429,6 +429,24 @@ async function steps(page, app) {
     await client.close();
     const png = preview.content.find((each) => each.type === "image")?.data;
     expect(png, "render_preview gave no picture.");
+    // The picture is kept as a file of the chat in the app's data, where it stays
+    // after a restart, not in a temporary folder.
+    const keptFile = preview.content
+      .filter((each) => each.type === "text")
+      .map((each) => each.text)
+      .join("\n")
+      .match(/files? of the chat, .*?: (.+)$/m)?.[1];
+    const dataFolder = await app.evaluate(({ app }) => app.getPath("userData"));
+    expect(
+      keptFile &&
+        path
+          .relative(
+            path.join(dataFolder, "chat-files", "tool-pictures"),
+            keptFile,
+          )
+          .split(path.sep).length === 2,
+      `render_preview kept its picture at ${keptFile}, not in ${dataFolder}.`,
+    );
     const shown = await page.evaluate(() => window.app.document());
     const compared = await page.evaluate(
       async ({ png, svg }) => {
@@ -13554,6 +13572,19 @@ async function sizesSteps(page, app) {
   expect(
     guide.parts >= 1 && guide.steps === 2 && guide.file.endsWith("Kugel.pdf"),
     `make_assembly_guide made ${JSON.stringify(guide)}.`,
+  );
+  // The guide lies in the app's data, not in a temporary folder that the system
+  // empties, so the chat of the project still offers it after a restart.
+  const userData = await app.evaluate(({ app }) => app.getPath("userData"));
+  const inData = (file) =>
+    path
+      .relative(path.join(userData, "chat-files"), file)
+      .split(path.sep)
+      .slice(0, 1)
+      .join();
+  expect(
+    inData(guide.file) === "guides",
+    `The guide lies at ${guide.file}, not in ${userData}.`,
   );
   await page.click('[data-panel="chat"]');
   const card = page.locator("#messages .download").last();

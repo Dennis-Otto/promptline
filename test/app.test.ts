@@ -4809,6 +4809,95 @@ describe("the project of the app", () => {
     assert.deepEqual(Object.keys(read.pictures), [picture]);
   });
 
+  it("moves a guide of a temporary folder of before into the app's data, which its old path still reads", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-moved-"));
+    const own = mkdtempSync(path.join(tmpdir(), "promptline-guide-"));
+    const guide = path.join(own, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
+    writeFileSync(
+      path.join(own, "guide.json"),
+      JSON.stringify({
+        title: "Box",
+        language: "de",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [],
+        steps: [{ text: "Steck sie zusammen.", parts: [], pictures: [] }],
+      }),
+    );
+    writeFileSync(
+      path.join(folder, "Box.promptline"),
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [
+          {
+            type: "download",
+            file: guide,
+            name: "Box.pdf",
+            size: 8,
+            guide: true,
+          },
+        ],
+      }),
+    );
+    const chatFiles = path.join(folder, "chat-files");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, chatFiles },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ["/opt/Promptline/promptline", "Box.promptline"],
+      folder,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    for (
+      let wait = 0;
+      wait < 1000 &&
+      (call("chat-log") as { entries: unknown[] }).entries.length === 0;
+      wait += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const moved = path.join(chatFiles, "guides", path.basename(own), "Box.pdf");
+    assert.equal(
+      (call("chat-log") as { entries: { file: string }[] }).entries[0]?.file,
+      moved,
+    );
+    // The temporary folder goes; the guide stays, by its new path and its old one.
+    rmSync(own, { recursive: true });
+    assert.equal(
+      ((await call("guide-read", guide)) as { source: { title: string } })
+        .source.title,
+      "Box",
+    );
+    assert.equal(await call("chat-download", { file: moved }), "cancelled");
+    assert.equal(await call("chat-download", { file: guide }), "cancelled");
+    // The pictures of the tools go into the app's data too.
+    const kept = fake.served[0]?.keep?.(new Uint8Array([1]), "image/png");
+    assert.equal(
+      path.relative(chatFiles, path.dirname(path.dirname(kept as string))),
+      "tool-pictures",
+    );
+  });
+
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
     for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {

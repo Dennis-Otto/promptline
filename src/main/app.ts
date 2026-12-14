@@ -9,9 +9,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
@@ -152,6 +152,7 @@ import {
   keptDownload,
   openChatFile,
 } from "./chat-download.ts";
+import { chatFolders, relocatedChat } from "./chat-files.ts";
 import {
   ChatPictures,
   fileKey,
@@ -346,6 +347,11 @@ export interface AppPaths {
   mcpClients?: string;
   /** The file of the names of the fonts of the system, for the next start; without it, each start reads them all. */
   fontCache?: string;
+  /**
+   * The folder of the files that the chat makes for itself, the assembly guides and the
+   * pictures of the tools; without it, a temporary folder of this run.
+   */
+  chatFiles?: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
   sample?: string;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
@@ -1274,14 +1280,23 @@ export function startApp(
     // A WebP that comes in as the PNG or the JPEG that the window makes of it, as the
     // document keeps those and nativeImage reads no WebP.
     const convertWebp = pageWebp(ipcMain, pageWindow);
+    // The guides and the pictures of the tools in the app's data, where they stay after
+    // a start; those of temporary folders of before are copied there when named.
+    const folders = chatFolders(
+      paths.chatFiles ??
+        mkdtempSync(path.join(tmpdir(), "promptline-chat-files-")),
+    );
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
-    const attached = attachedFiles();
+    const attached = attachedFiles(undefined, folders.toolPictures, folders);
     // A guide of the chat with what it is made of beside its PDF: its guide.json and the
     // pictures that it names by their keys. Only a guide that the chat offered is read,
     // and from its files on disk, so a chat that comes back, as after a start of the
     // app, has its guides to edit and to show step by step while their folder is there.
     const keptGuideOf = (file: string) =>
-      readKeptGuide(file, (beside) => new Uint8Array(readFileSync(beside)));
+      readKeptGuide(
+        folders.relocated(file),
+        (beside) => new Uint8Array(readFileSync(beside)),
+      );
     /**
      * A file that the chat offers the user on a card with Download, which only the
      * card may read: logged with the chat, and shown in each window; its file. A guide
@@ -2023,19 +2038,21 @@ export function startApp(
       set: (log: ChatLog) => {
         // The chat of the tab goes, and the process of Claude Code with it.
         claude?.close();
-        // The files of a chat of before with the time when each was made, which
+        // Its guides of temporary folders of before in the app's data, where they
+        // stay; the files of a chat of before with the time when each was made, which
         // tells the newest guide of a name from the others.
-        chatLog = datedDownloads(log, fileMade);
+        const moved = relocatedChat(log, folders.relocated);
+        chatLog = datedDownloads(moved, fileMade);
         chatEpoch += 1;
         // Its pictures and guides stay files of the chat, which the agent places or
         // puts in a guide again and the user downloads, after a start of the app too.
-        for (const file of chatFiles(log)) {
+        for (const file of chatFiles(moved)) {
           attached.add(file);
         }
         openTurn = null;
         told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-replaced", log);
+          window.webContents.send("chat-replaced", moved);
         }
       },
     };
@@ -2133,7 +2150,8 @@ export function startApp(
       name: string,
       kept?: KeptGuide,
     ): Promise<string> {
-      const made = await keptGuide(electron, html, name, undefined, kept);
+      mkdirSync(folders.guides, { recursive: true, mode: 0o700 });
+      const made = await keptGuide(electron, html, name, folders.guides, kept);
       for (const file of made.files) {
         attached.add(file);
       }
@@ -2150,7 +2168,7 @@ export function startApp(
     /** A guide of the chat by its file, as the files of the chat are read; null for another. */
     function chatGuide(file: unknown) {
       return typeof file === "string" &&
-        chatGuides().some((guide) => guide.file === file)
+        chatGuides().some((guide) => guide.file === folders.relocated(file))
         ? keptGuideOf(file)
         : null;
     }
