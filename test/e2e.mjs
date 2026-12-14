@@ -1462,6 +1462,102 @@ async function steps(page, app) {
       mosaicAsked[0][0] === givenThickness[0],
     `The detail photo said ${progressed} for ${JSON.stringify(mosaicAsked)}`,
   );
+  // Each photo lands on the canvas as it is taken: the main process sends the detail
+  // photo so far as the bed's photo under the drawing. The sheet steps out of the way,
+  // the bar above the canvas counts the photos, and Escape ends it after the photo of
+  // the moment, when the sheet comes back and says what became of it.
+  const beforeLook = await page.evaluate(() => window.app.document());
+  await app.evaluate(({ ipcMain, nativeImage }, shown) => {
+    globalThis.mosaicLooked = [];
+    ipcMain.removeHandler("laser-capture-mosaic");
+    ipcMain.handle("laser-capture-mosaic", async (event, thickness) => {
+      // The first photo, 20 × 10 mm at 2 px/mm, clear where no photo lies yet.
+      const pixels = Buffer.alloc(40 * 20 * 4);
+      for (let at = 0; at < 40 * 20; at += 1) {
+        pixels.set(at % 40 < 20 ? [40, 160, 220, 255] : [0, 0, 0, 0], at * 4);
+      }
+      const src = `data:image/png;base64,${nativeImage
+        .createFromBitmap(pixels, { width: 40, height: 20 })
+        .toPNG()
+        .toString("base64")}`;
+      const photo = {
+        src,
+        x: 100,
+        y: 100,
+        width: 20,
+        height: 10,
+        taken: new Date().toISOString(),
+        camera: "near",
+        thickness,
+      };
+      event.sender.send("laser-mosaic-progress", 0, 9);
+      event.sender.send("nest-progress", {
+        kind: "mosaic",
+        document: { ...shown, bed: { ...shown.bed, photo } },
+        done: 1,
+        of: 9,
+        window: true,
+      });
+      event.sender.send("laser-mosaic-progress", 1, 9);
+      await new Promise((resolve) => {
+        globalThis.mosaicCancel = resolve;
+      });
+      event.sender.send("nest-progress", null);
+      return { ok: true, value: { result: "cancelled", done: 1, of: 9 } };
+    });
+    ipcMain.removeHandler("laser-cancel-mosaic");
+    ipcMain.handle("laser-cancel-mosaic", () => {
+      globalThis.mosaicLooked.push("cancelled");
+      globalThis.mosaicCancel?.();
+    });
+  }, beforeLook);
+  await page.click(
+    '#laser-sheet [data-laser="capture-mosaic"]:not([disabled])',
+  );
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#nest-look")?.hidden === false &&
+      document.querySelector("#nest-look .try")?.textContent ===
+        "1 von 9 Fotos",
+    null,
+    { timeout: 15_000 },
+  );
+  const growing = await page.evaluate(() => ({
+    title: document.querySelector("#nest-look .title")?.textContent,
+    stop: document.querySelector("#nest-look .nest-stop")?.hidden === false,
+    tip: document.querySelector("#nest-look .nest-stop")?.dataset.tip,
+    sheet: document.querySelector("#laser-sheet")?.open,
+    photo: document.querySelector("#canvas")?.dataset.bedPhoto,
+  }));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#laser-sheet")?.open &&
+      document
+        .querySelector('#laser-sheet [role="status"]')
+        ?.textContent?.startsWith("Nach 1 von 9 Fotos abgebrochen"),
+    null,
+    { timeout: 15_000 },
+  );
+  const afterLook = await page.evaluate(() => ({
+    bar: document.querySelector("#nest-look")?.hidden,
+    photo: document.querySelector("#canvas")?.dataset.bedPhoto,
+  }));
+  const looked = await app.evaluate(() => globalThis.mosaicLooked);
+  const stillShown = await page.evaluate(() => window.app.document());
+  expect(
+    growing.title === "Detailfoto" &&
+      growing.stop &&
+      growing.tip === "Detailfoto abbrechen (Esc)" &&
+      growing.sheet === false &&
+      growing.photo === "true" &&
+      afterLook.bar === true &&
+      String(afterLook.photo) === String(beforeLook.bed?.photo !== undefined) &&
+      JSON.stringify(looked) === '["cancelled"]' &&
+      JSON.stringify(stillShown.bed ?? null) ===
+        JSON.stringify(beforeLook.bed ?? null),
+    `The detail photo grew on the canvas as ${JSON.stringify(growing)}, then ${JSON.stringify(afterLook)} after ${JSON.stringify(looked)}`,
+  );
   // Pairing another device: the search leaves out the X1 that is paired already, and
   // says so where it finds nothing else.
   const discovered = (devices) =>

@@ -25,6 +25,7 @@ import { History } from "../src/shared/document/history.ts";
 import { MATERIALS } from "../src/shared/document/materials.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import type { NestLook } from "../src/shared/nest-look.ts";
 
 const STATUS: LaserStatus = {
   paired: true,
@@ -212,11 +213,23 @@ function fakeLaser() {
       if (!allowed) {
         return { result: "declined" };
       }
-      progress(1, 2);
+      // The detail photo so far, small, after each photo.
+      const so = (done: number) => ({
+        src: `data:image/png;base64,${"A".repeat(done * 4)}`,
+        x: 10,
+        y: 20,
+        width: 100,
+        height: 50,
+        taken: "2026-12-14T10:00:00.000Z",
+        camera: "near" as const,
+        thickness,
+      });
+      progress(0, 2);
+      progress(1, 2, so(1));
       if (thickness === 5) {
         return { result: "cancelled", done: 1, of: 2 };
       }
-      progress(2, 2);
+      progress(2, 2, so(2));
       return {
         result: "taken",
         capture: await laser.capture("near", thickness),
@@ -813,6 +826,7 @@ describe("the detail photo of the X1", () => {
     const history = new History(measuredDocument(heights));
     const asked: unknown[] = [];
     let answer = false;
+    const looks: (NestLook | null)[] = [];
     laserHandlers(
       ipc,
       laser,
@@ -822,11 +836,16 @@ describe("the detail photo of the X1", () => {
         asked.push(move);
         return answer;
       },
+      () => MATERIALS,
+      () => 0,
+      (look) => looks.push(look),
     );
     assert.deepEqual(await invoke("laser-capture-mosaic", 3, null), {
       ok: true,
       value: { result: "declined" },
     });
+    // Declined, the canvas shows nothing.
+    assert.equal(looks.length, 0);
     assert.deepEqual(asked, [{ kind: "mosaic", stops: 2, seconds: 15 }]);
     answer = true;
     const area = { x: 10, y: 20, width: 100, height: 50 };
@@ -854,16 +873,38 @@ describe("the detail photo of the X1", () => {
     assert.deepEqual(history.document.bed?.heights, heights);
     assert.equal(history.document.bed?.kept, true);
     assert.deepEqual(sent, [
+      ["laser-mosaic-progress", 0, 2],
       ["laser-mosaic-progress", 1, 2],
       ["laser-mosaic-progress", 2, 2],
     ]);
+    // The canvas showed the detail photo as it grew, as the bed's photo under the
+    // drawing, and then the drawing again, with the detail photo under it.
+    assert.deepEqual(
+      looks.map((look) =>
+        look?.kind === "mosaic"
+          ? [
+              look.done,
+              look.of,
+              look.window,
+              look.document.bed?.photo?.src.length,
+              look.document.bed?.heights,
+            ]
+          : look,
+      ),
+      [[1, 2, true, 26, heights], [2, 2, true, 30, heights], null],
+    );
     // Cancelled, the bed photo stays.
     const steps = history.steps.length;
+    looks.length = 0;
     assert.deepEqual(await invoke("laser-capture-mosaic", 5, undefined), {
       ok: true,
       value: { result: "cancelled", done: 1, of: 2 },
     });
     assert.equal(history.steps.length, steps);
+    assert.deepEqual(
+      looks.map((look) => look?.kind ?? null),
+      ["mosaic", null],
+    );
     await invoke("laser-cancel-mosaic");
     // An area that isn't one is refused before anyone is asked.
     assert.deepEqual(
@@ -887,6 +928,23 @@ describe("the detail photo of the X1", () => {
       ["cancelMosaic"],
     ]);
     assert.equal(asked.length, 3);
+    // Without a canvas to show it, the photos are taken all the same.
+    const bare = fakeIpc();
+    laserHandlers(
+      bare.ipc,
+      fakeLaser().laser,
+      new History(createDocument()),
+      () => {},
+      async () => true,
+    );
+    assert.equal(
+      (
+        (await bare.invoke("laser-capture-mosaic", 3, null)) as {
+          value: { result: string };
+        }
+      ).value.result,
+      "taken",
+    );
   });
 
   it("takes an area of four numbers in mm, or none for the whole bed", () => {
