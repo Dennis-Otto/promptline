@@ -1018,7 +1018,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       }),
       {
         name: "DocumentError",
-        message: `The guide waits for 2 things, which all need mending before you call it again: (1) The guide ${rest} (2) Only a PNG or a JPEG can be placed.`,
+        message: `The guide waits for 2 things, which all need mending before you call it again: (1) The guide ${rest} (2) Only a PNG, a JPEG or a WebP can be placed.`,
       },
     );
     assert.deepEqual(asked, []);

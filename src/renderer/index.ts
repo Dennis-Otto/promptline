@@ -170,6 +170,7 @@ import {
   type CropArea,
   cropArea,
   cropEdit,
+  isWebp,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -878,6 +879,7 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { type PicturePage, webpAs } from "./webp.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1142,6 +1144,11 @@ addEventListener("unhandledrejection", (event) => {
 });
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+// How the page reads a picture and draws it off the page, to write a WebP again.
+const picturePage: PicturePage = {
+  read: (blob) => createImageBitmap(blob),
+  canvas: (width, height) => new OffscreenCanvas(width, height),
+};
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
   () => new Worker("dither.js") as unknown as DitherWorker,
@@ -9787,8 +9794,13 @@ inspector.addEventListener("click", (event) => {
         stickerEdit(
           current,
           ids,
-          offsetEdit(current, ids, typed, tracing, (name) =>
-            text("inspector.contourOf", { name }),
+          offsetEdit(
+            current,
+            ids,
+            typed,
+            tracing,
+            (name) => text("inspector.contourOf", { name }),
+            contourHoles(),
           ),
           text("sticker.layer"),
         ),
@@ -9809,6 +9821,7 @@ inspector.addEventListener("click", (event) => {
           what === "contour:in" ? -typed : typed,
           tracing,
           (name) => text("inspector.contourOf", { name }),
+          contourHoles(),
         ),
       );
     } else if (what === "save-machine" || what === "remove-machine") {
@@ -11819,7 +11832,12 @@ sampleFile.addEventListener("change", async () => {
   if (!(file && material)) {
     return;
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const read = new Uint8Array(await file.arrayBuffer());
+  // A WebP as a PNG, as the main process reads PNG and JPEG.
+  const made = isWebp(read)
+    ? await webpAs(read, "image/png", picturePage)
+    : read;
+  const bytes = typeof made === "string" ? read : made;
   await keepMaterial(window.app.addMaterialSample(material.id, { bytes }));
   showSamples();
 });
@@ -12025,6 +12043,13 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** Whether the contour of a picture cuts its holes too, as the box beside its buttons says; else as a contour goes by default. */
+function contourHoles(): true | undefined {
+  return (
+    inspector.querySelector<HTMLInputElement>('input[data-act="contour:holes"]')
+      ?.checked || undefined
+  );
+}
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
 let spreadCount = "3";
@@ -12158,12 +12183,12 @@ const iconGeometry: IconGeometry = {
   unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
-/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+/** The geometry in which a picture's outline is what it shows, traced from its pixels, with its holes where asked. */
 const tracing: Geometry = {
   ...geometry,
-  outline: (object) =>
+  outline: (object, holes) =>
     object.kind === "image"
-      ? pictureOutline(kit, object)
+      ? pictureOutline(kit, object, holes)
       : geometry.outline(object),
 };
 /** Combines the selection into one path, which becomes the selection. */
@@ -13205,8 +13230,13 @@ async function answerOf(asked: Document, request: GeometryRequest) {
   if (request.kind === "combine") {
     edit = booleanEdit(asked, request.ids, request.op, geometry);
   } else if (request.kind === "contour") {
-    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
-      text("inspector.contourOf", { name }),
+    edit = offsetEdit(
+      asked,
+      request.ids,
+      request.distance,
+      tracing,
+      (name) => text("inspector.contourOf", { name }),
+      request.holes,
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
@@ -13321,6 +13351,14 @@ window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
       look ? lookOf(documentMaterial(asked)) : null,
       view,
     ),
+  );
+});
+
+// A WebP that came in, which the main process reads not, written again as the PNG or
+// the JPEG that it becomes, as Chromium reads it.
+window.app.onWebp(({ id, bytes, type }) => {
+  void webpAs(bytes, type, picturePage).then((answer) =>
+    window.app.answerWebp(id, answer),
   );
 });
 
@@ -13660,6 +13698,8 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
   menu.popover = "manual";
   const sample =
     chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
+  // The previews drawn, by their fonts, which a list filled again shows at once.
+  const drawn = new Map<string, string>();
   const fill = () => {
     menu.innerHTML = fontMenuHtml(
       {
@@ -13679,31 +13719,49 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
           }
           const place = entry.target as HTMLElement;
           watcher.unobserve(place);
-          void fontFor(place.dataset.preview as string).then((each) => {
+          const family = place.dataset.preview as string;
+          void fontFor(family).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
-            place.innerHTML = fontPreviewSvg(
+            const svg = fontPreviewSvg(
               d,
               d ? measure(d) : null,
-              isSingleLine(place.dataset.preview as string),
+              isSingleLine(family),
             );
+            drawn.set(family, svg);
+            // Into the list as it is now, which the fonts of this computer may have
+            // filled again meanwhile.
+            for (const shown of menu.querySelectorAll<HTMLElement>(
+              "[data-preview]",
+            )) {
+              if (shown.dataset.preview === family) {
+                shown.innerHTML = svg;
+              }
+            }
           });
         }
       },
       { root: menu },
     );
-    for (const place of menu.querySelectorAll("[data-preview]")) {
-      watcher.observe(place);
+    for (const place of menu.querySelectorAll<HTMLElement>("[data-preview]")) {
+      const svg = drawn.get(place.dataset.preview as string);
+      if (svg === undefined) {
+        watcher.observe(place);
+      } else {
+        place.innerHTML = svg;
+      }
     }
   };
   fill();
-  if (systemFamilies === null) {
-    void window.app.fonts().then((found) => {
-      systemFamilies = found.map((each) => each.family);
+  // The fonts of this computer, asked anew each time, as one may have come or gone.
+  void window.app.fonts().then((found) => {
+    const families = found.map((each) => each.family);
+    if (families.join("\n") !== systemFamilies?.join("\n")) {
+      systemFamilies = families;
       if (fontMenu === menu) {
         fill();
       }
-    });
-  }
+    }
+  });
   const box = button.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 328))}px`;
   menu.style.top = `${Math.min(box.bottom + 4, innerHeight - 200)}px`;

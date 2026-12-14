@@ -1,10 +1,13 @@
 /**
  * The fonts of the system, which texts can take besides Inter: the font files in the
- * folders of the system and of the user, each family once, read once when the list is
- * first asked for, a file at a time so that the app keeps answering. And a font file
- * that the user loads, checked before the document keeps it.
+ * folders of the system and of the user, each family once. Their names are kept in a
+ * cache between the starts of the app, by the size and the time of change of each
+ * file, so that the list comes at once; each ask looks at the folders again, which
+ * takes a few milliseconds, and reads only the files that came or changed, a file at
+ * a time so that the app keeps answering. And a font file that the user loads,
+ * checked before the document keeps it.
  */
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import opentype from "opentype.js";
 
@@ -115,33 +118,158 @@ export function faceName(names: { family: string; style: string }): string {
 }
 
 /**
+ * What is known of a font file since it was last read: its size and its time of
+ * change, which say whether it changed since, and its names; none for a file that is
+ * no font that Promptline reads, or one larger than MAX_FONT.
+ */
+export interface KnownFont {
+  readonly size: number;
+  readonly mtime: number;
+  readonly names: { readonly family: string; readonly style: string } | null;
+}
+
+/** The fonts of the folders, and what is known of each of their files now. */
+export interface ScannedFonts {
+  readonly fonts: SystemFont[];
+  readonly known: ReadonlyMap<string, KnownFont>;
+}
+
+/** The pause after each file read, so that the app answers while it reads them all. */
+const nextTurn = () => new Promise<void>((done) => setImmediate(done));
+
+/**
  * The styles of the fonts in the folders, each once by its name, such as "Arial" and
- * "Arial Bold", with the file of the first that has it, sorted by name.
+ * "Arial Bold", with the file of the first that has it, sorted by name; and what is
+ * known of each file now. A file whose size and time of change are known takes its
+ * names from what is known; every other is read, a file at a time. A file that goes
+ * between the listing and its look is left out, and one that can't be read now is
+ * read again at the next look.
+ */
+export async function scanFonts(
+  folders: readonly string[],
+  known: ReadonlyMap<string, KnownFont> = new Map(),
+  pause: () => Promise<void> = nextTurn,
+  read: (file: string) => Promise<Uint8Array | null> = readOrNull,
+): Promise<ScannedFonts> {
+  const families = new Map<string, SystemFont>();
+  const now = new Map<string, KnownFont>();
+  for (const folder of folders) {
+    for (const file of await filesIn(folder)) {
+      const look = await stat(file).catch(() => null);
+      if (!look) {
+        continue;
+      }
+      const { size, mtimeMs: mtime } = look;
+      const before = known.get(file);
+      let names: KnownFont["names"];
+      if (before?.size === size && before.mtime === mtime) {
+        names = before.names;
+      } else if (size > MAX_FONT) {
+        names = null;
+      } else {
+        const bytes = await read(file);
+        await pause();
+        if (!bytes) {
+          continue;
+        }
+        names = fontNames(bytes);
+      }
+      now.set(file, { size, mtime, names });
+      if (names) {
+        const name = faceName(names);
+        if (!families.has(name)) {
+          families.set(name, { family: name, style: names.style, file });
+        }
+      }
+    }
+  }
+  return {
+    fonts: [...families.keys()]
+      .sort()
+      .map((family) => families.get(family) as SystemFont),
+    known: now,
+  };
+}
+
+/**
+ * The styles of the fonts in the folders, each once by its name, such as "Arial" and
+ * "Arial Bold", with the file of the first that has it, sorted by name: every file
+ * read, a file at a time.
  */
 export async function systemFonts(
   folders: readonly string[],
-  pause: () => Promise<void> = () => new Promise((done) => setImmediate(done)),
+  pause: () => Promise<void> = nextTurn,
 ): Promise<SystemFont[]> {
-  const families = new Map<string, SystemFont>();
-  for (const folder of folders) {
-    for (const file of await filesIn(folder)) {
-      const bytes = await readOrNull(file);
-      const names = bytes && bytes.length <= MAX_FONT ? fontNames(bytes) : null;
-      const name = names ? faceName(names) : null;
-      if (names && name && !families.has(name)) {
-        families.set(name, { family: name, style: names.style, file });
-      }
-      // A file at a time, so that the app answers while it reads them all.
-      await pause();
+  return (await scanFonts(folders, new Map(), pause)).fonts;
+}
+
+/** The version of the cache of the fonts, raised where what it keeps changes, so that an older one is read anew. */
+export const FONT_CACHE_VERSION = 1;
+
+/**
+ * What a cache of the fonts says of their files, by their paths: nothing where it is
+ * of another version or no cache, and an entry that isn't one left out.
+ */
+export function knownFonts(cache: unknown): Map<string, KnownFont> {
+  const known = new Map<string, KnownFont>();
+  const { version, files } = (cache ?? {}) as Record<string, unknown>;
+  if (version !== FONT_CACHE_VERSION || typeof files !== "object") {
+    return known;
+  }
+  for (const [file, entry] of Object.entries(files ?? {})) {
+    const { size, mtime, family, style } = (entry ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const names =
+      typeof family === "string" && typeof style === "string"
+        ? { family, style }
+        : family === null
+          ? null
+          : undefined;
+    if (
+      typeof size === "number" &&
+      typeof mtime === "number" &&
+      names !== undefined
+    ) {
+      known.set(file, { size, mtime, names });
     }
   }
-  return [...families.keys()]
-    .sort()
-    .map((family) => families.get(family) as SystemFont);
+  return known;
+}
+
+/** The cache of the fonts as its file keeps it, in JSON. */
+export function fontCacheJson(known: ReadonlyMap<string, KnownFont>): string {
+  return JSON.stringify({
+    version: FONT_CACHE_VERSION,
+    files: Object.fromEntries(
+      [...known].map(([file, { size, mtime, names }]) => [
+        file,
+        {
+          size,
+          mtime,
+          family: names?.family ?? null,
+          style: names?.style ?? null,
+        },
+      ]),
+    ),
+  });
+}
+
+/** What the cache file of the fonts says; nothing where there is none or it can't be read. */
+async function readFontCache(
+  file: string | null,
+): Promise<Map<string, KnownFont>> {
+  const text = file ? await readFile(file, "utf8").catch(() => null) : null;
+  try {
+    return knownFonts(text === null ? null : JSON.parse(text));
+  } catch {
+    return new Map();
+  }
 }
 
 /** The bytes of a file, or null where it can't be read. */
-function readOrNull(file: string): Promise<Buffer | null> {
+function readOrNull(file: string): Promise<Uint8Array | null> {
   return readFile(file).catch(() => null);
 }
 
@@ -172,23 +300,49 @@ export function loadedFont(
 }
 
 /**
- * The fonts of the system for the page: the families, read once at the first ask,
- * and the bytes of a family's file, only of those found, never of a path the page names.
+ * The fonts of the system for the page and the chat: the families, as a look at the
+ * folders finds them at each ask, the names of the files that didn't change from the
+ * cache, whose file keeps them between the starts of the app where it is given; and
+ * the bytes of a family's file, only of those found, never of a path the page names,
+ * looked for again where a family is new since the last look.
  */
 export function fontLibrary(
   folders: () => readonly string[],
-  read: (folders: readonly string[]) => Promise<SystemFont[]> = systemFonts,
+  cache: string | null = null,
+  scan: (
+    folders: readonly string[],
+    known: ReadonlyMap<string, KnownFont>,
+  ) => Promise<ScannedFonts> = scanFonts,
 ) {
-  let found: Promise<SystemFont[]> | null = null;
-  const all = () => {
-    found ??= read(folders());
-    return found;
+  let known: ReadonlyMap<string, KnownFont> | null = null;
+  let found: readonly SystemFont[] | null = null;
+  let looking: Promise<readonly SystemFont[]> | null = null;
+  // One look at a time, which the asks that come meanwhile share.
+  const look = () => {
+    looking ??= (async () => {
+      const before = known ?? (await readFontCache(cache));
+      const scanned = await scan(folders(), before);
+      known = scanned.known;
+      found = scanned.fonts;
+      // The cache written anew only where a file came, changed or went.
+      const json = fontCacheJson(scanned.known);
+      if (cache && json !== fontCacheJson(before)) {
+        await writeFile(cache, json).catch(() => {});
+      }
+      return scanned.fonts;
+    })().finally(() => {
+      looking = null;
+    });
+    return looking;
   };
+  const named = (fonts: readonly SystemFont[], family: unknown) =>
+    fonts.find((each) => each.family === family);
   return {
     families: async () =>
-      (await all()).map(({ family, style }) => ({ family, style })),
+      (await look()).map(({ family, style }) => ({ family, style })),
     bytes: async (family: unknown): Promise<Uint8Array | null> => {
-      const font = (await all()).find((each) => each.family === family);
+      const font =
+        (found && named(found, family)) ?? named(await look(), family);
       const bytes = font ? await readOrNull(font.file) : null;
       return bytes ? new Uint8Array(bytes) : null;
     },
