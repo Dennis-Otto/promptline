@@ -1,7 +1,7 @@
 /**
  * The sheet of a box with finger joints: its sizes inside or outside, the thickness
  * of the material, about how wide a finger is, the kerf of the laser, and whether it
- * has a lid. As plain functions, so that the tests run them without a page.
+ * has a lid, glued on by its fingers or lying on top for a hinge. As plain functions, so that the tests run them without a page.
  */
 import type { BoxSize } from "../shared/document/box.ts";
 import { type Locale, textOf } from "../shared/i18n.ts";
@@ -46,7 +46,8 @@ export function boxSheetHtml(locale: Locale = "en"): string {
   return (
     `<div class="settings-group">${fields}` +
     `<label class="setting"><span>${escapeHtml(text("box.outer"))}</span><input type="checkbox" role="switch" name="outer"></label>` +
-    `<label class="setting"><span>${escapeHtml(text("box.lid"))}</span><input type="checkbox" role="switch" name="lid"></label></div>` +
+    `<label class="setting"><span>${escapeHtml(text("box.lid"))}</span><input type="checkbox" role="switch" name="lid"></label>` +
+    `<label class="setting"><span>${escapeHtml(text("box.hinged"))}</span><input type="checkbox" role="switch" name="hinged"></label></div>` +
     '<p class="refusal" hidden></p>' +
     `<div class="alert-buttons"><button type="button" data-box="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="default">${escapeHtml(text("box.make"))}</button></div>`
@@ -78,7 +79,9 @@ export function readBoxSheet(
     thickness: numbers.thickness as number,
     finger: numbers.finger,
     kerf: numbers.kerf,
-    lid: values.lid === true,
+    lid: values.lid === true || values.hinged === true,
     outer: values.outer === true,
+    // A lid that a hinge turns lies on top, without fingers.
+    ...(values.hinged === true ? { hinged: true } : {}),
   };
 }

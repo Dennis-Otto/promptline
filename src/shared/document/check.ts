@@ -12,7 +12,7 @@
 
 import { kept } from "../kept.ts";
 import { buildParts } from "../solid/build.ts";
-import { holeFits, pinLoose, pinTight } from "../solid/fit.ts";
+import { pinFits } from "../solid/fit.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
 import { inZone, type Point } from "./bed.ts";
 import { polylines } from "./dxf.ts";
@@ -50,6 +50,10 @@ import {
 } from "./model.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
+import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
+
+/** The rule of the webs that hold, which the kits that Promptline draws keep as well. */
+export { WEB_LEAST, WEB_SHARE, webWidth };
 
 export type Severity = "error" | "warning" | "info";
 
@@ -173,24 +177,6 @@ export function findingKey(kind: FindingKind, ids: readonly Id[]): string {
  * nor the material of the drawing says it: plywood of 3 mm, the most common for a laser.
  */
 export const ASSUMED_THICKNESS = 3;
-
-/** The share of the thickness of the material that a web of it between two cuts keeps at least. */
-export const WEB_SHARE = 0.8;
-
-/** The narrowest web of material in mm between two cuts that holds in any material, before the kerf. */
-export const WEB_LEAST = 1.5;
-
-/**
- * The narrowest web of material between two cuts of a part that holds, in mm, as between
- * a hole and the edge of its part or between two holes: WEB_SHARE of the thickness of the
- * material, at least WEB_LEAST, and the kerf that the laser burns away besides. Narrower,
- * it breaks as the part is put together or used, or burns through.
- */
-export function webWidth(thickness: number, kerf: number): number {
-  return (
-    Math.round((Math.max(WEB_LEAST, WEB_SHARE * thickness) + kerf) * 100) / 100
-  );
-}
 
 /**
  * The thickness of the material of a design in mm: that of its assembly, else that of
@@ -1111,28 +1097,29 @@ function pinItems(document: Document, thickness: number): Item[] {
     return [];
   }
   const placed = buildParts(solidParts(document), document.assembly, thickness);
-  return holeFits(placed, thickness).flatMap((fit): Item[] => {
-    const tight = pinTight(fit);
-    if (!(tight || pinLoose(fit))) {
-      return [];
-    }
-    const kind = tight ? "pin-tight" : "pin-loose";
-    const ids = [
-      (fit.part.part.sources[fit.hole + 1] as { object: Id }).object,
-      (fit.pin.part.sources[0] as { object: Id }).object,
-    ];
-    return [
-      {
-        kind,
-        key: findingKey(kind, ids),
-        ids: [...new Set(ids)],
-        at: fit.at,
-        size: tight
-          ? Math.round(fit.reach * 10) / 10
-          : Math.round(fit.filled * 100),
-      },
-    ];
-  });
+  return pinFits(placed, thickness, document).flatMap(
+    ({ fit, tight, loose }): Item[] => {
+      if (!(tight || loose)) {
+        return [];
+      }
+      const kind = tight ? "pin-tight" : "pin-loose";
+      const ids = [
+        (fit.part.part.sources[fit.hole + 1] as { object: Id }).object,
+        (fit.pin.part.sources[0] as { object: Id }).object,
+      ];
+      return [
+        {
+          kind,
+          key: findingKey(kind, ids),
+          ids: [...new Set(ids)],
+          at: fit.at,
+          size: tight
+            ? Math.round(fit.reach * 10) / 10
+            : Math.round(fit.filled * 100),
+        },
+      ];
+    },
+  );
 }
 
 /** How near two lines lie, in mm, to count as touching rather than as too close. */

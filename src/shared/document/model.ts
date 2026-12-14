@@ -25,6 +25,7 @@ import {
   type LaserModule,
   laserProblem,
 } from "./materials.ts";
+import type { Mechanism } from "./mechanism.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
@@ -203,6 +204,8 @@ export interface Group {
   readonly test?: MaterialTest;
   /** The pocket or the insert of an inlay that the group holds, whose outline makes up for its kerf. */
   readonly inlay?: InlayPart;
+  /** The numbers of a hinge, a latch or a number lock whose parts the group holds. */
+  readonly mechanism?: Mechanism;
 }
 
 export interface Rect extends Common {

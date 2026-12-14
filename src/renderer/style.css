@@ -2169,6 +2169,10 @@ body[data-guide-drag="x"] {
    of weeding, folding and a sticker sheet the same. */
 #box-sheet,
 #topper-sheet,
+#mechanism-sheet,
+#living-sheet,
+#stretch-sheet,
+#slots-sheet,
 #problem-sheet,
 #code-sheet,
 #stamp-sheet,
@@ -2185,6 +2189,10 @@ body[data-guide-drag="x"] {
 
 #box-sheet::backdrop,
 #topper-sheet::backdrop,
+#mechanism-sheet::backdrop,
+#living-sheet::backdrop,
+#stretch-sheet::backdrop,
+#slots-sheet::backdrop,
 #problem-sheet::backdrop,
 #code-sheet::backdrop,
 #stamp-sheet::backdrop,
@@ -2207,6 +2215,10 @@ dialog.previews {
 
 #box-sheet.previews::backdrop,
 #topper-sheet.previews::backdrop,
+#mechanism-sheet.previews::backdrop,
+#living-sheet.previews::backdrop,
+#stretch-sheet.previews::backdrop,
+#slots-sheet.previews::backdrop,
 #code-sheet.previews::backdrop,
 #stamp-sheet.previews::backdrop,
 #grid-sheet.previews::backdrop,
@@ -2221,6 +2233,10 @@ dialog.previews {
 
 #box-sheet header,
 #topper-sheet header,
+#mechanism-sheet header,
+#living-sheet header,
+#stretch-sheet header,
+#slots-sheet header,
 #problem-sheet header,
 #code-sheet header,
 #stamp-sheet header,
@@ -2235,6 +2251,10 @@ dialog.previews {
 
 #box-sheet h2,
 #topper-sheet h2,
+#mechanism-sheet h2,
+#living-sheet h2,
+#stretch-sheet h2,
+#slots-sheet h2,
 #problem-sheet h2,
 #code-sheet h2,
 #stamp-sheet h2,
@@ -2258,7 +2278,11 @@ dialog.previews {
 #folding-sheet .refusal,
 #sticker-sheet .refusal,
 #inlay-sheet .refusal,
-#topper-sheet .refusal {
+#topper-sheet .refusal,
+#mechanism-sheet .refusal,
+#living-sheet .refusal,
+#stretch-sheet .refusal,
+#slots-sheet .refusal {
   margin: 10px 0 0;
   color: #e03131;
   font-size: 12px;
@@ -2266,6 +2290,10 @@ dialog.previews {
 
 #box-sheet .alert-buttons button,
 #topper-sheet .alert-buttons button,
+#mechanism-sheet .alert-buttons button,
+#living-sheet .alert-buttons button,
+#stretch-sheet .alert-buttons button,
+#slots-sheet .alert-buttons button,
 #problem-sheet .alert-buttons button,
 #code-sheet .alert-buttons button,
 #stamp-sheet .alert-buttons button,
@@ -2284,6 +2312,10 @@ dialog.previews {
 
 #box-sheet .alert-buttons button.default,
 #topper-sheet .alert-buttons button.default,
+#mechanism-sheet .alert-buttons button.default,
+#living-sheet .alert-buttons button.default,
+#stretch-sheet .alert-buttons button.default,
+#slots-sheet .alert-buttons button.default,
 #code-sheet .alert-buttons button.default,
 #stamp-sheet .alert-buttons button.default,
 #grid-sheet .alert-buttons button.default,
@@ -4401,6 +4433,18 @@ body.resizing-sidebar {
 #model-sheet :is(.model3d-note, .model3d-hint) {
   margin: 0;
   color: var(--text-secondary);
+  font-size: 12px;
+}
+
+/* Parts that lie flat: the button that assembles them by their joints. */
+#model-sheet .model3d-assemble {
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: white;
+  font: inherit;
   font-size: 12px;
 }
 
