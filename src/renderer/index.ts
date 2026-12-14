@@ -13625,14 +13625,16 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
     }
   };
   fill();
-  if (systemFamilies === null) {
-    void window.app.fonts().then((found) => {
-      systemFamilies = found.map((each) => each.family);
+  // The fonts of this computer, asked anew each time, as one may have come or gone.
+  void window.app.fonts().then((found) => {
+    const families = found.map((each) => each.family);
+    if (families.join("\n") !== systemFamilies?.join("\n")) {
+      systemFamilies = families;
       if (fontMenu === menu) {
         fill();
       }
-    });
-  }
+    }
+  });
   const box = button.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 328))}px`;
   menu.style.top = `${Math.min(box.bottom + 4, innerHeight - 200)}px`;

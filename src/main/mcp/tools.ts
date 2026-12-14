@@ -11447,7 +11447,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_fonts",
     title: "List the fonts",
     description:
-      'Names the fonts that a text can take: Inter, which Promptline brings, its single-line fonts, whose letters are single strokes that the laser engraves as lines on a layer that scores (fast, and fine on metal, glass or small letters), those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold".',
+      'Names the fonts that a text can take: Inter, which Promptline brings, its single-line fonts, whose letters are single strokes that the laser engraves as lines on a layer that scores (fast, and fine on metal, glass or small letters), those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold". It answers at once: the names of the fonts of this computer are kept between the starts of Promptline, and each call reads only the font files that came or changed since, so a font installed a moment ago is listed too.',
     input: {},
     readOnly: true,
     run: async (workspace) => ({

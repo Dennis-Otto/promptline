@@ -4017,6 +4017,7 @@ async function steps(page, app) {
   });
   await page.keyboard.press("Escape");
   await page.waitForSelector(".font-menu", { state: "detached" });
+  await fontListSteps(page, app);
   // Its lines line up in the middle, a step that undo takes back first.
   await page.click('#panel-inspector [data-act="textAlign:center"]');
   await page.waitForSelector(
@@ -9638,6 +9639,68 @@ async function mcpClient(page, name) {
     }),
   );
   return client;
+}
+
+/**
+ * The fonts of this computer, as the chat and the window list them, with a text
+ * selected: list_fonts answers a second time at once, as only the files that came or
+ * changed are read, and the same fonts as the window has; their names are kept in
+ * the cache in the user's data for the next start; and the list of the inspector,
+ * opened again, still offers them.
+ */
+async function fontListSteps(page, app) {
+  const client = await mcpClient(page, "e2e-fonts");
+  let computer = (await page.evaluate(() => window.app.fonts())).map(
+    (each) => each.family,
+  );
+  if (client) {
+    const timed = async () => {
+      const started = Date.now();
+      const listed = await callTool(client, "list_fonts");
+      return { listed, took: Date.now() - started };
+    };
+    const first = await timed();
+    const second = await timed();
+    await client.close();
+    console.log(
+      `Fonts: list_fonts named ${second.listed.computer.length} of this computer in ${first.took} ms, then in ${second.took} ms.`,
+    );
+    expect(
+      second.took < 2_000 &&
+        second.listed.computer.join() === first.listed.computer.join() &&
+        second.listed.computer.join() === computer.join(),
+      `list_fonts took ${second.took} ms the second time, and named ${second.listed.computer.length} fonts where the window has ${computer.length}.`,
+    );
+    computer = second.listed.computer;
+  }
+  // Their names kept for the next start, where this computer has fonts.
+  const cache = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "font-cache.json",
+  );
+  if (computer.length > 0) {
+    const kept = JSON.parse(readFileSync(cache, "utf8"));
+    expect(
+      kept.version === 1 && Object.keys(kept.files).length >= computer.length,
+      `The cache of the fonts keeps ${Object.keys(kept.files ?? {}).length} files for ${computer.length} fonts.`,
+    );
+  }
+  // The list of the inspector, opened again, offers them still.
+  await page.click("#panel-inspector [data-font]");
+  await page.waitForFunction(
+    (some) => {
+      const offered = new Set(
+        [...document.querySelectorAll(".font-menu [data-family]")].map(
+          (option) => option.dataset.family,
+        ),
+      );
+      return offered.has("Inter") && some.every((each) => offered.has(each));
+    },
+    computer.slice(0, 5),
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".font-menu", { state: "detached" });
 }
 
 /**

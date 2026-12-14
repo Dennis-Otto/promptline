@@ -335,6 +335,8 @@ export interface AppPaths {
   recovery?: string;
   /** The file of the MCP clients that the user allows; without it, they stay in memory. */
   mcpClients?: string;
+  /** The file of the names of the fonts of the system, for the next start; without it, each start reads them all. */
+  fontCache?: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
   sample?: string;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
@@ -1248,9 +1250,11 @@ export function startApp(
     clients.set(codexToken, "Codex");
     // The clients that the user allows in the settings, each with a token of its own.
     const allowed = new AllowedClients(paths.mcpClients ?? null);
-    // The fonts of the system, read at the first ask, for the page and for the chat.
-    const fonts = fontLibrary(() =>
-      fontFolders(platform, environment, homedir()),
+    // The fonts of the system, for the page and for the chat: their names kept between
+    // the starts of the app, and only the files that came or changed read at an ask.
+    const fonts = fontLibrary(
+      () => fontFolders(platform, environment, homedir()),
+      paths.fontCache ?? null,
     );
     // The window that answers what only it computes: the first, while there is one.
     const pageWindow = () => BrowserWindow.getAllWindows()[0] ?? null;
