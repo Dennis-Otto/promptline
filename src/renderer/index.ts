@@ -754,6 +754,7 @@ import {
 } from "./size-tag.ts";
 import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
+import { sliderSteps } from "./slider-steps.ts";
 import { startPageHtml } from "./start-page.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
@@ -12147,35 +12148,27 @@ interface SliderStep {
   readonly value: number;
   readonly joins: string;
 }
-/** The slider let go last, which waits for the step of the one before, and whether one is being engraved now. */
-let sliderNext: SliderStep | null = null;
-let sliderBusy = false;
 /**
  * Engraves a picture as a slider was let go, as one step, on top of the step of the
  * slider before once that is done, so that none is lost while the dots are made;
- * where it moves on meanwhile, only its last value.
+ * where it moves on meanwhile, only its last value. A step whose picture changed
+ * while its dots were made, as when the document of the step before came only then,
+ * is engraved again on the picture as it is now.
  */
-async function commitSlider(step: SliderStep) {
-  sliderNext = step;
-  if (sliderBusy) {
-    return;
-  }
-  sliderBusy = true;
-  while (sliderNext) {
-    const { id, key, value, joins } = sliderNext;
-    sliderNext = null;
+const commitSlider = sliderSteps<SliderStep>(
+  async ({ id, key, value, joins }) => {
     const picture = current?.objects[id];
-    const made =
-      picture?.kind === "image" && picture.raster
-        ? await engraveAs(id, { ...picture.raster, [key]: value }, joins)
-        : false;
-    // Where nothing came of it, the canvas shows the picture as it is again.
-    if (!(made || sliderNext)) {
-      repaint();
+    if (!(picture?.kind === "image" && picture.raster)) {
+      return "nothing";
     }
-  }
-  sliderBusy = false;
-}
+    if (await engraveAs(id, { ...picture.raster, [key]: value }, joins)) {
+      return "made";
+    }
+    return current?.objects[id] === picture ? "nothing" : "moved";
+  },
+  // Where nothing came of it, the canvas shows the picture as it is again.
+  () => repaint(),
+);
 
 /** The most dots that the canvas shows of a picture while a slider of its adjustments moves, so that it follows the slider. */
 const ADJUSTING_PIXELS = 1_500_000;
