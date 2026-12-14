@@ -9,11 +9,10 @@ requests when there is none.
 
 ## [1.29.0](https://github.com/Dennis-Otto/promptline/compare/v1.28.0...v1.29.0) (2026-12-14)
 
-
 ### Features
 
-* generated pictures keep 500 PPI of their size, made again from the picture as it came ([#473](https://github.com/Dennis-Otto/promptline/issues/473)) ([70e99ca](https://github.com/Dennis-Otto/promptline/commit/70e99ca9cecf4978457682a324752ff13f17c7d8))
-* the inspector shows a picture's PPI and brings a photo to 500 PPI ([#473](https://github.com/Dennis-Otto/promptline/issues/473)) ([70e99ca](https://github.com/Dennis-Otto/promptline/commit/70e99ca9cecf4978457682a324752ff13f17c7d8))
+- **Generated pictures at 500 PPI.** A picture from ChatGPT that you place on the drawing now lies at exactly 500 pixels per inch of its size, so that the same engraving settings give the same result at every size. Promptline brings it there in the background while the chat goes on: Lanczos makes it 500 PPI in a moment, and where it had to grow, Real-ESRGAN then makes it sharp, as the bar above the canvas shows. The picture as it came stays with the project, and every new size is made again from it, never from an earlier resample. Undo takes a size and its new pixels back as one step, and an export waits until every picture has its 500 PPI.
+- **PPI in the inspector.** The inspector shows the pixels per inch of a picture at its size. A photo that you placed keeps its own pixels, with **Bring to 500 PPI** beside them, which keeps it at 500 PPI from then on. A picture too coarse for its size offers the same instead of *Make sharp ×2/×4*. The agent sees the PPI of each picture and can bring a photo to 500 PPI where you ask.
 
 ## [1.28.0](https://github.com/Dennis-Otto/promptline/compare/v1.27.0...v1.28.0) (2026-12-14)
 
