@@ -509,4 +509,23 @@ describe("a picture too coarse for its size", () => {
     const plain = leanDocument(engraved(photo(pngUrl(20, 20), 50)));
     assert.deepEqual(coarse(plain), [["warning", ["photo"], 10]]);
   });
+
+  it("keeps the size of the picture as it came, without its pixels, in the lean document", () => {
+    // Before, only another test took this branch, and not on every run, so that the
+    // coverage of check.ts fell below 100 % now and then (promptline#460).
+    const document = engraved({
+      ...photo(pngUrl(40, 40), 50),
+      unscaled: pngUrl(200, 200),
+    } as DrawObject);
+    const picture = leanDocument(document).objects.photo as Extract<
+      DrawObject,
+      { kind: "image" }
+    >;
+    assert.equal(picture.unscaled, sizeOnly(pngUrl(200, 200)));
+    assert.equal(picture.src, sizeOnly(pngUrl(40, 40)));
+    assert.deepEqual(
+      checkDocument(leanDocument(document)),
+      checkDocument(document),
+    );
+  });
 });
