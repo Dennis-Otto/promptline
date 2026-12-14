@@ -711,6 +711,7 @@ describe("the check of an agent's work", () => {
         said({ kind: "crossing" }),
         said({ kind: "too-fine", size: 0.1 }),
         said({ kind: "tiny" }),
+        said({ kind: "off-blank" }),
         said({
           kind: "reserved",
           size: 1,
@@ -732,6 +733,7 @@ describe("the check of an agent's work", () => {
         "- gone cross each other as parts to cut, so that both come out in pieces [k]",
         "- gone has a detail or a gap narrower than 0.1 mm, which the laser burns away [k]",
         "- gone is a part smaller than 0.5 mm, which the laser doesn't cut cleanly [k]",
+        "- gone lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over [k]",
         "- far (far) lies on the area kept free gone, or nearer to it than 1 mm [k]",
         "- gone lie on each other: the parts overlap [k]",
         "- far (far) and gone lie nearer than 1 mm to each other, too close to cut apart at 1, 2 mm [k]",

@@ -21,7 +21,7 @@ import {
   type Layer,
   noSuchLayer,
   type Process,
-  plateCorner,
+  plateCornerOf,
   type Style,
 } from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
@@ -364,7 +364,7 @@ function nestedAt(
   const after = applyAll(document, [...placed.operations]).document;
   // Nested on the artboard into the zone of the material, then moved onto the plate
   // that the photo of the bed lies under, whose material it is.
-  const [left, top] = plateCorner(document.artboard, bedPlate(document));
+  const [left, top] = plateCornerOf(document, bedPlate(document));
   const onPlate = (nested: readonly Operation[]): Operation[] =>
     left === 0 && top === 0
       ? [...nested]

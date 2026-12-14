@@ -228,8 +228,9 @@ import {
   canvasBed,
   isReserved,
   MAX_KERF,
-  plateCorner,
+  plateCornerOf,
   plateNameOf,
+  plateSlot,
   plateSpaces,
   platesSize,
   topOpenLayer,
@@ -276,6 +277,7 @@ import {
   sharperUpscale,
   upscaleFactor,
 } from "../shared/document/sharp-upscale.ts";
+import { sidedNames } from "../shared/document/sides.ts";
 import {
   isSingleLine,
   singleLineFont,
@@ -546,6 +548,7 @@ import {
   ownMachineChange,
   ownMachineField,
   parseMm,
+  plateActionEdit,
   pointHtml,
   type RepeatFields,
   readRepeat,
@@ -567,7 +570,6 @@ import {
   DEVICE_NAMES,
   type DeviceStatuses,
   deviceButtonText,
-  deviceEdit,
   deviceOf,
   followedMaterial,
   forgottenHeights,
@@ -586,6 +588,7 @@ import {
   mosaicRequest,
   mosaicText,
   openingDevice,
+  plateDeviceEdit,
   readThickness,
   type SheetDevice,
   scannedText,
@@ -1596,14 +1599,14 @@ let platesSeen: number | null = 1;
 /** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
 function wholeArea(shown: Document) {
   const area = shownArea(shown.artboard, canvasBed(shown), bedView.photo);
-  const plates = platesSize(shown.artboard, platesOf(shown));
+  const plates = platesSize(plateSlot(shown), platesOf(shown));
   const right = Math.max(area.x + area.width, plates.width);
   const bottom = Math.max(area.y + area.height, plates.height);
   return { ...area, width: right - area.x, height: bottom - area.y };
 }
 /** Where the plate shown begins on the canvas, its left and top edge in mm: the laser's places on it lie that far away. */
 function plateShownCorner(): readonly [number, number] {
-  return current ? plateCorner(current.artboard, plateShown) : [0, 0];
+  return current ? plateCornerOf(current, plateShown) : [0, 0];
 }
 
 /** A box on the canvas in mm on the plate shown, as the laser takes it; null stays null. */
@@ -1656,9 +1659,11 @@ function showPlates(at: View, shown: Document) {
   }
   const tags = platesOf(shown);
   plateTags.hidden = tags <= 1;
-  const tagKey = `${locale}:${tags}:${JSON.stringify(shown.plateNames ?? [])}`;
+  // The names with the side of each plate of two sides, Plate 1 · front.
+  const tagNames = sidedNames(shown, text("plates.front"), text("plates.back"));
+  const tagKey = `${locale}:${tags}:${JSON.stringify(tagNames ?? [])}`;
   if (plateTags.dataset.shown !== tagKey) {
-    plateTags.innerHTML = plateTagsHtml(tags, locale, shown.plateNames);
+    plateTags.innerHTML = plateTagsHtml(tags, locale, tagNames);
     plateTags.dataset.shown = tagKey;
   }
   const box = canvas.getBoundingClientRect();
@@ -1676,7 +1681,7 @@ function showPlates(at: View, shown: Document) {
       // Whole, in lines over its plate as wide as the plate and the space beside it,
       // so that the names of plates side by side don't overlap.
       (tag.firstElementChild as HTMLElement).style.maxWidth =
-        `${Math.max(96, (shown.artboard.width + plateSpaces(shown.artboard).across) * at.scale * across - 12)}px`;
+        `${Math.max(96, (plateSlot(shown).width + plateSpaces(plateSlot(shown)).across) * at.scale * across - 12)}px`;
     }
   }
 }
@@ -2452,6 +2457,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       widthOf,
       settings.machines,
       capOf,
+      plateShown,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );
@@ -9859,6 +9865,20 @@ inspector.addEventListener("click", (event) => {
       if (change) {
         void keepOwnMachines(change.machines, change.edit);
       }
+    } else if (what.startsWith("plate-")) {
+      // The machine of the plate shown, or its sides; a new back shows its plate.
+      const before = platesOf(current);
+      const front = plateShown;
+      void commit(plateActionEdit(current, plateShown, what)).then((done) => {
+        if (
+          done &&
+          what === "plate-back" &&
+          current &&
+          platesOf(current) > before
+        ) {
+          showPlate(front + 1);
+        }
+      });
     } else {
       void commit(actionEdit(current, what, measure, settings.machines));
     }
@@ -10944,7 +10964,7 @@ function showOrderPlates(plates: number) {
   const room = insets();
   glide(
     fitBox(
-      { x: 0, y: 0, ...platesSize(current.artboard, plates) },
+      { x: 0, y: 0, ...platesSize(plateSlot(current), plates) },
       canvas.width,
       canvas.height,
       {
@@ -14747,7 +14767,8 @@ async function searchDevices() {
 }
 /** Sets the drawing up for a device, as one step, and shows what it does. */
 function useDevice(device: SheetDevice) {
-  const edit = current ? deviceEdit(current, device) : null;
+  // The plate shown is made on the device; the first, the whole drawing.
+  const edit = current ? plateDeviceEdit(current, plateShown, device) : null;
   if (edit) {
     // The view shows all of the new artboard.
     void commit(edit).then(fitArtboard);
@@ -16331,7 +16352,7 @@ function seeInlayPlates(shown: Document) {
         ...whole,
         ...(() => {
           // With the plate that the inserts take after the last.
-          const plates = platesSize(shown.artboard, platesOf(shown) + 1);
+          const plates = platesSize(plateSlot(shown), platesOf(shown) + 1);
           return {
             width: Math.max(whole.x + whole.width, plates.width) - whole.x,
             height: Math.max(whole.y + whole.height, plates.height) - whole.y,

@@ -677,6 +677,16 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "act:unconstrain:*:*": ["unconstrain_side"],
   ...same(["act:parameter:add", "act:parameter:remove"], ["set_parameter"]),
   ...same(["act:machine:*", "act:swap"], ["set_artboard"]),
+  ...same(["act:plate-machine:*", "act:plate-machine:"], ["set_plate_machine"]),
+  ...same(
+    [
+      "act:plate-back",
+      "act:plate-flip:*",
+      "act:plate-align:*",
+      "act:plate-one-side",
+    ],
+    ["set_plate_back"],
+  ),
   ...same(["act:save-machine", "act:remove-machine"], ["save_machine"]),
   "act:fit": ["move_objects", "set_artboard"],
   ...same(["act:box:lid", "act:box:outer", "act:box:hinged"], ["update_box"]),

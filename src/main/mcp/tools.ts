@@ -295,6 +295,7 @@ import {
   minWeb,
 } from "../../shared/document/mechanism.ts";
 import {
+  backAt,
   bedPlate,
   CUT_MODES,
   canvasBed,
@@ -305,6 +306,7 @@ import {
   type DrawObject,
   type Generated,
   type Layer,
+  MAX_BLANK_MARGIN,
   MAX_CENTRE_DISTANCE,
   MAX_CHECK_MARKS,
   MAX_GUIDES,
@@ -312,14 +314,20 @@ import {
   MAX_PLATE_NAME,
   newId,
   noSuchLayer,
+  ownPlateMachine,
   type Path,
   type Picture,
+  PLATE_MACHINES,
+  type PlateBack,
   PROCESSES,
   type Process,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateNameOf,
   plateTop,
+  SIDE_ALIGNS,
+  SIDE_FLIPS,
   type Style,
   type StyleReference,
   type Text as TextObject,
@@ -376,11 +384,13 @@ import {
   pieceOf,
   piecesSeriesEdit,
 } from "../../shared/document/pieces.ts";
+import { backEdit, oneSideEdit } from "../../shared/document/plate-sides.ts";
 import {
   addPlateEdit,
   namePlateEdit,
   nestParts,
   type PlateSummary,
+  plateMachineEdit,
   plateMiddle,
   plateObjects,
   plateOf,
@@ -432,6 +442,13 @@ import {
   seriesEdit,
   seriesRows,
 } from "../../shared/document/series.ts";
+import {
+  axisOf,
+  backOf,
+  blankOf,
+  DEFAULT_BLANK_MARGIN,
+  turnedFront,
+} from "../../shared/document/sides.ts";
 import {
   isSingleLine,
   paintFor,
@@ -500,6 +517,7 @@ import {
   MIN_TRACE_COLORS,
   simplified,
 } from "../../shared/document/trace.ts";
+import { turnPicture, turnStepText } from "../../shared/document/turn-step.ts";
 import { MOST_UPSCALE } from "../../shared/document/upscale.ts";
 import {
   pickVariantEdit,
@@ -1053,13 +1071,65 @@ function showPlateIn(workspace: Workspace, at: number): void {
  * long the laser runs it, in seconds.
  */
 function plateEntry(document: Document, plate: PlateSummary) {
+  const artboard = plateArtboard(document, plate.at);
+  const back = backOf(document, plate.at) ?? backAt(document, plate.at);
+  const blank = back ? blankOf(document, back) : null;
   return {
     plate: plate.at + 1,
     ...(plate.name ? { name: plate.name } : {}),
     x: plateLeft(document, plate.at),
     y: plateTop(document, plate.at),
+    width: artboard.width,
+    height: artboard.height,
+    ...(plate.machine ? { machine: plate.machine } : {}),
+    ...(ownPlateMachine(document, plate.at) ? { own: true } : {}),
+    ...(plate.side && back
+      ? {
+          side: plate.side,
+          flip: back.flip,
+          align: back.align,
+          ...(blank ? { blank } : {}),
+        }
+      : {}),
     objects: plateObjects(document, plate.at),
     seconds: Math.round(plate.seconds),
+  };
+}
+
+/**
+ * A plate of two sides as set_plate_back gives it back: the front and the back plate,
+ * counted from 1, where each lies, how the blank turns over and is found, the blank in
+ * mm from the corner of the front's plate, the line that it turns over about, and the
+ * front's parts as they lie on the back's plate turned over, by their boxes on the canvas.
+ */
+function backEntry(document: Document, front: number) {
+  const back = backOf(document, front) as PlateBack;
+  const blank = blankOf(document, back);
+  const turned = turnedFront(document, back.plate);
+  return {
+    front: front + 1,
+    back: back.plate + 1,
+    flip: back.flip,
+    align: back.align,
+    blank,
+    ...(back.blank ? {} : { margin: back.margin ?? DEFAULT_BLANK_MARGIN }),
+    axis: blank ? axisOf(blank, back.flip) : null,
+    backCorner: {
+      x: plateLeft(document, back.plate),
+      y: plateTop(document, back.plate),
+    },
+    turnedParts: (turned?.outlines ?? []).map((points) => {
+      const xs = points.map(([x]) => x);
+      const ys = points.map(([, y]) => y);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      return {
+        x,
+        y,
+        width: Math.round((Math.max(...xs) - x) * 100) / 100,
+        height: Math.round((Math.max(...ys) - y) * 100) / 100,
+      };
+    }),
   };
 }
 
@@ -6141,7 +6211,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_plates",
     title: "List the plates",
     description:
-      "Lists the plates of the drawing: sheets of the size of the artboard in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio. An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), the ids of its objects and how long the laser runs it, in seconds.",
+      "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects and how long the laser runs it, in seconds.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -6190,7 +6260,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_laser_modules",
     title: "Choose the laser modules",
     description:
-      "Chooses the module of the X1 that cuts, that scores and that engraves (areas and pictures), as a setting that holds for every project, as the user's settings sheet does: 55@co2 (CO2 of 55 W, which xTool Studio takes unless told), 20@blue (the diode of 20 W), 30@red (fiber of 30 W), 5@uv (UV of 5 W) or 60@red (MOPA of 60 W). The drawing takes it at once as one step: each layer of those processes runs on it, a module of a layer's own given up, with the values of the drawing's material for it where Promptline knows them (for the diode, those of xTool's own project of the X1 for plywood of 3 mm). Layers whose material has no values for the module keep theirs: kept names them, and you tell the user to check them in xTool Studio or with a test grid, or set them with update_layer. The files for xTool Studio name the module of each object; open_in_xtool opens the drawing in it again. Without any module, returns the modules as they are.",
+      "Chooses the module of the X1 that cuts, that scores and that engraves (areas and pictures), as a setting that holds for every project, as the user's settings sheet does: 55@co2 (CO2 of 55 W, which xTool Studio takes unless told), 20@blue (the diode of 20 W), 30@red (fiber of 30 W), 5@uv (UV of 5 W) or 60@red (MOPA of 60 W). The drawing takes it at once as one step: each layer of those processes runs on it, a module of a layer's own given up, with the values of the drawing's material for it where Promptline knows them (for the diode, those of xTool's own project of the X1 for plywood of 3 mm). Layers whose material has no values for the module keep theirs: kept names them, and you tell the user to check them in xTool Studio or with a test grid, or set them with update_layer. unsuited names the layers whose module xTool Studio recommends nothing for on the drawing's material, such as the fiber or the MOPA on plywood, or the diode on acrylic: tell the user, and offer the CO2 or another module. The files for xTool Studio name the module of each object; open_in_xtool opens the drawing in it again. Without any module, returns the modules as they are.",
     input: {
       cut: z.enum(LASER_MODULES).optional().describe("The module that cuts"),
       score: z
@@ -6209,7 +6279,12 @@ export const TOOLS: readonly Tool[] = [
       ) as Partial<ProcessModules>;
       const kinds = MODULE_KINDS.filter((kind) => changes[kind] !== undefined);
       if (kinds.length === 0) {
-        return { modules: modulesIn(workspace), layers: [], kept: [] };
+        return {
+          modules: modulesIn(workspace),
+          layers: [],
+          kept: [],
+          unsuited: [],
+        };
       }
       if (!workspace.modules) {
         throw new DocumentError(
@@ -6230,6 +6305,7 @@ export const TOOLS: readonly Tool[] = [
         modules,
         layers: made.layers.map(named),
         kept: made.kept.map(named),
+        unsuited: made.unsuited.map(named),
       };
     },
   }),
@@ -6303,6 +6379,128 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, edit.label, edit.operations);
       return { plates: platesOf(workspace.history.document) };
+    },
+  }),
+  tool({
+    name: "set_plate_machine",
+    title: "Make a plate on another machine",
+    description:
+      "Makes a plate after the first on a machine of its own, as each plate is a job of its own: x1 (the X1, 615 × 320 mm), c1 (the C1, 304.8 × 304.8 mm), o1 (the O1, 330 × 420 mm) or o1-small (the O1 on its small board, 330 × 122 mm); \"\" makes it on the artboard's machine again, which set_artboard chooses and which every plate without one of its own follows, the first plate always. So one project holds the parts that the X1 cuts and the prints of the O1 together, such as a box of wood and its printed lid. The plate takes the working area of its machine: the check, the processes that it offers, the nesting, the file for xTool Studio and open_in_xtool go by it, and the window shows it so. Where a machine makes the places of the plates larger or smaller, every plate moves with what lies on it, as one step; the photo of the bed under the plate goes where it came from another device. A back is made on its front's machine, which you choose instead; the O1 engraves no plate of two sides. Use it when the user wants parts of one project on another machine, rather than a second project. Returns the plates, each with its machine and size.",
+    input: {
+      plate: z
+        .union([
+          z.number().int().min(1),
+          z
+            .string()
+            .min(1)
+            .max(MAX_PLATE_NAME * 2),
+        ])
+        .describe("The plate: its number, counted from 1, or its name"),
+      machine: z
+        .enum(["", ...PLATE_MACHINES])
+        .describe(
+          'The machine: x1, c1, o1 or o1-small; "" for the artboard\'s',
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { plate, machine }) => {
+      const at = plateNamed(workspace.history.document, plate);
+      const edit = plateMachineEdit(workspace.history.document, at, machine);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      const document = workspace.history.document;
+      return {
+        changed: edit !== null,
+        plates: plateSummaries(document).map((each) =>
+          plateEntry(document, each),
+        ),
+      };
+    },
+  }),
+  tool({
+    name: "set_plate_back",
+    title: "Engrave a plate on both sides",
+    description: `Engraves a plate on both sides, as two jobs, such as a puzzle box with pictures on both faces of its parts: the plate holds the front, and a new plate right after it the back, made on the same machine, which you then draw the back onto with the usual tools. The window shows on the back's plate the front turned over, its blank, the line that it turns over about and the outlines of its parts, as the back lies in the laser once turned, so put each engraving of the back onto the outline of its part there; turnedParts gives their boxes on the canvas. The front's job engraves and scores the front and finds the blank: with align jig it cuts the blank out of the sheet last, and the sheet, which stays where it lies, holds the blank turned over in its hole; with frame it scores four corners round the blank onto what it lies on. The back's job engraves the back and cuts the front's parts out, turned over, as they can only come out once both sides are done; never draw them again on the back. The blank is the box of what the front makes with a margin round it (5 mm unless given), or the one given, in mm from the corner of the front's plate. flip sideways turns it about its upright middle line (left becomes right), upside-down about its level one. The file for xTool Studio and open_in_xtool give the two jobs as two plates in their order, and make_assembly_guide puts a step to turn the blank over at its start. The check warns of engravings of the back off the blank. Called again for a plate of two sides, it changes how it turns over, how it is found or its blank; remove makes it a plate of one side again, its back's plate going where it is empty. Refused on the O1, which turns nothing over, on the C1 with a jig, whose blade cuts no blank to hold, for a plate that is a back itself, and while the drawing has variants. Returns the front and the back plate, the blank, the axis, the corner of the back's plate and the front's parts there turned over.`,
+    input: {
+      plate: z
+        .union([
+          z.number().int().min(1),
+          z
+            .string()
+            .min(1)
+            .max(MAX_PLATE_NAME * 2),
+        ])
+        .describe(
+          "The plate of the front: its number, counted from 1, or its name",
+        ),
+      flip: z
+        .enum(SIDE_FLIPS)
+        .optional()
+        .describe(
+          "How the blank turns over: sideways (about its upright middle line, which the user does unless told) or upside-down",
+        ),
+      align: z
+        .enum(SIDE_ALIGNS)
+        .optional()
+        .describe(
+          "How the back's job finds the blank: jig (the front's job cuts the blank out last and the sheet holds it, unless given, but on the C1) or frame (it scores four corners round it, the C1's)",
+        ),
+      margin: z
+        .number()
+        .min(0)
+        .max(MAX_BLANK_MARGIN)
+        .optional()
+        .describe(
+          "The margin round what the front makes, in mm, 5 unless given",
+        ),
+      blank: z
+        .object({
+          x: z.number().min(0),
+          y: z.number().min(0),
+          width: z.number().positive(),
+          height: z.number().positive(),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          "The blank in mm from the corner of the front's plate, such as a board of its own size; null for the box of what the front makes again",
+        ),
+      remove: z
+        .boolean()
+        .optional()
+        .describe(
+          "Makes the plate one of one side again; its back's plate goes where it is empty",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { plate, remove, ...wish }) => {
+      const document = workspace.history.document;
+      const at = plateNamed(document, plate);
+      if (remove) {
+        const edit = oneSideEdit(document, at);
+        if (!edit) {
+          throw new DocumentError(
+            backAt(document, at)
+              ? `Plate ${at + 1} is the back of plate ${at}: give the front, plate ${at}.`
+              : `Plate ${at + 1} has one side already.`,
+          );
+        }
+        step(workspace, edit.label, edit.operations);
+        return { plates: platesOf(workspace.history.document) };
+      }
+      const edit = backEdit(document, at, wish);
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      const after = workspace.history.document;
+      if (blankOf(after, backOf(after, at) as PlateBack) === null) {
+        return {
+          ...backEntry(after, at),
+          note: "The front makes nothing yet, so the blank follows once it does: draw the front, or give the blank.",
+        };
+      }
+      return backEntry(after, at);
     },
   }),
   tool({
@@ -6381,7 +6579,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. Returns its file.",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, and how many steps turn a blank over (turns).",
     input: {
       title: z
         .string()
@@ -6535,18 +6733,33 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const design = partsPicture(document, Object.keys(document.objects));
+      // Each plate of two sides first turns its blank over, between its two jobs.
+      const language = args.language ?? "en";
+      const turns = (document.plateBacks ?? []).flatMap(
+        (back): GuideStepSource[] => {
+          const bytes = turnPicture(document, back);
+          if (!bytes) {
+            return [];
+          }
+          const name = guidePictureName(bytes, "png");
+          pictures.set(name, bytes);
+          return [
+            { ...turnStepText(back, language), parts: [], pictures: [name] },
+          ];
+        },
+      );
       const source: GuideSource = {
         title: args.title,
         subtitle: args.subtitle,
         intro: args.intro,
-        language: args.language ?? "en",
+        language,
         time: args.time,
         difficulty: args.difficulty,
         tools: args.tools ?? [],
         cover: args.picture ? named(args.picture) : null,
         design: design?.svg ?? null,
         parts,
-        steps,
+        steps: [...turns, ...steps],
         finish: args.finish,
       };
       const kept = { source, pictures };
@@ -6555,7 +6768,12 @@ export const TOOLS: readonly Tool[] = [
         guideFileName(args.title),
         kept,
       );
-      return { file, parts: parts.length, steps: args.steps.length };
+      return {
+        file,
+        parts: parts.length,
+        steps: turns.length + args.steps.length,
+        ...(turns.length > 0 ? { turns: turns.length } : {}),
+      };
     },
   }),
   tool({
