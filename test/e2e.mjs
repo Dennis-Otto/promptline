@@ -32,6 +32,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
+import { generatorSteps } from "./e2e-generators.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
@@ -5739,6 +5740,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await chatPictureSteps(page, app);
   await gifTempoSteps(page, app);
   await model3dSteps(page, app);
+  await generatorSteps(page, app, { expect, mcpClient, callTool, recordMenus });
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await upscaleSteps(page, app);
