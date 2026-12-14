@@ -11,6 +11,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import gifenc from "gifenc";
+import type { Vector } from "../../shared/document/assembly.ts";
 import {
   aimAt,
   outlined,
@@ -18,6 +19,7 @@ import {
   unionOf,
   type WorldBox,
 } from "../../shared/solid/aim.ts";
+import { occurrenceOf } from "../../shared/solid/joints.ts";
 import {
   changedBox,
   fittedSize,
@@ -65,10 +67,15 @@ export interface ViewCodec {
   ): ViewImage;
 }
 
-/** A part as the views show it: its body and the pictures on it, by their names in SolidCraft. */
+/**
+ * A part as the views show it: its body and the pictures on it, by their names in
+ * SolidCraft, and where it goes in the view apart, the way that it comes off (apart.ts),
+ * in mm in the world; none where SolidCraft didn't build it.
+ */
 export interface ViewPart {
   readonly body: string;
   readonly canvases: readonly string[];
+  readonly apart?: Vector;
 }
 
 /** A view as the chat shows it: a JPEG, or a GIF with its first frame as a JPEG. */
@@ -330,14 +337,34 @@ async function setting(
     : () => quietly(link.command(command, { ...params, on: !now }));
 }
 
-/** The view shown apart, as an exploded view that SolidCraft makes once. */
-async function apart(link: Link): Promise<void> {
+/**
+ * The view shown apart, as an exploded view that SolidCraft makes once for a build:
+ * each part moved the way that it comes off, where the build says so, else as
+ * SolidCraft moves the parts itself.
+ */
+async function apart(link: Link, parts: readonly ViewPart[]): Promise<void> {
   try {
     await link.command("explode.show", { view: APART_VIEW });
+    return;
   } catch {
-    await link.command("explode.create", { name: APART_VIEW });
-    await link.command("explode.show", { view: APART_VIEW });
+    // None made yet for this build.
   }
+  const moves = parts.flatMap((part) =>
+    part.apart
+      ? [{ occurrence: occurrenceOf(part.body), translate: part.apart }]
+      : [],
+  );
+  // Where SolidCraft takes none of the moves, it moves the parts itself.
+  const made =
+    moves.length > 0 &&
+    (await link.command("explode.create", { name: APART_VIEW, moves }).then(
+      () => true,
+      () => false,
+    ));
+  if (!made) {
+    await link.command("explode.create", { name: APART_VIEW });
+  }
+  await link.command("explode.show", { view: APART_VIEW });
 }
 
 /** A picture of SolidCraft's window, as PNG. */
@@ -612,7 +639,7 @@ export async function captureView(
   let shots: Shots;
   try {
     if (request.apart) {
-      await apart(link);
+      await apart(link, parts);
     }
     shots = await takeShots(link, request, frames, parts);
   } finally {

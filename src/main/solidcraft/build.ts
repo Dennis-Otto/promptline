@@ -8,7 +8,9 @@
  * named, and the others are still built.
  */
 import path from "node:path";
+import { worldBox } from "../../shared/document/assembly.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
+import { apartMoves } from "../../shared/solid/apart.ts";
 import {
   buildParts,
   type PartBuild,
@@ -323,12 +325,28 @@ export async function buildInSolidcraft(
     }
   }
   const order = Object.keys(document.assembly?.parts ?? {});
+  // The way that each part that SolidCraft built comes off, for the view apart.
+  const lost = new Set(refused.map((each) => each.part));
+  const ways = apartMoves(
+    new Map(
+      planned
+        .filter((each) => !lost.has(each.name))
+        .map((each) => [
+          each.name,
+          worldBox(each.placement, each.part.box, thickness),
+        ]),
+    ),
+  );
   const views = [...planned]
     .sort((a, b) => order.indexOf(a.part.id) - order.indexOf(b.part.id))
-    .map((each) => ({
-      body: each.name,
-      canvases: each.decals.map((decal) => decal.name),
-    }));
+    .map((each) => {
+      const apart = ways.get(each.name);
+      return {
+        body: each.name,
+        canvases: each.decals.map((decal) => decal.name),
+        ...(apart ? { apart } : {}),
+      };
+    });
   const picture = options.codec
     ? await captureView(link, options.codec, STILL, views)
         .then((view) => view.still)

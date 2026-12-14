@@ -162,7 +162,10 @@ function solidWindow(
       }
       return null;
     },
-    "explode.create": () => {
+    "explode.create": (args) => {
+      if (args.moves !== undefined) {
+        fail("explode.moves");
+      }
       state.exploded = true;
       return null;
     },
@@ -648,6 +651,44 @@ describe("a view of the model in SolidCraft's window", () => {
         .map((each) => each.tool),
       ["explode.show", "explode.show"],
     );
+  });
+
+  it("moves each part apart the way that the build says it comes off, else as SolidCraft does", async () => {
+    const ways: readonly ViewPart[] = PARTS.map((part, at) => ({
+      ...part,
+      apart: [0, 0, (at + 1) * 10] as const,
+    }));
+    const created = (fails: readonly string[]) => {
+      const window = solidWindow({ exploded: false, fails });
+      return captureView(
+        window.link,
+        fakeCodec,
+        { ...STILL, apart: true },
+        ways,
+      ).then(() => stepsOf(window.asked, "explode.create"));
+    };
+    assert.deepEqual(await created([]), [
+      {
+        name: APART_VIEW,
+        moves: [
+          { occurrence: "Bottom:1", translate: [0, 0, 10] },
+          { occurrence: "Front:1", translate: [0, 0, 20] },
+          { occurrence: "Lid:1", translate: [0, 0, 30] },
+        ],
+      },
+    ]);
+    // Where SolidCraft takes none of the moves, it moves the parts itself.
+    assert.deepEqual(await created(["explode.moves"]), [
+      {
+        name: APART_VIEW,
+        moves: [
+          { occurrence: "Bottom:1", translate: [0, 0, 10] },
+          { occurrence: "Front:1", translate: [0, 0, 20] },
+          { occurrence: "Lid:1", translate: [0, 0, 30] },
+        ],
+      },
+      { name: APART_VIEW },
+    ]);
   });
 
   it("leaves the engravings out where the user asked, then shows them again", async () => {

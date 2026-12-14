@@ -11867,7 +11867,8 @@ async function model3dSteps(page, app) {
       { selector: sheet, yaw: first.yaw, distance: first.distance },
       { timeout: 5_000 },
     );
-    // The slider takes the model apart: the lid goes up and back, its engraving on it.
+    // The slider takes the model apart, every part of each box the way it comes off: the
+    // lid goes up, its engraving on it.
     const slide = (target, selector, value) =>
       target.evaluate(
         ({ selector, value }) => {
@@ -11879,15 +11880,20 @@ async function model3dSteps(page, app) {
         { selector, value },
       );
     await slide(page, "#model-sheet [data-apart]", 100);
-    const middle = [(5 * (W + GAP) - GAP) / 2, D / 2, H / 2];
-    const lidMiddle = [W / 2, D / 2, H - 1.5];
-    const apartMark = mark.map(
-      (value, axis) => value + (lidMiddle[axis] - middle[axis]) * 1.2,
-    );
+    const apartMark = [
+      mark[0],
+      mark[1],
+      mark[2] + (Math.max(W, D, H) / 2) * 1.2,
+    ];
     const [apartOn] = await sample(page, sheet, [apartMark]);
+    const apartState = await state(page, sheet);
     expect(
-      (await state(page, sheet)).apart === 1 && dark(apartOn),
+      apartState.apart === 1 && dark(apartOn),
       `Taken apart, the lid shows ${apartOn} where its engraving went.`,
+    );
+    expect(
+      apartState.drawn === 30 && apartState.moved === apartState.drawn,
+      `Taken apart, ${apartState.moved} of the ${apartState.drawn} parts moved.`,
     );
     await slide(page, "#model-sheet [data-apart]", 0);
     // The lid opens by its joint: from the front, its back shows, without the engraving;
