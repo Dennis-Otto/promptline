@@ -135,6 +135,48 @@ describe("the count of how many more fit, off the page", () => {
     assert.equal(FIT_PROGRESS_MS, 100);
   });
 
+  it("lays the copies anew in the worker where rows lay more, as on the page", () => {
+    // A circle of 20 mm on an artboard of 80 mm: eight one by one, nine in rows.
+    const document = {
+      ...board([
+        {
+          id: "ring",
+          name: "Ring",
+          kind: "path",
+          d: `M${Array.from({ length: 36 }, (_, at) => {
+            const angle = (at * Math.PI) / 18;
+            return `${10 + 10 * Math.cos(angle)} ${10 + 10 * Math.sin(angle)}`;
+          }).join(" L")} Z`,
+          transform: [1, 0, 0, 1, 130, 0],
+          style: STYLE,
+          process: null,
+        } as DrawObject,
+      ]),
+      artboard: { width: 80, height: 80 },
+    };
+    const said: FitAnswer[] = [];
+    answerFit(
+      { id: 3, document, ids: ["ring"], boxes: {} },
+      (answer) => said.push(answer),
+      () => 0,
+      0,
+    );
+    const fits = countFits(document, ["ring"], boxOf);
+    assert.equal(fits?.count, 9);
+    assert.deepEqual(said.at(-1), {
+      id: 3,
+      done: true,
+      count: 9,
+      capped: false,
+      matrices: fits?.matrices,
+    });
+    // The count went down once, where the rows started from none.
+    const counts = said.slice(0, -1).map((answer) => answer.count);
+    assert.ok(
+      counts.some((count, at) => at > 0 && count < (counts[at - 1] as number)),
+    );
+  });
+
   it("ends a part without a size without copies", () => {
     const said: FitAnswer[] = [];
     answerFit(

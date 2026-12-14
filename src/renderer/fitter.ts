@@ -9,7 +9,7 @@
  */
 import type { Box } from "../shared/document/align.ts";
 import { boxOf } from "../shared/document/check.ts";
-import { fitSteps } from "../shared/document/fits.ts";
+import { fitMatrices } from "../shared/document/fits.ts";
 import type { Document, Id, Matrix } from "../shared/document/model.ts";
 
 /**
@@ -49,27 +49,35 @@ export function answerFit(
   now: () => number = () => performance.now(),
   every = FIT_PROGRESS_MS,
 ): void {
-  const steps = fitSteps(
+  // Where the copies lie, without the step that places them: the worker only reads
+  // the document that the page sent it, and the page makes the step with fitsAt.
+  const laying = fitMatrices(
     job.document,
     job.ids,
     (object) => job.boxes[object.id] ?? boxOf(object),
   );
+  const matrices: Matrix[] = [];
   let said = now();
   for (;;) {
-    const next = steps.next();
+    const next = laying.next();
     if (next.done) {
       post({
         id: job.id,
         done: true,
-        count: next.value?.count ?? 0,
+        count: matrices.length,
         capped: next.value?.capped ?? false,
-        matrices: next.value?.matrices ?? null,
+        matrices: next.value ? matrices : null,
       });
       return;
     }
+    if (next.value.kind === "again") {
+      matrices.length = 0;
+    } else if (next.value.kind === "laid") {
+      matrices.push(next.value.matrix);
+    }
     if (now() - said >= every) {
       said = now();
-      post({ id: job.id, done: false, count: next.value.count });
+      post({ id: job.id, done: false, count: matrices.length });
     }
   }
 }
