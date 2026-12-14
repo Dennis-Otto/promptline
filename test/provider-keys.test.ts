@@ -495,10 +495,12 @@ describe("pictures from the API of OpenAI", () => {
       decodePng(new Uint8Array(await (images[0] as File).arrayBuffer())),
       original,
     );
-    const mask = decodePng(
-      new Uint8Array(await (form.get("mask") as File).arrayBuffer()),
+    const maskBytes = new Uint8Array(
+      await (form.get("mask") as File).arrayBuffer(),
     );
-    assert.deepEqual(mask, apiMask(region, 4, 2));
+    assert.deepEqual(decodePng(maskBytes), apiMask(region, 4, 2));
+    // In RGBA, the colour type of its header, as the API takes a mask with its alpha.
+    assert.equal(maskBytes[25], 6);
     assert.equal(
       form.get("prompt"),
       regionWords("a hat", { x: 0.5, y: 0, width: 0.5, height: 1 }, false),

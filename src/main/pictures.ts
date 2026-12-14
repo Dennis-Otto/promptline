@@ -376,10 +376,11 @@ export async function keyPictures(
   const folder =
     host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
   const region = request.region;
-  // An edit of a region goes with its mask, which the API takes.
+  // An edit of a region goes with its mask, which the API takes with its alpha.
   const mask = region
     ? encodePng(
         apiMask(region.region, region.original.width, region.original.height),
+        true,
       )
     : undefined;
   const from = sources(request, false);

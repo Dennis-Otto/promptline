@@ -2,7 +2,8 @@
  * Pictures as Promptline takes them in: PNG and JPEG, whose size in pixels and whose
  * density the header of the file says, so that a picture comes in at its real size
  * in mm, as a laser engraves it. Plain functions over the bytes, without a decoder;
- * and the part of a picture that a crop keeps.
+ * the data URL that a picture of the document keeps them in; and the part of a
+ * picture that a crop keeps.
  */
 
 import type { Document, Id, Picture } from "./model.ts";
@@ -120,6 +121,31 @@ export function pictureMm(size: PictureSize): {
     width: round((size.width * 25.4) / size.dpi[0]),
     height: round((size.height * 25.4) / size.dpi[1]),
   };
+}
+
+const BASE64 = new TextEncoder().encode(
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+);
+const PAD = 61;
+
+/**
+ * Bytes as a data URL of their type, in base64, as a picture of the document keeps
+ * them, in the main process and the page alike: into one array of letters, which one
+ * decoding makes text, as a picture of many MB would take long letter by letter.
+ */
+export function dataUrlOf(bytes: Uint8Array, type: string): string {
+  const out = new Uint8Array(Math.ceil(bytes.length / 3) * 4);
+  for (let at = 0, to = 0; at < bytes.length; at += 3, to += 4) {
+    const a = bytes[at] as number;
+    const b = bytes[at + 1];
+    const c = bytes[at + 2];
+    const n = (a << 16) | ((b ?? 0) << 8) | (c ?? 0);
+    out[to] = BASE64[(n >> 18) & 63] as number;
+    out[to + 1] = BASE64[(n >> 12) & 63] as number;
+    out[to + 2] = b === undefined ? PAD : (BASE64[(n >> 6) & 63] as number);
+    out[to + 3] = c === undefined ? PAD : (BASE64[n & 63] as number);
+  }
+  return `data:${type};base64,${new TextDecoder().decode(out)}`;
 }
 
 /** A part of a picture in its own mm, from its top left corner. */
