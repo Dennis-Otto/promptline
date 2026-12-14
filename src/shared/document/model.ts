@@ -19,6 +19,7 @@ import type { InlayPart } from "./inlay-part.ts";
 import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
 import type { MaterialTest } from "./material-test.ts";
+import type { Mechanism } from "./mechanism.ts";
 import {
   isModule,
   type Laser,
@@ -203,6 +204,8 @@ export interface Group {
   readonly test?: MaterialTest;
   /** The pocket or the insert of an inlay that the group holds, whose outline makes up for its kerf. */
   readonly inlay?: InlayPart;
+  /** The numbers of a hinge, a latch or a number lock whose parts the group holds. */
+  readonly mechanism?: Mechanism;
 }
 
 export interface Rect extends Common {

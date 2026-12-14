@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  livingSheetHtml,
+  mechanismSheetHtml,
+  readLivingSheet,
+  readMechanismSheet,
+} from "../src/renderer/mechanism-sheet.ts";
+
+describe("the sheet of a hinge or a lock", () => {
+  it("asks the kind, then only the numbers of that kind, each with a value that works", () => {
+    const html = mechanismSheetHtml();
+    assert.ok(
+      html.startsWith(
+        '<div class="settings-group"><label class="setting"><span>Kind</span><select name="kind" data-mechanism="kind">' +
+          '<option value="pin-hinge" selected>Pin hinge for a lid</option><option value="latch">Sliding latch</option>' +
+          '<option value="number-lock">Number lock</option></select></label>',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        '<label class="setting"><span>Thickness of the material</span><span class="with-unit"><input name="thickness" value="3" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
+          '<label class="setting"><span>Play of what moves</span><span class="with-unit"><input name="clearance" value="0.2" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
+          '<label class="setting"><span>Kerf of the laser</span><span class="with-unit"><input name="kerf" value="" inputmode="decimal" autocomplete="off" placeholder="As the layer"><span class="unit">mm</span></span></label>',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        '<label class="setting"><span>Knuckles</span><input name="knuckles" value="3" inputmode="numeric" autocomplete="off"></label>',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        '<input name="radius" value="" inputmode="decimal" autocomplete="off" placeholder="The least that holds">',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        '<input name="pin" value="" inputmode="decimal" autocomplete="off" placeholder="Square pin from the sheet">',
+      ),
+    );
+    assert.ok(
+      html.includes(
+        '<input name="opening" value="110" inputmode="decimal" autocomplete="off"><span class="unit">°</span>',
+      ),
+    );
+    assert.match(html, /<p class="hint">Knuckles on the lid and on the back/);
+    assert.ok(
+      html.endsWith(
+        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-mechanism="cancel">Cancel</button>' +
+          '<button type="submit" class="default">Make</button></div>',
+      ),
+    );
+    assert.doesNotMatch(html, /name="width"|name="code"/);
+    // A latch of thick material, on a layer with a kerf: a bolt wide enough for it.
+    const latch = mechanismSheetHtml("en", "latch", {
+      thickness: 10,
+      kerf: 0.1,
+    });
+    assert.ok(latch.includes('<option value="latch" selected>'));
+    for (const [name, value] of [
+      ["thickness", "10"],
+      ["kerf", "0.1"],
+      ["width", "15"],
+      ["length", "50"],
+      ["travel", "12"],
+    ]) {
+      assert.ok(latch.includes(`<input name="${name}" value="${value}"`), name);
+    }
+    assert.doesNotMatch(latch, /name="knuckles"/);
+    // A number lock in German, with decimal commas.
+    const lock = mechanismSheetHtml("de", "number-lock", { thickness: 2.5 });
+    assert.ok(
+      lock.includes(
+        '<option value="number-lock" selected>Zahlenschloss</option>',
+      ),
+    );
+    assert.ok(lock.includes('<input name="thickness" value="2,5"'));
+    assert.ok(lock.includes('<input name="clearance" value="0,2"'));
+    assert.ok(
+      lock.includes(
+        '<label class="setting"><span>Code</span><input name="code" value="123" inputmode="numeric" maxlength="6" autocomplete="off"></label>',
+      ),
+    );
+    assert.ok(lock.includes('<input name="diameter" value="30"'));
+    assert.ok(lock.includes(">Erstellen</button>"));
+  });
+
+  it("reads a mechanism, the empty numbers left to the kit", () => {
+    assert.deepEqual(
+      readMechanismSheet({
+        kind: "pin-hinge",
+        thickness: "3",
+        clearance: "",
+        kerf: "",
+        knuckles: "5",
+        radius: "",
+        pin: "",
+        opening: "120",
+      }),
+      { kind: "pin-hinge", thickness: 3, knuckles: 5, opening: 120 },
+    );
+    assert.deepEqual(
+      readMechanismSheet(
+        {
+          kind: "pin-hinge",
+          thickness: "4",
+          clearance: "0,3",
+          kerf: "0",
+          knuckles: "3",
+          radius: "6,5",
+          pin: "5",
+          opening: "90",
+        },
+        "de",
+      ),
+      {
+        kind: "pin-hinge",
+        thickness: 4,
+        clearance: 0.3,
+        kerf: 0,
+        knuckles: 3,
+        radius: 6.5,
+        pin: 5,
+        opening: 90,
+      },
+    );
+    assert.deepEqual(
+      readMechanismSheet({
+        kind: "latch",
+        thickness: "3",
+        clearance: "0.2",
+        width: "10",
+        length: "50",
+        travel: "12",
+      }),
+      {
+        kind: "latch",
+        thickness: 3,
+        clearance: 0.2,
+        width: 10,
+        length: 50,
+        travel: 12,
+      },
+    );
+    assert.deepEqual(
+      readMechanismSheet({
+        kind: "number-lock",
+        thickness: "3",
+        code: " 0042 ",
+        diameter: "32",
+      }),
+      { kind: "number-lock", thickness: 3, code: "0042", diameter: 32 },
+    );
+    // A kind it doesn't know is a pin hinge.
+    assert.deepEqual(
+      readMechanismSheet({
+        kind: "gear",
+        thickness: "3",
+        knuckles: "2",
+        opening: "100",
+      }),
+      { kind: "pin-hinge", thickness: 3, knuckles: 2, opening: 100 },
+    );
+  });
+
+  it("says which field has no number, or what the numbers leave too thin", () => {
+    const hinge = {
+      kind: "pin-hinge",
+      thickness: "3",
+      knuckles: "3",
+      opening: "110",
+    };
+    assert.equal(
+      readMechanismSheet({ ...hinge, thickness: "" }),
+      "Thickness of the material takes a number, more than 0.",
+    );
+    assert.equal(
+      readMechanismSheet({ ...hinge, thickness: "0" }),
+      "Thickness of the material takes a number, more than 0.",
+    );
+    assert.equal(
+      readMechanismSheet({ ...hinge, clearance: "-0,1" }, "de"),
+      "Spiel beweglicher Teile nimmt eine Zahl, 0 oder mehr.",
+    );
+    assert.equal(
+      readMechanismSheet({ ...hinge, opening: "" }),
+      "Opens by takes a number, more than 0.",
+    );
+    assert.equal(
+      readMechanismSheet({ ...hinge, radius: "much" }),
+      "Radius of a knuckle takes a number, more than 0.",
+    );
+    assert.equal(
+      readMechanismSheet({ ...hinge, knuckles: "2,5" }, "de"),
+      "A pin hinge has 2 to 15 knuckles.",
+    );
+    assert.equal(
+      readMechanismSheet({ ...hinge, radius: "3" }),
+      "The knuckles leave 0.77 mm round the pin hole, less than the 2.3 mm that 3 mm material keeps whole: a radius of 4.6 mm at least.",
+    );
+    assert.equal(
+      readMechanismSheet({
+        kind: "number-lock",
+        thickness: "3",
+        code: "12x",
+        diameter: "30",
+      }),
+      "The code takes 1 to 6 digits.",
+    );
+    assert.equal(
+      readMechanismSheet(
+        { kind: "number-lock", thickness: "3", diameter: "30" },
+        "de",
+      ),
+      "Der Code nimmt 1 bis 6 Ziffern.",
+    );
+  });
+});
+
+describe("the sheet of a living hinge", () => {
+  it("asks the radius and the angle of the bend, for the thickness of the material", () => {
+    const html = livingSheetHtml();
+    assert.ok(
+      html.startsWith(
+        '<div class="settings-group"><label class="setting"><span>Radius of the bend</span><span class="with-unit"><input name="radius" value="10" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
+          '<label class="setting"><span>Angle of the bend</span><span class="with-unit"><input name="angle" value="90" inputmode="decimal" autocomplete="off"><span class="unit">°</span></span></label>' +
+          '<input type="hidden" name="thickness" value="3"></div>',
+      ),
+    );
+    assert.match(
+      html,
+      /as long as the middle of the 3 mm material round the bend/,
+    );
+    assert.ok(
+      html.endsWith(
+        '<p class="refusal" hidden></p><div class="alert-buttons"><button type="button" data-living="cancel">Cancel</button>' +
+          '<button type="submit" class="default">Make</button></div>',
+      ),
+    );
+    const de = livingSheetHtml("de", { thickness: 12.5 });
+    assert.ok(de.includes('<input name="radius" value="12,5"'));
+    assert.ok(
+      de.includes('<input type="hidden" name="thickness" value="12.5">'),
+    );
+    assert.match(de, /des 12,5 mm starken Materials/);
+  });
+
+  it("reads the bend, or says why it isn't one", () => {
+    assert.deepEqual(
+      readLivingSheet({ radius: "10", angle: "90", thickness: "3" }),
+      { radius: 10, angle: 90 },
+    );
+    assert.deepEqual(readLivingSheet({ radius: "2,5", angle: "180" }, "de"), {
+      radius: 2.5,
+      angle: 180,
+    });
+    for (const radius of ["", "0", "-2", "much"]) {
+      assert.equal(
+        readLivingSheet({ radius, angle: "90" }),
+        "Radius of the bend takes a number, more than 0.",
+      );
+    }
+    assert.equal(
+      readLivingSheet({ angle: "90" }),
+      "Radius of the bend takes a number, more than 0.",
+    );
+    assert.equal(
+      readLivingSheet({ radius: "10" }),
+      "The bend takes an angle of more than 0 and up to 360 degrees.",
+    );
+    for (const angle of ["", "0", "400"]) {
+      assert.equal(
+        readLivingSheet({ radius: "10", angle }),
+        "The bend takes an angle of more than 0 and up to 360 degrees.",
+      );
+    }
+    assert.equal(
+      readLivingSheet({ radius: "2,5", angle: "90", thickness: "3" }, "de"),
+      "Eine Biegung von 2,5 mm ist enger, als sich 3 mm starkes Material biegt: ein Radius von mindestens 3 mm.",
+    );
+    assert.equal(
+      readLivingSheet({ radius: "2", angle: "90", thickness: "3" }),
+      "A bend of 2 mm is tighter than 3 mm material bends: a radius of 3 mm at least.",
+    );
+  });
+});
