@@ -13678,6 +13678,8 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
   menu.popover = "manual";
   const sample =
     chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
+  // The previews drawn, by their fonts, which a list filled again shows at once.
+  const drawn = new Map<string, string>();
   const fill = () => {
     menu.innerHTML = fontMenuHtml(
       {
@@ -13697,20 +13699,36 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
           }
           const place = entry.target as HTMLElement;
           watcher.unobserve(place);
-          void fontFor(place.dataset.preview as string).then((each) => {
+          const family = place.dataset.preview as string;
+          void fontFor(family).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
-            place.innerHTML = fontPreviewSvg(
+            const svg = fontPreviewSvg(
               d,
               d ? measure(d) : null,
-              isSingleLine(place.dataset.preview as string),
+              isSingleLine(family),
             );
+            drawn.set(family, svg);
+            // Into the list as it is now, which the fonts of this computer may have
+            // filled again meanwhile.
+            for (const shown of menu.querySelectorAll<HTMLElement>(
+              "[data-preview]",
+            )) {
+              if (shown.dataset.preview === family) {
+                shown.innerHTML = svg;
+              }
+            }
           });
         }
       },
       { root: menu },
     );
-    for (const place of menu.querySelectorAll("[data-preview]")) {
-      watcher.observe(place);
+    for (const place of menu.querySelectorAll<HTMLElement>("[data-preview]")) {
+      const svg = drawn.get(place.dataset.preview as string);
+      if (svg === undefined) {
+        watcher.observe(place);
+      } else {
+        place.innerHTML = svg;
+      }
     }
   };
   fill();

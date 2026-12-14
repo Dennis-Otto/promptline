@@ -3586,6 +3586,10 @@ async function steps(page, app) {
   // the name typed in it.
   await page.click("#topper-form [data-sheet-font]");
   await page.waitForSelector(".font-menu:popover-open [data-family]");
+  // A preview of a font of this computer reads and parses its file in the window, some
+  // of many MB, one after another; on a busy runner of Windows with its hundreds of
+  // fonts the first one other than the chosen comes after a while, so this waits for
+  // it longer than for a step that the page does at once.
   const previewed = await page.waitForFunction(
     () => {
       const field = document.querySelector(
@@ -3601,7 +3605,7 @@ async function steps(page, app) {
       return drawn?.dataset.family;
     },
     null,
-    { timeout: 15_000 },
+    { timeout: 45_000 },
   );
   const otherFont = await previewed.jsonValue();
   await page.evaluate((family) => {
@@ -6455,9 +6459,13 @@ async function safariSteps(page, app, playing) {
     `The app opened ${first} and ${second}, and offers ${link}.`,
   );
   // The link, pasted into Safari: paired as the phone's Safari, on the Live tab, playing.
+  // A new browser on a busy runner of Windows takes a while to open the stream of the
+  // app, which the page tries again every 3 s where its first try comes too early, so
+  // the dot of the bar waits for its state longer than for a page already open.
+  const SAFARI_LINK_WAIT = 30_000;
   const safari = await open("phone-safari-1", link);
   await safari.window.waitForSelector('.link[data-state="on"]', {
-    timeout: 10_000,
+    timeout: SAFARI_LINK_WAIT,
   });
   await liveOpen(safari.window);
   await playing(safari.window, "far");
@@ -6479,7 +6487,7 @@ async function safariSteps(page, app, playing) {
   });
   await go(safari.id, link);
   await safari.window.waitForSelector('.link[data-state="on"]', {
-    timeout: 10_000,
+    timeout: SAFARI_LINK_WAIT,
   });
   await liveOpen(safari.window);
   expect(
@@ -6509,7 +6517,7 @@ async function safariSteps(page, app, playing) {
   const third = await openSafari();
   const other = await open("phone-safari-2", third.replace(/^x-safari-/, ""));
   await other.window.waitForSelector('.link[data-state="on"]', {
-    timeout: 10_000,
+    timeout: SAFARI_LINK_WAIT,
   });
   await liveOpen(other.window);
   const trusted = await app.evaluate(() => globalThis.trusted);
@@ -12273,6 +12281,11 @@ async function speedSteps(page, app) {
         `While ${name} opened, the main process didn't answer for ${opening} ms.`,
       );
     }
+    // The longest that a switch of tabs may hold the main process up. A shared runner
+    // of macOS wakes the probe's timer late by itself now and then, by up to 150 ms
+    // under load (408 ms were seen where Windows and Linux stay under 300), so it gets
+    // more room there; a stall that the user notices is longer still.
+    const switchStall = process.platform === "darwin" ? 600 : 400;
     for (const round of [0, 1, 2, 3]) {
       const { name } = projects[round % 2];
       await page.waitForTimeout(300);
@@ -12322,7 +12335,7 @@ async function speedSteps(page, app) {
           timing.chat < 5_000 &&
           timing.rows > 0 &&
           timing.rows < 100 &&
-          switching < 400,
+          switching < switchStall,
         `Switching to ${name}: ${JSON.stringify({ ...timing, switching })}.`,
       );
     }
