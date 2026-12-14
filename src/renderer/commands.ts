@@ -161,6 +161,11 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.finger-box",
   }),
+  menu("mechanism", "menu.mechanism", "add", {
+    add: "build",
+    always: true,
+    words: "words.mechanism",
+  }),
   menu("hinge", "menu.hinge", "add", {
     add: "build",
     always: true,
@@ -338,6 +343,16 @@ export const COMMANDS: readonly Command[] = [
   act("outline-stroke", "inspector.outlineStroke", "shape", {
     words: "words.outline-stroke",
   }),
+  menu("stretch", "menu.stretch", "shape", { words: "words.stretch" }),
+  menu("keep-slots", "menu.keepSlots", "shape", {
+    words: "words.keep-slots",
+  }),
+  menu("living-hinge", "menu.livingHinge", "shape", {
+    words: "words.living-hinge",
+  }),
+  act("mechanism:edit", "inspector.mechanismEdit", "make", {
+    words: "words.mechanism",
+  }),
   menu("union", "menu.union", "shape", {
     acts: ["boolean:union"],
     words: "words.boolean",
@@ -443,6 +458,10 @@ export const COMMANDS: readonly Command[] = [
   menu("model3d", "model3d.menu", "laser", {
     always: true,
     words: "words.model3d",
+  }),
+  menu("assemble", "menu.assemble", "laser", {
+    always: true,
+    words: "words.assemble",
   }),
   menu("prepare-order", "order.menu", "laser", {
     always: true,

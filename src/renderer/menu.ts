@@ -45,6 +45,11 @@ export const MENU_COMMANDS = [
   "compare-engraving",
   "peel-tabs",
   "finger-box",
+  "mechanism",
+  "living-hinge",
+  "stretch",
+  "keep-slots",
+  "assemble",
   "folding-box",
   "card",
   "envelope",
@@ -166,8 +171,10 @@ export interface MenuState {
   readonly joinable?: boolean;
   /** Whether the selection has closed shapes on the artboard of the C1, which peel tabs help peel. */
   readonly peelable?: boolean;
-  /** Whether the selection has paths, which can be cleaned up. */
+  /** Whether the selection has paths, which can be cleaned up, or scaled keeping their slots. */
   readonly paths?: boolean;
+  /** Whether the selection is one path, which can stretch longer or shorter at a cut. */
+  readonly stretchable?: boolean;
   /** Whether the selection is one picture, whose plain background can be removed. */
   readonly picture?: boolean;
   /** How the one picture selected was made where it is a depth map, which the menu makes the other way. */
@@ -223,6 +230,10 @@ export function contextMenu(
       ...where(state.partHere, "remove-subpath-here"),
       ...where(state.joinable, "join"),
       ...where(state.paths, "normalize-paths", "smooth-paths"),
+      ...where(state.stretchable, "stretch"),
+      ...where(state.paths, "keep-slots"),
+      // A part bent at a line: the cuts of a living hinge across it.
+      ...where(state.editable, "living-hinge"),
       ...where(state.peelable, "peel-tabs"),
     ];
     const several = state.selected > 1;

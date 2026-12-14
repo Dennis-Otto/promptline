@@ -4,6 +4,7 @@ import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { boxSheetHtml, readBoxSheet } from "../src/renderer/box-sheet.ts";
 import {
   boxPanels,
+  boxProblem,
   panelOutline,
   segmentsOf,
   widened,
@@ -101,6 +102,56 @@ describe("a box with finger joints", () => {
         ["right", 86, 56],
         ["lid", 106, 86],
       ],
+    );
+  });
+
+  it("lays a hinged lid on top, flat, the walls flat along their top", () => {
+    const hinged = boxPanels({
+      width: 106,
+      depth: 86,
+      height: 56,
+      thickness: 3,
+      lid: true,
+      hinged: true,
+      outer: true,
+    });
+    assert.deepEqual(
+      hinged.map((panel) => [panel.name, panel.width, panel.height]),
+      [
+        ["bottom", 106, 86],
+        ["front", 106, 53],
+        ["back", 106, 53],
+        ["left", 86, 53],
+        ["right", 86, 53],
+        ["lid", 106, 86],
+      ],
+    );
+    assert.equal(hinged[5]?.d, "M0 0 L106 0 L106 86 L0 86 Z");
+    // The top edge of a wall is straight: no point of it lies below its top.
+    const front = outlineOf(hinged[1]?.d ?? "");
+    const top = front?.points.filter(([, y]) => y < 3) ?? [];
+    assert.ok(top.every(([, y]) => y === 0));
+    assert.equal(
+      boxProblem({
+        width: 50,
+        depth: 50,
+        height: 30,
+        thickness: 3,
+        hinged: true,
+      }),
+      "A box takes a hinged lid only with a lid.",
+    );
+    assert.match(
+      String(
+        boxProblem({
+          width: 50,
+          depth: 50,
+          height: 30,
+          thickness: 3,
+          hinged: 1,
+        }),
+      ),
+      /takes its width/,
     );
   });
 
@@ -219,6 +270,7 @@ describe("the sheet of a box", () => {
     assert.match(html, /name="kerf" value="0,1"/);
     assert.match(html, /placeholder="3 × die Stärke"/);
     assert.match(html, /name="lid"/);
+    assert.match(html, /Deckel zum Klappen, ohne Zinken.*name="hinged"/);
     assert.match(
       html,
       /<button type="submit" class="default">Erstellen<\/button>/,
@@ -258,6 +310,26 @@ describe("the sheet of a box", () => {
         "de",
       ),
       "Materialstärke nimmt eine Zahl in mm, mehr als 0.",
+    );
+    assert.deepEqual(
+      readBoxSheet({
+        width: "100",
+        depth: "80",
+        height: "50",
+        thickness: "3",
+        hinged: true,
+      }),
+      {
+        width: 100,
+        depth: 80,
+        height: 50,
+        thickness: 3,
+        finger: undefined,
+        kerf: undefined,
+        lid: true,
+        outer: false,
+        hinged: true,
+      },
     );
     assert.match(String(readBoxSheet({ width: "x" })), /Width takes a number/);
     assert.match(String(readBoxSheet({ width: "" })), /Width takes a number/);

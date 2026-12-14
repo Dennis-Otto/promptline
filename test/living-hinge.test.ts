@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { livingHingeEdit } from "../src/shared/document/living-hinge.ts";
+import { boxOfIds } from "../src/shared/document/measure.ts";
+import {
+  createDocument,
+  type Document,
+  DocumentError,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+
+/** A part of 120 × 60 mm to cut, at 10, 20, in a group where wanted. */
+function withPart(extra: Partial<DrawObject> = {}): Document {
+  const document = createDocument();
+  return applyAll(document, [
+    { type: "add-group", group: { id: "g", name: "Lid" } },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "part",
+        kind: "rect",
+        name: "Lid",
+        width: 120,
+        height: 60,
+        cornerRadius: 0,
+        transform: [1, 0, 0, 1, 10, 20],
+        style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+        process: "cut",
+        ...extra,
+      } as DrawObject,
+    },
+  ]).document;
+}
+
+describe("a living hinge cut into a part", () => {
+  it("lays its slits over the middle of the part, down it, in its group, after it", () => {
+    const document = withPart({ group: "g" });
+    const made = livingHingeEdit(document, "part", {
+      thickness: 3,
+      radius: 10,
+      angle: 90,
+    });
+    assert.equal(made.label, "Add a living hinge to Lid");
+    const after = applyAll(document, made.operations).document;
+    const slits = after.objects[made.id] as DrawObject & { generator: unknown };
+    assert.equal(slits.name, "Lid living hinge");
+    assert.equal(slits.group, "g");
+    assert.equal(after.layers[0]?.objects.indexOf(made.id), 1);
+    assert.deepEqual(slits.generator, made.hinge.generator);
+    // As long as the middle of the material round the bend, about the middle of the part.
+    const box = boxOfIds(after, [made.id]);
+    assert.ok(Math.abs((box?.width ?? 0) - made.hinge.flex) < 0.01);
+    assert.ok(Math.abs((box?.x ?? 0) + made.hinge.flex / 2 - 70) < 0.01);
+    assert.ok(Math.abs((box?.y ?? 0) - (20 + made.hinge.margin)) < 0.01);
+  });
+
+  it("turns them for a bend across the part, at a place given", () => {
+    const document = withPart();
+    const made = livingHingeEdit(document, "part", {
+      thickness: 3,
+      radius: 5,
+      angle: 45,
+      line: "across",
+      at: 50,
+    });
+    const after = applyAll(document, made.operations).document;
+    const box = boxOfIds(after, [made.id]);
+    assert.ok(Math.abs((box?.height ?? 0) - made.hinge.flex) < 0.01);
+    assert.ok(Math.abs((box?.y ?? 0) + made.hinge.flex / 2 - 50) < 0.01);
+    assert.ok(Math.abs((box?.x ?? 0) - (10 + made.hinge.margin)) < 0.01);
+    assert.equal((after.objects[made.id] as DrawObject).group, undefined);
+  });
+
+  it("refuses no part, a locked one, a bend over its edge and one tighter than the material", () => {
+    const bend = { thickness: 3, radius: 10, angle: 90 };
+    assert.throws(
+      () => livingHingeEdit(withPart(), "none", bend),
+      /no part none/,
+    );
+    assert.throws(
+      () => livingHingeEdit(withPart({ locked: true }), "part", bend),
+      /locked/,
+    );
+    assert.throws(
+      () => livingHingeEdit(withPart(), "part", { ...bend, at: 15 }),
+      /runs over the edge of Lid/,
+    );
+    assert.throws(
+      () => livingHingeEdit(withPart(), "part", { ...bend, spacing: 0.5 }),
+      DocumentError,
+    );
+    assert.throws(
+      () => livingHingeEdit(withPart(), "part", { ...bend, radius: 1 }),
+      /tighter than 3 mm material bends/,
+    );
+  });
+});

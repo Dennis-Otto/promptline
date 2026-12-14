@@ -220,6 +220,7 @@ describe("a box that keeps its numbers", () => {
       inspection.actions?.map((each) => [each.act, each.pressed]),
       [
         ["box:lid", false],
+        ["box:hinged", false],
         ["box:outer", false],
         ["nest", undefined],
         ["nest:turn", undefined],
@@ -250,6 +251,45 @@ describe("a box that keeps its numbers", () => {
       .map((object) => object.id);
     assert.equal(panels.length, 6);
     assert.equal(inspect(withLid, panels, bounds).actions?.[0]?.pressed, true);
+    // A lid on a hinge is a lid, without fingers; the lid off takes the hinge away.
+    const hinged = boxActionEdit(document, added.panels, "box:hinged");
+    assert.ok(hinged && typeof hinged !== "string");
+    const withHinge = applyAll(document, hinged.operations).document;
+    assert.deepEqual(
+      [
+        withHinge.groups?.[added.group]?.box?.lid,
+        withHinge.groups?.[added.group]?.box?.hinged,
+      ],
+      [true, true],
+    );
+    const hingedPanels = Object.values(withHinge.objects)
+      .filter((object) => object.group === added.group)
+      .map((object) => object.id);
+    assert.equal(
+      inspect(withHinge, hingedPanels, bounds).actions?.[1]?.pressed,
+      true,
+    );
+    const lidOff = boxActionEdit(withHinge, hingedPanels, "box:lid");
+    assert.ok(lidOff && typeof lidOff !== "string");
+    const without = applyAll(withHinge, lidOff.operations).document;
+    assert.deepEqual(
+      [
+        without.groups?.[added.group]?.box?.lid,
+        without.groups?.[added.group]?.box?.hinged,
+      ],
+      [false, false],
+    );
+    const unhinged = boxActionEdit(withHinge, hingedPanels, "box:hinged");
+    assert.ok(unhinged && typeof unhinged !== "string");
+    assert.deepEqual(
+      [
+        applyAll(withHinge, unhinged.operations).document.groups?.[added.group]
+          ?.box?.lid,
+        applyAll(withHinge, unhinged.operations).document.groups?.[added.group]
+          ?.box?.hinged,
+      ],
+      [true, false],
+    );
     const small = boxRebuild(document, added.group, {
       width: 7,
       depth: 7,

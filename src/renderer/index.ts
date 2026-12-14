@@ -212,6 +212,7 @@ import {
   materialOf,
   moduleOf,
 } from "../shared/document/materials.ts";
+import type { Mechanism, MechanismKind } from "../shared/document/mechanism.ts";
 import type {
   CutMode,
   DepthMethod,
@@ -1067,6 +1068,16 @@ const sheetsLoaded = later(
       PUZZLE_DEFAULTS,
       puzzleEdit,
     } = sheets);
+  },
+);
+
+// The sheets of the hinges and locks, of stretching and of keeping slots, and the
+// assembly in 3D, which wait for their module as they open.
+let generators = {} as typeof import("./generator-sheets.ts");
+const generatorsLoaded = later(
+  () => import("./generator-sheets.ts"),
+  (module) => {
+    generators = module;
   },
 );
 
@@ -5412,7 +5423,7 @@ let modelView: ModelView | null = null;
 /** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
 let modelOpening = 0;
 let modelTimer: ReturnType<typeof setTimeout> | undefined;
-async function openModelSheet(title: string) {
+async function openModelSheet(title: string, flyIn = false) {
   modelOpening += 1;
   const mine = modelOpening;
   (modelSheet.querySelector("#model-title") as HTMLElement).textContent =
@@ -5435,7 +5446,12 @@ async function openModelSheet(title: string) {
       locale,
       touch: false,
       most: WINDOW_PIXELS,
+      assemble: () => void assembleIn3d(),
     });
+    // Parts just assembled come together from apart, as the user watches.
+    if (flyIn) {
+      modelView.flyIn();
+    }
   } catch (error) {
     if (mine === modelOpening) {
       modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.failed", { reason: error instanceof Error ? error.message : String(error) }))}</p>`;
@@ -8496,6 +8512,21 @@ async function run(command: MenuCommand) {
     case "finger-box":
       openBoxSheet();
       return;
+    case "mechanism":
+      void openMechanismSheet();
+      return;
+    case "living-hinge":
+      void openLivingSheet();
+      return;
+    case "stretch":
+      void openStretchSheet();
+      return;
+    case "keep-slots":
+      void openSlotsSheet();
+      return;
+    case "assemble":
+      void assembleIn3d();
+      return;
     case "folding-box":
       openFoldingSheet("box");
       return;
@@ -9008,6 +9039,9 @@ function canvasMenuState(
     partHere: at !== null && pickable(shown, selected, at, false),
     joinable: joinable(shown, selection),
     paths: selection.some((id) => shown.objects[id]?.kind === "path"),
+    stretchable:
+      selection.length === 1 &&
+      shown.objects[selection[0] as string]?.kind === "path",
     picture:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "image",
@@ -9306,6 +9340,12 @@ inspector.addEventListener("click", (event) => {
       openCellPresetSheet();
     } else if (what.startsWith("test:kerf:")) {
       void keepTestKerf(Number(what.slice("test:kerf:".length)));
+    } else if (what === "mechanism:edit") {
+      // The sheet of the hinge or the lock with its numbers, which Make draws anew.
+      const group = current.objects[selection[0] as string]?.group;
+      if (group) {
+        void openMechanismSheet(group);
+      }
     } else if (what === "topper:bar") {
       // The bar under the letters of a topper, on or off: the topper drawn anew.
       const change = topperChange(current, selection, what, "", locale);
@@ -17247,6 +17287,327 @@ topperForm.addEventListener("submit", async (event) => {
   }
   sheetDone(topperSheet, topperForm, made, (topper) => [topper.path]);
 });
+
+/** The thickness of the drawing's material, or of a box or a kit in it, else 3 mm. */
+function sheetThickness(document: Document): number {
+  return (
+    generators.materialThickness(document, library.materials) ??
+    generators.groupThickness(document) ??
+    3
+  );
+}
+/** The ids of the members of a group as a document has them. */
+function membersOfGroup(document: Document, group: string): string[] {
+  return Object.values(document.objects)
+    .filter((object) => object.group === group)
+    .map((object) => object.id);
+}
+// What a sheet of the generators refused goes once the user changes what it refused.
+function hideRefusal(form: HTMLFormElement) {
+  form.addEventListener("input", () => {
+    const refusal = form.querySelector<HTMLElement>(".refusal");
+    if (refusal) {
+      refusal.hidden = true;
+    }
+  });
+}
+
+// The sheet of a pin hinge, a sliding latch or a number lock: its kind, then its own
+// numbers, each sized by the material; its parts come where the context menu opened,
+// as a group that keeps its numbers, in one step. From the inspector it changes the
+// numbers of a kit, whose parts it draws anew where they lie.
+const mechanismSheet = document.querySelector(
+  "#mechanism-sheet",
+) as HTMLDialogElement;
+const mechanismForm = document.querySelector(
+  "#mechanism-form",
+) as HTMLFormElement;
+/** Where the pointer was as the sheet opened; null for the free room of the plate. */
+let mechanismAt: [number, number] | null = null;
+/** The group of the kit that the sheet changes; null for a new one. */
+let mechanismChanging: string | null = null;
+async function openMechanismSheet(changing: string | null = null) {
+  await generatorsLoaded();
+  if (!current) {
+    return;
+  }
+  mechanismAt = pointer
+    ? [Math.round(pointer[0]), Math.round(pointer[1])]
+    : null;
+  mechanismChanging = changing;
+  const kit = changing ? current.groups?.[changing]?.mechanism : undefined;
+  showMechanismForm(kit?.kind ?? "pin-hinge", kit);
+  mechanismSheet.showModal();
+  mechanismForm
+    .querySelector<HTMLInputElement>('input:not([type="hidden"])')
+    ?.focus();
+  showMechanismPreview();
+}
+/** The form of the sheet for a kind, with the numbers of a kit that it changes. */
+function showMechanismForm(kind: MechanismKind, kit?: Mechanism) {
+  if (!current) {
+    return;
+  }
+  mechanismForm.innerHTML = generators.mechanismSheetHtml(locale, kind, {
+    thickness: sheetThickness(current),
+    kerf: topOpenLayer(current)?.kerf,
+    mechanism: kit,
+  });
+}
+mechanismForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-mechanism="cancel"]')) {
+    mechanismSheet.close();
+  }
+});
+// Another kind draws the sheet anew with the numbers of that kind.
+mechanismForm.addEventListener("change", (event) => {
+  const select = (event.target as HTMLElement).closest<HTMLSelectElement>(
+    '[data-mechanism="kind"]',
+  );
+  if (select && current) {
+    const kit = mechanismChanging
+      ? current.groups?.[mechanismChanging]?.mechanism
+      : undefined;
+    showMechanismForm(select.value as MechanismKind, kit);
+  }
+});
+hideRefusal(mechanismForm);
+/** The parts of the kit that the sheet makes or changes, or why it can't. */
+function mechanismMade(): (Edit & { group: string }) | string | null {
+  if (!current) {
+    return null;
+  }
+  const kit = generators.readMechanismSheet(formValues(mechanismForm), locale);
+  if (typeof kit === "string") {
+    return kit;
+  }
+  try {
+    const changing = mechanismChanging;
+    if (changing && current.groups?.[changing]?.mechanism) {
+      return {
+        ...generators.mechanismRebuild(current, changing, kit),
+        group: changing,
+      };
+    }
+    const layer = topOpenLayer(current);
+    if (!layer) {
+      return null;
+    }
+    const [x, y] =
+      mechanismAt ?? generators.freeKitAt(current, kit, layer.id, plateShown);
+    return generators.mechanismEdit(current, kit, { x, y, layer: layer.id });
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showMechanismPreview = previewSheet(
+  mechanismSheet,
+  mechanismForm,
+  mechanismMade,
+);
+mechanismForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const base = current;
+  sheetDone(mechanismSheet, mechanismForm, mechanismMade(), (made) =>
+    base
+      ? membersOfGroup(applyAll(base, made.operations).document, made.group)
+      : [],
+  );
+});
+
+// The sheet of a living hinge for a bend: the cuts across the one part selected, as
+// long as the middle of the material round the bend, in one step.
+const livingSheet = document.querySelector(
+  "#living-sheet",
+) as HTMLDialogElement;
+const livingForm = document.querySelector("#living-form") as HTMLFormElement;
+/** The part that the sheet bends. */
+let livingPart: string | null = null;
+async function openLivingSheet() {
+  await generatorsLoaded();
+  const [part, ...more] = current ? stillThere(current, selection) : [];
+  if (!(current && part) || more.length > 0) {
+    return;
+  }
+  livingPart = part;
+  livingForm.innerHTML = generators.livingSheetHtml(locale, {
+    thickness: sheetThickness(current),
+  });
+  livingSheet.showModal();
+  livingForm.querySelector<HTMLInputElement>('input[name="radius"]')?.focus();
+  showLivingPreview();
+}
+livingForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-living="cancel"]')) {
+    livingSheet.close();
+  }
+});
+hideRefusal(livingForm);
+/** The cuts of the living hinge that the sheet adds, or why it can't. */
+function livingMade(): (Edit & { id: string }) | string | null {
+  if (!(current && livingPart)) {
+    return null;
+  }
+  const bend = generators.readLivingSheet(formValues(livingForm), locale);
+  if (typeof bend === "string") {
+    return bend;
+  }
+  try {
+    return generators.livingHingeEdit(current, livingPart, {
+      ...bend,
+      thickness: sheetThickness(current),
+    });
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showLivingPreview = previewSheet(livingSheet, livingForm, livingMade);
+livingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(livingSheet, livingForm, livingMade(), (made) => [made.id]);
+});
+
+// The sheet that stretches the one path selected at a cut, such as the stakes of a
+// cake topper, drawn or imported: longer or shorter, in one step.
+const stretchSheet = document.querySelector(
+  "#stretch-sheet",
+) as HTMLDialogElement;
+const stretchForm = document.querySelector("#stretch-form") as HTMLFormElement;
+/** The path that the sheet stretches. */
+let stretchPath: string | null = null;
+async function openStretchSheet() {
+  await generatorsLoaded();
+  const [path, ...more] = current ? stillThere(current, selection) : [];
+  if (!(current && path) || more.length > 0) {
+    return;
+  }
+  stretchPath = path;
+  stretchForm.innerHTML = generators.stretchSheetHtml(locale);
+  stretchSheet.showModal();
+  stretchForm.querySelector<HTMLInputElement>('input[name="by"]')?.focus();
+  showStretchPreview();
+}
+stretchForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-stretch="cancel"]')) {
+    stretchSheet.close();
+  }
+});
+hideRefusal(stretchForm);
+/** The path stretched as the sheet says, or why it can't; nothing before a length is typed. */
+function stretchMade(): Edit | string | null {
+  if (!(current && stretchPath)) {
+    return null;
+  }
+  const request = generators.readStretchSheet(formValues(stretchForm), locale);
+  if (typeof request === "string") {
+    return request;
+  }
+  try {
+    return generators.stretchEdit(current, stretchPath, request);
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showStretchPreview = previewSheet(stretchSheet, stretchForm, stretchMade);
+stretchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const path = stretchPath;
+  sheetDone(stretchSheet, stretchForm, stretchMade(), () =>
+    path ? [path] : [],
+  );
+});
+
+// The sheet that scales the selection while its slots and tabs keep the thickness of
+// the material, as a kit of plates such as a plane, in one step.
+const slotsSheet = document.querySelector("#slots-sheet") as HTMLDialogElement;
+const slotsForm = document.querySelector("#slots-form") as HTMLFormElement;
+/** The objects that the sheet scales. */
+let slotsObjects: string[] = [];
+async function openSlotsSheet() {
+  await generatorsLoaded();
+  const objects = current ? stillThere(current, selection) : [];
+  if (!current || objects.length === 0) {
+    return;
+  }
+  slotsObjects = objects;
+  slotsForm.innerHTML = generators.slotsSheetHtml(locale, {
+    thickness: sheetThickness(current),
+  });
+  slotsSheet.showModal();
+  slotsForm.querySelector<HTMLInputElement>('input[name="scale"]')?.focus();
+  showSlotsPreview();
+}
+slotsForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-slots="cancel"]')) {
+    slotsSheet.close();
+  }
+});
+hideRefusal(slotsForm);
+/** The selection scaled keeping its slots, or why it can't. */
+function slotsMade(): Edit | string | null {
+  if (!current || slotsObjects.length === 0) {
+    return null;
+  }
+  const wanted = generators.readSlotsSheet(formValues(slotsForm), locale);
+  if (typeof wanted === "string") {
+    return wanted;
+  }
+  try {
+    return generators.keepSlotsEdit(current, slotsObjects, wanted);
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showSlotsPreview = previewSheet(slotsSheet, slotsForm, slotsMade);
+slotsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const objects = slotsObjects;
+  sheetDone(slotsSheet, slotsForm, slotsMade(), () => objects);
+});
+
+/**
+ * The parts assembled in 3D by their joints, as one step: the panels of each box, each
+ * hinge, latch or lock on its box, and plates by their slots and tabs; then the 3D view
+ * shows them coming together. Where nothing joins, the window says what joins.
+ */
+async function assembleIn3d() {
+  await generatorsLoaded();
+  const document = current;
+  if (!document) {
+    return;
+  }
+  const model = await window.app.model3d();
+  if (current !== document) {
+    return;
+  }
+  const thickness = model.thicknessKnown
+    ? model.thickness
+    : (generators.groupThickness(document) ?? model.thickness);
+  const done = generators.assembleParts(
+    document,
+    generators.solidParts(document),
+    thickness,
+    {},
+  );
+  if (done.groups.length === 0) {
+    tell(text("assemble.none"), text("assemble.noneDetail"));
+    return;
+  }
+  await commit({
+    label: "Assemble the parts in 3D",
+    operations: [
+      {
+        type: "set-assembly",
+        assembly: generators.withAssembled(
+          document.assembly,
+          done,
+          model.thicknessKnown ? undefined : thickness,
+        ),
+      },
+    ],
+  });
+  await openModelSheet("", true);
+}
 /**
  * The cake topper of a group drawn anew with its new numbers, once the page has read
  * its font, as one step after the operations before it, such as one that keeps a font.
