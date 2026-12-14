@@ -221,12 +221,12 @@ import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
 import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { PictureJobs } from "./picture-jobs.ts";
-import { PPI_EXPORT_WAIT, ppiKeeper } from "./picture-ppi.ts";
 import {
   type PhotoCodec,
   photoTrimmer,
   trimmedPictures,
 } from "./picture-photo.ts";
+import { PPI_EXPORT_WAIT, ppiKeeper } from "./picture-ppi.ts";
 import {
   chatPictures,
   keyPictures,
