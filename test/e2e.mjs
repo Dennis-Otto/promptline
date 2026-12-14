@@ -8389,6 +8389,14 @@ async function standByPlaceSteps(page) {
     (await call("check_document")).findings.filter(
       (finding) => finding.kind === "outside",
     );
+  // The places let stand of the parts beyond the artboard here; those of steps before
+  // may stand beside them.
+  const outsidePlaces = async () =>
+    (
+      (await page.evaluate(() => window.app.document())).check?.places ?? []
+    ).filter(
+      (place) => place.kind === "outside" && place.y >= 15 && place.y <= 45,
+    );
   try {
     const { width } = (await page.evaluate(() => window.app.document()))
       .artboard;
@@ -8424,10 +8432,11 @@ async function standByPlaceSteps(page) {
     await page.keyboard.press("Escape");
     await page.waitForSelector("#check-list", { state: "hidden" });
     const marks = (await page.evaluate(() => window.app.document())).check;
+    const [kept] = await outsidePlaces();
     expect(
-      marks?.accepted?.join() === `outside:${first.id}` &&
-        marks.places?.length === 1 &&
-        marks.places[0].kind === "outside",
+      marks?.accepted?.includes(`outside:${first.id}`) &&
+        (await outsidePlaces()).length === 1 &&
+        kept.x > width - 15,
       `Leave as it is kept ${JSON.stringify(marks)}.`,
     );
     // The agent draws the part anew, in the same place, and removes the old one: the
@@ -8452,17 +8461,17 @@ async function standByPlaceSteps(page) {
       "The part moved farther still stands.",
     );
     await call("acknowledge_findings", { kind: "outside" });
-    const both = (await page.evaluate(() => window.app.document())).check;
+    const both = await outsidePlaces();
     expect(
-      (await outside()).length === 0 && both?.places?.length === 2,
+      (await outside()).length === 0 && both.length === 2,
       `acknowledge_findings kept ${JSON.stringify(both)}.`,
     );
     // All shown again: no key and no place stands.
     await call("acknowledge_findings", { restore: true });
+    const shown = (await page.evaluate(() => window.app.document())).check;
     expect(
-      (await outside()).length === 1 &&
-        (await page.evaluate(() => window.app.document())).check === undefined,
-      "Show again left a finding standing.",
+      (await outside()).length === 1 && !shown?.accepted && !shown?.places,
+      `Show again left ${JSON.stringify(shown)}.`,
     );
   } finally {
     const done = async () =>
