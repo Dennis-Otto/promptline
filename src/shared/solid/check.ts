@@ -23,7 +23,7 @@ import {
   type Document,
   type DrawObject,
   type Layer,
-  plateCorner,
+  plateCornerOf,
 } from "../document/model.ts";
 import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
@@ -411,7 +411,7 @@ export function backOf(
     return null;
   }
   const { part } = fitting[0] as ChosenPart;
-  const [x0, y0] = plateCorner(document.artboard, loose.plate);
+  const [x0, y0] = plateCornerOf(document, loose.plate);
   const round = (value: number) => Math.round(value * 10) / 10;
   return {
     part: part.name,

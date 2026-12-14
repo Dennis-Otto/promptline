@@ -19,14 +19,15 @@ export const LATE = "the window didn't answer in time";
 
 /**
  * Asks the page of the window on a channel; the answer is read by `read`, which turns
- * whatever the page sent into what the asker takes.
+ * whatever the page sent into what the asker takes. The time that the page has may
+ * depend on the request.
  */
 export function askPage<Request extends object, Answer>(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
   channel: string,
   read: (answer: unknown) => Answer | Unavailable,
-  timeout: number = PAGE_TIMEOUT,
+  timeout: number | ((request: Request) => number) = PAGE_TIMEOUT,
 ): (request: Request) => Promise<Answer | Unavailable> {
   let asked = 0;
   const answers = `${channel}-answer`;
@@ -54,7 +55,10 @@ export function askPage<Request extends object, Answer>(
         }
         finish(read(answer));
       };
-      const timer = setTimeout(() => finish({ unavailable: LATE }), timeout);
+      const timer = setTimeout(
+        () => finish({ unavailable: LATE }),
+        typeof timeout === "number" ? timeout : timeout(request),
+      );
       ipc.on(answers, listener);
       page.webContents.send(channel, { id, ...request });
     });

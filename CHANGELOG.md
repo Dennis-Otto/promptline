@@ -7,6 +7,55 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.29.0](https://github.com/Dennis-Otto/promptline/compare/v1.28.0...v1.29.0) (2026-12-14)
+
+### Features
+
+- **Generated pictures at 500 PPI.** A picture from ChatGPT that you place on the drawing now lies at exactly 500 pixels per inch of its size, so that the same engraving settings give the same result at every size. Promptline brings it there in the background while the chat goes on: Lanczos makes it 500 PPI in a moment, and where it had to grow, Real-ESRGAN then makes it sharp, as the bar above the canvas shows. The picture as it came stays with the project, and every new size is made again from it, never from an earlier resample. Undo takes a size and its new pixels back as one step, and an export waits until every picture has its 500 PPI.
+- **PPI in the inspector.** The inspector shows the pixels per inch of a picture at its size. A photo that you placed keeps its own pixels, with **Bring to 500 PPI** beside them, which keeps it at 500 PPI from then on. A picture too coarse for its size offers the same instead of *Make sharp ×2/×4*. The agent sees the PPI of each picture and can bring a photo to 500 PPI where you ask.
+
+## [1.28.0](https://github.com/Dennis-Otto/promptline/compare/v1.27.0...v1.28.0) (2026-12-14)
+
+### Features
+
+- **A picture cut to a part.** Ask the chat for a texture on a part, such as brushed steel on the side of a plane, and the picture lies exactly on that part, cut to its outline and clear in its holes. Nothing of it reaches the parts beside it, in the window, on the phone and in the files for xTool Studio, and the laser burns nothing outside the outline. The agent draws the part as the picture to start from, so the new picture fits it; **Use This One** with *Place on the Canvas* lays it on the part too. The new tool `put_picture_on_part` cuts any picture to a part or another closed shape.
+- **The agent's own pictures start new ones.** A picture that the agent's tools show it, such as a preview of the drawing, is kept as a file of the chat. The agent can now give it to the picture model to start from, as it can a picture that you sent.
+- **Drafts one by one.** Several drafts of a picture are made side by side, by ChatGPT through Codex as by the OpenAI API, and each shows in the slideshow as it comes. The first is there after the time of one picture, and the row of the job counts them, such as *2 of 4*.
+- **Cancel pictures.** A job of pictures that runs has **Cancel**, in the window and on the phone, and the agent can cancel one too. The pictures that came stay.
+- **A format that fits.** A picture comes landscape, portrait or square, as the place or the part that it is for is shaped, and the agent can ask for one.
+- **Without a background.** *Without background* under the chat asks for pictures on a clear background. Where one comes on a plain background all the same, Promptline clears it.
+- **Styles for the laser.** *Picture style for the laser* under the chat and on the phone chooses line drawing, woodcut, stipple, high-contrast grey, relief or photo for engraving, each tuned to the material and the module that engraves it.
+- **Change only this.** Mark a spot of a picture with a brush or a lasso, in the window or on the phone, and say what changes there: only that spot is made anew, and the rest stays exactly as it was.
+- **One style for the project.** The first picture that you choose becomes the style of the project, kept in the project file, and later pictures take it along, so that all sides of a piece look alike. Under the chat you turn it off, remove it or choose another.
+- **Sharp for its size.** The inspector and the check warn of a picture with too few pixels for its size, and **Make sharp** makes it larger and sharp here on the computer with Real-ESRGAN, as the bar above the canvas shows.
+
+## [1.27.0](https://github.com/Dennis-Otto/promptline/compare/v1.26.0...v1.27.0) (2026-12-14)
+
+### Features
+
+- A long chat opens fast: the window draws its newest part first and the older parts as you scroll up, while the message you read stays where it is. The search and **Pictures and PDFs** still cover the whole chat and go to a place or a picture further back.
+- **Undo This Answer's Changes** under each answer of the agent that changed the drawing takes all its steps back in one step, also of an older answer, and **Bring Them Back** brings them back; where steps came after the answer, Promptline asks first. The phone has the same row.
+- The chat of the phone loads older messages as you scroll to its top, 200 at a time, and **Show in Chat** of a picture further back loads the chat back to it.
+- **Assembly guides step by step on the phone.** The card of a guide in Promptline Lite has
+  **Step by Step**: one step a screen with its pictures large to pinch-zoom, its words, its parts
+  with their letters and outlines, and its tip or caution; **Back**, **Next** and a swipe; a tick per
+  step and *Step 4 of 12*. What you need is one tap away. The phone keeps where you are and the ticks
+  for each version of the guide and opens it there again; the screen stays on meanwhile, where the
+  browser can keep it on.
+- **Edit a guide by hand, or ask the chat.** **Edit** on the card of a guide in the window opens a
+  sheet: the title, each step's words, tip and caution, its pictures swapped or added from the
+  pictures of the chat, the steps dragged into another order, added or deleted, and the cover.
+  **Save** makes a new version with its date, under the older ones of the same name, and refuses a
+  step without a picture of its own, saying why. The agent changes a guide the same way with the
+  new tool `edit_assembly_guide`, without making it anew.
+- **Turn the model in 3D in Promptline itself.** The chat offers the design as a 3D model that you turn yourself, in the window and on the phone, without SolidCraft: each part as the laser cuts it, as thick as the material, its engravings on the right faces. A drag or one finger turns it, the wheel or two fingers zoom, a slider takes it apart, and each hinge or slide has a slider of its own. **Turn in 3D** under each view of the model and **Turn the Model in 3D** in the menu open it too; it follows the design while it stays open.
+
+### Fixed
+
+- **Layers by their names in the chat.** The agent now moves objects onto a layer, and draws the
+  outlines of pieces of material onto one, by the layer's name as the panel of the layers shows it,
+  not only by its id.
+
 ## [1.26.0](https://github.com/Dennis-Otto/promptline/compare/v1.25.0...v1.26.0) (2026-12-13)
 
 ### Features

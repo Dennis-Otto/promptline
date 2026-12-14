@@ -233,6 +233,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:devices": DEVICES,
   "command:materials": MATERIALS,
   "command:solidcraft": SOLIDCRAFT,
+  // The 3D view of Promptline: the agent offers it in the chat, and reports what it shows.
+  "command:model3d": ["offer_3d_view"],
   "command:prepare-order": ORDER,
   "command:undo": ["undo"],
   "command:redo": ["redo"],
@@ -413,6 +415,23 @@ export const PARITY: Readonly<Record<string, Way>> = {
     "chat",
   ),
   "page:id=material": ["set_material"],
+  // The style and the clear background of the chat's pictures are what
+  // generate_pictures takes as style and clear; the project's style reference is
+  // set_style_reference.
+  ...same(
+    ["page:id=picture-style", "page:id=picture-clear"],
+    ["generate_pictures"],
+  ),
+  ...same(
+    [
+      "page:id=style-reference",
+      "click:data-style-use",
+      "click:data-style-remove",
+    ],
+    ["set_style_reference"],
+  ),
+  "click:data-cancel-job": ["cancel_pictures", "wait_for_pictures"],
+  "act:ppi": ["bring_picture_to_500_ppi"],
   // The photo or the scan of the bed and the material found on it: shown, hidden or
   // taken out, as set_bed_photo does with shown, found and remove.
   ...same(
@@ -450,8 +469,10 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   ...same(["sheet:palette", "sheet:shortcuts"], "window"),
   "sheet:phone-sheet": "hand",
+  "sheet:model-sheet": ["offer_3d_view"],
   "sheet:code-sheet": ["add_code"],
   "sheet:stamp-sheet": ["make_stamp"],
+  "sheet:region-sheet": ["change_picture_region"],
   "sheet:weeding-sheet": ["add_weeding"],
   "sheet:sticker-sheet": ["make_sticker", "add_sticker_sheet"],
   "sheet:folding-sheet": ["add_folding", "update_folding"],
@@ -643,6 +664,16 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "act:unconstrain:*:*": ["unconstrain_side"],
   ...same(["act:parameter:add", "act:parameter:remove"], ["set_parameter"]),
   ...same(["act:machine:*", "act:swap"], ["set_artboard"]),
+  ...same(["act:plate-machine:*", "act:plate-machine:"], ["set_plate_machine"]),
+  ...same(
+    [
+      "act:plate-back",
+      "act:plate-flip:*",
+      "act:plate-align:*",
+      "act:plate-one-side",
+    ],
+    ["set_plate_back"],
+  ),
   ...same(["act:save-machine", "act:remove-machine"], ["save_machine"]),
   "act:fit": ["move_objects", "set_artboard"],
   ...same(["act:box:lid", "act:box:outer"], ["update_box"]),
@@ -683,6 +714,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-feature": ["select_objects"],
   "click:data-checkpoint": ["restore_checkpoint"],
   "click:data-step": ["undo", "redo"],
+  // Reset View of the 3D view turns the camera back and changes nothing of the drawing.
+  "click:data-reset": "window",
   // The controls that the page lists one by one under page: and command:.
   ...same(
     [

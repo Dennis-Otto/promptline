@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import {
   DEPTH_MODEL,
   DEPTH_MODEL_CARD,
+  DEPTH_WORDS,
   DepthModel,
   DepthModelError,
   type DepthModelSpec,
@@ -14,6 +15,7 @@ import {
   diskFiles,
   type Fetched,
   type ModelFiles,
+  type ModelWords,
 } from "../src/main/depth-model.ts";
 
 /** The bytes of a made-up model, in pieces as a download brings them. */
@@ -229,6 +231,45 @@ describe("the model of depth maps", () => {
     );
     assert.deepEqual(files.kept, {});
     assert.equal(new DepthModelError("offline", "x").name, "DepthModelError");
+  });
+
+  it("says why in the words of the model that it downloads, such as that which makes pictures sharp", async () => {
+    const words: ModelWords = {
+      offline: (why) => `The sharp model is offline (${why}).`,
+      mismatch: "The sharp model isn't the one.",
+    };
+    const fails = async (fetch: () => Promise<Fetched>, message: string) => {
+      const model = new DepthModel(
+        "models",
+        fetch,
+        () => SPEC,
+        memoryFiles(),
+        words,
+      );
+      await assert.rejects(model.bytes(), (error: unknown) => {
+        assert.ok(error instanceof DepthModelError);
+        assert.equal(error.message, message);
+        return true;
+      });
+    };
+    await fails(async () => {
+      throw new Error("getaddrinfo ENOTFOUND");
+    }, "The sharp model is offline (getaddrinfo ENOTFOUND).");
+    await fails(
+      async () => ({ ...answer([]), ok: false, status: 404 }),
+      "The sharp model is offline (HTTP 404).",
+    );
+    await fails(
+      async () => answer(PIECES, "7", 1),
+      "The sharp model is offline (connection reset).",
+    );
+    await fails(
+      async () => answer([new Uint8Array([6, 6, 6])]),
+      "The sharp model isn't the one.",
+    );
+    // Without words of its own, it speaks of depth maps.
+    assert.match(DEPTH_WORDS.offline("x"), /model of depth maps.*\(x\)/);
+    assert.match(DEPTH_WORDS.mismatch, /model of depth maps/);
   });
 
   it("asks for the real model and keeps it on the disk unless told otherwise", async () => {

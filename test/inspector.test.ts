@@ -22,6 +22,7 @@ import {
   createDocument,
   type Document,
   type Ellipse,
+  type Picture,
   type Rect,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
@@ -720,5 +721,221 @@ describe("a value typed into the inspector", () => {
       inspectorHtml(inspect(welcome, ["frame"], bounds)),
       /<input name="rotation" value="0" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">°<\/span>/,
     );
+  });
+});
+
+/** A PNG of the size in pixels, as a data URL: its signature and its header, enough to read its size. */
+function pngUrl(width: number, height: number): string {
+  const u32 = (value: number) => [
+    (value >>> 24) & 255,
+    (value >>> 16) & 255,
+    (value >>> 8) & 255,
+    value & 255,
+  ];
+  const ascii = (type: string) =>
+    type.split("").map((character) => character.charCodeAt(0));
+  const bytes = [
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...u32(13),
+    ...ascii("IHDR"),
+    ...u32(width),
+    ...u32(height),
+    ...[8, 6, 0, 0, 0],
+    ...u32(0),
+    ...u32(0),
+    ...ascii("IEND"),
+    ...u32(0),
+  ];
+  return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+describe("a picture too coarse for its size", () => {
+  /** The welcome drawing with a photo of 40 × 30 mm of those pixels, done by the process. */
+  const withPhoto = (
+    width: number,
+    height: number,
+    process: Picture["process"],
+    extra: Partial<Picture> = {},
+  ) =>
+    applyAll(welcome, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 10, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process,
+          width: 40,
+          height: 30,
+          src: pngUrl(width, height),
+          ...extra,
+        },
+      },
+    ]).document;
+
+  it("warns of an engraved picture with too few pixels, and offers to bring it to 500 PPI", () => {
+    const inspection = inspect(
+      withPhoto(200, 150, "engrave-raster"),
+      ["photo"],
+      bounds,
+    );
+    assert.deepEqual(inspection.warning, {
+      text: "Too coarse for its size: 127 dpi, the laser needs about 254 dpi.",
+      act: "ppi",
+      label: "Bring to 500 PPI",
+    });
+    assert.deepEqual(inspection.ppi, { text: "127 PPI" });
+    assert.ok(
+      inspectorHtml(inspection).includes(
+        '</form><div class="inspector-ppi" role="status"><span class="inspector-ppi-text">127 PPI</span></div>' +
+          '<div class="inspector-warning" role="status">' +
+          '<p class="inspector-warning-text">Too coarse for its size: 127 dpi, the laser needs about 254 dpi.</p>' +
+          '<button type="button" class="inspector-warning-button" data-act="ppi">Bring to 500 PPI</button></div>',
+      ),
+    );
+  });
+
+  it("offers the same for a picture far too coarse, in German too", () => {
+    const inspection = inspect(
+      withPhoto(50, 38, "engrave-raster"),
+      ["photo"],
+      bounds,
+      "de",
+    );
+    assert.deepEqual(inspection.warning, {
+      text: "Zu grob für diese Größe: 32 dpi, der Laser braucht etwa 254 dpi.",
+      act: "ppi",
+      label: "Auf 500 PPI bringen",
+    });
+    assert.match(
+      inspectorHtml(inspection, "de"),
+      /data-act="ppi">Auf 500 PPI bringen<\/button><\/div>/,
+    );
+  });
+
+  it("warns of a printed picture by what a sharp print needs", () => {
+    assert.deepEqual(
+      inspect(withPhoto(200, 150, "print-and-cut"), ["photo"], bounds).warning,
+      {
+        text: "Too coarse to print sharp: 127 dpi, the print needs about 300 dpi.",
+        act: "ppi",
+        label: "Bring to 500 PPI",
+      },
+    );
+  });
+
+  it("says nothing of a picture sharp enough, nor of one that isn't engraved in raster", () => {
+    for (const [width, height, process] of [
+      [400, 300, "engrave-raster"],
+      [50, 38, "engrave-vector"],
+      [50, 38, null],
+    ] as const) {
+      const inspection = inspect(
+        withPhoto(width, height, process),
+        ["photo"],
+        bounds,
+      );
+      assert.equal(inspection.warning, undefined, `${width} ${process}`);
+      assert.doesNotMatch(inspectorHtml(inspection), /inspector-warning/);
+    }
+  });
+
+  it("shows the pixels per inch of a photo, with the button that keeps it at 500", () => {
+    const inspection = inspect(
+      withPhoto(400, 300, "engrave-raster"),
+      ["photo"],
+      bounds,
+    );
+    assert.deepEqual(inspection.ppi, { text: "254 PPI", act: "ppi" });
+    assert.ok(
+      inspectorHtml(inspection).includes(
+        '<div class="inspector-ppi" role="status"><span class="inspector-ppi-text">254 PPI</span>' +
+          '<button type="button" class="inspector-ppi-button" data-act="ppi" title="',
+      ),
+    );
+    assert.match(
+      inspectorHtml(inspection),
+      />Bring to 500 PPI<\/button><\/div>/,
+    );
+  });
+
+  it("says that a picture keeps 500 PPI, or is being brought there, and warns of none", () => {
+    const kept = inspect(
+      withPhoto(787, 591, "engrave-raster", { unscaled: pngUrl(20, 15) }),
+      ["photo"],
+      bounds,
+      "de",
+    );
+    assert.deepEqual(kept.ppi, {
+      text: "500 PPI, bleibt beim Skalieren bei 500",
+    });
+    assert.equal(kept.warning, undefined);
+    assert.doesNotMatch(inspectorHtml(kept, "de"), /inspector-ppi-button/);
+    // Engraved, by the pixels before the engraving.
+    const engraved = inspect(
+      withPhoto(20, 15, "engrave-raster", {
+        original: pngUrl(787, 591),
+        unscaled: pngUrl(20, 15),
+      }),
+      ["photo"],
+      bounds,
+    );
+    assert.deepEqual(engraved.ppi, {
+      text: "500 PPI, kept at 500 when its size changes",
+    });
+    const making = inspect(
+      withPhoto(20, 15, "engrave-raster", { unscaled: pngUrl(20, 15) }),
+      ["photo"],
+      bounds,
+    );
+    assert.deepEqual(making.ppi, { text: "13 PPI, being brought to 500" });
+    assert.equal(making.warning, undefined);
+  });
+
+  it("says that a picture too large for 500 PPI keeps as many as it can", () => {
+    const huge = applyAll(
+      withPhoto(20, 15, null, { unscaled: pngUrl(20, 15) }),
+      [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: {
+            width: 1000,
+            height: 750,
+            src: pngUrl(8165, 6124),
+            unscaled: pngUrl(20, 15),
+          },
+        },
+      ],
+    ).document;
+    assert.deepEqual(inspect(huge, ["photo"], bounds).ppi, {
+      text: "207 PPI, as many as a picture this large can keep",
+    });
+  });
+
+  it("shows no pixels per inch of a picture that it can't read", () => {
+    const unread = applyAll(welcome, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 10, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 40,
+          height: 30,
+          src: "data:image/png;base64,AAAA",
+        },
+      },
+    ]).document;
+    assert.equal(inspect(unread, ["photo"], bounds).ppi, undefined);
   });
 });

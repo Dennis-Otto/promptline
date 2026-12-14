@@ -33,10 +33,16 @@ import {
   layerOf,
   objectOf,
   type Parameter,
+  type PlateBack,
+  plateBacksProblem,
+  plateMachinesProblem,
   plateNamesProblem,
   platesProblem,
   type RulerGuide,
+  type StyleReference,
+  styleReferenceProblem,
 } from "./model.ts";
+import { keptPixels } from "./ppi.ts";
 import { weedingProblem } from "./weeding.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
@@ -101,6 +107,10 @@ export type Operation =
       readonly type: "set-plates";
       readonly plates: number;
       readonly names?: readonly string[];
+      /** The machines of the plates, as Document.plateMachines keeps them. */
+      readonly machines?: readonly string[];
+      /** The backs of the plates, as Document.plateBacks keeps them. */
+      readonly backs?: readonly PlateBack[];
     }
   | {
       /** The material that the user chose for the drawing, or none. */
@@ -116,6 +126,11 @@ export type Operation =
       /** How the parts go together in 3D, all of it at once, or not at all. */
       readonly type: "set-assembly";
       readonly assembly: Assembly | null;
+    }
+  | {
+      /** The style reference of the pictures of the project, or none. */
+      readonly type: "set-style-reference";
+      readonly reference: StyleReference | null;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -390,37 +405,68 @@ function applyWhole(
         platesProblem(operation.plates) ??
         (operation.names === undefined
           ? null
-          : plateNamesProblem(operation.names));
+          : plateNamesProblem(operation.names)) ??
+        (operation.machines === undefined
+          ? null
+          : plateMachinesProblem(operation.machines)) ??
+        (operation.backs === undefined
+          ? null
+          : plateBacksProblem(operation.backs));
       if (problem) {
         throw new DocumentError(`The plates are wrong: ${problem}.`);
       }
       // One plate is what a document without the field has, so it keeps none; and
-      // names only up to the last plate that has one.
-      const { plates: _plates, plateNames: _names, ...rest } = document;
-      const names = [
-        ...(operation.names ?? document.plateNames ?? []).slice(
-          0,
-          operation.plates,
+      // names and machines only up to the last plate that has one; the backs of the
+      // plates that stay.
+      const {
+        plates: _plates,
+        plateNames: _names,
+        plateMachines: _machines,
+        plateBacks: _backs,
+        ...rest
+      } = document;
+      const upTo = (list: readonly string[]) => {
+        const kept = list.slice(0, operation.plates);
+        while (kept.length > 0 && kept[kept.length - 1] === "") {
+          kept.pop();
+        }
+        return kept;
+      };
+      const names = upTo(operation.names ?? document.plateNames ?? []);
+      const backs = (operation.backs ?? document.plateBacks ?? []).filter(
+        (back) => back.plate < operation.plates,
+      );
+      // A back is made on its front's machine, so it keeps no machine of its own.
+      const machines = upTo(
+        (operation.machines ?? document.plateMachines ?? []).map(
+          (machine, at) =>
+            backs.some((back) => back.plate === at) ? "" : machine,
         ),
-      ];
-      while (names.length > 0 && names[names.length - 1] === "") {
-        names.pop();
-      }
+      );
       return {
         document: {
           ...rest,
           ...(operation.plates === 1 ? {} : { plates: operation.plates }),
           ...(names.length > 0 ? { plateNames: names } : {}),
+          ...(machines.length > 0 ? { plateMachines: machines } : {}),
+          ...(backs.length > 0 ? { plateBacks: backs } : {}),
         },
-        // The names come back with an undo where there were some, or some were given.
-        inverse:
-          document.plateNames === undefined && operation.names === undefined
-            ? { type: "set-plates", plates: document.plates ?? 1 }
-            : {
-                type: "set-plates",
-                plates: document.plates ?? 1,
-                names: document.plateNames ?? [],
-              },
+        // The names, the machines and the backs come back with an undo where there
+        // were some, or some were given.
+        inverse: {
+          type: "set-plates",
+          plates: document.plates ?? 1,
+          ...(document.plateNames === undefined && operation.names === undefined
+            ? {}
+            : { names: document.plateNames ?? [] }),
+          ...(document.plateMachines === undefined &&
+          operation.machines === undefined
+            ? {}
+            : { machines: document.plateMachines ?? [] }),
+          ...(document.plateBacks === undefined && operation.backs === undefined
+            ? {}
+            : { backs: document.plateBacks ?? [] }),
+        },
       };
     }
     case "set-material": {
@@ -461,6 +507,26 @@ function applyWhole(
             ? rest
             : { ...rest, assembly: operation.assembly },
         inverse: { type: "set-assembly", assembly: document.assembly ?? null },
+      };
+    }
+    case "set-style-reference": {
+      const problem =
+        operation.reference === null
+          ? null
+          : styleReferenceProblem(operation.reference);
+      if (problem) {
+        throw new DocumentError(`The style reference is wrong: ${problem}.`);
+      }
+      const { styleReference: _reference, ...rest } = document;
+      return {
+        document:
+          operation.reference === null
+            ? rest
+            : { ...rest, styleReference: operation.reference },
+        inverse: {
+          type: "set-style-reference",
+          reference: document.styleReference ?? null,
+        },
       };
     }
     case "set-bed": {
@@ -879,7 +945,10 @@ class Draft {
           object.kind === "path"
         ) &&
         !(
-          (key === "original" || key === "raster") &&
+          (key === "original" ||
+            key === "raster" ||
+            key === "clip" ||
+            key === "unscaled") &&
           object.kind === "image"
         ) &&
         !(
@@ -895,14 +964,17 @@ class Draft {
         `An object of the kind ${object.kind} has no ${unknown.join(", ")}.`,
       );
     }
-    const updated = { ...object, ...operation.patch } as DrawObject;
+    // A picture kept at 500 pixels per inch whose pixels a step changes, as a crop or
+    // a background made clear, keeps those pixels as the ones it is made from.
+    const patch = keptPixels(object, operation.patch);
+    const updated = { ...object, ...patch } as DrawObject;
     checkObject(updated);
     checkGroupOf(this.#document, updated);
     put(this.#objects(), object.id, updated);
     return {
       type: "update-object",
       id: object.id,
-      patch: previous(object, operation.patch),
+      patch: previous(object, patch),
     };
   }
 

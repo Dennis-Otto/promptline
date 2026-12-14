@@ -102,12 +102,27 @@ function sha256Of(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-/** The model of depth maps in the folder of models, downloaded once it is first asked for. */
+/** What a model says where it failed to download: why it is offline, and that it isn't the one. */
+export interface ModelWords {
+  readonly offline: (why: string) => string;
+  readonly mismatch: string;
+}
+
+/** The words of the model of depth maps. */
+export const DEPTH_WORDS: ModelWords = {
+  offline: (why) =>
+    `The model of depth maps, Depth Anything V2 Small, didn't download from huggingface.co (${why}). Promptline downloads it once, at the first depth map: check the connection to the internet and try again, or make the depth map with the picture model.`,
+  mismatch:
+    "The model of depth maps that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, or make the depth map with the picture model.",
+};
+
+/** A model in the folder of models, such as that of depth maps, downloaded once it is first asked for. */
 export class DepthModel {
   readonly #folder: string;
   readonly #fetch: (url: string) => Promise<Fetched>;
   readonly #spec: () => DepthModelSpec;
   readonly #files: ModelFiles;
+  readonly #words: ModelWords;
   /** The file whose checksum this run of the app checked already. */
   #checked: string | null = null;
   /** The download that runs, which a second ask waits for too. */
@@ -124,11 +139,13 @@ export class DepthModel {
     fetch: (url: string) => Promise<Fetched>,
     spec: () => DepthModelSpec = () => DEPTH_MODEL,
     files: ModelFiles = diskFiles,
+    words: ModelWords = DEPTH_WORDS,
   ) {
     this.#folder = folder;
     this.#fetch = fetch;
     this.#spec = spec;
     this.#files = files;
+    this.#words = words;
   }
 
   /**
@@ -162,10 +179,7 @@ export class DepthModel {
 
   async #download(spec: DepthModelSpec, file: string): Promise<Uint8Array> {
     const offline = (why: string) =>
-      new DepthModelError(
-        "offline",
-        `The model of depth maps, Depth Anything V2 Small, didn't download from huggingface.co (${why}). Promptline downloads it once, at the first depth map: check the connection to the internet and try again, or make the depth map with the picture model.`,
-      );
+      new DepthModelError("offline", this.#words.offline(why));
     let response: Fetched;
     try {
       response = await this.#fetch(spec.url);
@@ -203,10 +217,7 @@ export class DepthModel {
     }
     this.#tell(received, Math.max(total, received));
     if (hash.digest("hex") !== spec.sha256) {
-      throw new DepthModelError(
-        "mismatch",
-        "The model of depth maps that downloaded isn't the one Promptline expects: its SHA-256 differs, so it wasn't kept. Try again later, or make the depth map with the picture model.",
-      );
+      throw new DepthModelError("mismatch", this.#words.mismatch);
     }
     const bytes = new Uint8Array(received);
     let at = 0;

@@ -6,7 +6,9 @@
  * chat goes on with the other agent where it is changed. Plain functions, so that the
  * tests run them without a page.
  */
+import type { StyleReference } from "../shared/document/model.ts";
 import { type Locale, type MessageKey, textOf } from "../shared/i18n.ts";
+import { PICTURE_STYLES } from "../shared/picture-styles.ts";
 import {
   CHAT_EFFORTS,
   CLAUDE_MODELS,
@@ -127,6 +129,43 @@ export function pictureModelOptions(
   return PICTURE_MODELS.map((model) =>
     option(model, text(PICTURE_LABELS[model]), settings.pictureModel),
   ).join("");
+}
+
+/** The options of the style of new pictures for the laser: any, or one of the presets. */
+export function pictureStyleOptions(
+  settings: Pick<Settings, "pictureStyle">,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return (
+    option("", text("chat.pictureStyleNone"), settings.pictureStyle) +
+    PICTURE_STYLES.map((style) =>
+      option(style, text(`style.${style}`), settings.pictureStyle),
+    ).join("")
+  );
+}
+
+/**
+ * The menu of the style of the project under the chat: its picture, what it does, the
+ * switch that uses it for new pictures and the button that takes it away; where the
+ * project has none, how it comes.
+ */
+export function styleMenuHtml(
+  reference: StyleReference | undefined,
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const title = `<p class="style-menu-title">${escapeHtml(text("chat.styleReference"))}</p>`;
+  if (!reference) {
+    return `${title}<p class="style-menu-hint">${escapeHtml(text("chat.styleReferenceNone"))}</p>`;
+  }
+  return (
+    title +
+    `<img class="style-menu-picture" src="${escapeHtml(reference.src)}" alt="">` +
+    `<p class="style-menu-hint">${escapeHtml(text("chat.styleReferenceHint"))}</p>` +
+    `<label class="style-menu-use"><input type="checkbox" data-style-use${reference.off ? "" : " checked"}> ${escapeHtml(text("chat.styleReferenceUse"))}</label>` +
+    `<button type="button" class="style-menu-remove" data-style-remove>${escapeHtml(text("chat.styleReferenceRemove"))}</button>`
+  );
 }
 
 /** What the chat says while the agent of the settings works. */

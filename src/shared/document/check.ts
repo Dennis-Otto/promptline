@@ -21,18 +21,22 @@ import {
   narrowSpots,
   type PartLine,
 } from "./fabrication.ts";
+import { pictureSize } from "./image.ts";
 import { type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import {
   bedPlate,
   canvasZone,
   isReserved,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateTop,
   withOnly,
   withoutHelpers,
 } from "./model.ts";
+import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
+import { offBlank } from "./sides.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -53,6 +57,8 @@ export const FINDINGS = [
   "text",
   "no-process",
   "hidden",
+  "coarse",
+  "off-blank",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -107,6 +113,8 @@ const SEVERITY: Record<FindingKind, Severity> = {
   text: "warning",
   "no-process": "info",
   hidden: "info",
+  coarse: "warning",
+  "off-blank": "warning",
 };
 
 /**
@@ -540,11 +548,27 @@ export function checkReport(
   ) => {
     items.push({ kind, key: findingKey(kind, keyed), ids, at, ...more });
   };
-  const { width, height } = document.artboard;
-  // The machine whose working area the artboard is, which lies as xTool Studio places
-  // the design on its bed, unturned.
-  const machine = machineOf(document.artboard, own);
-  const named = machine ? { machine: machine.name } : {};
+  // The artboard of each plate, and the machine whose working area it is, which lies
+  // as xTool Studio places the design on its bed, unturned: the artboard's, or the
+  // machine of the plate's own.
+  const plateBoards = new Map<
+    number,
+    { width: number; height: number; machine: Machine | undefined }
+  >();
+  const boardOf = (plate: number) => {
+    const known = plateBoards.get(plate);
+    if (known) {
+      return known;
+    }
+    const artboard = plateArtboard(document, plate);
+    const board = {
+      width: artboard.width,
+      height: artboard.height,
+      machine: machineOf(artboard, own),
+    };
+    plateBoards.set(plate, board);
+    return board;
+  };
   // The outlines that the machine follows, and those that it cuts out, by the width of
   // the finest detail of their layer.
   const following: Line[] = [];
@@ -608,6 +632,25 @@ export function checkReport(
         continue;
       }
       processes.set(object.id, process);
+      // A picture with fewer pixels than its size and process need engraves or prints
+      // blurred: the inspector brings it to 500 pixels per inch.
+      if (object.kind === "image") {
+        const sharp = pictureSharpness(
+          document,
+          object,
+          process,
+          sharpnessPixels(object),
+        );
+        if (sharp?.coarse) {
+          later.push({
+            kind: "coarse",
+            key: findingKey("coarse", [object.id]),
+            ids: [object.id],
+            at: boxed(object),
+            size: sharp.dpi,
+          });
+        }
+      }
       // Its outlines on the artboard, read once for every check of it.
       const placed = placedLines(object);
       // A part is a group, or an object to cut alone; an engraving or a score of no
@@ -627,8 +670,8 @@ export function checkReport(
         }
       }
       const box = boxOf(object);
-      // Each plate is an artboard of its own, as far away as it lies; the material
-      // that the camera found lies on the plate of its photo.
+      // Each plate is an artboard of its own, as far away as it lies, made on its
+      // machine; the material that the camera found lies on the plate of its photo.
       let plate = 0;
       if (box) {
         plate = plateAt(
@@ -636,6 +679,10 @@ export function checkReport(
           box.x + box.width / 2,
           box.y + box.height / 2,
         );
+      }
+      const { width, height, machine } = boardOf(plate);
+      const named = machine ? { machine: machine.name } : {};
+      if (box) {
         const x = box.x - plateLeft(document, plate);
         const y = box.y - plateTop(document, plate);
         if (
@@ -735,6 +782,10 @@ export function checkReport(
     ...met.crossings.map((spot) => ({ ...spot, distance: 0, crossing: true })),
   ];
   items.push(...partItems(drawn, made, areas, near, processes, gap));
+  // What the back of a plate engraves off its blank lands on the sheet round it.
+  for (const id of offBlank(document)) {
+    add("off-blank", [id], boxed(document.objects[id] as DrawObject));
+  }
   items.push(...later);
   return report(items, drawn);
 }
@@ -982,6 +1033,26 @@ export function sourceKeys(
 }
 
 /**
+ * The head of a PNG alone, as many pixels wide and high as a picture, so that the
+ * check still knows how sharp it is without its pixels; none where it can't be read.
+ */
+export function sizeOnly(src: string): string {
+  const size = srcPixels(src, pictureSize);
+  if (!size) {
+    return "";
+  }
+  const head = new Uint8Array(24);
+  head.set([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+    0x44, 0x52,
+  ]);
+  const view = new DataView(head.buffer);
+  view.setUint32(16, size.width);
+  view.setUint32(20, size.height);
+  return `data:image/png;base64,${btoa(String.fromCharCode(...head))}`;
+}
+
+/**
  * The document as the check reads it: without the pixels of its pictures, its photo
  * of the bed and its fonts, which the check never looks at and which would only be
  * copied to the worker that checks it.
@@ -991,7 +1062,12 @@ export function leanDocument(document: Document): Document {
   for (const [id, object] of Object.entries(document.objects)) {
     if (object.kind === "image") {
       const { original: _original, ...picture } = object;
-      objects[id] = { ...picture, src: "" };
+      objects[id] = {
+        ...picture,
+        src: sizeOnly(object.original ?? object.src),
+        // Whether it keeps 500 pixels per inch, without its pixels.
+        ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
+      };
     } else {
       objects[id] = object;
     }

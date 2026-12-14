@@ -207,8 +207,27 @@ const EN = {
   "sketch.paper": "Paper of the sketch",
   "sketch.send": "Add to Chat",
   "sketch.file": "Sketch",
+  "region.title": "Change only this",
+  "region.tools": "Tools for marking",
+  "region.brush": "Brush",
+  "region.lasso": "Lasso",
+  "region.eraser": "Eraser",
+  "region.paper": "The picture: mark what changes",
+  "region.hint":
+    "Mark the spot with the brush or the lasso. Everything outside stays exactly as it is.",
+  "region.prompt": "What changes there?",
+  "region.send": "Change",
+  "region.gone": "That picture isn't in the chat any more.",
+  "region.png": "Only a PNG picture can have one spot changed.",
+  "region.mask": "The marked spot couldn't be read. Mark it again.",
+  "region.empty": "Mark the spot that changes first.",
   "chat.tool.generate_pictures": "Make pictures with Codex",
   "chat.tool.wait_for_pictures": "Wait for the pictures",
+  "chat.tool.cancel_pictures": "Cancel pictures",
+  "chat.tool.set_style_reference": "Set the style of the project",
+  "chat.tool.change_picture_region": "Change one spot of a picture",
+  "chat.tool.upscale_picture": "Make a picture sharp",
+  "chat.tool.bring_picture_to_500_ppi": "Bring a picture to 500 PPI",
   "chat.tool.show_pictures": "Look at pictures",
   "chat.tool.check_document": "Check for the machine",
   "chat.tool.acknowledge_findings": "Leave findings as they are",
@@ -240,6 +259,8 @@ const EN = {
   "chat.tool.nest_objects": "Nest parts",
   "chat.tool.list_plates": "List the plates",
   "chat.tool.show_plate": "Show a plate",
+  "chat.tool.set_plate_machine": "Make a plate on another machine",
+  "chat.tool.set_plate_back": "Engrave a plate on both sides",
   "chat.tool.add_plate": "Add a plate",
   "chat.tool.remove_plate": "Remove a plate",
   "chat.tool.name_plate": "Name a plate",
@@ -296,6 +317,7 @@ const EN = {
   "chat.tool.build_in_solidcraft": "Build in SolidCraft",
   "chat.tool.set_joints": "Set the joints in 3D",
   "chat.tool.show_3d": "Show in 3D",
+  "chat.tool.offer_3d_view": "Offer the 3D model to turn",
   "chat.tool.read_from_solidcraft": "Read back from SolidCraft",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
@@ -305,6 +327,7 @@ const EN = {
   "chat.tool.align_camera": "Align the camera with the laser",
   "chat.tool.live_view": "Show the live video of the X1",
   "chat.tool.crop_picture": "Crop a picture",
+  "chat.tool.put_picture_on_part": "Put a picture on a part",
   "chat.tool.sticker_from_picture": "Make a sticker of a picture",
   "chat.tool.engrave_picture": "Prepare a picture for engraving",
   "chat.tool.compare_engraving": "Compare the raster methods",
@@ -346,6 +369,14 @@ const EN = {
   "guide.hard": "demanding",
   "guide.tip": "Tip",
   "guide.warning": "Caution",
+  "guide.turnJig":
+    "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
+  "guide.turnFrame":
+    "Laser plate {front}, the front: it engraves the front and scores four corners round the blank onto what it lies on. Take the blank out, turn it over {how} and lay it back into the corners. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
+  "guide.turnSideways": "sideways, left to right",
+  "guide.turnUpsideDown": "upside down, top to bottom",
+  "guide.turnTip":
+    "Tape the sheet or the blank down at its edges, so that nothing moves between the two jobs, and don't change the focus.",
   "guide.done": "Done",
   "guide.made": "Made with Promptline",
   "guide.progress": "Step {n} of {count}",
@@ -395,15 +426,46 @@ const EN = {
   "chat.turnSteps": "Steps of the agent: {count}",
   "chat.keep": "Keep",
   "chat.before": "Before",
-  "chat.beforeHint": "Hold to see the drawing as it was before the turn",
+  "chat.beforeHint": "Hold to see the drawing as it was before this answer",
   "chat.discard": "Undo them",
-  "chat.discarded": "Steps taken back: {count}",
+  "chat.undoAnswer": "Undo This Answer's Changes",
+  "chat.answerUndone": "Changes taken back",
+  "chat.redoAnswer": "Bring Them Back",
+  "chat.undoLaterTitle": "Undo the later changes too?",
+  "chat.undoLater":
+    "Steps after this answer: {count}. They go back with it, in one step; Bring Them Back brings everything back.",
+  "chat.undoLaterButton": "Undo All",
   "chat.retry": "Send again",
   "chat.stalled": "No answer for {seconds} s.",
   "chat.stallRetry": "Try again",
   "chat.stallStop": "Stop",
   "chat.pictureJob": "Pictures in the making: {count}",
   "chat.pictureJobFailed": "No pictures: {why}",
+  "chat.pictureJobReady": "Pictures in the making: {ready} of {count} there",
+  "chat.pictureJobCancel": "Cancel",
+  "chat.pictureJobCancelled": "Pictures cancelled.",
+  "chat.pictureJobCancelledKept":
+    "Pictures cancelled; the {count} that came stay.",
+  "chat.pictureStyle": "Picture style for the laser",
+  "chat.pictureStyleNone": "Any style",
+  "chat.pictureClear": "Without background",
+  "chat.pictureClearHint":
+    "New pictures come as a motif alone with a clear background, for stickers and engravings",
+  "style.line": "Line drawing",
+  "style.woodcut": "Woodcut",
+  "style.stipple": "Stipple",
+  "style.grey": "High-contrast grey",
+  "style.relief": "Relief",
+  "style.photo": "Photo for engraving",
+  "chat.styleReference": "Style of the project",
+  "chat.styleReferenceHint":
+    "New pictures take the style of this picture, so that all sides look alike",
+  "chat.styleReferenceUse": "Use for new pictures",
+  "chat.styleReferenceRemove": "Remove",
+  "chat.styleReferenceSet": "As style of the project",
+  "chat.styleReferenceNone":
+    "No style yet: the first picture you choose becomes it.",
+  "chat.regionEdit": "Change only this",
   "chat.pictureRefused":
     "The picture model of OpenAI refused this by its own rules, as it often does for characters of games and films, logos and real people; Promptline can't switch that off. A picture of the motif that you send yourself, Promptline traces into lines with Vectorize for the Laser, without a picture model.",
   "chat.lines": "Enter sends, Shift+Enter starts a new line",
@@ -436,6 +498,27 @@ const EN = {
   "depth.remakeLocal": "Remake on This Computer",
   "depth.look.download": "Loading the depth model…",
   "depth.look.megabytes": "{received} of {total} MB",
+  "upscale.look.download":
+    "Downloading the model that makes pictures sharp, once",
+  "upscale.look.running": "Making the picture larger and sharp",
+  "upscale.look.tiles": "{done} of {total} parts",
+  "upscale.look.done": "Made {factor}× larger and sharp",
+  "upscale.look.local":
+    "Made {factor}× larger without the model, which didn't load",
+  "sharpness.coarse":
+    "Too coarse for its size: {dpi} dpi, the laser needs about {needed} dpi.",
+  "sharpness.coarsePrint":
+    "Too coarse to print sharp: {dpi} dpi, the print needs about {needed} dpi.",
+  "ppi.look.running": "Bringing {name} to 500 PPI",
+  "ppi.look.done": "{name} has 500 PPI, made sharp by the model",
+  "ppi.look.local": "{name} has 500 PPI",
+  "ppi.kept": "{ppi} PPI, kept at 500 when its size changes",
+  "ppi.making": "{ppi} PPI, being brought to 500",
+  "ppi.capped": "{ppi} PPI, as many as a picture this large can keep",
+  "ppi.own": "{ppi} PPI",
+  "ppi.bring": "Bring to 500 PPI",
+  "hint.ppi":
+    "Makes the picture sharp at 500 pixels per inch of its size, from the picture as it is now, and keeps it so when its size changes",
   "depth.look.estimating": "Computing the depth map…",
   "depth.look.drawing": "The picture model draws the depth map…",
   "depth.look.done": "Depth map made",
@@ -655,6 +738,16 @@ const EN = {
   "inspector.artboard": "Artboard",
   "inspector.artboardHint":
     "The artboard is the material, and the page of the export. The canvas around it has no end.",
+  "inspector.plateHint":
+    "Each plate is a job of its own, on the machine that it is made on. Plate 1 is the artboard, whose machine every plate without one of its own follows.",
+  "inspector.plateLikeFirst": "Like Plate 1",
+  "inspector.backOf": "the back of plate {at}",
+  "inspector.twoSided": "Engrave Both Sides",
+  "inspector.turnSideways": "Turn Sideways",
+  "inspector.turnUpsideDown": "Turn Upside Down",
+  "inspector.alignJig": "Jig",
+  "inspector.alignFrame": "Frame",
+  "inspector.oneSide": "One Side Only",
   "inspector.swap": "Portrait ⇄ landscape",
   "inspector.fit": "Fit to content ({margin} mm margin)",
   "field.artboardWidth": "W",
@@ -721,6 +814,10 @@ const EN = {
   "check.no-process": "The layer {layer} has no process for {count} object(s).",
   "check.hidden":
     "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
+  "check.coarse":
+    "{count} picture(s) with only {size} dpi at their size: they engrave or print blurred. The inspector makes them larger and sharp.",
+  "check.off-blank":
+    "{count} object(s) on a plate of two sides lie off the blank: turned over, they land on the sheet round it or on what it lies on.",
   "check.beyond-machine":
     "{count} object(s) reach beyond the working area of the {machine}.",
   "check.not-offered":
@@ -912,6 +1009,7 @@ const EN = {
   "phone.away":
     "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
   "phone.awayRetry": "Try Again",
+  "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
@@ -1028,6 +1126,8 @@ const EN = {
   "plates.title": "Plates",
   "plates.plate": "Plate {at}",
   "plates.named": "Plate {at} · {name}",
+  "plates.front": "front",
+  "plates.back": "back",
   "plates.rename": "Name of plate {at}",
   "plates.tag":
     "Makes plate {at} the one shown, which xTool Studio opens. A double click names it.",
@@ -1426,6 +1526,21 @@ const EN = {
   "link.title": "Link",
   "hint.machine":
     "Make the artboard the working area of the {name}: {width} × {height} mm, which the export and the check go by",
+  "hint.plateMachine":
+    "Make plate {at} on the {name}: {width} × {height} mm, which its check, its processes and its file for xTool Studio go by",
+  "hint.plateLikeFirst": "Make plate {at} on the machine of plate 1 again",
+  "hint.twoSided":
+    "Puts a plate for the back after plate {at}: draw the back there onto its parts, which it shows turned over. The first job engraves the front, then you turn the blank over and the second engraves the back and cuts the parts out",
+  "hint.turnSideways":
+    "The blank turns over about its upright middle line: left becomes right",
+  "hint.turnUpsideDown":
+    "The blank turns over about its level middle line: top becomes bottom",
+  "hint.alignJig":
+    "The first job cuts the blank out of the sheet last; the sheet stays where it lies and holds the blank turned over in its hole",
+  "hint.alignFrame":
+    "The first job scores four corners round the blank onto what it lies on, which the blank goes back into turned over",
+  "hint.oneSide":
+    "Plate {at} is engraved on one side again; the plate of its back goes where it is empty",
   "hint.saveMachine":
     "Keep this size as a machine of your own, beside those of xTool, with its finest detail and lines per mm",
   "hint.swap": "Swap width and height: portrait or landscape",
@@ -1807,6 +1922,23 @@ const EN = {
   "chat.tempoFactor": "{factor}×",
   "chat.play": "Play",
   "chat.pause": "Pause",
+  "model3d.open": "Turn in 3D",
+  "model3d.menu": "Turn the Model in 3D",
+  "model3d.title": "3D model",
+  "model3d.parts": "{count} parts",
+  "model3d.apart": "Apart",
+  "model3d.reset": "Reset view",
+  "model3d.close": "Close",
+  "model3d.hint": "Drag turns · the wheel zooms · a right drag moves",
+  "model3d.hintTouch": "One finger turns · two fingers zoom and move",
+  "model3d.empty":
+    "Nothing to show yet: the laser cuts no part out of the design.",
+  "model3d.flat": "Not assembled yet: the parts lie flat, as on their plates.",
+  "model3d.thickness":
+    "The material doesn't say how thick it is: shown {mm} mm thick.",
+  "model3d.loading": "Loading the 3D model…",
+  "model3d.failed": "The 3D view can't start: {reason}",
+  "model3d.noWebgl": "this system gives it no WebGL to draw with.",
   "solidcraft.menu": "Build in SolidCraft (3D)",
   "solidcraft.missing": "SolidCraft isn't installed",
   "solidcraft.missingDetail":
@@ -2438,6 +2570,7 @@ const EN = {
   "words.materials": "material, library, wood, acrylic",
   "words.solidcraft":
     "3D, SolidCraft, CAD, assembly, assemble, model, hinge, mechanism",
+  "words.model3d": "3D, model, turn, rotate, exploded, apart, assembly",
   "words.prepare-order": "order, csv, plates, quantity",
   "words.duplicate": "copy",
   "words.delete": "remove, erase",
@@ -2548,6 +2681,8 @@ const EN = {
   "takes.selfCheck": "Takes on or off.",
   "takes.codexModel": "Takes a model of Codex.",
   "takes.pictureModel": "Takes ChatGPT or none.",
+  "takes.pictureStyle": "Takes one style of the list, or none.",
+  "takes.pictureClear": "Takes on or off.",
   "takes.chatEffort": "Takes fast, balanced or thorough.",
   "settings.chatEffort": "Chat pace",
   "chat.effort": "Pace of the chat: how long the model thinks before each step",
@@ -2557,6 +2692,8 @@ const EN = {
   "settings.chatAgent": "Chat model",
   "settings.codexModel": "Model of ChatGPT",
   "settings.pictureModel": "Picture model",
+  "settings.pictureStyle": "Picture style",
+  "settings.pictureClear": "Pictures without a background",
   "chat.model": "Chat model",
   "chat.pictureModel": "Picture model",
   "chat.claude": "Claude",
@@ -2590,6 +2727,7 @@ const EN = {
   "layers.moduleOf": "The laser module that runs {name}",
   "layers.moduleHint":
     "The module of the X1 that runs the layer; the settings choose one for each process.",
+  "layers.unsuitedModule": "{module} (not for this material in xTool Studio)",
   "chat.tool.set_laser_modules": "Choose laser modules",
   "setup.title": "Welcome to Promptline",
   "setup.intro":
@@ -2912,8 +3050,28 @@ const DE: Record<MessageKey, string> = {
   "sketch.paper": "Blatt der Skizze",
   "sketch.send": "In den Chat",
   "sketch.file": "Skizze",
+  "region.title": "Nur das hier ändern",
+  "region.tools": "Werkzeuge zum Markieren",
+  "region.brush": "Pinsel",
+  "region.lasso": "Lasso",
+  "region.eraser": "Radierer",
+  "region.paper": "Das Bild: markiere, was sich ändert",
+  "region.hint":
+    "Markiere die Stelle mit dem Pinsel oder dem Lasso. Alles außerhalb bleibt genau so.",
+  "region.prompt": "Was soll sich dort ändern?",
+  "region.send": "Ändern",
+  "region.gone": "Dieses Bild ist nicht mehr im Chat.",
+  "region.png": "Nur bei einem PNG-Bild lässt sich eine Stelle ändern.",
+  "region.mask":
+    "Die markierte Stelle ließ sich nicht lesen. Markiere sie noch einmal.",
+  "region.empty": "Markiere zuerst die Stelle, die sich ändert.",
   "chat.tool.generate_pictures": "Bilder mit Codex erzeugen",
   "chat.tool.wait_for_pictures": "Auf die Bilder warten",
+  "chat.tool.cancel_pictures": "Bilder abbrechen",
+  "chat.tool.set_style_reference": "Stil des Projekts festlegen",
+  "chat.tool.change_picture_region": "Eine Stelle im Bild ändern",
+  "chat.tool.upscale_picture": "Bild scharf vergrößern",
+  "chat.tool.bring_picture_to_500_ppi": "Bild auf 500 PPI bringen",
   "chat.tool.show_pictures": "Bilder ansehen",
   "chat.tool.check_document": "Für die Maschine prüfen",
   "chat.tool.acknowledge_findings": "Befunde als in Ordnung markieren",
@@ -2945,6 +3103,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.nest_objects": "Teile verschachteln",
   "chat.tool.list_plates": "Platten auflisten",
   "chat.tool.show_plate": "Platte zeigen",
+  "chat.tool.set_plate_machine": "Platte auf anderer Maschine machen",
+  "chat.tool.set_plate_back": "Platte beidseitig gravieren",
   "chat.tool.add_plate": "Platte hinzufügen",
   "chat.tool.remove_plate": "Platte entfernen",
   "chat.tool.name_plate": "Platte benennen",
@@ -3001,6 +3161,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.build_in_solidcraft": "In SolidCraft bauen",
   "chat.tool.set_joints": "Gelenke in 3D festlegen",
   "chat.tool.show_3d": "In 3D zeigen",
+  "chat.tool.offer_3d_view": "3D-Modell zum Drehen anbieten",
   "chat.tool.read_from_solidcraft": "Aus SolidCraft zurücklesen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
@@ -3011,6 +3172,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.align_camera": "Kamera am Laser ausrichten",
   "chat.tool.live_view": "Livebild des X1 zeigen",
   "chat.tool.crop_picture": "Bild zuschneiden",
+  "chat.tool.put_picture_on_part": "Bild aufs Teil legen",
   "chat.tool.sticker_from_picture": "Sticker aus Bild erstellen",
   "chat.tool.engrave_picture": "Bild für Gravur vorbereiten",
   "chat.tool.compare_engraving": "Rastermethoden vergleichen",
@@ -3052,6 +3214,14 @@ const DE: Record<MessageKey, string> = {
   "guide.hard": "anspruchsvoll",
   "guide.tip": "Tipp",
   "guide.warning": "Achtung",
+  "guide.turnJig":
+    "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
+  "guide.turnFrame":
+    "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und ritzt vier Ecken um den Rohling auf die Unterlage. Den Rohling herausnehmen, {how} wenden und wieder in die Ecken legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
+  "guide.turnSideways": "seitlich, von links nach rechts",
+  "guide.turnUpsideDown": "kopfüber, von oben nach unten",
+  "guide.turnTip":
+    "Blatt oder Rohling an den Rändern festkleben, damit sich zwischen den beiden Aufträgen nichts verschiebt, und den Fokus nicht ändern.",
   "guide.done": "Fertig",
   "guide.made": "Erstellt mit Promptline",
   "guide.progress": "Schritt {n} von {count}",
@@ -3103,15 +3273,47 @@ const DE: Record<MessageKey, string> = {
   "chat.turnSteps": "Schritte des Agenten: {count}",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
-  "chat.beforeHint": "Gedrückt halten, um die Zeichnung vor dem Zug zu sehen",
+  "chat.beforeHint":
+    "Gedrückt halten, um die Zeichnung vor dieser Antwort zu sehen",
   "chat.discard": "Verwerfen",
-  "chat.discarded": "Zurückgenommene Schritte: {count}",
+  "chat.undoAnswer": "Änderungen dieser Antwort zurücknehmen",
+  "chat.answerUndone": "Änderungen zurückgenommen",
+  "chat.redoAnswer": "Wiederherstellen",
+  "chat.undoLaterTitle": "Auch die späteren Änderungen zurücknehmen?",
+  "chat.undoLater":
+    "Weitere Schritte nach dieser Antwort: {count}. Sie gehen mit ihr zurück, in einem Schritt; „Wiederherstellen“ bringt alles zurück.",
+  "chat.undoLaterButton": "Alles zurücknehmen",
   "chat.retry": "Erneut senden",
   "chat.stalled": "Keine Antwort seit {seconds} s.",
   "chat.stallRetry": "Erneut versuchen",
   "chat.stallStop": "Abbrechen",
   "chat.pictureJob": "Bilder in Arbeit: {count}",
   "chat.pictureJobFailed": "Keine Bilder: {why}",
+  "chat.pictureJobReady": "Bilder in Arbeit: {ready} von {count} da",
+  "chat.pictureJobCancel": "Abbrechen",
+  "chat.pictureJobCancelled": "Bilder abgebrochen.",
+  "chat.pictureJobCancelledKept":
+    "Bilder abgebrochen; die {count} fertigen bleiben.",
+  "chat.pictureStyle": "Bildstil für den Laser",
+  "chat.pictureStyleNone": "Freier Stil",
+  "chat.pictureClear": "Ohne Hintergrund",
+  "chat.pictureClearHint":
+    "Neue Bilder kommen als Motiv allein mit transparentem Hintergrund, für Sticker und Gravuren",
+  "style.line": "Strichzeichnung",
+  "style.woodcut": "Holzschnitt",
+  "style.stipple": "Punktiert",
+  "style.grey": "Graustufen, kontrastreich",
+  "style.relief": "Relief",
+  "style.photo": "Foto zum Gravieren",
+  "chat.styleReference": "Stil des Projekts",
+  "chat.styleReferenceHint":
+    "Neue Bilder übernehmen den Stil dieses Bildes, damit alle Seiten gleich aussehen",
+  "chat.styleReferenceUse": "Für neue Bilder nutzen",
+  "chat.styleReferenceRemove": "Entfernen",
+  "chat.styleReferenceSet": "Als Stil des Projekts",
+  "chat.styleReferenceNone":
+    "Noch kein Stil: Das erste Bild, das du wählst, wird es.",
+  "chat.regionEdit": "Nur das hier ändern",
   "chat.pictureRefused":
     "Das Bildmodell von OpenAI hat das nach seinen eigenen Regeln abgelehnt, wie oft bei Figuren aus Spielen und Filmen, Logos und echten Personen; Promptline kann das nicht abschalten. Ein Bild des Motivs, das du selbst schickst, zeichnet Promptline mit „Für den Laser vektorisieren“ ohne Bildmodell in Linien nach.",
   "chat.lines": "Enter sendet, Umschalt+Enter beginnt eine neue Zeile",
@@ -3144,6 +3346,26 @@ const DE: Record<MessageKey, string> = {
   "depth.remakeLocal": "Lokal neu erstellen",
   "depth.look.download": "Tiefenmodell wird geladen …",
   "depth.look.megabytes": "{received} von {total} MB",
+  "upscale.look.download": "Lade das Modell zum Schärfen, einmalig",
+  "upscale.look.running": "Bild wird scharf vergrößert",
+  "upscale.look.tiles": "{done} von {total} Teilen",
+  "upscale.look.done": "{factor}× scharf vergrößert",
+  "upscale.look.local":
+    "{factor}× vergrößert, ohne Modell, das sich nicht laden ließ",
+  "sharpness.coarse":
+    "Zu grob für diese Größe: {dpi} dpi, der Laser braucht etwa {needed} dpi.",
+  "sharpness.coarsePrint":
+    "Zu grob für einen scharfen Druck: {dpi} dpi, der Druck braucht etwa {needed} dpi.",
+  "ppi.look.running": "{name} wird auf 500 PPI gebracht",
+  "ppi.look.done": "{name} hat 500 PPI, vom Modell geschärft",
+  "ppi.look.local": "{name} hat 500 PPI",
+  "ppi.kept": "{ppi} PPI, bleibt beim Skalieren bei 500",
+  "ppi.making": "{ppi} PPI, wird auf 500 gebracht",
+  "ppi.capped": "{ppi} PPI, mehr hält ein so großes Bild nicht",
+  "ppi.own": "{ppi} PPI",
+  "ppi.bring": "Auf 500 PPI bringen",
+  "hint.ppi":
+    "Macht das Bild scharf mit 500 Pixeln pro Zoll seiner Größe, aus dem Bild wie es jetzt ist, und hält es dabei, wenn sich seine Größe ändert",
   "depth.look.estimating": "Tiefenkarte wird berechnet …",
   "depth.look.drawing": "Das Bildmodell zeichnet die Tiefenkarte …",
   "depth.look.done": "Tiefenkarte erstellt",
@@ -3361,6 +3583,16 @@ const DE: Record<MessageKey, string> = {
   "inspector.artboard": "Arbeitsfläche",
   "inspector.artboardHint":
     "Die Arbeitsfläche ist das Material und die Seite des Exports. Die Fläche drumherum ist unbegrenzt.",
+  "inspector.plateHint":
+    "Jede Platte ist ein eigener Auftrag, auf der Maschine, auf der sie gemacht wird. Platte 1 ist die Arbeitsfläche, deren Maschine jede Platte ohne eigene folgt.",
+  "inspector.plateLikeFirst": "Wie Platte 1",
+  "inspector.backOf": "die Rückseite von Platte {at}",
+  "inspector.twoSided": "Beidseitig gravieren",
+  "inspector.turnSideways": "Seitlich wenden",
+  "inspector.turnUpsideDown": "Kopfüber wenden",
+  "inspector.alignJig": "Schablone",
+  "inspector.alignFrame": "Rahmen",
+  "inspector.oneSide": "Nur eine Seite",
   "inspector.swap": "Hoch ⇄ quer",
   "inspector.fit": "An Inhalt anpassen ({margin} mm Rand)",
   "field.artboardWidth": "B",
@@ -3427,6 +3659,10 @@ const DE: Record<MessageKey, string> = {
     "Die Ebene „{layer}“ hat für {count} Objekt(e) keinen Prozess.",
   "check.hidden":
     "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekt(e) fehlen im Export.",
+  "check.coarse":
+    "{count} Bild(er) mit nur {size} dpi in ihrer Größe: Sie werden unscharf graviert oder gedruckt. Der Inspektor vergrößert sie scharf.",
+  "check.off-blank":
+    "{count} Objekt(e) auf einer beidseitigen Platte liegen neben dem Rohling: Gewendet landen sie auf dem Blatt darum oder auf der Unterlage.",
   "check.beyond-machine":
     "{count} Objekt(e) ragen über den Arbeitsbereich des {machine} hinaus.",
   "check.not-offered":
@@ -3622,6 +3858,7 @@ const DE: Record<MessageKey, string> = {
   "phone.away":
     "Promptline auf dem Computer ist nicht erreichbar. Sobald es dort wieder läuft, verbindet sich diese Seite von selbst.",
   "phone.awayRetry": "Erneut versuchen",
+  "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
   "phone.replies": "Antworten zum Senden",
@@ -3743,6 +3980,8 @@ const DE: Record<MessageKey, string> = {
   "plates.title": "Platten",
   "plates.plate": "Platte {at}",
   "plates.named": "Platte {at} · {name}",
+  "plates.front": "Vorderseite",
+  "plates.back": "Rückseite",
   "plates.rename": "Name von Platte {at}",
   "plates.tag":
     "Macht Platte {at} zur aktiven Platte, die xTool Studio öffnet. Ein Doppelklick benennt sie.",
@@ -4148,6 +4387,22 @@ const DE: Record<MessageKey, string> = {
   "link.title": "Verknüpfen",
   "hint.machine":
     "Die Zeichenfläche zum Arbeitsbereich des {name} machen: {width} × {height} mm, nach dem sich Export und Prüfung richten",
+  "hint.plateMachine":
+    "Platte {at} auf dem {name} machen: {width} × {height} mm, nach denen sich ihre Prüfung, ihre Prozesse und ihre Datei für xTool Studio richten",
+  "hint.plateLikeFirst":
+    "Platte {at} wieder auf der Maschine von Platte 1 machen",
+  "hint.twoSided":
+    "Legt nach Platte {at} eine Platte für die Rückseite an: Zeichne die Rückseite dort auf ihre Teile, die sie gewendet zeigt. Der erste Auftrag graviert die Vorderseite, dann wendest du den Rohling, und der zweite graviert die Rückseite und schneidet die Teile aus",
+  "hint.turnSideways":
+    "Der Rohling wird um seine senkrechte Mittellinie gewendet: Links wird rechts",
+  "hint.turnUpsideDown":
+    "Der Rohling wird um seine waagrechte Mittellinie gewendet: Oben wird unten",
+  "hint.alignJig":
+    "Der erste Auftrag schneidet den Rohling zuletzt aus dem Blatt; das Blatt bleibt liegen und hält den gewendeten Rohling in seinem Loch",
+  "hint.alignFrame":
+    "Der erste Auftrag ritzt vier Ecken um den Rohling auf die Unterlage, in die der Rohling gewendet zurückkommt",
+  "hint.oneSide":
+    "Platte {at} wird wieder einseitig graviert; die Platte ihrer Rückseite geht, wo sie leer ist",
   "hint.saveMachine":
     "Diese Größe als eigene Maschine neben denen von xTool behalten, mit feinstem Detail und Linien je mm",
   "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",
@@ -4534,6 +4789,24 @@ const DE: Record<MessageKey, string> = {
   "chat.tempoFactor": "{factor}×",
   "chat.play": "Abspielen",
   "chat.pause": "Anhalten",
+  "model3d.open": "In 3D drehen",
+  "model3d.menu": "Modell in 3D drehen",
+  "model3d.title": "3D-Modell",
+  "model3d.parts": "{count} Teile",
+  "model3d.apart": "Auseinander",
+  "model3d.reset": "Ansicht zurücksetzen",
+  "model3d.close": "Schließen",
+  "model3d.hint": "Ziehen dreht · das Rad zoomt · rechts ziehen verschiebt",
+  "model3d.hintTouch": "Ein Finger dreht · zwei Finger zoomen und verschieben",
+  "model3d.empty":
+    "Noch nichts zu zeigen: Der Laser schneidet kein Teil aus dem Entwurf.",
+  "model3d.flat":
+    "Noch nicht zusammengebaut: Die Teile liegen flach wie auf ihren Platten.",
+  "model3d.thickness":
+    "Das Material sagt seine Dicke nicht: {mm} mm dick gezeigt.",
+  "model3d.loading": "3D-Modell wird geladen…",
+  "model3d.failed": "Die 3D-Ansicht startet nicht: {reason}",
+  "model3d.noWebgl": "Dieses System gibt ihr kein WebGL zum Zeichnen.",
   "solidcraft.menu": "In SolidCraft bauen (3D)",
   "solidcraft.missing": "SolidCraft ist nicht installiert",
   "solidcraft.missingDetail":
@@ -5173,6 +5446,8 @@ const DE: Record<MessageKey, string> = {
   "words.materials": "Material, Bibliothek, Holz, Acryl",
   "words.solidcraft":
     "3D, SolidCraft, CAD, Zusammenbau, zusammenbauen, Modell, Scharnier, Mechanik",
+  "words.model3d":
+    "3D, Modell, drehen, Explosionsansicht, auseinander, Zusammenbau",
   "words.prepare-order": "Bestellung, CSV, Platten, Menge",
   "words.duplicate": "kopieren, verdoppeln",
   "words.delete": "entfernen, löschen",
@@ -5287,6 +5562,8 @@ const DE: Record<MessageKey, string> = {
   "takes.selfCheck": "Erlaubt ist an oder aus.",
   "takes.codexModel": "Erlaubt ist ein Modell von Codex.",
   "takes.pictureModel": "Erlaubt ist ChatGPT oder keines.",
+  "takes.pictureStyle": "Erlaubt ist ein Stil der Liste oder keiner.",
+  "takes.pictureClear": "Erlaubt ist an oder aus.",
   "takes.chatEffort": "Erlaubt ist schnell, ausgewogen oder gründlich.",
   "settings.chatEffort": "Chattempo",
   "chat.effort":
@@ -5297,6 +5574,8 @@ const DE: Record<MessageKey, string> = {
   "settings.chatAgent": "Chatmodell",
   "settings.codexModel": "Modell von ChatGPT",
   "settings.pictureModel": "Bildmodell",
+  "settings.pictureStyle": "Bildstil",
+  "settings.pictureClear": "Bilder ohne Hintergrund",
   "chat.model": "Chatmodell",
   "chat.pictureModel": "Bildmodell",
   "chat.claude": "Claude",
@@ -5330,6 +5609,8 @@ const DE: Record<MessageKey, string> = {
   "layers.moduleOf": "Das Lasermodul, das {name} bearbeitet",
   "layers.moduleHint":
     "Das Modul des X1, das die Ebene bearbeitet; die Einstellungen wählen eines je Vorgang.",
+  "layers.unsuitedModule":
+    "{module} (laut xTool Studio nicht für dieses Material)",
   "chat.tool.set_laser_modules": "Lasermodule wählen",
   "setup.title": "Willkommen bei Promptline",
   "setup.intro":

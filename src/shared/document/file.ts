@@ -24,8 +24,13 @@ import {
   type Group,
   type Layer,
   type Parameter,
+  type PlateBack,
+  plateBacksProblem,
+  plateMachinesProblem,
   plateNamesProblem,
   type RulerGuide,
+  type StyleReference,
+  styleReferenceProblem,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -88,11 +93,23 @@ export function documentFrom(data: unknown): Document {
     raw.plateNames !== undefined && !plateNamesProblem(raw.plateNames)
       ? (raw.plateNames as string[])
       : undefined;
-  if (raw.plates !== undefined || names) {
+  // The machines of the plates and their backs, which go alike where they are wrong,
+  // so that the plates are made on the artboard's machine, each on one side.
+  const machines =
+    raw.plateMachines !== undefined && !plateMachinesProblem(raw.plateMachines)
+      ? (raw.plateMachines as string[])
+      : undefined;
+  const backs =
+    raw.plateBacks !== undefined && !plateBacksProblem(raw.plateBacks)
+      ? (raw.plateBacks as PlateBack[])
+      : undefined;
+  if (raw.plates !== undefined || names || machines || backs) {
     operations.push({
       type: "set-plates",
       plates: (raw.plates ?? 1) as number,
       ...(names ? { names } : {}),
+      ...(machines ? { machines } : {}),
+      ...(backs ? { backs } : {}),
     });
   }
   // The material that the user chose; one that is wrong only goes, as it names the
@@ -112,6 +129,17 @@ export function documentFrom(data: unknown): Document {
     operations.push({
       type: "set-assembly",
       assembly: raw.assembly as Assembly,
+    });
+  }
+  // The style reference of the pictures; one that is wrong only goes, as the pictures
+  // of the drawing stay without it.
+  if (
+    raw.styleReference !== undefined &&
+    !styleReferenceProblem(raw.styleReference)
+  ) {
+    operations.push({
+      type: "set-style-reference",
+      reference: raw.styleReference as StyleReference,
     });
   }
   // The bed as the camera of the laser saw it.
@@ -226,7 +254,12 @@ export function packProject(
     "manifest.json": strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
     "document.json": strToU8(`${JSON.stringify(saved, null, 2)}\n`),
     ...(chat.entries.length > 0 || chat.session
-      ? { "chat.json": strToU8(`${JSON.stringify(chat)}\n`) }
+      ? {
+          // How many entries went off its start belongs to the chat while it is open.
+          "chat.json": strToU8(
+            `${JSON.stringify({ ...chat, dropped: undefined })}\n`,
+          ),
+        }
       : {}),
   });
 }

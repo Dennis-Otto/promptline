@@ -17,15 +17,18 @@ import {
   type Id,
   type Layer,
   noSuchLayer,
+  type Picture,
   platesOf,
 } from "../../shared/document/model.ts";
 import { plateOf } from "../../shared/document/plates.ts";
+import { atPpi, ppiOf } from "../../shared/document/ppi.ts";
 import {
   type Bounds,
   boundsOf,
   moved,
   outlinesOf,
 } from "../../shared/document/region.ts";
+import { srcPixels } from "../../shared/document/sharpness.ts";
 
 /** From how many objects get_document gives the summary unless asked otherwise. */
 export const SUMMARY_OBJECTS = 150;
@@ -131,6 +134,27 @@ export function pictureData(src: string): Record<string, unknown> {
 }
 
 /**
+ * The pixels per inch of a picture at the size that it lies at, of its pixels before an
+ * engraving made them into dots: whether it keeps 500 whenever its size changes, as a
+ * generated picture does, and whether it is being brought to them now.
+ */
+export function picturePpi(picture: Picture): {
+  now: number | null;
+  kept: boolean;
+  making?: true;
+} {
+  const pixels = srcPixels(picture.original ?? picture.src, pictureSize);
+  const kept = picture.unscaled !== undefined;
+  return {
+    now: pixels ? ppiOf(picture, pixels) : null,
+    kept,
+    ...(kept && pixels && !atPpi(picture, pixels)
+      ? { making: true as const }
+      : {}),
+  };
+}
+
+/**
  * An object with its properties as get_document gives them: a picture without its
  * pixels, and path data longer than LONGEST_DATA left out unless the fields name d;
  * only the properties of the fields where there are some.
@@ -144,7 +168,10 @@ export function readable(
     if (fields && key !== "id" && !fields.has(key)) {
       continue;
     }
-    if ((key === "src" || key === "original") && typeof value === "string") {
+    if (
+      (key === "src" || key === "original" || key === "unscaled") &&
+      typeof value === "string"
+    ) {
       read[key] = pictureData(value);
     } else if (
       key === "d" &&
@@ -156,6 +183,10 @@ export function readable(
     } else {
       read[key] = value;
     }
+  }
+  // A picture says its pixels per inch at its size, and whether it keeps 500.
+  if (object.kind === "image" && (!fields || fields.has("ppi"))) {
+    read.ppi = picturePpi(object);
   }
   return read;
 }

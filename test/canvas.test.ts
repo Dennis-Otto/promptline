@@ -26,6 +26,7 @@ import {
   pathBounds,
   RESERVED_TINT,
   ROTATE_GAP,
+  TURNED,
   ZONE_COLOR,
   zonePath,
 } from "../src/renderer/canvas/draw.ts";
@@ -86,6 +87,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
+import { solidModel } from "../src/shared/solid/model.ts";
 
 describe("the view", () => {
   it("fits the artboard into the middle of the canvas, with its margin", () => {
@@ -1057,6 +1059,83 @@ describe("drawDocument", () => {
     }
   });
 
+  it("draws each plate at the size of its machine, and on a back the front turned over", () => {
+    const base = createDocument({ width: 20, height: 10 });
+    const layer = base.layers[0]?.id as string;
+    const drawn = applyAll(base, [
+      { type: "update-layer", id: layer, patch: { process: "cut" } },
+      {
+        type: "add-object",
+        layer,
+        index: 0,
+        object: {
+          id: "part",
+          kind: "rect",
+          name: "Part",
+          transform: [1, 0, 0, 1, 5, 2],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 4,
+          height: 4,
+          cornerRadius: 0,
+        },
+      },
+      {
+        type: "set-plates",
+        plates: 3,
+        machines: ["", "", "c1"],
+        backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+      },
+    ]).document;
+    const plated = fakeKit();
+    drawDocument(
+      plated.kit,
+      plated.canvas,
+      drawn,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      4,
+    );
+    // The third plate the C1's, the others the artboard's, in places as large as the C1.
+    assert.ok(
+      plated.calls.includes(`rect [0,0,20,10] fill:${LIGHT.artboard}:0`),
+    );
+    assert.ok(
+      plated.calls.some((call) =>
+        /^rect \[[0-9.]+,0,304.8,304.8\] fill:/.test(call),
+      ),
+    );
+    // The blank on the back's plate, the axis and the part turned over.
+    const turned = plated.calls.filter((call) => call.includes(TURNED));
+    assert.equal(turned.length, 2);
+    assert.match(turned[0] as string, /^rect \[334.8,0,14,10\] stroke:#0a84ff/);
+    assert.match(turned[1] as string, /^path .*stroke:#0a84ff@0.7/);
+    // As it looks lasered, none.
+    const looked = fakeKit();
+    drawDocument(looked.kit, looked.canvas, drawn, view, LIGHT, null, false, {
+      material: null,
+    } as never);
+    assert.ok(!looked.calls.some((call) => call.includes(TURNED)));
+    // A path that doesn't parse draws the blank alone.
+    const broken = fakeKit(false);
+    drawDocument(broken.kit, broken.canvas, drawn, view);
+    assert.equal(
+      broken.calls.filter((call) => call.includes(TURNED)).length,
+      1,
+    );
+    // A back whose front makes nothing draws nothing.
+    const empty = applyAll(drawn, [
+      { type: "remove-object", id: "part" },
+    ]).document;
+    const none = fakeKit();
+    drawDocument(none.kit, none.canvas, empty, view);
+    assert.ok(!none.calls.some((call) => call.includes(TURNED)));
+  });
+
   it("draws only the lines of the grid that the canvas shows, of the plates in it", () => {
     // A canvas that shows from 0 to 100 pixels across and from 12 to 60 down: all of
     // the first plate across, the second up to 4 mm in, the third and fourth not;
@@ -1760,6 +1839,12 @@ describe("mount", () => {
     onDepthProgress: () => {},
     depthMap: async () => null,
     depthModel: async () => null,
+    upscaleModel: async () => null,
+    upscalePicture: async () => null,
+    picturePpi: async () => false,
+    cancelPictures: async () => false,
+    regionEdit: async () => ({ problem: "gone" as const }),
+    styleReference: async () => false,
     inlay: async () => null,
     personalizePlan: async () => ({ lines: [] }),
     personalize: async () => null,
@@ -1813,6 +1898,7 @@ describe("mount", () => {
     renameTemplate: async () => [],
     deleteTemplate: async () => [],
     materials: async () => ({ materials: [], restorable: false }),
+    model3d: async () => solidModel(createDocument(), []),
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
@@ -2024,9 +2110,9 @@ describe("mount", () => {
     guideSave: async () => ({ refused: [] }),
     steerChat: async () => true,
     copyText: async () => true,
-    undoTurn: async () => 0,
-    turnKeep: async () => {},
-    onTurnClosed: () => {},
+    undoTurn: async () => ({ undone: 0, later: 0 }),
+    redoTurn: async () => false,
+    onTurnsChanged: () => {},
     turnBefore: async () => document,
     onChatReplaced: () => {},
   });
@@ -2286,6 +2372,112 @@ describe("the chat", () => {
     assert.equal(
       chatEventHtml({ type: "tool-result", id: "t1", ok: true, text: "" }),
       null,
+    );
+  });
+
+  it("shows a word of the app between the messages, escaped", () => {
+    assert.equal(
+      chatEventHtml({ type: "note", text: "Pictures <cancelled>." }),
+      '<li class="message note">Pictures &lt;cancelled&gt;.</li>',
+    );
+  });
+
+  it("shows a job of pictures with how many came and the button that cancels it, and nothing once it ended", () => {
+    assert.equal(
+      chatEventHtml(
+        {
+          type: "picture-job",
+          id: "pictures-1",
+          state: "running",
+          count: 4,
+          started: 42,
+          ready: 3,
+        },
+        textOf("de"),
+      ),
+      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" aria-label="Läuft"></span>' +
+        'Bilder in Arbeit: 3 von 4 da<span class="job-time">0:00</span>' +
+        '<button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
+    );
+    assert.equal(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-2",
+        state: "running",
+        ready: 0,
+      }),
+      '<li class="tool picture-job" data-job="pictures-2" data-started="0"><span class="state" aria-label="Working"></span>' +
+        'Pictures in the making: 1<span class="job-time">0:00</span>' +
+        '<button type="button" class="job-cancel" data-cancel-job="pictures-2">Cancel</button></li>',
+    );
+    assert.match(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-3",
+        state: "running",
+        ready: 1,
+      }) ?? "",
+      /Pictures in the making: 1 of 1 there<span class="job-time">/,
+    );
+    // Done, its slideshow follows; cancelled, a note says so.
+    for (const state of ["done", "cancelled"] as const) {
+      assert.equal(
+        chatEventHtml({ type: "picture-job", id: "pictures-1", state }),
+        null,
+        state,
+      );
+    }
+    assert.equal(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-4",
+        state: "failed",
+        why: "No <quota>",
+      }),
+      '<li class="message failure" data-job="pictures-4">No pictures: No &lt;quota&gt;</li>',
+    );
+    assert.equal(
+      chatEventHtml({ type: "picture-job", id: "pictures-5", state: "failed" }),
+      '<li class="message failure" data-job="pictures-5">No pictures: </li>',
+    );
+    assert.match(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-6",
+        state: "failed",
+        why: "Rejected by the safety system",
+      }) ?? "",
+      /No pictures: Rejected by the safety system The picture model of OpenAI refused this/,
+    );
+  });
+
+  it("marks the slideshow of a job, and offers under the chosen picture to change one spot or take its style", () => {
+    const pictures = [
+      { path: "/a.png", key: "k1" },
+      { path: "/b.png", key: "k2" },
+    ];
+    const html =
+      chatEventHtml({ type: "pictures", pictures, job: "pictures-7" }) ?? "";
+    assert.match(
+      html,
+      /^<li class="slideshow" data-index="0" tabindex="0" data-slides-job="pictures-7" aria-label="/,
+    );
+    assert.match(
+      html,
+      /<div class="slide-after"><button type="button" class="slide-quiet" data-pick="region"><svg[\s\S]*?<\/svg>Change only this<\/button><button type="button" class="slide-quiet" data-pick="style"><svg[\s\S]*?<\/svg>As style of the project<\/button><\/div><\/li>$/,
+    );
+    const chosen =
+      chatEventHtml({ type: "pictures", pictures, chosen: 1 }, textOf("de")) ??
+      "";
+    assert.match(
+      chosen,
+      /^<li class="slideshow" data-index="1" tabindex="0" data-chosen="1" aria-label="/,
+    );
+    assert.doesNotMatch(chosen, /data-slides-job/);
+    assert.match(chosen, /<\/svg>Nur das hier ändern<\/button>/);
+    assert.match(
+      chosen,
+      /<\/svg>Als Stil des Projekts<\/button><\/div><\/li>$/,
     );
   });
 

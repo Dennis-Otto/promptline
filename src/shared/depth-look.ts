@@ -32,6 +32,41 @@ export type DepthLook =
       readonly id: string;
       readonly method: DepthMethod;
     }
+  /** The model that makes pictures sharp downloads: how many bytes came of how many. */
+  | {
+      readonly kind: "upscale-download";
+      readonly received: number;
+      readonly total: number;
+    }
+  /** A picture is made larger: how many of its tiles are done of how many. */
+  | {
+      readonly kind: "upscaling";
+      readonly done: number;
+      readonly total: number;
+    }
+  /** The picture is larger, by the model or by Lanczos without it. */
+  | {
+      readonly kind: "upscaled";
+      readonly id: string;
+      readonly factor: number;
+      readonly method: "model" | "local";
+    }
+  /**
+   * A picture is brought to 500 pixels per inch of its size: by its name, and how many
+   * of the tiles of the model are done of how many, none where Lanczos alone makes it.
+   */
+  | {
+      readonly kind: "ppi";
+      readonly name: string;
+      readonly done: number;
+      readonly total: number;
+    }
+  /** The picture has 500 pixels per inch, by the model or by Lanczos alone. */
+  | {
+      readonly kind: "ppi-done";
+      readonly name: string;
+      readonly method: "model" | "local";
+    }
   /** No depth map came, and why; `why` in the words of the picture model where it said. */
   | {
       readonly kind: "failed";

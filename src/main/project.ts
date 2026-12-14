@@ -28,7 +28,6 @@ import {
   type DrawObject,
   MAX_PLATES,
   newId,
-  plateNameOf,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
@@ -45,6 +44,7 @@ import {
   plateObjects,
   platesOf,
 } from "../shared/document/plates.ts";
+import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
@@ -171,6 +171,8 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects. */
   written: WrittenFiles = memoryWritten();
+  /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
+  settled: () => Promise<unknown> = async () => {};
   /** The design that each file for xTool Studio opened, by its digest, while Promptline runs. */
   readonly #opened = new Map<string, string>();
 
@@ -630,6 +632,15 @@ export class Project {
    * The name of a plate of the drawing: the project's alone where it takes one, and
    * the name that the user or the agent gave the plate after its number.
    */
+  /** The names of the plates, with the side of each plate of two sides in words. */
+  #sidedNames(document: Document): string[] | undefined {
+    return sidedNames(
+      document,
+      this.#text("plates.front"),
+      this.#text("plates.back"),
+    );
+  }
+
   #plateName(at: number, of: number, alias = ""): string {
     const base = safeName(this.name);
     const named =
@@ -671,6 +682,7 @@ export class Project {
     if (!project) {
       return false;
     }
+    await this.settled();
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
@@ -681,7 +693,11 @@ export class Project {
     if (!document) {
       return false;
     }
-    const plateName = this.#plateName(shown, plates, plateNameOf(whole, shown));
+    const plateName = this.#plateName(
+      shown,
+      plates,
+      this.#sidedNames(whole)?.[shown] ?? "",
+    );
     // The objects alone under the name of the first, and how many more.
     const name = only
       ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
@@ -812,14 +828,18 @@ export class Project {
    */
   saveXtool(): Promise<string[] | null> {
     const document = this.#history.document;
+    // The back of a plate of two sides cuts the front's parts, though it may engrave nothing.
     const full = Array.from(
       { length: platesOf(document) },
       (_, at) => at,
-    ).filter((at) => plateObjects(document, at).length > 0);
+    ).filter(
+      (at) => plateObjects(document, at).length > 0 || isTwoSided(document, at),
+    );
+    const names = this.#sidedNames(document);
     return full.length > 0
       ? this.savePlates(
           full.map((at) => plateDocument(document, at)),
-          full.map((at) => plateNameOf(document, at)),
+          full.map((at) => names?.[at] ?? ""),
         )
       : this.savePlates([document]);
   }
@@ -874,6 +894,7 @@ export class Project {
     if (!chosen) {
       return false;
     }
+    await this.settled();
     // The objects named alone, such as the selection, or the whole document, without
     // the objects that only help to draw.
     const document = withoutHelpers(

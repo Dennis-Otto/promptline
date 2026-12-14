@@ -1,20 +1,167 @@
 /**
- * The pictures of the chat that Codex makes: the request goes to Codex with the
- * pictures it starts from as files, the new ones become files of the chat, which the
- * tools may place, and the chat shows them as a slideshow to choose from.
+ * The pictures of the chat that Codex or the API of OpenAI makes: the request goes to
+ * the picture model with the pictures it starts from as files, the new ones become
+ * files of the chat, which the tools may place, and the chat shows them as a slideshow
+ * to choose from. The drafts of a request are made side by side, a run of Codex or a
+ * request to the API each, and each shows as soon as it is there, so that the
+ * slideshow grows; a job that is cancelled ends its runs and its requests.
  */
 import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { clearedBackground } from "../shared/document/background.ts";
+import type { Framed } from "../shared/document/clip.ts";
 import { pictureMm, pictureSize } from "../shared/document/image.ts";
 import type { Generated } from "../shared/document/model.ts";
+import type { PictureShape, PictureStyle } from "../shared/picture-styles.ts";
+import {
+  decodePng,
+  encodePng,
+  hasClearBackground,
+  type Pixels,
+} from "../shared/png.ts";
+import {
+  apiMask,
+  composited,
+  feathered,
+  markedRegion,
+  regionBox,
+  regionWords,
+} from "../shared/region-edit.ts";
 import type { AgentProcess } from "./agents/claude.ts";
-import { generatePictures } from "./agents/codex.ts";
+import { generatePictures, MAX_PICTURES } from "./agents/codex.ts";
 import {
   type Fetcher,
   OPENAI_MODEL,
   openaiPictures,
 } from "./openai-pictures.ts";
+import type { JobRun, Made } from "./picture-jobs.ts";
+
+/** A region of a picture to remake, and the rest kept exactly: the picture, and the weight of each pixel. */
+export interface RegionEdit {
+  readonly original: Pixels;
+  /** From 0, kept, to 1, remade, for each pixel, as regionOf reads the user's mask. */
+  readonly region: Float32Array;
+}
+
+/**
+ * A request for pictures: the words for the picture model, how many, the pictures to
+ * start from as data URLs, and what the pictures must suit.
+ */
+export interface PictureRequest {
+  readonly prompt: string;
+  readonly count: number;
+  readonly from: readonly string[];
+  /** The frame over its part, where the first picture to start from is a picture of a part. */
+  readonly framed?: Framed | undefined;
+  /** The shape of the pictures, square, landscape or portrait. */
+  readonly shape?: PictureShape | undefined;
+  /** Whether the motif stands alone on a clear background. */
+  readonly clear?: boolean | undefined;
+  /** The style of the list whose words the prompt took, which the pictures keep. */
+  readonly style?: PictureStyle | undefined;
+  /** One region of the first picture to remake, the rest kept exactly. */
+  readonly region?: RegionEdit | undefined;
+}
+
+/**
+ * What a request may ask besides its words, its count and its pictures: the shape, a
+ * clear background, the style, a region to remake, and the job that it runs in.
+ */
+export interface PictureOptions {
+  readonly shape?: PictureShape | undefined;
+  readonly clear?: boolean | undefined;
+  readonly style?: PictureStyle | undefined;
+  readonly region?: RegionEdit | undefined;
+  readonly run?: JobRun | undefined;
+}
+
+/** A request of its words, its count, its pictures, its frame and its options. */
+export function pictureRequest(
+  prompt: string,
+  count: number,
+  from: readonly string[],
+  framed: Framed | undefined,
+  options: PictureOptions,
+): PictureRequest {
+  const shape = framed?.shape ?? options.shape;
+  return {
+    prompt,
+    count,
+    from,
+    ...(framed ? { framed } : {}),
+    ...(shape ? { shape } : {}),
+    ...(options.clear ? { clear: true } : {}),
+    ...(options.style ? { style: options.style } : {}),
+    ...(options.region ? { region: options.region } : {}),
+  };
+}
+
+/** What a picture was asked for, with the frame over its part where it was drawn from one. */
+function originOf(
+  request: PictureRequest,
+  provider: string,
+  model?: string,
+): Generated {
+  return {
+    prompt: request.prompt,
+    provider,
+    ...(model ? { model } : {}),
+    ...(request.framed ? { frame: request.framed.frame } : {}),
+    ...(request.style ? { style: request.style } : {}),
+  };
+}
+
+/** The data URL of a PNG. */
+function pngUrl(bytes: Uint8Array): string {
+  return `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+/**
+ * The pictures that new ones start from: those of the request, and for an edit of a
+ * region, the picture itself and, where the model takes no mask, the picture with the
+ * region marked.
+ */
+function sources(request: PictureRequest, marked: boolean): string[] {
+  const region = request.region;
+  if (!region) {
+    return [...request.from];
+  }
+  const original = pngUrl(encodePng(region.original));
+  return marked
+    ? [
+        original,
+        pngUrl(encodePng(markedRegion(region.original, region.region))),
+      ]
+    : [original];
+}
+
+/**
+ * The words of a request to the picture model: for an edit of a region, where it lies,
+ * what changes there and that nothing else may, marked in colour where the model takes
+ * no mask.
+ */
+export function promptOf(request: PictureRequest, marked: boolean): string {
+  const region = request.region;
+  const box = region && regionBox(region.region, region.original.width);
+  return box ? regionWords(request.prompt, box, marked) : request.prompt;
+}
+
+/** The pictures that new ones start from, as files in a folder, each of its own kind. */
+function referenceFiles(folder: string, from: readonly string[]): string[] {
+  return from.map((url, at) => {
+    const jpeg = url.startsWith("data:image/jpeg");
+    const file = path.join(folder, `from-${at + 1}.${jpeg ? "jpg" : "png"}`);
+    writeFileSync(
+      file,
+      Buffer.from(url.slice(url.indexOf(",") + 1), "base64"),
+      {
+        mode: 0o600,
+      },
+    );
+    return file;
+  });
+}
 
 /** A picture as the chat shows it: its file, and its data as a data URL. */
 export interface ShownPicture {
@@ -37,8 +184,11 @@ export interface PictureHost {
     add(file: string, origin?: Generated): void;
     read(file: string): Uint8Array;
   };
-  /** Shows the new pictures in the chat. */
-  show(pictures: readonly ShownPicture[]): void;
+  /**
+   * Shows new pictures in the chat: as a slideshow of their own, or added to the
+   * slideshow of the job that they belong to, which grows as they come.
+   */
+  show(pictures: readonly ShownPicture[], job?: string): void;
   /** A new folder for the pictures that the request starts from. */
   folder?(): string;
 }
@@ -54,13 +204,121 @@ export function pictureUrl(bytes: Uint8Array): string {
   return `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 
-/** Asks Codex for pictures for the chat; their files, or why there are none. */
+/** The number of drafts of a request, from 1 to MAX_PICTURES. */
+function draftCount(count: number): number {
+  return Math.max(1, Math.min(MAX_PICTURES, Math.round(count)));
+}
+
+/**
+ * A new picture as the request wants it: with a clear background where it asked for
+ * one, made clear here where the model left one, and for an edit of a region, laid
+ * into that region alone, so that the rest is the picture as it was. Its file, which
+ * may be a new one in the folder of the request, never in that of Codex, whose next
+ * run would take it for one of its own; null for an edit whose picture can't be read.
+ */
+function finished(
+  file: string,
+  request: PictureRequest,
+  host: PictureHost,
+  folder: string,
+  draft: number,
+): string | null {
+  if (!request.clear && !request.region) {
+    return file;
+  }
+  const pixels = decodePng(host.attached.read(file));
+  if (!pixels) {
+    // A JPEG or a WebP can't be laid into a region; one with a background stays as it came.
+    return request.region ? null : file;
+  }
+  let made = pixels;
+  if (request.region) {
+    const { original, region } = request.region;
+    made = composited(
+      original,
+      pixels,
+      feathered(region, original.width, original.height),
+    );
+  }
+  if (request.clear && !hasClearBackground(made)) {
+    // The model kept a background: the local removal takes the plain one away.
+    const cleared = clearedBackground(made.rgba, made.width, made.height);
+    if (cleared) {
+      made = { width: made.width, height: made.height, rgba: cleared.rgba };
+    }
+  }
+  if (made === pixels) {
+    return file;
+  }
+  // Each draft's own, as the runs of Codex may name their pictures alike.
+  const out = path.join(
+    folder,
+    `${path.parse(file).name}-${draft}${request.region ? "-region" : "-clear"}.png`,
+  );
+  writeFileSync(out, encodePng(made), { mode: 0o600 });
+  return out;
+}
+
+/**
+ * Makes the drafts of a request side by side, each by `one`, and shows each as it
+ * comes: in the slideshow of the job, which grows, or all together at the end where
+ * no job runs. The files of all, or why there are none.
+ */
+async function drafts(
+  host: PictureHost,
+  request: PictureRequest,
+  run: JobRun | undefined,
+  origin: Generated,
+  folder: string,
+  one: (draft: number, of: number) => Promise<Made>,
+): Promise<Made> {
+  const count = draftCount(request.count);
+  const all: string[] = [];
+  const made = await Promise.all(
+    Array.from({ length: count }, async (_, at): Promise<Made> => {
+      const result = await one(at + 1, count);
+      if (!("files" in result) || run?.signal.aborted) {
+        return result;
+      }
+      // Registered first, so that each is a file of the chat that the tools may read.
+      for (const file of result.files) {
+        host.attached.add(file, origin);
+      }
+      const files = result.files.flatMap((file) => {
+        const done = finished(file, request, host, folder, at + 1);
+        if (done && done !== file) {
+          host.attached.add(done, origin);
+        }
+        return done ? [done] : [];
+      });
+      if (files.length === 0) {
+        return {
+          why: "The new picture couldn't be laid into the region: it is no PNG.",
+        };
+      }
+      all.push(...files);
+      if (run) {
+        shown(host, files, run.id);
+        run.landed(files);
+      }
+      return { files };
+    }),
+  );
+  if (all.length === 0) {
+    return made.find((each) => "why" in each) ?? { why: "No picture came." };
+  }
+  if (!run) {
+    shown(host, all);
+  }
+  return { files: all };
+}
+
+/** Asks Codex for pictures for the chat, a run for each draft, side by side; their files, or why there are none. */
 export async function chatPictures(
   host: PictureHost,
-  prompt: string,
-  count: number,
-  from: readonly string[],
-): Promise<{ files: string[] } | { why: string }> {
+  request: PictureRequest,
+  run?: JobRun,
+): Promise<Made> {
   const program = await host.program();
   if (!program || !host.spawn) {
     return {
@@ -70,60 +328,46 @@ export async function chatPictures(
   const spawn = host.spawn;
   const folder =
     host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
-  // The pictures that the new ones start from, as files that Codex is given.
-  const references = from.map((url, at) => {
-    const jpeg = url.startsWith("data:image/jpeg");
-    const file = path.join(folder, `from-${at + 1}.${jpeg ? "jpg" : "png"}`);
-    writeFileSync(
-      file,
-      Buffer.from(url.slice(url.indexOf(",") + 1), "base64"),
-      {
-        mode: 0o600,
-      },
-    );
-    return file;
-  });
-  const made = await generatePictures(
-    (args) => spawn(args, program),
-    { prompt, count, references },
+  // The pictures that the new ones start from, as files that Codex is given; for an
+  // edit of a region, the picture and the picture with the region marked, as image_gen
+  // takes no mask.
+  const references = referenceFiles(folder, sources(request, true));
+  return drafts(
+    host,
+    request,
+    run,
+    originOf(request, "chatgpt"),
     folder,
-    host.home,
+    (number, of) =>
+      generatePictures(
+        (args) => spawn(args, program),
+        {
+          prompt: promptOf(request, true),
+          count: 1,
+          references,
+          shape: request.shape,
+          clear: request.clear,
+          draft: { number, of },
+        },
+        folder,
+        host.home,
+        undefined,
+        run?.signal,
+      ),
   );
-  if ("files" in made) {
-    shown(host, made.files, { prompt, provider: "chatgpt" });
-  }
-  return made;
 }
 
 /**
- * Makes new pictures files of the chat, each with what it was asked for, which goes
- * with it onto the artboard, and shows them in the chat.
+ * Asks the API of OpenAI for pictures for the chat, with the user's key, a request
+ * for each draft, side by side; their files, or why there are none.
  */
-function shown(
-  host: PictureHost,
-  files: readonly string[],
-  origin: Generated,
-): void {
-  for (const file of files) {
-    host.attached.add(file, origin);
-  }
-  host.show(
-    files.map((file) => ({
-      path: file,
-      url: pictureUrl(host.attached.read(file)),
-    })),
-  );
-}
-
-/** Asks the API of OpenAI for pictures for the chat, with the user's key; their files, or why there are none. */
 export async function keyPictures(
   host: PictureHost,
   key: string | null,
   fetcher: Fetcher,
-  prompt: string,
-  count: number,
-  from: readonly string[],
-): Promise<{ files: string[] } | { why: string }> {
+  request: PictureRequest,
+  run?: JobRun,
+): Promise<Made> {
   if (!key) {
     return {
       why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
@@ -131,44 +375,110 @@ export async function keyPictures(
   }
   const folder =
     host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
-  const made = await openaiPictures(
-    fetcher,
-    key,
-    { prompt, count, from },
+  const region = request.region;
+  // An edit of a region goes with its mask, which the API takes.
+  const mask = region
+    ? encodePng(
+        apiMask(region.region, region.original.width, region.original.height),
+      )
+    : undefined;
+  const from = sources(request, false);
+  const shape = request.shape;
+  return drafts(
+    host,
+    request,
+    run,
+    originOf(request, "openai", OPENAI_MODEL),
     folder,
+    (number) =>
+      openaiPictures(
+        fetcher,
+        key,
+        {
+          prompt: promptOf(request, false),
+          count: 1,
+          from,
+          ...(shape ? { shape } : {}),
+          ...(request.clear ? { clear: true } : {}),
+          ...(mask ? { mask } : {}),
+        },
+        folder,
+        run?.signal,
+        `picture-${number}`,
+      ),
   );
-  if ("files" in made) {
-    shown(host, made.files, {
-      prompt,
-      provider: "openai",
-      model: OPENAI_MODEL,
-    });
-  }
-  return made;
 }
 
 /**
  * A picture file that stands in for the picture model, as the end-to-end test names
  * one in PROMPTLINE_PICTURE_STAND_IN, so that no test asks a real one, whose pictures
- * cost the user: a copy of it as the one new picture, shown as the chat shows new ones.
+ * cost the user: a copy of it for each draft, shown as the chat shows new ones. The
+ * pictures that it was to start from lie beside it as the model would get them, and
+ * what was asked in request.json, so that a test sees them.
  */
 export async function standInPictures(
   host: PictureHost,
   file: string,
-  prompt: string,
-): Promise<{ files: string[] } | { why: string }> {
+  request: PictureRequest,
+  run?: JobRun,
+): Promise<Made> {
   const folder =
     host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
-  const copy = path.join(folder, path.basename(file));
-  try {
-    copyFileSync(file, copy);
-  } catch {
-    return {
-      why: `The picture ${file} that stands in for the picture model isn't there.`,
-    };
-  }
-  shown(host, [copy], { prompt, provider: "stand-in" });
-  return { files: [copy] };
+  referenceFiles(folder, sources(request, true));
+  writeFileSync(
+    path.join(folder, "request.json"),
+    JSON.stringify({
+      prompt: promptOf(request, true),
+      count: request.count,
+      shape: request.shape ?? null,
+      clear: request.clear ?? false,
+      style: request.style ?? null,
+      from: request.from.length,
+      region: Boolean(request.region),
+    }),
+    { mode: 0o600 },
+  );
+  const { name, ext } = path.parse(file);
+  return drafts(
+    host,
+    request,
+    run,
+    originOf(request, "stand-in"),
+    folder,
+    async (number) => {
+      const copy = path.join(
+        folder,
+        number === 1 ? `${name}${ext}` : `${name}-${number}${ext}`,
+      );
+      try {
+        copyFileSync(file, copy);
+      } catch {
+        return {
+          why: `The picture ${file} that stands in for the picture model isn't there.`,
+        };
+      }
+      return { files: [copy] };
+    },
+  );
+}
+
+/**
+ * Shows new pictures of the chat, which are its files already, each with what it was
+ * asked for, which goes with it onto the artboard: in the slideshow of their job,
+ * where they belong to one.
+ */
+function shown(
+  host: PictureHost,
+  files: readonly string[],
+  job?: string,
+): void {
+  host.show(
+    files.map((file) => ({
+      path: file,
+      url: pictureUrl(host.attached.read(file)),
+    })),
+    job,
+  );
 }
 
 /**

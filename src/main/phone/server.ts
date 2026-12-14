@@ -38,11 +38,15 @@ import {
   phoneChat,
   phoneGuide,
   phoneMedia,
+  phoneOlder,
   photoKey,
 } from "../../shared/phone.ts";
+import { isPictureStyle } from "../../shared/picture-styles.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
+import type { SolidModel } from "../../shared/solid/model.ts";
 import { pictureType } from "../chat-pictures.ts";
 import type { ReadGuide } from "../guide-pdf.ts";
+import { MAX_REGION_PROMPT } from "../region-job.ts";
 import type { PhoneCertificate } from "./certificate.ts";
 import {
   COOKIE,
@@ -59,6 +63,8 @@ export const ASSETS: Readonly<Record<string, string>> = {
   "/": "phone.html",
   "/phone.js": "phone.js",
   "/phone.css": "phone.css",
+  // The 3D view, which the page loads only when it opens: docs/phone.md.
+  "/model3d.js": "model3d.js",
   // What puts the page on the home screen of a phone, as an app of its own.
   "/manifest.webmanifest": "manifest.webmanifest",
   "/icon.svg": "icon.svg",
@@ -101,7 +107,7 @@ function cookieFor(key: string): string {
  */
 export function pageBuild(asset: (name: string) => Uint8Array | null): string {
   const hash = createHash("sha256");
-  for (const name of ["phone.html", "phone.js", "phone.css"]) {
+  for (const name of ["phone.html", "phone.js", "phone.css", "model3d.js"]) {
     hash.update(asset(name) ?? new Uint8Array());
     hash.update("\0");
   }
@@ -139,6 +145,12 @@ export function keptFor(
 
 /** The largest message with its photos, in bytes of JSON. */
 export const MAX_BODY = 40 * 1024 * 1024;
+
+/** The most bytes of what the phone asks besides a message, with the mask of a region. */
+export const MAX_ACT = 2 * 1024 * 1024;
+
+/** The longest mask of a region in base64 that the phone sends. */
+export const MAX_MASK_TEXT = MAX_ACT - 8 * 1024;
 /** The longest message, and the most files with it. */
 export const MAX_PROMPT = 20_000;
 export const MAX_FILES = 6;
@@ -161,11 +173,15 @@ export interface PhoneOptions {
   readonly document: () => Document;
   /** Whether the window shows the photo of the bed, which the phone follows; shown without it. */
   readonly photoShown?: () => boolean;
-  /** The chat, whether the agent works, and the messages that wait for its next step. */
+  /**
+   * The chat, whether the agent works, and the messages that wait for its next step;
+   * with a number that changes as another chat takes its place, as of another tab.
+   */
   readonly chat: () => {
     readonly log: ChatLog;
     readonly working: boolean;
     readonly waiting?: readonly PhoneWaiting[];
+    readonly epoch?: number;
   };
   readonly locale: () => Locale;
   /** The photo of the bed by its key, as the canvas of the phone asks for it. */
@@ -201,6 +217,8 @@ export interface PhoneOptions {
   readonly before: () => PhoneCanvas | null;
   /** The drawing as it looks lasered in its material, as a PNG; null where the window draws none. */
   readonly look: () => Promise<Uint8Array | null>;
+  /** The design as a 3D model, which the 3D view of the phone turns. */
+  readonly model: () => SolidModel;
   /** The X1's live video for the phones; none where there is no X1. */
   readonly live?: PhoneLive | undefined;
   /**
@@ -370,9 +388,18 @@ export function actionOf(raw: unknown): PhoneAction | null {
   const body = raw as { type?: unknown } | null;
   switch (body?.type) {
     case "keep":
-    case "discard":
     case "bed-photo":
       return { type: body.type };
+    case "undo-answer":
+    case "redo-answer": {
+      const { turn, all } = raw as { turn?: unknown; all?: unknown };
+      if (typeof turn !== "string" || !/^[\w-]{1,100}$/.test(turn)) {
+        return null;
+      }
+      return body.type === "undo-answer"
+        ? { type: "undo-answer", turn, all: all === true }
+        : { type: "redo-answer", turn };
+    }
     case "tab": {
       const id = (raw as { id?: unknown }).id;
       return Number.isInteger(id) ? { type: "tab", id: id as number } : null;
@@ -382,6 +409,52 @@ export function actionOf(raw: unknown): PhoneAction | null {
     case "choose": {
       const key = pictureKeyOf((raw as { key?: unknown }).key);
       return key === null ? null : { type: "choose", key };
+    }
+    case "cancel-pictures": {
+      const id = (raw as { id?: unknown }).id;
+      return typeof id === "string" && /^pictures-[0-9]{1,9}$/.test(id)
+        ? { type: "cancel-pictures", id }
+        : null;
+    }
+    case "picture-style": {
+      const { style, clear } = raw as { style?: unknown; clear?: unknown };
+      return (style === "" || isPictureStyle(style)) &&
+        typeof clear === "boolean"
+        ? { type: "picture-style", style, clear }
+        : null;
+    }
+    case "style-reference": {
+      const { use, remove, key } = raw as {
+        use?: unknown;
+        remove?: unknown;
+        key?: unknown;
+      };
+      const picture = key === undefined ? null : pictureKeyOf(key);
+      return remove === true
+        ? { type: "style-reference", remove: true }
+        : typeof use === "boolean"
+          ? { type: "style-reference", use }
+          : picture !== null
+            ? { type: "style-reference", key: picture }
+            : null;
+    }
+    case "region-edit": {
+      const { key, mask, prompt } = raw as {
+        key?: unknown;
+        mask?: unknown;
+        prompt?: unknown;
+      };
+      const picture = pictureKeyOf(key);
+      return picture !== null &&
+        typeof mask === "string" &&
+        mask.length > 0 &&
+        mask.length <= MAX_MASK_TEXT &&
+        /^[A-Za-z0-9+/]+={0,2}$/.test(mask) &&
+        typeof prompt === "string" &&
+        prompt.trim().length > 0 &&
+        prompt.length <= MAX_REGION_PROMPT
+        ? { type: "region-edit", key: picture, mask, prompt: prompt.trim() }
+        : null;
     }
     default:
       return null;
@@ -568,7 +641,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   const look = () => {
     const document = options.document();
     const photo = photoShown();
-    const { log, working, waiting } = options.chat();
+    const { log, working, waiting, epoch } = options.chat();
     const locale = options.locale();
     const extras = options.extras();
     const shownExtras = JSON.stringify(extras);
@@ -581,7 +654,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       working !== seen.working ||
       waiting !== seen.waiting
     ) {
-      part.chat = phoneChat(log, working, waiting, fileLink);
+      part.chat = phoneChat(log, working, waiting, fileLink, epoch);
     }
     if (locale !== seen.locale) {
       part.locale = locale;
@@ -623,12 +696,12 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     });
     // The whole of it first, then each part as it changes.
     const document = options.document();
-    const { log, working, waiting } = options.chat();
+    const { log, working, waiting, epoch } = options.chat();
     const extras = options.extras();
     write(response, {
       build: pageBuild(options.asset),
       locale: options.locale(),
-      chat: phoneChat(log, working, waiting, fileLink),
+      chat: phoneChat(log, working, waiting, fileLink, epoch),
       canvas: phoneCanvas(document, photoShown()),
       extras,
     });
@@ -826,6 +899,22 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           "picture",
           url.searchParams.get("save"),
         );
+      // The design as a 3D model, for the 3D view of the phone: with its pictures it can
+      // be large, so it comes packed where the browser takes it, as they all do.
+      case "GET /api/model": {
+        const data = Buffer.from(JSON.stringify(options.model()));
+        const packed = /\bgzip\b/.test(
+          String(request.headers["accept-encoding"] ?? ""),
+        );
+        response
+          .writeHead(200, {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            ...(packed ? { "content-encoding": "gzip" } : {}),
+          })
+          .end(packed ? gzipSync(data) : data);
+        return;
+      }
       // An assembly guide of the chat step by step, its pictures and the outlines of its
       // parts, by the key of the link of its PDF.
       case "GET /api/guide":
@@ -862,6 +951,19 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       // The pictures and the files of the whole chat, for Pictures and PDFs of the phone.
       case "GET /api/media":
         return answer(response, 200, phoneMedia(options.chat().log, fileLink));
+      // A block of older entries of the chat, before a place, as the phone is scrolled
+      // up: of the chat that the phone shows, else none.
+      case "GET /api/older": {
+        const { log, epoch = 0 } = options.chat();
+        const before = Number(url.searchParams.get("before"));
+        if (
+          !Number.isSafeInteger(before) ||
+          Number(url.searchParams.get("chat")) !== epoch
+        ) {
+          return answer(response, 409, { error: "chat" });
+        }
+        return answer(response, 200, phoneOlder(log, before, fileLink, epoch));
+      }
       case "POST /api/chat": {
         const message = messageOf(await bodyOf(request, MAX_BODY));
         if (!message) {
@@ -882,7 +984,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         return answer(response, 204);
       }
       case "POST /api/act": {
-        const action = actionOf(await bodyOf(request, 64 * 1024));
+        const action = actionOf(await bodyOf(request, MAX_ACT));
         if (!action) {
           return answer(response, 400, { error: "action" });
         }

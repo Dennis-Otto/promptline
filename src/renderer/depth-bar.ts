@@ -58,6 +58,54 @@ export function depthLookText(
         detail: jobTime(now - look.started),
         busy: true,
       };
+    case "upscale-download":
+      return {
+        title: text("upscale.look.download"),
+        detail: text("depth.look.megabytes", {
+          received: megabytes(look.received, locale),
+          total: megabytes(look.total, locale),
+        }),
+        share: look.total > 0 ? Math.min(1, look.received / look.total) : 0,
+        busy: true,
+      };
+    case "upscaling":
+      return {
+        title: text("upscale.look.running"),
+        detail: text("upscale.look.tiles", {
+          done: look.done,
+          total: look.total,
+        }),
+        share: look.total > 0 ? look.done / look.total : 0,
+        busy: true,
+      };
+    case "upscaled":
+      return {
+        title: text(
+          look.method === "model" ? "upscale.look.done" : "upscale.look.local",
+          { factor: look.factor },
+        ),
+        detail: "",
+        busy: false,
+      };
+    case "ppi":
+      return {
+        title: text("ppi.look.running", { name: look.name }),
+        detail:
+          look.total > 0
+            ? text("upscale.look.tiles", { done: look.done, total: look.total })
+            : "",
+        ...(look.total > 0 ? { share: look.done / look.total } : {}),
+        busy: true,
+      };
+    case "ppi-done":
+      return {
+        title: text(
+          look.method === "model" ? "ppi.look.done" : "ppi.look.local",
+          { name: look.name },
+        ),
+        detail: "",
+        busy: false,
+      };
     case "done":
       return look.method === "local"
         ? {

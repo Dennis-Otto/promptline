@@ -6,14 +6,17 @@
 
 import {
   Bookmark,
+  Brush,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
   FileText,
+  Palette,
   Paperclip,
   Pencil,
+  Rotate3d,
   X,
 } from "lucide";
 import type { CutterCalls } from "../main/c1/ipc.ts";
@@ -42,7 +45,7 @@ import type {
   CompareAnswer,
   CompareRequest,
 } from "../shared/document/compare.ts";
-import type { HistoryList } from "../shared/document/history.ts";
+import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
 import type { DepthMethod, Document } from "../shared/document/model.ts";
@@ -80,6 +83,7 @@ import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
+import type { SolidModel } from "../shared/solid/model.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -132,6 +136,15 @@ export interface AppApi {
   ): Promise<{ id: string } | { job: string } | null>;
   /** The bytes of the model of depth maps, downloaded at the first; null where there is none. */
   depthModel(): Promise<Uint8Array | null>;
+  /** The bytes of the model that makes pictures sharp, for the worker; null where it isn't there. */
+  upscaleModel(): Promise<Uint8Array | null>;
+  /** Makes a picture larger and sharp, as one step; what came, or null where nothing. */
+  upscalePicture(
+    id: string,
+    factor?: number,
+  ): Promise<{ id: string; factor: number; method: string } | null>;
+  /** Keeps a picture at 500 pixels per inch of its size from now on, as one step; whether it did. */
+  picturePpi(id: string): Promise<boolean>;
   /**
    * Makes an inlay of the step that the page made, its inserts nested by their shapes
    * beside the main process, all of it one step of the user: how the nesting ended and
@@ -183,14 +196,23 @@ export interface AppApi {
     references?: readonly ObjectReference[],
     choice?: ChosenSlide,
   ): Promise<readonly string[] | undefined>;
-  /** The drawing before the steps of the turn of the agent, which nothing takes back. */
-  turnBefore(count: number): Promise<Document>;
-  /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */
-  undoTurn(count: number): Promise<number>;
-  /** Keeps the steps of the turn of the agent, which a phone then has no more to decide on. */
-  turnKeep(): Promise<void>;
-  /** Calls the listener as a phone keeps the steps of the turn, or takes them back: how many, null for kept. */
-  onTurnClosed(listener: (closed: { undone: number | null }) => void): void;
+  /** The drawing as taking back the steps of an answer would leave it, which nothing takes back. */
+  turnBefore(turn: string): Promise<Document>;
+  /**
+   * Takes back the steps of an answer of the agent as one step, with those after it
+   * only where `all` says so: how many steps went, and how many came after it, which
+   * held it back where `all` doesn't say so.
+   */
+  undoTurn(
+    turn: string,
+    all: boolean,
+  ): Promise<{ readonly undone: number; readonly later: number }>;
+  /** Brings back the steps of an answer taken back, where redo would next; whether it did. */
+  redoTurn(turn: string): Promise<boolean>;
+  /** Calls the listener with where the steps of each answer stand in the history, as they change. */
+  onTurnsChanged(
+    listener: (turns: Readonly<Record<string, TurnState>>) => void,
+  ): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
   /** Ends the try of the turn that hangs, which then sends its message once more. */
@@ -271,6 +293,21 @@ export interface AppApi {
   onProjectChanged(listener: (title: string) => void): void;
   /** Keeps a picture of the slideshow in the chat, and places it on the canvas where asked. */
   pickPicture(file: string, place: boolean): Promise<boolean>;
+  /** Cancels a job of pictures that runs: whether there was one. */
+  cancelPictures(job: string): Promise<boolean>;
+  /** Remakes one region of a picture of the chat, the rest kept: its job, or why none. */
+  regionEdit(ask: {
+    file: string;
+    mask: Uint8Array;
+    prompt: string;
+  }): Promise<{ job: string } | { problem: string }>;
+  /**
+   * Changes the style reference of the project: another picture of the chat, on or off
+   * for new pictures, or taken away. Whether it changed.
+   */
+  styleReference(
+    change: { file: string } | { use: boolean } | { remove: true },
+  ): Promise<boolean>;
   /** The tabs of the documents and the one worked on. */
   tabs(): Promise<TabList>;
   /** Works on the document of another tab; false while an agent works. */
@@ -324,6 +361,8 @@ export interface AppApi {
   materials(): Promise<LibraryView>;
   /** Builds the design of the tab that shows in 3D in SolidCraft's window. */
   solidcraft(): Promise<SolidcraftBuilt>;
+  /** The design of the tab that shows as a 3D model, for the 3D view of the window. */
+  model3d(): Promise<SolidModel>;
   /** Keeps a material in place of the one of its id; the library after, or why not. */
   saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
   /**
@@ -527,7 +566,8 @@ export type FileCommand =
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =
-  | { readonly type: "changes"; readonly count: number }
+  /** The steps that an answer made, by its id, which the chat takes back as one. */
+  | { readonly type: "changes"; readonly turn: string; readonly count: number }
   | { readonly type: "session"; readonly id: string }
   /** A whole message of the agent, and the answers that it offers to send next. */
   | {
@@ -579,13 +619,22 @@ export type ChatEvent =
       readonly pictures: readonly SlideShown[];
       /** The place of the picture that the user chose, from 0, once chosen. */
       readonly chosen?: number;
+      /**
+       * The job that made them, whose slideshow grows: new pictures of a job that the
+       * chat shows already come with the job and only the new ones.
+       */
+      readonly job?: string;
     }
+  /** A word of the app between the messages, such as that a job of pictures was cancelled. */
+  | { readonly type: "note"; readonly text: string }
   /** Views of the 3D model, each whole as it comes, or its preview from the chat of a file. */
   | {
       readonly type: "views";
       readonly title: string;
       readonly pictures: readonly SlideShown[];
     }
+  /** The 3D model offered to turn, with what it shows. */
+  | { readonly type: "model"; readonly title: string }
   /** A picture chosen in the chat. */
   | { readonly type: "picture"; readonly src: string }
   /** A file that the chat offers to download, such as an assembly guide as a PDF. */
@@ -603,9 +652,11 @@ export type ChatEvent =
   | {
       readonly type: "picture-job";
       readonly id: string;
-      readonly state: "running" | "done" | "failed";
+      readonly state: "running" | "done" | "failed" | "cancelled";
       readonly count?: number;
       readonly started?: number;
+      /** How many of its pictures are there already, while it runs. */
+      readonly ready?: number;
       readonly why?: string;
     };
 
@@ -852,8 +903,9 @@ export function chatEventHtml(
     case "steered":
       return userMessageHtml(event.prompt, event.chips, text, true);
     case "changes":
-      // The steps of the turn, which the user keeps or takes back at once.
-      return `<li class="turn-row" data-count="${event.count}"><span>${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><button type="button" class="before" title="${escapeHtml(text("chat.beforeHint"))}">${escapeHtml(text("chat.before"))}</button><button type="button" class="keep">${escapeHtml(text("chat.keep"))}</button><button type="button" class="discard">${escapeHtml(text("chat.discard"))}</button></li>`;
+      // The steps of the answer, which the chat takes back as one while the history
+      // has them: what it offers follows the history (turnStateHtml).
+      return `<li class="turn-row" data-turn="${escapeHtml(event.turn)}" data-count="${event.count}"><span class="turn-text">${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><span class="turn-state"></span></li>`;
     case "done":
       return event.ok
         ? null
@@ -863,9 +915,13 @@ export function chatEventHtml(
     case "stalled":
       return `<li class="stall-row" role="status"><span>${escapeHtml(text("chat.stalled", { seconds: event.seconds }))}</span><button type="button" class="stall-retry">${escapeHtml(text("chat.stallRetry"))}</button><button type="button" class="stall-stop">${escapeHtml(text("chat.stallStop"))}</button></li>`;
     case "pictures":
-      return slideshowHtml(event.pictures, text, event.chosen);
+      return slideshowHtml(event.pictures, text, event.chosen, event.job);
+    case "note":
+      return `<li class="message note">${escapeHtml(event.text)}</li>`;
     case "views":
       return viewsHtml(event.title, event.pictures, text);
+    case "model":
+      return modelEntryHtml(event.title, text);
     case "picture":
       return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"><button type="button" class="picture-download" aria-label="${escapeHtml(text("chat.download"))}" title="${escapeHtml(text("chat.download"))}">${iconOfSize(Download, 14)}</button></li>`;
     case "download":
@@ -875,6 +931,32 @@ export function chatEventHtml(
     default:
       return null;
   }
+}
+
+/**
+ * What the row of an answer's steps offers, as the history has them (TurnState): while
+ * they are done, Before, where the window holds it, and the button that takes them back
+ * as one; once taken back, that they are, and the button that brings them back while
+ * redo would; nothing where the history has them no more.
+ */
+export function turnStateHtml(
+  state: TurnState | undefined,
+  text: Text = ENGLISH,
+  before = true,
+): string {
+  if (!state) {
+    return "";
+  }
+  if (state.done) {
+    const hold = before
+      ? `<button type="button" class="before" title="${escapeHtml(text("chat.beforeHint"))}">${escapeHtml(text("chat.before"))}</button>`
+      : "";
+    return `${hold}<button type="button" class="undo-answer">${escapeHtml(text("chat.undoAnswer"))}</button>`;
+  }
+  const again = state.next
+    ? `<button type="button" class="redo-answer">${escapeHtml(text("chat.redoAnswer"))}</button>`
+    : "";
+  return `<span class="turn-undone">${escapeHtml(text("chat.answerUndone"))}</span>${again}`;
 }
 
 /**
@@ -891,7 +973,20 @@ export function viewsHtml(
       (picture, at) =>
         `<img class="view" src="${escapeHtml(slideSource(picture))}" data-path="${escapeHtml(picture.path)}"${picture.url ? " data-whole" : ""} alt="${escapeHtml(text("chat.view", { number: at + 1, title }))}" tabindex="0">`,
     )
-    .join("")}</li>`;
+    .join("")}${modelButtonHtml(title, text)}</li>`;
+}
+
+/**
+ * The button that opens the 3D model to turn in Promptline's own 3D view, as the chat
+ * offers it and under each view of the model, in the window and on the phone.
+ */
+export function modelButtonHtml(title: string, text: Text = ENGLISH): string {
+  return `<button type="button" class="model3d-open" data-title="${escapeHtml(title)}">${iconOfSize(Rotate3d, 16)}<span>${escapeHtml(text("model3d.open"))}</span></button>`;
+}
+
+/** The 3D model offered in the chat to turn: what it shows, and the button that opens it. */
+export function modelEntryHtml(title: string, text: Text = ENGLISH): string {
+  return `<li class="message model3d-entry"><p class="views-title">${escapeHtml(title)}</p>${modelButtonHtml(title, text)}</li>`;
 }
 
 /** The row of a tool that the agent called, with how it ended once it did. */
@@ -907,51 +1002,71 @@ export function toolRowHtml(
 }
 
 /**
- * The whole chat of a project as HTML in one piece, as the window shows it from its
- * start: each tool in one row with how it ended, as its result marked it while the
- * agent worked. The window sets it at once, so that a long chat shows without the
- * page laying it out again after each message.
+ * What the row of an entry of the chat takes from the whole of it: how each tool
+ * ended, as the last of its results marked it while the agent worked, and the places
+ * of the entries that draw the row of a tool, the first of each id.
+ */
+export interface ChatContext {
+  readonly ended: ReadonlyMap<string, boolean>;
+  readonly tools: ReadonlySet<number>;
+}
+
+/** The context of the rows of a chat, read once for all of them. */
+export function chatContext(entries: readonly ChatEntry[]): ChatContext {
+  const ended = new Map<string, boolean>();
+  const tools = new Set<number>();
+  const seen = new Set<string>();
+  entries.forEach((entry, at) => {
+    if (entry.type === "tool-result") {
+      ended.set(entry.id, entry.ok);
+    } else if (entry.type === "tool" && !seen.has(entry.id)) {
+      seen.add(entry.id);
+      tools.add(at);
+    }
+  });
+  return { ended, tools };
+}
+
+/** The row of the entry at a place of the chat, as HTML; empty for one that draws none. */
+export function chatEntryHtml(
+  entries: readonly ChatEntry[],
+  at: number,
+  context: ChatContext,
+  text: Text = ENGLISH,
+): string {
+  const entry = entries[at] as ChatEntry;
+  switch (entry.type) {
+    case "user":
+      return userMessageHtml(entry.prompt, entry.chips, text, entry.steered);
+    case "tool":
+      return context.tools.has(at)
+        ? toolRowHtml(
+            entry.id,
+            entry.name,
+            context.ended.get(entry.id),
+            text,
+            entry.input,
+          )
+        : "";
+    case "tool-result":
+      return "";
+    default:
+      return chatEventHtml(entry, text) ?? "";
+  }
+}
+
+/**
+ * The whole chat of a project as HTML in one piece: each tool in one row with how it
+ * ended, as its result marked it while the agent worked. The window draws a long chat
+ * from its newest end instead, in blocks (chat-rows.ts).
  */
 export function chatLogHtml(
   entries: readonly ChatEntry[],
   text: Text = ENGLISH,
 ): string {
-  // As each result marked the row of its tool while the agent worked, the last one.
-  const ended = new Map<string, boolean>();
-  for (const entry of entries) {
-    if (entry.type === "tool-result") {
-      ended.set(entry.id, entry.ok);
-    }
-  }
-  const rows = new Set<string>();
+  const context = chatContext(entries);
   return entries
-    .map((entry) => {
-      switch (entry.type) {
-        case "user":
-          return userMessageHtml(
-            entry.prompt,
-            entry.chips,
-            text,
-            entry.steered,
-          );
-        case "tool":
-          if (rows.has(entry.id)) {
-            return "";
-          }
-          rows.add(entry.id);
-          return toolRowHtml(
-            entry.id,
-            entry.name,
-            ended.get(entry.id),
-            text,
-            entry.input,
-          );
-        case "tool-result":
-          return "";
-        default:
-          return chatEventHtml(entry, text) ?? "";
-      }
-    })
+    .map((_, at) => chatEntryHtml(entries, at, context, text))
     .join("");
 }
 
@@ -1025,7 +1140,13 @@ function pictureJobHtml(
   text: Text,
 ): string | null {
   if (job.state === "running") {
-    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(text("chat.pictureJob", { count: job.count ?? 1 }))}<span class="job-time">0:00</span></li>`;
+    const said = job.ready
+      ? text("chat.pictureJobReady", {
+          ready: job.ready,
+          count: job.count ?? 1,
+        })
+      : text("chat.pictureJob", { count: job.count ?? 1 });
+    return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started ?? 0}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
   }
   if (job.state !== "failed") {
     return null;
@@ -1104,6 +1225,7 @@ export function slideshowHtml(
   pictures: readonly SlideShown[],
   text: Text = ENGLISH,
   chosen?: number,
+  job?: string,
 ): string {
   const at = chosen ?? 0;
   const shown = pictures[at];
@@ -1115,7 +1237,7 @@ export function slideshowHtml(
   const label = (number: number) =>
     escapeHtml(text("chat.picture", { number, count }));
   return (
-    `<li class="slideshow" data-index="${at}" tabindex="0"${chosen === undefined ? "" : ` data-chosen="${chosen}"`} aria-label="${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}">` +
+    `<li class="slideshow" data-index="${at}" tabindex="0"${chosen === undefined ? "" : ` data-chosen="${chosen}"`}${job === undefined ? "" : ` data-slides-job="${escapeHtml(job)}"`} aria-label="${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}">` +
     `<div class="slide-head"><span class="slide-title">${escapeHtml(text(many ? "chat.slideTitle" : "chat.slideTitleOne", { count }))}</span>` +
     `<span class="slide-chosen">${iconSvg(Check)}<span class="slide-chosen-text">${escapeHtml(many ? text("chat.slideChosen", { number: at + 1 }) : text("chat.slideChosenOne"))}</span></span>` +
     (many
@@ -1147,6 +1269,9 @@ export function slideshowHtml(
     `<div class="slide-more"><button type="button" class="slide-quiet" data-pick="place">${escapeHtml(text("chat.placePicture"))}</button>` +
     `<button type="button" class="slide-quiet" data-pick="keep">${escapeHtml(text("chat.keepPicture"))}</button>` +
     `<button type="button" class="slide-quiet slide-download" data-pick="download">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div>` +
+    // Under the chosen picture: one spot of it changed, or its style for the project.
+    `<div class="slide-after"><button type="button" class="slide-quiet" data-pick="region">${iconOfSize(Brush, 14)}${escapeHtml(text("chat.regionEdit"))}</button>` +
+    `<button type="button" class="slide-quiet" data-pick="style">${iconOfSize(Palette, 14)}${escapeHtml(text("chat.styleReferenceSet"))}</button></div>` +
     "</li>"
   );
 }
