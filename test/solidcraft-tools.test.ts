@@ -10,7 +10,11 @@ import type { ReadBack } from "../src/main/solidcraft/back.ts";
 import type { BuildResult, ViewAsk } from "../src/main/solidcraft/build.ts";
 import type { CapturedView } from "../src/main/solidcraft/views.ts";
 import { History } from "../src/shared/document/history.ts";
-import type { Document, DrawObject } from "../src/shared/document/model.ts";
+import {
+  createDocument,
+  type Document,
+  type DrawObject,
+} from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { type BuildProblem, problemText } from "../src/shared/solid/check.ts";
 import {
@@ -27,6 +31,9 @@ function built(
 ): BuildResult {
   return {
     parts: 2,
+    rebuilt: 1,
+    kept: 1,
+    incremental: true,
     thickness: 3,
     assembled: true,
     file: "/projects/Box.sc",
@@ -660,6 +667,48 @@ describe("the joints in 3D, from the chat", () => {
   });
 });
 
+describe("the 3D view in Promptline, from the chat", () => {
+  it("offers the model in the chat, and says what the user sees", async () => {
+    const offered: string[] = [];
+    const { call } = workspace(assembledBox(), null, {
+      offerModel: (title) => offered.push(title),
+    });
+    const answer = await call("offer_3d_view", { title: "The box" });
+    assert.deepEqual(offered, ["The box"]);
+    assert.equal(answer.offered, "The box");
+    assert.equal(answer.assembled, true);
+    assert.equal(answer.parts, Object.keys(BOX_PARTS).length);
+    assert.deepEqual(
+      (answer.joints as { name: string; kind: string }[]).map((joint) => [
+        joint.name,
+        joint.kind,
+      ]),
+      [["Lid", "hinge"]],
+    );
+  });
+
+  it("needs the window or the phone, and parts that the laser cuts out", () => {
+    assert.throws(
+      () =>
+        workspace(assembledBox(), null).call("offer_3d_view", { title: "Box" }),
+      {
+        name: "DocumentError",
+        message:
+          "This client shows no 3D view: the window of Promptline and its phone do.",
+      },
+    );
+    const offered: string[] = [];
+    assert.throws(
+      () =>
+        workspace(createDocument(), null, {
+          offerModel: (title) => offered.push(title),
+        }).call("offer_3d_view", { title: "Nothing" }),
+      /The laser cuts no part out of the design yet/,
+    );
+    assert.deepEqual(offered, []);
+  });
+});
+
 describe("the model in SolidCraft, from the chat", () => {
   it("builds the design and gives its picture with what it built and the problems in words", async () => {
     const picture = new Uint8Array([0xff, 0xd8, 0xff]);
@@ -671,6 +720,10 @@ describe("the model in SolidCraft, from the chat", () => {
     assert.equal(answer.type, "image/jpeg");
     assert.deepEqual(JSON.parse(answer.text), {
       parts: 2,
+      rebuilt: 1,
+      kept: 1,
+      incremental: true,
+      summary: "Rebuilt 1 part, kept 1 as built.",
       thickness: 3,
       assembled: true,
       file: "/projects/Box.sc",
@@ -707,6 +760,8 @@ describe("the model in SolidCraft, from the chat", () => {
       still: "/tmp/view/still.jpg",
       built: {
         parts: 2,
+        rebuilt: 1,
+        kept: 1,
         refused: [{ part: "Lid", why: "The sketch doesn't close." }],
         problems: [
           textOf("en")("solidcraft.problem.body-missing", { part: "Lid" }),
@@ -963,7 +1018,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       }),
       {
         name: "DocumentError",
-        message: `The guide waits for 2 things, which all need mending before you call it again: (1) The guide ${rest} (2) Only a PNG or a JPEG can be placed.`,
+        message: `The guide waits for 2 things, which all need mending before you call it again: (1) The guide ${rest} (2) Only a PNG, a JPEG or a WebP can be placed.`,
       },
     );
     assert.deepEqual(asked, []);

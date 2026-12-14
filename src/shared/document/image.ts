@@ -1,8 +1,9 @@
 /**
  * Pictures as Promptline takes them in: PNG and JPEG, whose size in pixels and whose
  * density the header of the file says, so that a picture comes in at its real size
- * in mm, as a laser engraves it. Plain functions over the bytes, without a decoder;
- * and the part of a picture that a crop keeps.
+ * in mm, as a laser engraves it, and WebP, which the window makes one of them first.
+ * Plain functions over the bytes, without a decoder; the data URL that a picture of
+ * the document keeps them in; and the part of a picture that a crop keeps.
  */
 
 import type { Document, Id, Picture } from "./model.ts";
@@ -120,6 +121,116 @@ export function pictureMm(size: PictureSize): {
     width: round((size.width * 25.4) / size.dpi[0]),
     height: round((size.height * 25.4) / size.dpi[1]),
   };
+}
+
+/**
+ * What the header of a WebP says: its size in pixels, and what it becomes, as the
+ * document keeps PNG and JPEG alone: a JPEG where it is lossy and opaque already, else
+ * a PNG, which keeps its alpha channel and every pixel of a lossless one.
+ */
+export interface WebpHeader {
+  readonly width: number;
+  readonly height: number;
+  readonly becomes: "png" | "jpeg";
+}
+
+/** The four letters at a place of the bytes, such as the name of a chunk. */
+function fourcc(bytes: Uint8Array, at: number): string {
+  return String.fromCharCode(...bytes.subarray(at, at + 4));
+}
+
+/** A number of `size` bytes at a place, the lowest first, as RIFF writes them. */
+function little(bytes: Uint8Array, at: number, size: number): number {
+  let value = 0;
+  for (let byte = size - 1; byte >= 0; byte -= 1) {
+    value = value * 256 + (bytes[at + byte] as number);
+  }
+  return value;
+}
+
+/** Whether bytes are a WebP, by the frame of RIFF around them. */
+export function isWebp(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 16 &&
+    fourcc(bytes, 0) === "RIFF" &&
+    fourcc(bytes, 8) === "WEBP"
+  );
+}
+
+/**
+ * The header of a WebP, by its first chunk: VP8 (lossy), VP8L (lossless) or VP8X
+ * (extended), whose flags say whether it has alpha or moves, and whose picture is lossy
+ * where its first picture chunk is VP8; null for anything else and a broken one.
+ */
+export function webpHeader(bytes: Uint8Array): WebpHeader | null {
+  if (!isWebp(bytes) || bytes.length < 30) {
+    return null;
+  }
+  const kind = fourcc(bytes, 12);
+  if (kind === "VP8 ") {
+    // A key frame: its start code, then 14 bits of width and 14 of height.
+    const width = little(bytes, 26, 2) & 0x3fff;
+    const height = little(bytes, 28, 2) & 0x3fff;
+    return little(bytes, 23, 3) === 0x2a019d && width > 0 && height > 0
+      ? { width, height, becomes: "jpeg" }
+      : null;
+  }
+  if (kind === "VP8L") {
+    // Its signature, then 14 bits each of width and height, less one.
+    const bits = little(bytes, 21, 4);
+    return bytes[20] === 0x2f
+      ? {
+          width: (bits % 0x4000) + 1,
+          height: (Math.floor(bits / 0x4000) % 0x4000) + 1,
+          becomes: "png",
+        }
+      : null;
+  }
+  if (kind !== "VP8X") {
+    return null;
+  }
+  // Neither alpha (0x10) nor an animation (0x02): the first picture chunk tells.
+  let lossy = false;
+  if (((bytes[20] as number) & 0x12) === 0) {
+    for (let at = 30; at + 8 <= bytes.length; ) {
+      const name = fourcc(bytes, at);
+      if (name === "VP8 " || name === "VP8L") {
+        lossy = name === "VP8 ";
+        break;
+      }
+      at += 8 + little(bytes, at + 4, 4) + (little(bytes, at + 4, 4) % 2);
+    }
+  }
+  return {
+    width: little(bytes, 24, 3) + 1,
+    height: little(bytes, 27, 3) + 1,
+    becomes: lossy ? "jpeg" : "png",
+  };
+}
+
+const BASE64 = new TextEncoder().encode(
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+);
+const PAD = 61;
+
+/**
+ * Bytes as a data URL of their type, in base64, as a picture of the document keeps
+ * them, in the main process and the page alike: into one array of letters, which one
+ * decoding makes text, as a picture of many MB would take long letter by letter.
+ */
+export function dataUrlOf(bytes: Uint8Array, type: string): string {
+  const out = new Uint8Array(Math.ceil(bytes.length / 3) * 4);
+  for (let at = 0, to = 0; at < bytes.length; at += 3, to += 4) {
+    const a = bytes[at] as number;
+    const b = bytes[at + 1];
+    const c = bytes[at + 2];
+    const n = (a << 16) | ((b ?? 0) << 8) | (c ?? 0);
+    out[to] = BASE64[(n >> 18) & 63] as number;
+    out[to + 1] = BASE64[(n >> 12) & 63] as number;
+    out[to + 2] = b === undefined ? PAD : (BASE64[(n >> 6) & 63] as number);
+    out[to + 3] = c === undefined ? PAD : (BASE64[n & 63] as number);
+  }
+  return `data:${type};base64,${new TextDecoder().decode(out)}`;
 }
 
 /** A part of a picture in its own mm, from its top left corner. */
@@ -252,6 +363,38 @@ export function backgroundEdit(
         patch: {
           src: kept ? engraved : cleared,
           original: kept ? cleared : undefined,
+          raster: kept ? picture.raster : undefined,
+        },
+      },
+    ],
+  };
+}
+
+/**
+ * The step that puts a picture made larger and sharp in the place of its pixels, its
+ * size in mm as it is, engraved again where it was engraved; null for anything but a
+ * picture.
+ */
+export function upscaleEdit(
+  document: Document,
+  id: Id,
+  larger: string,
+  engraved: string | null,
+): { label: string; operations: Operation[] } | null {
+  const picture = document.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const kept = picture.raster && engraved !== null;
+  return {
+    label: `Make ${picture.name} sharper`,
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: {
+          src: kept ? engraved : larger,
+          original: kept ? larger : undefined,
           raster: kept ? picture.raster : undefined,
         },
       },

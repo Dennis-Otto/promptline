@@ -52,6 +52,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
+import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
@@ -1673,6 +1674,81 @@ describe("the chat of the app", () => {
     assert.equal(auto[auto.indexOf("--model") + 1], "haiku");
   });
 
+  it("gives the agent a WebP of a message as the PNG that the window makes of it, and one it can't read as it came", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs, saved } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    // A lossless WebP of 2 by 1 pixels, as far as its header goes.
+    const sticker = new Uint8Array([
+      ...Buffer.from(
+        "RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\x01\0\0\x10",
+        "latin1",
+      ),
+      ...new Array(8).fill(0),
+    ]);
+    const png = encodePng({ width: 2, height: 1, rgba: new Uint8Array(8) });
+    const asked = () => fake.sent.filter(([channel]) => channel === "webp");
+    /** Answers the WebP that the window is asked to write again, counted from 0. */
+    const answer = async (made: unknown, at: number) => {
+      await until(() => asked().length > at);
+      const request = asked()[at]?.[1] as {
+        id: number;
+        bytes: Uint8Array;
+        type: string;
+      };
+      fake.ipcListeners.get("webp-answer")?.(
+        ...([{ sender: window.webContents }, request.id, made] as never[]),
+      );
+      return request;
+    };
+    const event = { sender: { send: () => {} } };
+    const chat = fake.handlers.get("chat");
+    // While the window loads, the WebP goes as it came.
+    await chat?.(
+      ...([event, "Look", [{ name: "Owl.webp", data: sticker }]] as never[]),
+    );
+    assert.deepEqual(saved.at(-1), ["Owl.webp"]);
+    window.loading = false;
+    const message = chat?.(
+      ...([
+        event,
+        "Place this",
+        [
+          { name: "Sticker.webp", data: sticker },
+          { name: "notes.txt", data: new Uint8Array([65]) },
+        ],
+      ] as never[]),
+    );
+    const request = await answer(png, 0);
+    assert.deepEqual([request.type, request.bytes], ["image/png", sticker]);
+    await message;
+    assert.deepEqual(saved.at(-1), ["Sticker.png", "notes.txt"]);
+    assert.match(
+      runs.at(-1)?.prompt ?? "",
+      /\/agent\/attachments\/1\/Sticker\.png/,
+    );
+    // The chat names it as the user sent it.
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    const user = log.entries.findLast((entry) => entry.type === "user");
+    assert.equal(
+      user?.type === "user" && user.chips.map((chip) => chip.name).join(),
+      "Sticker.webp,notes.txt",
+    );
+    // Written meanwhile, it waits for the window too; nothing runs, so the page sends it.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean | Promise<boolean>;
+    const steered = steer({}, "s1", "And this", [], null, [
+      { name: "Owl.webp", data: sticker },
+    ]);
+    await answer("the window couldn't read the WebP: broken", 1);
+    assert.equal(await steered, false);
+    assert.equal(steer({}, "s2", "Blue", []), false);
+  });
+
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {
     const fake = fakeElectron(false);
     const offered = recording
@@ -1983,9 +2059,11 @@ describe("the chat of the app", () => {
       codex?.prompt ?? "",
       /^The chat so far[\s\S]*User: Draw a red circle[\s\S]*The message now:\nNow a rectangle\n\n\(Write every message of this turn in English/,
     );
+    const changes = (sent.at(-1) as unknown[])[1] as { turn: string };
+    assert.match(changes.turn, /^turn-[a-z0-9]+-\d+$/);
     assert.deepEqual(sent.at(-1), [
       "chat-event",
-      { type: "changes", count: 1 },
+      { type: "changes", turn: changes.turn, count: 1 },
     ]);
     const log = () =>
       fake.handlers.get("chat-log")?.(...([{}] as never[])) as {
@@ -2306,6 +2384,108 @@ describe("the chat of the app", () => {
       Object.keys(options?.history.document.objects ?? {}).length,
       before + 1,
     );
+    // A picture drawn for a part goes onto that part, cut by the window, which
+    // still loads here: it stays in the chat alone.
+    options?.history.commit({
+      label: "A part",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-layer",
+          layer: {
+            id: "cuts",
+            name: "Cut",
+            visible: true,
+            locked: false,
+            process: "cut",
+            objects: [],
+          },
+          index: 0,
+        },
+        {
+          type: "add-object",
+          layer: "cuts",
+          index: 0,
+          object: {
+            id: "frame",
+            kind: "rect",
+            name: "Frame",
+            transform: [1, 0, 0, 1, 20, 20],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 20,
+            height: 20,
+            cornerRadius: 0,
+          },
+        },
+      ],
+    });
+    const parted = Object.keys(options?.history.document.objects ?? {}).length;
+    await options?.generate?.("metal", 1, [], {
+      frame: {
+        part: "frame",
+        x: -2,
+        y: -2,
+        width: 24,
+        height: 24,
+        box: { width: 20, height: 20 },
+      },
+      shape: "square",
+    });
+    assert.equal(await pick(picture, true), true);
+    assert.equal(
+      Object.keys(options?.history.document.objects ?? {}).length,
+      parted,
+    );
+    // Once the window is ready, it cuts the picture, which lies on the part.
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const picked = pick(picture, true);
+    type Asked = [
+      string,
+      { id: number; request: { kind: string; ids: string[] } },
+    ];
+    const cut = () =>
+      fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+    await until(() => cut().length === 1);
+    const [, { id: asking, request }] = cut()[0] as Asked;
+    assert.equal(request.kind, "clip");
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        asking,
+        {
+          label: "Cut",
+          operations: [
+            {
+              type: "update-object",
+              id: request.ids[0],
+              patch: { clip: "frame" },
+            },
+          ],
+        },
+      ] as never[]),
+    );
+    assert.equal(await picked, true);
+    // A moment after, the window brings it to 500 pixels per inch of its size; this
+    // one says that it can't, and the picture stays as it came.
+    const ppi = () =>
+      cut().filter(([, asked]) => asked.request.kind === "ppi") as Asked[];
+    await until(() => ppi().length === 1);
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        (ppi()[0] as Asked)[1].id,
+        null,
+      ] as never[]),
+    );
+    const onPart = options?.history.document.objects[request.ids[0] as string];
+    assert.equal(onPart?.kind === "image" && onPart.clip, "frame");
+    assert.match(options?.history.steps.at(-1)?.label ?? "", / on Frame$/);
+    // The pictures that the tools show the agent are kept as files of the chat.
+    const kept = options?.keep?.(new Uint8Array([1]), "image/png") ?? "";
+    assert.equal(path.basename(kept), "picture-1.png");
     // An assembly guide as a PDF in the chat, which its card downloads and opens.
     const asked = Date.now();
     const guide =
@@ -2351,6 +2531,21 @@ describe("the chat of the app", () => {
     );
     assert.equal(await call("chat-picture", "/elsewhere/a.png"), null);
     assert.equal(await call("chat-picture", 3), null);
+    // The design as a 3D model for its sheet, and the offer of it in the chat.
+    const model = (await call("model3d")) as { parts: unknown[] };
+    assert.ok(Array.isArray(model.parts));
+    options?.offerModel?.("The box");
+    assert.deepEqual(fake.sent.at(-1), [
+      "chat-event",
+      { type: "model", title: "The box" },
+    ]);
+    const withModel = (await call("chat-log")) as {
+      entries: { type: string; title?: string }[];
+    };
+    assert.deepEqual(withModel.entries.at(-1), {
+      type: "model",
+      title: "The box",
+    });
   });
 
   it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
@@ -2397,6 +2592,10 @@ describe("the chat of the app", () => {
       key: fileKey(bytes),
       thumb: "data:image/jpeg;base64,/9gB",
     });
+    // The tools hear that the user hasn't chosen it yet, and that no slideshow shows
+    // another file.
+    assert.equal(options?.chosen?.(picture), false);
+    assert.equal(options?.chosen?.(path.join(run, "other.png")), null);
     // The window gets the picture whole beside it.
     const shown = (
       fake.sent.at(-1) as [string, { pictures: { url: string }[] }]
@@ -2811,7 +3010,8 @@ describe("the chat of the app", () => {
       options?.preview?.(new Uint8Array([1])),
       new Uint8Array([0xff, 0xd8, 1]),
     );
-    await options?.generate?.("Two badges", 2, []);
+    // One run of Codex that made both, as the stand-in answers each run alike.
+    await options?.generate?.("Two badges", 1, []);
     const chatLog = () => fake.handlers.get("chat-log")?.() as ChatLog;
     const chat = fake.handlers.get("chat");
     const chip = "data:image/png;base64,iVBORw0KGgo=";
@@ -3449,7 +3649,7 @@ describe("the chat of the app", () => {
     assert.ok(!runs[2]?.includes("--resume"));
   });
 
-  it("tells the page how many steps the agent made in its turn, and takes them back", async () => {
+  it("marks the steps of each answer, takes them back as one step, and brings them back", async () => {
     const fake = fakeElectron(false);
     const { agents } = host(recording);
     const spawn = agents.spawn;
@@ -3471,35 +3671,61 @@ describe("the chat of the app", () => {
     await fake.becomeReady();
     const sent: unknown[][] = [];
     const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const history = () => fake.served[0]?.history as History;
+    const steps = history().steps.length;
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+    const { turn } = (sent.at(-1) as unknown[])[1] as { turn: string };
     assert.deepEqual(sent.at(-1), [
       "chat-event",
-      { type: "changes", count: 1 },
+      { type: "changes", turn, count: 1 },
     ]);
-    // A look before the turn shows the layer as it was, and takes nothing back.
+    /** Where the window last heard that each answer stands. */
+    const turns = () =>
+      fake.sent.filter(([channel]) => channel === "turns-changed").at(-1)?.[1];
+    assert.deepEqual(turns(), { [turn]: { done: true, later: 0 } });
+    // A look before the answer shows the layer as it was, and takes nothing back.
     const engrave = (document: unknown) =>
       (document as { layers: { id: string; visible: boolean }[] }).layers.find(
         (layer) => layer.id === "engrave",
       )?.visible;
-    const before = fake.handlers.get("turn-before");
-    assert.equal(engrave(before?.(...([{}, 1] as never[]))), true);
-    assert.equal(engrave(before?.(...([{}, "all"] as never[]))), false);
-    assert.equal(engrave(fake.served[0]?.history.document), false);
-    const undo = fake.handlers.get("undo-turn");
-    assert.equal(undo?.(...([{}, "all"] as never[])), 0);
-    assert.equal(undo?.(...([{}, 1] as never[])), 1);
-    assert.equal(
-      fake.served[0]?.history.document.layers.find(
-        (layer) => layer.id === "engrave",
-      )?.visible,
-      true,
-    );
-    // Each turn counts its own steps, and taking them back stops at those before it.
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    assert.equal(engrave(call("turn-before", turn)), true);
+    assert.equal(engrave(call("turn-before", 1)), false);
+    assert.equal(engrave(history().document), false);
+    // Taken back as one step, which the window hears, and brought back the same way.
+    assert.deepEqual(call("undo-turn", 1), { undone: 0, later: 0 });
+    assert.deepEqual(call("undo-turn", turn), { undone: 1, later: 0 });
+    assert.equal(engrave(history().document), true);
+    assert.deepEqual(turns(), { [turn]: { done: false, next: true } });
+    assert.equal(call("redo-turn", 1), false);
+    assert.equal(call("redo-turn", turn), true);
+    assert.equal(call("redo-turn", turn), false);
+    assert.equal(engrave(history().document), false);
+    assert.deepEqual(turns(), { [turn]: { done: true, later: 0 } });
+    // A step by hand after the answer: asked first, then both go back as one.
+    call("edit", {
+      label: "Show",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { visible: true } },
+      ],
+    });
+    assert.deepEqual(call("undo-turn", turn, false), { undone: 0, later: 1 });
+    assert.equal(history().steps.length, steps + 2);
+    assert.deepEqual(call("undo-turn", turn, true), { undone: 2, later: 0 });
+    assert.equal(history().steps.length, steps);
+    assert.equal(engrave(history().document), true);
+    assert.equal(call("redo-turn", turn), true);
+    assert.equal(history().steps.length, steps + 1);
+    // Each answer has its own steps, by an id of its own.
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-    assert.equal(undo?.(...([{}, 2] as never[])), 1);
+    const next = ((sent.at(-1) as unknown[])[1] as { turn: string }).turn;
+    assert.notEqual(next, turn);
+    assert.deepEqual(call("undo-turn", next), { undone: 1, later: 0 });
+    assert.equal(history().steps.length, steps + 1);
   });
 
-  it("lets a phone keep the steps of the turn, take them back, or look before them", async () => {
+  it("lets a phone keep the steps of an answer, take them back and bring them back, or look before them", async () => {
     const fake = fakeElectron(false);
     const { agents } = host(recording);
     const spawn = agents.spawn;
@@ -3549,16 +3775,16 @@ describe("the chat of the app", () => {
       await reader.cancel();
       return JSON.parse(first.slice(6)).extras;
     };
-    /** What the window last heard of the turn on the phone. */
-    const closed = () =>
-      fake.sent.filter(([channel]) => channel === "turn-closed").at(-1)?.[1];
     const engrave = () =>
       fake.served[0]?.history.document.layers.find(
         (layer) => layer.id === "engrave",
       )?.visible;
+    const act = async (body: unknown) =>
+      (await ask("POST", "/api/act", body)).json();
     try {
       // No turn yet: nothing to keep, take back or look before.
       assert.equal((await extras()).turn, null);
+      assert.deepEqual((await extras()).turns, {});
       // The plate that the window shows, which the phone marks: the agent shows the
       // second of two, each window glides to it, and the phone hears it.
       assert.equal((await extras()).plate, 0);
@@ -3573,66 +3799,65 @@ describe("the chat of the app", () => {
       );
       assert.equal((await extras()).plate, 1);
       assert.equal(fake.served[0]?.shownPlate?.(), 1);
-      assert.deepEqual(
-        await (await ask("POST", "/api/act", { type: "keep" })).json(),
-        {
-          ok: false,
-        },
-      );
+      assert.deepEqual(await act({ type: "keep" }), { ok: false });
       assert.equal((await ask("GET", "/api/before")).status, 404);
       const sent: unknown[][] = [];
       const event = {
         sender: { send: (...args: unknown[]) => sent.push(args) },
       };
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      assert.deepEqual((await extras()).turn, { count: 1 });
+      const { turn } = (sent.at(-1) as unknown[])[1] as { turn: string };
+      assert.deepEqual((await extras()).turn, { turn, count: 1 });
+      assert.deepEqual((await extras()).turns, {
+        [turn]: { done: true, later: 0 },
+      });
       // Before, the layer as it was; the drawing stays as it is.
       const before = await (await ask("GET", "/api/before")).json();
       assert.match(before.svg, /id="engrave"/);
       assert.equal(engrave(), false);
-      // Kept on the phone: the window hears it, and the turn is over.
-      assert.deepEqual(
-        await (await ask("POST", "/api/act", { type: "keep" })).json(),
-        { ok: true },
-      );
-      assert.deepEqual(closed(), { undone: null });
+      // Kept on the phone: the bar closes, the answer can still go back.
+      assert.deepEqual(await act({ type: "keep" }), { ok: true });
       assert.equal((await extras()).turn, null);
       assert.equal(engrave(), false);
-      // Taken back on the phone: the steps go, and the window hears how many.
-      call("edit", {
-        label: "Show",
-        operations: [
-          { type: "update-layer", id: "engrave", patch: { visible: true } },
-        ],
-      });
-      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      assert.equal(engrave(), false);
-      assert.deepEqual(
-        await (await ask("POST", "/api/act", { type: "discard" })).json(),
-        { ok: true },
-      );
-      assert.deepEqual(closed(), { undone: 1 });
+      // Taken back on the phone as one step, and brought back.
+      assert.deepEqual(await act({ type: "undo-answer", turn }), { ok: true });
       assert.equal(engrave(), true);
-      // A step by hand after the turn: nothing of the turn to take back.
-      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      assert.deepEqual((await extras()).turns, {
+        [turn]: { done: false, next: true },
+      });
+      assert.deepEqual(await act({ type: "redo-answer", turn }), { ok: true });
+      assert.deepEqual(await act({ type: "redo-answer", turn }), {
+        ok: false,
+      });
+      assert.equal(engrave(), false);
+      // A step by hand after the answer: the phone asks, then both go back.
       call("edit", {
         label: "Show",
         operations: [
           { type: "update-layer", id: "engrave", patch: { visible: true } },
         ],
       });
-      await ask("POST", "/api/act", { type: "discard" });
-      assert.deepEqual(closed(), { undone: 0 });
-      // Kept in the window: the phone has nothing to decide on.
+      assert.deepEqual(await act({ type: "undo-answer", turn }), {
+        ok: false,
+        later: 1,
+      });
+      assert.deepEqual(await act({ type: "undo-answer", turn, all: true }), {
+        ok: true,
+      });
+      assert.equal(engrave(), true);
+      // The bar of the last answer closes once its steps went back.
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      call("turn-keep");
+      const next = ((sent.at(-1) as unknown[])[1] as { turn: string }).turn;
+      assert.deepEqual((await extras()).turn, { turn: next, count: 1 });
+      assert.deepEqual(await act({ type: "undo-answer", turn: next }), {
+        ok: true,
+      });
       assert.equal((await extras()).turn, null);
-      // Without a turn, the window looks before the steps of the agent of the chat.
-      assert.equal(
-        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
-        true,
-      );
-      call("set-settings", { chatAgent: "codex" });
+      assert.deepEqual(await act({ type: "undo-answer", turn: next }), {
+        ok: false,
+        later: 0,
+      });
+      // The window looks at the drawing as it is for an answer it doesn't know.
       assert.equal(
         (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
         true,
@@ -4130,6 +4355,38 @@ describe("the fonts of the app", () => {
       /couldn't be read/,
     );
   });
+  it("keeps the names of the fonts of the system in its cache for the next start", async () => {
+    const windows = mkdtempSync(path.join(tmpdir(), "promptline-windows-"));
+    mkdirSync(path.join(windows, "Fonts"));
+    writeFileSync(
+      path.join(windows, "Fonts", "inter.woff"),
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-400-normal.woff",
+        ),
+      ),
+    );
+    const cache = path.join(windows, "font-cache.json");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, fontCache: cache },
+      "win32",
+      undefined,
+      fake.mcp,
+      { WINDIR: windows },
+    );
+    await fake.becomeReady();
+    assert.deepEqual(
+      await fake.handlers.get("fonts")?.(...([{ sender: {} }] as never[])),
+      [{ family: "Inter", style: "Regular" }],
+    );
+    const kept = JSON.parse(readFileSync(cache, "utf8"));
+    assert.equal(
+      kept.files[path.join(windows, "Fonts", "inter.woff")].family,
+      "Inter",
+    );
+  });
 });
 
 describe("the project of the app", () => {
@@ -4552,6 +4809,95 @@ describe("the project of the app", () => {
     assert.deepEqual(Object.keys(read.pictures), [picture]);
   });
 
+  it("moves a guide of a temporary folder of before into the app's data, which its old path still reads", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-moved-"));
+    const own = mkdtempSync(path.join(tmpdir(), "promptline-guide-"));
+    const guide = path.join(own, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
+    writeFileSync(
+      path.join(own, "guide.json"),
+      JSON.stringify({
+        title: "Box",
+        language: "de",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [],
+        steps: [{ text: "Steck sie zusammen.", parts: [], pictures: [] }],
+      }),
+    );
+    writeFileSync(
+      path.join(folder, "Box.promptline"),
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [
+          {
+            type: "download",
+            file: guide,
+            name: "Box.pdf",
+            size: 8,
+            guide: true,
+          },
+        ],
+      }),
+    );
+    const chatFiles = path.join(folder, "chat-files");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, chatFiles },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ["/opt/Promptline/promptline", "Box.promptline"],
+      folder,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    for (
+      let wait = 0;
+      wait < 1000 &&
+      (call("chat-log") as { entries: unknown[] }).entries.length === 0;
+      wait += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const moved = path.join(chatFiles, "guides", path.basename(own), "Box.pdf");
+    assert.equal(
+      (call("chat-log") as { entries: { file: string }[] }).entries[0]?.file,
+      moved,
+    );
+    // The temporary folder goes; the guide stays, by its new path and its old one.
+    rmSync(own, { recursive: true });
+    assert.equal(
+      ((await call("guide-read", guide)) as { source: { title: string } })
+        .source.title,
+      "Box",
+    );
+    assert.equal(await call("chat-download", { file: moved }), "cancelled");
+    assert.equal(await call("chat-download", { file: guide }), "cancelled");
+    // The pictures of the tools go into the app's data too.
+    const kept = fake.served[0]?.keep?.(new Uint8Array([1]), "image/png");
+    assert.equal(
+      path.relative(chatFiles, path.dirname(path.dirname(kept as string))),
+      "tool-pictures",
+    );
+  });
+
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
     for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {
@@ -4694,6 +5040,31 @@ describe("the project of the app", () => {
       await fake.handlers.get("project")?.(...([{}] as never[])),
       "Alt",
     );
+    // A WebP comes in as the PNG that the window makes of it.
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const webp = path.join(folder, "Sticker.webp");
+    writeFileSync(
+      webp,
+      Buffer.from(
+        "RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\x01\0\0\x10\0\0\0\0\0\0\0\0",
+        "latin1",
+      ),
+    );
+    const dropped = call(webp);
+    const asked = () => fake.sent.filter(([channel]) => channel === "webp");
+    await until(() => asked().length === 1);
+    const id = (asked()[0]?.[1] as { id: number } | undefined)?.id;
+    fake.ipcListeners.get("webp-answer")?.(
+      ...([
+        { sender: window.webContents },
+        id,
+        encodePng({ width: 2, height: 1, rgba: new Uint8Array(8) }),
+      ] as never[]),
+    );
+    assert.equal(await dropped, true);
+    assert.equal(layers().at(-1)?.name, "Sticker");
   });
 
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {
@@ -5266,6 +5637,12 @@ describe("the phone in the home network", () => {
       assert.equal(
         (await ask(port, "GET", "/api/photo?key=none", { cookie })).status,
         404,
+      );
+      // The design as a 3D model, for the 3D view of the phone.
+      const model = await ask(port, "GET", "/api/model", { cookie });
+      assert.equal(model.status, 200);
+      assert.ok(
+        Array.isArray(((await model.json()) as { parts: unknown[] }).parts),
       );
       // A guide that the chat offers comes to the phone by its link, even without the
       // cookie; once its file is gone, no more.
@@ -6363,6 +6740,380 @@ describe("depth maps in the app", () => {
         /missing\.png that stands in for the picture model isn't there/,
       );
     } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the pictures of the chat in the app", () => {
+  /** A PNG of one pixel, as a picture of the chat and a picture of the drawing. */
+  const PNG = encodePng({
+    width: 2,
+    height: 2,
+    rgba: new Uint8Array(16).fill(200),
+  });
+  const PNG_URL = `data:image/png;base64,${Buffer.from(PNG).toString("base64")}`;
+  /** The mask of the whole picture, in magenta. */
+  const MASK = encodePng({
+    width: 2,
+    height: 2,
+    rgba: new Uint8Array([
+      255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255,
+    ]),
+  });
+  /** A drawing with an engraved picture, which the window makes sharp. */
+  function withPicture(): History {
+    const history = new History(welcomeDocument());
+    history.commit({
+      label: "Add a picture",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: history.document.layers[0]?.id as string,
+          index: 0,
+          object: {
+            id: "photo",
+            kind: "image",
+            name: "Muster",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: "engrave-raster",
+            width: 20,
+            height: 20,
+            src: PNG_URL,
+          },
+        },
+      ],
+    });
+    return history;
+  }
+  /** The app with a file standing in for the picture model, and a codec that makes pictures small. */
+  async function started(environment: Record<string, string>, models?: string) {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+    const standIn = path.join(folder, "drawn.png");
+    writeFileSync(standIn, PNG);
+    const fake = fakeElectron(false);
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      // Anything shorter than a PNG of a pixel isn't a picture.
+      createFromBuffer: (bytes: Uint8Array) => ({
+        isEmpty: () => bytes.length < 8,
+        getSize: () => ({ width: 2, height: 2 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 1]) }),
+      }),
+    };
+    const history = withPicture();
+    startApp(
+      fake.electron,
+      { ...paths, ...(models ? { models } : {}) },
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_PICTURE_STAND_IN: standIn, ...environment },
+    );
+    await fake.becomeReady();
+    const options = fake.served[0] as McpOptions;
+    const handle = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    return { fake, history, options, handle, folder };
+  }
+
+  it("cancels a job of the window, and the chat says so, with how many came", async () => {
+    const { fake, options, handle, folder } = await started({});
+    try {
+      const jobs = options.pictureJobs as NonNullable<
+        McpOptions["pictureJobs"]
+      >;
+      const stopped = (run: { signal: AbortSignal }) =>
+        new Promise<{ why: string }>((resolve) =>
+          run.signal.addEventListener("abort", () =>
+            resolve({ why: "stopped" }),
+          ),
+        );
+      const id = jobs.start(1, stopped);
+      assert.equal(await handle("picture-cancel", id), true);
+      assert.equal(await handle("picture-cancel", id), false);
+      assert.equal(await handle("picture-cancel", 7), false);
+      await jobs.wait(id);
+      const notes = () =>
+        fake.sent
+          .filter(
+            ([channel, event]) =>
+              channel === "chat-event" &&
+              (event as { type: string }).type === "note",
+          )
+          .map(([, event]) => (event as { text: string }).text);
+      assert.deepEqual(notes(), ["Pictures cancelled."]);
+      // One that brought a picture keeps it.
+      const kept = jobs.start(2, (run) => {
+        run.landed([path.join(folder, "drawn.png")]);
+        return stopped(run);
+      });
+      jobs.cancel(kept);
+      await jobs.wait(kept);
+      assert.deepEqual(
+        notes().at(-1),
+        "Pictures cancelled; the 1 that came stay.",
+      );
+      // The style and the background that the user chose under the chat go to the agent.
+      assert.deepEqual(options.pictureDefaults?.(), {
+        style: "",
+        clear: false,
+        module: DEFAULT_SETTINGS.engraveModule,
+      });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the style of the project as the user changes it under the chat, and remakes one spot of a picture", async () => {
+    const { history, options, handle, folder } = await started({});
+    try {
+      const made = (await options.generate?.("a fox", 1, [])) as {
+        files: string[];
+      };
+      const file = made.files[0] as string;
+      const steps = () => history.steps.map((step) => step.label);
+      const style = () => history.document.styleReference;
+      // Another picture of the chat makes it, as one step of the user.
+      assert.equal(await handle("style-reference", { file }), true);
+      assert.equal(steps().at(-1), "Keep the style of the project");
+      assert.deepEqual(history.document.styleReference, {
+        src: "data:image/jpeg;base64,/9gB",
+        prompt: "a fox",
+      });
+      // Off and on again, and taken away.
+      assert.equal(await handle("style-reference", { use: false }), true);
+      assert.equal(style()?.off, true);
+      assert.equal(await handle("style-reference", { use: true }), true);
+      assert.equal(style()?.off, undefined);
+      assert.equal(await handle("style-reference", { remove: true }), true);
+      assert.equal(history.document.styleReference, undefined);
+      assert.deepEqual(steps().slice(-3), [
+        "Turn the style of the project off",
+        "Turn the style of the project on",
+        "Remove the style of the project",
+      ]);
+      // Nothing to change, a file that is none of the chat, or none at all.
+      assert.equal(await handle("style-reference", { use: true }), false);
+      assert.equal(await handle("style-reference", { remove: true }), false);
+      assert.equal(await handle("style-reference", {}), false);
+      assert.equal(await handle("style-reference", undefined), false);
+      assert.equal(
+        await handle("style-reference", { file: path.join(folder, "x.png") }),
+        false,
+      );
+      // A file of the chat that is no picture.
+      const broken = options.keep?.(new Uint8Array([1, 2]), "image/png") ?? "";
+      assert.equal(await handle("style-reference", { file: broken }), false);
+      // One spot remade: a job of the picture model.
+      const asked = (await handle("region-edit", {
+        file,
+        mask: MASK,
+        prompt: " red eyes ",
+      })) as { job: string };
+      assert.match(asked.job, /^pictures-\d+$/);
+      const done = await options.pictureJobs?.wait(asked.job);
+      assert.ok(done && "files" in done);
+      assert.deepEqual(
+        await handle("region-edit", { file, mask: MASK, prompt: "" }),
+        { problem: "mask" },
+      );
+      assert.deepEqual(
+        await handle("region-edit", {
+          file: path.join(folder, "gone.png"),
+          mask: MASK,
+          prompt: "x",
+        }),
+        { problem: "gone" },
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("makes a picture sharp by the inspector's button, the window making it with the model it downloads", async () => {
+    const models = mkdtempSync(path.join(tmpdir(), "promptline-upscale-"));
+    const { fake, history, handle, folder } = await started(
+      {
+        // A model of its own, which the fake network answers with "file".
+        PROMPTLINE_UPSCALE_MODEL_URL: "https://example.com/up.onnx",
+        PROMPTLINE_UPSCALE_MODEL_SHA256: createHash("sha256")
+          .update("file")
+          .digest("hex"),
+      },
+      models,
+    );
+    try {
+      const window = fake.windows[0];
+      assert.ok(window);
+      window.loading = false;
+      type Asked = [string, { id: number; request: Record<string, unknown> }];
+      const asked = () =>
+        fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
+      const answer = (made: boolean) => {
+        const last = asked().at(-1)?.[1];
+        assert.ok(last);
+        fake.ipcListeners.get("geometry-answer")?.(
+          ...([
+            { sender: window.webContents },
+            last.id,
+            made && {
+              label: "Make Muster sharper",
+              operations: [
+                {
+                  type: "update-object",
+                  id: "photo",
+                  patch: { src: PNG_URL },
+                },
+              ],
+            },
+          ] as never[]),
+        );
+      };
+      const making = handle("upscale-picture", { id: "photo", factor: 2.4 });
+      await until(() => asked().length === 1);
+      assert.deepEqual(asked()[0]?.[1].request, {
+        kind: "upscale",
+        ids: ["photo"],
+        factor: 2,
+        method: "model",
+      });
+      answer(true);
+      assert.deepEqual(await making, {
+        id: "photo",
+        factor: 2,
+        method: "model",
+      });
+      assert.equal(history.steps.at(-1)?.label, "Make Muster sharper");
+      assert.equal(history.steps.at(-1)?.author.kind, "user");
+      // The worker gets the model, downloaded once.
+      const bytes = (await handle("upscale-model")) as Uint8Array;
+      assert.equal(new TextDecoder().decode(bytes), "file");
+      // As much as its size needs, where no factor or a wrong one is asked; nothing
+      // where the window made nothing, or no picture is named.
+      const again = handle("upscale-picture", { id: "photo", factor: 9 });
+      await until(() => asked().length === 2);
+      assert.equal(asked()[1]?.[1].request.factor, 4);
+      answer(false);
+      assert.equal(await again, null);
+      assert.equal(await handle("upscale-picture", { id: 3 }), null);
+      assert.equal(await handle("upscale-picture", undefined), null);
+      // Kept at 500 pixels per inch from now on by the button beside its pixels per
+      // inch: one step of the user, and the window brings it there a moment after;
+      // here it can't, and the picture stays as it is.
+      assert.equal(await handle("picture-ppi", "photo"), true);
+      assert.match(history.steps.at(-1)?.label ?? "", /^Bring .+ to 500 PPI$/);
+      assert.equal(history.steps.at(-1)?.author.kind, "user");
+      assert.equal(await handle("picture-ppi", "photo"), false);
+      assert.equal(await handle("picture-ppi", 3), false);
+      await until(() =>
+        asked().some(([, each]) => each.request.kind === "ppi"),
+      );
+      answer(false);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+      rmSync(models, { recursive: true, force: true });
+    }
+  });
+
+  it("gives no model where it doesn't download, or there is no folder for it", async () => {
+    const models = mkdtempSync(path.join(tmpdir(), "promptline-upscale-"));
+    const wrong = await started({}, models);
+    const none = await started({});
+    try {
+      // The real model, which the fake network answers with something else.
+      assert.equal(await wrong.handle("upscale-model"), null);
+      assert.equal(await none.handle("upscale-model"), null);
+    } finally {
+      for (const each of [wrong.folder, none.folder, models]) {
+        rmSync(each, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("takes the style, the cancel and a spot to remake from the phone", async () => {
+    const { fake, history, options, folder } = await started({});
+    const phone = await pairedPhone(fake);
+    try {
+      const made = (await options.generate?.("a fox", 1, [])) as {
+        files: string[];
+      };
+      const key = fileKey(PNG);
+      const act = async (action: unknown) =>
+        (await phone.ask("POST", "/api/act", action)).json();
+      // The style of the list and the clear background, chosen on the phone.
+      assert.deepEqual(
+        await act({ type: "picture-style", style: "woodcut", clear: true }),
+        { ok: true },
+      );
+      const settings = (await fake.handlers.get("settings")?.()) as Settings;
+      assert.equal(settings.pictureStyle, "woodcut");
+      assert.equal(settings.pictureClear, true);
+      // A picture of the slideshow as the style of the project, off and on.
+      assert.deepEqual(await act({ type: "style-reference", key }), {
+        ok: true,
+      });
+      assert.ok(history.document.styleReference);
+      assert.deepEqual(await act({ type: "style-reference", use: false }), {
+        ok: true,
+      });
+      assert.equal(history.document.styleReference?.off, true);
+      assert.deepEqual((await phone.extras()).pictures, {
+        style: "woodcut",
+        clear: true,
+        reference: {
+          src: history.document.styleReference?.src,
+          on: false,
+        },
+      });
+      assert.deepEqual(await act({ type: "style-reference", key: "other" }), {
+        ok: false,
+      });
+      // One spot remade from the phone, with the mask that the finger drew.
+      const mask = Buffer.from(MASK).toString("base64");
+      assert.deepEqual(
+        await act({ type: "region-edit", key, mask, prompt: "red eyes" }),
+        { ok: true },
+      );
+      assert.deepEqual(
+        await act({ type: "region-edit", key: "other", mask, prompt: "x" }),
+        { ok: false, message: "That picture isn't in the chat any more." },
+      );
+      const clearMask = Buffer.from(
+        encodePng({ width: 2, height: 2, rgba: new Uint8Array(16) }),
+      ).toString("base64");
+      assert.deepEqual(
+        await act({ type: "region-edit", key, mask: clearMask, prompt: "x" }),
+        {
+          ok: false,
+          message: "Mark the spot that changes first.",
+        },
+      );
+      // A job cancelled on the phone.
+      const jobs = options.pictureJobs as NonNullable<
+        McpOptions["pictureJobs"]
+      >;
+      const id = jobs.start(
+        1,
+        (run) =>
+          new Promise((resolve) =>
+            run.signal.addEventListener("abort", () =>
+              resolve({ why: "stopped" }),
+            ),
+          ),
+      );
+      // A phone that comes while it runs sees its row.
+      assert.equal((await phone.extras()).jobs?.[0]?.id, id);
+      assert.deepEqual(await act({ type: "cancel-pictures", id }), {
+        ok: true,
+      });
+      assert.deepEqual(await act({ type: "cancel-pictures", id }), {
+        ok: false,
+      });
+      assert.ok(made.files.length === 1);
+    } finally {
+      await phone.quit();
       rmSync(folder, { recursive: true, force: true });
     }
   });

@@ -13,6 +13,8 @@ The check looks at the parts of all layers at once. A part is a group, or an obj
 - **Parts on each other:** parts whose outlines cross, of whatever layers, and a group that lies wholly on another group, as a plate laid on a plate. A hole or an engraving of no group inside a part belongs to the part and is no finding.
 - **Parts too close:** two parts to cut, on any layers that cut, nearer than the least gap of 1 mm, unless one lies in the other. They would burn into each other or break apart between them.
 - **Parts on an area kept free:** anything made that lies on an [area kept free](#areas-kept-free), inside it, around it, or nearer to it than the gap. This is an error.
+- **Webs too thin:** a web of material between two cuts of a part narrower than holds, as between a hole and the edge of the part, or between two holes. The least web is 80 % of the thickness of the material, at least 1.5 mm, and the kerf of the layer besides: 2.55 mm for 3 mm plywood with its kerf of 0.15 mm. The thickness is that of the 3D assembly, else that of the material of the drawing, else 3 mm. Its place is the middle of the narrowest spot. A living hinge, a puzzle, vinyl to weed and a kiss cut are left out, being thin by design, as is a web narrower than the kerf, which the check names as too fine.
+- **Pins that don't fit their holes:** once the parts are placed in 3D (`place_parts`), a hole whose part through it, such as an axle or a pin, is larger than the hole and reaches more than 0.2 mm into the material around it, which doesn't go in or splits the part; or a hole that the part through it fills to less than 85 %, such as a square axle in a round hole, which turns loose or doesn't grip. A slot, in which a part slides by design, is never loose. Its place is the middle of the hole on its plate, with the hole and the part through it.
 
 Every finding has its places: the ids of the objects and the point in mm where they meet. Choosing a finding in the list of the check selects its objects and zooms to its place, with a red ring around it; the next click on the same finding goes on to its next place, and the list stays open, so that the user can step through them. A finding of a layer, such as a hidden layer, opens the layers instead.
 
@@ -24,7 +26,9 @@ A file or a template that the user puts in, an SVG, a DXF or a project of xTool 
 
 The tick beside a finding, **Passt so** ("Leave as it is"), leaves it as it is: the list no longer shows it, and a line under the list counts the findings left so, with **Wieder zeigen** ("Show again") to bring them all back. Each is one step of the history, which undo takes back. The document keeps the keys of the findings left so, at most 5000, and a finding comes back only where it changes: a finding of the same kind between the same parts keeps its key while the parts move.
 
-The agent does the same with `acknowledge_findings`, with the keys that `check_document` and the automatic check name, or with a kind and the objects it concerns; with `restore`, it shows them again. `check_document` lists the findings left so with `accepted`.
+It keeps their places as well, each with its kind: a finding of the same kind found again within 2 mm of a place left so stands too, though its parts are new. So a part that the agent or a tool draws anew where it was, such as the cut lines around a print drawn again, doesn't bring its finding back; moved farther, it does. **Wieder zeigen** takes the places away with the keys.
+
+The agent does the same with `acknowledge_findings`, with the keys that `check_document` and the automatic check name, or with a kind and the objects it concerns, by their places too; with `restore`, it shows them again, with their places. `check_document` lists the findings left so with `accepted`.
 
 ## Areas kept free
 

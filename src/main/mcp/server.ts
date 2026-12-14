@@ -51,12 +51,20 @@ export interface McpOptions {
   readonly said?: ((words: string) => boolean) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
+  /** Whether the user chose a picture of a slideshow, which add_picture and replace_picture ask. */
+  readonly chosen?: ((file: string) => boolean | null) | undefined;
+  /** A picture that a tool showed the agent, kept as a file of the chat: its path. */
+  readonly keep?: Workspace["keep"];
   /** New pictures from Codex for the chat, for generate_pictures. */
   readonly generate?: Workspace["generate"];
   /** Pictures of the chat made small, for the agent to see them. */
   readonly preview?: Workspace["preview"];
   /** The pictures that are made in the background, for generate_pictures and wait_for_pictures. */
   readonly pictureJobs?: Workspace["pictureJobs"];
+  /** What the user chose under the chat for new pictures, for generate_pictures. */
+  readonly pictureDefaults?: Workspace["pictureDefaults"];
+  /** A picture made small as the style reference, for set_style_reference. */
+  readonly styleSmall?: Workspace["styleSmall"];
   /** The rates of the settings, for estimate_price. */
   readonly rates?: Workspace["rates"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
@@ -84,6 +92,8 @@ export interface McpOptions {
   readonly saveXtool?: Workspace["saveXtool"];
   /** An assembly guide as a PDF that the chat offers to download, for make_assembly_guide. */
   readonly offerGuide?: Workspace["offerGuide"];
+  /** The 3D model offered in the chat to turn, for offer_3d_view. */
+  readonly offerModel?: Workspace["offerModel"];
   /** The guides of the chat, for edit_assembly_guide. */
   readonly guides?: Workspace["guides"];
   /** The user's X1, for capture_bed and align_camera. */
@@ -113,6 +123,10 @@ export interface McpOptions {
   readonly depthModel?: Workspace["depthModel"];
   readonly pictureModel?: Workspace["pictureModel"];
   readonly showDepth?: Workspace["showDepth"];
+  /** The model that makes pictures sharp, for upscale_picture. */
+  readonly upscaleModel?: Workspace["upscaleModel"];
+  /** The keeper of the pictures at 500 pixels per inch, which exports wait for. */
+  readonly ppi?: Workspace["ppi"];
   /** The port; 0 takes a free one. */
   readonly port?: number;
 }
@@ -142,6 +156,7 @@ export const INSTRUCTIONS = [
   "Place a PDF or an Illustrator file (.ai) that the user sends with import_pdf, as vectors true to size on a layer for each colour, rather than drawing it again or placing a picture of it; tell the user of the text without outlines that it reports.",
   "Motifs of others, such as characters of games, films and comics, logos and brands: the user decides what they make for themselves. Say once, in one short sentence, that the motif belongs to someone else and suits private use only, then draw it, trace it or generate it with generate_pictures as asked; don't refuse it for that alone. Where the picture model refuses it by its own rules, say so plainly and offer to trace a picture of the motif that the user sends; don't disguise the motif to get past the picture model.",
   "Where the user asks for assembly instructions, make them with make_assembly_guide: name the parts, give each step one plain action with the letters of its parts, and add a picture of the chat to the cover, such as one that generate_pictures made of it, and one or more to every step, one at least of the step itself that no other step shows, such as a 3D picture of the parts so far from show_3d. The chat offers the PDF to download; say that it is there. The 3D pictures of a guide show the piece as the user makes it: every layer shown, with its engravings and pictures, and every part that the laser cuts placed, a part glued on another on it; never hide a layer for them. Leave the design as it is for views, pictures and guides: never hide, move or change anything for them and change it back afterwards, unless the user says so in so many words. Everything that moves in the piece moves in the 3D model, all the way, with set_joints: a lid, the wheels and discs of a lock, a slide or a bolt.",
+  "Once you placed the parts with place_parts or built them, offer the model with offer_3d_view: the user turns it in the chat, in the window and on the phone, takes it apart and moves its joints, without SolidCraft. Say in a sentence what it shows, as its answer says.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   'The length of a word, a name or a line of letters is its width, as one reads along it: "the name 10 cm long" means 100 mm wide. Where a size could mean either side, say in your first sentence which side you took.',
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
@@ -166,7 +181,18 @@ export const PICTURE_INSTRUCTIONS = [
   "Pictures: where generate_pictures makes several, the chat shows them as a slideshow and the user chooses one; don't choose one yourself, and don't place or use any of them before the user chose, unless the user told you to choose, such as \"take the best\". Say that they come in the chat, and end the turn.",
   "A choice comes as a message of the user that names the picture, its number and its file: go on with it at once, with what the user asked the pictures for, and don't ask which one again.",
   "To look at a picture of the chat, a new one, the one chosen or one that the user sent, use show_pictures with its path; don't read its file, which may lie outside your folder, and don't place it on the drawing only to see it.",
+  "Drafts come one by one, each as soon as it is there, and the slideshow grows; the user may cancel a job under the chat, and cancel_pictures cancels one where the user asks. Under the chat the user chooses a style for the laser and Without background, which generate_pictures takes unless you give style or transparent; give them only where the user asks for something else. The format follows place, the part or the picture to start from; give format where the user asks for one. The first picture that the user chooses becomes the style of the project, which later pictures take, so that all of a piece looks alike: style_reference false leaves it out for a picture that should look different, and set_style_reference changes it where the user asks.",
+  "To change one detail of a picture, such as other eyes or a word on a sign, use change_picture_region with the spot as a box, not generate_pictures: the rest stays exactly as it was. Where check_document or the inspector says that a picture is too coarse for its size, offer upscale_picture, which makes it larger and sharp in a few minutes; don't make it larger without the user's word.",
+  "A picture on a part, such as a realistic texture of metal or wood, or a photo on one side of a model: generate_pictures with the part of list_parts in from, which Promptline draws framed as the picture to start from, then, once the user chose, put_picture_on_part with that picture and the part: it lies exactly over the part, cut to its outline, so that nothing of it reaches the parts beside it, and the laser engraves it. Any picture goes onto a part or a closed shape so. The pictures that your tools show you, such as those of render_preview and show_3d, are files of the chat too, by the paths that they name, which generate_pictures takes in from.",
 ].join("\n");
+
+/**
+ * What the agent hears of the pictures of a tool kept as files of the chat: their
+ * paths, which the tools of pictures take as they take those that the user sent.
+ */
+export function keptLine(files: readonly string[]): string {
+  return `${files.length === 1 ? "The picture is" : "The pictures are"} kept as ${files.length === 1 ? "a file" : "files"} of the chat, which generate_pictures takes in from as the picture to start from, and show_pictures, add_picture and put_picture_on_part take as well: ${files.join(", ")}`;
+}
 
 /** A server of MCP with the tools of Promptline, for one client. */
 export function mcpServer(workspace: Workspace): McpServer {
@@ -186,16 +212,28 @@ export function mcpServer(workspace: Workspace): McpServer {
       async (args: Record<string, unknown>) => {
         try {
           const result = await tool.run(workspace, args as never);
-          // A picture goes as an image that the agent sees, with a line about it.
+          // A picture goes as an image that the agent sees, with a line about it, and
+          // as a file of the chat where it is none yet, whose path the agent can give on.
           if (isToolImage(result)) {
+            const pictures = [result, ...(result.more ?? [])];
+            const keep = workspace.keep;
+            const kept =
+              keep && !result.files
+                ? pictures.map((picture) =>
+                    keep(picture.image, picture.type ?? "image/png"),
+                  )
+                : [];
             return {
               content: [
-                ...[result, ...(result.more ?? [])].map((picture) => ({
+                ...pictures.map((picture) => ({
                   type: "image" as const,
                   data: Buffer.from(picture.image).toString("base64"),
                   mimeType: picture.type ?? "image/png",
                 })),
                 { type: "text" as const, text: result.text },
+                ...(kept.length > 0
+                  ? [{ type: "text" as const, text: keptLine(kept) }]
+                  : []),
               ],
             };
           }
@@ -277,9 +315,13 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       attachment: options.attachment,
       said: options.said,
       origin: options.origin,
+      chosen: options.chosen,
+      keep: options.keep,
       generate: options.generate,
       preview: options.preview,
       pictureJobs: options.pictureJobs,
+      pictureDefaults: options.pictureDefaults,
+      styleSmall: options.styleSmall,
       rates: options.rates,
       machines: options.machines,
       modules: options.modules,
@@ -289,6 +331,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       bedView: options.bedView,
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
+      offerModel: options.offerModel,
       guides: options.guides,
       offerFile: options.offerFile,
       openInXtool: options.openInXtool,
@@ -310,6 +353,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       depthModel: options.depthModel,
       pictureModel: options.pictureModel,
       showDepth: options.showDepth,
+      upscaleModel: options.upscaleModel,
+      ppi: options.ppi,
     });
     const transport = new StreamableHTTPServerTransport({
       enableJsonResponse: true,

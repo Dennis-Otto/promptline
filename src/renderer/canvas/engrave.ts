@@ -6,6 +6,7 @@
  */
 
 import { clearedBackground } from "../../shared/document/background.ts";
+import { clipPixels, pictureLoops } from "../../shared/document/clip.ts";
 import {
   type Area,
   compareArea,
@@ -39,6 +40,7 @@ import type {
   Id,
   Picture,
 } from "../../shared/document/model.ts";
+import type { Point } from "../../shared/document/path-data.ts";
 import {
   traceColors,
   traceDrawing,
@@ -54,6 +56,7 @@ import {
   type VectorizeMode,
   vectorized,
 } from "../../shared/document/vectorize.ts";
+import type { Pixels as PicturePixels } from "../../shared/png.ts";
 import type { DepthPixels, EstimateDepth } from "../depth.ts";
 import type { Edit } from "../tools/shapes.ts";
 import type { Dither } from "./ditherer.ts";
@@ -241,6 +244,58 @@ export function clearedPicture(
     ? engravedUrl(kit, cleared.rgba, made.width, made.height)
     : null;
   return cleared && src ? { src, share: cleared.share } : null;
+}
+
+/**
+ * The pixels of a picture as it came, before an engraving, at its own size, in RGBA on
+ * nothing; null where CanvasKit can't read it.
+ */
+export function ownPixels(kit: Kit, picture: Picture): PicturePixels | null {
+  let own = { width: 1, height: 1 };
+  const rgba = picturePixels(
+    kit,
+    picture,
+    (size) => {
+      own = size;
+      return size;
+    },
+    false,
+  );
+  return rgba ? { width: own.width, height: own.height, rgba } : null;
+}
+
+/** Pixels in RGBA as a data URL of PNG; null where CanvasKit can't. */
+export function pixelsUrl(kit: Kit, pixels: PicturePixels): string | null {
+  return engravedUrl(kit, pixels.rgba, pixels.width, pixels.height);
+}
+
+/**
+ * A picture as it came cut to closed outlines in mm on the artboard, filled even-odd,
+ * at its own pixels: clear outside them, as a data URL of PNG, and how many of its
+ * pixels show something still; null where CanvasKit can't, or the picture is flat.
+ */
+export function clippedPicture(
+  kit: Kit,
+  picture: Picture,
+  loops: readonly (readonly Point[])[],
+): { src: string; shown: number } | null {
+  let own = { width: 1, height: 1 };
+  const pixels = picturePixels(
+    kit,
+    picture,
+    (size) => {
+      own = size;
+      return size;
+    },
+    false,
+  );
+  const inPicture = pixels && pictureLoops(picture, loops, own);
+  if (!(pixels && inPicture)) {
+    return null;
+  }
+  const made = clipPixels(pixels, own.width, own.height, inPicture);
+  const src = engravedUrl(kit, made.rgba, own.width, own.height);
+  return src ? { src, shown: made.shown } : null;
 }
 
 /** A size scaled down evenly until it is at most `longest` either way and has at most MAX_RASTER_PIXELS. */
@@ -604,10 +659,14 @@ export const TRACE_PER_MM = 5;
 
 /**
  * The outline of what a picture shows, on the artboard, as path data: traced from its
- * pixels at 5 per mm, at most 4 million of them; null where it shows nothing or
- * CanvasKit can't read it.
+ * pixels at 5 per mm, at most 4 million of them, its outer outline alone, or with its
+ * holes where asked; null where it shows nothing or CanvasKit can't read it.
  */
-export function pictureOutline(kit: Kit, picture: Picture): string | null {
+export function pictureOutline(
+  kit: Kit,
+  picture: Picture,
+  holes = false,
+): string | null {
   let width = Math.max(1, Math.round(picture.width * TRACE_PER_MM));
   let height = Math.max(1, Math.round(picture.height * TRACE_PER_MM));
   const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
@@ -622,6 +681,7 @@ export function pictureOutline(kit: Kit, picture: Picture): string | null {
         picture.width,
         picture.height,
         picture.transform,
+        holes,
       )
     : null;
 }

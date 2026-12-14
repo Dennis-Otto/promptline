@@ -550,6 +550,7 @@ describe("the icons in the chat", () => {
     assert.deepEqual(await call("add_icon", { name: "Herz" }), {
       id: "path-1",
       icon: "heart",
+      plate: 1,
       box: boxReport(boxOfIds(history.document, ["path-1"]) as Bounds),
     });
     assert.deepEqual(asked[0]?.kind === "icon" && asked[0].place, {
@@ -595,6 +596,48 @@ describe("the icons in the chat", () => {
       size: 30,
       layer: "engrave",
     });
+  });
+
+  it("places one by x and y from the corner of the plate shown, or of one by its number or name", async () => {
+    const { history, asked, call } = workspace(icons, 2);
+    const shown = (await call("add_icon", {
+      icon: "heart",
+      x: 10,
+      y: 20,
+      size: 8,
+    })) as { plate: number };
+    assert.equal(shown.plate, 3);
+    assert.deepEqual(asked[0]?.kind === "icon" && asked[0].place, {
+      x: plateLeft(history.document, 2) + 10,
+      y: plateTop(history.document, 2) + 20,
+      size: 8,
+      layer: "engrave",
+    });
+    await call("name_plate", { plate: 2, name: "Deckel" });
+    const named = (await call("add_icon", {
+      icon: "star",
+      plate: "deckel",
+      x: 4,
+      y: 5,
+    })) as { plate: number };
+    assert.equal(named.plate, 2);
+    assert.deepEqual(asked[1]?.kind === "icon" && asked[1].place, {
+      x: plateLeft(history.document, 1) + 4,
+      y: plateTop(history.document, 1) + 5,
+      size: 30,
+      layer: "engrave",
+    });
+    await call("add_icon", { icon: "star", plate: 1 });
+    assert.deepEqual(asked[2]?.kind === "icon" && asked[2].place, {
+      x: 135,
+      y: 85,
+      size: 30,
+      layer: "engrave",
+    });
+    await assert.rejects(
+      call("add_icon", { icon: "star", plate: 9 }),
+      /There is no plate 9/,
+    );
   });
 
   it("says why where no icon fits, the layer is missing or the window is closed", async () => {

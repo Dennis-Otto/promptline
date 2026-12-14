@@ -53,6 +53,18 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+// The 3D view of the phone, three.js with it, a module of its own beside phone.js,
+// which the page loads only when it opens; the window takes the same code as a chunk.
+await build({
+  entryPoints: ["src/renderer/model3d/index.ts"],
+  outfile: "dist/renderer/phone/model3d.js",
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: ["safari16", "chrome110"],
+  minify: true,
+  logLevel: "warning",
+});
 // The worker that engraves the dots of a picture off the page, a script of its own.
 await build({
   entryPoints: ["src/renderer/dither/index.ts"],
@@ -71,6 +83,19 @@ await build({
   format: "iife",
   platform: "browser",
   target: "chrome140",
+  logLevel: "warning",
+});
+// The workers that combine shapes off the page, a script of their own with CanvasKit,
+// which loads its WebAssembly from beside it, as the page does.
+await build({
+  entryPoints: ["src/renderer/combine/index.ts"],
+  outfile: "dist/renderer/combine.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  external: ["fs", "path", "node:module"],
+  alias: { canvaskit: "canvaskit-wasm" },
   logLevel: "warning",
 });
 // The worker that decodes the live video of the X1 and draws it, a script of its own.
@@ -94,6 +119,18 @@ await build({
   platform: "browser",
   target: "chrome140",
   define: { "import.meta.url": "self.location.href" },
+  minify: true,
+  logLevel: "warning",
+});
+// The worker that makes pictures another size and encodes them off the page, for the
+// pictures kept at 500 pixels per inch.
+await build({
+  entryPoints: ["src/renderer/resize/index.ts"],
+  outfile: "dist/renderer/resize-worker.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
   minify: true,
   logLevel: "warning",
 });

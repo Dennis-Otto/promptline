@@ -1,0 +1,3 @@
+### Features
+
+- **The check finds webs too thin and holes that don't fit their pins.** A web of material between two cuts of a part that is too narrow to hold, as a hole too near the edge or two holes too near each other, is now a warning with its place, before it breaks or burns through: the least web is 80 % of the thickness of the material, at least 1.5 mm, and the kerf besides, so 2.55 mm for 3 mm plywood. Once the parts stand in 3D, the check also names a hole smaller than the axle or pin through it, which doesn't go in, and one that it fills only in part, such as a square axle in a round hole, which turns loose. The agent hears of both after its turn, and *Build in SolidCraft (3D)* names the pins too.

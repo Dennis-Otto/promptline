@@ -100,6 +100,7 @@ import {
 } from "../shared/document/bed-shapes.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding, Place } from "../shared/document/check.ts";
+import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
 import type {
@@ -156,7 +157,7 @@ import { type Fits, fitSteps } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
-import type { HistoryList } from "../shared/document/history.ts";
+import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import {
   type Icon,
   type IconGeometry,
@@ -169,6 +170,8 @@ import {
   type CropArea,
   cropArea,
   cropEdit,
+  isWebp,
+  upscaleEdit,
 } from "../shared/document/image.ts";
 import {
   type Inlay,
@@ -225,8 +228,9 @@ import {
   canvasBed,
   isReserved,
   MAX_KERF,
-  plateCorner,
+  plateCornerOf,
   plateNameOf,
+  plateSlot,
   plateSpaces,
   platesSize,
   topOpenLayer,
@@ -258,6 +262,7 @@ import {
   platesOf,
   removePlateEdit,
 } from "../shared/document/plates.ts";
+import { encodedUrl, ppiEdit, ppiPixels } from "../shared/document/ppi.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -267,6 +272,12 @@ import {
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
+import {
+  modelUpscale,
+  sharperUpscale,
+  upscaleFactor,
+} from "../shared/document/sharp-upscale.ts";
+import { sidedNames } from "../shared/document/sides.ts";
 import {
   isSingleLine,
   singleLineFont,
@@ -386,16 +397,19 @@ import {
 import {
   type Compared,
   clearedPicture,
+  clippedPicture,
   compareEngravings,
   croppedPicture,
   depthMade,
   engravePicture,
   engravePictureBy,
+  ownPixels,
   pictureColors,
   pictureDrawing,
   pictureLayers,
   pictureOutline,
   pictureVectorized,
+  pixelsUrl,
   pngOf,
   rasterEdit,
 } from "./canvas/engrave.ts";
@@ -445,8 +459,11 @@ import {
   chatModelOptions,
   type ListedModel,
   pictureModelOptions,
+  pictureStyleOptions,
+  styleMenuHtml,
   workingText,
 } from "./chat-models.ts";
+import { ChatRows } from "./chat-rows.ts";
 import {
   type CheckListState,
   checkListHtml,
@@ -457,6 +474,13 @@ import {
 } from "./check-list.ts";
 import { type CheckWorker, checker } from "./checker.ts";
 import type { CodeValues } from "./code-sheet.ts";
+import {
+  COMBINE_OFF_PAGE,
+  type CombineWorker,
+  combiners,
+  combineWeight,
+  combineWorkers,
+} from "./combiner.ts";
 import {
   type CommandId,
   type FileCommand,
@@ -531,6 +555,7 @@ import {
   ownMachineChange,
   ownMachineField,
   parseMm,
+  plateActionEdit,
   pointHtml,
   type RepeatFields,
   readRepeat,
@@ -552,7 +577,6 @@ import {
   DEVICE_NAMES,
   type DeviceStatuses,
   deviceButtonText,
-  deviceEdit,
   deviceOf,
   followedMaterial,
   forgottenHeights,
@@ -571,6 +595,7 @@ import {
   mosaicRequest,
   mosaicText,
   openingDevice,
+  plateDeviceEdit,
   readThickness,
   type SheetDevice,
   scannedText,
@@ -639,6 +664,8 @@ import {
   type MenuCommand,
   type MenuState,
 } from "./menu.ts";
+import { WINDOW_PIXELS } from "./model3d/controls.ts";
+import type { ModelView } from "./model3d/index.ts";
 import {
   MAX_ORDER_FILE,
   orderFileText,
@@ -655,7 +682,6 @@ import {
   type ChosenSlide,
   canvasColors,
   chatEventHtml,
-  chatLogHtml,
   fileForKey,
   historyForKey,
   jobTime,
@@ -668,11 +694,13 @@ import {
   panelTabStep,
   pendingFilesHtml,
   sidebarWidth,
+  slideshowHtml,
   steerHtml,
   type Tool,
   thoughtHtml,
   toolForKey,
   toolRowHtml,
+  turnStateHtml,
   typesText,
   userMessageHtml,
   writingHtml,
@@ -708,6 +736,9 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import { openRegionPad, type RegionPad } from "./region/index.ts";
+import { regionSheetHtml } from "./region-sheet.ts";
+import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
@@ -733,8 +764,10 @@ import {
 import {
   type BooleanOp,
   booleanEdit,
+  combineLook,
   type Geometry,
   offsetEdit,
+  rebasedCombine,
   strokeEdit,
 } from "./tools/boolean.ts";
 import {
@@ -848,12 +881,14 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import { tileRunner, type UpscaleWorker } from "./upscale-runner.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { type PicturePage, webpAs } from "./webp.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1118,6 +1153,11 @@ addEventListener("unhandledrejection", (event) => {
 });
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+// How the page reads a picture and draws it off the page, to write a WebP again.
+const picturePage: PicturePage = {
+  read: (blob) => createImageBitmap(blob),
+  canvas: (width, height) => new OffscreenCanvas(width, height),
+};
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
   () => new Worker("dither.js") as unknown as DitherWorker,
@@ -1133,6 +1173,18 @@ const estimateDepth = depthEstimator(
   () => new Worker("depth-worker.js") as unknown as DepthWorker,
   () => window.app.depthModel(),
   (why) => console.warn("The worker of depth maps failed:", why),
+);
+// The tiles of pictures made sharp, by a worker of its own with Real-ESRGAN, which the
+// main process downloads once; it gives its memory back a while after the last tile.
+const runTile = tileRunner(
+  () => new Worker("depth-worker.js") as unknown as UpscaleWorker,
+  () => window.app.upscaleModel(),
+  (why) => console.warn("The worker that makes pictures sharp failed:", why),
+);
+// Pictures made another size and encoded off the page, by a worker of its own, for the
+// pictures kept at 500 pixels per inch.
+const resizer = resizeRunner(
+  () => new Worker("resize-worker.js") as unknown as ResizeWorker,
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -1552,14 +1604,14 @@ let platesSeen: number | null = 1;
 /** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
 function wholeArea(shown: Document) {
   const area = shownArea(shown.artboard, canvasBed(shown), bedView.photo);
-  const plates = platesSize(shown.artboard, platesOf(shown));
+  const plates = platesSize(plateSlot(shown), platesOf(shown));
   const right = Math.max(area.x + area.width, plates.width);
   const bottom = Math.max(area.y + area.height, plates.height);
   return { ...area, width: right - area.x, height: bottom - area.y };
 }
 /** Where the plate shown begins on the canvas, its left and top edge in mm: the laser's places on it lie that far away. */
 function plateShownCorner(): readonly [number, number] {
-  return current ? plateCorner(current.artboard, plateShown) : [0, 0];
+  return current ? plateCornerOf(current, plateShown) : [0, 0];
 }
 
 /** A box on the canvas in mm on the plate shown, as the laser takes it; null stays null. */
@@ -1612,9 +1664,11 @@ function showPlates(at: View, shown: Document) {
   }
   const tags = platesOf(shown);
   plateTags.hidden = tags <= 1;
-  const tagKey = `${locale}:${tags}:${JSON.stringify(shown.plateNames ?? [])}`;
+  // The names with the side of each plate of two sides, Plate 1 · front.
+  const tagNames = sidedNames(shown, text("plates.front"), text("plates.back"));
+  const tagKey = `${locale}:${tags}:${JSON.stringify(tagNames ?? [])}`;
   if (plateTags.dataset.shown !== tagKey) {
-    plateTags.innerHTML = plateTagsHtml(tags, locale, shown.plateNames);
+    plateTags.innerHTML = plateTagsHtml(tags, locale, tagNames);
     plateTags.dataset.shown = tagKey;
   }
   const box = canvas.getBoundingClientRect();
@@ -1632,7 +1686,7 @@ function showPlates(at: View, shown: Document) {
       // Whole, in lines over its plate as wide as the plate and the space beside it,
       // so that the names of plates side by side don't overlap.
       (tag.firstElementChild as HTMLElement).style.maxWidth =
-        `${Math.max(96, (shown.artboard.width + plateSpaces(shown.artboard).across) * at.scale * across - 12)}px`;
+        `${Math.max(96, (plateSlot(shown).width + plateSpaces(plateSlot(shown)).across) * at.scale * across - 12)}px`;
     }
   }
 }
@@ -2408,6 +2462,7 @@ function showInspector(shown: Document, selected: readonly string[]) {
       widthOf,
       settings.machines,
       capOf,
+      plateShown,
     ),
     testView(shown, selected, pickedCell, library.materials, locale),
   );
@@ -3145,7 +3200,15 @@ window.app.onDepthProgress((look) => {
     chooseTool("select");
     repaint();
   }
-  showDepthLook(look);
+  // The main process asked for the model; where its tiles failed here, the bar says
+  // that Lanczos made the picture larger.
+  showDepthLook(
+    look.kind === "upscaled" &&
+      look.method === "model" &&
+      look.id === upscaledLocally
+      ? { ...look, method: "local" }
+      : look,
+  );
 });
 // While a nesting searches, the canvas shows each try and says which; the step that
 // follows takes its place. One of the window's button shows nothing in the chat.
@@ -4233,6 +4296,35 @@ function backgroundStep(
     : null;
   return backgroundEdit(shown, id, cleared.src, engraved);
 }
+/**
+ * The step that cuts a picture to the outlines of a part or a shape, engraved again
+ * where it was engraved; null where nothing of it would be left, or CanvasKit can't.
+ */
+function clipStep(
+  shown: Document,
+  request: Extract<GeometryRequest, { kind: "clip" }>,
+): Edit | null {
+  const id = request.ids[0] as string;
+  const picture = shown.objects[id];
+  const clipped =
+    picture?.kind === "image"
+      ? clippedPicture(kit, picture, request.loops)
+      : null;
+  if (!(picture?.kind === "image" && clipped && clipped.shown > 0)) {
+    return null;
+  }
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({ ...rest, src: clipped.src }))(
+          picture,
+        ),
+        picture.raster,
+        machineLines(shown),
+      )
+    : null;
+  return clipEdit(shown, id, request, clipped.src, engraved);
+}
 function cropTo(from: [number, number], to: [number, number]) {
   const picture = current && cropping ? current.objects[cropping] : undefined;
   const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
@@ -4980,9 +5072,90 @@ const findInput = chatTools.querySelector(
   ".chat-find-input",
 ) as HTMLInputElement;
 const findCount = chatTools.querySelector(".chat-find-count") as HTMLElement;
+/**
+ * A place that the search of the chat found: its range in a row drawn, or, in a part
+ * of the chat not drawn yet, the place of its entry in the log, whose part the search
+ * draws as it goes there.
+ */
+interface ChatHit {
+  readonly range: Range | null;
+  readonly entry: number;
+}
 /** The places that the search of the chat found, in their order, and the one shown. */
-let found: Range[] = [];
+let found: ChatHit[] = [];
 let foundAt = -1;
+/**
+ * The rows of the chat as the window draws them from its log: the newest first, the
+ * older ones a block at a time as the user scrolls up (chat-rows.ts), from the place of
+ * the first entry drawn.
+ */
+let chatRows: ChatRows | null = null;
+let drawnFrom = 0;
+/**
+ * The rows that aren't drawn yet, read once the search or the sheet of the pictures
+ * asks for them, in a template, where nothing of them loads or lays out.
+ */
+let undrawn: { rows: ChatRows; list: DocumentFragment } | null = null;
+/** The rows of the chat that aren't drawn yet, the oldest first, each with data-entry. */
+function undrawnRows(): HTMLElement[] {
+  if (!chatRows || drawnFrom === 0) {
+    return [];
+  }
+  if (undrawn?.rows !== chatRows) {
+    const template = document.createElement("template");
+    template.innerHTML = chatRows.html(0, drawnFrom, text);
+    undrawn = { rows: chatRows, list: template.content };
+  }
+  return [...undrawn.list.children].filter(
+    (row): row is HTMLElement =>
+      row instanceof HTMLElement && Number(row.dataset.entry) < drawnFrom,
+  );
+}
+/** Draws the block of the chat before the rows drawn, the row in view staying where it is. */
+function drawOlder() {
+  if (!chatRows || drawnFrom === 0) {
+    return;
+  }
+  const from = chatRows.blockStart(drawnFrom);
+  const anchor = messages.firstElementChild;
+  const top = anchor?.getBoundingClientRect().top ?? 0;
+  messages.insertAdjacentHTML(
+    "afterbegin",
+    chatRows.html(from, drawnFrom, text),
+  );
+  drawnFrom = from;
+  if (anchor) {
+    messages.scrollTop += anchor.getBoundingClientRect().top - top;
+  }
+}
+/** What follows rows drawn: the views whole, the steps of each answer, and the search. */
+function drawn() {
+  showWholeViews();
+  markTurns();
+  if (findInput.value.trim()) {
+    findChat(false, false);
+  }
+}
+/** Draws older blocks while less than a screen of the chat lies above what it shows. */
+function fillChat() {
+  const before = drawnFrom;
+  while (drawnFrom > 0 && messages.scrollTop < messages.clientHeight) {
+    drawOlder();
+  }
+  if (drawnFrom !== before) {
+    drawn();
+  }
+}
+/** The row of the entry at a place of the log, its part of the chat drawn first. */
+function rowOfEntry(at: number): HTMLElement | null {
+  if (drawnFrom > at) {
+    while (drawnFrom > at) {
+      drawOlder();
+    }
+    drawn();
+  }
+  return messages.querySelector<HTMLElement>(`:scope > [data-entry="${at}"]`);
+}
 /**
  * The pieces of text of a row of the chat that its search reads: not those of its
  * buttons, its icons, what it hides, the tempo under an animation, or a thought that
@@ -4990,11 +5163,11 @@ let foundAt = -1;
  */
 function findableText(row: Element): globalThis.Text[] {
   const pieces: globalThis.Text[] = [];
-  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+  const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
       const parent = node.parentElement;
       const left = parent?.closest(
-        "button, svg, select, textarea, [hidden], .slide-files, .gif-tempo, details:not([open]) > :not(summary)",
+        "button, svg, select, textarea, [hidden], .slide-files, .gif-tempo, .turn-state, details:not([open]) > :not(summary)",
       );
       return left && row.contains(left)
         ? NodeFilter.FILTER_REJECT
@@ -5010,10 +5183,16 @@ function findableText(row: Element): globalThis.Text[] {
  * Finds the words of the field in the chat anew, as the chat may have changed: from
  * the newest place, or near the one shown before.
  */
-function findChat(fromNewest: boolean) {
+function findChat(fromNewest: boolean, scroll = true) {
   const query = findInput.value;
-  const ranges: Range[] = [];
+  const hits: ChatHit[] = [];
   if (query.trim()) {
+    // The part of the chat not drawn yet, from its log, then the rows drawn.
+    for (const row of undrawnRows()) {
+      const pieces = findableText(row).map((piece) => piece.data);
+      const entry = Number(row.dataset.entry);
+      hits.push(...findIn(pieces, query).map(() => ({ range: null, entry })));
+    }
     for (const row of messages.children) {
       const pieces = findableText(row);
       for (const place of findIn(
@@ -5029,28 +5208,43 @@ function findChat(fromNewest: boolean) {
           pieces[place.end.part] as globalThis.Text,
           place.end.offset,
         );
-        ranges.push(range);
+        hits.push({ range, entry: -1 });
       }
     }
   }
-  found = ranges;
+  found = hits;
   foundAt =
-    ranges.length === 0
+    hits.length === 0
       ? -1
       : fromNewest
-        ? ranges.length - 1
-        : Math.min(Math.max(foundAt, 0), ranges.length - 1);
-  CSS.highlights.set("chat-find", new Highlight(...ranges));
-  showFound();
+        ? hits.length - 1
+        : Math.min(Math.max(foundAt, 0), hits.length - 1);
+  CSS.highlights.set(
+    "chat-find",
+    new Highlight(...hits.flatMap((hit) => (hit.range ? [hit.range] : []))),
+  );
+  showFound(scroll);
 }
-/** Marks the place shown now and scrolls the chat to it, and says which it is. */
-function showFound() {
+/**
+ * Marks the place shown now and scrolls the chat to it, and says which it is: a place
+ * in a part of the chat not drawn yet draws it first.
+ */
+function showFound(scroll = true) {
   const now = found[foundAt];
-  if (now) {
-    CSS.highlights.set("chat-find-now", new Highlight(now));
-    const box = now.getBoundingClientRect();
-    const frame = messages.getBoundingClientRect();
-    messages.scrollTop += box.top - frame.top - messages.clientHeight / 2;
+  if (now && !now.range && scroll) {
+    const at = foundAt;
+    rowOfEntry(now.entry);
+    foundAt = at;
+    findChat(false);
+    return;
+  }
+  if (now?.range) {
+    CSS.highlights.set("chat-find-now", new Highlight(now.range));
+    if (scroll) {
+      const box = now.range.getBoundingClientRect();
+      const frame = messages.getBoundingClientRect();
+      messages.scrollTop += box.top - frame.top - messages.clientHeight / 2;
+    }
   } else {
     CSS.highlights.delete("chat-find-now");
   }
@@ -5125,9 +5319,15 @@ interface ChatMediaRow {
 let media: ChatMediaRow[] = [];
 /** The picture that the sheet shows large, by its place among the pictures; null for all. */
 let mediaShown: number | null = null;
-/** The pictures and files of the chat, the newest row first, its pictures in their order. */
+/**
+ * The pictures and files of the whole chat, the newest row first, its pictures in their
+ * order: those of the part not drawn yet from its log, whose row is drawn as one is
+ * shown in the chat.
+ */
 function chatMedia(): ChatMediaRow[] {
+  const kinds = ".slideshow, .message.download, .message.views";
   const rows = [
+    ...undrawnRows().filter((row) => row.matches(kinds)),
     ...messages.querySelectorAll<HTMLElement>(
       ":scope > .slideshow, :scope > .message.download, :scope > .message.views",
     ),
@@ -5200,6 +5400,73 @@ function openView(event: Event) {
 }
 messages.addEventListener("click", openView);
 messages.addEventListener("keydown", openView);
+// The 3D model to turn, from its entry in the chat, the button under a view or the
+// command: docs/mcp.md. Its code comes as a chunk of its own the first time it opens,
+// and the view follows the design while it stays open.
+const modelSheet = document.querySelector("#model-sheet") as HTMLDialogElement;
+const modelStage = modelSheet.querySelector(".model3d-stage") as HTMLElement;
+const modelControls = modelSheet.querySelector(
+  ".model3d-controls",
+) as HTMLElement;
+let modelView: ModelView | null = null;
+/** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
+let modelOpening = 0;
+let modelTimer: ReturnType<typeof setTimeout> | undefined;
+async function openModelSheet(title: string) {
+  modelOpening += 1;
+  const mine = modelOpening;
+  (modelSheet.querySelector("#model-title") as HTMLElement).textContent =
+    title || text("model3d.title");
+  modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.loading"))}</p>`;
+  if (!modelSheet.open) {
+    modelSheet.showModal();
+  }
+  try {
+    const [viewer, model] = await Promise.all([
+      import("./model3d/index.ts"),
+      window.app.model3d(),
+    ]);
+    if (mine !== modelOpening || !modelSheet.open) {
+      return;
+    }
+    modelView?.dispose();
+    modelView = viewer.mountModel(modelStage, modelControls, model, {
+      text,
+      locale,
+      touch: false,
+      most: WINDOW_PIXELS,
+    });
+  } catch (error) {
+    if (mine === modelOpening) {
+      modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.failed", { reason: error instanceof Error ? error.message : String(error) }))}</p>`;
+    }
+  }
+}
+modelSheet.addEventListener("close", () => {
+  modelOpening += 1;
+  clearTimeout(modelTimer);
+  modelView?.dispose();
+  modelView = null;
+  modelStage.replaceChildren();
+});
+messages.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    ".model3d-open",
+  );
+  if (button) {
+    void openModelSheet(button.dataset.title ?? "");
+  }
+});
+// The view follows the design as the user or the agent changes it, once it settles.
+window.app.onDocumentChanged(() => {
+  if (!modelView) {
+    return;
+  }
+  clearTimeout(modelTimer);
+  modelTimer = setTimeout(() => {
+    void window.app.model3d().then((model) => modelView?.update(model));
+  }, 150);
+});
 /**
  * The views of the 3D model in the chat whole, as their files are: the chat keeps a small
  * still of each, where an animation moves.
@@ -5306,7 +5573,14 @@ function downloadMedia(button: HTMLButtonElement, item: ChatMedia) {
 function findMedia(entry: ChatMediaRow) {
   mediaSheet.close();
   showPanel("chat");
-  const { row, slide } = entry;
+  const { slide } = entry;
+  // A row of a part of the chat not drawn yet: that part drawn, and its row there.
+  const row = entry.row.isConnected
+    ? entry.row
+    : rowOfEntry(Number(entry.row.dataset.entry));
+  if (!row) {
+    return;
+  }
   // A slideshow folded to the picture chosen keeps it; one open shows this one.
   if (
     row.classList.contains("slideshow") &&
@@ -5843,6 +6117,102 @@ sketchSheet.addEventListener("close", () => {
   sketchPad?.close();
   sketchPad = null;
 });
+// "Change only this" under a chosen picture of the chat: the user marks the spot and
+// says what changes there; a job of the picture model remakes that spot alone, and the
+// rest of the picture stays exactly as it was.
+const regionSheet = document.querySelector(
+  "#region-sheet",
+) as HTMLDialogElement;
+const regionForm = regionSheet.querySelector("form") as HTMLFormElement;
+let regionPad: RegionPad | null = null;
+let regionFile = "";
+async function openRegion(file: string, url: string) {
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+  } catch {
+    return;
+  }
+  regionFile = file;
+  regionForm.innerHTML = regionSheetHtml(text);
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement;
+  const ready = () => {
+    send.disabled = !regionPad || regionPad.empty() || !field.value.trim();
+  };
+  regionPad?.close();
+  regionPad = null;
+  regionPad = openRegionPad(regionForm, {
+    picture: image,
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+    room: {
+      width: Math.min(680, innerWidth - 96),
+      height: Math.max(200, innerHeight - 340),
+    },
+    changed: ready,
+  });
+  field.addEventListener("input", ready);
+  regionSheet.showModal();
+}
+function closeRegion() {
+  regionPad?.close();
+  regionPad = null;
+  regionSheet.close();
+}
+regionForm.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-region="cancel"]')) {
+    closeRegion();
+  }
+});
+regionForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const pad = regionPad;
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement | null;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement | null;
+  const problem = regionForm.querySelector(
+    ".region-problem",
+  ) as HTMLElement | null;
+  if (!(pad && send && field && problem)) {
+    return;
+  }
+  send.disabled = true;
+  const say = (why: string) => {
+    problem.textContent = text(`region.${why}` as MessageKey);
+    problem.hidden = false;
+    send.disabled = false;
+  };
+  void pad.mask().then(async (mask) => {
+    if (!mask) {
+      say("empty");
+      return;
+    }
+    const started = await window.app.regionEdit({
+      file: regionFile,
+      mask,
+      prompt: field.value,
+    });
+    if ("problem" in started) {
+      say(started.problem);
+      return;
+    }
+    closeRegion();
+    showPanel("chat");
+  });
+});
+regionSheet.addEventListener("close", () => {
+  regionPad?.close();
+  regionPad = null;
+});
 input.addEventListener("paste", (event) => {
   const files = event.clipboardData?.files;
   if (files && files.length > 0) {
@@ -5919,16 +6289,32 @@ chatEnd.addEventListener("click", () => {
 // Where the list stood at its last scroll: only a scroll up leaves the end, never a
 // list that got shorter before the event of a scroll to its end came.
 let scrolledTo = 0;
+// Near the top of what is drawn, the older block of the chat comes, once a frame.
+let olderAsked = false;
+function askOlder() {
+  if (olderAsked || drawnFrom === 0) {
+    return;
+  }
+  olderAsked = true;
+  requestAnimationFrame(() => {
+    olderAsked = false;
+    fillChat();
+  });
+}
 messages.addEventListener("scroll", () => {
   pinned = followsEnd(messages, scrolledTo, pinned);
   scrolledTo = messages.scrollTop;
   showToEnd();
+  if (messages.scrollTop < messages.clientHeight) {
+    askOlder();
+  }
 });
 new ResizeObserver(() => {
   if (pinned) {
     messages.scrollTop = messages.scrollHeight;
   }
   showToEnd();
+  askOlder();
 }).observe(messages);
 // The slideshow of new pictures: the arrows, the thumbnails, the arrow keys and the
 // digits show another; Use This One sends it to the agent as the user's choice, and the
@@ -5988,18 +6374,21 @@ function choiceChip(choice: ChosenSlide): ChatChip {
     thumb: choice.thumb,
   };
 }
-/** The newest slideshow that shows the file. */
+/**
+ * The newest slideshow that shows the file: of the rows drawn, else of the part of the
+ * chat not drawn yet, which is drawn then, as a phone may choose from it.
+ */
 function slideshowOf(file: string): HTMLElement | null {
   const shows = [...messages.querySelectorAll<HTMLElement>(".slideshow")];
-  return (
-    shows
-      .reverse()
-      .find((show) =>
-        [
-          ...show.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
-        ].some((each) => each.dataset.path === file),
-      ) ?? null
-  );
+  const shown = shows
+    .reverse()
+    .find((show) =>
+      [...show.querySelectorAll<HTMLElement>(".slide-files [data-path]")].some(
+        (each) => each.dataset.path === file,
+      ),
+    );
+  const older = chatRows?.slideshowWith(file, drawnFrom) ?? -1;
+  return shown ?? (older >= 0 ? rowOfEntry(older) : null);
 }
 /**
  * The user's choice of a picture of a slideshow: the slideshow folds to it, and the
@@ -6419,8 +6808,36 @@ messages.addEventListener("click", (event) => {
       void chooseSlide(file);
       return;
     }
+    // One spot of the picture changed, the rest kept.
+    if (pick.dataset.pick === "region") {
+      void openRegion(file, files[now]?.dataset.url ?? "");
+      return;
+    }
+    // The picture as the style of the project, which new pictures take.
+    if (pick.dataset.pick === "style") {
+      void window.app.styleReference({ file }).then((done) => {
+        if (done) {
+          pick.dataset.done = "";
+          const label = pick.lastChild;
+          if (label) {
+            label.textContent = text("chat.styleReference");
+          }
+        }
+      });
+      return;
+    }
     slideshow.classList.add("picked");
     void window.app.pickPicture(file, pick.dataset.pick === "place");
+  }
+});
+// A job of pictures cancelled from its row: its runs end, and the chat says so.
+messages.addEventListener("click", (event) => {
+  const cancel = (event.target as Element).closest<HTMLButtonElement>(
+    "[data-cancel-job]",
+  );
+  if (cancel?.dataset.cancelJob) {
+    cancel.disabled = true;
+    void window.app.cancelPictures(cancel.dataset.cancelJob);
   }
 });
 messages.addEventListener("keydown", (event) => {
@@ -6558,9 +6975,42 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   if (entry.type === "picture-job") {
     messages.querySelector(`[data-job="${CSS.escape(entry.id)}"]`)?.remove();
   }
+  // The new pictures of a job whose slideshow shows already join it, which grows as
+  // each comes, at the picture that it shows.
+  if (entry.type === "pictures" && entry.job) {
+    const selector = `[data-slides-job="${CSS.escape(entry.job)}"]`;
+    const grown = messages.querySelector<HTMLElement>(selector);
+    if (grown) {
+      const had = [
+        ...grown.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+      ].map((each) => ({
+        path: each.dataset.path ?? "",
+        url: each.dataset.url,
+      }));
+      const at = Number(grown.dataset.index);
+      const focused = grown.contains(document.activeElement);
+      grown.outerHTML = slideshowHtml(
+        [...had, ...entry.pictures],
+        text,
+        undefined,
+        entry.job,
+      );
+      const fresh = messages.querySelector<HTMLElement>(selector);
+      if (fresh) {
+        showSlide(fresh, at);
+        if (focused) {
+          fresh.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
+  }
   const html = chatEventHtml(entry, text);
   if (html) {
     show(html);
+  }
+  if (entry.type === "changes") {
+    markTurns();
   }
 }
 /**
@@ -6581,10 +7031,16 @@ function showPendingChat() {
     return;
   }
   pendingChat = null;
-  messages.innerHTML = chatLogHtml(log.entries, text);
+  // The newest block first, the older ones as the chat is read further up.
+  chatRows = new ChatRows(log.entries);
+  undrawn = null;
+  drawnFrom = chatRows.blockStart(chatRows.count);
+  messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
   showWholeViews();
+  markTurns();
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
+  fillChat();
   // The search goes on in the chat shown now, as the media of its sheet.
   if (findInput.value.trim()) {
     findChat(true);
@@ -6617,27 +7073,45 @@ window.app.onChatEvent((event) => {
     );
   }
 });
-// The steps of the turn kept or taken back on a phone: the row of the chat as if it
-// was clicked here.
-window.app.onTurnClosed(({ undone }) => {
-  showPendingChat();
-  const rows = messages.querySelectorAll<HTMLElement>(".turn-row:not(.done)");
-  const row = rows[rows.length - 1];
-  if (!row) {
-    return;
+// The row under each answer that changed the drawing follows the history: what it
+// offers as its steps are done, taken back, or gone, here or on a phone.
+let turnStates: Readonly<Record<string, TurnState>> = {};
+function markTurns() {
+  for (const row of messages.querySelectorAll<HTMLElement>(
+    ":scope > .turn-row[data-turn]",
+  )) {
+    const state = turnStates[row.dataset.turn as string];
+    const shown = JSON.stringify(state ?? null);
+    const place = row.querySelector(".turn-state");
+    if (place && row.dataset.state !== shown) {
+      row.dataset.state = shown;
+      place.innerHTML = turnStateHtml(state, text);
+    }
   }
-  if (undone === null) {
-    row.remove();
-    return;
-  }
-  row.replaceChildren(
-    Object.assign(document.createElement("span"), {
-      textContent: text("chat.discarded", { count: undone }),
-    }),
-  );
-  row.classList.add("done");
+}
+window.app.onTurnsChanged((turns) => {
+  turnStates = turns;
+  markTurns();
 });
-// While Before is held, the canvas shows the drawing as it was before the turn.
+/**
+ * Takes back the steps of an answer as one step: where steps came after it, once the
+ * user said that they go too.
+ */
+async function undoAnswer(turn: string) {
+  const { undone, later } = await window.app.undoTurn(turn, false);
+  if (
+    undone === 0 &&
+    later > 0 &&
+    (await askPage(
+      text("chat.undoLaterTitle"),
+      text("chat.undoLater", { count: later }),
+      text("chat.undoLaterButton"),
+    ))
+  ) {
+    await window.app.undoTurn(turn, true);
+  }
+}
+// While Before is held, the canvas shows the drawing as taking the answer back would.
 let showingBefore = false;
 messages.addEventListener("pointerdown", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(".before");
@@ -6648,7 +7122,7 @@ messages.addEventListener("pointerdown", (event) => {
   showingBefore = true;
   button.setPointerCapture(event.pointerId);
   button.setAttribute("aria-pressed", "true");
-  void window.app.turnBefore(Number(row.dataset.count)).then((before) => {
+  void window.app.turnBefore(row.dataset.turn ?? "").then((before) => {
     if (showingBefore) {
       draw(before);
     }
@@ -6680,22 +7154,14 @@ messages.addEventListener("click", (event) => {
     });
     return;
   }
-  // The steps of a turn of the agent: kept as they are, or taken back at once.
-  const turnRow = target.closest<HTMLElement>(".turn-row");
-  if (turnRow && target.closest(".keep")) {
-    turnRow.remove();
-    void window.app.turnKeep();
+  // The steps of an answer of the agent taken back as one, or brought back.
+  const turn = target.closest<HTMLElement>(".turn-row")?.dataset.turn;
+  if (turn && target.closest(".undo-answer")) {
+    void undoAnswer(turn);
     return;
   }
-  if (turnRow && target.closest(".discard")) {
-    void window.app.undoTurn(Number(turnRow.dataset.count)).then((undone) => {
-      turnRow.replaceChildren(
-        Object.assign(document.createElement("span"), {
-          textContent: text("chat.discarded", { count: undone }),
-        }),
-      );
-      turnRow.classList.add("done");
-    });
+  if (turn && target.closest(".redo-answer")) {
+    void window.app.redoTurn(turn);
     return;
   }
   // A turn that hangs goes again, or stops.
@@ -8024,6 +8490,9 @@ async function run(command: MenuCommand) {
     case "solidcraft":
       void buildInSolidcraft();
       return;
+    case "model3d":
+      void openModelSheet("");
+      return;
     case "finger-box":
       openBoxSheet();
       return;
@@ -9224,6 +9693,12 @@ inspector.addEventListener("click", (event) => {
       void makeDepth("local");
     } else if (what === "depth:picture-model") {
       void makeDepth("picture-model");
+    } else if (what === "ppi") {
+      // Kept at 500 pixels per inch of its size from now on, as the bar above the
+      // canvas shows while the main process makes it so.
+      const id = stillThere(current, selection)[0] as string;
+      act.setAttribute("disabled", "");
+      void window.app.picturePpi(id);
     } else if (what === "background") {
       // The plain background clear, from the edges inwards; else why not.
       const id = stillThere(current, selection)[0] as string;
@@ -9328,8 +9803,13 @@ inspector.addEventListener("click", (event) => {
         stickerEdit(
           current,
           ids,
-          offsetEdit(current, ids, typed, tracing, (name) =>
-            text("inspector.contourOf", { name }),
+          offsetEdit(
+            current,
+            ids,
+            typed,
+            tracing,
+            (name) => text("inspector.contourOf", { name }),
+            contourHoles(),
           ),
           text("sticker.layer"),
         ),
@@ -9350,6 +9830,7 @@ inspector.addEventListener("click", (event) => {
           what === "contour:in" ? -typed : typed,
           tracing,
           (name) => text("inspector.contourOf", { name }),
+          contourHoles(),
         ),
       );
     } else if (what === "save-machine" || what === "remove-machine") {
@@ -9366,6 +9847,20 @@ inspector.addEventListener("click", (event) => {
       if (change) {
         void keepOwnMachines(change.machines, change.edit);
       }
+    } else if (what.startsWith("plate-")) {
+      // The machine of the plate shown, or its sides; a new back shows its plate.
+      const before = platesOf(current);
+      const front = plateShown;
+      void commit(plateActionEdit(current, plateShown, what)).then((done) => {
+        if (
+          done &&
+          what === "plate-back" &&
+          current &&
+          platesOf(current) > before
+        ) {
+          showPlate(front + 1);
+        }
+      });
     } else {
       void commit(actionEdit(current, what, measure, settings.machines));
     }
@@ -9637,11 +10132,31 @@ const pictureModelSelect = document.querySelector(
 const chatEffortSelect = document.querySelector(
   "#chat-effort",
 ) as HTMLSelectElement;
+const pictureStyleSelect = document.querySelector(
+  "#picture-style",
+) as HTMLSelectElement;
+const pictureClearButton = document.querySelector(
+  "#picture-clear",
+) as HTMLButtonElement;
+const styleReferenceButton = document.querySelector(
+  "#style-reference",
+) as HTMLButtonElement;
+const styleMenu = document.querySelector("#style-menu") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
 function showChatModels() {
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
   chatEffortSelect.innerHTML = chatEffortOptions(settings, locale);
+  // How new pictures come shows only while a picture model makes them.
+  const pictures = settings.pictureModel !== "off";
+  pictureStyleSelect.innerHTML = pictureStyleOptions(settings, locale);
+  pictureStyleSelect.hidden = !pictures;
+  pictureClearButton.hidden = !pictures;
+  pictureClearButton.setAttribute(
+    "aria-pressed",
+    String(settings.pictureClear),
+  );
+  showStyleReference();
   const working = document.querySelector(
     ".working [data-i18n='chat.thinking']",
   ) as HTMLElement | null;
@@ -9658,6 +10173,62 @@ chatModelSelect.addEventListener("change", () => {
 pictureModelSelect.addEventListener("change", () => {
   void window.app.setSettings({ pictureModel: pictureModelSelect.value });
 });
+pictureStyleSelect.addEventListener("change", () => {
+  void window.app.setSettings({ pictureStyle: pictureStyleSelect.value });
+});
+pictureClearButton.addEventListener("click", () => {
+  void window.app.setSettings({ pictureClear: !settings.pictureClear });
+});
+// The style of the project under the chat: its picture small, a click shows what it
+// does, the switch that uses it for new pictures and the button that takes it away.
+function showStyleReference() {
+  const reference = current?.styleReference;
+  styleReferenceButton.hidden = !reference || settings.pictureModel === "off";
+  styleReferenceButton.classList.toggle("off", reference?.off === true);
+  const image = styleReferenceButton.querySelector("img") as HTMLImageElement;
+  if (reference && image.getAttribute("src") !== reference.src) {
+    image.src = reference.src;
+  }
+  if (styleMenu.matches(":popover-open")) {
+    if (reference) {
+      styleMenu.innerHTML = styleMenuHtml(reference, locale);
+    } else {
+      styleMenu.hidePopover();
+    }
+  }
+}
+styleReferenceButton.addEventListener("click", () => {
+  if (styleMenu.matches(":popover-open")) {
+    styleMenu.hidePopover();
+    return;
+  }
+  styleMenu.innerHTML = styleMenuHtml(current?.styleReference, locale);
+  const box = styleReferenceButton.getBoundingClientRect();
+  styleMenu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 268))}px`;
+  styleMenu.style.bottom = `${Math.max(8, innerHeight - box.top + 6)}px`;
+  styleMenu.showPopover();
+});
+styleMenu.addEventListener("toggle", () => {
+  styleReferenceButton.setAttribute(
+    "aria-expanded",
+    String(styleMenu.matches(":popover-open")),
+  );
+});
+styleMenu.addEventListener("change", (event) => {
+  const use = (event.target as Element).closest<HTMLInputElement>(
+    "[data-style-use]",
+  );
+  if (use) {
+    void window.app.styleReference({ use: use.checked });
+  }
+});
+styleMenu.addEventListener("click", (event) => {
+  if ((event.target as Element).closest("[data-style-remove]")) {
+    styleMenu.hidePopover();
+    void window.app.styleReference({ remove: true });
+  }
+});
+window.app.onDocumentChanged(() => queueMicrotask(showStyleReference));
 chatEffortSelect.addEventListener("change", () => {
   void window.app.setSettings({ chatEffort: chatEffortSelect.value });
 });
@@ -10375,7 +10946,7 @@ function showOrderPlates(plates: number) {
   const room = insets();
   glide(
     fitBox(
-      { x: 0, y: 0, ...platesSize(current.artboard, plates) },
+      { x: 0, y: 0, ...platesSize(plateSlot(current), plates) },
       canvas.width,
       canvas.height,
       {
@@ -11270,7 +11841,12 @@ sampleFile.addEventListener("change", async () => {
   if (!(file && material)) {
     return;
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const read = new Uint8Array(await file.arrayBuffer());
+  // A WebP as a PNG, as the main process reads PNG and JPEG.
+  const made = isWebp(read)
+    ? await webpAs(read, "image/png", picturePage)
+    : read;
+  const bytes = typeof made === "string" ? read : made;
   await keepMaterial(window.app.addMaterialSample(material.id, { bytes }));
   showSamples();
 });
@@ -11476,6 +12052,13 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** Whether the contour of a picture cuts its holes too, as the box beside its buttons says; else as a contour goes by default. */
+function contourHoles(): true | undefined {
+  return (
+    inspector.querySelector<HTMLInputElement>('input[data-act="contour:holes"]')
+      ?.checked || undefined
+  );
+}
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
 let spreadCount = "3";
@@ -11609,30 +12192,111 @@ const iconGeometry: IconGeometry = {
   unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
-/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+/** The geometry in which a picture's outline is what it shows, traced from its pixels, with its holes where asked. */
 const tracing: Geometry = {
   ...geometry,
-  outline: (object) =>
+  outline: (object, holes) =>
     object.kind === "image"
-      ? pictureOutline(kit, object)
+      ? pictureOutline(kit, object, holes)
       : geometry.outline(object),
 };
-/** Combines the selection into one path, which becomes the selection. */
+// The shapes of a large combination, outlined and combined by workers off the page,
+// each with CanvasKit of its own, so that the window stays to be used meanwhile.
+const combining = combiners(
+  () => new Worker("combine.js") as unknown as CombineWorker,
+  combineWorkers(navigator.hardwareConcurrency),
+  geometry,
+  (why) => console.warn("A worker that combines shapes failed:", why),
+);
+/**
+ * How often the canvas draws the shapes that a combination has so far, at most, in ms;
+ * shapes that take long to draw wait four times as long as they took, so that the
+ * window spends most of its time on the user.
+ */
+const COMBINE_FRAME = 250;
+/** How often the page tells the main process that a combination is still at work, in ms. */
+const COMBINE_BEAT = 5_000;
+/**
+ * The step that combines shapes into one path: a few small ones at once on the page,
+ * as before; many detailed ones by the workers, while the bar above the canvas, and
+ * for the chat the row of its tool, count the pairs combined, and the canvas shows the
+ * shapes that it has so far. `alive` hears that it is still at work: after each pair,
+ * and every few seconds while a long pair runs. Where nothing comes of it, the canvas
+ * shows the drawing as it was; otherwise the last shapes stay until the step comes.
+ */
+async function combineShown(
+  asked: Document,
+  ids: readonly string[],
+  op: BooleanOp,
+  chat: boolean,
+  alive: () => void = () => {},
+): Promise<Edit | null> {
+  if (combineWeight(asked, ids) < COMBINE_OFF_PAGE) {
+    return booleanEdit(asked, ids, op, geometry);
+  }
+  let next = Number.NEGATIVE_INFINITY;
+  let edit: Edit | null = null;
+  const beat = window.setInterval(alive, COMBINE_BEAT);
+  try {
+    edit = await booleanEdit(asked, ids, op, combining, (made) => {
+      alive();
+      showNestLook(
+        { kind: "combining", document: asked, done: made.done, of: made.total },
+        chat,
+      );
+      const now = performance.now();
+      if (made.done < made.total && now < next) {
+        return;
+      }
+      looking = combineLook(asked, made.order, made.shapes);
+      // The canvas alone: the inspector keeps showing the selection as it is.
+      draw(looking, "sharp");
+      const end = performance.now();
+      next = end + Math.max(COMBINE_FRAME, 4 * (end - now));
+    });
+  } finally {
+    clearInterval(beat);
+    looking = null;
+    showNestLook(null, chat);
+    if (!edit) {
+      repaint();
+    }
+  }
+  return edit;
+}
+/** Whether the window combines shapes now, which a second Combine then leaves be. */
+let combiningShapes = false;
+/**
+ * Combines the selection into one path, which becomes the selection; where the drawing
+ * changed meanwhile, the path goes where the shapes lie now, unless one of them changed.
+ */
 async function combine(op: BooleanOp) {
-  if (!current) {
+  if (!current || combiningShapes) {
     return;
   }
-  const edit = booleanEdit(
-    current,
-    stillThere(current, selection),
-    op,
-    geometry,
-  );
-  const added = edit?.operations.at(-1);
-  if (added?.type === "add-object") {
-    selection = [added.object.id];
+  combiningShapes = true;
+  const start = current;
+  try {
+    const made = await combineShown(
+      start,
+      stillThere(start, selection),
+      op,
+      false,
+    );
+    const edit = made
+      ? rebasedCombine(made, op, start, current ?? start)
+      : null;
+    const added = edit?.operations.at(-1);
+    if (added?.type === "add-object") {
+      selection = [added.object.id];
+    }
+    if (made && !edit) {
+      repaint();
+    }
+    await commit(edit);
+  } finally {
+    combiningShapes = false;
   }
-  await commit(edit);
 }
 
 // The check for the machine, in the status bar: its button counts what to fix, in the
@@ -11733,7 +12397,7 @@ checkList.addEventListener("click", (event) => {
   const accept = target.closest<HTMLElement>("[data-accept]");
   const standing = accept && findings[Number(accept.dataset.accept)];
   if (standing) {
-    void commit(acknowledgeEdit(shown, findingKeys([standing])));
+    void commit(acknowledgeEdit(shown, findingKeys([standing]), [standing]));
     return;
   }
   const button = target.closest<HTMLElement>("[data-finding]");
@@ -12512,8 +13176,8 @@ function layeredStep(asked: Document, id: string, options: LayeredOptions) {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  void answerOf(asked, request).then((answer) =>
-    window.app.answerGeometry(id, answer),
+  void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
+    (answer) => window.app.answerGeometry(id, answer),
   );
 });
 /**
@@ -12547,14 +13211,129 @@ async function depthStep(
     : depthEdit(asked, from, made, text("depth.name", { name: picture.name }));
 }
 
-/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
-async function answerOf(asked: Document, request: GeometryRequest) {
+/** The picture that this window made larger by Lanczos, as the tiles of the model failed. */
+let upscaledLocally: string | null = null;
+
+/**
+ * The step that makes a picture larger and sharp: by the model, tile by tile, as the
+ * bar above the canvas shows, or by Lanczos where the main process has no model;
+ * engraved again where it was engraved. Null where CanvasKit can't read the picture.
+ */
+async function upscaleStep(
+  asked: Document,
+  request: Extract<GeometryRequest, { kind: "upscale" }>,
+): Promise<Edit | null> {
+  const id = request.ids[0] as string;
+  const picture = asked.objects[id];
+  const pixels = picture?.kind === "image" ? ownPixels(kit, picture) : null;
+  if (!(picture?.kind === "image" && pixels)) {
+    return null;
+  }
+  const factor = upscaleFactor(pixels.width, pixels.height, request.factor);
+  if (factor < 2) {
+    return null;
+  }
+  const made =
+    request.method === "model"
+      ? await modelUpscale(pixels, factor, runTile, (done, total) =>
+          showDepthLook({ kind: "upscaling", done, total }),
+        )
+      : null;
+  upscaledLocally = request.method === "model" && !made ? id : null;
+  const larger = made ?? sharperUpscale(pixels, factor);
+  const src = pixelsUrl(kit, larger);
+  if (!src) {
+    return null;
+  }
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({ ...rest, src }))(picture),
+        picture.raster,
+        machineLines(asked),
+      )
+    : null;
+  return upscaleEdit(asked, id, src, engraved);
+}
+/**
+ * What the model made four times larger of the pictures that came last, by the picture
+ * that each came as: a new size of one takes it again at once, without the minutes of
+ * the model. Two at most, as each holds many megabytes.
+ */
+const ppiLarger = new Map<string, Pixels>();
+
+/**
+ * The step that brings a picture to 500 pixels per inch of its size, from the picture
+ * that it came as: by Lanczos where the main process asks it so, or what the model made
+ * of it before; by the model tile by tile where it asks that; as the bar above the
+ * canvas shows. Made another size and encoded in a worker, and engraved again where it
+ * is engraved. Null where CanvasKit can't read the picture.
+ */
+async function ppiStep(
+  asked: Document,
+  request: Extract<GeometryRequest, { kind: "ppi" }>,
+): Promise<Edit | null> {
+  const id = request.ids[0] as string;
+  const picture = asked.objects[id];
+  if (picture?.kind !== "image" || picture.unscaled === undefined) {
+    return null;
+  }
+  const unscaled = picture.unscaled;
+  const { original: _original, ...rest } = picture;
+  const pixels = ownPixels(kit, { ...rest, src: unscaled });
+  if (!pixels) {
+    return null;
+  }
+  const look = (done: number, total: number) =>
+    showDepthLook({ kind: "ppi", name: picture.name, done, total });
+  look(0, 0);
+  const made = await ppiPixels(
+    pixels,
+    { width: request.width, height: request.height },
+    {
+      resize: resizer.resize,
+      run: request.method === "model" ? runTile : undefined,
+      larger: ppiLarger.get(unscaled),
+      progress: look,
+    },
+  );
+  if (made.larger && !ppiLarger.has(unscaled)) {
+    ppiLarger.set(unscaled, made.larger);
+    for (const old of [...ppiLarger.keys()].slice(0, -2)) {
+      ppiLarger.delete(old);
+    }
+  }
+  const encoded = await resizer.encode(made.pixels);
+  if (!encoded) {
+    return null;
+  }
+  const src = encodedUrl(encoded.bytes, encoded.type);
+  const engraved = picture.raster
+    ? engravePicture(kit, { ...rest, src }, picture.raster, machineLines(asked))
+    : null;
+  return ppiEdit(asked, id, src, engraved, made.method === "model");
+}
+
+/**
+ * The step that the chat asked for, computed with CanvasKit, as the inspector does it;
+ * `alive` hears that a long one is still at work.
+ */
+async function answerOf(
+  asked: Document,
+  request: GeometryRequest,
+  alive: () => void = () => {},
+) {
   let edit: Edit | null;
   if (request.kind === "combine") {
-    edit = booleanEdit(asked, request.ids, request.op, geometry);
+    edit = await combineShown(asked, request.ids, request.op, true, alive);
   } else if (request.kind === "contour") {
-    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
-      text("inspector.contourOf", { name }),
+    edit = offsetEdit(
+      asked,
+      request.ids,
+      request.distance,
+      tracing,
+      (name) => text("inspector.contourOf", { name }),
+      request.holes,
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
@@ -12583,6 +13362,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
+  } else if (request.kind === "clip") {
+    edit = clipStep(asked, request);
   } else if (request.kind === "background") {
     edit = backgroundStep(
       asked,
@@ -12609,6 +13390,10 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "depth") {
     edit = await depthStep(asked, request);
+  } else if (request.kind === "upscale") {
+    edit = await upscaleStep(asked, request);
+  } else if (request.kind === "ppi") {
+    edit = await ppiStep(asked, request);
   } else if (request.kind === "inlay") {
     await sheetsLoaded();
     const made = inlayEdit(
@@ -12663,6 +13448,14 @@ window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
       look ? lookOf(documentMaterial(asked)) : null,
       view,
     ),
+  );
+});
+
+// A WebP that came in, which the main process reads not, written again as the PNG or
+// the JPEG that it becomes, as Chromium reads it.
+window.app.onWebp(({ id, bytes, type }) => {
+  void webpAs(bytes, type, picturePage).then((answer) =>
+    window.app.answerWebp(id, answer),
   );
 });
 
@@ -13002,6 +13795,8 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
   menu.popover = "manual";
   const sample =
     chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
+  // The previews drawn, by their fonts, which a list filled again shows at once.
+  const drawn = new Map<string, string>();
   const fill = () => {
     menu.innerHTML = fontMenuHtml(
       {
@@ -13021,31 +13816,49 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
           }
           const place = entry.target as HTMLElement;
           watcher.unobserve(place);
-          void fontFor(place.dataset.preview as string).then((each) => {
+          const family = place.dataset.preview as string;
+          void fontFor(family).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
-            place.innerHTML = fontPreviewSvg(
+            const svg = fontPreviewSvg(
               d,
               d ? measure(d) : null,
-              isSingleLine(place.dataset.preview as string),
+              isSingleLine(family),
             );
+            drawn.set(family, svg);
+            // Into the list as it is now, which the fonts of this computer may have
+            // filled again meanwhile.
+            for (const shown of menu.querySelectorAll<HTMLElement>(
+              "[data-preview]",
+            )) {
+              if (shown.dataset.preview === family) {
+                shown.innerHTML = svg;
+              }
+            }
           });
         }
       },
       { root: menu },
     );
-    for (const place of menu.querySelectorAll("[data-preview]")) {
-      watcher.observe(place);
+    for (const place of menu.querySelectorAll<HTMLElement>("[data-preview]")) {
+      const svg = drawn.get(place.dataset.preview as string);
+      if (svg === undefined) {
+        watcher.observe(place);
+      } else {
+        place.innerHTML = svg;
+      }
     }
   };
   fill();
-  if (systemFamilies === null) {
-    void window.app.fonts().then((found) => {
-      systemFamilies = found.map((each) => each.family);
+  // The fonts of this computer, asked anew each time, as one may have come or gone.
+  void window.app.fonts().then((found) => {
+    const families = found.map((each) => each.family);
+    if (families.join("\n") !== systemFamilies?.join("\n")) {
+      systemFamilies = families;
       if (fontMenu === menu) {
         fill();
       }
-    });
-  }
+    }
+  });
   const box = button.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 328))}px`;
   menu.style.top = `${Math.min(box.bottom + 4, innerHeight - 200)}px`;
@@ -14069,7 +14882,8 @@ async function searchDevices() {
 }
 /** Sets the drawing up for a device, as one step, and shows what it does. */
 function useDevice(device: SheetDevice) {
-  const edit = current ? deviceEdit(current, device) : null;
+  // The plate shown is made on the device; the first, the whole drawing.
+  const edit = current ? plateDeviceEdit(current, plateShown, device) : null;
   if (edit) {
     // The view shows all of the new artboard.
     void commit(edit).then(fitArtboard);
@@ -14622,6 +15436,24 @@ laserForm.addEventListener("click", (event) => {
       "laser.cutting",
       () => window.app.cutter.cut(),
       (cut) => cutText(cut, locale),
+    ).then((cut) => {
+      if (cut) {
+        fitArtboard();
+      }
+    });
+  } else if (action === "cut-print") {
+    // The cut lines around the print on the photo of the X1's bed under the drawing.
+    void laserCall(
+      "laser.cuttingPrint",
+      () => window.app.laser.cutPrint(),
+      (cut) => cutText(cut, locale, "x1"),
+    );
+  } else if (action === "board-cut") {
+    // The scan of the O1's board with its cut lines: the view shows all of the board.
+    void laserCall(
+      "laser.cutting",
+      () => window.app.printer.cut(),
+      (cut) => cutText(cut, locale, "o1"),
     ).then((cut) => {
       if (cut) {
         fitArtboard();
@@ -15331,9 +16163,34 @@ function peelNames(): PeelNames {
   };
 }
 
+/** How long the page shows what a build in SolidCraft did, in ms. */
+const BUILT_SHOWN = 8_000;
+let builtShown: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Shows above the canvas for a while what a build in SolidCraft did, such as "Rebuilt 1
+ * part, kept 3 as built.", which a screen reader says too.
+ */
+function showBuilt(words: string) {
+  let bar = document.querySelector<HTMLElement>("#solid-built");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "solid-built";
+    bar.setAttribute("role", "status");
+    canvas.parentElement?.append(bar);
+  }
+  const shown = bar;
+  shown.textContent = words;
+  shown.hidden = false;
+  clearTimeout(builtShown);
+  builtShown = setTimeout(() => {
+    shown.hidden = true;
+  }, BUILT_SHOWN);
+}
+
 /**
  * The design built in 3D in SolidCraft's window, which the user watches there; the page
- * says only what went wrong: SolidCraft missing, refusing the design, or parts of it.
+ * says what it built, how many parts anew and how many kept as the last build made them,
+ * and what went wrong: SolidCraft missing, refusing the design, or parts of it.
  */
 async function buildInSolidcraft() {
   const built = await window.app.solidcraft();
@@ -15348,7 +16205,10 @@ async function buildInSolidcraft() {
         ? text("solidcraft.missingDetail")
         : built.detail,
     );
-  } else if (built.refused.length > 0 || built.problems.length > 0) {
+    return;
+  }
+  showBuilt(built.summary);
+  if (built.refused.length > 0 || built.problems.length > 0) {
     tell(
       text(
         built.refused.length > 0 ? "solidcraft.failed" : "solidcraft.checked",
@@ -15653,7 +16513,7 @@ function seeInlayPlates(shown: Document) {
         ...whole,
         ...(() => {
           // With the plate that the inserts take after the last.
-          const plates = platesSize(shown.artboard, platesOf(shown) + 1);
+          const plates = platesSize(plateSlot(shown), platesOf(shown) + 1);
           return {
             width: Math.max(whole.x + whole.width, plates.width) - whole.x,
             height: Math.max(whole.y + whole.height, plates.height) - whole.y,

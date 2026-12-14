@@ -6,7 +6,7 @@
  * with a grid of cells that keeps the search to the lines nearby.
  */
 
-import type { Point } from "./bed.ts";
+import { inZone, type Point } from "./bed.ts";
 import type { Id } from "./model.ts";
 
 /** An outline of an object on the artboard: its points in mm and whether it closes. */
@@ -390,6 +390,211 @@ export function narrowSpots(
   return [...found.values()].sort(
     (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
   );
+}
+
+/** A thin web of material between two closed outlines: the objects on either side, its width and its middle. */
+export interface WebSpot {
+  /** The objects of the two outlines, in order; one object twice for two outlines of it. */
+  readonly ids: readonly [Id, Id];
+  /** How wide it is at the narrowest place found, in mm. */
+  readonly width: number;
+  /** The middle of that place. */
+  readonly at: Point;
+}
+
+/** The signed area of a closed outline: more than 0 where it turns from x towards y. */
+function signedArea(points: readonly Point[]): number {
+  let twice = 0;
+  points.forEach(([x, y], at) => {
+    const [nx, ny] = points[(at + 1) % points.length] as Point;
+    twice += x * ny - nx * y;
+  });
+  return twice / 2;
+}
+
+/** The box of an outline: its least and its greatest x and y. */
+type Bounds = readonly [number, number, number, number];
+
+/**
+ * The closed outlines around a point, found by the boxes of their points in a grid of
+ * cells, so that a design of many outlines asks only those nearby.
+ */
+class Around {
+  readonly #cells = new Map<number, number[]>();
+  readonly #boxes: readonly Bounds[];
+  readonly #lines: readonly Line[];
+  readonly #size: number;
+
+  constructor(lines: readonly Line[], size: number) {
+    this.#lines = lines;
+    this.#size = size;
+    this.#boxes = lines.map(({ points }) =>
+      points.reduce<Bounds>(
+        ([x0, y0, x1, y1], [x, y]) => [
+          Math.min(x0, x),
+          Math.min(y0, y),
+          Math.max(x1, x),
+          Math.max(y1, y),
+        ],
+        [Infinity, Infinity, -Infinity, -Infinity],
+      ),
+    );
+    this.#boxes.forEach(([x0, y0, x1, y1], index) => {
+      for (let cx = Math.floor(x0 / size); cx <= x1 / size; cx += 1) {
+        for (let cy = Math.floor(y0 / size); cy <= y1 / size; cy += 1) {
+          const key = cellKey(cx, cy);
+          const cell = this.#cells.get(key);
+          if (cell) {
+            cell.push(index);
+          } else {
+            this.#cells.set(key, [index]);
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * How many of the outlines other than one hold its first point inside them, which
+   * lies in a cell of its own box.
+   */
+  around(line: number): number {
+    const point = (this.#lines[line] as Line).points[0] as Point;
+    const [x, y] = point;
+    const near = this.#cells.get(
+      cellKey(Math.floor(x / this.#size), Math.floor(y / this.#size)),
+    ) as number[];
+    return near.filter((index) => {
+      const [x0, y0, x1, y1] = this.#boxes[index] as Bounds;
+      return (
+        index !== line &&
+        x >= x0 &&
+        x <= x1 &&
+        y >= y0 &&
+        y <= y1 &&
+        inZone([(this.#lines[index] as Line).points], point)
+      );
+    }).length;
+  }
+}
+
+/**
+ * The thin webs of material between closed outlines, narrower than the width: a point of
+ * an outline from which another outline lies nearer than the width across the line, on
+ * the side of the material, as between a hole and the edge of its part or between two
+ * holes. Material lies inside an outline that an even number of others hold, as a part,
+ * and outside one that an odd number hold, as a hole, by the rule of even and odd: a gap
+ * between two parts, or between a part and the edge of the hole that it lies in, is no
+ * web. Where the same outline comes first across, as over a tooth or a finger, the place
+ * is a detail of its part and no web of two outlines either; outlines that touch are left
+ * to the other checks. For each pair of objects the narrowest place found, in the order
+ * of the lines. In plain numbers, as it runs for every point and the segments near it.
+ */
+export function webSpots(lines: readonly Line[], width: number): WebSpot[] {
+  const closed = lines.filter((line) => line.closed && line.points.length > 2);
+  const segments = segmentsOf(closed);
+  const total = segments.reduce(
+    (sum, each) =>
+      sum + Math.hypot(each.to[0] - each.from[0], each.to[1] - each.from[1]),
+    0,
+  );
+  // A point every quarter width along each outline, fewer in a large design.
+  const step = Math.max(width / 4, total / MOST_SAMPLES);
+  const grid = new Grid(segments, Math.max(1, width * 2), width);
+  const ends = new Float64Array(segments.length * 4);
+  segments.forEach(({ from, to }, index) => {
+    ends.set([from[0], from[1], to[0], to[1]], index * 4);
+  });
+  // The side of each outline where its material lies, 1 for its left, -1 for its
+  // right: inside it where an even number of other outlines hold it, else outside.
+  const around = new Around(closed, Math.max(10, width * 4));
+  const sides = closed.map((line, index) => {
+    const inward = around.around(index) % 2 === 0 ? 1 : -1;
+    return signedArea(line.points) > 0 ? inward : -inward;
+  });
+  const square = width * width;
+  const narrowest = new Map<string, WebSpot>();
+  for (const segment of segments) {
+    const [fromX, fromY] = segment.from;
+    const dx = segment.to[0] - fromX;
+    const dy = segment.to[1] - fromY;
+    const length = Math.hypot(dx, dy);
+    const side = sides[segment.line] as number;
+    // The points of the outline a step apart that lie on this segment.
+    for (
+      let index = Math.max(0, Math.ceil((segment.along - step / 2) / step));
+      (index + 0.5) * step < segment.along + length;
+      index += 1
+    ) {
+      const share = ((index + 0.5) * step - segment.along) / length;
+      const x = fromX + dx * share;
+      const y = fromY + dy * share;
+      // The nearest point across on the side of the material, and its segment.
+      let least = square;
+      let nearest = -1;
+      let nearX = 0;
+      let nearY = 0;
+      for (const other of grid.near([x, y])) {
+        const ax = ends[other * 4] as number;
+        const ay = ends[other * 4 + 1] as number;
+        const ex = (ends[other * 4 + 2] as number) - ax;
+        const ey = (ends[other * 4 + 3] as number) - ay;
+        const along = Math.max(
+          0,
+          Math.min(1, ((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey)),
+        );
+        const vx = ax + ex * along - x;
+        const vy = ay + ey * along - y;
+        const distance = vx * vx + vy * vy;
+        const dot = vx * dx + vy * dy;
+        // Only across the line, on the side of the material, as over a web: along it,
+        // as where the line of another object meets it, the points nearby are as near
+        // as they come.
+        if (
+          distance < least &&
+          distance >= SAME * SAME &&
+          (dx * vy - dy * vx) * side > 0 &&
+          dot * dot < 0.25 * distance * length * length
+        ) {
+          least = distance;
+          nearest = other;
+          nearX = x + vx;
+          nearY = y + vy;
+        }
+      }
+      const found = grid.segments[nearest];
+      // Across a narrow place of the same outline lies no web of two.
+      if (found === undefined || found.line === segment.line) {
+        continue;
+      }
+      const ids: [Id, Id] =
+        segment.id <= found.id
+          ? [segment.id, found.id]
+          : [found.id, segment.id];
+      const key = `${ids[0]}\n${ids[1]}`;
+      const distance = Math.sqrt(least);
+      if ((narrowest.get(key)?.width ?? width) > distance) {
+        narrowest.set(key, {
+          ids,
+          width: distance,
+          at: middle([x, y], [nearX, nearY]),
+        });
+      }
+    }
+  }
+  const order = new Map<Id, number>();
+  lines.forEach((line, index) => {
+    if (!order.has(line.id)) {
+      order.set(line.id, index);
+    }
+  });
+  // The first line of either object first.
+  const first = (spot: WebSpot) =>
+    Math.min(
+      order.get(spot.ids[0]) as number,
+      order.get(spot.ids[1]) as number,
+    );
+  return [...narrowest.values()].sort((a, b) => first(a) - first(b));
 }
 
 /** An outline of an object of a part, such as a group, which other parts keep apart from. */

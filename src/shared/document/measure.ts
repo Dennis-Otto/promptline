@@ -9,22 +9,12 @@
 
 import { inZone } from "./bed.ts";
 import { polylines } from "./dxf.ts";
-import {
-  bedPlate,
-  type Document,
-  type DrawObject,
-  IDENTITY,
-  type Id,
-  plateLeft,
-  plateTop,
-  withoutHelpers,
-} from "./model.ts";
-import { plateObjects } from "./plates.ts";
+import { FREE_CELLS, outlinesOfObject, plateGrid } from "./free-place.ts";
+import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
 import { type Named, namedOf, partsOf } from "./refs.ts";
 import {
   type Bounds,
   boundsOf,
-  moved,
   type Outlines,
   outlinesOf,
   type Point,
@@ -33,23 +23,7 @@ import {
 } from "./region.ts";
 
 export type { Bounds };
-
-/** The outlines of an object on the artboard: a picture by its frame. */
-export function outlinesOfObject(object: DrawObject): Outlines {
-  if (object.kind === "image") {
-    const corners: Point[] = [
-      [0, 0],
-      [object.width, 0],
-      [object.width, object.height],
-      [0, object.height],
-    ];
-    return {
-      loops: [corners.map((corner) => moved(object.transform, corner))],
-      lines: [],
-    };
-  }
-  return outlinesOf(object);
-}
+export { FREE_CELLS, outlinesOfObject };
 
 /** The outlines of objects together. */
 function outlinesOfObjects(objects: readonly DrawObject[]): Outlines {
@@ -472,9 +446,6 @@ export interface Free extends Bounds {
   readonly share: number;
 }
 
-/** Into how many cells the longer side of a plate is cut, to find its empty rectangle. */
-export const FREE_CELLS = 400;
-
 /**
  * The largest empty rectangle of a plate, upright, that nothing drawn there takes, and
  * on the plate of the bed within the zone of the material where it has one: the rest
@@ -486,115 +457,11 @@ export function freeRectangle(
   plate: number,
   cells = FREE_CELLS,
 ): Free | null {
-  const view = withoutHelpers(document);
-  const { width, height } = document.artboard;
-  const left = plateLeft(document, plate);
-  const top = plateTop(document, plate);
-  const cell = Math.max(width, height) / cells;
-  const columns = Math.ceil(width / cell);
-  const rows = Math.ceil(height / cell);
-  const taken = new Uint8Array(columns * rows);
-  const mark = (x: number, y: number) => {
-    const column = Math.floor((x - left) / cell);
-    const row = Math.floor((y - top) / cell);
-    if (column >= 0 && column < columns && row >= 0 && row < rows) {
-      taken[row * columns + column] = 1;
-    }
-  };
-  // Off the material, where the photo of the bed lies under the plate.
-  const zone = plate === bedPlate(document) ? document.bed?.zone : undefined;
-  if (zone) {
-    for (let row = 0; row < rows; row += 1) {
-      for (let column = 0; column < columns; column += 1) {
-        if (!inZone(zone, [(column + 0.5) * cell, (row + 0.5) * cell])) {
-          taken[row * columns + column] = 1;
-        }
-      }
-    }
-  }
-  for (const id of plateObjects(view, plate)) {
-    const outlines = outlinesOfObject(view.objects[id] as DrawObject);
-    // Each line, cell by cell along it.
-    for (const [from, to] of segmentsOf(outlines)) {
-      const steps = Math.max(
-        1,
-        Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / (cell / 2)),
-      );
-      for (let step = 0; step <= steps; step += 1) {
-        const share = step / steps;
-        mark(
-          from[0] + (to[0] - from[0]) * share,
-          from[1] + (to[1] - from[1]) * share,
-        );
-      }
-    }
-    // What each closed outline holds, row by row through the middles of the cells.
-    for (const loop of outlines.loops) {
-      for (let row = 0; row < rows; row += 1) {
-        const y = top + (row + 0.5) * cell;
-        const crossings: number[] = [];
-        loop.forEach((from, at) => {
-          const to = loop[(at + 1) % loop.length] as Point;
-          if (from[1] <= y !== to[1] <= y) {
-            crossings.push(
-              from[0] + ((y - from[1]) * (to[0] - from[0])) / (to[1] - from[1]),
-            );
-          }
-        });
-        crossings.sort((one, two) => one - two);
-        for (let at = 0; at + 1 < crossings.length; at += 2) {
-          const start = Math.max(
-            0,
-            Math.ceil(((crossings[at] as number) - left) / cell - 0.5),
-          );
-          const end = Math.min(
-            columns - 1,
-            Math.floor(((crossings[at + 1] as number) - left) / cell - 0.5),
-          );
-          for (let column = start; column <= end; column += 1) {
-            taken[row * columns + column] = 1;
-          }
-        }
-      }
-    }
-  }
-  // The largest rectangle under the free cells above each row, by a stack.
-  const heights = new Array<number>(columns).fill(0);
-  let best = { area: 0, row: 0, from: 0, to: 0, height: 0 };
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      heights[column] = taken[row * columns + column]
-        ? 0
-        : (heights[column] as number) + 1;
-    }
-    const stack: number[] = [];
-    for (let column = 0; column <= columns; column += 1) {
-      const here = column === columns ? 0 : (heights[column] as number);
-      while (
-        stack.length > 0 &&
-        (heights[stack.at(-1) as number] as number) >= here
-      ) {
-        const tall = heights[stack.pop() as number] as number;
-        const from = stack.length === 0 ? 0 : (stack.at(-1) as number) + 1;
-        const area = tall * (column - from);
-        if (area > best.area) {
-          best = { area, row, from, to: column, height: tall };
-        }
-      }
-      stack.push(column);
-    }
-  }
-  if (best.area === 0) {
+  const free = plateGrid(document, plate, cells).largest();
+  if (!free) {
     return null;
   }
-  const x = left + best.from * cell;
-  const y = top + (best.row - best.height + 1) * cell;
-  const free = {
-    x,
-    y,
-    width: Math.min(left + width, left + best.to * cell) - x,
-    height: Math.min(top + height, top + (best.row + 1) * cell) - y,
-  };
+  const { width, height } = document.artboard;
   return {
     plate,
     ...free,

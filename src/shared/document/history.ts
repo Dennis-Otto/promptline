@@ -30,6 +30,18 @@ export interface Transaction {
 export interface Step {
   readonly transaction: Transaction;
   readonly inverses: readonly Operation[];
+  /**
+   * What the step led to after it, which extend added, such as a picture brought to
+   * 500 pixels per inch of the size that the step gave it: undone and done with it.
+   */
+  readonly more?: readonly Operation[];
+}
+
+/** All that a step does: its own operations, then what it led to. */
+function allOf(step: Step): readonly Operation[] {
+  return step.more
+    ? [...step.transaction.operations, ...step.more]
+    : step.transaction.operations;
 }
 
 /**
@@ -76,6 +88,18 @@ export function leavesNothing(operations: readonly Operation[]): boolean {
   return added.size > 0 && removed.size === added.size;
 }
 
+/**
+ * Where the steps of an answer of the agent stand in the history: done, with how many
+ * steps of others came after its first, which go back with it; or taken back, and
+ * whether redo brings it back next.
+ */
+export type TurnState =
+  | { readonly done: true; readonly later: number }
+  | { readonly done: false; readonly next: boolean };
+
+/** The name of the one step that an answer taken back as a whole becomes. */
+export const TURN_LABEL = "Changes of the answer";
+
 /** All that a history holds, parked while the window works on another document. */
 export interface HistoryState {
   readonly document: Document;
@@ -92,6 +116,8 @@ export class History {
   readonly #undone: Step[] = [];
   #checkpoints: Checkpoint[] = [];
   #revision = 0;
+  /** The answer of the agent that made each step, by its id, where one did. */
+  readonly #turns = new WeakMap<Transaction, string>();
   /**
    * The changes that each step brings with it after the moves of the objects that
    * follow, such as the outlines of the texts along a curve, which take a font: the
@@ -104,6 +130,12 @@ export class History {
    * solver of the constraints.
    */
   relink: ((document: Document) => Operation[]) | null = null;
+  /**
+   * Hears of each step committed, by the step as the history keeps it, but of no undo,
+   * redo or reset: the main process sets it, to bring the pictures that a step made
+   * another size to 500 pixels per inch again.
+   */
+  committed: ((step: Transaction) => void) | null = null;
 
   constructor(document: Document) {
     this.#document = document;
@@ -277,32 +309,64 @@ export class History {
     const { document, inverses } = applied;
     this.#document = document;
     const newest = this.#done.at(-1);
+    let made: Transaction | null;
     if (
       transaction.joins !== undefined &&
       newest?.transaction.joins === transaction.joins &&
       this.#undone.length === 0
     ) {
       // One step with the newest: its operations then these, undone the other way round.
-      const joined = [...newest.transaction.operations, ...operations];
+      const joined = [...allOf(newest), ...operations];
       if (leavesNothing(joined)) {
         // A step that takes away all that it added, as a text written and emptied
         // again, is no step: undo never takes back what nobody sees.
         this.#done.pop();
+        made = null;
       } else {
+        made = { ...newest.transaction, operations: joined };
         this.#done[this.#done.length - 1] = {
-          transaction: { ...newest.transaction, operations: joined },
+          transaction: made,
           inverses: [...inverses, ...newest.inverses],
         };
       }
     } else {
-      this.#done.push({
-        transaction: { ...transaction, operations },
-        inverses,
-      });
+      made = { ...transaction, operations };
+      this.#done.push({ transaction: made, inverses });
     }
     this.#undone.length = 0;
     this.#revision += 1;
+    if (made) {
+      this.committed?.(made);
+    }
     return document;
+  }
+
+  /**
+   * Adds what a step led to after it, as though the step had made it too, such as a
+   * picture brought to 500 pixels per inch of the size that the step gave it: undo
+   * takes it back with the step, and redo brings it back with it. The step keeps its
+   * label, its author, its answer and its place. Only for the newest step done, while
+   * nothing is undone; whether it did. Throws the DocumentError of an operation that
+   * is refused, and changes nothing then.
+   */
+  extend(step: Transaction, operations: readonly Operation[]): boolean {
+    const newest = this.#done.at(-1);
+    if (
+      newest?.transaction !== step ||
+      this.#undone.length > 0 ||
+      operations.length === 0
+    ) {
+      return false;
+    }
+    const applied = applyAll(this.#document, operations);
+    this.#document = applied.document;
+    this.#done[this.#done.length - 1] = {
+      transaction: step,
+      inverses: [...applied.inverses, ...newest.inverses],
+      more: [...(newest.more ?? []), ...operations],
+    };
+    this.#revision += 1;
+    return true;
   }
 
   /**
@@ -325,7 +389,7 @@ export class History {
           transaction: {
             label,
             author: first.transaction.author,
-            operations: run.flatMap((step) => step.transaction.operations),
+            operations: run.flatMap(allOf),
           },
           inverses: [...run].reverse().flatMap((step) => step.inverses),
         });
@@ -382,39 +446,99 @@ export class History {
     return step.transaction.label;
   }
 
-  /**
-   * Takes back the newest steps of an agent, at most a count of them, as long as the
-   * newest step is one of that agent, so that a step of the user in between stays;
-   * how many it took back.
-   */
-  undoAgent(count: number, client: string): number {
-    let undone = 0;
-    while (undone < count) {
-      const author = this.#done.at(-1)?.transaction.author;
-      if (author?.kind !== "agent" || author.client !== client) {
-        break;
-      }
-      this.undo();
-      undone += 1;
+  /** Marks steps as those of an answer of the agent, by its id, which undoTurn takes back. */
+  markTurn(turn: string, steps: readonly Transaction[]): void {
+    for (const step of steps) {
+      this.#turns.set(step, turn);
     }
-    return undone;
+  }
+
+  /** The place of the first step done of an answer; -1 where none is done. */
+  #firstOf(turn: string): number {
+    return this.#done.findIndex(
+      (step) => this.#turns.get(step.transaction) === turn,
+    );
   }
 
   /**
-   * The document as it was before the newest steps of an agent, at most a count of
-   * them and only while they are its, as undoAgent would leave it, without taking any
-   * step back: for a look at what the turn changed.
+   * Takes back the steps of an answer of the agent as one step, which redo brings back
+   * as one, with every step that came after its first: those of the user or of a later
+   * answer, which can't stay without them. How many steps went into it; none where no
+   * step of the answer is done.
    */
-  beforeAgent(count: number, client: string): Document {
+  undoTurn(turn: string): number {
+    const first = this.#firstOf(turn);
+    if (first < 0) {
+      return 0;
+    }
+    const steps = this.#done.splice(first);
+    const transaction: Transaction = {
+      label: TURN_LABEL,
+      author: (steps[0] as Step).transaction.author,
+      operations: steps.flatMap(allOf),
+    };
+    this.#turns.set(transaction, turn);
+    // Their operations in the order they were made, undone the other way round.
+    this.#done.push({
+      transaction,
+      inverses: [...steps].reverse().flatMap((step) => step.inverses),
+    });
+    this.undo();
+    return steps.length;
+  }
+
+  /** Brings back an answer taken back, where redo would bring it next; whether it did. */
+  redoTurn(turn: string): boolean {
+    const next = this.#undone.at(-1);
+    return (
+      next !== undefined &&
+      this.#turns.get(next.transaction) === turn &&
+      this.redo() !== null
+    );
+  }
+
+  /**
+   * The document as undoTurn would leave it, without taking any step back: for a look
+   * at what the answer changed. The document as it is where no step of it is done.
+   */
+  beforeTurn(turn: string): Document {
+    const first = this.#firstOf(turn);
     let document = this.#document;
-    for (const step of [...this.#done].reverse().slice(0, count)) {
-      const author = step.transaction.author;
-      if (author.kind !== "agent" || author.client !== client) {
-        break;
-      }
+    for (const step of first < 0 ? [] : this.#done.slice(first).reverse()) {
       document = applyAll(document, step.inverses).document;
     }
     return document;
+  }
+
+  /** Where each answer of the agent with steps in the history stands, by its id. */
+  turns(): Readonly<Record<string, TurnState>> {
+    const states: Record<string, TurnState> = {};
+    const next = this.#undone.at(-1);
+    for (const step of this.#undone) {
+      const turn = this.#turns.get(step.transaction);
+      if (turn !== undefined) {
+        states[turn] = { done: false, next: step === next };
+      }
+    }
+    // An answer of which some step is done can be taken back, with the steps after it.
+    const firsts = new Map<string, number>();
+    const own = new Map<string, number>();
+    this.#done.forEach((step, at) => {
+      const turn = this.#turns.get(step.transaction);
+      if (turn !== undefined) {
+        if (!firsts.has(turn)) {
+          firsts.set(turn, at);
+        }
+        own.set(turn, (own.get(turn) ?? 0) + 1);
+      }
+    });
+    for (const [turn, first] of firsts) {
+      states[turn] = {
+        done: true,
+        later: this.#done.length - first - (own.get(turn) as number),
+      };
+    }
+    return states;
   }
 
   /** Applies the step that undo took back last; its label, or null without one. */
@@ -423,10 +547,7 @@ export class History {
     if (!step) {
       return null;
     }
-    const { document, inverses } = applyAll(
-      this.#document,
-      step.transaction.operations,
-    );
+    const { document, inverses } = applyAll(this.#document, allOf(step));
     this.#document = document;
     this.#done.push({ transaction: step.transaction, inverses });
     this.#revision += 1;

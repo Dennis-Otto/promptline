@@ -215,6 +215,76 @@ export function fakeLink(
   return { link, asked, names };
 }
 
+/** A tab of the fake SolidCraft with tabs: its id, its file once saved, whether changed since, whether in front. */
+export interface FakeTab {
+  readonly document_id: string;
+  path: string | null;
+  dirty: boolean;
+  active: boolean;
+}
+
+/**
+ * A link to SolidCraft that keeps its tabs as SolidCraft does: file.new opens a new tab
+ * in front, document.activate brings one to the front, document.close closes one,
+ * file.save gives the tab in front its file and marks it saved, and document.list lists
+ * them all. An answer given for one of these comes after what the tabs do, and gives
+ * the reply or throws; the others come from those given, as fakeLink takes them. A test
+ * marks a tab changed by the user itself.
+ */
+export function tabbedLink(answers: Readonly<Record<string, Answer>> = {}) {
+  const tabs: FakeTab[] = [];
+  let opened = 0;
+  const front = () => tabs.find((tab) => tab.active);
+  const own: Record<string, Answer> = {
+    "document.list": () => ({
+      documents: tabs.map((tab) => ({ ...tab })),
+    }),
+    "file.new": () => {
+      for (const tab of tabs) {
+        tab.active = false;
+      }
+      opened += 1;
+      tabs.push({
+        document_id: `tab-${opened}`,
+        path: null,
+        dirty: false,
+        active: true,
+      });
+      return {};
+    },
+    "document.activate": (args) => {
+      for (const tab of tabs) {
+        tab.active = tab.document_id === args.document_id;
+      }
+      return {};
+    },
+    "document.close": (args) => {
+      tabs.splice(
+        tabs.findIndex((tab) => tab.document_id === args.document_id),
+        1,
+      );
+      return {};
+    },
+    "file.save": (args) => {
+      const tab = front() as FakeTab;
+      tab.path = args.path as string;
+      tab.dirty = false;
+      return {};
+    },
+  };
+  const handled: Record<string, Answer> = { ...own };
+  for (const [key, answer] of Object.entries(answers)) {
+    const tabbed = own[key];
+    handled[key] = tabbed
+      ? async (args) => {
+          await tabbed(args);
+          return answer(args);
+        }
+      : answer;
+  }
+  return { ...fakeLink(handled), tabs };
+}
+
 /** A picture of the fake codec: its size and its pixels, blue, green, red and alpha. */
 export class FakeImage implements ViewImage {
   readonly width: number;

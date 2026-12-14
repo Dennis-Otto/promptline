@@ -694,6 +694,20 @@ describe("the tools of the chat", () => {
       holders: { keptFree: boolean }[];
     };
     assert.ok(after.holders.every(({ keptFree }) => keptFree));
+    // set_bed_photo answers in short, with how many were found and kept free.
+    assert.deepEqual(
+      (await call(workspace, "set_bed_photo", { kept: true })) as unknown as {
+        pieces: number;
+        holders: number;
+        keptFree: number;
+      },
+      {
+        ...((await call(workspace, "set_bed_photo", {})) as object),
+        pieces: 1,
+        holders: 3,
+        keptFree: 3,
+      },
+    );
     const outlined = (await call(workspace, "outline_pieces")) as unknown as {
       ids: string[];
     };
@@ -705,6 +719,16 @@ describe("the tools of the chat", () => {
     await assert.rejects(
       async () => call(workspace, "outline_pieces", { pieces: [2] }),
       /2 is no number of a piece/,
+    );
+    // Onto a layer by its name, as the panel of the layers shows it.
+    const top = history.document.layers.at(-1) as { id: string; name: string };
+    const named = (await call(workspace, "outline_pieces", {
+      layer: ` ${top.name.toUpperCase()} `,
+    })) as unknown as { ids: string[] };
+    assert.ok(
+      history.document.layers
+        .find((layer) => layer.id === top.id)
+        ?.objects.includes(named.ids[0] as string),
     );
   });
 

@@ -11,6 +11,7 @@ import {
   type Piece,
   zoneOf,
 } from "../src/shared/camera/material.ts";
+import { inZone } from "../src/shared/document/bed.ts";
 import {
   bedPhoto,
   CLAMP,
@@ -209,6 +210,53 @@ describe("the grain of the material", () => {
       ).pieces[0]?.loops.length;
     assert.equal(loopsWith(3), 2);
     assert.equal(loopsWith(0.5), 1);
+  });
+});
+
+describe("print and knots on the material", () => {
+  it("are the material's own, while a hole, a burn, a holder and what a scan clears are not", () => {
+    // A board of poplar with a knot, a red and a blue print, a black burn, a hole that
+    // shows the honeycomb, and a light green magnet on it.
+    const board = rectangle(40, 30, 200, 150);
+    const hole = disc(170, 140, 8);
+    const photo = bedPhoto(300, 220, [
+      { shape: (x, y) => board(x, y) && !hole(x, y), colour: POPLAR },
+      { shape: disc(80, 70, 6), colour: [125, 80, 45] },
+      { shape: rectangle(120, 60, 30, 10), colour: [200, 40, 40] },
+      { shape: disc(170, 70, 5), colour: [40, 60, 190] },
+      { shape: disc(80, 140, 6), colour: [40, 32, 24] },
+      { shape: disc(120, 140, 9), colour: [235, 250, 190] },
+      { shape: disc(210, 100, 5), colour: [200, 40, 40] },
+    ]);
+    // Where a scan clears the bare mat: the last red disc, which the photo doesn't show.
+    for (let at = 0; at < photo.data.length; at += 4) {
+      const pixel = at / 4;
+      const [x, y] = [
+        ((pixel % photo.width) + 0.5) / PHOTO_SCALE,
+        (Math.floor(pixel / photo.width) + 0.5) / PHOTO_SCALE,
+      ];
+      if (disc(210, 100, 5)(x, y)) {
+        photo.data[at + 3] = 0;
+      }
+    }
+    const found = materialOf(photo, PHOTO_SCALE);
+    assert.deepEqual(byLeft(found.pieces), [[40, 30, 200, 150]]);
+    assert.equal(found.holders.length, 1);
+    // Its outline, the burn, the hole, the magnet and what the scan cleared.
+    assert.equal(found.pieces[0]?.loops.length, 5);
+    const zone = zoneOf(found.mask);
+    for (const [point, inside] of [
+      [[80, 70], true],
+      [[135, 65], true],
+      [[170, 70], true],
+      [[80, 140], false],
+      [[170, 140], false],
+      [[120, 140], false],
+      [[210, 100], false],
+      [[60, 50], true],
+    ] as const) {
+      assert.equal(inZone(zone, point), inside, `${point}`);
+    }
   });
 });
 

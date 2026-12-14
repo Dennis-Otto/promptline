@@ -46,7 +46,7 @@ jobs:
           # parent, onto which the fix bot commits.
           fetch-depth: 2
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -54,12 +54,12 @@ jobs:
         run: npm ci --ignore-scripts
       # uv compiles the lock files of pip-compile again for the step Lock files match
       # their sources. A project without one needs it not.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: hashFiles('**/requirements*.txt') != ''
         timeout-minutes: 5
         with:
           # renovate: datasource=pypi depName=uv
-          version: "0.13.10"
+          version: "0.13.13"
       # An Electron app: the step App of the checks starts it in Electron, which needs
       # a screen, the virtual one of xvfb, and its sandbox, which the AppArmor of Ubuntu
       # 24.04 keeps from the namespaces of an unprivileged user unless it lets them.

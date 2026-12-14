@@ -437,6 +437,126 @@ describe("the findings that stand", () => {
     assert.ok(!("check" in all));
   });
 
+  it("stand by their places too, where their objects are drawn anew", () => {
+    const [outside] = checkDocument(document);
+    const edit = acknowledgeEdit(
+      document,
+      ["outside:out"],
+      [outside as Finding],
+    );
+    const after = applyAll(document, edit?.operations ?? []).document;
+    assert.deepEqual(after.check, {
+      accepted: ["outside:out"],
+      places: [{ kind: "outside", x: 200, y: 20 }],
+    });
+    // A tool draws the line anew, with another id, in the same place or a little off.
+    const redrawn = (by: number) =>
+      applyAll(after, [
+        { type: "remove-object", id: "out" },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: rect("again", 190 + by, 10, 20, 20),
+        },
+      ]).document;
+    assert.deepEqual(
+      checkReport(redrawn(1.5)).accepted.map((finding) => finding.ids),
+      [["again"]],
+    );
+    assert.deepEqual(
+      checkReport(redrawn(1.5)).findings.map((finding) => finding.ids),
+      [["over"]],
+    );
+    // Moved farther than the tolerance, or a finding of another kind there, it shows.
+    assert.deepEqual(
+      checkReport(redrawn(3)).findings.map((finding) => finding.ids),
+      [["again", "over"]],
+    );
+    // A place that stands already is kept once; another key at the same place adds none.
+    const twice = acknowledgeEdit(
+      after,
+      ["outside:over"],
+      [
+        ...checkReport(after).findings,
+        {
+          ...(outside as Finding),
+          places: [{ key: "outside:over", ids: ["over"], x: 200.5, y: 20 }],
+        },
+      ],
+    );
+    assert.deepEqual(
+      applyAll(after, twice?.operations ?? []).document.check?.places,
+      [
+        { kind: "outside", x: 200, y: 20 },
+        { kind: "outside", x: 205, y: 60 },
+      ],
+    );
+    // A place of no point, as of an object on a hidden layer, can't stand by it.
+    assert.deepEqual(
+      applyAll(
+        document,
+        acknowledgeEdit(
+          document,
+          ["hidden:out"],
+          [
+            {
+              kind: "hidden",
+              severity: "info",
+              ids: ["out"],
+              places: [{ key: "hidden:out", ids: ["out"] }],
+            },
+          ],
+        )?.operations ?? [],
+      ).document.check,
+      { accepted: ["hidden:out"] },
+    );
+    // The key of an object that went stays out, but its place stands.
+    assert.deepEqual(
+      applyAll(
+        document,
+        acknowledgeEdit(
+          document,
+          ["outside:gone"],
+          [
+            {
+              kind: "outside",
+              severity: "error",
+              ids: ["gone"],
+              places: [{ key: "outside:gone", ids: ["gone"], x: 5, y: 6 }],
+            },
+          ],
+        )?.operations ?? [],
+      ).document.check,
+      { places: [{ kind: "outside", x: 5, y: 6 }] },
+    );
+    // Shown again by its key, its place goes too, and the object drawn anew shows.
+    const report = checkReport(redrawn(1));
+    const shown = restoreEdit(redrawn(1), ["outside:again"], report.accepted);
+    const back = applyAll(redrawn(1), shown?.operations ?? []).document;
+    // The key of the object that went stays until the next finding is let stand.
+    assert.deepEqual(back.check, { accepted: ["outside:out"] });
+    assert.deepEqual(
+      checkReport(back).findings.map((finding) => finding.ids),
+      [["again", "over"]],
+    );
+    // Without the findings, a key alone takes no place away; all of them take all.
+    assert.equal(restoreEdit(redrawn(1), ["outside:again"]), null);
+    assert.equal(
+      applyAll(redrawn(1), restoreEdit(redrawn(1))?.operations ?? []).document
+        .check,
+      undefined,
+    );
+    // The key of a finding gone, with its place left, keeps the place.
+    const kept = applyAll(
+      after,
+      restoreEdit(after, ["outside:out"])?.operations ?? [],
+    ).document;
+    assert.deepEqual(kept.check, {
+      places: [{ kind: "outside", x: 200, y: 20 }],
+    });
+  });
+
   it("come with a file as it is put in, and stay in its project file", () => {
     const empty = createDocument({ width: 200, height: 200 });
     const cutting = applyAll(empty, [
@@ -602,6 +722,10 @@ describe("the findings that stand", () => {
   it("are lists of keys that a file can't spoil", () => {
     assert.equal(checkMarksProblem({}), null);
     assert.equal(checkMarksProblem({ accepted: ["a:b"], source: [] }), null);
+    assert.equal(
+      checkMarksProblem({ places: [{ kind: "off-material", x: 1, y: -2 }] }),
+      null,
+    );
     for (const wrong of [
       null,
       "keys",
@@ -610,6 +734,19 @@ describe("the findings that stand", () => {
       { source: [7] },
       { accepted: ["x".repeat(401)] },
       { accepted: Array.from({ length: MAX_CHECK_MARKS + 1 }, () => "a:b") },
+      { places: "here" },
+      { places: [null] },
+      { places: [{ kind: "", x: 1, y: 2 }] },
+      { places: [{ kind: "x".repeat(41), x: 1, y: 2 }] },
+      { places: [{ kind: "outside", x: Number.NaN, y: 2 }] },
+      { places: [{ kind: "outside", x: 1 }] },
+      {
+        places: Array.from({ length: MAX_CHECK_MARKS + 1 }, () => ({
+          kind: "outside",
+          x: 1,
+          y: 2,
+        })),
+      },
     ]) {
       assert.match(checkMarksProblem(wrong) as string, /lists of at most/);
     }
@@ -711,6 +848,7 @@ describe("the check of an agent's work", () => {
         said({ kind: "crossing" }),
         said({ kind: "too-fine", size: 0.1 }),
         said({ kind: "tiny" }),
+        said({ kind: "off-blank" }),
         said({
           kind: "reserved",
           size: 1,
@@ -732,6 +870,7 @@ describe("the check of an agent's work", () => {
         "- gone cross each other as parts to cut, so that both come out in pieces [k]",
         "- gone has a detail or a gap narrower than 0.1 mm, which the laser burns away [k]",
         "- gone is a part smaller than 0.5 mm, which the laser doesn't cut cleanly [k]",
+        "- gone lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over [k]",
         "- far (far) lies on the area kept free gone, or nearer to it than 1 mm [k]",
         "- gone lie on each other: the parts overlap [k]",
         "- far (far) and gone lie nearer than 1 mm to each other, too close to cut apart at 1, 2 mm [k]",
@@ -1094,6 +1233,11 @@ describe("the tools of the check", () => {
       keys: ["too-close:pair+right"],
     });
     assert.equal(space.history.document.check?.accepted?.length, 1);
+    // By its place too, where the pair lies nearest.
+    assert.deepEqual(
+      space.history.document.check?.places?.map((place) => place.kind),
+      ["too-close"],
+    );
     // Already let stand, it makes no step.
     const steps = space.history.steps.length;
     call("acknowledge_findings", { keys: ["too-close:pair+right"] });
@@ -1110,6 +1254,8 @@ describe("the tools of the check", () => {
       call("acknowledge_findings", { restore: true, ids: ["pair"] }),
       { restored: true, keys: ["too-close:pair+right"] },
     );
+    // Its place went with it.
+    assert.equal(space.history.document.check?.places, undefined);
     assert.deepEqual(call("acknowledge_findings", { restore: true }), {
       restored: false,
       keys: [],

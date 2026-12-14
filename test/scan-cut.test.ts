@@ -406,7 +406,7 @@ describe("cutting around the print from the window and the chat", () => {
     await assert.rejects(run(space(c1(false)), {}), /No C1 is paired/);
     await assert.rejects(
       run(space(c1(true)), { fetch: false }),
-      /no scan of the C1 under it/,
+      /no photo or scan under it/,
     );
   });
 

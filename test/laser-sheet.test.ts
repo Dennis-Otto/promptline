@@ -598,7 +598,8 @@ describe("the sheet of the X1", () => {
     assert.doesNotMatch(plain, /name="shown"|remove-photo/);
     // What the X1 does, as a calm list of buttons in the order a user goes: the photo,
     // the photo with its height, the design onto the material, the height, the detail
-    // photo, the alignment. Each has its tooltip and its "?", no paragraph of text.
+    // photo, the cut around the print on the photo under the drawing, the alignment.
+    // Each has its tooltip and its "?", no paragraph of text.
     assert.deepEqual(
       [
         ...html.matchAll(
@@ -612,6 +613,7 @@ describe("the sheet of the X1", () => {
         "Place on Material",
         "Measure Height",
         "Detail Photo (Close Camera)",
+        "Cut around print",
         "Align the camera",
       ],
     );

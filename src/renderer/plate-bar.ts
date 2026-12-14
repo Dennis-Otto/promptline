@@ -8,13 +8,23 @@
  * corner, which a click makes the plate shown and a double click names too. As plain functions, so that the tests run them without a page.
  */
 import { spokenTime } from "../shared/document/job.ts";
-import { type Document, MAX_PLATE_NAME } from "../shared/document/model.ts";
+import { isO1, MACHINES } from "../shared/document/machines.ts";
+import {
+  type Document,
+  MAX_PLATE_NAME,
+  plateArtboard,
+} from "../shared/document/model.ts";
 import {
   type PlateSummary,
   plateLeft,
   plateTop,
 } from "../shared/document/plates.ts";
-import { type Locale, plateTitle, textOf } from "../shared/i18n.ts";
+import {
+  type Locale,
+  type MessageKey,
+  plateTitle,
+  textOf,
+} from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 
 /** What lies on a plate, in words: how many parts and how long, or that it is empty. */
@@ -43,9 +53,24 @@ export function plateBarHtml(
   if (plates.length <= 1) {
     return add;
   }
+  // The machine of each plate where they differ, and the side of a plate of two sides.
+  const machines = new Set(plates.map((plate) => plate.machine ?? ""));
   const buttons = plates.map((plate) => {
     const name = plateTitle(text, plate.at, plate.name);
-    const what = plateWhat(plate, locale);
+    const machine = MACHINES.find((each) => each.id === plate.machine);
+    const what = [
+      plateWhat(plate, locale),
+      ...(machines.size > 1 && machine
+        ? [
+            isO1(machine.id)
+              ? text(`machine.${machine.id}` as MessageKey)
+              : machine.name.replace(/^xTool /, ""),
+          ]
+        : []),
+      ...(plate.side
+        ? [text(plate.side === "front" ? "plates.front" : "plates.back")]
+        : []),
+    ].join(" · ");
     const hint = text("plates.show", { at: plate.at + 1, what });
     const button = `<button type="button" class="plate" data-plate="${plate.at}" aria-pressed="${plate.at === shown}" title="${escapeHtml(hint)}"><b>${escapeHtml(name)}</b><span>${escapeHtml(what)}</span></button>`;
     const remove =
@@ -132,7 +157,7 @@ export function plateBox(
   return {
     x: plateLeft(document, at),
     y: plateTop(document, at),
-    width: document.artboard.width,
-    height: document.artboard.height,
+    width: plateArtboard(document, at).width,
+    height: plateArtboard(document, at).height,
   };
 }

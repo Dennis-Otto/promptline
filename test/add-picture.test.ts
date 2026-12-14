@@ -139,11 +139,15 @@ describe("a picture that an agent places", () => {
     );
   });
 
-  it("is only one that the chat sent, a PNG or a JPEG of at most 20 MB", () => {
+  it("is only one that the chat sent, a PNG, a JPEG or a WebP of at most 20 MB", () => {
     const { call } = placing({
       [baby]: pngBytes(10, 10),
       "/chat/1/notes.txt": new TextEncoder().encode("hello"),
       "/chat/1/huge.png": new Uint8Array(MAX_PICTURE + 1),
+      // A WebP that the window couldn't make a PNG or a JPEG as it came.
+      "/chat/1/sticker.webp": new Uint8Array(
+        Buffer.from("RIFF\0\0\0\0WEBPVP8L"),
+      ),
     });
     assert.throws(
       () => call({ file: "C:/Users/someone/secret.png", x: 0, y: 0 }),
@@ -151,7 +155,11 @@ describe("a picture that an agent places", () => {
     );
     assert.throws(
       () => call({ file: "/chat/1/notes.txt", x: 0, y: 0 }),
-      /Only a PNG or a JPEG/,
+      /^DocumentError: Only a PNG, a JPEG or a WebP can be placed\.$/,
+    );
+    assert.throws(
+      () => call({ file: "/chat/1/sticker.webp", x: 0, y: 0 }),
+      /^DocumentError: This WebP stayed a WebP: .* Ask the user to send it again, or as a PNG or a JPEG\.$/,
     );
     assert.throws(
       () => call({ file: "/chat/1/huge.png", x: 0, y: 0 }),
@@ -197,7 +205,12 @@ describe("pictures that Codex makes for the agent", () => {
         prompt: "a cartoon",
         from: [placed.id, "Baby", baby],
       }),
-      { files: ["/codex/a.png"] },
+      {
+        files: ["/codex/a.png"],
+        shape: "square",
+        transparent: false,
+        styleReference: false,
+      },
     );
     assert.deepEqual(asked, [
       {
@@ -210,10 +223,11 @@ describe("pictures that Codex makes for the agent", () => {
         ],
       },
     ]);
+    // A shape is drawn by the window as a picture of a part, which this client lacks.
     await assert.rejects(
       async () =>
         run(generating, "generate_pictures", { prompt: "x", from: ["Frame"] }),
-      /Frame is no picture/,
+      /draws the part as a picture/,
     );
     await assert.rejects(
       async () =>
@@ -305,7 +319,12 @@ describe("pictures that Codex makes for the agent", () => {
     const plain = (await run(failing, "generate_pictures", {
       prompt: "x",
     })) as Record<string, unknown>;
-    assert.deepEqual(plain, { job: "pictures-2" });
+    assert.deepEqual(plain, {
+      job: "pictures-2",
+      shape: "square",
+      transparent: false,
+      styleReference: false,
+    });
     await assert.rejects(
       async () => run(failing, "wait_for_pictures", { job: "pictures-2" }),
       /Codex made no picture: not signed in/,
@@ -596,6 +615,73 @@ describe("pictures that Codex makes for the agent", () => {
     ]) {
       assert.equal(entryFrom({ type: "picture", src }), null);
     }
+  });
+});
+
+describe("a new picture that the user didn't choose", () => {
+  const baby = "/chat/1/Baby.png";
+  const draft = "/codex/draft-2.png";
+  /** A slideshow shows the draft, not chosen; the user wrote "nimm das zweite Bild". */
+  const choosing = (chosen: boolean | null) => {
+    const { space } = placing({
+      [baby]: pngBytes(300, 400),
+      [draft]: pngBytes(200, 100),
+    });
+    const workspace: Workspace = {
+      ...space,
+      chosen: (file) => (file === draft ? chosen : null),
+      said: (words) => "nimm das zweite bild".includes(words.toLowerCase()),
+    };
+    const run = (name: string, args: Record<string, unknown>) =>
+      (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number]).run(
+        workspace,
+        args as never,
+      ) as Promise<{ id: string; width: number; height: number }>;
+    return { workspace, run };
+  };
+
+  it("is placed by no tool, unless the user named it in the chat", async () => {
+    const { workspace, run } = choosing(false);
+    assert.throws(
+      () => run("add_picture", { file: draft, x: 0, y: 0 }),
+      /The user hasn't chosen this picture: .*Use This One/,
+    );
+    assert.throws(
+      () => run("add_picture", { file: draft, x: 0, y: 0, said: "the best" }),
+      /The user didn't write "the best" in the chat/,
+    );
+    const named = await run("add_picture", {
+      file: draft,
+      x: 0,
+      y: 0,
+      said: "Nimm das zweite",
+    });
+    assert.equal(workspace.history.document.objects[named.id]?.kind, "image");
+    // A picture that the user sent, which no slideshow shows, goes as ever.
+    const own = await run("add_picture", { file: baby, x: 0, y: 0 });
+    await assert.rejects(
+      async () => run("replace_picture", { id: own.id, file: draft }),
+      /The user hasn't chosen this picture/,
+    );
+    assert.deepEqual(
+      await run("replace_picture", {
+        id: own.id,
+        file: draft,
+        said: "das zweite Bild",
+      }),
+      { id: own.id, width: 30, height: 15 },
+    );
+  });
+
+  it("goes once the user chose it with Use This One", async () => {
+    const { workspace, run } = choosing(true);
+    const placed = await run("add_picture", { file: draft, x: 0, y: 0 });
+    assert.equal(workspace.history.document.objects[placed.id]?.kind, "image");
+    const own = await run("add_picture", { file: baby, x: 0, y: 0 });
+    assert.equal(
+      (await run("replace_picture", { id: own.id, file: draft })).id,
+      own.id,
+    );
   });
 });
 

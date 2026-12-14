@@ -17,11 +17,11 @@ import {
   type Id,
   type Picture,
   type Process,
-  plateCorner,
+  plateCornerOf,
   platesOf,
 } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
-import { plateObjects } from "../document/plates.ts";
+import { plateObjects } from "../document/plate-objects.ts";
 import type { Bounds } from "../document/region.ts";
 import { elementOf, gradientElement, svgNumber } from "../document/svg.ts";
 import type { SolidPart } from "./parts.ts";
@@ -106,7 +106,7 @@ export function backArea(
   part: SolidPart,
   back: BackSide,
 ): FaceArea {
-  const [left, top] = plateCorner(document.artboard, back.plate).map(
+  const [left, top] = plateCornerOf(document, back.plate).map(
     (edge, axis) => edge + (back.at[axis] as number),
   ) as [number, number];
   return {
@@ -248,8 +248,35 @@ export function faceMarks(document: Document, face: FaceArea): MarkRun[] {
 }
 
 /**
+ * What lies on a face as one SVG of its box, from the bottom up as the canvas draws it,
+ * its pictures inside it: a browser draws them there, as Promptline's own 3D view lays
+ * the marks on the face, which SolidCraft doesn't. Null for a face without marks.
+ */
+export function faceSvg(document: Document, face: FaceArea): string | null {
+  const elements: string[] = [];
+  const defs: string[] = [];
+  for (const { object, process } of plateMarks(document, face.plate)) {
+    if (!lies(object, face.outline)) {
+      continue;
+    }
+    const gradientId = `gradient-${defs.length + 1}`;
+    const gradient = gradientElement(object, gradientId);
+    const element = elementOf(object, process, gradient ? gradientId : null);
+    if (element) {
+      if (gradient) {
+        defs.push(gradient);
+      }
+      elements.push(element);
+    }
+  }
+  return elements.length > 0 ? boxSvg(face.box, defs, elements.join("")) : null;
+}
+
+/**
  * The marks that lie on no part: on no face that the laser worked on, and on no back
- * that a placed part takes from another plate. Each with its plate, counted from 0.
+ * that a placed part takes from another plate. Each with its plate, counted from 0. A
+ * print that lies on no part is a print of its own, as the O1 prints a sheet or the C1
+ * cuts round a sticker, not a mark gone astray.
  */
 export function looseMarks(
   document: Document,
@@ -271,6 +298,10 @@ export function looseMarks(
   return Array.from({ length: platesOf(document) }, (_, plate) => ({
     plate,
     ids: plateMarks(document, plate)
+      .filter(
+        ({ object, process }) =>
+          (object.process ?? process) !== "print-and-cut",
+      )
       .map(({ object }) => object.id)
       .filter((id) => !taken.has(id)),
   })).filter((each) => each.ids.length > 0);

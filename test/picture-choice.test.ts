@@ -19,6 +19,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { phoneChat } from "../src/shared/phone.ts";
 import {
+  chosenInChat,
   slideOf,
   withChoice,
   withChosen,
@@ -70,6 +71,21 @@ describe("the choice of a picture of a slideshow", () => {
     // A file that no slideshow of the chat shows never goes to the agent.
     assert.equal(slideOf(log, { path: "/home/probe/secret.png" }), null);
     assert.equal(slideOf(log, {}), null);
+  });
+
+  it("tells the tools whether the user chose a picture, of any slideshow that shows it", () => {
+    const is = (wanted: string) => (file: string) => file === wanted;
+    assert.equal(chosenInChat(log, is("/codex/same.png")), false);
+    assert.equal(chosenInChat(log, is("/home/probe/sent.png")), null);
+    const chosen = withChosen(log, {
+      path: "/codex/same.png",
+      key: "same",
+      number: 2,
+      count: 3,
+    });
+    assert.equal(chosenInChat(chosen, is("/codex/same.png")), true);
+    // The other pictures of that slideshow stay unchosen.
+    assert.equal(chosenInChat(chosen, is("/codex/new-3.png")), false);
   });
 
   it("marks the newest slideshow of the picture chosen, which a file keeps", () => {
@@ -251,6 +267,8 @@ describe("the pictures that the agent sees", () => {
     "/codex/a.png": new Uint8Array([1]),
     "/codex/b.png": new Uint8Array([2]),
     "/codex/text.txt": new Uint8Array([0]),
+    // A WebP that the window couldn't make a PNG as it came, which no codec reads.
+    "/codex/c.webp": new Uint8Array(Buffer.from("RIFF\0\0\0\0WEBPVP8 ")),
   };
   const space = (more: Partial<Workspace> = {}): Workspace => ({
     history: new History(welcomeDocument()),
@@ -288,6 +306,7 @@ describe("the pictures that the agent sees", () => {
       image: new Uint8Array([9, 1]),
       type: "image/jpeg",
       more: [{ image: new Uint8Array([9, 2]), type: "image/jpeg" }],
+      files: ["/codex/a.png", "/codex/b.png"],
       text: JSON.stringify({ files: ["/codex/a.png", "/codex/b.png"] }),
     });
     // Without the jobs of the app, generate_pictures shows them itself; one alone.
@@ -297,7 +316,13 @@ describe("the pictures that the agent sees", () => {
     assert.deepEqual(await run(waiting, "generate_pictures", { prompt: "x" }), {
       image: new Uint8Array([9, 1]),
       type: "image/jpeg",
-      text: JSON.stringify({ files: ["/codex/a.png"] }),
+      files: ["/codex/a.png"],
+      text: JSON.stringify({
+        files: ["/codex/a.png"],
+        shape: "square",
+        transparent: false,
+        styleReference: false,
+      }),
     });
     // Where none can be made small, or the client makes no previews, the paths alone.
     const unread = space({
@@ -305,6 +330,9 @@ describe("the pictures that the agent sees", () => {
     });
     assert.deepEqual(await run(unread, "generate_pictures", { prompt: "x" }), {
       files: ["/codex/text.txt", "/elsewhere.png"],
+      shape: "square",
+      transparent: false,
+      styleReference: false,
     });
     const bare = space({
       preview: undefined,
@@ -312,6 +340,9 @@ describe("the pictures that the agent sees", () => {
     });
     assert.deepEqual(await run(bare, "generate_pictures", { prompt: "x" }), {
       files: ["/codex/a.png"],
+      shape: "square",
+      transparent: false,
+      styleReference: false,
     });
   });
 
@@ -325,6 +356,7 @@ describe("the pictures that the agent sees", () => {
         image: new Uint8Array([9, 2]),
         type: "image/jpeg",
         more: [{ image: new Uint8Array([9, 1]), type: "image/jpeg" }],
+        files: ["/codex/b.png", "/codex/a.png"],
         text: JSON.stringify({ files: ["/codex/b.png", "/codex/a.png"] }),
       },
     );
@@ -338,9 +370,19 @@ describe("the pictures that the agent sees", () => {
     ]) {
       assert.throws(
         () => run(space(), "show_pictures", { files: shown }),
-        /Only a PNG, a JPEG, a GIF or a WebP can be shown/,
+        /^DocumentError: Only a PNG, a JPEG or a WebP can be shown\.$/,
       );
     }
+    // A WebP that stayed one says why, as the window makes each a PNG or a JPEG.
+    assert.throws(
+      () =>
+        run(
+          space({ preview: (bytes) => (bytes[0] === 82 ? null : bytes) }),
+          "show_pictures",
+          { files: ["/codex/a.png", "/codex/c.webp"] },
+        ),
+      /^DocumentError: This WebP stayed a WebP: the window of Promptline makes each WebP that comes in a PNG or a JPEG/,
+    );
     for (const missing of [{ preview: undefined }, { attachment: undefined }]) {
       assert.throws(
         () => run(space(missing), "show_pictures", { files: ["/codex/a.png"] }),

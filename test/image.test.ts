@@ -8,8 +8,10 @@ import { boxOf } from "../src/shared/document/check.ts";
 import { localBox } from "../src/shared/document/gradient.ts";
 import {
   DEFAULT_DPI,
+  dataUrlOf,
   pictureMm,
   pictureSize,
+  upscaleEdit,
 } from "../src/shared/document/image.ts";
 import {
   type Document,
@@ -188,6 +190,16 @@ describe("pictures in the document", () => {
     }
   });
 
+  it("keep their bytes as a data URL in base64, of any length", () => {
+    for (const length of [0, 1, 2, 3, 4, 5, 300]) {
+      const bytes = Uint8Array.from({ length }, (_, at) => (at * 37) & 255);
+      assert.equal(
+        dataUrlOf(bytes, "image/png"),
+        `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
+      );
+    }
+  });
+
   it("are boxes from their corner for the selection, the check and the export", () => {
     const measure = () => null;
     assert.deepEqual(boundsOf(picture, measure), {
@@ -233,5 +245,76 @@ describe("pictures in the document", () => {
       [{ type: "update-object", id: "photo", patch: { width: 50 } }],
     );
     assert.match(layerRows(document), /data-object="photo"/);
+  });
+});
+
+describe("a picture made larger and sharp", () => {
+  const LARGER = "data:image/png;base64,TGFyZ2VyUGl4ZWxz";
+  const ENGRAVED = "data:image/png;base64,RW5ncmF2ZWQ=";
+
+  it("takes the larger pixels in its place, at its size in mm, as one step", () => {
+    const document = withPicture();
+    const step = upscaleEdit(document, "photo", LARGER, ENGRAVED);
+    assert.deepEqual(step, {
+      label: "Make Photo sharper",
+      operations: [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: { src: LARGER, original: undefined, raster: undefined },
+        },
+      ],
+    });
+    const sharp = applyAll(document, step?.operations ?? []).document.objects
+      .photo as Picture;
+    assert.equal(sharp.src, LARGER);
+    assert.equal(sharp.original, undefined);
+    assert.deepEqual([sharp.width, sharp.height], [40, 30]);
+    assert.deepEqual(sharp.transform, picture.transform);
+  });
+
+  it("is engraved again where it was engraved, the larger pixels kept as it came", () => {
+    const engraved = applyAll(welcomeDocument(), [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          ...picture,
+          src: ENGRAVED,
+          original: PIXEL,
+          raster: { mode: "grey" },
+        },
+      },
+    ]).document;
+    const step = upscaleEdit(engraved, "photo", LARGER, ENGRAVED);
+    assert.deepEqual(step?.operations, [
+      {
+        type: "update-object",
+        id: "photo",
+        patch: { src: ENGRAVED, original: LARGER, raster: { mode: "grey" } },
+      },
+    ]);
+    const sharp = applyAll(engraved, step?.operations ?? []).document.objects
+      .photo as Picture;
+    assert.deepEqual(
+      [sharp.src, sharp.original, sharp.raster],
+      [ENGRAVED, LARGER, { mode: "grey" }],
+    );
+    // Where no engraving came of the larger pixels, they stand plain.
+    assert.deepEqual(upscaleEdit(engraved, "photo", LARGER, null)?.operations, [
+      {
+        type: "update-object",
+        id: "photo",
+        patch: { src: LARGER, original: undefined, raster: undefined },
+      },
+    ]);
+  });
+
+  it("makes nothing of anything but a picture", () => {
+    const document = withPicture();
+    assert.equal(document.objects.frame?.kind, "rect");
+    assert.equal(upscaleEdit(document, "frame", LARGER, null), null);
+    assert.equal(upscaleEdit(document, "gone", LARGER, ENGRAVED), null);
   });
 });

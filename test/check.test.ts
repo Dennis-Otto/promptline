@@ -4,8 +4,11 @@ import { checkListHtml, countOf, worstOf } from "../src/renderer/check-list.ts";
 import {
   boxOf,
   checkDocument,
+  leanDocument,
   outlineOf,
+  sizeOnly,
 } from "../src/shared/document/check.ts";
+import { pictureSize } from "../src/shared/document/image.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -15,6 +18,7 @@ import {
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { encodePng } from "../src/shared/png.ts";
 
 const common = {
   transform: [1, 0, 0, 1, 10, 10],
@@ -254,6 +258,35 @@ describe("the check for the machine", () => {
       checkDocument(printed).map(({ kind, process }) => [kind, process]),
       [["not-offered", "cut"]],
     );
+    // On the O1 a layer of print and cut only prints: an open line, two shapes printed
+    // over each other and a thin stroke are no cut gone wrong, as they are on the C1.
+    const prints = [
+      rect("lower", 40, 40),
+      { ...rect("upper", 40, 40), transform: [1, 0, 0, 1, 30, 30] },
+      {
+        ...rect("line", 1, 1),
+        kind: "path",
+        d: "M100 100 L150 120",
+        transform: [1, 0, 0, 1, 0, 0],
+      },
+      { ...rect("thin", 30, 0.05), transform: [1, 0, 0, 1, 10, 200] },
+    ] as DrawObject[];
+    const board = { width: 330, height: 420 };
+    assert.deepEqual(
+      checkDocument(
+        on(plate("print-and-cut", prints), { ...board, machine: "o1" }),
+      ),
+      [],
+    );
+    assert.deepEqual(
+      kinds(on(plate("print-and-cut", prints), { ...board, machine: "c1" })),
+      [
+        ["open-cut", ["line"]],
+        ["crossing", ["lower", "upper"]],
+        ["too-fine", ["thin"]],
+        ["tiny", ["thin"]],
+      ],
+    );
     // A machine of the user's own, with its finest detail; a layer's kerf goes first.
     const own = [
       {
@@ -368,31 +401,175 @@ describe("the check of a large design", () => {
       const radius = at % 2 === 0 ? 20 : 19;
       return `${at === 0 ? "M" : "L"}${(radius * Math.cos(angle)).toFixed(3)} ${(radius * Math.sin(angle)).toFixed(3)}`;
     }).join(" ");
-    const gears = Array.from({ length: 400 }, (_, at) =>
-      path(`gear${at}`, `${gear} Z`, {
-        transform: [
-          1,
-          0,
-          0,
-          1,
-          25 + (at % 20) * 30,
-          25 + Math.floor(at / 20) * 30,
+    const gearsOf = (count: number) =>
+      applyAll(
+        plate(
+          "cut",
+          Array.from({ length: count }, (_, at) =>
+            path(`gear${at}`, `${gear} Z`, {
+              transform: [
+                1,
+                0,
+                0,
+                1,
+                25 + (at % 20) * 30,
+                25 + Math.floor(at / 20) * 30,
+              ],
+            }),
+          ),
+        ),
+        [
+          {
+            type: "set-artboard",
+            artboard: { width: 650, height: 650 },
+          } as Operation,
         ],
-      }),
-    );
-    const document = applyAll(plate("cut", gears), [
-      {
-        type: "set-artboard",
-        artboard: { width: 650, height: 650 },
-      } as Operation,
-    ]).document;
-    const started = performance.now();
-    const findings = checkDocument(document);
-    const took = performance.now() - started;
+      ).document;
+    // The quickest of two runs, as a busy computer slows one now and then.
+    let findings: readonly { kind: string }[] = [];
+    const timeOf = (document: ReturnType<typeof gearsOf>) =>
+      Math.min(
+        ...[0, 1].map(() => {
+          const started = performance.now();
+          findings = checkDocument(document);
+          return performance.now() - started;
+        }),
+      );
+    const many = gearsOf(400);
+    // Four times the gears take about three times as long, as the work of a check
+    // grows with them, not sixteen: measured against a quarter of them on the same
+    // computer at the same time, so that a load that slows both doesn't fail it, as
+    // a fixed limit of time did.
+    const quarter = timeOf(gearsOf(100));
+    const all = timeOf(many);
     assert.ok(
       findings.some((finding) => finding.kind === "crossing"),
       "The gears overlap, so their outlines cross.",
     );
-    assert.ok(took < 5_000, `The check took ${Math.round(took)} ms.`);
+    assert.ok(
+      all < quarter * 8 + 50,
+      `The check took ${Math.round(all)} ms for 400 gears and ${Math.round(quarter)} ms for 100.`,
+    );
+    // And never seconds, as the sets of pairs took.
+    assert.ok(all < 20_000, `The check took ${Math.round(all)} ms.`);
+  });
+});
+
+describe("a picture too coarse for its size", () => {
+  /** A PNG of a size as a data URL, its pixels clear. */
+  const pngUrl = (width: number, height: number) =>
+    `data:image/png;base64,${Buffer.from(
+      encodePng({ width, height, rgba: new Uint8Array(width * height * 4) }),
+    ).toString("base64")}`;
+  /** A picture of a side in mm. */
+  const photo = (src: string, side: number, original?: string) =>
+    ({
+      id: "photo",
+      name: "photo",
+      kind: "image",
+      width: side,
+      height: side,
+      src,
+      ...(original ? { original } : {}),
+      ...common,
+    }) as DrawObject;
+  /** A document of one layer engraved in raster, with the objects on it. */
+  const engraved = (...objects: DrawObject[]) =>
+    applyAll(createDocument({ width: 100, height: 100 }), [
+      {
+        type: "update-layer",
+        id: "layer-1",
+        patch: { process: "engrave-raster" },
+      },
+      ...objects.map(
+        (object, index): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index,
+          object,
+        }),
+      ),
+    ]).document;
+  const coarse = (document: Document) =>
+    checkDocument(document)
+      .filter((finding) => finding.kind === "coarse")
+      .map(({ severity, ids, size }) => [severity, ids, size]);
+
+  it("warns of an engraved picture placed far larger than its pixels, with its dpi", () => {
+    // 20 pixels over 50 mm: 10 dpi, where engraving needs 254.
+    const document = engraved(photo(pngUrl(20, 20), 50));
+    assert.deepEqual(
+      checkDocument(document).map((finding) => finding.kind),
+      ["coarse"],
+    );
+    assert.deepEqual(coarse(document), [["warning", ["photo"], 10]]);
+  });
+
+  it("finds nothing to say of a sharp picture, nor of one that is cut", () => {
+    assert.deepEqual(kinds(engraved(photo(pngUrl(200, 200), 10))), []);
+    assert.deepEqual(coarse(plate("cut", [photo(pngUrl(20, 20), 50)])), []);
+  });
+
+  it("measures the picture as it came, not the dots that its engraving made of it", () => {
+    assert.deepEqual(
+      coarse(engraved(photo(pngUrl(200, 200), 50, pngUrl(20, 20)))),
+      [["warning", ["photo"], 10]],
+    );
+    assert.deepEqual(
+      coarse(engraved(photo(pngUrl(20, 20), 10, pngUrl(200, 200)))),
+      [],
+    );
+  });
+
+  it("keeps the head of a PNG alone, of the same size, for the check without the pixels", () => {
+    const head = sizeOnly(pngUrl(300, 200));
+    assert.match(head, /^data:image\/png;base64,/);
+    const bytes = Buffer.from(head.slice(head.indexOf(",") + 1), "base64");
+    assert.equal(bytes.length, 24);
+    const size = pictureSize(bytes);
+    assert.deepEqual(
+      [size?.type, size?.width, size?.height],
+      ["png", 300, 200],
+    );
+    // A JPEG keeps its size as the head of a PNG too.
+    const jpeg = Buffer.from([
+      0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 90, 0, 160, 3, 1, 0x11, 0, 2, 0x11,
+      1, 3, 0x11, 1,
+    ]).toString("base64");
+    const fromJpeg = pictureSize(
+      Buffer.from(
+        sizeOnly(`data:image/jpeg;base64,${jpeg}`).slice(22),
+        "base64",
+      ),
+    );
+    assert.deepEqual([fromJpeg?.width, fromJpeg?.height], [160, 90]);
+    // Nothing where the picture can't be read.
+    assert.equal(sizeOnly("data:image/png;base64,AAAA"), "");
+    assert.equal(sizeOnly(""), "");
+  });
+
+  it("still finds the picture too coarse in the lean document that the check reads", () => {
+    const document = engraved(photo(pngUrl(200, 200), 50, pngUrl(20, 20)));
+    const lean = leanDocument(document);
+    const picture = lean.objects.photo as Extract<
+      DrawObject,
+      { kind: "image" }
+    >;
+    assert.equal("original" in picture, false);
+    assert.equal(picture.src, sizeOnly(pngUrl(20, 20)));
+    assert.deepEqual(checkDocument(lean), checkDocument(document));
+    assert.deepEqual(coarse(lean), [["warning", ["photo"], 10]]);
+    // Without an original, the size of the picture itself.
+    const plain = leanDocument(engraved(photo(pngUrl(20, 20), 50)));
+    assert.deepEqual(coarse(plain), [["warning", ["photo"], 10]]);
+    // A picture that keeps 500 PPI keeps its picture as it came by its size alone.
+    const kept = leanDocument(
+      engraved({
+        ...photo(pngUrl(200, 200), 50),
+        unscaled: pngUrl(60, 60),
+      } as DrawObject),
+    ).objects.photo as Extract<DrawObject, { kind: "image" }>;
+    assert.equal(kept.unscaled, sizeOnly(pngUrl(60, 60)));
+    assert.equal("unscaled" in (plain.objects.photo as DrawObject), false);
   });
 });

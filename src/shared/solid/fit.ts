@@ -7,6 +7,11 @@
  * the wrong place, before the user sees it. Only a part whose outline runs mostly along
  * the sides of its box has slots: a wheel or a disc has none.
  *
+ * And the fit of each hole through which another part passes, as a pin or an axle: a pin
+ * larger than its hole doesn't go in or splits the part, and one that fills clearly less
+ * of it than a fitting pin, as a square axle in the round hole of a disc, turns loose or
+ * doesn't grip.
+ *
  * Plain functions, so that the check and the tests take the same fit.
  */
 import {
@@ -19,6 +24,7 @@ import {
 import { inZone } from "../document/bed.ts";
 import type { Point } from "../document/path-data.ts";
 import type { ChosenPart } from "./build.ts";
+import { holeShape } from "./moves.ts";
 
 /** How far apart the points along an edge lie, in mm. */
 export const FIT_STEP = 1;
@@ -256,4 +262,197 @@ export function fitsWrong(fit: PartFit): boolean {
     fit.below > 0.2 ||
     !fit.touches
   );
+}
+
+/** How far a pin may reach beyond its hole into the material around it, in mm, as the material gives. */
+export const PIN_TOLERANCE = 0.2;
+
+/**
+ * The share of a hole that the parts through it fill at least to fit it, as a round pin
+ * in a round hole of its size does; a square axle in the round hole that it touches
+ * with its corners fills 64 %.
+ */
+export const PIN_FILL = 0.85;
+
+/**
+ * The share of a hole that a part fills at least to be its pin: one that fills less only
+ * passes through it, as a lever through a window.
+ */
+export const PIN_LEAST = 0.25;
+
+/** How many points across the box of a hole the share that a pin fills takes, each way. */
+const HOLE_GRID = 40;
+
+/** How far apart the points along the edge of a hole lie where a pin may reach into the material, in mm. */
+const EDGE_STEP = 0.1;
+
+/** How far apart the points out from the edge of a hole lie that measure how far a pin reaches, in mm. */
+const REACH_STEP = 0.05;
+
+/** How a hole of a placed part fits the part that passes through it. */
+export interface HoleFit {
+  /** The part with the hole. */
+  readonly part: ChosenPart;
+  /** The hole, by its place among the holes of the part. */
+  readonly hole: number;
+  /** The part through it that fills most of it. */
+  readonly pin: ChosenPart;
+  /** The share of the hole that the parts through it fill, from 0 to 1. */
+  readonly filled: number;
+  /** How far they reach into the material around the hole, in mm; 0 for not at all. */
+  readonly reach: number;
+  /** Whether the hole is a slot, along which a pin slides with room by design. */
+  readonly slot: boolean;
+  /** The middle of the hole on its plate, in mm on the artboard. */
+  readonly at: Point;
+}
+
+/** The box of a closed line on the plate. */
+function lineBox(points: readonly Point[]) {
+  const xs = points.map((point) => point[0]);
+  const ys = points.map((point) => point[1]);
+  const [left, top] = [Math.min(...xs), Math.min(...ys)];
+  return {
+    left,
+    top,
+    width: Math.max(...xs) - left,
+    height: Math.max(...ys) - top,
+  };
+}
+
+/** The points along a closed line, a step apart, each with the way out of it, a unit vector. */
+function edgeOut(points: readonly Point[]): { at: Point; out: Point }[] {
+  // The way out lies on the right of a line that turns from x towards y, on its left
+  // the other way round.
+  let twice = 0;
+  points.forEach(([x, y], at) => {
+    const [nx, ny] = points[(at + 1) % points.length] as Point;
+    twice += x * ny - nx * y;
+  });
+  const turn = twice > 0 ? 1 : -1;
+  return points.flatMap((from, at) => {
+    const to = points[(at + 1) % points.length] as Point;
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const count = Math.ceil(length / EDGE_STEP);
+    const out: Point = [
+      (turn * (to[1] - from[1])) / length,
+      (-turn * (to[0] - from[0])) / length,
+    ];
+    return Array.from({ length: count }, (_, step) => ({
+      at: [
+        from[0] + ((to[0] - from[0]) * (step + 0.5)) / count,
+        from[1] + ((to[1] - from[1]) * (step + 0.5)) / count,
+      ] as Point,
+      out,
+    }));
+  });
+}
+
+/**
+ * How each hole of the placed parts fits the parts that pass through it, as a pin or an
+ * axle: the points of its area halfway through its part that the other parts hold in
+ * their material, and the points out from its edge, a twentieth of a mm apart, as far as
+ * those parts reach into the material around it. A hole that no part fills a quarter of
+ * has no pin.
+ */
+export function holeFits(
+  placed: readonly ChosenPart[],
+  thickness: number,
+): HoleFit[] {
+  const frames = placed.map((each) => frameOf(each.placement));
+  const boxes = placed.map((each) =>
+    worldBox(each.placement, each.part.box, thickness),
+  );
+  const meet = (one: number, two: number) =>
+    [0, 1, 2].every(
+      (axis) =>
+        ((boxes[one] as { min: Vector }).min[axis] as number) <=
+          ((boxes[two] as { max: Vector }).max[axis] as number) &&
+        ((boxes[two] as { min: Vector }).min[axis] as number) <=
+          ((boxes[one] as { max: Vector }).max[axis] as number),
+    );
+  return placed.flatMap((base, index) => {
+    const frame = frames[index] as Frame;
+    const world = ([x, y]: Point): Vector =>
+      worldPoint(
+        frame,
+        [x - base.part.box.x, y - base.part.box.y],
+        thickness / 2,
+      );
+    // Only a part whose box meets that of this one may pass through its holes.
+    const others = placed.flatMap((other, at) =>
+      at !== index && meet(index, at)
+        ? [{ other, frame: frames[at] as Frame }]
+        : [],
+    );
+    return base.part.holeLines.flatMap((hole, number): HoleFit[] => {
+      const box = lineBox(hole);
+      const samples = Array.from(
+        { length: HOLE_GRID ** 2 },
+        (_, at): Point => [
+          box.left + (((at % HOLE_GRID) + 0.5) * box.width) / HOLE_GRID,
+          box.top +
+            ((Math.floor(at / HOLE_GRID) + 0.5) * box.height) / HOLE_GRID,
+        ],
+      ).filter((point) => inZone([hole], point));
+      // How many of the points each other part holds, and how many any of them does.
+      const held = others.map(() => 0);
+      let filled = 0;
+      for (const sample of samples) {
+        const point = world(sample);
+        let any = false;
+        others.forEach((each, at) => {
+          if (within(each.other, each.frame, thickness, point)) {
+            held[at] = (held[at] as number) + 1;
+            any = true;
+          }
+        });
+        filled += any ? 1 : 0;
+      }
+      const most = Math.max(0, ...held);
+      if (most === 0 || most < PIN_LEAST * samples.length) {
+        return [];
+      }
+      const pins = others.filter((_, at) => (held[at] as number) > 0);
+      // Out from each point of the edge, as far as a pin holds the material around it.
+      const holds = (point: Point) =>
+        material(base, point) &&
+        pins.some((each) =>
+          within(each.other, each.frame, thickness, world(point)),
+        );
+      // It ends at the edge of the part at the latest, where its material ends.
+      let reach = 0;
+      for (const { at, out } of edgeOut(hole)) {
+        let length = REACH_STEP;
+        while (holds([at[0] + out[0] * length, at[1] + out[1] * length])) {
+          reach = Math.max(reach, length);
+          length += REACH_STEP;
+        }
+      }
+      return [
+        {
+          part: base,
+          hole: number,
+          pin: (others[held.indexOf(most)] as { other: ChosenPart }).other,
+          filled: filled / samples.length,
+          reach: Math.round(reach * 100) / 100,
+          slot: holeShape(hole)?.kind === "slot",
+          at: [box.left + box.width / 2, box.top + box.height / 2],
+        },
+      ];
+    });
+  });
+}
+
+/** Whether a pin is larger than its hole: it reaches into the material around it. */
+export function pinTight(fit: HoleFit): boolean {
+  return fit.reach > PIN_TOLERANCE;
+}
+
+/**
+ * Whether a pin is loose in its hole: it fills clearly less of it than a fitting pin, so
+ * that it turns loose or doesn't grip. A slot leaves room for a pin to slide by design.
+ */
+export function pinLoose(fit: HoleFit): boolean {
+  return !fit.slot && !pinTight(fit) && fit.filled < PIN_FILL;
 }

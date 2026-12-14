@@ -1,7 +1,8 @@
 /**
  * The check of a design before it goes to the machine: what xTool Studio would cut
- * twice, could not cut out, would not get, or would get without a process, and parts
- * that lie on each other, too close together or on an area kept free. Each finding
+ * twice, could not cut out, would not get, or would get without a process, parts that
+ * lie on each other, too close together or on an area kept free, webs of material too
+ * thin to hold, and holes that don't fit the pins through them. Each finding
  * names its objects and the places on the artboard where it lies, so that the window
  * zooms to them and the chat fixes them; findings that came with a file are marked so,
  * and those that the user or the agent let stand stay out. Plain functions over the
@@ -10,6 +11,9 @@
  */
 
 import { kept } from "../kept.ts";
+import { buildParts } from "../solid/build.ts";
+import { holeFits, pinLoose, pinTight } from "../solid/fit.ts";
+import { materialThickness, solidParts } from "../solid/parts.ts";
 import { inZone, type Point } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import {
@@ -20,19 +24,32 @@ import {
   meetings,
   narrowSpots,
   type PartLine,
+  webSpots,
 } from "./fabrication.ts";
-import { type Machine, machineOf } from "./machines.ts";
-import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
+import { pictureSize } from "./image.ts";
+import { isO1, type Machine, machineOf } from "./machines.ts";
+import { MATERIALS } from "./materials.ts";
+import type {
+  AcceptedPlace,
+  Document,
+  DrawObject,
+  Id,
+  Layer,
+  Process,
+} from "./model.ts";
 import {
   bedPlate,
   canvasZone,
   isReserved,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateTop,
   withOnly,
   withoutHelpers,
 } from "./model.ts";
+import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
+import { offBlank } from "./sides.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -49,10 +66,15 @@ export const FINDINGS = [
   "double-line",
   "crossing",
   "too-fine",
+  "thin-web",
+  "pin-tight",
+  "pin-loose",
   "tiny",
   "text",
   "no-process",
   "hidden",
+  "coarse",
+  "off-blank",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -103,10 +125,15 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "double-line": "warning",
   crossing: "warning",
   "too-fine": "warning",
+  "thin-web": "warning",
+  "pin-tight": "warning",
+  "pin-loose": "warning",
   tiny: "warning",
   text: "warning",
   "no-process": "info",
   hidden: "info",
+  coarse: "warning",
+  "off-blank": "warning",
 };
 
 /**
@@ -129,6 +156,7 @@ export const SOURCE_KINDS: readonly FindingKind[] = [
   "double-line",
   "crossing",
   "too-fine",
+  "thin-web",
   "tiny",
 ];
 
@@ -140,6 +168,43 @@ export function findingKey(kind: FindingKind, ids: readonly Id[]): string {
   return `${kind}:${[...new Set(ids)].sort().join("+")}`;
 }
 
+/**
+ * The thickness of the material in mm that the check takes where neither the assembly
+ * nor the material of the drawing says it: plywood of 3 mm, the most common for a laser.
+ */
+export const ASSUMED_THICKNESS = 3;
+
+/** The share of the thickness of the material that a web of it between two cuts keeps at least. */
+export const WEB_SHARE = 0.8;
+
+/** The narrowest web of material in mm between two cuts that holds in any material, before the kerf. */
+export const WEB_LEAST = 1.5;
+
+/**
+ * The narrowest web of material between two cuts of a part that holds, in mm, as between
+ * a hole and the edge of its part or between two holes: WEB_SHARE of the thickness of the
+ * material, at least WEB_LEAST, and the kerf that the laser burns away besides. Narrower,
+ * it breaks as the part is put together or used, or burns through.
+ */
+export function webWidth(thickness: number, kerf: number): number {
+  return (
+    Math.round((Math.max(WEB_LEAST, WEB_SHARE * thickness) + kerf) * 100) / 100
+  );
+}
+
+/**
+ * The thickness of the material of a design in mm: that of its assembly, else that of
+ * the material of the drawing, by its id among the materials Promptline knows or as its
+ * name says it, else ASSUMED_THICKNESS.
+ */
+export function checkThickness(document: Document): number {
+  return (
+    document.assembly?.thickness ??
+    materialThickness(document, MATERIALS) ??
+    ASSUMED_THICKNESS
+  );
+}
+
 /** The smallest size of a part that a laser cuts out cleanly, in mm. */
 export const TINY = 0.5;
 
@@ -148,6 +213,23 @@ const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
 
 /** The processes whose machine follows the lines once each, so that a shared line runs twice. */
 const FOLLOWING: readonly Process[] = ["cut", "score", "print-and-cut"];
+
+/**
+ * The processes of a machine that cut, and those that follow the lines: on the O1,
+ * which prints and cuts nothing, a layer of print and cut only prints, so an open line
+ * or two shapes printed over each other are no cut gone wrong.
+ */
+function lineProcesses(machine: Machine | undefined): {
+  readonly cutting: readonly Process[];
+  readonly following: readonly Process[];
+} {
+  const printing = (process: Process) =>
+    !(isO1(machine?.id) && process === "print-and-cut");
+  return {
+    cutting: CUTTING.filter(printing),
+    following: FOLLOWING.filter(printing),
+  };
+}
 
 /**
  * The narrowest detail, in mm, that the check holds a design to where neither its layer
@@ -540,20 +622,36 @@ export function checkReport(
   ) => {
     items.push({ kind, key: findingKey(kind, keyed), ids, at, ...more });
   };
-  const { width, height } = document.artboard;
-  // The machine whose working area the artboard is, which lies as xTool Studio places
-  // the design on its bed, unturned.
-  const machine = machineOf(document.artboard, own);
-  const named = machine ? { machine: machine.name } : {};
+  // The artboard of each plate, and the machine whose working area it is, which lies
+  // as xTool Studio places the design on its bed, unturned: the artboard's, or the
+  // machine of the plate's own.
+  const plateBoards = new Map<
+    number,
+    { width: number; height: number; machine: Machine | undefined }
+  >();
+  const boardOf = (plate: number) => {
+    const known = plateBoards.get(plate);
+    if (known) {
+      return known;
+    }
+    const artboard = plateArtboard(document, plate);
+    const board = {
+      width: artboard.width,
+      height: artboard.height,
+      machine: machineOf(artboard, own),
+    };
+    plateBoards.set(plate, board);
+    return board;
+  };
   // The outlines that the machine follows, and those that it cuts out, by the width of
   // the finest detail of their layer.
   const following: Line[] = [];
   const cutting = new Map<number, Line[]>();
-  // The outlines of what is made, each with its part, and the processes of the objects.
+  // The outlines of what is made, each with its part, and the objects that cut.
   const made: PartLine[] = [];
   // The outlines of parts and those to cut, for the one pass that finds where they meet.
   const meeting: MeetLine[] = [];
-  const processes = new Map<Id, Process>();
+  const cut = new Set<Id>();
   // The zone of the material on the plate that the photo of the bed lies under.
   const zonePlate = bedPlate(document);
   const zone = canvasZone(document);
@@ -566,6 +664,8 @@ export function checkReport(
     return box ? centre(box) : null;
   };
   const later: Item[] = [];
+  // The objects to cut between whose outlines webs of material stay.
+  const webbed = new Map<Id, WebObject>();
   for (const layer of document.layers) {
     const objects = layer.objects.map(
       (id) => document.objects[id] as DrawObject,
@@ -607,12 +707,47 @@ export function checkReport(
         });
         continue;
       }
-      processes.set(object.id, process);
+      // A picture with fewer pixels than its size and process need engraves or prints
+      // blurred: the inspector brings it to 500 pixels per inch.
+      if (object.kind === "image") {
+        const sharp = pictureSharpness(
+          document,
+          object,
+          process,
+          sharpnessPixels(object),
+        );
+        if (sharp?.coarse) {
+          later.push({
+            kind: "coarse",
+            key: findingKey("coarse", [object.id]),
+            ids: [object.id],
+            at: boxed(object),
+            size: sharp.dpi,
+          });
+        }
+      }
       // Its outlines on the artboard, read once for every check of it.
       const placed = placedLines(object);
+      const box = boxOf(object);
+      // Each plate is an artboard of its own, as far away as it lies, made on its
+      // machine; the material that the camera found lies on the plate of its photo.
+      let plate = 0;
+      if (box) {
+        plate = plateAt(
+          document,
+          box.x + box.width / 2,
+          box.y + box.height / 2,
+        );
+      }
+      const { width, height, machine } = boardOf(plate);
+      const named = machine ? { machine: machine.name } : {};
+      const lines = lineProcesses(machine);
       // A part is a group, or an object to cut alone; an engraving or a score of no
       // group lies on whatever it lies on, as the lines of a dial do.
-      const cuts = CUTTING.includes(process);
+      const cuts = lines.cutting.includes(process);
+      if (cuts) {
+        cut.add(object.id);
+      }
       const part = object.group ?? (cuts ? object.id : null);
       // A picture takes the room of its frame as a part, which crosses nothing.
       const room = object.kind === "image" ? roomOf(object) : null;
@@ -626,16 +761,7 @@ export function checkReport(
           });
         }
       }
-      const box = boxOf(object);
-      // Each plate is an artboard of its own, as far away as it lies; the material
-      // that the camera found lies on the plate of its photo.
-      let plate = 0;
       if (box) {
-        plate = plateAt(
-          document,
-          box.x + box.width / 2,
-          box.y + box.height / 2,
-        );
         const x = box.x - plateLeft(document, plate);
         const y = box.y - plateTop(document, plate);
         if (
@@ -656,19 +782,36 @@ export function checkReport(
       if (machine && !machine.processes.includes(process)) {
         add("not-offered", [object.id], boxed(object), { ...named, process });
       }
-      if (FOLLOWING.includes(process)) {
+      if (lines.following.includes(process)) {
         following.push(...placed);
       }
-      if (CUTTING.includes(process)) {
+      if (cuts) {
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
         cutting.set(finest, [...(cutting.get(finest) ?? []), ...placed]);
+        // A living hinge and a puzzle are narrow by their nature, as vinyl to weed and a
+        // kiss cut, which leaves the material whole, are no webs.
+        if (
+          !(
+            object.kind === "path" &&
+            (object.generator?.type === "hinge" ||
+              object.generator?.type === "puzzle")
+          ) &&
+          !(object.group && document.groups?.[object.group]?.weeding) &&
+          layer.cutMode !== "kiss"
+        ) {
+          webbed.set(object.id, {
+            lines: placed,
+            kerf: finest,
+            group: object.group ?? null,
+          });
+        }
       }
       const off =
         zone && plate === zonePlate ? offZonePoint(object, zone) : null;
       if (off) {
         add("off-material", [object.id], off);
       }
-      if (CUTTING.includes(process)) {
+      if (cuts) {
         // A living hinge and the lines inside a puzzle are open by their nature, as
         // the lines that weed vinyl are, and a kiss cut, such as the line across the
         // base of a peel tab.
@@ -729,12 +872,28 @@ export function checkReport(
       add("too-fine", [spot.id], spot.at, { size: finest });
     }
   }
+  // An object that lies on another, whose outlines cross or run along each other, has
+  // no webs to measure until that is fixed.
+  const onEach = new Set(
+    items
+      .filter((item) => ON_EACH.includes(item.kind))
+      .flatMap((item) => item.ids),
+  );
+  for (const id of onEach) {
+    webbed.delete(id);
+  }
+  const thickness = checkThickness(document);
+  items.push(...webItems(webbed, thickness), ...pinItems(document, thickness));
   // Outlines to cut that cross are parts on each other as well, nearer than any gap.
   const near = [
     ...met.approaches,
     ...met.crossings.map((spot) => ({ ...spot, distance: 0, crossing: true })),
   ];
-  items.push(...partItems(drawn, made, areas, near, processes, gap));
+  items.push(...partItems(drawn, made, areas, near, cut, gap));
+  // What the back of a plate engraves off its blank lands on the sheet round it.
+  for (const id of offBlank(document)) {
+    add("off-blank", [id], boxed(document.objects[id] as DrawObject));
+  }
   items.push(...later);
   return report(items, drawn);
 }
@@ -749,7 +908,7 @@ function partItems(
   made: readonly PartLine[],
   areas: readonly PartLine[],
   near: readonly Approach[],
-  processes: ReadonlyMap<Id, Process>,
+  cut: ReadonlySet<Id>,
   gap: number,
 ): Item[] {
   const items: Item[] = [];
@@ -773,7 +932,7 @@ function partItems(
       items.push(item);
     }
   };
-  const cuts = (id: Id) => CUTTING.includes(processes.get(id) as Process);
+  const cuts = (id: Id) => cut.has(id);
   // One lies in the material of the other, as a hole or an engraving in a sign does.
   const within = (one: string, other: string) =>
     inMaterial(
@@ -882,8 +1041,121 @@ function partItems(
   return items;
 }
 
+/** The outlines to cut of an object between which webs of material stay, the kerf of its layer and its group. */
+interface WebObject {
+  readonly lines: readonly Line[];
+  readonly kerf: number;
+  readonly group: Id | null;
+}
+
+/** The kinds of findings of objects that lie on each other. */
+const ON_EACH: readonly FindingKind[] = [
+  "duplicate",
+  "double-line",
+  "crossing",
+];
+
+/**
+ * The webs of material between the cuts of a part narrower than webWidth for the
+ * thickness and the kerfs of their objects, the narrowest place of each pair of objects:
+ * between a hole and the edge of its part, or between two holes. A web narrower than the
+ * kerf is too fine already, and the outlines of two groups or two parts share none.
+ */
+function webItems(
+  objects: ReadonlyMap<Id, WebObject>,
+  thickness: number,
+): Item[] {
+  if (objects.size === 0) {
+    return [];
+  }
+  // The search goes as wide as the widest web of any layer, each pair to its own.
+  const widest = webWidth(
+    thickness,
+    [...objects.values()].reduce((most, each) => Math.max(most, each.kerf), 0),
+  );
+  return webSpots(
+    [...objects.values()].flatMap((each) => each.lines),
+    widest,
+  ).flatMap((spot): Item[] => {
+    const [one, two] = spot.ids.map((id) => objects.get(id) as WebObject) as [
+      WebObject,
+      WebObject,
+    ];
+    const kerf = Math.max(one.kerf, two.kerf);
+    const least = webWidth(thickness, kerf);
+    return spot.width >= least ||
+      spot.width < kerf ||
+      (one.group !== null && two.group !== null && one.group !== two.group)
+      ? []
+      : [
+          {
+            kind: "thin-web",
+            key: findingKey("thin-web", spot.ids),
+            ids: [...new Set(spot.ids)],
+            at: spot.at,
+            size: least,
+          },
+        ];
+  });
+}
+
+/**
+ * The holes of the parts that the assembly places that don't fit the part through them:
+ * where it is larger than the hole, how far it reaches into the material, in mm to a
+ * tenth; where it is loose in it, how much of the hole it fills, in %. Each names the
+ * object of the hole and that of the outline of the part through it; none without an
+ * assembly.
+ */
+function pinItems(document: Document, thickness: number): Item[] {
+  if (Object.keys(document.assembly?.parts ?? {}).length === 0) {
+    return [];
+  }
+  const placed = buildParts(solidParts(document), document.assembly, thickness);
+  return holeFits(placed, thickness).flatMap((fit): Item[] => {
+    const tight = pinTight(fit);
+    if (!(tight || pinLoose(fit))) {
+      return [];
+    }
+    const kind = tight ? "pin-tight" : "pin-loose";
+    const ids = [
+      (fit.part.part.sources[fit.hole + 1] as { object: Id }).object,
+      (fit.pin.part.sources[0] as { object: Id }).object,
+    ];
+    return [
+      {
+        kind,
+        key: findingKey(kind, ids),
+        ids: [...new Set(ids)],
+        at: fit.at,
+        size: tight
+          ? Math.round(fit.reach * 10) / 10
+          : Math.round(fit.filled * 100),
+      },
+    ];
+  });
+}
+
 /** How near two lines lie, in mm, to count as touching rather than as too close. */
 const SAME_LINE = 0.02;
+
+/**
+ * How near a finding lies to the place of one of its kind that was let stand, in mm,
+ * to stand as well: a path drawn again where it was, or a little off, as a cut line
+ * that a tool draws anew around the same print, lies within it.
+ */
+export const PLACE_TOLERANCE = 2;
+
+/** Whether a finding of a kind at a point lies where one of its kind stood. */
+export function samePlace(
+  place: AcceptedPlace,
+  kind: string,
+  [x, y]: Point,
+): boolean {
+  return (
+    place.kind === kind &&
+    Math.hypot(place.x - x, place.y - y) <= PLACE_TOLERANCE
+  );
+}
 
 /**
  * The items put together into findings, a finding for each kind, layer, process and
@@ -893,11 +1165,17 @@ const SAME_LINE = 0.02;
 function report(items: readonly Item[], drawn: Document): CheckReport {
   const accepted = new Set(drawn.check?.accepted ?? []);
   const source = new Set(drawn.check?.source ?? []);
+  const places = drawn.check?.places ?? [];
+  // Let stand by its key, or by a finding of its kind that stood where it lies.
+  const stands = (item: Item) =>
+    accepted.has(item.key) ||
+    (item.at !== null &&
+      places.some((place) => samePlace(place, item.kind, item.at as Point)));
   const groups = new Map<string, Item[]>();
   for (const item of items) {
     const from = source.has(item.key) && SOURCE_KINDS.includes(item.kind);
     const group = [
-      accepted.has(item.key) ? "accepted" : "open",
+      stands(item) ? "accepted" : "open",
       item.kind,
       item.layer ?? "",
       item.process ?? "",
@@ -982,6 +1260,26 @@ export function sourceKeys(
 }
 
 /**
+ * The head of a PNG alone, as many pixels wide and high as a picture, so that the
+ * check still knows how sharp it is without its pixels; none where it can't be read.
+ */
+export function sizeOnly(src: string): string {
+  const size = srcPixels(src, pictureSize);
+  if (!size) {
+    return "";
+  }
+  const head = new Uint8Array(24);
+  head.set([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48,
+    0x44, 0x52,
+  ]);
+  const view = new DataView(head.buffer);
+  view.setUint32(16, size.width);
+  view.setUint32(20, size.height);
+  return `data:image/png;base64,${btoa(String.fromCharCode(...head))}`;
+}
+
+/**
  * The document as the check reads it: without the pixels of its pictures, its photo
  * of the bed and its fonts, which the check never looks at and which would only be
  * copied to the worker that checks it.
@@ -991,7 +1289,12 @@ export function leanDocument(document: Document): Document {
   for (const [id, object] of Object.entries(document.objects)) {
     if (object.kind === "image") {
       const { original: _original, ...picture } = object;
-      objects[id] = { ...picture, src: "" };
+      objects[id] = {
+        ...picture,
+        src: sizeOnly(object.original ?? object.src),
+        // Whether it keeps 500 pixels per inch, without its pixels.
+        ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
+      };
     } else {
       objects[id] = object;
     }
