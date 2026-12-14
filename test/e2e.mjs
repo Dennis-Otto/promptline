@@ -8605,6 +8605,21 @@ async function startScanSteps(page, app) {
       },
       [o1, c1],
     );
+  // The steps of the C1 before answer its status for the window themselves; here it
+  // is the stand-in's, paired, until the steps after get the earlier answer back.
+  const c1Before = await page.evaluate(() => window.app.cutter.status());
+  const cutterStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("cutter-status");
+      ipcMain.handle("cutter-status", () => status);
+    }, status);
+  await cutterStatus({
+    paired: true,
+    ip: "192.0.2.30",
+    name: "xTool C1",
+    serial: "STAND-IN-C1",
+    busy: false,
+  });
   const status = () =>
     page.evaluate(
       () =>
@@ -8872,6 +8887,7 @@ async function startScanSteps(page, app) {
       delete process.env.PROMPTLINE_O1_STAND_IN;
       delete process.env.PROMPTLINE_C1_STAND_IN;
     });
+    await cutterStatus(c1Before);
     if (
       await page.evaluate(() => document.querySelector("#laser-sheet").open)
     ) {
