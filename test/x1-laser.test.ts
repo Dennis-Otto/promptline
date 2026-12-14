@@ -24,6 +24,7 @@ import {
   MOVE_EVENT,
   MOVE_TIMEOUT,
   measurePoint,
+  NEAR_DOT_ZERO_Z,
   NEAR_OFFSET,
   RETAKE_WAIT,
   RETAKES,
@@ -293,18 +294,28 @@ describe("the X1 of the user", () => {
     assert.equal(again.kept()?.bedZ, -12);
     assert.deepEqual(again.kept()?.near, [1, 2]);
     // What Promptline once guessed for every X1 gives way to xTool Studio's numbers:
-    // the laser's origin at its co2Origin, the honeycomb 56 mm above the dot's zero.
-    const guessed = service({ ...PAIRED, alignment: [67, 33], bedZ: -11 });
+    // the laser's origin at its co2Origin, the honeycomb 56 mm above the dot's zero,
+    // the close camera's photo from 115 mm left of and 135 mm above the laser's spot.
+    const guessed = service({
+      ...PAIRED,
+      alignment: [67, 33],
+      bedZ: -11,
+      near: [-95, -80],
+    });
     assert.deepEqual(ALIGNMENT, [92, 13]);
     assert.equal(BED_Z, DOT_ZERO_Z - 56);
+    assert.deepEqual(NEAR_OFFSET, [-115, -135]);
     const shot = await guessed.laser.capture("far", 3);
     assert.deepEqual([shot.photo.x, shot.photo.y], [-92, -13]);
+    const close = await guessed.laser.capture("near", 3);
+    assert.deepEqual([close.photo.x, close.photo.y], [-15, -85]);
     await guessed.laser.pair(
       { ip: "192.0.2.12", name: "X1", serial: "SERIAL" },
       () => undefined,
     );
     assert.deepEqual(guessed.kept()?.alignment, ALIGNMENT);
     assert.equal(guessed.kept()?.bedZ, BED_Z);
+    assert.deepEqual(guessed.kept()?.near, NEAR_OFFSET);
     laser.forget();
     assert.equal(laser.status().paired, false);
   });
@@ -465,9 +476,9 @@ describe("the X1 of the user", () => {
         capture.photo.width,
         capture.photo.height,
       ],
-      [5, -30, 150, 130],
+      [-15, -85, 130, 150],
     );
-    // Turned across the bed; nothing of it behind the laser's reach is material.
+    // Nothing of it behind the laser's reach is material.
     assert.ok(
       capture.zone.every((loop) => loop.every(([, y]) => y >= 0)),
       JSON.stringify(capture.zone),
@@ -480,7 +491,7 @@ describe("the X1 of the user", () => {
     await assert.rejects(laser.capture("near", 3), /where its head is/);
   });
 
-  it("makes the overview camera's photo straight at a height that the red dot measured, and the close camera's on the honeycomb all the same", async () => {
+  it("makes the overview camera's photo straight at a height that the red dot measured", async () => {
     // As xTool Studio: at the dot's zero less the height, not for the thickness.
     const far = service(PAIRED);
     const capture = await far.laser.capture("far", 3, 49.31);
@@ -493,13 +504,6 @@ describe("the X1 of the user", () => {
     // Without a height, for the thickness on the honeycomb.
     await far.laser.capture("far", 3);
     assert.deepEqual(far.encoded[1], straightAt(BED_Z - 3));
-    // The close camera's photo lies on the honeycomb, whatever the height.
-    const near = service(PAIRED);
-    const high = await near.laser.capture("near", 3, 49.31);
-    await near.laser.capture("near", 3);
-    assert.equal(high.photo.camera, "near");
-    assert.equal(near.encoded.length, 2);
-    assert.deepEqual(near.encoded[0], near.encoded[1]);
   });
 
   it("makes the overview camera's last photo straight again at a height measured since, without a second shot", async () => {
@@ -581,7 +585,7 @@ describe("the X1 of the user", () => {
     far.link.close();
     const near = await laser.openLive("near", 3);
     assert.equal(near.place.camera, "near");
-    assert.deepEqual([near.place.width, near.place.height], [150, 130]);
+    assert.deepEqual([near.place.width, near.place.height], [130, 150]);
     near.link.close();
     // Without the camera's calibration, the session closes again.
     const bare = service(PAIRED);
@@ -1579,6 +1583,124 @@ describe("a measurement of the height by the red dot", () => {
   /** An area of 200 × 100 mm, which the close camera covers in two photos side by side. */
   const AREA = { x: 100, y: 50, width: 200, height: 100 };
 
+  /**
+   * A close camera as the X1's, made smaller: its sensor of 1680 × 1248 pixels lies on
+   * its side, 122 mm above the board that it was calibrated on, 2 mm deep in its frame,
+   * its foot 63 mm across and 86 mm down its frame of 130 × 150 mm, and its calibration
+   * measured the board on the photo turned a quarter to the left, as xTool Studio's
+   * files of an X1 describe it.
+   */
+  const SENSOR = { width: 1680, height: 1248, f: 1020, cx: 874, cy: 624 };
+  const FOOT: Point = [63, 86];
+  const ABOVE = 122;
+  /** The middle of the lens on the photo turned left. */
+  const TURNED: Point = [SENSOR.cy, SENSOR.width - 1 - SENSOR.cx];
+  const NEAR_LENS = JSON.stringify({
+    fx: SENSOR.f,
+    fy: SENSOR.f,
+    cx: SENSOR.cx,
+    cy: SENSOR.cy,
+    k1: 0,
+    k2: 0,
+    k3: 0,
+    k4: 0,
+    k5: 0,
+    k6: 0,
+    p1: 0,
+    p2: 0,
+  });
+  const BOARD: Point[] = [
+    [5, 15],
+    [65, 15],
+    [125, 15],
+    [5, 135],
+    [125, 135],
+  ];
+  const NEAR_CALIBRATION = JSON.stringify({
+    once_calib: {
+      camera_rvec: [0, 0, 0],
+      camera_tvec: [-FOOT[0], -FOOT[1], ABOVE],
+      object_points: BOARD.flatMap(([x, y]) => [x, y, 0]),
+      img_points: BOARD.flatMap(([x, y]) => [
+        TURNED[0] + (SENSOR.f * (x - FOOT[0])) / (ABOVE + 2),
+        TURNED[1] + (SENSOR.f * (y - FOOT[1])) / (ABOVE + 2),
+      ]),
+      img_w: SENSOR.width,
+      img_h: SENSOR.height,
+      work_w: 130,
+      work_h: 150,
+      z: 2,
+    },
+  });
+
+  /** Where the laser head is and how high the bed stands, as the X1 says, in mm. */
+  type Head = { x: number; y: number; v: number };
+
+  /**
+   * The point of the bed in mm that a pixel of that close camera's raw photo sees, the
+   * head at a place, the bed at a height v and the top of the material at a height
+   * above the red dot's zero, which lies as deep in the camera's frame as
+   * NEAR_DOT_ZERO_Z says.
+   */
+  function seenAt(head: Head, top: number, u: number, v: number): Point {
+    const far = NEAR_DOT_ZERO_Z - top - head.v + ABOVE;
+    // On the photo turned left, the pixel lies at v, width - 1 - u.
+    return [
+      head.x + NEAR_OFFSET[0] + FOOT[0] + ((v - TURNED[0]) * far) / SENSOR.f,
+      head.y +
+        NEAR_OFFSET[1] +
+        FOOT[1] +
+        ((SENSOR.width - 1 - u - TURNED[1]) * far) / SENSOR.f,
+    ];
+  }
+
+  /**
+   * The raw photo of that close camera: the top of the material light, with a dark
+   * round mark of 3 mm on it at a point of the bed.
+   */
+  function nearPhoto(head: Head, top: number, mark: Point): Rgba {
+    const { width, height } = SENSOR;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let v = 0; v < height; v += 1) {
+      for (let u = 0; u < width; u += 1) {
+        const [x, y] = seenAt(head, top, u, v);
+        const dark = Math.hypot(x - mark[0], y - mark[1]) <= 3;
+        const at = (v * width + u) * 4;
+        data.fill(dark ? 30 : 200, at, at + 3);
+        data[at + 3] = 255;
+      }
+    }
+    return { data, width, height };
+  }
+
+  /** Where the dark mark lies on a straight photo of a scale whose corner lies at a point, in mm. */
+  function markOn(image: Rgba, scale: number, [left, top]: Point): Point {
+    let [sumX, sumY, count] = [0, 0, 0];
+    for (let y = 0; y < image.height; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        const at = (y * image.width + x) * 4;
+        if (image.data[at + 3] === 255 && (image.data[at] as number) < 115) {
+          [sumX, sumY, count] = [sumX + x + 0.5, sumY + y + 0.5, count + 1];
+        }
+      }
+    }
+    assert.ok(count > 0, "No mark on the photo.");
+    return [left + sumX / count / scale, top + sumY / count / scale];
+  }
+
+  /** A fake X1 on a bench whose close camera is that one, seeing the mark at a point. */
+  function nearBench(mark: Point, top: number, v = 0) {
+    const setup = bench({ v });
+    setup.x1.files.set("local_cam.json", encoder.encode(NEAR_LENS));
+    setup.x1.files.set("local_calib.json", encoder.encode(NEAR_CALIBRATION));
+    setup.x1.files.set("near.jpg", new Uint8Array([2]));
+    const { photos, state } = setup;
+    const plainOf = photos.get.bind(photos);
+    photos.get = (key) =>
+      key === 2 ? nearPhoto(state, top, mark) : plainOf(key);
+    return setup;
+  }
+
   it("takes a detail photo once the user lets the head move: a grid of photos of the close camera, the light on for all, and home", async () => {
     const { x1, clock, laser, moves } = bench();
     const plans: unknown[] = [];
@@ -1600,16 +1722,16 @@ describe("a measurement of the height by the red dot", () => {
       {
         area: AREA,
         stops: [
-          [195, 115],
-          [245, 115],
+          [215, 160],
+          [285, 160],
         ],
         scale: 8,
         seconds: 15,
       },
     ]);
     assert.deepEqual(moves, [
-      { x: 195, y: 115 },
-      { x: 245, y: 115 },
+      { x: 215, y: 160 },
+      { x: 285, y: 160 },
       { x: 0, y: 0 },
     ]);
     assert.deepEqual(steps, [
@@ -1648,7 +1770,7 @@ describe("a measurement of the height by the red dot", () => {
         // The whole bed, at a scale that keeps the photo within its pixels.
         assert.deepEqual(
           [plan.stops.length, plan.scale, plan.seconds],
-          [15, 6.37, 93],
+          [18, 6.37, 111],
         );
         return false;
       }),
@@ -1692,7 +1814,7 @@ describe("a measurement of the height by the red dot", () => {
     );
     assert.deepEqual(made, { result: "cancelled", done: 1, of: 2 });
     assert.deepEqual(cancelled.moves, [
-      { x: 195, y: 115 },
+      { x: 215, y: 160 },
       { x: 0, y: 0 },
     ]);
     assert.deepEqual(cancelled.x1.puts.at(-1), ["near", 0]);
@@ -1721,10 +1843,80 @@ describe("a measurement of the height by the red dot", () => {
       /camera busy/,
     );
     assert.deepEqual(failing.moves, [
-      { x: 195, y: 115 },
-      { x: 245, y: 115 },
+      { x: 215, y: 160 },
+      { x: 285, y: 160 },
       { x: 0, y: 0 },
     ]);
     assert.equal(failing.laser.status().busy, false);
+  });
+
+  it("lays a detail photo where what lies on the material lies, such as an engraving", async () => {
+    // A mark on 6 mm plywood on the honeycomb, the bed down, where two photos overlap.
+    const mark: Point = [210, 100];
+    const { clock, laser, encoded } = nearBench(mark, DOT_ZERO_Z - BED_Z + 6);
+    const made = await passing(
+      clock,
+      MOSAIC_LIGHT_WAIT,
+      laser.captureMosaic(
+        { x: 150, y: 70, width: 150, height: 60 },
+        6,
+        async () => true,
+      ),
+    );
+    const { capture, stops } = made as Extract<
+      typeof made,
+      { result: "taken" }
+    >;
+    assert.equal(stops, 2);
+    const [x, y] = markOn(encoded.at(-1) as Rgba, SCALES.near, [
+      capture.photo.x,
+      capture.photo.y,
+    ]);
+    // Before, each photo was made straight at the board that the camera was calibrated
+    // on, some 90 mm above the material with the bed down, so that it showed the bed at
+    // 57 % of its size; its pixels were read as if the photo weren't turned, and it lay
+    // 95 mm left of and 80 mm above the head across the bed: the mark wasn't on the
+    // detail photo at all, and the photo of the next test put its mark 52.7 mm off.
+    assert.ok(
+      Math.hypot(x - mark[0], y - mark[1]) < 0.3,
+      `The mark lies at ${x}, ${y}.`,
+    );
+  });
+
+  it("lays a photo of the close camera at the height that the red dot measured, the bed raised, and its live picture with it", async () => {
+    const mark: Point = [60, 10];
+    // The material's top 70 mm above the dot's zero, the bed raised 12 mm.
+    const { laser, encoded, state } = nearBench(mark, 70, 12);
+    const capture = await laser.capture("near", 3, 70);
+    assert.deepEqual(
+      [capture.photo.x, capture.photo.y],
+      [100 + NEAR_OFFSET[0], 50 + NEAR_OFFSET[1]],
+    );
+    const [x, y] = markOn(encoded.at(-1) as Rgba, SCALES.near, [
+      capture.photo.x,
+      capture.photo.y,
+    ]);
+    assert.ok(
+      Math.hypot(x - mark[0], y - mark[1]) < 0.3,
+      `The mark lies at ${x}, ${y}.`,
+    );
+    // Each point of the live picture's grid shows the point of the bed where it lies.
+    const live = await laser.openLive("near", 3, 70);
+    const { place } = live;
+    live.link.close();
+    for (let at = 0; at < place.points.length; at += 2) {
+      const [u, v] = [
+        (place.uv[at] as number) * SENSOR.width - 0.5,
+        (place.uv[at + 1] as number) * SENSOR.height - 0.5,
+      ];
+      const [seenX, seenY] = seenAt(state, 70, u, v);
+      assert.ok(
+        Math.hypot(
+          seenX - place.x - (place.points[at] as number),
+          seenY - place.y - (place.points[at + 1] as number),
+        ) < 0.05,
+        `${at / 2}: ${seenX}, ${seenY}`,
+      );
+    }
   });
 });

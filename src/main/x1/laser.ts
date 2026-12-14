@@ -6,7 +6,9 @@
  * dimmer than it was, and back as it was; the camera measures it first, as long as
  * xTool Studio lets it, and a photo still blown to white is taken again. The overview
  * camera refuses a photo while its live video runs, which then ends. The close
- * camera's sensor lies on its side: its photo is turned a quarter to the bed. The
+ * camera's sensor lies on its side: its photo is turned a quarter, as its calibration
+ * describes it, and made straight at the top of the material, which lies far below
+ * the plane that it was calibrated at while the bed is down. The
  * camera's calibration comes from the laser, or else from what xTool Studio keeps of
  * it; the test cross aligns the camera with the laser. The live video of a camera runs
  * on a session of its own, and pauses while the laser works on anything else. The
@@ -97,21 +99,46 @@ export const BED_Z = DOT_ZERO_Z - 56;
 /**
  * What Promptline assumed for every X1 before it took xTool Studio's numbers, which a
  * record keeps until the test cross measures its own: they give way to the numbers.
+ * The close camera's photo began 95 mm left of and 80 mm above the laser's spot, in a
+ * frame turned across the bed, which a record keeps as no measurement changes it.
  */
-const GUESSED: { readonly alignment: Point; readonly bedZ: number } = {
+const GUESSED: {
+  readonly alignment: Point;
+  readonly bedZ: number;
+  readonly near: Point;
+} = {
   alignment: [67, 33],
   bedZ: -11,
+  near: [-95, -80],
 };
 /**
- * Where the close camera's photo begins on the bed from the laser head, in mm: the
- * spot of the laser lies 95 mm from its left and 80 mm from its top, as the overview
- * camera saw them both on an X1.
+ * Where the close camera's photo begins on the bed from the laser head, in mm, as
+ * xTool Studio lays its close-up photos: the head stops 23 mm right of and 122 mm below
+ * the corner of the photo on its canvas, which is the overview camera's frame, where
+ * the laser's origin lies at X1_ORIGIN. So the spot of the laser lies 115 mm from the
+ * photo's left and 135 mm from its top.
  */
-export const NEAR_OFFSET: Point = [-95, -80];
+export const NEAR_OFFSET: Point = [-23 - X1_ORIGIN[0], -122 - X1_ORIGIN[1]];
 /** The pixels per mm of the straight photos of the cameras. */
 export const SCALES: Record<BedCamera, number> = { far: 4, near: 8 };
-/** The frame of the close camera on the bed, in mm; its calibration's is turned, 130 × 150. */
-export const NEAR_FRAME = { width: 150, height: 130 } as const;
+/**
+ * The frame of the close camera on the bed, in mm, as its calibration's: 130 mm across
+ * and 150 mm down, as xTool Studio lays its photo. Its sensor lies on its side, so the
+ * frame runs along the photo turned a quarter (cameraOf, turned).
+ */
+export const NEAR_FRAME = { width: 130, height: 150 } as const;
+/**
+ * The depth in the close camera's frame of the red dot's zero with the bed down, in
+ * mm. The close camera was calibrated at the laser's working plane, where xTool Studio
+ * raises the material for its close-up photos, and a surface lies as deep in its frame
+ * as the red dot measures it far, less its calibration distance: for the same point,
+ * that and the height that xTool Studio shows came to 153.1 mm on an X1, in four
+ * measurements. With the bed down, the top of 3 mm plywood lies some 94 mm below the
+ * calibration board, and the close camera sees the bed at little more than half the
+ * size that it sees at the working plane. The bed raised by some mm brings it as much
+ * nearer.
+ */
+export const NEAR_DOT_ZERO_Z = 153.1;
 /** How long the camera rests after its live video ends, in ms. */
 export const LIGHT_WAIT = 800;
 /**
@@ -398,12 +425,23 @@ export type MosaicResult =
       readonly of: number;
     };
 
-/** A raw photo of a camera, its calibration scaled to it, and where its frame lies on the bed. */
+/**
+ * A raw photo of a camera, the close camera's turned as its calibration describes it,
+ * its calibration scaled to it, where its frame lies on the bed, and how high the bed
+ * stood, in mm, which brings the material nearer the close camera.
+ */
 interface Shot {
   readonly camera: BedCamera;
   readonly photo: Rgba;
   readonly model: Camera;
   readonly corner: Point;
+  readonly bed: number;
+}
+
+/** Where a camera's frame begins on the bed, and how high the bed stands, in mm. */
+interface Place {
+  readonly corner: Point;
+  readonly bed: number;
 }
 
 /**
@@ -515,12 +553,14 @@ function measured(record: LaserRecord | null): LaserRecord | null {
   if (!record) {
     return null;
   }
-  const [x, y] = record.alignment;
-  const guessed = x === GUESSED.alignment[0] && y === GUESSED.alignment[1];
+  const same = ([x, y]: Point, [gx, gy]: Point) => x === gx && y === gy;
   return {
     ...record,
-    alignment: guessed ? ALIGNMENT : record.alignment,
+    alignment: same(record.alignment, GUESSED.alignment)
+      ? ALIGNMENT
+      : record.alignment,
     bedZ: record.bedZ === GUESSED.bedZ ? BED_Z : record.bedZ,
+    near: same(record.near, GUESSED.near) ? NEAR_OFFSET : record.near,
   };
 }
 
@@ -663,10 +703,9 @@ export class Laser {
   /**
    * A session with the paired laser for the live video of a camera, which stays open
    * until the caller closes it, and where the camera's picture lies on the bed, as its
-   * photo would lie: the overview camera's straight for material of a thickness in mm,
-   * or at a height that the red dot measured; the close camera's on the honeycomb,
-   * beside the laser head where it is now. Not one thing at a time with the photos, as
-   * the video pauses for them.
+   * photo would lie: straight for material of a thickness in mm, or at a height that
+   * the red dot measured; the close camera's beside the laser head where it is now. Not
+   * one thing at a time with the photos, as the video pauses for them.
    */
   async openLive(
     camera: BedCamera,
@@ -697,7 +736,7 @@ export class Laser {
   ): Promise<LivePlace> {
     const record = this.#record();
     const calibrated = await this.#camera(link, record, camera);
-    const corner = await this.#corner(link, record, camera);
+    const { corner, bed } = await this.#place(link, record, camera);
     return camera === "far"
       ? livePlace(
           calibrated,
@@ -706,7 +745,13 @@ export class Laser {
           calibrated.frame,
           this.#depth(record, thickness, height),
         )
-      : livePlace(calibrated, camera, corner, NEAR_FRAME, calibrated.boardZ);
+      : livePlace(
+          calibrated,
+          camera,
+          corner,
+          NEAR_FRAME,
+          this.#nearDepth(record, thickness, height, bed),
+        );
   }
 
   /** The calibration of a camera: from the laser, else as xTool Studio keeps it. */
@@ -735,7 +780,9 @@ export class Laser {
       }
       files.push(file);
     }
-    const made = cameraOf(files[0], files[1]);
+    // The close camera's sensor lies on its side: its calibration measured its photo
+    // turned a quarter to the left.
+    const made = cameraOf(files[0], files[1], camera === "near");
     if (typeof made === "string") {
       throw new LaserError(
         "transfer",
@@ -885,17 +932,23 @@ export class Laser {
     return photo;
   }
 
-  /** Where the close camera's photo begins on the bed: the laser head's place and the offset. */
-  async #nearCorner(link: X1Link, record: LaserRecord): Promise<Point> {
+  /**
+   * Where the close camera's photo begins on the bed, the laser head's place and the
+   * offset, and how high the bed stands, as the laser says; at 0 where it doesn't.
+   */
+  async #nearPlace(link: X1Link, record: LaserRecord): Promise<Place> {
     const place = await link.request("GET", "/v1/project/device/coordinate");
-    const [x, y] = [Number(place.x), Number(place.y)];
+    const [x, y, v] = [Number(place.x), Number(place.y), Number(place.v)];
     if (!(Number.isFinite(x) && Number.isFinite(y))) {
       throw new LaserError(
         "transfer",
         "The laser doesn't say where its head is.",
       );
     }
-    return [x + record.near[0], y + record.near[1]];
+    return {
+      corner: [x + record.near[0], y + record.near[1]],
+      bed: Number.isFinite(v) ? v : 0,
+    };
   }
 
   /**
@@ -903,14 +956,13 @@ export class Laser {
    * xTool Studio shows it, the bed beyond the laser's reach too: its corner lies before
    * the laser's origin by the alignment. The close camera's beside the laser head.
    */
-  #corner(
-    link: X1Link,
-    record: LaserRecord,
-    camera: BedCamera,
-  ): Promise<Point> {
+  #place(link: X1Link, record: LaserRecord, camera: BedCamera): Promise<Place> {
     return camera === "near"
-      ? this.#nearCorner(link, record)
-      : Promise.resolve([-record.alignment[0], -record.alignment[1]]);
+      ? this.#nearPlace(link, record)
+      : Promise.resolve({
+          corner: [-record.alignment[0], -record.alignment[1]],
+          bed: 0,
+        });
   }
 
   /**
@@ -922,17 +974,38 @@ export class Laser {
     return height === undefined ? record.bedZ - thickness : DOT_ZERO_Z - height;
   }
 
-  /** A raw photo of a camera, its calibration scaled to it, and where it lies, from a session. */
+  /**
+   * The depth in the close camera's frame of the material's top, which its photo is made
+   * straight at: the height that the red dot measured, else that of material of a
+   * thickness on the honeycomb, which lies as high above the dot's zero as the overview
+   * camera sees it; nearer by as much as the bed stands raised.
+   */
+  #nearDepth(
+    record: LaserRecord,
+    thickness: number,
+    height: number | undefined,
+    bed: number,
+  ): number {
+    const top = height ?? DOT_ZERO_Z - record.bedZ + thickness;
+    return NEAR_DOT_ZERO_Z - top - bed;
+  }
+
+  /**
+   * A raw photo of a camera, its calibration scaled to it, and where it lies, from a
+   * session. The close camera's photo is turned a quarter to the left first, as its
+   * calibration describes it.
+   */
   async #shoot(
     link: X1Link,
     record: LaserRecord,
     camera: BedCamera,
   ): Promise<Shot> {
     const calibrated = await this.#camera(link, record, camera);
-    const corner = await this.#corner(link, record, camera);
-    const photo = await this.#photo(link, camera);
+    const { corner, bed } = await this.#place(link, record, camera);
+    const taken = await this.#photo(link, camera);
+    const photo = camera === "near" ? turnedLeft(taken) : taken;
     const model = scaledCamera(calibrated, photo.width, photo.height);
-    return { camera, photo, model, corner };
+    return { camera, photo, model, corner, bed };
   }
 
   /**
@@ -946,29 +1019,19 @@ export class Laser {
     height?: number,
   ): { image: Rgba; size: { width: number; height: number } } {
     const { photo, model } = shot;
-    if (shot.camera === "far") {
-      const image = straightened(photo, model, {
-        left: 0,
-        top: 0,
-        width: model.frame.width,
-        height: model.frame.height,
-        z: this.#depth(record, thickness, height),
-        scale: SCALES.far,
-      });
-      return { image, size: model.frame };
-    }
-    // The close camera's frame runs across the bed: its x along the bed's y, backwards.
-    const image = turnedLeft(
-      straightened(photo, model, {
-        left: 0,
-        top: 0,
-        width: NEAR_FRAME.height,
-        height: NEAR_FRAME.width,
-        z: model.boardZ,
-        scale: SCALES.near,
-      }),
-    );
-    return { image, size: NEAR_FRAME };
+    const far = shot.camera === "far";
+    const size = far ? model.frame : NEAR_FRAME;
+    const image = straightened(photo, model, {
+      left: 0,
+      top: 0,
+      width: size.width,
+      height: size.height,
+      z: far
+        ? this.#depth(record, thickness, height)
+        : this.#nearDepth(record, thickness, height, shot.bed),
+      scale: SCALES[shot.camera],
+    });
+    return { image, size };
   }
 
   /** The straight photo of a camera, and where it lies, from a session. */
@@ -1102,7 +1165,7 @@ export class Laser {
   /**
    * A photo of the bed by a camera, made straight for material of a thickness in mm, or
    * at a height that the red dot measured, with the material on it and the zone where
-   * objects belong. The close camera's photo lies on the honeycomb either way.
+   * objects belong: the top of the material lies where it is, by either camera.
    */
   capture(
     camera: BedCamera,
@@ -1183,15 +1246,17 @@ export class Laser {
    * each place of the grid, the camera takes a photo, made straight as capture makes
    * it, and lays it where the head was, its seams blended; `progress` hears how many
    * are done. The head goes home at the end, also when cancelled or when something
-   * fails, and the light goes back as it was. The photo is made straight for the
-   * material of a thickness, with the material on it and the zone. Not yet tried on
-   * an X1.
+   * fails, and the light goes back as it was. Each photo is made straight at the top of
+   * the material, at a height that the red dot measured, else for material of a
+   * thickness, so that what lies on it lies where it is; with the material on it and
+   * the zone. Not yet tried on an X1.
    */
   captureMosaic(
     area: Area | null,
     thickness: number,
     ask: (plan: MosaicPlan) => Promise<boolean>,
     progress: (done: number, of: number) => void = () => {},
+    height?: number,
   ): Promise<MosaicResult> {
     return this.#alone(async () => {
       const plan = mosaicPlan(
@@ -1235,7 +1300,12 @@ export class Laser {
             moved = true;
             await move(link, { x, y });
             const shot = await this.#shoot(link, record, "near");
-            const { image } = this.#straightened(shot, record, thickness);
+            const { image } = this.#straightened(
+              shot,
+              record,
+              thickness,
+              height,
+            );
             layPhoto(mosaic, image, SCALES.near, shot.corner);
             progress(done + 1, of);
           }

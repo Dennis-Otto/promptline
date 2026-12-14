@@ -1851,11 +1851,16 @@ export interface BedLaser {
   measureHeights(points: readonly BedPoint[]): Promise<number[]>;
   /** The overview camera's last photo, taken at a time, made straight again at a height. */
   straightAgain(taken: string, height: number): Capture | null;
-  /** A detail photo of an area by the close camera, once `ask` lets the head move. */
+  /**
+   * A detail photo of an area by the close camera, once `ask` lets the head move, made
+   * straight at a height that the red dot measured, else for the thickness.
+   */
   captureMosaic(
     area: Area | null,
     thickness: number,
     ask: (plan: MosaicPlan) => Promise<boolean>,
+    progress?: (done: number, of: number) => void,
+    height?: number,
   ): Promise<MosaicResult>;
   alignCamera(thickness: number): Promise<Alignment>;
 }
@@ -7547,7 +7552,7 @@ export const TOOLS: readonly Tool[] = [
       const { photo } = capture;
       const lies = meanHeight(heights);
       const straight =
-        photo.camera === "far" && lies !== null
+        lies !== null
           ? `lying at the height of ${lies} mm that the red dot measured`
           : `made straight for material of ${photo.thickness} mm`;
       return {
@@ -7563,7 +7568,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_detail_photo",
     title: "Take a detail photo with the close camera",
     description:
-      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 150 × 130 mm each at 8 px/mm, into one sharp detail photo, their seams blended; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the canvas, on the plate whose material it is, which the photo then lies under; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm, under the plate that the window shows (show_plate chooses it). A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
+      "Moves the laser head of the user's X1 in a grid over an area of the bed and joins the photos of its close camera, 130 × 150 mm each at 8 px/mm, into one sharp detail photo, their seams blended, each made straight at the top of the material: at the heights that the red dot measured for the document (measure_height, capture_bed), else for material of the thickness given, so that what lies on it, such as an engraving, lies where it is; finds the material on it and the zone where objects belong, and puts both under the drawing as one step, as capture_bed does. The area: x, y, width and height in mm on the canvas, on the plate whose material it is, which the photo then lies under; without them, the largest piece of the zone of the last photo, else the whole bed, which comes at about 6 px/mm, under the plate that the window shows (show_plate chooses it). A window of Promptline asks the user first, with how many stops and about how long: some 6 s a stop, 1 to 2 minutes for the whole bed. The head goes home at the end. Returns the photo and what it found, or that the user didn't let the head move. The user pairs the X1 in the window first.",
     input: {
       x: mm("The left edge of the area").optional(),
       y: mm("The top edge of the area").optional(),
@@ -7614,6 +7619,8 @@ export const TOOLS: readonly Tool[] = [
               width,
               height,
             } as Area);
+      // The photos lie at the heights measured for the document, as capture_bed's.
+      const measured = meanHeight(document.bed?.heights);
       const made = await laser.captureMosaic(
         area,
         thicknessOf(thickness, material, libraryOf(workspace)),
@@ -7623,6 +7630,8 @@ export const TOOLS: readonly Tool[] = [
             stops: plan.stops.length,
             seconds: plan.seconds,
           } satisfies HeadMove) ?? Promise.resolve(false),
+        undefined,
+        measured ?? undefined,
       );
       if (made.result !== "taken") {
         return {
@@ -7651,7 +7660,11 @@ export const TOOLS: readonly Tool[] = [
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `A detail photo by the close camera from ${made.stops} photos, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, made straight for material of ${photo.thickness} mm. ${foundText(capture)}`,
+        text: `A detail photo by the close camera from ${made.stops} photos, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, ${
+          measured === null
+            ? `made straight for material of ${photo.thickness} mm`
+            : `lying at the height of ${measured} mm that the red dot measured`
+        }. ${foundText(capture)}`,
       } satisfies ToolImage;
     },
   }),

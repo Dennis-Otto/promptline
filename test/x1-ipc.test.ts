@@ -182,8 +182,18 @@ function fakeLaser() {
         : null;
     },
     // Two photos where the user lets the head move, the second cancelled for 5 mm.
-    captureMosaic: async (area, thickness, ask, progress = () => {}) => {
-      calls.push(["captureMosaic", area, thickness]);
+    captureMosaic: async (
+      area,
+      thickness,
+      ask,
+      progress = () => {},
+      height,
+    ) => {
+      calls.push(
+        height === undefined
+          ? ["captureMosaic", area, thickness]
+          : ["captureMosaic", area, thickness, height],
+      );
       const allowed = await ask({
         area: area ?? { x: 0, y: 0, width: 615, height: 320 },
         stops: [
@@ -781,7 +791,7 @@ describe("the detail photo of the X1", () => {
   it("asks how long the head moves, says how far it is, and puts the photo under the drawing", async () => {
     const { ipc, invoke, sent } = fakeIpc();
     const { laser, calls } = fakeLaser();
-    // The heights measured before stay with the detail photo.
+    // The heights measured before stay with the detail photo, which lies at them.
     const heights = [{ x: 150, y: 100, height: 49.31 }];
     const history = new History(measuredDocument(heights));
     const asked: unknown[] = [];
@@ -853,10 +863,10 @@ describe("the detail photo of the X1", () => {
       },
     );
     assert.deepEqual(calls, [
-      ["captureMosaic", null, 3],
-      ["captureMosaic", area, 3],
+      ["captureMosaic", null, 3, 49.31],
+      ["captureMosaic", area, 3, 49.31],
       ["capture", "near", 3],
-      ["captureMosaic", null, 5],
+      ["captureMosaic", null, 5, 49.31],
       ["cancelMosaic"],
     ]);
     assert.equal(asked.length, 3);

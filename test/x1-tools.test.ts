@@ -130,7 +130,7 @@ function fakeLaser(
       };
     },
     // Three photos where the user lets the head move; cancelled after one for 9 mm.
-    captureMosaic: async (area, thickness, ask) => {
+    captureMosaic: async (area, thickness, ask, _progress, height) => {
       const allowed = await ask({
         area: area ?? { x: 0, y: 0, width: 615, height: 320 },
         stops: [
@@ -141,7 +141,11 @@ function fakeLaser(
         scale: 8,
         seconds: 21,
       });
-      calls.push(["captureMosaic", area, thickness, allowed]);
+      calls.push(
+        height === undefined
+          ? ["captureMosaic", area, thickness, allowed]
+          : ["captureMosaic", area, thickness, allowed, height],
+      );
       if (!allowed) {
         return { result: "declined" };
       }
@@ -369,12 +373,15 @@ describe("the tools of the X1's bed", () => {
     await call("capture_bed", { material: "plywood-6", measure: false });
     // A material that isn't a preset names nothing either.
     await call("capture_bed", { material: "unobtainium", measure: false });
-    // The close camera's photo says the thickness it is made straight for.
+    // The close camera's photo lies at the heights too.
     const near = (await call("capture_bed", {
       camera: "near",
       thickness: 4,
     })) as unknown as ToolImage;
-    assert.match(near.text, /, made straight for material of 4 mm\. /);
+    assert.match(
+      near.text,
+      /, lying at the height of 49\.5 mm that the red dot measured\. /,
+    );
     assert.deepEqual(space.history.document.bed?.heights, HEIGHTS);
     // Where the user doesn't let the head move, the heights before stay.
     (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
@@ -455,13 +462,21 @@ describe("the tools of the X1's bed", () => {
     );
   });
 
-  it("keep the heights measured before with a detail photo", async () => {
-    const { space, call } = workspace(fakeLaser().laser, measuredDocument());
+  it("keep the heights measured before with a detail photo, which lies at them", async () => {
+    const { laser, calls } = fakeLaser();
+    const { space, call } = workspace(laser, measuredDocument());
     (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
       async () => true;
-    await call("capture_detail_photo", { thickness: 3 });
+    const result = (await call("capture_detail_photo", {
+      thickness: 3,
+    })) as unknown as ToolImage;
+    assert.match(
+      result.text,
+      /, lying at the height of 49\.5 mm that the red dot measured\. /,
+    );
     assert.equal(space.history.document.bed?.photo?.camera, "near");
     assert.deepEqual(space.history.document.bed?.heights, HEIGHTS);
+    assert.deepEqual(calls[0], ["captureMosaic", null, 3, true, 49.5]);
   });
 
   it("say why nothing was measured with the photo", async () => {
