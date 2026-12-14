@@ -12254,7 +12254,7 @@ checkList.addEventListener("click", (event) => {
   const accept = target.closest<HTMLElement>("[data-accept]");
   const standing = accept && findings[Number(accept.dataset.accept)];
   if (standing) {
-    void commit(acknowledgeEdit(shown, findingKeys([standing])));
+    void commit(acknowledgeEdit(shown, findingKeys([standing]), [standing]));
     return;
   }
   const button = target.closest<HTMLElement>("[data-finding]");

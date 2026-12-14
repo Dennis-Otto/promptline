@@ -29,7 +29,14 @@ import {
 import { pictureSize } from "./image.ts";
 import { type Machine, machineOf } from "./machines.ts";
 import { MATERIALS } from "./materials.ts";
-import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
+import type {
+  AcceptedPlace,
+  Document,
+  DrawObject,
+  Id,
+  Layer,
+  Process,
+} from "./model.ts";
 import {
   bedPlate,
   canvasZone,
@@ -1084,6 +1091,25 @@ function pinItems(document: Document, thickness: number): Item[] {
 const SAME_LINE = 0.02;
 
 /**
+ * How near a finding lies to the place of one of its kind that was let stand, in mm,
+ * to stand as well: a path drawn again where it was, or a little off, as a cut line
+ * that a tool draws anew around the same print, lies within it.
+ */
+export const PLACE_TOLERANCE = 2;
+
+/** Whether a finding of a kind at a point lies where one of its kind stood. */
+export function samePlace(
+  place: AcceptedPlace,
+  kind: string,
+  [x, y]: Point,
+): boolean {
+  return (
+    place.kind === kind &&
+    Math.hypot(place.x - x, place.y - y) <= PLACE_TOLERANCE
+  );
+}
+
+/**
  * The items put together into findings, a finding for each kind, layer, process and
  * width, apart for what came with a file, and apart for what the user or the agent let
  * stand; each in the order of the kinds, the errors first.
@@ -1091,11 +1117,17 @@ const SAME_LINE = 0.02;
 function report(items: readonly Item[], drawn: Document): CheckReport {
   const accepted = new Set(drawn.check?.accepted ?? []);
   const source = new Set(drawn.check?.source ?? []);
+  const places = drawn.check?.places ?? [];
+  // Let stand by its key, or by a finding of its kind that stood where it lies.
+  const stands = (item: Item) =>
+    accepted.has(item.key) ||
+    (item.at !== null &&
+      places.some((place) => samePlace(place, item.kind, item.at as Point)));
   const groups = new Map<string, Item[]>();
   for (const item of items) {
     const from = source.has(item.key) && SOURCE_KINDS.includes(item.kind);
     const group = [
-      accepted.has(item.key) ? "accepted" : "open",
+      stands(item) ? "accepted" : "open",
       item.kind,
       item.layer ?? "",
       item.process ?? "",

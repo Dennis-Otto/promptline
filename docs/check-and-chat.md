@@ -26,7 +26,9 @@ A file or a template that the user puts in, an SVG, a DXF or a project of xTool 
 
 The tick beside a finding, **Passt so** ("Leave as it is"), leaves it as it is: the list no longer shows it, and a line under the list counts the findings left so, with **Wieder zeigen** ("Show again") to bring them all back. Each is one step of the history, which undo takes back. The document keeps the keys of the findings left so, at most 5000, and a finding comes back only where it changes: a finding of the same kind between the same parts keeps its key while the parts move.
 
-The agent does the same with `acknowledge_findings`, with the keys that `check_document` and the automatic check name, or with a kind and the objects it concerns; with `restore`, it shows them again. `check_document` lists the findings left so with `accepted`.
+It keeps their places as well, each with its kind: a finding of the same kind found again within 2 mm of a place left so stands too, though its parts are new. So a part that the agent or a tool draws anew where it was, such as the cut lines around a print drawn again, doesn't bring its finding back; moved farther, it does. **Wieder zeigen** takes the places away with the keys.
+
+The agent does the same with `acknowledge_findings`, with the keys that `check_document` and the automatic check name, or with a kind and the objects it concerns, by their places too; with `restore`, it shows them again, with their places. `check_document` lists the findings left so with `accepted`.
 
 ## Areas kept free
 

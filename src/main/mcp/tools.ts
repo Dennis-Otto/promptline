@@ -2952,11 +2952,12 @@ export const TOOLS: readonly Tool[] = [
           "No finding of the check has these keys, this kind or these objects; check_document lists them.",
         );
       }
-      const edit = acknowledgeEdit(document, chosen);
+      const edit = acknowledgeEdit(document, chosen, report.findings);
       if (edit) {
         step(workspace, edit.label, edit.operations);
       }
       return { accepted: chosen.length, keys: chosen };
+          report.accepted,
     },
   }),
   tool({
