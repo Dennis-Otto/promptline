@@ -99,7 +99,11 @@ import {
   pieceOutlinesEdit,
 } from "../shared/document/bed-shapes.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
-import type { Finding, Place } from "../shared/document/check.ts";
+import {
+  type Finding,
+  leanDocument,
+  type Place,
+} from "../shared/document/check.ts";
 import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
@@ -153,7 +157,7 @@ import {
 } from "../shared/document/dither.ts";
 import { featureTree } from "../shared/document/features.ts";
 import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
-import { type Fits, fitSteps } from "../shared/document/fits.ts";
+import { fitSteps, fitsAt } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
@@ -218,6 +222,7 @@ import type {
   Document,
   DrawObject,
   Id,
+  Matrix,
   Process,
   RulerGuide,
 } from "../shared/document/model.ts";
@@ -505,6 +510,7 @@ import { DocumentStream } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
+import { type FitWorker, fitter } from "./fitter.ts";
 import { gifDataBytes, parseGif } from "./gif-player.ts";
 import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
@@ -2571,12 +2577,27 @@ function showInspector(shown: Document, selected: readonly string[]) {
  */
 let fitting: {
   readonly document: Document;
+  readonly part: readonly string[];
   readonly key: string;
   count: number;
   done: boolean;
   capped: boolean;
-  made: Fits | null;
+  /** Where each copy lies, once the count ended; null for a part without a size. */
+  matrices: readonly Matrix[] | null;
 } | null = null;
+// The counts of how many more fit, by a worker off the page, which a large part kept
+// the window still for seconds by.
+const countFits = fitter(() => new Worker("fits.js") as unknown as FitWorker);
+/** The boxes of the texts not yet outlined, as the canvas measures them, for the count off the page. */
+function unlinedBoxes(document: Document): Record<string, Box | null> {
+  const boxes: Record<string, Box | null> = {};
+  for (const object of Object.values(document.objects)) {
+    if (object.kind === "text" && !object.d) {
+      boxes[object.id] = measuredBox(object);
+    }
+  }
+  return boxes;
+}
 /**
  * How many more of the selected part fit, as counted so far; a count of a new part
  * or a changed document starts, a few copies a frame, so that the window stays
@@ -2601,14 +2622,46 @@ function fitsState(
 function startFitting(start: Document, part: string[], key: string) {
   const job: NonNullable<typeof fitting> = {
     document: start,
+    part,
     key,
     count: 0,
     done: false,
     capped: false,
-    made: null,
+    matrices: null,
   };
   fitting = job;
-  const steps = fitSteps(start, part, measuredBox);
+  const shown = () => {
+    const row = inspector.querySelector("[data-fits]");
+    if (row) {
+      row.outerHTML = fitsHtml(job, locale);
+    }
+  };
+  void countFits(
+    { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
+    (count) => {
+      if (fitting === job) {
+        job.count = count;
+        shown();
+      }
+    },
+  ).then((made) => {
+    if (fitting !== job) {
+      return;
+    }
+    if (!made) {
+      fitOnPage(job);
+      return;
+    }
+    job.count = made.count;
+    job.capped = made.capped;
+    job.matrices = made.matrices;
+    job.done = true;
+    shown();
+  });
+}
+/** The count on the page, a few copies a frame, where no worker counts. */
+function fitOnPage(job: NonNullable<typeof fitting>) {
+  const steps = fitSteps(job.document, job.part, measuredBox);
   void (async () => {
     while (!job.done) {
       await painted();
@@ -2623,7 +2676,7 @@ function startFitting(start: Document, part: string[], key: string) {
         next = steps.next();
       }
       if (next.done) {
-        job.made = next.value;
+        job.matrices = next.value?.matrices ?? null;
         job.count = next.value?.count ?? 0;
         job.capped = next.value?.capped ?? false;
         job.done = true;
@@ -9418,8 +9471,10 @@ inspector.addEventListener("click", (event) => {
       openSeriesSheet();
     } else if (what === "fits:place") {
       // The copies that the count laid, as one step, while the drawing is as it counted.
-      if (fitting?.done && fitting.document === current && fitting.made) {
-        void commit(fitting.made);
+      if (fitting?.done && fitting.document === current && fitting.matrices) {
+        void commit(
+          fitsAt(current, fitting.part, fitting.matrices, fitting.capped),
+        );
       }
     } else if (what === "fit-text") {
       // The text as large as it fits into the shape, its words broken where the box beside it says.

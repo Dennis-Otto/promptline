@@ -14,7 +14,13 @@
 import type { BoxOf } from "./align.ts";
 import type { Bed } from "./bed.ts";
 import { latticeSpots } from "./lattice.ts";
-import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  IDENTITY,
+  type Id,
+  type Matrix,
+} from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
@@ -49,6 +55,8 @@ export interface Fits {
   readonly operations: Operation[];
   /** The ids of the copies, which the step adds. */
   readonly ids: Id[];
+  /** Where each copy lies, the transform that it is laid by, as fitsAt places them again. */
+  readonly matrices: readonly Matrix[];
 }
 
 /** How the copies are laid: the gap between them, whether they turn, the margin and the zone. */
@@ -118,6 +126,40 @@ function firstNumber(document: Document, ids: readonly Id[]): number {
   return most + 1;
 }
 
+/** What the step of a count is called, by the part: its one object, or how many. */
+function nameOf(document: Document, members: readonly Id[]): string {
+  return members.length === 1
+    ? (document.objects[members[0] as Id] as DrawObject).name
+    : `${members.length} objects`;
+}
+
+/**
+ * The count of the copies of a part laid by these transforms, as a worker that counts
+ * off the page gives them: the same step that fitSteps gives, made on the page.
+ */
+export function fitsAt(
+  document: Document,
+  ids: readonly Id[],
+  matrices: readonly Matrix[],
+  capped: boolean,
+): Fits {
+  const members = ids.filter((id) => document.objects[id]);
+  const made = copiesAt(
+    document,
+    members,
+    matrices,
+    firstNumber(document, members),
+  );
+  return {
+    count: matrices.length,
+    capped,
+    label: `Place ${matrices.length} more of ${nameOf(document, members)}`,
+    operations: made.operations,
+    ids: made.ids,
+    matrices,
+  };
+}
+
 /**
  * The count of the copies of a part, the objects named as one, that fit onto the free
  * material, copy by copy: each copy laid comes as the count so far, with the step that
@@ -168,6 +210,7 @@ export function* fitSteps(
     label: "",
     operations: [],
     ids: [],
+    matrices: [],
   };
   // What lies on the artboard already keeps its room, the part among them: what the
   // machine makes, and the helpers that keep a place free (blocksNesting).
@@ -199,14 +242,12 @@ export function* fitSteps(
     return spot.fits ? { x: spot.x, y: spot.y } : null;
   };
   const number = firstNumber(document, members);
-  const name =
-    members.length === 1
-      ? (document.objects[members[0] as Id] as DrawObject).name
-      : `${members.length} objects`;
+  const name = nameOf(document, members);
   // The copies laid so far, each added onto the document as it is laid.
   let running = document;
   const operations: Operation[] = [];
   const copies: Id[] = [];
+  const matrices: Matrix[] = [];
   let count = 0;
   const counted = (capped: boolean): Fits => ({
     count,
@@ -214,17 +255,15 @@ export function* fitSteps(
     label: `Place ${count} more of ${name}`,
     operations: [...operations],
     ids: [...copies],
+    matrices: [...matrices],
   });
   /** A copy laid at x, y in a way, added onto the document. */
   const lay = (way: Way, x: number, y: number) => {
-    const made = copiesAt(
-      running,
-      members,
-      [laidTransform(sheet, way, x, y, IDENTITY)],
-      number + count,
-    );
+    const matrix = laidTransform(sheet, way, x, y, IDENTITY);
+    const made = copiesAt(running, members, [matrix], number + count);
     operations.push(...made.operations);
     copies.push(...made.ids);
+    matrices.push(matrix);
     running = applyAll(running, made.operations).document;
     count += 1;
   };
@@ -258,6 +297,7 @@ export function* fitSteps(
     [running, count] = [document, 0];
     operations.length = 0;
     copies.length = 0;
+    matrices.length = 0;
     for (const spot of rows) {
       lay(ways[spot.way] as Way, spot.x, spot.y);
       yield counted(false);

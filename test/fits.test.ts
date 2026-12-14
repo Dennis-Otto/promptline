@@ -9,6 +9,7 @@ import {
   countFits,
   type Fits,
   fitSteps,
+  fitsAt,
   MAX_FITS,
 } from "../src/shared/document/fits.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -259,6 +260,28 @@ describe("how many more fit", () => {
       [...groups].map((group) => after.groups?.[group as string]?.name),
       ["Sign 8", "Sign 9"],
     );
+  });
+
+  it("makes the same step again from where the copies lie, as a count off the page gives them", () => {
+    const grouped = board(
+      [
+        { ...square("a", 30, 3, 3), name: "Tag", group: "g" },
+        { ...square("b", 10, 13, 13), name: "Hole", group: "g" },
+        { ...square("c", 5, 280, 180), name: "Tag 7" },
+      ],
+      [],
+      ["g"],
+    );
+    const fits = countFits(grouped, ["a", "b"], boxOf, {
+      limit: 3,
+    }) as Fits;
+    assert.equal(fits.matrices.length, 3);
+    // An object gone since is no member.
+    const again = fitsAt(grouped, ["a", "b", "gone"], fits.matrices, true);
+    assert.deepEqual(again, { ...fits, capped: true });
+    const single = board([square("sq", 50, 3, 3)]);
+    const one = countFits(single, ["sq"], boxOf) as Fits;
+    assert.deepEqual(fitsAt(single, ["sq"], one.matrices, one.capped), one);
   });
 
   it("counts nothing for a part without a size", () => {

@@ -5773,6 +5773,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
   await largePictureSteps(page);
+  await largePathSteps(page);
   await reviewSteps(page);
   await previewSteps(page);
   await previewPhotoSteps(page);
@@ -11666,6 +11667,104 @@ async function largePictureSteps(page) {
 }
 
 /**
+ * A very large combined path, as combine_shapes makes of a traced picture: 3000 rings
+ * of curves in one path. Selected, the inspector counts how many more fit in a worker,
+ * so that the window answers at once rather than standing still for seconds, as it
+ * did; Place lays the copies that the worker counted as one step.
+ */
+async function largePathSteps(page) {
+  const rings = 3000;
+  const refused = await page.evaluate(async (rings) => {
+    const parts = [];
+    const columns = Math.ceil(Math.sqrt(rings * 1.5));
+    for (let at = 0; at < rings; at += 1) {
+      const cx = 10 + (at % columns) * (110 / columns);
+      const cy = 10 + Math.floor(at / columns) * (110 / columns);
+      const r = 40 / columns;
+      const k = r * 0.5523;
+      parts.push(
+        `M${cx + r} ${cy} C${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} C${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} C${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} C${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} Z`,
+      );
+    }
+    const shown = await window.app.document();
+    const layer =
+      shown.layers.find((each) => each.visible && !each.locked) ??
+      shown.layers[0];
+    return window.app.edit("Add a large combined path", [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 0,
+        object: {
+          id: "e2e-large-path",
+          kind: "path",
+          name: "Combined rings",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          d: parts.join(" "),
+        },
+      },
+    ]);
+  }, rings);
+  expect(!refused, `Adding the large path was refused: ${refused}`);
+  await page.click('[data-panel="layers"]');
+  await page.evaluate(() => {
+    globalThis.e2eLong = [];
+    globalThis.e2eLongTasks = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        globalThis.e2eLong.push(Math.round(entry.duration));
+      }
+    });
+    globalThis.e2eLongTasks.observe({ type: "longtask" });
+  });
+  const started = Date.now();
+  await page.click('#layers .node[data-object="e2e-large-path"]');
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="fits:place"]:not([disabled])',
+    { timeout: 60_000 },
+  );
+  const counted = Date.now() - started;
+  const stall = await page.evaluate(() => {
+    globalThis.e2eLongTasks.disconnect();
+    return Math.max(0, ...globalThis.e2eLong);
+  });
+  const words = await page.textContent("#panel-inspector .fits-count");
+  const count = Number(/^(\d+)× more fit$/.exec(words)?.[1]);
+  expect(count > 0, `For the large path the inspector says "${words}".`);
+  expect(
+    stall < 1000,
+    `Selecting a path of ${rings} rings stood the window still for ${stall} ms.`,
+  );
+  console.log(
+    `Selecting a path of ${rings} rings stood the window still ${stall} ms at most; the count took ${counted} ms.`,
+  );
+  const before = Number(
+    await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    ),
+  );
+  await page.click('#panel-inspector [data-act="fits:place"]');
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    before + count,
+    { timeout: 10_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () =>
+      window.app
+        .document()
+        .then((shown) => shown.objects["e2e-large-path"] === undefined),
+    null,
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("Escape");
+}
+
+/**
  * A texture for a part, as a user asks the chat for one: generate_pictures draws the
  * part, a plate with a round hole, framed with a margin, as the picture to start from,
  * which a stand-in for the picture model answers with a texture; put_picture_on_part
@@ -11904,13 +12003,13 @@ async function pictureOnPartSteps(page, app) {
     expect(!undone, "Undo left the picture on the plate.");
     // The plate exported as an SVG for the user: a card of the chat with Download,
     // its file with the files of the chat in the app's data, which a restart keeps.
-    const exported = await callTool(client, "export_file", {
+    const svgExport = await callTool(client, "export_file", {
       format: "svg",
       ids: ["Plate"],
       name: "Platte",
     });
     const exportedAt = path
-      .relative(path.join(userData, "chat-files", "exports"), exported.file)
+      .relative(path.join(userData, "chat-files", "exports"), svgExport.file)
       .split(path.sep);
     const card = page.locator("#messages .message.download").last();
     await card.waitFor({ timeout: 10_000 });
@@ -11919,9 +12018,9 @@ async function pictureOnPartSteps(page, app) {
       exportedAt.length === 2 &&
         exportedAt[0].startsWith("promptline-export-") &&
         exportedAt[1] === "Platte.svg" &&
-        readFileSync(exported.file, "utf8").includes("<svg") &&
+        readFileSync(svgExport.file, "utf8").includes("<svg") &&
         cardName === "Platte.svg",
-      `export_file answered ${JSON.stringify(exported)}, and the card names ${cardName}.`,
+      `export_file answered ${JSON.stringify(svgExport)}, and the card names ${cardName}.`,
     );
   } finally {
     await client.close();
