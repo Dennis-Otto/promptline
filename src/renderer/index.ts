@@ -99,7 +99,11 @@ import {
   pieceOutlinesEdit,
 } from "../shared/document/bed-shapes.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
-import type { Finding, Place } from "../shared/document/check.ts";
+import {
+  type Finding,
+  leanDocument,
+  type Place,
+} from "../shared/document/check.ts";
 import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
@@ -153,7 +157,7 @@ import {
 } from "../shared/document/dither.ts";
 import { featureTree } from "../shared/document/features.ts";
 import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
-import { type Fits, fitSteps } from "../shared/document/fits.ts";
+import { fitSteps, fitsAt } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
@@ -219,6 +223,7 @@ import type {
   Document,
   DrawObject,
   Id,
+  Matrix,
   Process,
   RulerGuide,
 } from "../shared/document/model.ts";
@@ -380,6 +385,8 @@ import {
   DISTANCE_COLOR,
   type Drawn,
   type DrawPart,
+  decodeOffPage,
+  decodingPictures,
   drawDocument,
   drawFindingMark,
   drawGuides,
@@ -426,6 +433,7 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
+import { SMALL_SIDE } from "./canvas/picture-cache.ts";
 import { rasterize, rasterizeView } from "./canvas/raster.ts";
 import {
   drawScene,
@@ -503,6 +511,7 @@ import { DocumentStream } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
+import { type FitWorker, fitter } from "./fitter.ts";
 import { gifDataBytes, parseGif } from "./gif-player.ts";
 import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
@@ -1210,6 +1219,16 @@ const drawing = surfaces(kit, () => {
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 // The picture of the last drawing of a large document, which a moving view shows.
 const scenes = new Scenes();
+// Large pictures, such as one of 300 × 300 mm at 500 PPI, decoded off the page by the
+// worker of the resizes, so that the window never stands still for one; the canvas
+// draws again once each is, without the picture of its drawing before.
+decodeOffPage({
+  decode: (src) => resizer.decode(src, SMALL_SIDE),
+  decoded: () => {
+    scenes.forget();
+    liveRedraw();
+  },
+});
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 // The picture of each tab with a large drawing, taken after each drawing, which shows
@@ -2264,6 +2283,8 @@ function draw(shown: Document, frame: Frame = "whole") {
     ? lookOf(documentMaterial(shown)).material
     : "";
   canvas.dataset.outline = String(outlineView);
+  // How many large pictures are still on their way from the worker that decodes them.
+  canvas.dataset.decoding = String(decodingPictures());
   drawRulers(view);
   // The guides of the rulers, with the one being dragged where it is.
   const rulerGuides = guideDrag
@@ -2568,12 +2589,27 @@ function showInspector(shown: Document, selected: readonly string[]) {
  */
 let fitting: {
   readonly document: Document;
+  readonly part: readonly string[];
   readonly key: string;
   count: number;
   done: boolean;
   capped: boolean;
-  made: Fits | null;
+  /** Where each copy lies, once the count ended; null for a part without a size. */
+  matrices: readonly Matrix[] | null;
 } | null = null;
+// The counts of how many more fit, by a worker off the page, which a large part kept
+// the window still for seconds by.
+const countFits = fitter(() => new Worker("fits.js") as unknown as FitWorker);
+/** The boxes of the texts not yet outlined, as the canvas measures them, for the count off the page. */
+function unlinedBoxes(document: Document): Record<string, Box | null> {
+  const boxes: Record<string, Box | null> = {};
+  for (const object of Object.values(document.objects)) {
+    if (object.kind === "text" && !object.d) {
+      boxes[object.id] = measuredBox(object);
+    }
+  }
+  return boxes;
+}
 /**
  * How many more of the selected part fit, as counted so far; a count of a new part
  * or a changed document starts, a few copies a frame, so that the window stays
@@ -2598,14 +2634,46 @@ function fitsState(
 function startFitting(start: Document, part: string[], key: string) {
   const job: NonNullable<typeof fitting> = {
     document: start,
+    part,
     key,
     count: 0,
     done: false,
     capped: false,
-    made: null,
+    matrices: null,
   };
   fitting = job;
-  const steps = fitSteps(start, part, measuredBox);
+  const shown = () => {
+    const row = inspector.querySelector("[data-fits]");
+    if (row) {
+      row.outerHTML = fitsHtml(job, locale);
+    }
+  };
+  void countFits(
+    { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
+    (count) => {
+      if (fitting === job) {
+        job.count = count;
+        shown();
+      }
+    },
+  ).then((made) => {
+    if (fitting !== job) {
+      return;
+    }
+    if (!made) {
+      fitOnPage(job);
+      return;
+    }
+    job.count = made.count;
+    job.capped = made.capped;
+    job.matrices = made.matrices;
+    job.done = true;
+    shown();
+  });
+}
+/** The count on the page, a few copies a frame, where no worker counts. */
+function fitOnPage(job: NonNullable<typeof fitting>) {
+  const steps = fitSteps(job.document, job.part, measuredBox);
   void (async () => {
     while (!job.done) {
       await painted();
@@ -2620,7 +2688,7 @@ function startFitting(start: Document, part: string[], key: string) {
         next = steps.next();
       }
       if (next.done) {
-        job.made = next.value;
+        job.matrices = next.value?.matrices ?? null;
         job.count = next.value?.count ?? 0;
         job.capped = next.value?.capped ?? false;
         job.done = true;
@@ -9444,8 +9512,10 @@ inspector.addEventListener("click", (event) => {
       openSeriesSheet();
     } else if (what === "fits:place") {
       // The copies that the count laid, as one step, while the drawing is as it counted.
-      if (fitting?.done && fitting.document === current && fitting.made) {
-        void commit(fitting.made);
+      if (fitting?.done && fitting.document === current && fitting.matrices) {
+        void commit(
+          fitsAt(current, fitting.part, fitting.matrices, fitting.capped),
+        );
       }
     } else if (what === "fit-text") {
       // The text as large as it fits into the shape, its words broken where the box beside it says.
@@ -15380,6 +15450,16 @@ laserForm.addEventListener("change", (event) => {
     }
     return;
   }
+  // What Cut around print takes for print, which the sheet keeps while it is open.
+  if (field.name === "printLight" || field.name === "printBurns") {
+    if (laserState) {
+      laserState = {
+        ...laserState,
+        [field.name]: (field as HTMLInputElement).checked,
+      };
+    }
+    return;
+  }
   // The boxes that show the photo and what was found on it are the toggles of the
   // status bar; the one that keeps the photo is a step of the drawing.
   if (field.name === "shown" || field.name === "found") {
@@ -15478,7 +15558,11 @@ laserForm.addEventListener("click", (event) => {
     // The cut lines around the print on the photo of the X1's bed under the drawing.
     void laserCall(
       "laser.cuttingPrint",
-      () => window.app.laser.cutPrint(),
+      () =>
+        window.app.laser.cutPrint({
+          light: laserState?.printLight === true,
+          burns: laserState?.printBurns === true,
+        }),
       (cut) => cutText(cut, locale, "x1"),
     );
   } else if (action === "board-cut") {

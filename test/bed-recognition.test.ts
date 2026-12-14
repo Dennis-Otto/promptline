@@ -260,6 +260,58 @@ describe("print and knots on the material", () => {
   });
 });
 
+describe("print at the edge of the material", () => {
+  it("is the material's, while a clamp over the edge and a light magnet at it hold it", () => {
+    // A board with black print over its left edge, a larger black block over its
+    // bottom edge, red print over its top edge, a dark clamp over its right edge and a
+    // white magnet at the bottom.
+    const found = materialOf(
+      bedPhoto(300, 220, [
+        { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+        { shape: rectangle(40, 80, 15, 20), colour: [25, 22, 20] },
+        { shape: rectangle(150, 155, 30, 25), colour: [25, 22, 20] },
+        { shape: rectangle(120, 30, 30, 10), colour: [200, 40, 40] },
+        { shape: rectangle(225, 100, 25, 15), colour: [30, 30, 30] },
+        { shape: rectangle(80, 166, 14, 14), colour: CLAMP },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.deepEqual(byLeft(found.pieces), [[40, 30, 200, 150]]);
+    const holders = byLeft(found.holders);
+    assert.equal(holders.length, 2, JSON.stringify(holders));
+    assert.ok(near(holders[0] as number[], [80, 166, 14, 14]), `${holders[0]}`);
+    assert.ok(
+      near(holders[1] as number[], [225, 100, 25, 15]),
+      `${holders[1]}`,
+    );
+    // The print is in the zone as the board's own, beside the black block too.
+    const zone = zoneOf(found.mask);
+    for (const [point, inside] of [
+      [[47, 90], true],
+      [[135, 35], true],
+      [[165, 170], true],
+      [[237, 107], false],
+      [[87, 173], false],
+    ] as const) {
+      assert.equal(inZone(zone, point), inside, `${point}`);
+    }
+  });
+
+  it("is print where told that a lighter patch is, on the material and at its edge", () => {
+    // White print on the board and over its top edge; told, they are the board's.
+    const photo = bedPhoto(300, 220, [
+      { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+      { shape: rectangle(70, 60, 20, 20), colour: [246, 246, 243] },
+      { shape: rectangle(150, 30, 30, 12), colour: [246, 246, 243] },
+    ]);
+    assert.equal(materialOf(photo, PHOTO_SCALE).holders.length, 2);
+    const told = materialOf(photo, PHOTO_SCALE, undefined, { light: true });
+    assert.deepEqual(told.holders, []);
+    assert.deepEqual(byLeft(told.pieces), [[40, 30, 200, 150]]);
+    assert.equal(told.pieces[0]?.loops.length, 1);
+  });
+});
+
 describe("what holds the material down", () => {
   it("finds the white clamps at the edges of a board and a magnet on it, each with its outline", () => {
     const found = materialOf(bedPhoto(400, 250, CLAMPED), PHOTO_SCALE);

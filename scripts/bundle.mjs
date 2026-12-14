@@ -85,6 +85,16 @@ await build({
   target: "chrome140",
   logLevel: "warning",
 });
+// The worker that counts how many more of the selected part fit, off the page.
+await build({
+  entryPoints: ["src/renderer/fits/index.ts"],
+  outfile: "dist/renderer/fits.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  logLevel: "warning",
+});
 // The workers that combine shapes off the page, a script of their own with CanvasKit,
 // which loads its WebAssembly from beside it, as the page does.
 await build({

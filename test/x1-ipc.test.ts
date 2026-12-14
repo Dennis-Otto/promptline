@@ -716,6 +716,14 @@ describe("the calls of the window to the X1", () => {
     assert.equal(history.document.bed?.photo?.thickness, 4);
     assert.equal(history.document.bed?.photo?.camera, "far");
     assert.deepEqual(history.document.bed?.heights, measured);
+    // What it was measured on, as capture_bed keeps it, so that the tool lies a later
+    // photo of the same material on the same bed at it without measuring again.
+    assert.deepEqual(history.document.bed?.measuredOn, {
+      height: 49.31,
+      material: null,
+      thickness: 4,
+      pieces: [{ x: 0, y: 0, width: 10, height: 10 }],
+    });
     assert.equal(changes.length, 2);
     assert.equal(
       history.steps.at(-1)?.label,
@@ -732,6 +740,7 @@ describe("the calls of the window to the X1", () => {
       },
     );
     assert.deepEqual(history.document.bed?.heights, measured);
+    assert.equal(history.document.bed?.measuredOn?.height, 49.31);
     assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
     // A thickness that isn't one is refused before anyone is asked.
     assert.equal(
@@ -755,12 +764,13 @@ describe("the calls of the window to the X1", () => {
     // that it measures takes their place.
     const several = fakeIpc();
     const severalLaser = fakeLaser();
-    const measuredBefore = new History(
-      measuredDocument([
+    const measuredBefore = new History({
+      ...measuredDocument([
         { x: 150, y: 100, height: 49.31 },
         { x: 300, y: 120, height: 51.31 },
       ]),
-    );
+      material: { id: "poplar-3", name: "Poplar plywood 3 mm" },
+    });
     laserHandlers(
       several.ipc,
       severalLaser.laser,
@@ -777,6 +787,7 @@ describe("the calls of the window to the X1", () => {
       49.31,
     );
     assert.deepEqual(measuredBefore.document.bed?.heights, measured);
+    assert.equal(measuredBefore.document.bed?.measuredOn?.material, "poplar-3");
     assert.equal(measuredBefore.document.bed?.kept, true);
     assert.deepEqual(severalLaser.calls[0], ["captureMeasured", 3, 50.31]);
     // Without a box to ask in, the head never moves.

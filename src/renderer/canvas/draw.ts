@@ -15,6 +15,7 @@ import {
   gradientGeometry,
   sortedStops,
 } from "../../shared/document/gradient.ts";
+import { pictureSize } from "../../shared/document/image.ts";
 import {
   grainPath,
   type Look,
@@ -34,13 +35,21 @@ import {
   platesOf,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
+import { srcPixels } from "../../shared/document/sharpness.ts";
 import { turnedFront } from "../../shared/document/sides.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
 import { variantShift, variantsOf } from "../../shared/document/variants.ts";
+import type { Pixels } from "../../shared/png.ts";
 import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
 import type { Canvas, Kit, KitImage, Paint, Path } from "./kit.ts";
+import {
+  type Decoded,
+  LARGE_PIXELS,
+  type LargePixels,
+  PictureCache,
+} from "./picture-cache.ts";
 import { drawSmooth, withMipmaps } from "./smooth.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
@@ -160,51 +169,203 @@ function gradientPaint(
   return result;
 }
 
-/** The pictures that CanvasKit decoded, by their data, the one drawn last last. */
-const pictures = new Map<string, KitImage | null>();
-/** The most pictures that stay decoded. */
-export const PICTURES = 16;
+/** The pictures that CanvasKit decoded, by their data, for the next drawing. */
+const pictures = new PictureCache();
+
+/** The large pictures that a worker decodes now, by their data. */
+const decoding = new Set<string>();
+
+/**
+ * The data that each picture showed last, by the id of its object, which it shows on
+ * while a worker decodes its new data, such as once the keeper of 500 PPI made it
+ * larger; the objects drawn longest ago go first beyond LAST_SHOWN.
+ */
+const lastShown = new Map<string, string>();
+
+/** How many objects lastShown keeps. */
+export const LAST_SHOWN = 256;
+
+/** How the window decodes a large picture off the page, and draws anew once it is. */
+export interface OffPage {
+  /** The pixels of the picture, whole and small; null where the worker failed. */
+  decode(src: string): Promise<LargePixels | null>;
+  /** A large picture was decoded: the canvas draws again. */
+  decoded(): void;
+}
+
+/** The worker that decodes large pictures, where the window gave one. */
+let offPage: OffPage | null = null;
+
+/** Whether a drawing waits for every picture, as one for an export or for the chat does. */
+let atOnce = false;
+
+/**
+ * Decodes the large pictures of the canvas off the page from now on, or on it again
+ * with null: the window stands still for none of them.
+ */
+export function decodeOffPage(given: OffPage | null): void {
+  offPage = given;
+}
+
+/**
+ * A drawing that waits for every picture, decoded on the page where it must be, as a
+ * picture of the artboard for an export or for the chat, which can't come later.
+ */
+export function drawnAtOnce<T>(draw: () => T): T {
+  const was = atOnce;
+  atOnce = true;
+  try {
+    return draw();
+  } finally {
+    atOnce = was;
+  }
+}
+
+/** A picture decoded here on the page, with mipmaps; null for data that CanvasKit can't decode. */
+function decodedHere(kit: Kit, src: string): Decoded | null {
+  const base64 = src.slice(src.indexOf(",") + 1);
+  const decoded = kit.MakeImageFromEncoded(
+    Uint8Array.from(atob(base64), (character) => character.charCodeAt(0)),
+  );
+  // With mipmaps, the dots of an engraving average to greys at every zoom.
+  return decoded ? { image: withMipmaps(decoded), mipmapped: true } : null;
+}
+
+/** A picture of CanvasKit of pixels, as a worker decodes them; null where it can't. */
+function imageOf(kit: Kit, pixels: Pixels): KitImage | null {
+  return kit.MakeImage(
+    {
+      width: pixels.width,
+      height: pixels.height,
+      colorType: kit.ColorType.RGBA_8888,
+      alphaType: kit.AlphaType.Unpremul,
+      colorSpace: kit.ColorSpace.SRGB,
+    },
+    pixels.rgba,
+    pixels.width * 4,
+  );
+}
+
+/**
+ * The pixels of a large picture as pictures of CanvasKit, which takes a few ms: whole
+ * without mipmaps, which come when it is first drawn smaller, and small with them.
+ */
+function decodedFrom(kit: Kit, pixels: LargePixels): Decoded | null {
+  const image = imageOf(kit, pixels.whole);
+  const small = imageOf(kit, pixels.small);
+  if (!image) {
+    small?.delete();
+    return null;
+  }
+  return {
+    image,
+    mipmapped: false,
+    ...(small ? { small: withMipmaps(small) } : {}),
+  };
+}
+
+/**
+ * A picture decoded and kept for the next drawing; null for data that CanvasKit can't
+ * decode, and "decoding" for a large one that a worker decodes now, after which the
+ * canvas draws again.
+ */
+function decodedOf(kit: Kit, src: string): Decoded | null | "decoding" {
+  const kept = pictures.get(src);
+  if (kept !== undefined) {
+    return kept;
+  }
+  const worker = atOnce ? null : offPage;
+  if (worker && decoding.has(src)) {
+    return "decoding";
+  }
+  const size = worker ? srcPixels(src, pictureSize) : null;
+  if (worker && size && size.width * size.height > LARGE_PIXELS) {
+    decoding.add(src);
+    void worker.decode(src).then((pixels) => {
+      decoding.delete(src);
+      // A drawing at once may have decoded it meanwhile; where the worker failed, it
+      // is decoded here after all.
+      if (!pictures.has(src)) {
+        pictures.set(
+          src,
+          (pixels && decodedFrom(kit, pixels)) ?? decodedHere(kit, src),
+        );
+      }
+      worker.decoded();
+    });
+    return "decoding";
+  }
+  const made = decodedHere(kit, src);
+  pictures.set(src, made);
+  return made;
+}
+
+/** How many large pictures a worker decodes now, which the canvas shows faintly until they come. */
+export function decodingPictures(): number {
+  return decoding.size;
+}
+
+/** Notes the data that an object showed, as the one drawn last. */
+function shownBy(id: string, src: string): void {
+  lastShown.delete(id);
+  lastShown.set(id, src);
+  if (lastShown.size > LAST_SHOWN) {
+    lastShown.delete(lastShown.keys().next().value as string);
+  }
+}
+
+/** How faint the box of a picture shows while a worker decodes it. */
+export const DECODING_TINT = 0.12;
 
 /**
  * Draws a picture into its box, decoded once and kept for the next drawing; false for
- * data that CanvasKit can't decode. The picture drawn longest ago goes first, so that
- * the parts of the bed photo that the pictures for the chat draw, each a picture of its
- * own, don't push out the photo that the canvas draws every time.
+ * data that CanvasKit can't decode. A large picture shows small where the canvas shows
+ * it no larger than its small copy, else whole; while a worker decodes it, the picture
+ * that its object showed before, else its box, faintly.
+ *
+ * @param burnt whether it is burnt into a material: its light is the material, its dark the burn
+ * @param scale the pixels of the canvas for each mm of the picture
+ * @param id the object of the picture, which shows its last picture while it decodes
  */
 function drawPicture(
   kit: Kit,
   canvas: Canvas,
   picture: Pick<Picture, "src" | "width" | "height"> &
     Partial<Pick<Picture, "raster">>,
-  burnt = false,
+  burnt: boolean,
+  scale: number,
+  id: string,
 ): boolean {
-  let image = pictures.get(picture.src);
-  if (image === undefined) {
-    const base64 = picture.src.slice(picture.src.indexOf(",") + 1);
-    const decoded = kit.MakeImageFromEncoded(
-      Uint8Array.from(atob(base64), (character) => character.charCodeAt(0)),
-    );
-    // With mipmaps, the dots of an engraving average to greys at every zoom.
-    image = decoded ? withMipmaps(decoded) : null;
-    pictures.set(picture.src, image);
-    if (pictures.size > PICTURES) {
-      const [oldest, decoded] = pictures.entries().next().value as [
-        string,
-        KitImage | null,
-      ];
-      decoded?.delete();
-      pictures.delete(oldest);
+  let src = picture.src;
+  let decoded = decodedOf(kit, src);
+  if (decoded === "decoding") {
+    const before = lastShown.get(id);
+    const shown = before === undefined ? undefined : pictures.get(before);
+    if (!shown) {
+      const tint = paint(kit, "#808080", "fill");
+      tint.setAlphaf(DECODING_TINT);
+      canvas.drawRect(kit.XYWHRect(0, 0, picture.width, picture.height), tint);
+      tint.delete();
+      return true;
     }
-  } else {
-    pictures.delete(picture.src);
-    pictures.set(picture.src, image);
+    [src, decoded] = [before as string, shown];
+  } else if (decoded) {
+    shownBy(id, src);
   }
-  if (!image) {
+  if (!decoded) {
     return false;
+  }
+  const drawn = picture.width * scale;
+  let image = decoded.image;
+  if (decoded.small && drawn <= decoded.small.width()) {
+    image = decoded.small;
+  } else if (!decoded.mipmapped && drawn < image.width()) {
+    // Drawn smaller than it is for the first time: its mipmaps now, once.
+    image = withMipmaps(image);
+    pictures.mipmapped(src, image);
   }
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
-  // Burnt into a material, the light of the picture is the material, its dark the burn.
   if (burnt) {
     smooth.setBlendMode(kit.BlendMode.Multiply);
   }
@@ -259,7 +420,7 @@ function drawBed(
   if (photo) {
     canvas.save();
     canvas.concat(rows([1, 0, 0, 1, photo.x, photo.y]));
-    drawPicture(kit, canvas, photo);
+    drawPicture(kit, canvas, photo, false, scale, "bed");
     canvas.restore();
     canvas.save();
     canvas.clipRect(board, kit.ClipOp.Difference, true);
@@ -611,7 +772,15 @@ export function drawDocument(
           );
           sheet.delete();
         }
-        const shown = drawPicture(kit, canvas, object, look !== null);
+        const [a, b, c, d] = object.transform;
+        const shown = drawPicture(
+          kit,
+          canvas,
+          object,
+          look !== null,
+          view.scale * Math.sqrt(Math.abs(a * d - b * c)),
+          object.id,
+        );
         canvas.restore();
         if (shown) {
           objects += 1;

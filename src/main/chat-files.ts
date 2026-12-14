@@ -1,11 +1,19 @@
 /**
  * The files that the chat makes for itself, kept in the app's data rather than in a
  * temporary folder, which the system empties: the assembly guides, each in a folder
- * with its PDF, what it is made of and its pictures, and the pictures that the tools
- * show the agent, such as those of render_preview and show_3d, which the agent gives on
- * by their paths. Those of an older Promptline lay in temporary folders: each such
- * folder is copied over the first time that the chat names a file of it, and its old
- * path then reads the copy, as the agent and the chat of a project still name them so.
+ * with its PDF, what it is made of and its pictures; the pictures that the tools show
+ * the agent, such as those of render_preview, which the agent gives on by their paths;
+ * the files that the agent exports for the user to download or open, such as an SVG or
+ * a PNG; the views of the 3D model of show_3d, whose stills go into
+ * guides; and the new pictures of the picture model, with the pictures that they start
+ * from, which the user chooses of and places later. Those of an older Promptline lay in
+ * temporary folders: each such folder is copied over the first time that the chat names
+ * a file of it, and its old path then reads the copy, as the agent and the chat of a
+ * project still name them so.
+ *
+ * What stays in a temporary folder is what nothing reads once it is used: the page of a
+ * guide that is printed to its PDF, and the outlines and pictures that SolidCraft takes
+ * into its design, which keeps its own copy of each.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,8 +26,25 @@ export const GUIDE_FOLDER = "promptline-guide-";
 /** How a folder of the pictures of the tools begins. */
 export const TOOL_FOLDER = "promptline-tool-pictures-";
 
-/** The folders under the chat's own, for guides and for the pictures of the tools. */
-const KINDS = { [GUIDE_FOLDER]: "guides", [TOOL_FOLDER]: "tool-pictures" };
+/** How the folder of a file that the agent exported for the user begins. */
+export const EXPORT_FOLDER = "promptline-export-";
+
+/** How the folder of a view of the 3D model begins. */
+export const VIEW_FOLDER = "promptline-view-";
+
+/** How the folder of a request of new pictures begins. */
+export const PICTURES_FOLDER = "promptline-pictures-";
+
+/** The folders under the chat's own, by how the folder of each file of them begins. */
+const KINDS = {
+  [GUIDE_FOLDER]: "guides",
+  [TOOL_FOLDER]: "tool-pictures",
+  [EXPORT_FOLDER]: "exports",
+  [VIEW_FOLDER]: "views",
+  [PICTURES_FOLDER]: "pictures",
+};
+
+type Kind = keyof typeof KINDS;
 
 /** The file system that the folders take: Node's, or a fake of a test. */
 export interface ChatFilesSystem {
@@ -38,13 +63,23 @@ export interface ChatFolders {
   readonly guides: string;
   /** A new folder for the pictures of the tools. */
   toolPictures(): string;
+  /** The folder, made where it isn't, that the exported files go into, each into a folder of its own. */
+  exports(): string;
+  /** The folder, made where it isn't, that the views of the 3D model go into, each into a folder of its own. */
+  views(): string;
+  /** A new folder for a request of new pictures. */
+  pictures(): string;
   /**
    * Where a file of the chat lies now: a file of a temporary folder of before in its
    * copy, which is made the first time; any other file where it is.
    */
   relocated(file: string): string;
-  /** Whether a file is a picture of the tools that the app kept, which the chat reads after a start too. */
-  isToolPicture(file: string): boolean;
+  /**
+   * Whether a file is one that the app made and kept for the chat in a folder of its
+   * own, such as a picture of the tools or a view, which the chat reads after a start
+   * too, as the chat names some of them nowhere else.
+   */
+  isKept(file: string): boolean;
 }
 
 /** The chat's own folders under a folder of the app's data. */
@@ -54,26 +89,37 @@ export function chatFolders(
   system: ChatFilesSystem = NODE,
 ): ChatFolders {
   const guides = path.join(root, KINDS[GUIDE_FOLDER]);
-  const tools = path.join(root, KINDS[TOOL_FOLDER]);
-  /** The first folder of a path within a folder, or null for a path outside it. */
+  /** The folder of a kind, made where it isn't. */
+  const made = (kind: Kind): string => {
+    const folder = path.join(root, KINDS[kind]);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    return folder;
+  };
+  /** The parts of a path within a folder, or null for a path outside it. */
   const within = (folder: string, file: string): string[] | null => {
     const relative = path.relative(folder, path.resolve(file));
     return relative.startsWith("..") || path.isAbsolute(relative)
       ? null
       : relative.split(path.sep);
   };
+  /** The kind of a folder of files by how its name begins, of a file within it. */
+  const kindOf = (parts: string[] | null): Kind | undefined =>
+    parts && parts.length > 1
+      ? (Object.keys(KINDS) as Kind[]).find((each) =>
+          (parts[0] as string).startsWith(each),
+        )
+      : undefined;
   return {
     guides,
-    toolPictures: () => {
-      mkdirSync(tools, { recursive: true, mode: 0o700 });
-      return mkdtempSync(path.join(tools, TOOL_FOLDER));
-    },
+    toolPictures: () => mkdtempSync(path.join(made(TOOL_FOLDER), TOOL_FOLDER)),
+    exports: () => made(EXPORT_FOLDER),
+    views: () => made(VIEW_FOLDER),
+    pictures: () =>
+      mkdtempSync(path.join(made(PICTURES_FOLDER), PICTURES_FOLDER)),
     relocated: (file) => {
       const parts = within(temp, file);
       const folder = parts?.[0] ?? "";
-      const prefix = [GUIDE_FOLDER, TOOL_FOLDER].find(
-        (each) => folder.startsWith(each) && parts && parts.length > 1,
-      ) as keyof typeof KINDS | undefined;
+      const prefix = kindOf(parts);
       if (!prefix) {
         return file;
       }
@@ -84,12 +130,11 @@ export function chatFolders(
       }
       return system.exists(moved) ? moved : file;
     },
-    isToolPicture: (file) => {
-      const parts = within(tools, file);
+    isKept: (file) => {
+      const parts = within(root, file);
+      const kind = kindOf(parts?.slice(1) ?? null);
       return (
-        parts !== null &&
-        parts.length === 2 &&
-        (parts[0] as string).startsWith(TOOL_FOLDER)
+        parts?.length === 3 && kind !== undefined && parts[0] === KINDS[kind]
       );
     },
   };

@@ -2198,7 +2198,7 @@ const EN = {
   "laser.tipCutPrint":
     "Draw a cut line around each shape printed on the material in the photo",
   "laser.cutPrintHint":
-    "Material printed before, such as on the O1: lay it on the bed and take a photo or a detail photo, then this draws a cut line around each printed shape, 1.5 mm away, where the photo shows it, in one step. A hole or a holder that is lighter than the material is no print.",
+    "Material printed before, such as on the O1: lay it on the bed and take a photo or a detail photo, then this draws a cut line around each printed shape, 1.5 mm away, where the photo shows it, in one step, also around print at the edge of the material. A hole, and a holder that is lighter than the material, are no print. White print: tick White print too and take the magnets off first, which the photo doesn't tell from it. Material lasered before: tick Leave burns, and black and brown marks stay uncut, black print too.",
   "laser.cuttingPrint": "Finding the print on the photo …",
   "laser.cutPrintDone":
     "{count} cut line(s) around the print, on the layer that cuts. Leave the material on the bed as it was photographed.",
@@ -2206,6 +2206,8 @@ const EN = {
     "Nothing on the photo is printed clearly darker or more colourful than the material.",
   "laser.problemNoPhoto":
     "The drawing has no photo of the X1's bed under it: take a photo or a detail photo first.",
+  "laser.printLight": "White print too",
+  "laser.printBurns": "Leave burns",
   "laser.o1Cut": "Cut around print",
   "laser.tipO1Cut":
     "Fetch the scan from xTool Studio and draw a cut line around each printed shape",
@@ -5216,7 +5218,7 @@ const DE: Record<MessageKey, string> = {
   "laser.tipCutPrint":
     "Um jede gedruckte Form auf dem Material im Foto eine Schnittlinie ziehen",
   "laser.cutPrintHint":
-    "Zuvor bedrucktes Material, etwa vom O1: Leg es aufs Bett und mach ein Foto oder ein Detailfoto, dann zieht dies um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, dort, wo das Foto sie zeigt, in einem Schritt. Ein Loch oder ein Halter, der heller als das Material ist, ist kein Druck.",
+    "Zuvor bedrucktes Material, etwa vom O1: Leg es aufs Bett und mach ein Foto oder ein Detailfoto, dann zieht dies um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, dort, wo das Foto sie zeigt, in einem Schritt, auch um Druck am Rand des Materials. Ein Loch und ein Halter, der heller als das Material ist, sind kein Druck. Weißer Druck: Hak Auch weißen Druck an und nimm vorher die Magnete ab, die das Foto nicht davon unterscheidet. Schon gelasertes Material: Hak Brandspuren auslassen an, dann bleiben schwarze und braune Flecken ungeschnitten, auch schwarzer Druck.",
   "laser.cuttingPrint": "Suche den Druck auf dem Foto …",
   "laser.cutPrintDone":
     "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett, wie es fotografiert wurde.",
@@ -5224,6 +5226,8 @@ const DE: Record<MessageKey, string> = {
     "Nichts auf dem Foto ist deutlich dunkler oder bunter als das Material gedruckt.",
   "laser.problemNoPhoto":
     "Unter der Zeichnung liegt kein Foto vom Bett des X1: Mach zuerst ein Foto oder ein Detailfoto.",
+  "laser.printLight": "Auch weißen Druck",
+  "laser.printBurns": "Brandspuren auslassen",
   "laser.o1Cut": "Druck ausschneiden",
   "laser.tipO1Cut":
     "Den Scan aus xTool Studio holen und um jede gedruckte Form eine Schnittlinie ziehen",
