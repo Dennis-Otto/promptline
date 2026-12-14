@@ -376,7 +376,7 @@ describe("assembling for the chat", () => {
     // A kit on its own, at the thickness that the assembly says.
     const alone = (await call("assemble_parts", {
       on: [{ kit: "Hinge 1", box: null }],
-    })) as { groups: { name: string; on?: string }[] };
+    })) as unknown as { groups: { name: string; on?: string }[] };
     assert.equal(
       alone.groups.find((group) => group.name === "Hinge 1")?.on,
       undefined,
@@ -403,7 +403,7 @@ describe("assembling for the chat", () => {
     });
     const done = (await withSolid.call("assemble_parts", {
       solidcraft: true,
-    })) as { solidcraft: { problems: string[]; file: string } };
+    })) as unknown as { solidcraft: { problems: string[]; file: string } };
     assert.equal(asked.length, 1);
     assert.equal(done.solidcraft.file, "/projects/Box.sc");
     assert.equal(done.solidcraft.problems.length, 1);
@@ -431,7 +431,7 @@ describe("assembling for the chat", () => {
         offerModel: undefined,
       },
     );
-    const flat = (await plain.call("assemble_parts", {})) as {
+    const flat = (await plain.call("assemble_parts", {})) as unknown as {
       thickness: number;
     };
     assert.equal(flat.thickness, 3);
