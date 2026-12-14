@@ -2592,6 +2592,10 @@ describe("the chat of the app", () => {
       key: fileKey(bytes),
       thumb: "data:image/jpeg;base64,/9gB",
     });
+    // The tools hear that the user hasn't chosen it yet, and that no slideshow shows
+    // another file.
+    assert.equal(options?.chosen?.(picture), false);
+    assert.equal(options?.chosen?.(path.join(run, "other.png")), null);
     // The window gets the picture whole beside it.
     const shown = (
       fake.sent.at(-1) as [string, { pictures: { url: string }[] }]

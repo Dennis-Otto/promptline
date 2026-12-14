@@ -843,6 +843,12 @@ export interface Workspace {
   /** What a picture of the chat was generated from; undefined for one that the user sent. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /**
+   * Whether the user chose a picture of the chat with "Use This One": false for one
+   * that a slideshow shows and the user didn't choose, null for one that none shows.
+   * Without it, every picture counts as chosen, as for the app's own placing.
+   */
+  readonly chosen?: ((file: string) => boolean | null) | undefined;
+  /**
    * Keeps a picture that a tool shows the agent, such as one of render_preview, as a
    * file of the chat, whose path the tools of pictures then take: its path. Without it,
    * the pictures of tools stay pictures that the agent sees only.
@@ -1729,6 +1735,89 @@ function noLackingViews(pictures: readonly (string | undefined)[]): void {
  */
 const UNREAD_WEBP =
   "This WebP stayed a WebP: the window of Promptline makes each WebP that comes in a PNG or a JPEG, but couldn't read this one, as it was closed or busy, or the WebP is broken or has more than 40 megapixels. Ask the user to send it again, or as a PNG or a JPEG.";
+
+/**
+ * Puts a picture of the chat in place of a picture of the drawing, as replace_picture
+ * does, for the tools that make the new one themselves, such as sticker_from_picture.
+ */
+async function replacePicture(
+  workspace: Workspace,
+  id: string,
+  file: string,
+): Promise<{ id: string; width: number; height: number; engraved?: string }> {
+  const document = workspace.history.document;
+  const picture = document.objects[objectId(document, id)] as DrawObject;
+  if (picture.kind !== "image") {
+    throw new DocumentError(
+      `${picture.name} is no picture; only a picture is replaced.`,
+    );
+  }
+  if (picture.clip) {
+    throw new DocumentError(
+      `${picture.name} is cut to the outline of ${picture.clip}: put the new picture on with put_picture_on_part, part ${picture.clip}, which lays it over the part and cuts it to the outline again.`,
+    );
+  }
+  const next = chatPicture(workspace, file);
+  const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
+  const height = (picture.width * natural.height) / natural.width;
+  // The new picture as it came: the engraving of the old one would stay otherwise.
+  const replace: Extract<Operation, { type: "update-object" }> = {
+    type: "update-object",
+    id: picture.id,
+    patch: {
+      src: next.url,
+      height,
+      original: undefined,
+      raster: undefined,
+    },
+  };
+  const engraving = picture.raster
+    ? await engravedAnew(workspace, document, replace, picture.raster)
+    : [];
+  step(workspace, `Replace the picture of ${picture.name}`, [
+    replace,
+    ...engraving,
+  ]);
+  return {
+    id: picture.id,
+    width: picture.width,
+    height,
+    ...(picture.raster ? { engraved: picture.raster.mode } : {}),
+  };
+}
+
+/** The input of a tool of pictures for the user's words that name a picture not chosen. */
+const saidPicture = z
+  .string()
+  .min(4)
+  .max(300)
+  .optional()
+  .describe(
+    'Only where the user named this picture in the chat without choosing it with Use This One, or told you to choose, such as "take the second one" or "nimm das beste": the words of that ask, as the user wrote them. Never on your own',
+  );
+
+/**
+ * Refuses a picture that a slideshow of the chat shows and the user didn't choose with
+ * "Use This One", unless the user named it, in words that the chat has: the user
+ * chooses of new pictures, not the agent (K4).
+ */
+function noUnchosenPicture(
+  workspace: Workspace,
+  file: string,
+  said: string | undefined,
+): void {
+  if (workspace.chosen?.(file) !== false) {
+    return;
+  }
+  if (said !== undefined && workspace.said?.(said)) {
+    return;
+  }
+  throw new DocumentError(
+    said === undefined
+      ? "The user hasn't chosen this picture: the slideshow of the chat shows the new pictures, and the user takes one with Use This One, which comes to you as the next message with its file. End the turn and wait for that choice. Only where the user named this picture or told you to choose, give those words of the chat as said."
+      : `The user didn't write "${said}" in the chat. Give the user's own words that name this picture, or end the turn and wait for the choice with Use This One.`,
+  );
+}
 
 function chatPicture(
   workspace: Workspace,
@@ -10618,11 +10707,7 @@ export const TOOLS: readonly Tool[] = [
             `Codex prepared no picture: ${"why" in made ? made.why : "none came"}`,
           );
         }
-        await (
-          TOOLS.find(
-            (each) => each.name === "replace_picture",
-          ) as (typeof TOOLS)[number]
-        ).run(workspace, { id: picture.id, file: made.files[0] } as never);
+        await replacePicture(workspace, picture.id, made.files[0]);
       }
       const { added } = await geometryStep(
         workspace,
@@ -10669,55 +10754,19 @@ export const TOOLS: readonly Tool[] = [
     name: "replace_picture",
     title: "Replace a picture",
     description:
-      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Returns the size in mm, and engraved with the mode where it is engraved.",
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Of the new pictures of a slideshow, only the one that the user chose with Use This One goes in, unless the user named one in the chat, whose words said then gives; else the call is refused. Returns the size in mm, and engraved with the mode where it is engraved.",
     input: {
       id: z.string().describe("The id or the name of the picture to replace"),
       file: z
         .string()
         .min(1)
         .describe("The path of the new picture, as the chat names it"),
+      said: saidPicture,
     },
     readOnly: false,
-    run: async (workspace, { id, file }) => {
-      const document = workspace.history.document;
-      const picture = document.objects[objectId(document, id)] as DrawObject;
-      if (picture.kind !== "image") {
-        throw new DocumentError(
-          `${picture.name} is no picture; only a picture is replaced.`,
-        );
-      }
-      if (picture.clip) {
-        throw new DocumentError(
-          `${picture.name} is cut to the outline of ${picture.clip}: put the new picture on with put_picture_on_part, part ${picture.clip}, which lays it over the part and cuts it to the outline again.`,
-        );
-      }
-      const next = chatPicture(workspace, file);
-      const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
-      const height = (picture.width * natural.height) / natural.width;
-      // The new picture as it came: the engraving of the old one would stay otherwise.
-      const replace: Extract<Operation, { type: "update-object" }> = {
-        type: "update-object",
-        id: picture.id,
-        patch: {
-          src: next.url,
-          height,
-          original: undefined,
-          raster: undefined,
-        },
-      };
-      const engraving = picture.raster
-        ? await engravedAnew(workspace, document, replace, picture.raster)
-        : [];
-      step(workspace, `Replace the picture of ${picture.name}`, [
-        replace,
-        ...engraving,
-      ]);
-      return {
-        id: picture.id,
-        width: picture.width,
-        height,
-        ...(picture.raster ? { engraved: picture.raster.mode } : {}),
-      };
+    run: async (workspace, { id, file, said }) => {
+      noUnchosenPicture(workspace, file, said);
+      return replacePicture(workspace, id, file);
     },
   }),
   tool({
@@ -10762,10 +10811,7 @@ export const TOOLS: readonly Tool[] = [
           [picture.src],
         );
         if ("files" in made && made.files[0]) {
-          await toolOf("replace_picture").run(workspace, {
-            id: picture.id,
-            file: made.files[0],
-          } as never);
+          await replacePicture(workspace, picture.id, made.files[0]);
           freed = true;
         } else if ("why" in made) {
           freed = made.why;
@@ -10943,7 +10989,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_picture",
     title: "Place a picture",
     description:
-      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
+      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed, and of the new pictures of a slideshow only the one that the user chose with Use This One, unless the user named one in the chat, whose words said then gives; else the call is refused. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
     input: {
       file: z
         .string()
@@ -10957,6 +11003,7 @@ export const TOOLS: readonly Tool[] = [
       height: mm("The height").positive().optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
+      said: saidPicture,
     },
     readOnly: false,
     run: (workspace, args) => {
@@ -10974,6 +11021,7 @@ export const TOOLS: readonly Tool[] = [
           `This picture was drawn from a picture of the part ${generated.frame.part}, to lie on it: put it on with put_picture_on_part, which lays it exactly over the part and cuts it to its outline, so that nothing of it reaches the parts beside it.`,
         );
       }
+      noUnchosenPicture(workspace, args.file, args.said);
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
         /\.(png|jpe?g|webp)$/i,

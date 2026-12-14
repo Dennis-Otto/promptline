@@ -618,6 +618,73 @@ describe("pictures that Codex makes for the agent", () => {
   });
 });
 
+describe("a new picture that the user didn't choose", () => {
+  const baby = "/chat/1/Baby.png";
+  const draft = "/codex/draft-2.png";
+  /** A slideshow shows the draft, not chosen; the user wrote "nimm das zweite Bild". */
+  const choosing = (chosen: boolean | null) => {
+    const { space } = placing({
+      [baby]: pngBytes(300, 400),
+      [draft]: pngBytes(200, 100),
+    });
+    const workspace: Workspace = {
+      ...space,
+      chosen: (file) => (file === draft ? chosen : null),
+      said: (words) => "nimm das zweite bild".includes(words.toLowerCase()),
+    };
+    const run = (name: string, args: Record<string, unknown>) =>
+      (TOOLS.find((each) => each.name === name) as (typeof TOOLS)[number]).run(
+        workspace,
+        args as never,
+      ) as Promise<{ id: string; width: number; height: number }>;
+    return { workspace, run };
+  };
+
+  it("is placed by no tool, unless the user named it in the chat", async () => {
+    const { workspace, run } = choosing(false);
+    assert.throws(
+      () => run("add_picture", { file: draft, x: 0, y: 0 }),
+      /The user hasn't chosen this picture: .*Use This One/,
+    );
+    assert.throws(
+      () => run("add_picture", { file: draft, x: 0, y: 0, said: "the best" }),
+      /The user didn't write "the best" in the chat/,
+    );
+    const named = await run("add_picture", {
+      file: draft,
+      x: 0,
+      y: 0,
+      said: "Nimm das zweite",
+    });
+    assert.equal(workspace.history.document.objects[named.id]?.kind, "image");
+    // A picture that the user sent, which no slideshow shows, goes as ever.
+    const own = await run("add_picture", { file: baby, x: 0, y: 0 });
+    await assert.rejects(
+      async () => run("replace_picture", { id: own.id, file: draft }),
+      /The user hasn't chosen this picture/,
+    );
+    assert.deepEqual(
+      await run("replace_picture", {
+        id: own.id,
+        file: draft,
+        said: "das zweite Bild",
+      }),
+      { id: own.id, width: 30, height: 15 },
+    );
+  });
+
+  it("goes once the user chose it with Use This One", async () => {
+    const { workspace, run } = choosing(true);
+    const placed = await run("add_picture", { file: draft, x: 0, y: 0 });
+    assert.equal(workspace.history.document.objects[placed.id]?.kind, "image");
+    const own = await run("add_picture", { file: baby, x: 0, y: 0 });
+    assert.equal(
+      (await run("replace_picture", { id: own.id, file: draft })).id,
+      own.id,
+    );
+  });
+});
+
 describe("a picture that the agent changes", () => {
   const baby = "/chat/1/Baby.png";
   const update = (space: Workspace, args: Record<string, unknown>) =>

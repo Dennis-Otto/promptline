@@ -82,7 +82,12 @@ import {
   phoneCanvas,
   turnNote,
 } from "../shared/phone.ts";
-import { slideOf, withChoice, withChosen } from "../shared/picture-choice.ts";
+import {
+  chosenInChat,
+  slideOf,
+  withChoice,
+  withChosen,
+} from "../shared/picture-choice.ts";
 import { type Recipe, recipeFrom, withRecipe } from "../shared/recipes.ts";
 import { REPLIES_NOTE, withReplies } from "../shared/replies.ts";
 import {
@@ -1705,6 +1710,12 @@ export function startApp(
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
+      // Whether the user chose a picture of a slideshow, which alone the agent places.
+      chosen: (file: string) =>
+        chosenInChat(
+          chatLog,
+          (each) => path.resolve(each) === path.resolve(file),
+        ),
       // The pictures that the tools show the agent, as files of the chat.
       keep: attached.keep,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),

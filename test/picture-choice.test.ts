@@ -19,6 +19,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { phoneChat } from "../src/shared/phone.ts";
 import {
+  chosenInChat,
   slideOf,
   withChoice,
   withChosen,
@@ -70,6 +71,21 @@ describe("the choice of a picture of a slideshow", () => {
     // A file that no slideshow of the chat shows never goes to the agent.
     assert.equal(slideOf(log, { path: "/home/probe/secret.png" }), null);
     assert.equal(slideOf(log, {}), null);
+  });
+
+  it("tells the tools whether the user chose a picture, of any slideshow that shows it", () => {
+    const is = (wanted: string) => (file: string) => file === wanted;
+    assert.equal(chosenInChat(log, is("/codex/same.png")), false);
+    assert.equal(chosenInChat(log, is("/home/probe/sent.png")), null);
+    const chosen = withChosen(log, {
+      path: "/codex/same.png",
+      key: "same",
+      number: 2,
+      count: 3,
+    });
+    assert.equal(chosenInChat(chosen, is("/codex/same.png")), true);
+    // The other pictures of that slideshow stay unchosen.
+    assert.equal(chosenInChat(chosen, is("/codex/new-3.png")), false);
   });
 
   it("marks the newest slideshow of the picture chosen, which a file keeps", () => {

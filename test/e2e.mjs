@@ -14880,6 +14880,31 @@ async function chatPictureSteps(page, app) {
         seen.every((each) => each.mimeType === "image/jpeg"),
       `wait_for_pictures answered ${JSON.stringify(waited).slice(0, 400)}.`,
     );
+    // The agent places none of them before the user chose one (K4), nor with words
+    // that the user didn't write.
+    const textOf = (answer) =>
+      answer.content.find((each) => each.type === "text")?.text ?? "";
+    const early = await client.callTool({
+      name: "add_picture",
+      arguments: { file: files[1], x: 0, y: 0, width: 20 },
+    });
+    const invented = await client.callTool({
+      name: "add_picture",
+      arguments: {
+        file: files[1],
+        x: 0,
+        y: 0,
+        width: 20,
+        said: "take the second one",
+      },
+    });
+    expect(
+      early.isError &&
+        /hasn't chosen this picture/.test(textOf(early)) &&
+        invented.isError &&
+        /didn't write "take the second one"/.test(textOf(invented)),
+      `add_picture before the choice answered ${textOf(early)} and ${textOf(invented)}.`,
+    );
     // The window shows them as a slideshow, the first whole.
     await page.waitForFunction(
       () => {
@@ -14985,6 +15010,19 @@ async function chatPictureSteps(page, app) {
         chosen.sent,
       `After the choice the slideshow is ${JSON.stringify(chosen)}.`,
     );
+    // Chosen, the agent places it, on a layer there is, and it goes again for the
+    // steps after.
+    const firstLayer = await page.evaluate(
+      async () => (await window.app.document()).layers[0].id,
+    );
+    const placedChosen = await callTool(client, "add_picture", {
+      file: files[1],
+      x: 0,
+      y: 0,
+      width: 20,
+      layer: firstLayer,
+    });
+    await callTool(client, "remove_objects", { ids: [placedChosen.id] });
     // Show All brings the others back.
     await slideshow.locator(".slide-others").click();
     expect(
