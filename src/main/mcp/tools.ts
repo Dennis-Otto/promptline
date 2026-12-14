@@ -554,6 +554,7 @@ import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
 import {
+  ANSWER_CHARS,
   DETAIL_PAGE,
   LONGEST_DATA,
   MAX_PAGE,
@@ -1554,6 +1555,29 @@ function bedSummary(workspace: Workspace) {
       ...shapeSummary(holder, index),
       keptFree: !open.includes(index + 1),
     })),
+  };
+}
+
+/**
+ * The bed in short, as set_bed_photo answers: the photo, what the canvas shows, whether
+ * the project keeps it and its plate, and how much was found, without the outlines,
+ * which read_bed gives; with them, the answer of a toggle took 55 kB.
+ */
+function bedBrief(workspace: Workspace) {
+  const { photo, shown, found, kept, plate, zone, pieces, holders } =
+    bedSummary(workspace);
+  return {
+    photo,
+    shown,
+    found,
+    kept,
+    plate,
+    zone: zone ? { area: zone.area, outlines: zone.outlines.length } : null,
+    pieces: pieces.length,
+    holders: holders.length,
+    keptFree: holders.filter((holder) => holder.keptFree).length,
+    outlines:
+      "read_bed gives the outlines of the zone, the pieces and the holders",
   };
 }
 
@@ -3021,17 +3045,19 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
+    description: `The open document, kept short: no answer is longer than about ${ANSWER_CHARS} characters unless one object alone is. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides. From ${SUMMARY_OBJECTS} objects, where that would be longer, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects, name a layer, a group or ids, or ask for detail: get_document lists them a page at a time (offset, limit; next says where the next page starts, and a page stops early where it would be longer, which cut says), each with its layer, group and box, with detail every property in mm, with fields only those named, such as transform or style of many objects at once. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. summary false gives the whole document at once, with detail every property of every object, however long. Read only what the next step needs.`,
     input: {
       detail: z
         .boolean()
         .optional()
-        .describe("Also every property of the objects given"),
+        .describe(
+          "Every property of the objects listed, all of them unless layer, group or ids name some, a page at a time",
+        ),
       summary: z
         .boolean()
         .optional()
         .describe(
-          `true for the summary of the layers and groups, the default from ${SUMMARY_OBJECTS} objects; false for every object at once, however many`,
+          `true for the summary of the layers and groups, the default from ${SUMMARY_OBJECTS} objects or where the document is long; false for every object at once, however many and however long`,
         ),
       layer: z
         .string()
@@ -8257,7 +8283,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_bed_photo",
     title: "Show, hide, keep or remove the photo or scan",
     description:
-      "The photo of the bed by the X1's camera, or the scan of the C1 or the O1, under the drawing. shown and found show or hide the photo or scan and the material detection (the material found on it, where to laser or print, and its holders), as the user's toggles Photo/Scan and Material detection of the status bar do: for every drawing and the phone, as no step. Hidden is only not drawn: the check, nesting into the zone, the files for xTool Studio and a job stay as they are, and a new photo or scan shows itself again. kept says whether the project keeps the photo when it is saved; plate lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. remove takes the photo or scan off its plate with all that was found on it, the zone, the pieces and the holders, as one step that undo brings back, the heights that the red dot measured kept; give remove alone. Returns the bed, with shown and found as the canvas shows them now.",
+      "The photo of the bed by the X1's camera, or the scan of the C1 or the O1, under the drawing. shown and found show or hide the photo or scan and the material detection (the material found on it, where to laser or print, and its holders), as the user's toggles Photo/Scan and Material detection of the status bar do: for every drawing and the phone, as no step. Hidden is only not drawn: the check, nesting into the zone, the files for xTool Studio and a job stay as they are, and a new photo or scan shows itself again. kept says whether the project keeps the photo when it is saved; plate lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. remove takes the photo or scan off its plate with all that was found on it, the zone, the pieces and the holders, as one step that undo brings back, the heights that the red dot measured kept; give remove alone. Returns the bed in short: the photo, shown and found as the canvas shows them now, kept, the plate, the area of the zone, and how many pieces and holders were found and how many of these are kept free; read_bed gives their outlines.",
     input: {
       shown: z
         .boolean()
@@ -8305,7 +8331,7 @@ export const TOOLS: readonly Tool[] = [
           );
         }
         step(workspace, removal.label, [{ type: "set-bed", bed: removal.bed }]);
-        return bedSummary(workspace);
+        return bedBrief(workspace);
       }
       // The toggles of the status bar, which show only what the drawing has.
       if (shown !== undefined && !bed?.photo) {
@@ -8349,7 +8375,7 @@ export const TOOLS: readonly Tool[] = [
           ...(found === undefined ? {} : { found }),
         });
       }
-      return bedSummary(workspace);
+      return bedBrief(workspace);
     },
   }),
   tool({

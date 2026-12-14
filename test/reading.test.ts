@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  ANSWER_CHARS,
   DETAIL_PAGE,
   LISTED_GROUPS,
   LISTED_LOOSE,
@@ -146,10 +147,21 @@ describe("the document as get_document reads it", () => {
     const short = call("get_document");
     assert.equal("summary" in short, false);
     assert.equal((short.layers as unknown[]).length, 2);
-    const whole = call("get_document", { detail: true }) as {
+    // Every property of every object, a page at a time.
+    const page = call("get_document", { detail: true }) as {
+      total: number;
+      objects: Record<string, unknown>[];
+    };
+    assert.equal(page.total, 5);
+    const photo = page.objects.find((each) => each.id === "photo") as Record<
+      string,
+      unknown
+    >;
+    assert.equal(photo.layer, "engrave");
+    const whole = call("get_document", { detail: true, summary: false }) as {
       objects: Record<string, Record<string, unknown>>;
     };
-    const photo = whole.objects.photo as Record<string, unknown>;
+    assert.deepEqual(whole.objects.photo?.src, photo.src);
     assert.deepEqual(photo.src, {
       type: "image/png",
       bytes: 74,
@@ -250,7 +262,7 @@ describe("the document as get_document reads it", () => {
         next: page.next,
         listed: page.objects.length,
       },
-      { total: 170, offset: 0, limit: PAGE, next: undefined, listed: 170 },
+      { total: 170, offset: 0, limit: PAGE, next: PAGE, listed: PAGE },
     );
     assert.deepEqual(page.objects[0], {
       id: "r0",
@@ -370,6 +382,87 @@ describe("the document as get_document reads it", () => {
     refused({ layer: "Muster" }, /2 layers have the name Muster/);
     refused({ group: "Nowhere" }, /no group with the id or the name Nowhere/);
     refused({ group: "Probe 1" }, /2 groups have the name Probe 1/);
+  });
+});
+
+describe("a long answer of get_document", () => {
+  /** Paths of path data a little shorter than LONGEST_DATA each, which come whole. */
+  function paths(count: number): Document {
+    return applyAll(
+      createDocument(),
+      Array.from(
+        { length: count },
+        (_, at): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index: at,
+          object: {
+            id: `p${at}`,
+            kind: "path",
+            name: `Path ${at}`,
+            transform: [1, 0, 0, 1, 0, 0],
+            style,
+            process: null,
+            d: `M0 0${" L1 1 L2 0".repeat(LONGEST_DATA / 10 - 1)}`,
+          } as DrawObject,
+        }),
+      ),
+    ).document;
+  }
+
+  it("stops a page before it grows too long, and next goes on to the end", () => {
+    const { call } = workspace(paths(12));
+    const seen: string[] = [];
+    let offset: number | undefined = 0;
+    let pages = 0;
+    while (offset !== undefined) {
+      const page = call("get_document", { detail: true, offset }) as {
+        objects: { id: string; d: string }[];
+        next?: number;
+        cut?: string;
+      };
+      assert.ok(JSON.stringify(page).length < ANSWER_CHARS + 1_000);
+      assert.ok(page.objects.every((each) => each.d.startsWith("M0 0")));
+      if (page.next !== undefined) {
+        assert.match(String(page.cut), /^The page stops after \d+ objects/);
+      }
+      seen.push(...page.objects.map((each) => each.id));
+      offset = page.next;
+      pages += 1;
+    }
+    assert.equal(seen.length, 12);
+    assert.ok(pages > 1);
+    // One object longer than a page comes alone, as asked.
+    const long = call("get_document", {
+      ids: ["p0", "p1", "p2", "p3", "p4"],
+      fields: ["d"],
+    }) as { objects: unknown[]; next?: number };
+    assert.ok(long.objects.length >= 1 && long.objects.length < 5);
+    assert.equal(long.next, long.objects.length);
+  });
+
+  it("sums up a document of few objects whose list is long, unless asked for it whole", () => {
+    const names = applyAll(
+      createDocument(),
+      Array.from(
+        { length: 120 },
+        (_, at): Operation => ({
+          type: "add-object",
+          layer: "layer-1",
+          index: at,
+          object: rect(`r${at}`, at, {
+            name: `${"Ein langer Name ".repeat(8)}${at}`,
+          }),
+        }),
+      ),
+    ).document;
+    const { call } = workspace(names);
+    const summed = call("get_document") as { summary?: string };
+    assert.match(String(summed.summary), /^The document has 120 objects/);
+    const whole = call("get_document", { summary: false }) as {
+      layers: { objects: unknown[] }[];
+    };
+    assert.equal(whole.layers[0]?.objects.length, 120);
   });
 });
 
