@@ -1674,6 +1674,81 @@ describe("the chat of the app", () => {
     assert.equal(auto[auto.indexOf("--model") + 1], "haiku");
   });
 
+  it("gives the agent a WebP of a message as the PNG that the window makes of it, and one it can't read as it came", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs, saved } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    // A lossless WebP of 2 by 1 pixels, as far as its header goes.
+    const sticker = new Uint8Array([
+      ...Buffer.from(
+        "RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\x01\0\0\x10",
+        "latin1",
+      ),
+      ...new Array(8).fill(0),
+    ]);
+    const png = encodePng({ width: 2, height: 1, rgba: new Uint8Array(8) });
+    const asked = () => fake.sent.filter(([channel]) => channel === "webp");
+    /** Answers the WebP that the window is asked to write again, counted from 0. */
+    const answer = async (made: unknown, at: number) => {
+      await until(() => asked().length > at);
+      const request = asked()[at]?.[1] as {
+        id: number;
+        bytes: Uint8Array;
+        type: string;
+      };
+      fake.ipcListeners.get("webp-answer")?.(
+        ...([{ sender: window.webContents }, request.id, made] as never[]),
+      );
+      return request;
+    };
+    const event = { sender: { send: () => {} } };
+    const chat = fake.handlers.get("chat");
+    // While the window loads, the WebP goes as it came.
+    await chat?.(
+      ...([event, "Look", [{ name: "Owl.webp", data: sticker }]] as never[]),
+    );
+    assert.deepEqual(saved.at(-1), ["Owl.webp"]);
+    window.loading = false;
+    const message = chat?.(
+      ...([
+        event,
+        "Place this",
+        [
+          { name: "Sticker.webp", data: sticker },
+          { name: "notes.txt", data: new Uint8Array([65]) },
+        ],
+      ] as never[]),
+    );
+    const request = await answer(png, 0);
+    assert.deepEqual([request.type, request.bytes], ["image/png", sticker]);
+    await message;
+    assert.deepEqual(saved.at(-1), ["Sticker.png", "notes.txt"]);
+    assert.match(
+      runs.at(-1)?.prompt ?? "",
+      /\/agent\/attachments\/1\/Sticker\.png/,
+    );
+    // The chat names it as the user sent it.
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    const user = log.entries.findLast((entry) => entry.type === "user");
+    assert.equal(
+      user?.type === "user" && user.chips.map((chip) => chip.name).join(),
+      "Sticker.webp,notes.txt",
+    );
+    // Written meanwhile, it waits for the window too; nothing runs, so the page sends it.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean | Promise<boolean>;
+    const steered = steer({}, "s1", "And this", [], null, [
+      { name: "Owl.webp", data: sticker },
+    ]);
+    await answer("the window couldn't read the WebP: broken", 1);
+    assert.equal(await steered, false);
+    assert.equal(steer({}, "s2", "Blue", []), false);
+  });
+
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {
     const fake = fakeElectron(false);
     const offered = recording
@@ -4840,6 +4915,31 @@ describe("the project of the app", () => {
       await fake.handlers.get("project")?.(...([{}] as never[])),
       "Alt",
     );
+    // A WebP comes in as the PNG that the window makes of it.
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const webp = path.join(folder, "Sticker.webp");
+    writeFileSync(
+      webp,
+      Buffer.from(
+        "RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\x01\0\0\x10\0\0\0\0\0\0\0\0",
+        "latin1",
+      ),
+    );
+    const dropped = call(webp);
+    const asked = () => fake.sent.filter(([channel]) => channel === "webp");
+    await until(() => asked().length === 1);
+    const id = (asked()[0]?.[1] as { id: number } | undefined)?.id;
+    fake.ipcListeners.get("webp-answer")?.(
+      ...([
+        { sender: window.webContents },
+        id,
+        encodePng({ width: 2, height: 1, rgba: new Uint8Array(8) }),
+      ] as never[]),
+    );
+    assert.equal(await dropped, true);
+    assert.equal(layers().at(-1)?.name, "Sticker");
   });
 
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {

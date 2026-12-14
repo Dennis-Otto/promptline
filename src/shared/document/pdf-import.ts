@@ -7,6 +7,8 @@
  * the first page onto the plate that the window shows, each further page onto a plate
  * of its own. Plain functions, so that the main process and the tests share them.
  */
+import { encodePng } from "../png.ts";
+import { dataUrlOf } from "./image.ts";
 import {
   DEFAULT_STYLE,
   type Document,
@@ -35,7 +37,6 @@ import type {
   PageDrawing,
   PdfLeftOut,
 } from "./pdf-draw.ts";
-import { dataUrlOf, pngOfPixels } from "./png.ts";
 import type { ImportedShape } from "./svg-import.ts";
 import { variantsOf } from "./variants.ts";
 import { evenOdd } from "./winding.ts";
@@ -193,7 +194,10 @@ function pictureOf(picture: DrawnPicture, number: number): ImportedPicture {
     style: { fill: null, stroke: null, strokeWidth: 0 },
     width: tidy(width),
     height: tidy(height),
-    src: dataUrlOf(pngOfPixels(picture.pixels, columns, rows), "image/png"),
+    src: dataUrlOf(
+      encodePng({ width: columns, height: rows, rgba: picture.pixels }),
+      "image/png",
+    ),
   };
 }
 

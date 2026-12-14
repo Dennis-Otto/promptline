@@ -188,6 +188,7 @@ import {
   searchIcons,
 } from "../../shared/document/icons.ts";
 import {
+  isWebp,
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -1712,6 +1713,13 @@ function noLackingViews(pictures: readonly (string | undefined)[]): void {
   }
 }
 
+/**
+ * Why a WebP of the chat is no picture to work with: the window makes each one that
+ * comes in a PNG or a JPEG, and this one it couldn't read.
+ */
+const UNREAD_WEBP =
+  "This WebP stayed a WebP: the window of Promptline makes each WebP that comes in a PNG or a JPEG, but couldn't read this one, as it was closed or busy, or the WebP is broken or has more than 40 megapixels. Ask the user to send it again, or as a PNG or a JPEG.";
+
 function chatPicture(
   workspace: Workspace,
   file: string,
@@ -1735,8 +1743,10 @@ function chatPicture(
   if (!size) {
     throw new DocumentError(
       isPdf(bytes)
-        ? "Only a PNG or a JPEG can be placed as a picture: place a PDF as vectors with import_pdf."
-        : "Only a PNG or a JPEG can be placed.",
+        ? "Only a PNG, a JPEG or a WebP can be placed as a picture: place a PDF as vectors with import_pdf."
+        : isWebp(bytes)
+          ? UNREAD_WEBP
+          : "Only a PNG, a JPEG or a WebP can be placed.",
     );
   }
   return {
@@ -4220,7 +4230,7 @@ export const TOOLS: readonly Tool[] = [
       file: z
         .string()
         .optional()
-        .describe("The path of a PNG or JPEG sent with the chat"),
+        .describe("The path of a PNG, JPEG or WebP sent with the chat"),
       x: mm("The left edge of the part of the bed photo").optional(),
       y: mm("The top edge").optional(),
       width: mm("The width").positive().optional(),
@@ -10266,7 +10276,7 @@ export const TOOLS: readonly Tool[] = [
         );
         if (!reference) {
           throw new DocumentError(
-            "Only a PNG or a JPEG can be the style reference.",
+            "Only a PNG, a JPEG or a WebP can be the style reference.",
           );
         }
       }
@@ -10320,7 +10330,9 @@ export const TOOLS: readonly Tool[] = [
       const shown = previewed(workspace, files, { files });
       if (!isToolImage(shown) || (shown.more?.length ?? 0) + 1 < files.length) {
         throw new DocumentError(
-          "Only a PNG, a JPEG, a GIF or a WebP can be shown.",
+          files.some((file) => isWebp(attachment(file)))
+            ? UNREAD_WEBP
+            : "Only a PNG, a JPEG or a WebP can be shown.",
         );
       }
       return shown;
@@ -10813,7 +10825,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_picture",
     title: "Place a picture",
     description:
-      "Places a picture (PNG or JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
+      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
     input: {
       file: z
         .string()
@@ -10846,7 +10858,7 @@ export const TOOLS: readonly Tool[] = [
       }
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
-        /\.(png|jpe?g)$/i,
+        /\.(png|jpe?g|webp)$/i,
         "",
       );
       const name = args.name ?? own;

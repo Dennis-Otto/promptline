@@ -1,10 +1,12 @@
 /**
  * PNG read into pixels and written from them, here in TypeScript with the zlib of
  * fflate, so that the main process works on the pixels of a picture without a window:
- * whether a new picture really came with a clear background, and a region of a
- * picture remade while the rest stays exactly as it was. It reads the PNGs that the
- * picture models and the canvas make, 8 or 16 bits of grey, RGB, a palette, grey with
- * alpha or RGBA, not interlaced, and writes RGBA of 8 bits.
+ * whether a new picture really came with a clear background, a region of a picture
+ * remade while the rest stays exactly as it was, and the pictures that a PDF brings,
+ * which pdf.js gives as pixels. It reads the PNGs that the picture models and the
+ * canvas make, 8 or 16 bits of grey, RGB, a palette, grey with alpha or RGBA, not
+ * interlaced, and writes RGB or RGBA of 8 bits. Plain functions, so that the main
+ * process, the page and the tests read and write alike.
  */
 import { unzlibSync, zlibSync } from "fflate";
 
@@ -44,12 +46,10 @@ function crc32(bytes: Uint8Array): number {
 
 /** The predictor of Paeth, which PNG's filter 4 takes. */
 function paeth(left: number, up: number, corner: number): number {
-  const p = left + up - corner;
-  const [pa, pb, pc] = [
-    Math.abs(p - left),
-    Math.abs(p - up),
-    Math.abs(p - corner),
-  ];
+  // Each distance on its own, as an array of them for each byte takes long.
+  const pa = Math.abs(up - corner);
+  const pb = Math.abs(left - corner);
+  const pc = Math.abs(left + up - corner - corner);
   return pa <= pb && pa <= pc ? left : pb <= pc ? up : corner;
 }
 
@@ -220,59 +220,164 @@ function chunk(name: string, body: Uint8Array): Uint8Array {
 }
 
 /**
- * A PNG of pixels in RGBA, 8 bits each: each row with the filter that leaves the least
- * to store, as most writers choose it.
+ * What a filtered byte weighs when the writer chooses a filter: how far it lies from 0
+ * either way, as a byte of -1 is as cheap as one of 1.
  */
-export function encodePng(pixels: Pixels): Uint8Array<ArrayBuffer> {
-  const { width, height, rgba } = pixels;
-  const stride = width * 4;
-  const raw = new Uint8Array(height * (stride + 1));
-  const candidate = new Uint8Array(stride);
-  for (let y = 0; y < height; y += 1) {
-    const row = y * stride;
-    let best = 0;
-    let least = Number.POSITIVE_INFINITY;
-    for (let filter = 0; filter < 5; filter += 1) {
-      let sum = 0;
-      for (let x = 0; x < stride; x += 1) {
-        const value = rgba[row + x] as number;
-        const left = x >= 4 ? (rgba[row + x - 4] as number) : 0;
-        const up = y > 0 ? (rgba[row - stride + x] as number) : 0;
-        const corner =
-          y > 0 && x >= 4 ? (rgba[row - stride + x - 4] as number) : 0;
-        const predicted =
-          filter === 1
-            ? left
-            : filter === 2
-              ? up
-              : filter === 3
-                ? Math.floor((left + up) / 2)
-                : filter === 4
-                  ? paeth(left, up, corner)
-                  : 0;
-        const byte = (value - predicted) & 0xff;
-        candidate[x] = byte;
-        sum += byte < 128 ? byte : 256 - byte;
+const WEIGHT = Uint8Array.from({ length: 256 }, (_, byte) =>
+  Math.min(byte, 256 - byte),
+);
+
+/**
+ * A row filtered by one of the five filters of PNG into `out`, against the row above
+ * it, with `step` bytes a pixel: the weight of its bytes, or as soon as that reaches
+ * `limit`, what it came to then, as such a row can't be the lightest.
+ */
+function filtered(
+  filter: number,
+  line: Uint8Array,
+  above: Uint8Array,
+  step: number,
+  out: Uint8Array,
+  limit: number,
+): number {
+  const length = line.length;
+  let sum = 0;
+  switch (filter) {
+    case 0:
+      for (let x = 0; x < length; x += 1) {
+        const byte = line[x] as number;
+        out[x] = byte;
+        sum += WEIGHT[byte] as number;
       }
-      if (sum < least) {
-        least = sum;
-        best = filter;
-        raw[y * (stride + 1)] = filter;
-        raw.set(candidate, y * (stride + 1) + 1);
+      return sum;
+    case 1:
+      for (let x = 0; x < length; x += 1) {
+        const byte =
+          ((line[x] as number) -
+            ((line[x - step] as number | undefined) ?? 0)) &
+          0xff;
+        out[x] = byte;
+        sum += WEIGHT[byte] as number;
+        if (sum >= limit) {
+          return sum;
+        }
+      }
+      return sum;
+    case 2:
+      for (let x = 0; x < length; x += 1) {
+        const byte = ((line[x] as number) - (above[x] as number)) & 0xff;
+        out[x] = byte;
+        sum += WEIGHT[byte] as number;
+        if (sum >= limit) {
+          return sum;
+        }
+      }
+      return sum;
+    case 3:
+      for (let x = 0; x < length; x += 1) {
+        const left = x < step ? 0 : (line[x - step] as number);
+        const byte =
+          ((line[x] as number) - ((left + (above[x] as number)) >>> 1)) & 0xff;
+        out[x] = byte;
+        sum += WEIGHT[byte] as number;
+        if (sum >= limit) {
+          return sum;
+        }
+      }
+      return sum;
+    default:
+      for (let x = 0; x < length; x += 1) {
+        const near = x >= step;
+        const byte =
+          ((line[x] as number) -
+            paeth(
+              near ? (line[x - step] as number) : 0,
+              above[x] as number,
+              near ? (above[x - step] as number) : 0,
+            )) &
+          0xff;
+        out[x] = byte;
+        sum += WEIGHT[byte] as number;
+        if (sum >= limit) {
+          return sum;
+        }
+      }
+      return sum;
+  }
+}
+
+/** Whether every pixel of RGBA is opaque. */
+function opaque(rgba: Uint8Array): boolean {
+  for (let at = 3; at < rgba.length; at += 4) {
+    if (rgba[at] !== 255) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * A PNG of pixels in RGBA, 8 bits each: in RGB where every pixel is opaque, which
+ * leaves a quarter less to store, else in RGBA, or in RGBA always with `alpha`, as a
+ * mask of the API of OpenAI must be; each row with the filter that leaves the least
+ * to store, as most writers choose it, the first of equals.
+ */
+export function encodePng(
+  pixels: Pixels,
+  alpha = false,
+): Uint8Array<ArrayBuffer> {
+  const { width, height, rgba } = pixels;
+  const rgb = !alpha && opaque(rgba);
+  const step = rgb ? 3 : 4;
+  const stride = width * step;
+  const raw = new Uint8Array(height * (stride + 1));
+  // The row and the one above it, as they are stored, and the lightest filtering of
+  // the row with the one that tries the next filter; the first row has none above.
+  let line = new Uint8Array(stride);
+  let above = new Uint8Array(stride);
+  let best = new Uint8Array(stride);
+  let trial = new Uint8Array(stride);
+  for (let y = 0; y < height; y += 1) {
+    if (rgb) {
+      for (let x = 0, from = y * width * 4; x < stride; x += 3, from += 4) {
+        line[x] = rgba[from] as number;
+        line[x + 1] = rgba[from + 1] as number;
+        line[x + 2] = rgba[from + 2] as number;
+      }
+    } else {
+      line.set(rgba.subarray(y * stride, (y + 1) * stride));
+    }
+    let chosen = 0;
+    let least = filtered(0, line, above, step, best, Number.POSITIVE_INFINITY);
+    for (let filter = 1; filter < 5; filter += 1) {
+      // Without a row above, Up stores what None does, and Paeth what Sub does,
+      // which come first.
+      if (y > 0 || filter % 2 === 1) {
+        const sum = filtered(filter, line, above, step, trial, least);
+        if (sum < least) {
+          least = sum;
+          chosen = filter;
+          [best, trial] = [trial, best];
+        }
       }
     }
-    raw[y * (stride + 1)] = best;
+    raw[y * (stride + 1)] = chosen;
+    raw.set(best, y * (stride + 1) + 1);
+    [line, above] = [above, line];
   }
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
   header[8] = 8;
-  header[9] = 6;
+  header[9] = rgb ? 2 : 6;
   const parts = [
     new Uint8Array(SIGNATURE),
     chunk("IHDR", header),
-    chunk("IDAT", zlibSync(raw, { level: 6 })),
+    // Deflated fast, as the filters leave little for a deeper search: the rows of a
+    // photo of 12 megapixels take fflate 5 s at level 6 and less than 1 s at level 1,
+    // for a tenth more bytes, and a PDF of large pictures waits for each.
+    chunk("IDAT", zlibSync(raw, { level: 1 })),
     chunk("IEND", new Uint8Array(0)),
   ];
   const out = new Uint8Array(parts.reduce((sum, each) => sum + each.length, 0));

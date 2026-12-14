@@ -46,6 +46,7 @@ import type { Framed } from "../shared/document/clip.ts";
 import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
+import { isWebp } from "../shared/document/image.ts";
 import {
   canvasBed,
   DEPTH_METHODS,
@@ -274,6 +275,7 @@ import {
 } from "./updates.ts";
 import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
 import { upscalePicture } from "./upscale-pictures.ts";
+import { pageWebp, readableFiles } from "./webp.ts";
 import {
   MIN_HEIGHT,
   MIN_WIDTH,
@@ -1260,6 +1262,9 @@ export function startApp(
     const askPicture = pagePicture(ipcMain, pageWindow);
     // The geometry that only the window computes, for the chat and for the export.
     const askGeometry = pageGeometry(ipcMain, pageWindow);
+    // A WebP that comes in as the PNG or the JPEG that the window makes of it, as the
+    // document keeps those and nativeImage reads no WebP.
+    const convertWebp = pageWebp(ipcMain, pageWindow);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles();
     // A guide of the chat with what it is made of beside its PDF: its guide.json and the
@@ -1322,6 +1327,7 @@ export function startApp(
         return codexHome(environment);
       },
       attached,
+      convert: convertWebp,
       // The new pictures go into the chat, which keeps each by its file, its key and a
       // small preview, for the slideshow of each window and of the phone.
       show: (pictures, job) => {
@@ -2312,76 +2318,93 @@ export function startApp(
         picked: unknown,
         raw: unknown,
       ) => {
-        const files = attachmentsOf(raw, text);
-        if (
-          !(steering && agents) ||
-          typeof id !== "string" ||
-          typeof prompt !== "string" ||
-          typeof files === "string" ||
-          (!prompt.trim() && files.length === 0)
-        ) {
-          return false;
-        }
-        const references = referencesOf(pointed);
-        const chosen = chosenPicture(picked);
-        // The files, kept for the agent and the chat as those of a message are, the
-        // pictures by their keys, which the phone loads them by.
-        const paths = files.length > 0 ? agents.attachments(files) : [];
-        const keys = files.map((file) =>
-          isPicture(file.name) ? fileKey(file.data) : null,
-        );
-        paths.forEach((saved, at) => {
-          attached.add(saved);
-          const key = keys[at];
-          if (key) {
-            shownPictures.add(key, saved);
-          }
-        });
-        const said = {
-          prompt: prompt.trim(),
-          chips: [
-            ...references.map(({ name, kind }) => ({ name, kind })),
-            ...files.map(({ name, thumb }, at) => ({
-              name,
-              ...(thumb ? { thumb } : {}),
-              ...(keys[at] ? { key: keys[at] } : {}),
-            })),
-            ...(chosen ? [chosen.chip] : []),
-          ],
-        };
-        steering.shown.set(id, said);
-        waiting = [...waiting, { id, ...said }];
-        // Claude Code sees the pictures, the PDFs and the texts with the message, as
-        // the tool Read may not be there; Codex reads them as those of a message, and
-        // gets the pictures as it goes on.
-        const blocks =
-          steering.agent === "claude"
-            ? messageBlocks(files, (bytes) => shrink(bytes, STEER_PIXELS))
-            : [];
-        const referred = withReferences(prompt.trim(), references);
-        const asked = withSketches(
-          steering.agent === "claude"
-            ? withShownAttachments(referred, paths, blocks.length)
-            : withAttachments(referred, paths),
-          sketchesOf(files, paths),
-        );
-        const pictures = paths.filter(isPicture);
-        steering.steers.add({
-          id,
-          prompt:
-            (chosen ? withChoice(asked, chosen.choice, chosen.file) : asked) +
-            languageNote(messageLanguage(prompt, locale)) +
-            REPLIES_NOTE,
-          ...(blocks.length > 0 ? { blocks } : {}),
-          ...(pictures.length > 0 ? { images: pictures } : {}),
-        });
-        if (chosen) {
-          keepStyle(chosen.file);
-          chatLog = withChosen(chatLog, chosen.choice);
-        }
-        return true;
+        // A WebP among them as the PNG or the JPEG that the window makes of it first,
+        // and the message to the agent where it still works then.
+        const sent = attachmentsOf(raw, text);
+        return typeof sent !== "string" &&
+          sent.some((file) => isWebp(file.data))
+          ? readableFiles(sent, convertWebp).then((files) =>
+              steer(id, prompt, pointed, picked, files),
+            )
+          : steer(id, prompt, pointed, picked, sent);
       },
     );
+    /** Gives a message written meanwhile to the agent that works, false where none does. */
+    function steer(
+      id: unknown,
+      prompt: unknown,
+      pointed: unknown,
+      picked: unknown,
+      files: readonly Attachment[] | string,
+    ): boolean {
+      if (
+        !(steering && agents) ||
+        typeof id !== "string" ||
+        typeof prompt !== "string" ||
+        typeof files === "string" ||
+        (!prompt.trim() && files.length === 0)
+      ) {
+        return false;
+      }
+      const references = referencesOf(pointed);
+      const chosen = chosenPicture(picked);
+      // The files, kept for the agent and the chat as those of a message are, the
+      // pictures by their keys, which the phone loads them by.
+      const paths = files.length > 0 ? agents.attachments(files) : [];
+      const keys = files.map((file) =>
+        isPicture(file.name) ? fileKey(file.data) : null,
+      );
+      paths.forEach((saved, at) => {
+        attached.add(saved);
+        const key = keys[at];
+        if (key) {
+          shownPictures.add(key, saved);
+        }
+      });
+      const said = {
+        prompt: prompt.trim(),
+        chips: [
+          ...references.map(({ name, kind }) => ({ name, kind })),
+          ...files.map(({ name, thumb }, at) => ({
+            name,
+            ...(thumb ? { thumb } : {}),
+            ...(keys[at] ? { key: keys[at] } : {}),
+          })),
+          ...(chosen ? [chosen.chip] : []),
+        ],
+      };
+      steering.shown.set(id, said);
+      waiting = [...waiting, { id, ...said }];
+      // Claude Code sees the pictures, the PDFs and the texts with the message, as
+      // the tool Read may not be there; Codex reads them as those of a message, and
+      // gets the pictures as it goes on.
+      const blocks =
+        steering.agent === "claude"
+          ? messageBlocks(files, (bytes) => shrink(bytes, STEER_PIXELS))
+          : [];
+      const referred = withReferences(prompt.trim(), references);
+      const asked = withSketches(
+        steering.agent === "claude"
+          ? withShownAttachments(referred, paths, blocks.length)
+          : withAttachments(referred, paths),
+        sketchesOf(files, paths),
+      );
+      const pictures = paths.filter(isPicture);
+      steering.steers.add({
+        id,
+        prompt:
+          (chosen ? withChoice(asked, chosen.choice, chosen.file) : asked) +
+          languageNote(messageLanguage(prompt, locale)) +
+          REPLIES_NOTE,
+        ...(blocks.length > 0 ? { blocks } : {}),
+        ...(pictures.length > 0 ? { images: pictures } : {}),
+      });
+      if (chosen) {
+        keepStyle(chosen.file);
+        chatLog = withChosen(chatLog, chosen.choice);
+      }
+      return true;
+    }
     // A message of the chat: the agent that the chat chose works on it, Claude Code or
     // Codex, and the page shows each event.
     ipcMain.handle(
@@ -2489,7 +2512,11 @@ export function startApp(
           stopping.signal,
         );
         const linked = links.flatMap((link) => ("file" in link ? [link] : []));
-        const all = [...files, ...linked.map((link) => link.file)];
+        // A WebP among them as the PNG or the JPEG that the window makes of it.
+        const all = await readableFiles(
+          [...files, ...linked.map((link) => link.file)],
+          convertWebp,
+        );
         const paths = all.length > 0 ? agents.attachments(all) : [];
         for (const saved of paths) {
           attached.add(saved);
@@ -3316,6 +3343,7 @@ export function startApp(
     project.modules = () => modulesOf(settings);
     // An export waits for the pictures that are being brought to 500 pixels per inch.
     project.settled = () => ppi.settled(PPI_EXPORT_WAIT);
+    project.convertWebp = convertWebp;
     if (paths.written) {
       project.written = writtenFiles(paths.written);
     }
@@ -3414,7 +3442,9 @@ export function startApp(
       if (/\.(promptline|xc?s)$/i.test(file)) {
         return tabbed.open(() => opened.open(file));
       }
-      return /\.(svg|dxf|pdf|ai|png|jpe?g)$/i.test(file) && opened.import(file);
+      return (
+        /\.(svg|dxf|pdf|ai|png|jpe?g|webp)$/i.test(file) && opened.import(file)
+      );
     });
     // The recipes of the chat, which hold for every project.
     let recipes: Recipe[] = paths.recipes ? readRecipes(paths.recipes) : [];

@@ -518,6 +518,50 @@ describe("the project of the window", () => {
     assert.deepEqual(asked, ["import"]);
   });
 
+  it("imports a WebP as the PNG or the JPEG that the window makes of it, and says why where it can't", async () => {
+    // A WebP as far as its frame goes, which the window reads.
+    const sticker = Buffer.from("RIFF\0\0\0\0WEBPVP8L", "latin1");
+    const file = path.join(folder, "Sticker.webp");
+    writeFileSync(file, sticker);
+    const pixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const { history, opened, asked } = project({ importFrom: file });
+    const given: Uint8Array[] = [];
+    opened.convertWebp = async (bytes) => {
+      given.push(bytes);
+      return { bytes: new Uint8Array(pixel), ending: "png" };
+    };
+    assert.equal(await opened.import(), true);
+    assert.deepEqual(given, [new Uint8Array(sticker)]);
+    const top = history.document.layers.at(-1);
+    assert.deepEqual([top?.name, top?.process], ["Sticker", "engrave-raster"]);
+    const picture = history.document.objects[top?.objects[0] as string];
+    assert.ok(picture?.kind === "image");
+    assert.equal(picture.name, "Sticker");
+    assert.equal(
+      picture.src,
+      `data:image/png;base64,${pixel.toString("base64")}`,
+    );
+    assert.deepEqual(asked, ["import"]);
+    // Without a window that reads it, nothing comes in, and the user learns why.
+    const failing = dialogs({ importFrom: file });
+    failing.fake.failed = async (message, detail) => {
+      failing.asked.push(`failed ${message} ${detail}`);
+    };
+    const without = new History(welcomeDocument());
+    assert.equal(
+      await new Project(without, failing.fake, "0.1.0", () => {}).import(),
+      false,
+    );
+    assert.equal(
+      failing.asked.at(-1),
+      "failed Sticker.webp couldn't be imported. Promptline reads a WebP through its window, which couldn't read this one: the window of Promptline isn't open.",
+    );
+    assert.equal(without.canUndo, false);
+  });
+
   it("imports nothing when the user cancels, and says why an import fails", async () => {
     assert.equal(await project({}).opened.import(), false);
     // Nothing to draw, no SVG, and a place out of every range, which the document refuses.

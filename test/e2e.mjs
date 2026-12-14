@@ -380,7 +380,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5738,6 +5738,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await sizesSteps(page, app);
   await pdfSteps(page, app);
   await xcsChatSteps(page, app);
+  await webpSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
@@ -13917,6 +13918,194 @@ async function xcsChatSteps(page, app) {
     [imported.layers, propeller.id],
   );
   expect(!refused, `The layers of Flieger.xcs didn't go: ${refused}.`);
+}
+
+/**
+ * WebP wherever PNG and JPEG go: a sticker of WebP sent with a message of the chat is
+ * kept as the JPEG or PNG that the window makes of it, which show_pictures shows the
+ * agent and add_picture, as the agent calls it over MCP, places on the canvas; a badge
+ * of WebP with a clear background, imported as a user does, comes in as a PNG.
+ */
+async function webpSteps(page, app) {
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("WebP test"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    // Another Promptline holds the port, which only the CI rules out.
+    return;
+  }
+  // Made by Chromium as a user's browser saves them: an opaque sticker, lossy, and a
+  // badge with a clear background.
+  const [sticker, badge] = await page.evaluate(() =>
+    [
+      ["#d05a3c", 0.8],
+      ["transparent", 1],
+    ].map(([ground, quality]) => {
+      const paper = document.createElement("canvas");
+      paper.width = 96;
+      paper.height = 64;
+      const pen = paper.getContext("2d");
+      pen.fillStyle = ground;
+      pen.fillRect(0, 0, 96, 64);
+      pen.fillStyle = "#1f3f8f";
+      pen.beginPath();
+      pen.arc(48, 32, 24, 0, Math.PI * 2);
+      pen.fill();
+      return paper.toDataURL("image/webp", quality).split(",")[1];
+    }),
+  );
+  const webp = (base64) => Buffer.from(base64, "base64");
+  expect(
+    [sticker, badge].every(
+      (each) =>
+        webp(each).subarray(0, 4).toString("latin1") === "RIFF" &&
+        webp(each).subarray(8, 12).toString("latin1") === "WEBP",
+    ),
+    "The window made no WebP to send.",
+  );
+  await page.setInputFiles('.composer input[name="files"]', [
+    { name: "Sticker.webp", mimeType: "image/webp", buffer: webp(sticker) },
+  ]);
+  await page.click('[data-panel="chat"]');
+  const sentBefore = await page.$$eval(
+    "#messages .message.user",
+    (messages) => messages.length,
+  );
+  await page.fill(
+    '.composer textarea[name="prompt"]',
+    "Place this sticker on the board",
+  );
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForFunction(
+    (before) =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll("#messages .message.user").length > before,
+    sentBefore,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  // The chat kept it as a JPEG or a PNG by its bytes, no longer a WebP.
+  const attachments = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "agent",
+    "attachments",
+  );
+  const sent = readdirSync(attachments)
+    .flatMap((folder) =>
+      ["Sticker.jpg", "Sticker.png"].map((name) =>
+        path.join(attachments, folder, name),
+      ),
+    )
+    .filter((file) => existsSync(file))
+    .at(-1);
+  expect(
+    sent,
+    `The chat kept no Sticker.jpg or Sticker.png in ${attachments}.`,
+  );
+  const kept = readFileSync(sent);
+  expect(
+    sent.endsWith(".jpg")
+      ? kept[0] === 0xff && kept[1] === 0xd8
+      : kept.subarray(1, 4).toString("latin1") === "PNG",
+    `${sent} begins with ${kept.subarray(0, 12).toString("hex")}.`,
+  );
+  const agent = new Client({ name: "e2e-webp", version: "1.0.0" });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  try {
+    // The agent sees it, small, as it sees a PNG.
+    const shown = await agent.callTool({
+      name: "show_pictures",
+      arguments: { files: [sent] },
+    });
+    expect(
+      !shown.isError &&
+        shown.content.filter((each) => each.type === "image").length === 1,
+      `show_pictures answered ${JSON.stringify(shown).slice(0, 400)}.`,
+    );
+    const objects = await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    );
+    const answer = await agent.callTool({
+      name: "add_picture",
+      arguments: { file: sent, x: 20, y: 20, width: 30 },
+    });
+    expect(!answer.isError, `add_picture failed: ${JSON.stringify(answer)}`);
+    const placed = JSON.parse(answer.content[0].text);
+    // The canvas draws it, a picture of PNG or JPEG named after the sticker.
+    await page.waitForFunction(
+      (n) =>
+        document.querySelector("#canvas").dataset.objects ===
+        String(Number(n) + 1),
+      objects,
+      { timeout: 5_000 },
+    );
+    const picture = (await page.evaluate(() => window.app.document())).objects[
+      placed.id
+    ];
+    expect(
+      picture?.kind === "image" &&
+        picture.name === "Sticker" &&
+        /^data:image\/(jpeg|png);base64,/.test(picture.src) &&
+        Math.round(placed.width) === 30,
+      `add_picture placed ${JSON.stringify({ ...picture, src: picture?.src.slice(0, 30) })}.`,
+    );
+    // The sticker goes again, so that the steps after begin as before.
+    const refused = await page.evaluate(
+      ([id, layer]) =>
+        window.app.edit("Without the sticker", [
+          { type: "remove-object", id },
+          { type: "remove-layer", id: layer },
+        ]),
+      [placed.id, placed.layer],
+    );
+    expect(!refused, `The sticker didn't go: ${refused}.`);
+  } finally {
+    await agent.close();
+  }
+  // A badge of WebP imported as a user does it comes in as a PNG, on a layer of raster
+  // engraving named after it, which undo takes back.
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-webp-"));
+  const badgeFile = path.join(folder, "Badge.webp");
+  writeFileSync(badgeFile, webp(badge));
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, badgeFile);
+  const objects = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  await page.evaluate(() => window.app.project("import"));
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.objects ===
+      String(Number(n) + 1),
+    objects,
+    { timeout: 10_000 },
+  );
+  const withBadge = await page.evaluate(() => window.app.document());
+  const top = withBadge.layers.at(-1);
+  const imported = withBadge.objects[top?.objects[0]];
+  expect(
+    top?.name === "Badge" &&
+      top.process === "engrave-raster" &&
+      imported?.kind === "image" &&
+      imported.src.startsWith("data:image/png;base64,"),
+    `Badge.webp came in on ${top?.name} (${top?.process}) as ${imported?.src?.slice(0, 30)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => document.querySelector("#canvas").dataset.objects === n,
+    objects,
+    { timeout: 5_000 },
+  );
+  rmSync(folder, { recursive: true, force: true });
 }
 
 /**

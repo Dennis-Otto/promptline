@@ -139,11 +139,15 @@ describe("a picture that an agent places", () => {
     );
   });
 
-  it("is only one that the chat sent, a PNG or a JPEG of at most 20 MB", () => {
+  it("is only one that the chat sent, a PNG, a JPEG or a WebP of at most 20 MB", () => {
     const { call } = placing({
       [baby]: pngBytes(10, 10),
       "/chat/1/notes.txt": new TextEncoder().encode("hello"),
       "/chat/1/huge.png": new Uint8Array(MAX_PICTURE + 1),
+      // A WebP that the window couldn't make a PNG or a JPEG as it came.
+      "/chat/1/sticker.webp": new Uint8Array(
+        Buffer.from("RIFF\0\0\0\0WEBPVP8L"),
+      ),
     });
     assert.throws(
       () => call({ file: "C:/Users/someone/secret.png", x: 0, y: 0 }),
@@ -151,7 +155,11 @@ describe("a picture that an agent places", () => {
     );
     assert.throws(
       () => call({ file: "/chat/1/notes.txt", x: 0, y: 0 }),
-      /Only a PNG or a JPEG/,
+      /^DocumentError: Only a PNG, a JPEG or a WebP can be placed\.$/,
+    );
+    assert.throws(
+      () => call({ file: "/chat/1/sticker.webp", x: 0, y: 0 }),
+      /^DocumentError: This WebP stayed a WebP: .* Ask the user to send it again, or as a PNG or a JPEG\.$/,
     );
     assert.throws(
       () => call({ file: "/chat/1/huge.png", x: 0, y: 0 }),
