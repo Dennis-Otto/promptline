@@ -8277,8 +8277,10 @@ async function stallSteps(page, app) {
 /**
  * Cut around print where the material lies, the way the user and the chat go: on a
  * photo of the X1's bed, whose red print is the material's own, so a part over it lies
- * on the material, cut_scan draws a line around each printed shape, and the button of
- * the X1's sheet does the same; on the O1's board that xTool Studio scanned, the
+ * on the material, cut_scan draws a line around each printed shape, print at the edge
+ * of the board too, and the button of the X1's sheet does the same; told of white
+ * print and burns, by light and burns or the two boxes under the button, both cut
+ * around the white square and leave the black print; on the O1's board that xTool Studio scanned, the
  * button of the O1's sheet fetches the scan and cuts in one step, and cut_scan from o1
  * too. The O1 and the X1 answer by stand-ins: the folder of xTool Studio's scans and
  * the X1's status. Undo takes all of it back.
@@ -8326,8 +8328,9 @@ async function printCutSteps(page, app) {
   try {
     // A photo of the overview camera, 200 × 150 mm at 4 pixels per mm: the honeycomb,
     // dark cells of 5 mm in light walls of 1 mm, and on it a board of poplar from 20,
-    // 20, 160 × 110 mm, printed with a black square of 20 mm at 50, 50 and a red bar
-    // of 30 × 10 mm at 100, 50.
+    // 20, 160 × 110 mm, printed with a black square of 20 mm at 50, 50, a red bar of
+    // 30 × 10 mm at 100, 50, black print over its left edge at 20, 85 and a white
+    // square of 15 mm at 130, 90.
     const photoSrc = await page.evaluate(() => {
       const canvas = document.createElement("canvas");
       canvas.width = 800;
@@ -8346,6 +8349,8 @@ async function printCutSteps(page, app) {
       fill("rgb(200,172,128)", 20, 20, 160, 110);
       fill("rgb(25,22,20)", 50, 50, 20, 20);
       fill("rgb(200,40,40)", 100, 50, 30, 10);
+      fill("rgb(25,22,20)", 20, 85, 12, 15);
+      fill("rgb(246,246,243)", 130, 90, 15, 15);
       return canvas.toDataURL("image/png");
     });
     await page.evaluate(
@@ -8394,11 +8399,20 @@ async function printCutSteps(page, app) {
       off.length === 0,
       `A part over the red print lies off the material: ${JSON.stringify(off)}.`,
     );
-    // The chat: cut_scan takes the X1's photo under the drawing unless told.
+    // The chat: cut_scan takes the X1's photo under the drawing unless told, the print
+    // at the edge too, the white square taken for a magnet.
     const cut = await call("cut_scan");
     expect(
-      cut.lines?.length === 2 && (await groups()).includes("Photo cut 1"),
+      cut.lines?.length === 3 && (await groups()).includes("Photo cut 1"),
       `cut_scan on the X1's photo drew ${JSON.stringify(cut)}.`,
+    );
+    await call("undo");
+    // Told that white print is print and black marks are burns: the red bar and the
+    // white square.
+    const told = await call("cut_scan", { light: true, burns: true });
+    expect(
+      told.lines?.length === 2,
+      `cut_scan with light and burns drew ${JSON.stringify(told)}.`,
     );
     await call("undo");
     // The window: with an X1 paired, its sheet cuts on the photo under the drawing.
@@ -8419,27 +8433,35 @@ async function printCutSteps(page, app) {
       '#laser-sheet [data-laser="cut-print"]:not([disabled])',
       { timeout: 15_000 },
     );
-    await page.click('#laser-sheet [data-laser="cut-print"]');
-    const drawn = german
-      ? "2 Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett"
-      : "2 cut line(s) around the print, on the layer that cuts. Leave the material on the bed";
-    await page
-      .waitForFunction(
-        (drawn) =>
-          document
-            .querySelector('#laser-sheet [role="status"]')
-            ?.textContent.includes(drawn),
-        drawn,
-        { timeout: 30_000 },
-      )
-      .catch(() => {});
-    const said = await status();
-    expect(
-      said.includes(drawn) &&
-        (await groups()).includes(german ? "Foto-Schnitt 1" : "Photo cut 1"),
-      `The X1's button to cut around the print said "${said}".`,
-    );
-    await page.evaluate(() => window.app.undo());
+    const drawnLines = (count) =>
+      german
+        ? `${count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett`
+        : `${count} cut line(s) around the print, on the layer that cuts. Leave the material on the bed`;
+    const cutPrint = async (count) => {
+      await page.click('#laser-sheet [data-laser="cut-print"]');
+      await page
+        .waitForFunction(
+          (drawn) =>
+            document
+              .querySelector('#laser-sheet [role="status"]')
+              ?.textContent.includes(drawn),
+          drawnLines(count),
+          { timeout: 30_000 },
+        )
+        .catch(() => {});
+      const said = await status();
+      expect(
+        said.includes(drawnLines(count)) &&
+          (await groups()).includes(german ? "Foto-Schnitt 1" : "Photo cut 1"),
+        `The X1's button to cut around the print said "${said}", not ${count} lines.`,
+      );
+      await page.evaluate(() => window.app.undo());
+    };
+    await cutPrint(3);
+    // The two boxes under the button, for white print and burns.
+    await page.check('#laser-sheet input[name="printLight"]');
+    await page.check('#laser-sheet input[name="printBurns"]');
+    await cutPrint(2);
     await page.click('#laser-sheet [data-laser="close"]');
     await laserStatus(unpaired);
 

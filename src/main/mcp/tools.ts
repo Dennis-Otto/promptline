@@ -8572,7 +8572,7 @@ export const TOOLS: readonly Tool[] = [
     name: "cut_scan",
     title: "Cut around the print on a scan or photo",
     description:
-      "Cuts out what is printed in one step: finds what is printed on the material, clearly darker or more colourful than it, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. from says on what: c1 fetches the last scan of the user's xTool C1 and puts it under the drawing; o1 fetches the last scan of the O1's board that xTool Studio keeps and puts it under the drawing, the artboard that board, as fetch_o1_scan does; photo takes the photo or scan already under the drawing, such as the photo of the X1's bed by capture_bed or a detail photo by capture_detail_photo, which the camera's calibration lays in mm on the bed. Unless given: photo where a photo of the X1 lies under the drawing, o1 where the drawing is the O1's board or a scan of it lies under it, else c1. fetch false is from photo. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut; on a photo of the X1, a hole or a holder that shows something lighter than the material is no print. The scan or photo lies in mm where it was taken, so the lines lie on the print while the material stays there. Starts no new scan or photo: the user scans at the C1 or in xTool Studio first, and the agent takes the photo of the X1 first. The O1 cuts nothing: a laser or the C1 cuts the lines. Returns the group and the ids of the lines.",
+      "Cuts out what is printed in one step: finds what is printed on the material, clearly darker or more colourful than it, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. from says on what: c1 fetches the last scan of the user's xTool C1 and puts it under the drawing; o1 fetches the last scan of the O1's board that xTool Studio keeps and puts it under the drawing, the artboard that board, as fetch_o1_scan does; photo takes the photo or scan already under the drawing, such as the photo of the X1's bed by capture_bed or a detail photo by capture_detail_photo, which the camera's calibration lays in mm on the bed. Unless given: photo where a photo of the X1 lies under the drawing, o1 where the drawing is the O1's board or a scan of it lies under it, else c1. fetch false is from photo. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut; on a photo of the X1, print at the edge of the material is cut around too, while a hole that shows the honeycomb, a holder lighter than the material and a clamp that reaches over its edge are no print. The photo can't tell white print from a white magnet, nor black print from a burn of an earlier job: light true cuts around print lighter than the material too, magnets on it as well, so the user takes them off first; burns true leaves black and brown marks darker than a light material uncut, black print as well. Ask the user which where the material may have either. The scan or photo lies in mm where it was taken, so the lines lie on the print while the material stays there. Starts no new scan or photo: the user scans at the C1 or in xTool Studio first, and the agent takes the photo of the X1 first. The O1 cuts nothing: a laser or the C1 cuts the lines. Returns the group and the ids of the lines.",
     input: {
       margin: z
         .number()
@@ -8594,9 +8594,21 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "false uses the photo or scan under the drawing instead of fetching the last scan, as from photo",
         ),
+      light: z
+        .boolean()
+        .optional()
+        .describe(
+          "On the X1's photo, whether print lighter than the material, such as white ink, is cut around too, a magnet on it as well; false unless given",
+        ),
+      burns: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether black and brown marks darker than a light material are burns of an earlier job, left uncut with black print; false unless given",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { margin, from, fetch }) => {
+    run: async (workspace, { margin, from, fetch, light, burns }) => {
       const cutter = workspace.cutter;
       if (!cutter) {
         throw new DocumentError(
@@ -8663,7 +8675,10 @@ export const TOOLS: readonly Tool[] = [
         edit = scanCutEdit(
           document,
           movedLoops(
-            scanLoops(photo, pixels, space),
+            scanLoops(photo, pixels, space, undefined, {
+              light: light === true,
+              burns: burns === true,
+            }),
             plateLeft(document, plate),
             plateTop(document, plate),
           ),

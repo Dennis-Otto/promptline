@@ -15417,6 +15417,16 @@ laserForm.addEventListener("change", (event) => {
     }
     return;
   }
+  // What Cut around print takes for print, which the sheet keeps while it is open.
+  if (field.name === "printLight" || field.name === "printBurns") {
+    if (laserState) {
+      laserState = {
+        ...laserState,
+        [field.name]: (field as HTMLInputElement).checked,
+      };
+    }
+    return;
+  }
   // The boxes that show the photo and what was found on it are the toggles of the
   // status bar; the one that keeps the photo is a step of the drawing.
   if (field.name === "shown" || field.name === "found") {
@@ -15515,7 +15525,11 @@ laserForm.addEventListener("click", (event) => {
     // The cut lines around the print on the photo of the X1's bed under the drawing.
     void laserCall(
       "laser.cuttingPrint",
-      () => window.app.laser.cutPrint(),
+      () =>
+        window.app.laser.cutPrint({
+          light: laserState?.printLight === true,
+          burns: laserState?.printBurns === true,
+        }),
       (cut) => cutText(cut, locale, "x1"),
     );
   } else if (action === "board-cut") {

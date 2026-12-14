@@ -159,6 +159,9 @@ export interface LaserSheetState {
   readonly openHolders?: number | undefined;
   /** The live picture of a camera, which the "Live video" action opens under it; none while closed. */
   readonly live?: SheetLive | null | undefined;
+  /** Whether Cut around print cuts around white print too, and whether it leaves burns, as its boxes say. */
+  readonly printLight?: boolean | undefined;
+  readonly printBurns?: boolean | undefined;
 }
 
 /**
@@ -915,6 +918,7 @@ export function laserSheetHtml(
     (camera) =>
       `<option value="${camera}"${camera === state.camera ? " selected" : ""}>${say(CAMERA_KEYS[camera])}</option>`,
   ).join("");
+  const onPhoto = bed?.photo?.camera === "far" || bed?.photo?.camera === "near";
   return (
     list +
     plates +
@@ -935,15 +939,14 @@ export function laserSheetHtml(
     suggestionHtml(state, locale) +
     actionsHtml(
       // The cut around the print only on a photo of the X1 under the drawing.
-      X1_ACTIONS.filter(
-        (each) =>
-          each.action !== "cut-print" ||
-          bed?.photo?.camera === "far" ||
-          bed?.photo?.camera === "near",
-      ),
+      X1_ACTIONS.filter((each) => each.action !== "cut-print" || onPhoto),
       state,
       locale,
     ) +
+    // What the photo can't tell apart, for the cut around the print.
+    (onPhoto
+      ? `<div class="settings-group print-kinds">${check("printLight", "laser.printLight", state.printLight === true)}${check("printBurns", "laser.printBurns", state.printBurns === true)}</div>`
+      : "") +
     heightHtml(bed, locale, busy) +
     holdersHtml(bed, state.openHolders, locale, busy) +
     shown +

@@ -8,6 +8,7 @@
 import { isIP } from "node:net";
 import type { Area } from "../../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
+import type { PrintKinds } from "../../shared/camera/scan-cut.ts";
 import {
   BED_CAMERAS,
   type BedCamera,
@@ -125,9 +126,10 @@ export interface LaserCalls {
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
   /**
    * A cut line around each shape printed on the material that the photo of the bed
-   * under the drawing shows, by the overview camera or a detail photo, as one step.
+   * under the drawing shows, by the overview camera or a detail photo, as one step;
+   * white print too, or burns left, as the kinds say.
    */
-  cutPrint(): Promise<LaserAnswer<ScanCut>>;
+  cutPrint(kinds?: PrintKinds): Promise<LaserAnswer<ScanCut>>;
   /**
    * The heights of the material at points of the bed, in mm from the laser's origin,
    * as one step of the history, after the user lets the head move there; null where

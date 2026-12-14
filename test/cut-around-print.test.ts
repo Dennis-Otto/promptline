@@ -4,7 +4,11 @@ import { refusedWith } from "../src/main/mcp/run-tools.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { boardCutEdit, printerHandlers } from "../src/main/o1/ipc.ts";
 import type { BoardScan } from "../src/main/o1/printer.ts";
-import { isX1Photo, photoCutHandlers } from "../src/main/photo-cut.ts";
+import {
+  isX1Photo,
+  photoCutHandlers,
+  printKindsOf,
+} from "../src/main/photo-cut.ts";
 import type { LaserIpc } from "../src/main/x1/ipc.ts";
 import { LaserError } from "../src/main/x1/link.ts";
 import {
@@ -14,6 +18,7 @@ import {
 } from "../src/renderer/laser-sheet.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import {
+  isBurn,
   PHOTO_CUT_NAMES,
   printLoops,
   SCAN_CUT_NAMES,
@@ -24,7 +29,14 @@ import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
-import { bedPhoto, CLAMP, disc, POPLAR, rectangle } from "./bed-photos.ts";
+import {
+  bedPhoto,
+  CLAMP,
+  disc,
+  POPLAR,
+  rectangle,
+  SLATE,
+} from "./bed-photos.ts";
 
 /**
  * A board of poplar on the X1's bed, 300 × 220 mm of it photographed: a black square
@@ -188,6 +200,115 @@ describe("the cut around the print on a photo of the X1", () => {
   });
 });
 
+/** The whole bed of a photo of 300 × 220 mm, as the X1's reach is. */
+const WHOLE_BED = { bed: { x: 0, y: 0, width: 300, height: 220 } };
+
+/** A board turned by an angle in degrees round its middle, as a shape. */
+const turned =
+  (cx: number, cy: number, width: number, height: number, degrees: number) =>
+  (x: number, y: number) => {
+    const turn = (degrees * Math.PI) / 180;
+    const [dx, dy] = [x - cx, y - cy];
+    return (
+      Math.abs(dx * Math.cos(turn) + dy * Math.sin(turn)) < width / 2 &&
+      Math.abs(-dx * Math.sin(turn) + dy * Math.cos(turn)) < height / 2
+    );
+  };
+
+describe("what is print on a photo of the X1", () => {
+  it("cuts around print at the edge of a board, not around a clamp over its edge", () => {
+    const edges = bedPhoto(300, 220, [
+      { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+      { shape: rectangle(40, 80, 15, 20), colour: [25, 22, 20] },
+      { shape: rectangle(120, 30, 30, 10), colour: [200, 40, 40] },
+      { shape: rectangle(225, 100, 25, 15), colour: CLAMP },
+    ]);
+    near(boxes(printLoops(edges, 4, 1.5, WHOLE_BED)), [
+      [39.5, 78.5, 56.5, 101.5],
+      [118.5, 29.5, 151.5, 41.5],
+    ]);
+    // A board turned by 20°, and a round coaster with a dark clamp over its top.
+    const board = turned(150, 110, 160, 110, 20);
+    const onTurned = bedPhoto(300, 220, [
+      { shape: board, colour: POPLAR },
+      {
+        shape: (x, y) => board(x, y) && turned(80, 85, 30, 20, 20)(x, y),
+        colour: [25, 22, 20],
+      },
+      { shape: turned(229, 139, 26, 14, 20), colour: CLAMP },
+    ]);
+    near(boxes(printLoops(onTurned, 4, 1.5, WHOLE_BED)), [
+      [72.5, 73.8, 99, 101],
+    ]);
+    const coaster = disc(150, 110, 45);
+    const onCoaster = bedPhoto(300, 220, [
+      { shape: coaster, colour: POPLAR },
+      {
+        shape: (x, y) => coaster(x, y) && x > 185 && Math.abs(y - 110) < 8,
+        colour: [200, 40, 40],
+      },
+      { shape: rectangle(140, 55, 20, 16), colour: [30, 30, 30] },
+    ]);
+    near(boxes(printLoops(onCoaster, 4, 1.5, WHOLE_BED)), [
+      [183.5, 100.5, 195.5, 119.5],
+    ]);
+  });
+
+  it("takes print lighter than the material for a holder, unless told that it is print", () => {
+    // White print and a white magnet on poplar, yellow print on slate.
+    const white = bedPhoto(300, 220, [
+      { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+      { shape: rectangle(70, 60, 20, 20), colour: [246, 246, 243] },
+      { shape: disc(120, 140, 9), colour: CLAMP },
+    ]);
+    assert.deepEqual(printLoops(white, 4, 1.5, WHOLE_BED), []);
+    // Told, the magnet is cut around too: the photo doesn't tell it from print.
+    near(boxes(printLoops(white, 4, 1.5, WHOLE_BED, { light: true })), [
+      [68.5, 58.5, 91.5, 81.5],
+      [109.5, 129.5, 130.5, 150.5],
+    ]);
+    const yellow = bedPhoto(300, 220, [
+      { shape: rectangle(40, 30, 200, 150), colour: SLATE },
+      { shape: rectangle(70, 60, 20, 20), colour: [250, 215, 40] },
+    ]);
+    assert.deepEqual(printLoops(yellow, 4, 1.5, WHOLE_BED), []);
+    near(boxes(printLoops(yellow, 4, 1.5, WHOLE_BED, { light: true })), [
+      [68.5, 58.5, 91.5, 81.5],
+    ]);
+  });
+
+  it("leaves black and brown burns where told, and black print with them, not print of colour", () => {
+    const used = bedPhoto(300, 220, [
+      { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+      { shape: rectangle(70, 60, 20, 20), colour: [25, 22, 20] },
+      { shape: disc(150, 120, 10), colour: [62, 42, 28] },
+      { shape: rectangle(180, 60, 20, 12), colour: [130, 92, 58] },
+      { shape: rectangle(100, 140, 30, 10), colour: [200, 40, 40] },
+      { shape: rectangle(140, 140, 30, 10), colour: [40, 60, 200] },
+      { shape: rectangle(180, 140, 30, 10), colour: [40, 150, 60] },
+    ]);
+    assert.equal(printLoops(used, 4, 1.5, WHOLE_BED).length, 6);
+    near(boxes(printLoops(used, 4, 1.5, WHOLE_BED, { burns: true })), [
+      [98.5, 138.5, 131.5, 151.5],
+      [138.5, 138.5, 171.5, 151.5],
+      [178.5, 138.5, 211.5, 151.5],
+    ]);
+  });
+
+  it("tells a burn by its colour: darker than a light material, black or brown", () => {
+    const poplar = [200, 172, 128];
+    assert.equal(isBurn([25, 22, 20], poplar), true);
+    assert.equal(isBurn([62, 42, 28], poplar), true);
+    assert.equal(isBurn([200, 40, 40], poplar), false);
+    assert.equal(isBurn([40, 60, 200], poplar), false);
+    assert.equal(isBurn([40, 150, 60], poplar), false);
+    assert.equal(isBurn([200, 40, 120], poplar), false);
+    // Not lighter than its material, nor on a dark material, where a laser's mark is light.
+    assert.equal(isBurn([240, 240, 240], poplar), false);
+    assert.equal(isBurn([20, 20, 20], [72, 74, 78]), false);
+  });
+});
+
 describe("the cut around the print on a scan of the O1", () => {
   it("clears the board's grey, as the mat of the C1 is cleared", () => {
     near(boxes(scanLoops(O1_SCAN.photo, pixels)), [
@@ -224,7 +345,10 @@ describe("the cut around the print on a scan of the O1", () => {
 
 /** A fake ipcMain, which runs a call of the window by its channel. */
 function fakeIpc() {
-  const handlers = new Map<string, () => unknown>();
+  const handlers = new Map<
+    string,
+    (event: unknown, ...args: unknown[]) => unknown
+  >();
   const ipc: LaserIpc = {
     handle: (channel, run) => {
       handlers.set(channel, run as never);
@@ -232,8 +356,15 @@ function fakeIpc() {
   };
   return {
     ipc,
-    invoke: (channel: string) =>
-      Promise.resolve((handlers.get(channel) as () => unknown)()),
+    invoke: (channel: string, ...args: unknown[]) =>
+      Promise.resolve(
+        (
+          handlers.get(channel) as (
+            event: unknown,
+            ...args: unknown[]
+          ) => unknown
+        )({}, ...args),
+      ),
   };
 }
 
@@ -288,6 +419,18 @@ describe("the calls of the window that cut around the print", () => {
     assert.equal(history.steps.at(-1)?.label, "Cut around the print");
     assert.deepEqual(groupNames(history.document), ["Foto-Schnitt 1"]);
     assert.equal(history.document.layers.at(-1)?.name, "Schnitt");
+    // With burns left, the black square is one: only the red bar is cut around.
+    assert.deepEqual(await invoke("laser-cut-print", { burns: true }), {
+      ok: true,
+      value: { width: 300, height: 220, taken: FAR.taken, shapes: 1 },
+    });
+    // Only true counts of what the window sends.
+    assert.deepEqual(printKindsOf(undefined), { light: false, burns: false });
+    assert.deepEqual(printKindsOf("light"), { light: false, burns: false });
+    assert.deepEqual(printKindsOf({ light: true, burns: "yes" }), {
+      light: true,
+      burns: false,
+    });
     // A photo that Promptline can't read draws nothing and makes no step.
     const blind = fakeIpc();
     const steps = history.steps.length;
@@ -405,6 +548,12 @@ describe("cut_scan on the X1's photo and the O1's scan", () => {
     // Again, by name, on the detail photo.
     const detail = space(under(NEAR));
     assert.equal((await run(detail, { from: "photo" })).lines.length, 1);
+    // Burns left, the black square goes with them; told of white print, the white
+    // magnet on the board is cut around too, as the photo doesn't tell them apart.
+    const burnt = space(under(FAR));
+    assert.equal((await run(burnt, { burns: true })).lines.length, 1);
+    const light = space(under(FAR));
+    assert.equal((await run(light, { light: true })).lines.length, 3);
     // A photo with nothing printed on it says so.
     const blank = space(under({ ...FAR, src: "data:image/jpeg;base64,NONE" }));
     const none = await run(blank, { fetch: false });
@@ -495,6 +644,18 @@ describe("the buttons that cut around the print", () => {
         /data-laser="cut-print" class="laser-action-button" title="Um jede gedruckte Form auf dem Material im Foto eine Schnittlinie ziehen">[\s\S]*?Druck ausschneiden</,
       );
     }
+    // Beside it, the boxes for what the photo can't tell apart, as the sheet keeps them.
+    assert.doesNotMatch(html(), /name="printLight"/);
+    assert.match(
+      html(FAR),
+      /<span>Auch weißen Druck<\/span><input type="checkbox" name="printLight"><\/label><label class="setting"><span>Brandspuren auslassen<\/span><input type="checkbox" name="printBurns"><\/label>/,
+    );
+    const ticked = laserSheetHtml(
+      { ...state, printLight: true, printBurns: true },
+      { shown: true, kept: false, photo: FAR },
+    );
+    assert.match(ticked, /name="printLight" checked/);
+    assert.match(ticked, /name="printBurns" checked/);
   });
 
   it("show on the O1 without pairing, as its scan does", () => {

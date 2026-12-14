@@ -93,6 +93,11 @@ export interface FreeSheet {
 export interface SheetLook {
   readonly ground?: readonly [number, number, number] | null;
   readonly bed?: Area;
+  /**
+   * On the bed, whether a calm patch on a sheet lighter than it, as white ink is, is
+   * print rather than a holder, as a white magnet is.
+   */
+  readonly light?: boolean;
 }
 
 /**
@@ -134,7 +139,10 @@ export function freeSheet(
       : look.ground;
   let seen = mat ? withoutMat(photo, mat) : photo;
   // A scan shows no frame of a bed, and nothing holds the sheets down on the mat.
-  const found = materialOf(seen, scale, bed, { bed: bed !== undefined });
+  const found = materialOf(seen, scale, bed, {
+    bed: bed !== undefined,
+    light: look.light === true,
+  });
   const { width, height } = found.mask;
   const colours = coloursOf(seen, scale, width, height);
   // Each sheet with what lies inside its outline, used or not: its own colour is

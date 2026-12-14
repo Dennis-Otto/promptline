@@ -6,7 +6,12 @@
  * history, on the first layer that cuts, as a group.
  */
 import type { Rgba } from "../shared/camera/lens.ts";
-import { scanCutEdit, scanLoops } from "../shared/camera/scan-cut.ts";
+import {
+  CUT_MARGIN,
+  type PrintKinds,
+  scanCutEdit,
+  scanLoops,
+} from "../shared/camera/scan-cut.ts";
 import { movedLoops } from "../shared/document/bed.ts";
 import type { History } from "../shared/document/history.ts";
 import {
@@ -24,7 +29,19 @@ export function isX1Photo(camera: string | undefined): boolean {
   return camera === "far" || camera === "near";
 }
 
-/** The call of the window that cuts around the print on the X1's photo under the drawing. */
+/** The kinds of print that the window asks for, of what it sent: only true counts. */
+export function printKindsOf(given: unknown): PrintKinds {
+  const asked =
+    typeof given === "object" && given !== null
+      ? (given as Record<string, unknown>)
+      : {};
+  return { light: asked.light === true, burns: asked.burns === true };
+}
+
+/**
+ * The call of the window that cuts around the print on the X1's photo under the
+ * drawing, white print too or burns left, as its boxes say.
+ */
 export function photoCutHandlers(
   ipcMain: LaserIpc,
   // The codec of the window, which reads the photo.
@@ -33,7 +50,7 @@ export function photoCutHandlers(
   changed: (document: Document) => void,
   text: Text = textOf("en"),
 ): void {
-  ipcMain.handle("laser-cut-print", () =>
+  ipcMain.handle("laser-cut-print", (_event, given) =>
     answered((): ScanCut => {
       const document = history.document;
       const photo = document.bed?.photo;
@@ -45,7 +62,7 @@ export function photoCutHandlers(
       const edit = scanCutEdit(
         document,
         movedLoops(
-          scanLoops(photo, picture),
+          scanLoops(photo, picture, CUT_MARGIN, undefined, printKindsOf(given)),
           plateLeft(document, plate),
           plateTop(document, plate),
         ),

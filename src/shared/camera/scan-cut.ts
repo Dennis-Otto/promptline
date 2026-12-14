@@ -44,18 +44,82 @@ export const CUT_MARGIN = 1.5;
 export const MAX_CUT_MARGIN = 10;
 
 /**
+ * What counts as print where a photo can't tell: white print or a holder on the
+ * material, and black print or a burn of an earlier job in it.
+ */
+export interface PrintKinds {
+  /**
+   * Whether a patch lighter than the material, as white ink is, is print; else a
+   * holder, as a white magnet is, on the X1's photo.
+   */
+  readonly light?: boolean;
+  /**
+   * Whether a black or brown mark darker than a light material is a burn of an earlier
+   * job, which is not cut around; else print, as black print is.
+   */
+  readonly burns?: boolean;
+}
+
+/** The hues in degrees, from red, that a burn of wood or card has: brown, from red-brown to ochre. */
+export const BURN_HUES: readonly [number, number] = [10, 50];
+/** Less colourful than this, the largest less the smallest of red, green and blue, a mark is black or grey. */
+export const BURN_GREY = 24;
+/** A material at least this light in grey shows a burn darker than itself. */
+export const BURN_LIGHT = 90;
+
+/** The hue of a colour in degrees from red, 0 to 360. */
+function hueOf([red, green, blue]: readonly number[]): number {
+  const [r, g, b] = [red as number, green as number, blue as number];
+  const most = Math.max(r, g, b);
+  const span = most - Math.min(r, g, b);
+  const hue =
+    span === 0
+      ? 0
+      : most === r
+        ? ((g - b) / span) % 6
+        : most === g
+          ? (b - r) / span + 2
+          : (r - g) / span + 4;
+  return (hue * 60 + 360) % 360;
+}
+
+/**
+ * Whether a colour on a paper is a burn of an earlier job: darker than a light
+ * material, and black or brown, as charred wood or card is.
+ */
+export function isBurn(
+  colour: readonly number[],
+  paper: readonly number[],
+): boolean {
+  const grey = (each: readonly number[]) =>
+    ((each[0] as number) + (each[1] as number) + (each[2] as number)) / 3;
+  if (grey(paper) < BURN_LIGHT || grey(colour) >= grey(paper)) {
+    return false;
+  }
+  const hue = hueOf(colour);
+  return (
+    Math.max(...colour) - Math.min(...colour) < BURN_GREY ||
+    (hue >= BURN_HUES[0] && hue <= BURN_HUES[1])
+  );
+}
+
+/**
  * The outlines to cut around the print on a scan at a scale of pixels per mm, a
  * margin in mm away, in mm from the corner of the scan, each turning clockwise; on a
  * scan of the O1's board or a photo of the X1's bed, the sheets told apart as the
- * look says.
+ * look says, and print told from holders and burns as the kinds say.
  */
 export function printLoops(
   photo: Rgba,
   scale: number,
   margin: number = CUT_MARGIN,
   look: SheetLook = {},
+  kinds: PrintKinds = {},
 ): Point[][] {
-  const found = freeSheet(photo, scale, look);
+  const found = freeSheet(photo, scale, {
+    ...look,
+    light: kinds.light === true,
+  });
   const perMm = Math.min(CUT_SCALE, scale);
   const step = scale / perMm;
   const width = Math.max(1, Math.floor(photo.width / step));
@@ -111,12 +175,18 @@ export function printLoops(
           .find((each) => each >= 0) ?? -1
       ];
     for (const at of paper ? piece : []) {
+      const colour = [0, 1, 2].map(
+        (channel) => colours[at * 3 + channel] as number,
+      );
       const distance = (paper as readonly number[]).reduce(
         (sum, value, channel) =>
-          sum + ((colours[at * 3 + channel] as number) - value) ** 2,
+          sum + ((colour[channel] as number) - value) ** 2,
         0,
       );
-      if (distance > PRINT_LIKE * PRINT_LIKE) {
+      if (
+        distance > PRINT_LIKE * PRINT_LIKE &&
+        !(kinds.burns && isBurn(colour, paper as readonly number[]))
+      ) {
         printed[at] = 1;
       }
     }
@@ -186,6 +256,7 @@ export function scanLoops(
   pixels: (src: string) => Rgba | null,
   margin: number = CUT_MARGIN,
   reach: { readonly width: number; readonly height: number } = X1_REACH,
+  kinds: PrintKinds = {},
 ): Point[][] {
   const image = pixels(photo.src);
   return image
@@ -194,6 +265,7 @@ export function scanLoops(
         image.width / photo.width,
         margin,
         lookOf(photo, image, reach),
+        kinds,
       ).map((loop) => loop.map(([x, y]): Point => [x + photo.x, y + photo.y]))
     : [];
 }

@@ -371,7 +371,10 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("laser-cancel-mosaic"),
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
-        cutPrint: (): Promise<unknown> => ipcRenderer.invoke("laser-cut-print"),
+        cutPrint: (kinds?: {
+            light?: boolean;
+            burns?: boolean;
+        }): Promise<unknown> => ipcRenderer.invoke("laser-cut-print", kinds),
         // The main process asks the user first, as the head may move.
         measure: (points: unknown): Promise<unknown> =>
             ipcRenderer.invoke("laser-measure", points),
