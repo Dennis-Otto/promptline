@@ -169,6 +169,12 @@ import {
 } from "../../shared/document/folding.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
+  areaGrid,
+  type FreeGrid,
+  placeArea,
+  plateGrid,
+} from "../../shared/document/free-place.ts";
+import {
   type Generator,
   generatorPath,
   generatorProblem,
@@ -396,13 +402,16 @@ import {
 } from "../../shared/document/refs.ts";
 import {
   type Bounds,
+  boundsOf,
   leastBox,
   outlinesOf,
+  outlinesOfData,
 } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
   ANCHORS,
+  type Anchor,
   placeEdit,
   reshapeEdit,
   reshapeReport,
@@ -2082,6 +2091,83 @@ const topperInput = {
 };
 
 /** The height of the capitals of a text, which sets its size of font in its font. */
+/** A plate that a call names: by its number, counted from 1, or by its name. */
+const plateInput = z.union([
+  z.number().int().min(1),
+  z
+    .string()
+    .min(1)
+    .max(MAX_PLATE_NAME * 2),
+]);
+
+/** The margin that a text placed in free space keeps unless the call gives one, in mm. */
+export const PLACE_MARGIN = 2;
+
+/**
+ * Where a thing of a box, as drawn from its origin, goes in free space: into a part, a
+ * closed shape or a group (in), else into a plate, the one given or the one shown, at
+ * the anchor and with the margin. Its origin and what it went into, or a DocumentError
+ * that says how large the free space is where it fits nowhere.
+ */
+function freePlace(
+  workspace: Workspace,
+  box: Bounds,
+  where: {
+    readonly in?: string | undefined;
+    readonly plate?: number | string | undefined;
+    readonly anchor?: Anchor | undefined;
+    readonly margin?: number | undefined;
+  },
+): { x: number; y: number; into: string; plate: number; free: Bounds } {
+  const document = workspace.history.document;
+  let grid: FreeGrid;
+  let into: string;
+  let plate: number;
+  if (where.in !== undefined) {
+    const area = placeArea(document, where.in, solidParts(document), (id) =>
+      plateOf(document, id),
+    );
+    if (
+      where.plate !== undefined &&
+      plateNamed(document, where.plate) !== area.plate
+    ) {
+      throw new DocumentError(
+        `${area.name} lies on plate ${area.plate + 1}: leave plate out, as in names the plate.`,
+      );
+    }
+    grid = areaGrid(document, area);
+    into = area.name;
+    plate = area.plate;
+  } else {
+    plate =
+      where.plate === undefined
+        ? shownPlate(workspace)
+        : plateNamed(document, where.plate);
+    grid = plateGrid(document, plate);
+    into = `plate ${plate + 1}`;
+  }
+  const anchor = where.anchor ?? "centre";
+  const margin = where.margin ?? PLACE_MARGIN;
+  const free = grid.largest();
+  const spot = free && grid.place(box.width, box.height, anchor, margin);
+  if (!spot) {
+    throw new DocumentError(
+      `It is ${tenth(box.width)} × ${tenth(box.height)} mm and keeps a margin of ${margin} mm, so it fits nowhere free in ${into}${
+        free
+          ? `, whose largest free area is ${tenth(free.width)} × ${tenth(free.height)} mm at ${tenth(free.x)}, ${tenth(free.y)}`
+          : ", where nothing is free"
+      }. Make it smaller, give a smaller margin, or another place.`,
+    );
+  }
+  return {
+    x: spot.x - box.x,
+    y: spot.y - box.y,
+    into,
+    plate,
+    free: boxReport(free as Bounds),
+  };
+}
+
 const capHeight = mm(
   "How high the capitals of a text are, as letters 12 mm high on a sign mean: sets the size of the font that gives it in the font, in place of fontSize",
 )
@@ -9439,7 +9525,7 @@ export const TOOLS: readonly Tool[] = [
     name: "combine_shapes",
     title: "Combine shapes",
     description:
-      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id and its box in mm.",
+      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path is the bottom shape changed: it keeps its id, name, group, place, layer, style and process, so that what named it before still finds it; a group that only the other shapes were in goes with them. Returns its id and its box in mm.",
     input: {
       ids: z.array(z.string()).min(2).describe(GROUPED),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
@@ -11455,7 +11541,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the plate that the window shows unless given, the artboard of a drawing of one plate), on the layer given or the top one that isn't locked, named name, else as the icon. Returns its id, the name of the icon and its box in mm.",
+      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), on a plate, the one that the window shows unless plate names another by its number or name: its top left corner at x, y from the top left corner of that plate, as list_parts gives the boxes of parts, else in the middle of the plate; on the layer given or the top one that isn't locked, named name, else as the icon. Returns its id, the name of the icon, its plate and its box in mm on the canvas, as get_document gives boxes.",
     input: {
       icon: z
         .string()
@@ -11469,8 +11555,13 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The name of the new object, such as Herz innen; without icon, the icon to take",
         ),
-      x: mm("The horizontal position").optional(),
-      y: mm("The vertical position").optional(),
+      x: mm("How far right of the plate's left edge").optional(),
+      y: mm("How far below the plate's top edge").optional(),
+      plate: plateInput
+        .optional()
+        .describe(
+          "The plate, by its number counted from 1 or its name; the one that the window shows unless given",
+        ),
       size: mm("The width and the height").positive().max(1000).optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
     },
@@ -11499,25 +11590,28 @@ export const TOOLS: readonly Tool[] = [
         throw noSuchLayer(document, layer);
       }
       const size = args.size ?? ICON_SIZE;
+      // Its place on the plate, as the parts of list_parts have theirs.
+      const plate =
+        args.plate === undefined
+          ? shownPlate(workspace)
+          : plateNamed(document, args.plate);
       const { added, ...box } = await geometryStep(workspace, {
         kind: "icon",
         ids: [],
         icon: { name: icon.name, nodes: icon.nodes },
         place: {
           x:
-            args.x ??
-            plateLeft(document, shownPlate(workspace)) +
-              (document.artboard.width - size) / 2,
+            plateLeft(document, plate) +
+            (args.x ?? (document.artboard.width - size) / 2),
           y:
-            args.y ??
-            plateTop(document, shownPlate(workspace)) +
-              (document.artboard.height - size) / 2,
+            plateTop(document, plate) +
+            (args.y ?? (document.artboard.height - size) / 2),
           size,
           layer,
           ...(args.icon && args.name ? { name: args.name } : {}),
         },
       });
-      return { id: added[0], icon: icon.name, ...box };
+      return { id: added[0], icon: icon.name, plate: plate + 1, ...box };
     },
   }),
   tool({
@@ -11540,11 +11634,39 @@ export const TOOLS: readonly Tool[] = [
     name: "add_text",
     title: "Write a text",
     description:
-      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id, its layer and the box of its letters: x, y, width and height in mm.",
+      'Writes a text from its top left corner at x, y (on the canvas, or from the top left corner of plate where plate is given), or into free space: in names a part of list_parts, a closed shape or a group by its id or name, such as the lid, else the plate given or the one shown, and the text goes into the free space there, clear of the edge, of holes and of what lies there by margin (2 mm unless given): with anchor centre (the default) in the middle of the largest free area, as "centred in the free space of the lid" asks, or as near to a side or a corner as the free space lets, such as top-left for "top left with a margin of 5 mm"; where it fits nowhere, the call is refused with the size of the largest free area. In a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id, its layer and the box of its letters: x, y, width and height in mm on the canvas; placed in free space, also what it went into, its plate and the largest free area there.',
     input: {
       text: z.string().min(1).describe("The words; a new line starts a line"),
-      x: mm("The horizontal position"),
-      y: mm("The vertical position"),
+      x: mm(
+        "The horizontal position: on the canvas, or from the left edge of plate",
+      ).optional(),
+      y: mm(
+        "The vertical position: on the canvas, or from the top edge of plate",
+      ).optional(),
+      plate: plateInput
+        .optional()
+        .describe(
+          "The plate, by its number counted from 1 or its name: x and y count from its top left corner; without x and y, the text goes into its free space",
+        ),
+      in: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "A part of list_parts, a closed shape or a group, by its id or name, such as the lid: the text goes into its free space",
+        ),
+      anchor: z
+        .enum(ANCHORS)
+        .optional()
+        .describe(
+          "Where in the free space: centre (the default), in the middle of its largest free area, or a side or a corner, as near to it as the free space lets",
+        ),
+      margin: mm(
+        "How far the text keeps from the edge, from holes and from what lies there, 2 unless given",
+      )
+        .nonnegative()
+        .max(100)
+        .optional(),
       fontSize: mm("The size of the font").positive().optional(),
       capHeight,
       fontFamily,
@@ -11570,11 +11692,52 @@ export const TOOLS: readonly Tool[] = [
           if (args.name !== undefined) {
             checkFreeName(document, args.name, id);
           }
+          const given = args.x !== undefined || args.y !== undefined;
+          const free =
+            args.in !== undefined ||
+            args.anchor !== undefined ||
+            args.margin !== undefined ||
+            (args.plate !== undefined && !given);
+          if (free && given) {
+            throw new DocumentError(
+              "Give x and y, or a place in free space with in, plate, anchor or margin, not both.",
+            );
+          }
+          if (!free && (args.x === undefined || args.y === undefined)) {
+            throw new DocumentError(
+              "Give x and y, or in, plate or anchor, which put the text into free space.",
+            );
+          }
+          const d = outlineOf(font, args.text, fontSize, layout);
+          // Where it goes: at x, y, from the plate's corner where one is named, or into
+          // free space by the box of its letters.
+          let at: [number, number];
+          let placed: Omit<ReturnType<typeof freePlace>, "x" | "y"> | null =
+            null;
+          if (free) {
+            // Some letter draws, or outlineOf refused the text.
+            const { loops, lines } = outlinesOfData(d);
+            const letters = boundsOf([...loops, ...lines]) as Bounds;
+            const { x, y, ...where } = freePlace(workspace, letters, args);
+            at = [x, y];
+            placed = where;
+          } else {
+            const plate =
+              args.plate === undefined
+                ? null
+                : plateNamed(document, args.plate);
+            at = [
+              (args.x as number) +
+                (plate === null ? 0 : plateLeft(document, plate)),
+              (args.y as number) +
+                (plate === null ? 0 : plateTop(document, plate)),
+            ];
+          }
           const object: DrawObject = {
             id,
             kind: "text",
             name: args.name ?? id,
-            transform: [1, 0, 0, 1, args.x, args.y],
+            transform: [1, 0, 0, 1, at[0], at[1]],
             style: single
               ? {
                   fill: null,
@@ -11594,7 +11757,7 @@ export const TOOLS: readonly Tool[] = [
             fontFamily: family,
             fontSize,
             ...layout,
-            d: outlineOf(font, args.text, fontSize, layout),
+            d,
           };
           // A text of single strokes goes on a layer that scores, a new one where
           // there is none open.
@@ -11636,6 +11799,15 @@ export const TOOLS: readonly Tool[] = [
             layer,
             ...(args.capHeight === undefined ? {} : { fontSize }),
             ...boxAfter(after, [id]),
+            ...(placed
+              ? {
+                  placed: {
+                    in: placed.into,
+                    plate: placed.plate + 1,
+                    free: placed.free,
+                  },
+                }
+              : {}),
           };
         },
       );
