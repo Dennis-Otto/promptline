@@ -15,10 +15,12 @@ import {
   FileText,
   Palette,
   Paperclip,
+  Pencil,
   X,
 } from "lucide";
 import type { CutterCalls } from "../main/c1/ipc.ts";
 import type { Pasted } from "../main/clipboard.ts";
+import type { GuideDraft, GuidePictureChoice } from "../main/guide-edit.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
@@ -26,6 +28,10 @@ import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
 import type { AskedAlert } from "../shared/alert.ts";
+import type {
+  GuideEditRefusal,
+  GuideSource,
+} from "../shared/assembly-guide.ts";
 import type {
   Attachment,
   ObjectReference,
@@ -211,6 +217,26 @@ export interface AppApi {
   openFile(file: string): Promise<boolean>;
   /** A picture of the chat whole, as a data URL; null for one that the chat doesn't hold. */
   chatPicture(file: string): Promise<string | null>;
+  /**
+   * An assembly guide of the chat by the file of its PDF, for its editor: what it is
+   * made of, each picture as a data URL by its name; null where it is gone.
+   */
+  guideRead(file: string): Promise<{
+    readonly source: GuideSource;
+    readonly pictures: Readonly<Record<string, string>>;
+  } | null>;
+  /** The pictures of the chat that the editor of a guide offers, the newest first, each small. */
+  guidePictures(): Promise<readonly GuidePictureChoice[]>;
+  /**
+   * A guide edited, saved as a new version in the chat by the rules of
+   * make_assembly_guide: its file, or why it can't be saved.
+   */
+  guideSave(
+    draft: GuideDraft,
+  ): Promise<
+    | { readonly file: string }
+    | { readonly refused: readonly GuideEditRefusal[] }
+  >;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects and the files that go with it; false where no turn runs.
@@ -601,6 +627,8 @@ export type ChatEvent =
       readonly size: number;
       /** When it was made, in milliseconds since 1970; unknown for some of before. */
       readonly made?: number;
+      /** An assembly guide that keeps what it is made of, which its card edits. */
+      readonly guide?: true;
     }
   /** Pictures that are made in the background: since when, and how it ended. */
   | {
@@ -1227,20 +1255,27 @@ export function fileLine(
     : `${line} · ${madeText(file.made, text)}`;
 }
 
-/** The card of a file that the chat offers, such as a guide as a PDF: to download, and to open. */
+/**
+ * The card of a file that the chat offers, such as a guide as a PDF: to download, and
+ * to open; a guide that keeps what it is made of, also to edit.
+ */
 export function downloadHtml(
   event: {
     readonly file: string;
     readonly name: string;
     readonly size: number;
     readonly made?: number;
+    readonly guide?: true;
   },
   text: Text,
 ): string {
   const pdf = /\.pdf$/i.test(event.name);
-  const open = pdf
-    ? `<button type="button" class="download-open" data-file="${escapeHtml(event.file)}">${escapeHtml(text("chat.openFile"))}</button>`
+  const edit = event.guide
+    ? `<button type="button" class="download-edit" data-file="${escapeHtml(event.file)}">${iconOfSize(Pencil, 14)}${escapeHtml(text("chat.guideEdit"))}</button>`
     : "";
+  const open = pdf
+    ? `${edit}<button type="button" class="download-open" data-file="${escapeHtml(event.file)}">${escapeHtml(text("chat.openFile"))}</button>`
+    : edit;
   const made = event.made === undefined ? "" : ` data-made="${event.made}"`;
   return `<li class="message download" data-size="${event.size}"${made}><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(event.name)}</b><small class="download-size">${escapeHtml(fileLine(event, text))}</small></div><div class="download-actions">${open}<button type="button" class="primary download-save" data-file="${escapeHtml(event.file)}" data-name="${escapeHtml(event.name)}">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div></li>`;
 }

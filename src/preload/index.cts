@@ -143,6 +143,13 @@ contextBridge.exposeInMainWorld("app", {
     // A picture of the chat whole, as a data URL; null for one that it doesn't hold.
     chatPicture: (file: string): Promise<string | null> =>
         ipcRenderer.invoke("chat-picture", file),
+    // An assembly guide of the chat for its editor, the pictures of the chat that it
+    // offers, and the guide edited, saved as a new version.
+    guideRead: (file: string): Promise<unknown> =>
+        ipcRenderer.invoke("guide-read", file),
+    guidePictures: (): Promise<unknown> => ipcRenderer.invoke("guide-pictures"),
+    guideSave: (draft: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("guide-save", draft),
     selectTab: (id: number): Promise<boolean> =>
         ipcRenderer.invoke("tab-select", id),
     closeTab: (id: number): Promise<boolean> =>

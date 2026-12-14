@@ -4623,6 +4623,7 @@ body.resizing-sidebar {
 }
 
 #panel-chat .download-card .download-open,
+#panel-chat .download-card .download-edit,
 #panel-chat .download-card .download-save {
   display: inline-flex;
   flex: none;
@@ -5773,7 +5774,8 @@ body.thinking .quick-actions {
     #layered-sheet,
     #laser-sheet,
     #phone-sheet,
-    #media-sheet
+    #media-sheet,
+    #guide-editor
   ).sheet
   .sheet-buttons {
   display: flex;
@@ -5793,7 +5795,8 @@ body.thinking .quick-actions {
     #layered-sheet,
     #laser-sheet,
     #phone-sheet,
-    #media-sheet
+    #media-sheet,
+    #guide-editor
   ).sheet
   .sheet-buttons
   button {
@@ -5817,7 +5820,8 @@ body.thinking .quick-actions {
     #layered-sheet,
     #laser-sheet,
     #phone-sheet,
-    #media-sheet
+    #media-sheet,
+    #guide-editor
   ).sheet
   .sheet-buttons
   button.primary {
@@ -8699,4 +8703,314 @@ button.live-camera[aria-pressed="true"] {
   border-radius: 6px;
   background: var(--accent);
   color: white;
+}
+
+/* An assembly guide edited by hand: the title and the cover, then each step as a row
+   with its handle to drag, its words, its tip and caution, and its pictures; the
+   pictures of the chat to choose from over it, and why it can't be saved above the
+   buttons. */
+#guide-editor {
+  width: min(760px, calc(100vw - 48px));
+  max-height: calc(100vh - 72px);
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+#guide-editor[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+#guide-editor::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#guide-editor header {
+  padding: 16px 0 6px;
+}
+
+#guide-editor h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.guide-edit-hint {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.guide-edit-form {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.guide-edit-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 2px;
+}
+
+.guide-edit-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+
+.guide-edit-title,
+.guide-edit-cover-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.guide-edit-title-input {
+  height: 30px;
+  font-size: 14px;
+}
+
+.guide-edit-cover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 10px;
+  background: var(--fill);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.guide-edit-cover-picture {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  background: white;
+  object-fit: contain;
+}
+
+.guide-edit-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-edit-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--separator);
+  border-radius: 10px;
+  background: var(--material-solid);
+}
+
+.guide-edit-step.dragging {
+  border-color: var(--accent);
+  box-shadow: var(--shadow);
+  opacity: 0.9;
+}
+
+.guide-edit-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.guide-edit-handle {
+  width: 24px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.guide-edit-step.dragging .guide-edit-handle {
+  cursor: grabbing;
+}
+
+.guide-edit-number {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.guide-edit-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.guide-edit-text {
+  width: 100%;
+  min-height: 48px;
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+}
+
+.guide-edit-notes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.guide-edit-note {
+  min-width: 0;
+  height: 26px;
+  font-size: 12px;
+}
+
+.guide-edit-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-edit-picture {
+  position: relative;
+}
+
+.guide-edit-swap,
+.guide-edit-add-picture {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 54px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--text-secondary);
+}
+
+.guide-edit-add-picture {
+  border: 1px dashed var(--separator);
+}
+
+.guide-edit-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.guide-edit-unpicture {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--material-solid);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 30%);
+  color: var(--text);
+}
+
+.guide-edit-delete {
+  align-self: start;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+
+.guide-edit-delete:disabled {
+  opacity: 0.3;
+}
+
+.guide-edit-add-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 0 10px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--fill);
+  font-size: 12px;
+}
+
+.guide-picker {
+  position: absolute;
+  inset: 0 0 52px;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--material-solid);
+  box-shadow: var(--shadow);
+}
+
+.guide-pick-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.guide-pick-none {
+  color: var(--text-secondary);
+}
+
+.guide-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-pick {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--fill);
+  font-size: 11px;
+}
+
+.guide-pick-picture {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: white;
+}
+
+.guide-edit-refused {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #ff3b30 14%, transparent);
+  color: #c41e14;
+  font-size: 12px;
 }
