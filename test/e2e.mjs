@@ -14848,9 +14848,10 @@ async function pictureWorkSteps(page, app, client, home) {
     reference.kept && !reference.off && reference.shown,
     `After the first choice the style of the project is ${JSON.stringify(reference)}.`,
   );
-  // Three drafts side by side, the stand-in taking 0.2, 2.5 and 5 seconds.
+  // Three drafts side by side, the stand-in taking 0.1, 0.8 and 1.6 seconds: short,
+  // as the end-to-end test of the installers has five minutes in all.
   const begun = Date.now();
-  const { job: oneByOne } = await start([200, 2_500, 5_000], {
+  const { job: oneByOne } = await start([100, 800, 1_600], {
     prompt: "Three probe drafts one by one",
     count: 3,
   });
@@ -14887,7 +14888,7 @@ async function pictureWorkSteps(page, app, client, home) {
   const parallel = runs();
   expect(
     files.length === 3 &&
-      all - first > 2_000 &&
+      all - first > 1_000 &&
       /1 (of|von) 3/.test(growing) &&
       parallel.length === 3 &&
       parallel.every(
@@ -14899,7 +14900,7 @@ async function pictureWorkSteps(page, app, client, home) {
     `Three drafts showed after ${first} and ${all} ms, the job row saying "${growing}", Codex asked ${JSON.stringify(parallel.map((run) => run.prompt.slice(0, 200)))}.`,
   );
   console.log(
-    `Drafts side by side: the first showed after ${(first / 1000).toFixed(1)} s, all three after ${(all / 1000).toFixed(1)} s, the stand-in of Codex taking 0.2, 2.5 and 5 s for them.`,
+    `Drafts side by side: the first showed after ${(first / 1000).toFixed(1)} s, all three after ${(all / 1000).toFixed(1)} s, the stand-in of Codex taking 0.1, 0.8 and 1.6 s for them.`,
   );
   // A style of the list under the chat, a place in landscape, and a clear background.
   await page.selectOption("#picture-style", "woodcut");
