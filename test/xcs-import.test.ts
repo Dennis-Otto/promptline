@@ -416,6 +416,67 @@ describe("reading a project of xTool Creative Space", () => {
     }
   });
 
+  it("reads a component as a group of its parts where it puts them, a picture among them, and names a model of 3D", () => {
+    const read = readXcs(
+      xcs(
+        [
+          {
+            id: "wheel",
+            type: "COMPONENT",
+            name: "Rad",
+            angle: 0,
+            scale: { x: 1, y: 1 },
+            skew: { x: 0, y: 0 },
+            offsetX: 50,
+            offsetY: 10,
+            lineColor: 10036991,
+            // The parts, relative to the component, as xTool Creative Space keeps them.
+            childrenJSON: [
+              path({ id: "rim", name: "Felge", offsetX: 0, offsetY: 0 }),
+              {
+                id: "logo",
+                name: "Logo",
+                type: "BITMAP",
+                angle: 0,
+                scale: { x: 5, y: 4 },
+                offsetX: 1,
+                offsetY: 1,
+                base64: `data:image/png;base64,${PNG}`,
+              },
+            ],
+          },
+          { id: "model", type: "MODEL_3D" },
+        ],
+        {
+          wheel: setting("VECTOR_CUTTING", "customize", {
+            customize: laser(80, 8),
+          }),
+          logo: setting("BITMAP_ENGRAVING", "customize", {
+            customize: laser(30, 200),
+          }),
+        },
+      ),
+    );
+    assert.deepEqual(read.skipped, ["MODEL_3D"]);
+    const { document } = read;
+    assert.deepEqual(Object.values(document.groups ?? {}), [
+      { id: "group-1", name: "Rad" },
+    ]);
+    const rim = named(document, "Felge");
+    const logo = named(document, "Logo");
+    assert.deepEqual(
+      [rim.group, logo.group, rim.style.stroke],
+      // In the colour of the component's layer, which its line gives it.
+      ["group-1", "group-1", "#fe0002"],
+    );
+    assert.deepEqual(box(rim), [50, 10, 10, 5]);
+    assert.deepEqual(box(logo), [51, 11, 5, 4]);
+    assert.deepEqual(processes(document), {
+      Felge: ["cut", { power: 80, speed: 8, passes: 1 }],
+      Logo: ["engrave-raster", { power: 30, speed: 200, passes: 1 }],
+    });
+  });
+
   it("reads the active canvas, or the first where it names none", () => {
     const two = (canvasId: unknown) =>
       JSON.parse(

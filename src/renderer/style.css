@@ -1406,9 +1406,10 @@ body[data-guide-drag="x"] {
   color: var(--accent);
 }
 
-/* The toggles of the photo of the bed, only where the drawing has one. */
-#toggle-photo[hidden],
-#toggle-found[hidden] {
+/* What the status bar hides stays hidden: the toggles of the photo of the bed where the
+   drawing has none, the live video where no X1 is paired, and the measure without a
+   selection. The display of every button would show them otherwise. */
+#statusbar [hidden] {
   display: none;
 }
 

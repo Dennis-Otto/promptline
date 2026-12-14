@@ -17,7 +17,7 @@ import type {
   GeometryRequest,
   PictureView,
 } from "../shared/geometry-request.ts";
-import { askPage, LATE, type Unavailable } from "./page.ts";
+import { askPage, LATE, TOO_LONG, type Unavailable } from "./page.ts";
 import type { MakeUpForKerf } from "./project.ts";
 
 /** Asks the window; the step, null where nothing changes, or why the window can't. */
@@ -34,6 +34,13 @@ export type AskGeometry = (
 export const GEOMETRY_TIMEOUT = 60_000;
 
 /**
+ * How long the page has at most while it says that it is still at work, in
+ * milliseconds: the workers that combine many detailed shapes, such as the outline of
+ * a plane, take minutes, and the page says after each pair how far they have come.
+ */
+export const GEOMETRY_LONGEST = 600_000;
+
+/**
  * How long the page has to make a picture larger and sharp, in milliseconds: the model
  * takes a large one tile by tile in its worker, which takes minutes, as the bar above
  * the canvas shows meanwhile.
@@ -44,6 +51,7 @@ export function pageGeometry(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
   timeout: number = GEOMETRY_TIMEOUT,
+  longest: number = GEOMETRY_LONGEST,
   sharpen: number = SHARPEN_TIMEOUT,
 ): AskGeometry {
   // A picture made larger and sharp takes the model minutes; everything else seconds.
@@ -69,18 +77,24 @@ export function pageGeometry(
         : null;
     },
     ({ request }) => allowed(request),
+    longest,
   );
   return async (request, document) => {
     const answer = await ask({ request, document });
     // Too long, which says what to do about it.
-    return answer && "unavailable" in answer && answer.unavailable === LATE
+    const why = answer && "unavailable" in answer ? answer.unavailable : null;
+    return why === LATE
       ? {
           unavailable:
             request.kind === "upscale" || request.kind === "ppi"
               ? `the window didn't make the picture within ${long(request) ? `${sharpen / 60_000} minutes` : `${timeout / 1000} s`}`
               : `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
         }
-      : answer;
+      : why === TOO_LONG
+        ? {
+            unavailable: `the window was still at work after ${longest / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
+          }
+        : answer;
   };
 }
 
@@ -97,9 +111,8 @@ export type AskPicture = (
 ) => Promise<Uint8Array | Unavailable>;
 
 /**
- * How long the page has to draw a picture, in milliseconds: one as it looks made in its
- * material over a large photo of the bed takes it up to ten seconds, and pictures asked
- * at once wait for each other.
+ * How long the page has to draw a picture, in milliseconds: pictures asked at once wait
+ * for each other, and a large one, such as one for the export, takes it seconds.
  */
 export const PICTURE_TIMEOUT = 30_000;
 

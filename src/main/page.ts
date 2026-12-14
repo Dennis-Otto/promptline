@@ -17,10 +17,16 @@ export const PAGE_TIMEOUT = 10_000;
 /** Why the page couldn't answer when it took too long. */
 export const LATE = "the window didn't answer in time";
 
+/** Why the page couldn't answer when it was still at work after the longest time it has. */
+export const TOO_LONG = "the window was still at work when its time ran out";
+
 /**
  * Asks the page of the window on a channel; the answer is read by `read`, which turns
  * whatever the page sent into what the asker takes. The time that the page has may
- * depend on the request.
+ * depend on the request. With a longest time, a page that says on the channel of
+ * progress that it is still at work, as it does while workers combine many shapes,
+ * gets the time anew each time it says so, up to the longest, or the time that it has
+ * at first where that is longer.
  */
 export function askPage<Request extends object, Answer>(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
@@ -28,9 +34,11 @@ export function askPage<Request extends object, Answer>(
   channel: string,
   read: (answer: unknown) => Answer | Unavailable,
   timeout: number | ((request: Request) => number) = PAGE_TIMEOUT,
+  longest?: number,
 ): (request: Request) => Promise<Answer | Unavailable> {
   let asked = 0;
   const answers = `${channel}-answer`;
+  const progress = `${channel}-progress`;
   return (request) =>
     new Promise((resolve) => {
       const page = window();
@@ -42,24 +50,42 @@ export function askPage<Request extends object, Answer>(
       const id = asked;
       const finish = (answer: Answer | Unavailable) => {
         clearTimeout(timer);
+        clearTimeout(end);
         ipc.removeListener(answers, listener);
+        ipc.removeListener(progress, going);
         resolve(answer);
       };
+      const ours = (event: Electron.IpcMainEvent, answered: unknown) =>
+        event.sender === page.webContents && answered === id;
       const listener = (
         event: Electron.IpcMainEvent,
         answered: unknown,
         answer: unknown,
       ) => {
-        if (event.sender !== page.webContents || answered !== id) {
-          return;
+        if (ours(event, answered)) {
+          finish(read(answer));
         }
-        finish(read(answer));
       };
-      const timer = setTimeout(
-        () => finish({ unavailable: LATE }),
-        typeof timeout === "number" ? timeout : timeout(request),
-      );
+      const late = () => finish({ unavailable: LATE });
+      const time = typeof timeout === "number" ? timeout : timeout(request);
+      let timer = setTimeout(late, time);
+      const going = (event: Electron.IpcMainEvent, answered: unknown) => {
+        if (ours(event, answered)) {
+          clearTimeout(timer);
+          timer = setTimeout(late, time);
+        }
+      };
+      const end =
+        longest === undefined
+          ? undefined
+          : setTimeout(
+              () => finish({ unavailable: TOO_LONG }),
+              Math.max(longest, time),
+            );
       ipc.on(answers, listener);
+      if (longest !== undefined) {
+        ipc.on(progress, going);
+      }
       page.webContents.send(channel, { id, ...request });
     });
 }

@@ -716,6 +716,75 @@ describe("the drafts of a request for pictures", () => {
     assert.deepEqual(jpeg.shown, []);
   });
 
+  it("come as a PNG or a JPEG where the model wrote a WebP, as the window makes it, else as they came", async () => {
+    // Two WebPs as far as their frames go: the window reads the fox, not the owl.
+    const fox = new Uint8Array(Buffer.from("RIFF\0\0\0\0WEBPVP8L"));
+    const owl = new Uint8Array(Buffer.from("RIFF\0\0\0\0WEBPVP8 "));
+    const made = encodePng(pixels(2, 2, () => [9, 9, 9, 255]));
+    const home = codexHome2({
+      "t-1": { "fox.webp": fox },
+      "t-2": { "owl.webp": owl },
+      "t-3": { "cat.png": made },
+    });
+    const runs = ["t-1", "t-2", "t-3"].map((thread) =>
+      codex([startedOf(thread)]),
+    );
+    const { host, folder, added, shown } = pictureHost(home, runs);
+    const asked: Uint8Array[] = [];
+    const converting: PictureHost = {
+      ...host,
+      convert: async (bytes) => {
+        asked.push(bytes);
+        return bytes[15] === 0x4c
+          ? { bytes: made, ending: "png" }
+          : { unavailable: "the window couldn't read the WebP: broken" };
+      },
+    };
+    const result = await chatPictures(
+      converting,
+      pictureRequest("a fox", 3, [], undefined, {}),
+    );
+    const file = (thread: string, name: string) =>
+      path.join(home, "generated_images", thread, name);
+    assert.ok("files" in result);
+    // Only the WebPs went to the window; the one it read is a new file of the chat.
+    assert.deepEqual(asked.map((bytes) => bytes[15]).sort(), [0x20, 0x4c]);
+    const converted = path.join(folder, "fox-1.png");
+    assert.deepEqual(
+      [...result.files].sort(),
+      [converted, file("t-2", "owl.webp"), file("t-3", "cat.png")].sort(),
+    );
+    assert.deepEqual(new Uint8Array(readFileSync(converted)), made);
+    assert.equal(added.length, 4);
+    assert.ok(
+      added.some(
+        (each) =>
+          each.file === converted &&
+          each.origin?.prompt === "a fox" &&
+          each.origin.provider === "chatgpt",
+      ),
+    );
+    // Each shows by its own type: the one that stayed a WebP as a WebP.
+    const urls = shown.flatMap((each) => each.pictures.map((one) => one.url));
+    assert.equal(urls.length, 3);
+    assert.equal(
+      urls.filter((url) => url.startsWith("data:image/webp;base64,")).length,
+      1,
+    );
+    // Without a window to ask, a WebP stays as it came.
+    const bare = pictureHost(codexHome2({ "t-1": { "fox.webp": fox } }), [
+      codex([startedOf("t-1")]),
+    ]);
+    const kept = await chatPictures(
+      bare.host,
+      pictureRequest("a fox", 1, [], undefined, {}),
+    );
+    assert.ok("files" in kept);
+    assert.deepEqual(kept.files, [
+      path.join(bare.host.home, "generated_images", "t-1", "fox.webp"),
+    ]);
+  });
+
   it("clear a plain background that the model left, and keep those that are clear or have none", async () => {
     // A black square on white, which the model left with its background.
     const white = pixels(6, 6, (x, y) =>

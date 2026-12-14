@@ -648,6 +648,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "act:letters:bar": ["weld_letters"],
   "act:fit-text:lines": ["fit_text_in_shape"],
   "act:nest:turn": ["nest_objects"],
+  "act:contour:holes": ["add_contour", "make_sticker"],
   ...same(["act:align:*", "act:space:*"], ["align_objects"]),
   ...same(
     [

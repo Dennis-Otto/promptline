@@ -73,6 +73,9 @@ export interface ModelProbe {
     readonly pitch: number;
     readonly distance: number;
     readonly apart: number;
+    /** How many parts the view shows moved apart, and how many it draws. */
+    readonly moved: number;
+    readonly drawn: number;
     readonly frames: number;
     readonly drawMs: number;
     readonly pictures: number;
@@ -173,6 +176,7 @@ export function mountModel(
   const pictures: Pictures = new Map();
   let model = first;
   let drawn = new Map<string, DrawnPart>();
+  let moved = 0;
   let orbit: Orbit = fitOrbit(model.min, model.max, 1);
   let fitted = false;
   let apart = 0;
@@ -218,9 +222,11 @@ export function mountModel(
     camera.lookAt(...orbit.target);
     camera.updateProjectionMatrix();
     const matrices = poseMatrices(model, pose);
-    const offsets = apartOffsets(model, drawn, apart);
+    const offsets = apartOffsets(drawn, apart);
+    moved = 0;
     for (const [id, part] of drawn) {
       const offset = offsets.get(id) as Vector3;
+      moved += offset.length() > 0 ? 1 : 0;
       part.mesh.matrix
         .makeTranslation(offset)
         .multiply(matrices.get(id) ?? new Matrix4());
@@ -442,6 +448,8 @@ export function mountModel(
       pitch: orbit.pitch,
       distance: orbit.distance,
       apart,
+      moved,
+      drawn: drawn.size,
       frames,
       drawMs,
       pictures: pictures.size,

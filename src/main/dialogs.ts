@@ -233,6 +233,7 @@ export function electronDialogs(
                 "png",
                 "jpg",
                 "jpeg",
+                "webp",
                 "xs",
                 "xcs",
               ],

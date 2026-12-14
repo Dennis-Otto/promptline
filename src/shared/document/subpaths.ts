@@ -433,6 +433,42 @@ export function fillHolesEdit(
 }
 
 /**
+ * A path or a text with all its holes filled, as Fill holes leaves it, for its outer
+ * outline alone: the object itself where it has none, or no path data.
+ */
+export function withoutHoles(object: DrawObject): DrawObject {
+  const parts = subpathsOf(object);
+  const going = parts ? holesToFill(parts, object.transform) : null;
+  if (!going || going.size === 0) {
+    return object;
+  }
+  const kept = (parsePath((object as { d: string }).d) as Draft[]).filter(
+    (_, index) => !going.has(index),
+  );
+  return { ...object, d: toPathData(kept) } as DrawObject;
+}
+
+/**
+ * A path or a text without the closed parts that enclose less than an area in mm² on
+ * the artboard, and what lies in them: the specks that a contour leaves of a hole a
+ * little wider than twice its distance. The object itself where none goes, or where
+ * all would.
+ */
+export function withoutSpecks(object: DrawObject, below: number): DrawObject {
+  const parts = subpathsOf(object);
+  const going = parts
+    ? partsToRemove(parts, object.transform, { below })
+    : new Set<number>();
+  if (going.size === 0 || going.size === parts?.length) {
+    return object;
+  }
+  const kept = (parsePath((object as { d: string }).d) as Draft[]).filter(
+    (_, index) => !going.has(index),
+  );
+  return { ...object, d: toPathData(kept) } as DrawObject;
+}
+
+/**
  * The step that removes the parts of the paths and texts at the points and smaller than
  * the area; null where none goes.
  */

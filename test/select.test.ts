@@ -211,6 +211,33 @@ describe("a step on the selection", () => {
     assert.equal(removeEdit(document, ["a"])?.label, "Delete a");
   });
 
+  it("removes a group that a delete leaves empty, and undo brings it back", () => {
+    const grouped = applyAll(document, [
+      {
+        type: "add-group",
+        group: { id: "g", name: "Import" },
+      },
+      { type: "update-object", id: "a", patch: { group: "g" } },
+      { type: "update-object", id: "b", patch: { group: "g" } },
+    ]).document;
+    // One of two members: the group stays.
+    const one = removeEdit(grouped, ["a"]);
+    assert.deepEqual(
+      one?.operations.map((operation) => operation.type),
+      ["remove-object"],
+    );
+    // Both: the group goes as well, so that a new import takes its name again.
+    const both = removeEdit(grouped, ["a", "b"]);
+    const { document: removed, inverses } = applyAll(
+      grouped,
+      both?.operations ?? [],
+    );
+    assert.equal(removed.groups?.g, undefined);
+    const back = applyAll(removed, inverses).document;
+    assert.equal(back.groups?.g?.name, "Import");
+    assert.equal(back.objects.b?.group, "g");
+  });
+
   it("nudges by 1 mm with an arrow key, and by 10 mm with Shift", () => {
     assert.deepEqual(nudgeOf("ArrowLeft", false), [-1, 0]);
     assert.deepEqual(nudgeOf("ArrowRight", true), [10, 0]);

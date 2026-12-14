@@ -6,11 +6,20 @@
  * and all comes back as it was: the joints where the model was built, each part shown.
  * A step of a guide aims at the parts that it adds, as aim.ts says: the parts that hide
  * them shown see-through, the new parts outlined.
+ *
+ * Each step that SolidCraft takes costs a round trip to its window, which draws the
+ * model anew, so a view takes as few as it can: the bodies shown and hidden in one step
+ * each, the pictures in one batch, only those that change, and what a build doesn't
+ * change between its views, such as the camera that fits the model and the boxes of its
+ * bodies, measured once. The pictures of the window are made into the view's JPEG or
+ * GIF after the window is free again, so that the next view takes its pictures
+ * meanwhile.
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import gifenc from "gifenc";
+import type { Vector } from "../../shared/document/assembly.ts";
 import {
   aimAt,
   outlined,
@@ -18,6 +27,7 @@ import {
   unionOf,
   type WorldBox,
 } from "../../shared/solid/aim.ts";
+import { occurrenceOf } from "../../shared/solid/joints.ts";
 import {
   changedBox,
   fittedSize,
@@ -65,10 +75,15 @@ export interface ViewCodec {
   ): ViewImage;
 }
 
-/** A part as the views show it: its body and the pictures on it, by their names in SolidCraft. */
+/**
+ * A part as the views show it: its body and the pictures on it, by their names in
+ * SolidCraft, and where it goes in the view apart, the way that it comes off (apart.ts),
+ * in mm in the world; none where SolidCraft didn't build it.
+ */
 export interface ViewPart {
   readonly body: string;
   readonly canvases: readonly string[];
+  readonly apart?: Vector;
 }
 
 /** A view as the chat shows it: a JPEG, or a GIF with its first frame as a JPEG. */
@@ -117,33 +132,85 @@ interface Camera {
 
 type Link = Pick<Solidcraft, "call" | "command">;
 
+/**
+ * What the views of one build keep, as the build doesn't change between them: the
+ * camera that fits the model, and the boxes of its bodies, for each look, pose and
+ * whether it shows apart.
+ */
+export interface ViewMemo {
+  readonly fits: Map<string, Camera>;
+  readonly boxes: Map<string, ReadonlyMap<string, WorldBox>>;
+}
+
+/** A memo of the views of a build, empty. */
+export function viewMemo(): ViewMemo {
+  return { fits: new Map(), boxes: new Map() };
+}
+
+/**
+ * What a view knows that SolidCraft's window shows: each body and picture by its name,
+ * shown or hidden, and the pose that its joints stand in, by its key.
+ */
+interface Shown {
+  readonly bodies: Map<string, boolean>;
+  readonly canvases: Map<string, boolean>;
+  pose: string | null;
+}
+
 /** A step that may fail without harm, such as hiding what is hidden already. */
 async function quietly(step: Promise<unknown>): Promise<void> {
   await step.catch(() => undefined);
 }
 
-/** The joints set to a pose, in one step. */
-async function posed(link: Link, pose: Pose): Promise<void> {
+/** The joints set to a pose, in one step; none where the window stands in it already. */
+async function posed(link: Link, pose: Pose, shown?: Shown): Promise<void> {
   const commands = Object.entries(pose).map(([joint, value]) => ({
     command: "joint.drive",
     params: { joint, value, quiet: true },
   }));
-  if (commands.length > 0) {
+  const key = poseKey(pose, false);
+  if (commands.length > 0 && shown?.pose !== key) {
     await link.call("batch", { commands, verbose: false });
+    if (shown) {
+      shown.pose = key;
+    }
   }
 }
 
-/** The camera with which SolidCraft fits the model in the look's own view. */
-async function fitted(link: Link, look: Look): Promise<Camera> {
+/** The key of a pose in a memo of the views, the model apart or not. */
+function poseKey(pose: Pose, apart: boolean): string {
+  return JSON.stringify([apart, Object.entries(pose).sort()]);
+}
+
+/**
+ * The camera with which SolidCraft fits the model in the look's own view, in a pose:
+ * as the views of the build found it before, else from SolidCraft, posed.
+ */
+async function fitted(
+  link: Link,
+  look: Look,
+  pose: Pose,
+  apart: boolean,
+  memo: ViewMemo,
+  shown: Shown,
+): Promise<Camera> {
+  const key = `${look} ${poseKey(pose, apart)}`;
+  const known = memo.fits.get(key);
+  if (known) {
+    return known;
+  }
+  await posed(link, pose, shown);
   const reply = await link.command("view.apply", { view: FITTED[look] });
   const camera = (reply.data as { camera: Camera & { fov?: number } }).camera;
-  return {
+  const found = {
     target: camera.target,
     yaw: camera.yaw,
     pitch: camera.pitch,
     distance: camera.distance,
     fov: camera.fov ?? 0,
   };
+  memo.fits.set(key, found);
+  return found;
 }
 
 /**
@@ -154,14 +221,16 @@ async function framing(
   link: Link,
   look: Look,
   frames: readonly ViewFrame[],
+  apart: boolean,
+  memo: ViewMemo,
+  shown: Shown,
 ): Promise<Camera> {
   const poses = [
     ...new Set([0, Math.floor(frames.length / 2), frames.length - 1]),
   ].map((at) => (frames[at] as ViewFrame).pose);
   const cameras: Camera[] = [];
   for (const pose of poses) {
-    await posed(link, pose);
-    cameras.push(await fitted(link, look));
+    cameras.push(await fitted(link, look, pose, apart, memo, shown));
   }
   const target = [0, 1, 2].map(
     (axis) =>
@@ -203,6 +272,7 @@ function turned(camera: Camera, turn: number): Camera {
  */
 async function showUpTo(
   link: Link,
+  shown: Shown,
   parts: readonly ViewPart[],
   count: number,
   through: ReadonlySet<number> = new Set(),
@@ -210,30 +280,75 @@ async function showUpTo(
 ): Promise<void> {
   await showParts(
     link,
+    shown,
     parts,
     (at) => at < count,
     (at) => pictures && at < count && !through.has(at),
   );
 }
 
-/** The parts that show, each with its body and its pictures, the others hidden. */
+/**
+ * The parts that show, each with its body and its pictures, the others hidden: those
+ * that change, the bodies shown in one step and those hidden in another, the pictures
+ * in one batch; one by one where SolidCraft refuses that, as when it lacks one of them.
+ */
 async function showParts(
   link: Link,
+  shown: Shown,
   parts: readonly ViewPart[],
   body: (at: number) => boolean,
   pictures: (at: number) => boolean = body,
 ): Promise<void> {
-  for (const [at, part] of parts.entries()) {
-    await quietly(
-      link.command("browser.visibility", {
-        visible: body(at),
-        items: [part.body],
-      }),
-    );
-    for (const canvas of part.canvases) {
-      await quietly(
-        link.command("canvas.edit", { canvas, visible: pictures(at) }),
-      );
+  const changed = (
+    known: ReadonlyMap<string, boolean>,
+    wanted: readonly (readonly [string, boolean])[],
+  ) => wanted.filter(([name, visible]) => known.get(name) !== visible);
+  const bodies = changed(
+    shown.bodies,
+    parts.map((part, at) => [part.body, body(at)] as const),
+  );
+  for (const visible of [true, false]) {
+    const items = bodies
+      .filter((each) => each[1] === visible)
+      .map(([name]) => name);
+    if (items.length === 0) {
+      continue;
+    }
+    await link
+      .command("browser.visibility", { visible, items })
+      .catch(async () => {
+        for (const item of items) {
+          await quietly(
+            link.command("browser.visibility", { visible, items: [item] }),
+          );
+        }
+      });
+    for (const item of items) {
+      shown.bodies.set(item, visible);
+    }
+  }
+  const canvases = changed(
+    shown.canvases,
+    parts.flatMap((part, at) =>
+      part.canvases.map((canvas) => [canvas, pictures(at)] as const),
+    ),
+  );
+  if (canvases.length > 0) {
+    await link
+      .call("batch", {
+        commands: canvases.map(([canvas, visible]) => ({
+          command: "canvas.edit",
+          params: { canvas, visible },
+        })),
+        verbose: false,
+      })
+      .catch(async () => {
+        for (const [canvas, visible] of canvases) {
+          await quietly(link.command("canvas.edit", { canvas, visible }));
+        }
+      });
+    for (const [canvas, visible] of canvases) {
+      shown.canvases.set(canvas, visible);
     }
   }
 }
@@ -258,15 +373,25 @@ async function aiming(
   request: ViewRequest,
   frames: readonly ViewFrame[],
   parts: readonly ViewPart[],
+  memo: ViewMemo,
+  state: Shown,
 ): Promise<Aimed | null> {
   const first = frames[0] as ViewFrame;
-  await posed(link, first.pose);
-  const fit = await fitted(link, request.look ?? "front-right");
-  const measured = await link.command("inspect.measure").catch(() => null);
-  const bodies =
-    (measured?.data as { bodies?: { name: string; bbox: WorldBox }[] } | null)
-      ?.bodies ?? [];
-  const boxes = new Map(bodies.map((body) => [body.name, body.bbox]));
+  const fit = await fitted(
+    link,
+    request.look ?? "front-right",
+    first.pose,
+    request.apart,
+    memo,
+    state,
+  );
+  const boxes = await measuredBoxes(
+    link,
+    first.pose,
+    request.apart,
+    memo,
+    state,
+  );
   const shown = first.shown ?? parts.length;
   const measuredAt = (at: number) =>
     at < shown && boxes.has((parts[at] as ViewPart).body);
@@ -308,6 +433,35 @@ async function aiming(
 }
 
 /**
+ * The boxes of the bodies as SolidCraft measures them in a pose, by their names: as the
+ * views of the build measured them before, else measured, posed; none where it measures
+ * nothing, which the next view asks again.
+ */
+async function measuredBoxes(
+  link: Link,
+  pose: Pose,
+  apart: boolean,
+  memo: ViewMemo,
+  shown: Shown,
+): Promise<ReadonlyMap<string, WorldBox>> {
+  const key = poseKey(pose, apart);
+  const known = memo.boxes.get(key);
+  if (known) {
+    return known;
+  }
+  await posed(link, pose, shown);
+  const measured = await link.command("inspect.measure").catch(() => null);
+  const bodies =
+    (measured?.data as { bodies?: { name: string; bbox: WorldBox }[] } | null)
+      ?.bodies ?? [];
+  const boxes = new Map(bodies.map((body) => [body.name, body.bbox]));
+  if (boxes.size > 0) {
+    memo.boxes.set(key, boxes);
+  }
+  return boxes;
+}
+
+/**
  * A setting of SolidCraft's window, such as its presentation or its grid, set as a view
  * wants it; a toggle tells how it was, so that the step that this returns sets it back.
  */
@@ -330,14 +484,34 @@ async function setting(
     : () => quietly(link.command(command, { ...params, on: !now }));
 }
 
-/** The view shown apart, as an exploded view that SolidCraft makes once. */
-async function apart(link: Link): Promise<void> {
+/**
+ * The view shown apart, as an exploded view that SolidCraft makes once for a build:
+ * each part moved the way that it comes off, where the build says so, else as
+ * SolidCraft moves the parts itself.
+ */
+async function apart(link: Link, parts: readonly ViewPart[]): Promise<void> {
   try {
     await link.command("explode.show", { view: APART_VIEW });
+    return;
   } catch {
-    await link.command("explode.create", { name: APART_VIEW });
-    await link.command("explode.show", { view: APART_VIEW });
+    // None made yet for this build.
   }
+  const moves = parts.flatMap((part) =>
+    part.apart
+      ? [{ occurrence: occurrenceOf(part.body), translate: part.apart }]
+      : [],
+  );
+  // Where SolidCraft takes none of the moves, it moves the parts itself.
+  const made =
+    moves.length > 0 &&
+    (await link.command("explode.create", { name: APART_VIEW, moves }).then(
+      () => true,
+      () => false,
+    ));
+  if (!made) {
+    await link.command("explode.create", { name: APART_VIEW });
+  }
+  await link.command("explode.show", { view: APART_VIEW });
 }
 
 /** A picture of SolidCraft's window, as PNG. */
@@ -351,7 +525,7 @@ async function shot(link: Link): Promise<Uint8Array> {
 }
 
 /** The pictures of a view's frames, and of the window without the model for some of them. */
-interface Shots {
+export interface Shots {
   readonly frames: readonly Uint8Array[];
   /** The window without the model, by the place of the frame whose camera it has. */
   readonly empty: ReadonlyMap<number, Uint8Array>;
@@ -374,15 +548,24 @@ async function takeShots(
   request: ViewRequest,
   frames: readonly ViewFrame[],
   parts: readonly ViewPart[],
+  memo: ViewMemo,
+  state: Shown,
 ): Promise<Shots> {
   const taken: Uint8Array[] = [];
   const aimed =
     request.focus.length > 0
-      ? await aiming(link, request, frames, parts)
+      ? await aiming(link, request, frames, parts, memo, state)
       : null;
   const camera =
     aimed?.camera ??
-    (await framing(link, request.look ?? "front-right", frames));
+    (await framing(
+      link,
+      request.look ?? "front-right",
+      frames,
+      request.apart,
+      memo,
+      state,
+    ));
   const through = aimed?.through ?? new Set<number>();
   const seeThrough = [...through].map((at) => (parts[at] as ViewPart).body);
   let turn: number | null = null;
@@ -396,12 +579,26 @@ async function takeShots(
       });
     }
     for (const frame of frames) {
-      await posed(link, frame.pose);
+      await posed(link, frame.pose, state);
       if (frame.shown !== null && frame.shown !== shown) {
-        await showUpTo(link, parts, frame.shown, through, request.pictures);
+        await showUpTo(
+          link,
+          state,
+          parts,
+          frame.shown,
+          through,
+          request.pictures,
+        );
         shown = frame.shown;
       } else if (shown === null && (through.size > 0 || !request.pictures)) {
-        await showUpTo(link, parts, parts.length, through, request.pictures);
+        await showUpTo(
+          link,
+          state,
+          parts,
+          parts.length,
+          through,
+          request.pictures,
+        );
         shown = parts.length;
       }
       if (frame.turn !== turn) {
@@ -417,12 +614,13 @@ async function takeShots(
       // the window behind them.
       await showParts(
         link,
+        state,
         parts,
         (at) => aimed.focus.has(at),
         () => false,
       );
       const alone = await shot(link);
-      await showParts(link, parts, () => false);
+      await showParts(link, state, parts, () => false);
       focus = { alone, nothing: await shot(link) };
     }
   } finally {
@@ -438,7 +636,7 @@ async function takeShots(
   );
   const empty = new Map<number, Uint8Array>();
   if (shown !== null || focus) {
-    await showUpTo(link, parts, parts.length);
+    await showUpTo(link, state, parts, parts.length);
   }
   await link.command("browser.visibility", {
     visible: false,
@@ -580,20 +778,30 @@ export function gifOf(
   return gif.bytes();
 }
 
+/** The pictures of SolidCraft's window that a view took, to be made into its JPEG or GIF. */
+export interface TakenView {
+  readonly frames: readonly ViewFrame[];
+  readonly orbit: boolean;
+  readonly shots: Shots;
+}
+
 /**
- * A view of the model in SolidCraft's window: a picture, or an animation of the joints
- * moving, of the camera going round, or of the parts coming one after another.
+ * The pictures of a view of the model in SolidCraft's window: of a picture, or of an
+ * animation of the joints moving, of the camera going round, or of the parts coming one
+ * after another; then the window as it was. What the views of a build keep comes from
+ * its memo, and goes into it.
  */
-export async function captureView(
+export async function takeView(
   link: Link,
-  codec: ViewCodec,
   request: ViewRequest,
   parts: readonly ViewPart[],
-): Promise<CapturedView> {
+  memo: ViewMemo = viewMemo(),
+): Promise<TakenView> {
   const frames = viewFrames(request, parts.length);
   const joints = [
     ...new Set(frames.flatMap((frame) => Object.keys(frame.pose))),
   ];
+  const state: Shown = { bodies: new Map(), canvases: new Map(), pose: null };
   const cursor = await link.call("agent_cursor", {}).catch(() => null);
   const pointer = (cursor?.data as { show?: unknown } | null)?.show !== false;
   await quietly(link.call("agent_cursor", { show: false }));
@@ -612,9 +820,9 @@ export async function captureView(
   let shots: Shots;
   try {
     if (request.apart) {
-      await apart(link);
+      await apart(link, parts);
     }
-    shots = await takeShots(link, request, frames, parts);
+    shots = await takeShots(link, request, frames, parts, memo, state);
   } finally {
     // All as it was: the model assembled, its joints where it was built, all shown.
     if (request.apart) {
@@ -628,7 +836,7 @@ export async function captureView(
       !request.pictures ||
       frames.some((frame) => frame.shown !== null)
     ) {
-      await quietly(showUpTo(link, parts, parts.length));
+      await quietly(showUpTo(link, state, parts, parts.length));
     }
     await quietly(
       link.command("browser.visibility", { visible: true, folder: "joints" }),
@@ -641,6 +849,15 @@ export async function captureView(
     }
     await quietly(link.call("agent_cursor", { show: pointer }));
   }
+  return { frames, orbit: request.orbit, shots };
+}
+
+/**
+ * A view as the chat shows it, made of the pictures of the window that it took: the
+ * model cut out of them, as a JPEG of one frame, or a GIF of all.
+ */
+export function madeView(codec: ViewCodec, taken: TakenView): CapturedView {
+  const { frames, shots } = taken;
   const box = modelBox(codec, shots);
   const still = new Uint8Array(
     cut(firstFrame(codec, shots), box, PICTURE_PIXELS).toJPEG(90),
@@ -648,7 +865,7 @@ export async function captureView(
   if (frames.length === 1) {
     return { kind: "picture", bytes: still, still, frames: 1 };
   }
-  const longest = request.orbit ? ORBIT_PIXELS : ANIMATION_PIXELS;
+  const longest = taken.orbit ? ORBIT_PIXELS : ANIMATION_PIXELS;
   const size = fittedSize(box.width, box.height, longest);
   const moving = shots.frames.map((frame, at) => ({
     pixels: rgba(cut(codec.createFromBuffer(Buffer.from(frame)), box, longest)),
@@ -660,6 +877,20 @@ export async function captureView(
     still,
     frames: frames.length,
   };
+}
+
+/**
+ * A view of the model in SolidCraft's window: a picture, or an animation of the joints
+ * moving, of the camera going round, or of the parts coming one after another.
+ */
+export async function captureView(
+  link: Link,
+  codec: ViewCodec,
+  request: ViewRequest,
+  parts: readonly ViewPart[],
+  memo: ViewMemo = viewMemo(),
+): Promise<CapturedView> {
+  return madeView(codec, await takeView(link, request, parts, memo));
 }
 
 /**

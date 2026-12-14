@@ -319,6 +319,9 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerGeometry: (id: number, answer: unknown): void =>
         ipcRenderer.send("geometry-answer", id, answer),
+    // That the page is still at work on it, so that the main process waits on.
+    geometryProgress: (id: number): void =>
+        ipcRenderer.send("geometry-progress", id),
     // The view of the window that the agent reads and sets, as the user's clicks do.
     onAgentView: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("agent-view", (_event, asked) => listener(asked));
@@ -331,6 +334,12 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerPicture: (id: number, answer: unknown): void =>
         ipcRenderer.send("picture-answer", id, answer),
+    // A WebP that came in, which the page writes again as a PNG or a JPEG.
+    onWebp: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("webp", (_event, asked) => listener(asked));
+    },
+    answerWebp: (id: number, answer: unknown): void =>
+        ipcRenderer.send("webp-answer", id, answer),
     // The raster methods of a picture side by side, which the chat asks for.
     onCompare: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("compare", (_event, asked) => listener(asked));
