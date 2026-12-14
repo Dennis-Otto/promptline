@@ -123,6 +123,18 @@ export type GeometryRequest =
       readonly method: "model" | "local";
     }
   | {
+      /**
+       * The one picture made again from the picture it came as, at these pixels, 500
+       * per inch of its size: by the model of the worker and Lanczos, or by Lanczos
+       * alone where `method` is local; engraved again where it is engraved.
+       */
+      readonly kind: "ppi";
+      readonly ids: readonly string[];
+      readonly width: number;
+      readonly height: number;
+      readonly method: "model" | "local";
+    }
+  | {
       /** The strokes of the shapes as the areas that they cover. */
       readonly kind: "stroke";
       readonly ids: readonly string[];

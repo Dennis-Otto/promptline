@@ -54,9 +54,15 @@ export async function upscalePicture(
   commit: (label: string, operations: Operation[]) => void,
 ): Promise<Upscaled> {
   const document = host.history.document;
-  if (document.objects[ask.id]?.kind !== "image") {
+  const picture = document.objects[ask.id];
+  if (picture?.kind !== "image") {
     throw new DocumentError(
       `${ask.id} is no picture of the drawing: name a picture by its id.`,
+    );
+  }
+  if (picture.unscaled !== undefined) {
+    throw new DocumentError(
+      `${picture.name} keeps 500 pixels per inch of its size, made sharp from the picture that it came as whenever its size changes: it needs no more.`,
     );
   }
   const geometry = host.geometry;
