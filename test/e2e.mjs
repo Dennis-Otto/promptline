@@ -9865,14 +9865,26 @@ async function agentGapsSteps(page, app) {
 /**
  * A client of the MCP server of the app, allowed under its name; null where another
  * Promptline open on this computer holds the port, which only the CI rules out.
+ * Closed, it is no longer allowed, so that the list of the settings shows only the
+ * clients that a step allows there.
  */
 async function mcpClient(page, name) {
   const allowed = await page.evaluate(
     (who) => window.app.allowMcpClient(who),
     name,
   );
+  // Where a step closed the window first, the client went with the app's settings.
+  const revoke = () =>
+    page
+      .evaluate((id) => window.app.revokeMcpClient(id), allowed.client.id)
+      .catch((error) => {
+        if (!page.isClosed()) {
+          throw error;
+        }
+      });
   const { url } = await page.evaluate(() => window.app.mcpClients());
   if (url === null) {
+    await revoke();
     return null;
   }
   const client = new Client({ name, version: "1.0.0" });
@@ -9881,6 +9893,11 @@ async function mcpClient(page, name) {
       requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
     }),
   );
+  const close = client.close.bind(client);
+  client.close = async () => {
+    await close();
+    await revoke();
+  };
   return client;
 }
 
