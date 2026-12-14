@@ -70,10 +70,10 @@ Option 3, as `plateMachines` in the document: one entry for each plate, "" for t
 - Each plate lies in a place as large as the largest plate, so that the plates keep their rows of three. A plate draws at its own size inside its place.
 - Changing a plate's machine is one step. Where the places grow or shrink, every plate moves with what lies on it. A photo of the bed from another device leaves the plate, as choosing a device does for the artboard ([decision 0247](0247-the-device-chosen-in-the-sheet-sets-the-artboard.md)).
 - These go by the plate's machine:
-    - the check: its area, the processes that the machine offers and the finest detail;
-    - the nesting;
-    - the job that `plateDocument` makes, and so the file for xTool Studio and *Open in xTool Studio*;
-    - the summaries of the bar of the plates.
+  - the check: its area, the processes that the machine offers and the finest detail;
+  - the nesting;
+  - the job that `plateDocument` makes, and so the file for xTool Studio and *Open in xTool Studio*;
+  - the summaries of the bar of the plates.
 - In the window, the inspector of a plate after the first offers the machines when nothing is selected, as the artboard's inspector does. The sheet of the devices sets up the plate shown. The chat has `set_plate_machine`, and `list_plates` gives each plate's machine and size.
 
 ### Two sides of a plate
