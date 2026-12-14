@@ -2731,7 +2731,7 @@ export function startApp(
       // C1's link reads the photo, as for the chat.
       photoCutHandlers(
         ipcMain,
-        (src) => cutter.picture(src),
+        cutter.picture.bind(cutter),
         history,
         changed,
         text,
