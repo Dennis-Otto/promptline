@@ -27,7 +27,7 @@ release_app_id: '4739928'
 renovate_runner: hub
 sample_code: true
 sponsor: Dennis-Otto
-successor: false
+successor: true
 test_marker: ''
 test_workflows: ''
 topics: xtool, xtool-studio, laser-engraving, laser-cutting, laser-cutter, vector-editor,

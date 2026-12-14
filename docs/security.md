@@ -34,6 +34,31 @@ What Promptline protects, what it trusts and which risks remain. [SECURITY.md](h
 | A model of depth maps that isn't the one runs in the app | Promptline downloads Depth Anything V2 Small only when the user makes the first depth map, from a pinned revision on huggingface.co, and keeps it only where its SHA-256 is the one that `src/main/depth-model.ts` names; it runs in WebAssembly in a worker of the sandboxed page |
 | A package that it depends on runs code as it installs | Every install is `npm ci --ignore-scripts`; only the install script of Electron runs, on purpose, and checks its binary against the locked checksums |
 
+## Design principles
+
+- **Least privilege:** a page reaches only the calls of `window.app`, not Node; the agents of the chat get only Promptline's tools, without a shell; the X1 gets only the calls of its camera, its light and its red dot, the C1 only those that read; and the app grants a page no permission.
+- **Fail-safe defaults:** the page for phones is off until the user turns it on, an MCP client needs a token that the user allows, a device whose certificate changed must be paired again, and the model of depth maps or an update whose checksum differs is refused.
+- **Complete mediation:** the main process checks every call of a page, the MCP server the token and the arguments of every call, and the phone server the address, the Host and the key of every request.
+- **Separation of privilege:** before the X1 moves its head, a window of its own asks, whose answer the page can neither see nor give.
+- **Economy of mechanism:** one MCP server is the only way to change a document, for the chat and for any other client ([decision 0005](decisions/0005-one-mcp-server-is-the-only-way-to-change-a-document.md)).
+- **Open design:** the code and this page are public; the protection relies on keys that the app makes for each user, not on secrets of the code.
+
+## Common weaknesses
+
+How the app counters the weaknesses of the [CWE Top 25](https://cwe.mitre.org/top25/) that matter for it:
+
+| Weakness | Countermeasure |
+| --- | --- |
+| Cross-site scripting (CWE-79) | Text from a project, a chat, a file or a device is escaped before it becomes HTML, and every page runs under a Content Security Policy without inline script |
+| Path traversal (CWE-22) | `app://bundle/` serves only the files of `dist/renderer`, which a property test checks for any address; the phone loads pictures and files by keys, never by paths |
+| OS command injection (CWE-78) | The agents start with flags and paths that the app makes, and the text of the user goes to them on stdin, never on the command line |
+| Cross-site request forgery (CWE-352) | The phone's key is in a cookie with `SameSite=Strict`, and the phone and MCP servers answer only requests whose Host names this computer, by an address or as localhost |
+| Missing authentication (CWE-306) | Every request of a phone and of an MCP client needs its key or its token, of which the app keeps only a hash and compares it in constant time |
+| Improper input validation (CWE-20) | The arguments of every tool are checked against its schema, and every call of a page before the main process acts on it |
+| Hard-coded credentials (CWE-798) | The code holds no key; the keys of the user are sealed by the system keychain, and the secret scan checks every pull request |
+| Brute force of a code (CWE-307) | A pairing code works for 10 minutes, and five wrong codes end it |
+
 ## Residual risks
 
 - The app is as safe as Electron and its Chromium, which Renovate keeps current, and as the code of its main process; until its installers are signed, a user can't tell them from those of someone else without `gh attestation verify`, and macOS installs no update.
+- The page for phones speaks plain HTTP in the home network, as [docs/phone.md](phone.md#safety) says: whoever can read the traffic of that network sees the chat and the drawing and could take the key of a phone. It is off until the user turns it on and answers only private addresses.
