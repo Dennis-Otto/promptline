@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import {
+  closeSync,
   copyFileSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -187,12 +190,22 @@ describe("the fonts of the system", () => {
     assert.equal(kept.files[path.join(folder, "broken.ttf")].family, null);
     // Asked again, and after a new start: nothing read, the cache as it was.
     read.length = 0;
-    const written = statSync(cache).mtimeMs;
+    // When the cache was written last, read through the open file, as a look at its
+    // name and then a read of it could find two files.
+    const writtenAt = () => {
+      const opened = openSync(cache, "r");
+      try {
+        return fstatSync(opened).mtimeMs;
+      } finally {
+        closeSync(opened);
+      }
+    };
+    const written = writtenAt();
     assert.deepEqual(await names(first), ["Inter", "Inter Bold"]);
     const again = start();
     assert.deepEqual(await names(again), ["Inter", "Inter Bold"]);
     assert.deepEqual(read, []);
-    assert.equal(statSync(cache).mtimeMs, written);
+    assert.equal(writtenAt(), written);
     // A font that came: only it is read, and the cache keeps it.
     copyFileSync(LIGHT, path.join(folder, "light.woff"));
     assert.deepEqual(await names(again), [
