@@ -334,6 +334,12 @@ const EN = {
   "chat.tool.set_parameter": "Set a parameter",
   "chat.tool.add_finger_box": "Make a box with finger joints",
   "chat.tool.update_box": "Change the box",
+  "chat.tool.add_mechanism": "Make a hinge, latch or lock",
+  "chat.tool.update_mechanism": "Change the hinge, latch or lock",
+  "chat.tool.add_living_hinge": "Cut a living hinge for a bend",
+  "chat.tool.stretch_path": "Stretch a path",
+  "chat.tool.scale_keeping_slots": "Scale keeping the slots",
+  "chat.tool.assemble_parts": "Assemble the parts in 3D",
   "chat.tool.add_folding": "Add a folding box, card or envelope",
   "chat.tool.update_folding": "Change a folding box, card or envelope",
   "chat.tool.replace_picture": "Replace a picture",
@@ -832,6 +838,11 @@ const EN = {
   "menu.series": "Series of Names…",
   "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
+  "menu.mechanism": "Hinge, Latch or Lock…",
+  "menu.livingHinge": "Living Hinge for a Bend…",
+  "menu.stretch": "Stretch…",
+  "menu.keepSlots": "Scale Keeping the Slots…",
+  "menu.assemble": "Assemble in 3D",
   "menu.foldingBox": "Folding Box…",
   "menu.card": "Greeting Card…",
   "menu.envelope": "Envelope…",
@@ -1034,6 +1045,8 @@ const EN = {
     "A barcode, Code 128 or EAN-13, or a DataMatrix, to engrave.",
   "add.hint.finger-box":
     "The sides of a box that plug together, for the thickness of your material.",
+  "add.hint.mechanism":
+    "A hinge for a lid, a sliding latch or a number lock with its code, that moves in your material.",
   "add.hint.hinge":
     "Rows of slits that make a stiff sheet bend, such as plywood.",
   "add.hint.puzzle":
@@ -1322,6 +1335,9 @@ const EN = {
   "mechanism.refusedZero": "{field} takes a number, 0 or more.",
   "mechanism.refusedCode": "The code takes 1 to 6 digits.",
   "living.title": "Living hinge by its bend",
+  "living.line": "Line of the bend",
+  "living.down": "Down the part",
+  "living.across": "Across the part",
   "living.radius": "Radius of the bend",
   "living.angle": "Angle of the bend",
   "living.hint":
@@ -1529,6 +1545,8 @@ const EN = {
   "field.stakeWidth": "Width",
   "field.point": "Point",
   "inspector.topperBar": "Bar under the letters",
+  "inspector.hinged": "Lid on a hinge",
+  "inspector.mechanismEdit": "Change its numbers…",
   "refused.topper":
     "A cake topper takes a name on one line, 1 or 2 stakes, a height and stakes of more than 0 mm, and a point shorter than the stakes.",
   "inspector.letters": "Letters",
@@ -1618,6 +1636,10 @@ const EN = {
     "Change what the code says, its kind, its size or its options; a double click opens it too",
   "hint.boxLid": "Add a lid as a seventh panel",
   "hint.boxOuter": "The sizes are the outside of the box, not its inside",
+  "hint.boxHinged":
+    "The lid without fingers, to open on a pin hinge, which Assemble in 3D puts on the back",
+  "hint.mechanismEdit":
+    "Opens its sheet with its numbers; Make draws its parts anew where they are",
   "hint.repeatGrid": "Repeat the selection in rows and columns",
   "hint.repeatCircle": "Repeat the selection around a centre",
   "hint.contourOut":
@@ -1950,6 +1972,10 @@ const EN = {
   "model3d.parts": "{count} parts",
   "model3d.apart": "Apart",
   "model3d.reset": "Reset view",
+  "model3d.assemble": "Assemble by their joints",
+  "assemble.none": "Nothing to assemble",
+  "assemble.noneDetail":
+    "Promptline assembles parts by their joints: the panels of a box with finger joints, a hinge, latch or lock beside it, and plates whose slots and tabs are as wide as the material is thick.",
   "model3d.close": "Close",
   "model3d.hint": "Drag turns · the wheel zooms · a right drag moves",
   "model3d.hintTouch": "One finger turns · two fingers zoom and move",
@@ -2540,6 +2566,15 @@ const EN = {
   "words.barcode": "EAN, Code 128, DataMatrix, article number",
   "words.cake-topper": "cake, name, wedding",
   "words.finger-box": "box, case, crate, joints",
+  "words.mechanism":
+    "hinge, pin hinge, latch, bolt, lock, number lock, combination lock, code, discs",
+  "words.living-hinge": "bend, flex, radius, kerf bending, curve, round",
+  "words.stretch":
+    "lengthen, shorten, longer, shorter, stake, rod, stick, extend, cake topper",
+  "words.keep-slots":
+    "scale, resize, bigger, smaller, slots, tabs, kit, plane, thickness",
+  "words.assemble":
+    "assemble, put together, joints, 3D, build, fit, slots, tabs, fingers",
   "words.hinge": "flex, living hinge, bend wood",
   "words.puzzle": "jigsaw, pieces",
   "words.gear": "cog, gear wheel, teeth",
@@ -3200,6 +3235,12 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.set_parameter": "Parameter setzen",
   "chat.tool.add_finger_box": "Box mit Fingerzinken erstellen",
   "chat.tool.update_box": "Box ändern",
+  "chat.tool.add_mechanism": "Scharnier, Riegel oder Schloss erstellen",
+  "chat.tool.update_mechanism": "Scharnier, Riegel oder Schloss ändern",
+  "chat.tool.add_living_hinge": "Biegescharnier für eine Biegung schneiden",
+  "chat.tool.stretch_path": "Pfad strecken",
+  "chat.tool.scale_keeping_slots": "Skalieren, Schlitze behalten",
+  "chat.tool.assemble_parts": "Teile in 3D zusammensetzen",
   "chat.tool.add_folding": "Faltschachtel, Karte oder Umschlag hinzufügen",
   "chat.tool.update_folding": "Faltschachtel, Karte oder Umschlag ändern",
   "chat.tool.replace_picture": "Bild ersetzen",
@@ -3698,6 +3739,11 @@ const DE: Record<MessageKey, string> = {
   "menu.series": "Serie mit Namen …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
+  "menu.mechanism": "Scharnier, Riegel oder Schloss …",
+  "menu.livingHinge": "Biegescharnier für eine Biegung …",
+  "menu.stretch": "Strecken …",
+  "menu.keepSlots": "Skalieren, Schlitze behalten …",
+  "menu.assemble": "In 3D zusammensetzen",
   "menu.foldingBox": "Faltschachtel …",
   "menu.card": "Grußkarte …",
   "menu.envelope": "Briefumschlag …",
@@ -3906,6 +3952,8 @@ const DE: Record<MessageKey, string> = {
     "Ein Barcode, Code 128 oder EAN-13, oder ein DataMatrix, zum Gravieren.",
   "add.hint.finger-box":
     "Die Seiten einer Box, die ineinander stecken, für die Dicke deines Materials.",
+  "add.hint.mechanism":
+    "Ein Scharnier für einen Deckel, ein Schieberiegel oder ein Zahlenschloss mit seinem Code, das sich in deinem Material bewegt.",
   "add.hint.hinge":
     "Reihen von Schlitzen, mit denen sich eine feste Platte wie Sperrholz biegen lässt.",
   "add.hint.puzzle":
@@ -4203,6 +4251,9 @@ const DE: Record<MessageKey, string> = {
   "mechanism.refusedZero": "{field} nimmt eine Zahl, 0 oder mehr.",
   "mechanism.refusedCode": "Der Code nimmt 1 bis 6 Ziffern.",
   "living.title": "Biegescharnier nach Biegung",
+  "living.line": "Linie der Biegung",
+  "living.down": "Senkrecht durch das Teil",
+  "living.across": "Waagerecht durch das Teil",
   "living.radius": "Radius der Biegung",
   "living.angle": "Winkel der Biegung",
   "living.hint":
@@ -4412,6 +4463,8 @@ const DE: Record<MessageKey, string> = {
   "field.stakeWidth": "Breite",
   "field.point": "Spitze",
   "inspector.topperBar": "Leiste unter der Schrift",
+  "inspector.hinged": "Deckel zum Klappen",
+  "inspector.mechanismEdit": "Maße ändern …",
   "refused.topper":
     "Ein Tortenstecker nimmt einen Namen in einer Zeile, 1 oder 2 Stäbe, Höhe und Stäbe über 0 mm und eine Spitze kürzer als die Stäbe.",
   "inspector.letters": "Buchstaben",
@@ -4506,6 +4559,10 @@ const DE: Record<MessageKey, string> = {
     "Inhalt, Art, Größe oder Optionen des Codes ändern; ein Doppelklick öffnet ihn ebenso",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",
   "hint.boxOuter": "Die Maße sind die Außenmaße der Box, nicht ihre Innenmaße",
+  "hint.boxHinged":
+    "Der Deckel ohne Zinken, zum Klappen an einem Stiftscharnier, das „In 3D zusammensetzen“ hinten anbringt",
+  "hint.mechanismEdit":
+    "Öffnet sein Blatt mit seinen Maßen; Erstellen zeichnet seine Teile neu, wo sie liegen",
   "hint.repeatGrid": "Die Auswahl in Zeilen und Spalten wiederholen",
   "hint.repeatCircle": "Die Auswahl im Kreis um einen Mittelpunkt wiederholen",
   "hint.contourOut":
@@ -4838,6 +4895,10 @@ const DE: Record<MessageKey, string> = {
   "model3d.parts": "{count} Teile",
   "model3d.apart": "Auseinander",
   "model3d.reset": "Ansicht zurücksetzen",
+  "model3d.assemble": "An ihren Verbindungen zusammensetzen",
+  "assemble.none": "Nichts zum Zusammensetzen",
+  "assemble.noneDetail":
+    "Promptline setzt Teile an ihren Verbindungen zusammen: die Platten einer Box mit Fingerzinken, ein Scharnier, Riegel oder Schloss daneben und Platten, deren Schlitze und Zapfen so breit sind, wie das Material dick ist.",
   "model3d.close": "Schließen",
   "model3d.hint": "Ziehen dreht · das Rad zoomt · rechts ziehen verschiebt",
   "model3d.hintTouch": "Ein Finger dreht · zwei Finger zoomen und verschieben",
@@ -5437,6 +5498,15 @@ const DE: Record<MessageKey, string> = {
   "words.barcode": "Strichcode, EAN, Artikelnummer, DataMatrix",
   "words.cake-topper": "Torte, Kuchen, Name, Hochzeit",
   "words.finger-box": "Kiste, Kasten, Schachtel, Zinken",
+  "words.mechanism":
+    "Scharnier, Stiftscharnier, Riegel, Schieberiegel, Schloss, Zahlenschloss, Code, Scheiben",
+  "words.living-hinge": "biegen, flexibel, Radius, Biegung, Kurve, rund",
+  "words.stretch":
+    "verlängern, kürzen, länger, kürzer, Stab, Stecker, Stiel, Tortenstecker",
+  "words.keep-slots":
+    "skalieren, größer, kleiner, Schlitze, Zapfen, Bausatz, Flugzeug, Materialstärke",
+  "words.assemble":
+    "zusammenbauen, zusammensetzen, Verbindungen, 3D, Passung, Schlitze, Zinken",
   "words.hinge": "Scharnier, flexibel, Holz biegen",
   "words.puzzle": "Puzzleteile, Legespiel",
   "words.gear": "Zahnrad, Getriebe, Zähne",

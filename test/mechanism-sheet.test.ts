@@ -86,6 +86,44 @@ describe("the sheet of a hinge or a lock", () => {
     assert.ok(lock.includes(">Erstellen</button>"));
   });
 
+  it("shows the numbers of a kit that it changes, those not given empty", () => {
+    const hinge = mechanismSheetHtml("de", "pin-hinge", {
+      thickness: 3,
+      mechanism: {
+        kind: "pin-hinge",
+        thickness: 4,
+        kerf: 0.15,
+        knuckles: 7,
+        opening: 120,
+      },
+    });
+    assert.ok(hinge.includes('<input name="thickness" value="4"'));
+    assert.ok(hinge.includes('<input name="kerf" value="0,15"'));
+    assert.ok(hinge.includes('<input name="knuckles" value="7"'));
+    assert.ok(hinge.includes('<input name="opening" value="120"'));
+    assert.ok(hinge.includes('<input name="clearance" value="0,2"'));
+    assert.ok(hinge.includes('<input name="radius" value=""'));
+    const lock = mechanismSheetHtml("en", "number-lock", {
+      thickness: 3,
+      mechanism: {
+        kind: "number-lock",
+        thickness: 3,
+        clearance: 0.3,
+        code: "042",
+        diameter: 36,
+      },
+    });
+    assert.ok(lock.includes('<input name="code" value="042"'));
+    assert.ok(lock.includes('<input name="clearance" value="0.3"'));
+    // Another kind chosen in the sheet starts with the numbers of that kind.
+    const latch = mechanismSheetHtml("en", "latch", {
+      thickness: 3,
+      mechanism: { kind: "number-lock", thickness: 3, code: "1", diameter: 30 },
+    });
+    assert.ok(latch.includes('<input name="width"'));
+    assert.ok(!latch.includes('name="code"'));
+  });
+
   it("reads a mechanism, the empty numbers left to the kit", () => {
     assert.deepEqual(
       readMechanismSheet({
@@ -223,7 +261,8 @@ describe("the sheet of a living hinge", () => {
     const html = livingSheetHtml();
     assert.ok(
       html.startsWith(
-        '<div class="settings-group"><label class="setting"><span>Radius of the bend</span><span class="with-unit"><input name="radius" value="10" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
+        '<div class="settings-group"><label class="setting"><span>Line of the bend</span><select name="line"><option value="down">Down the part</option><option value="across">Across the part</option></select></label>' +
+          '<label class="setting"><span>Radius of the bend</span><span class="with-unit"><input name="radius" value="10" inputmode="decimal" autocomplete="off"><span class="unit">mm</span></span></label>' +
           '<label class="setting"><span>Angle of the bend</span><span class="with-unit"><input name="angle" value="90" inputmode="decimal" autocomplete="off"><span class="unit">°</span></span></label>' +
           '<input type="hidden" name="thickness" value="3"></div>',
       ),
@@ -249,12 +288,12 @@ describe("the sheet of a living hinge", () => {
   it("reads the bend, or says why it isn't one", () => {
     assert.deepEqual(
       readLivingSheet({ radius: "10", angle: "90", thickness: "3" }),
-      { radius: 10, angle: 90 },
+      { radius: 10, angle: 90, line: "down" },
     );
-    assert.deepEqual(readLivingSheet({ radius: "2,5", angle: "180" }, "de"), {
-      radius: 2.5,
-      angle: 180,
-    });
+    assert.deepEqual(
+      readLivingSheet({ radius: "2,5", angle: "180", line: "across" }, "de"),
+      { radius: 2.5, angle: 180, line: "across" },
+    );
     for (const radius of ["", "0", "-2", "much"]) {
       assert.equal(
         readLivingSheet({ radius, angle: "90" }),

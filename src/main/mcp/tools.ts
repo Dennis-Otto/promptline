@@ -290,8 +290,8 @@ import {
   mechanismDefaults,
   mechanismEdit,
   mechanismFits,
-  mechanismProblem,
   mechanismRebuild,
+  mechanismRefusal,
   minWeb,
 } from "../../shared/document/mechanism.ts";
 import {
@@ -2676,15 +2676,9 @@ const mechanismInput = {
 
 /** Numbers that make a mechanism that moves, or a refusal with the least value that works. */
 function checkedMechanism(m: Mechanism): Mechanism {
-  const problem = mechanismProblem(m);
-  if (problem) {
-    throw new DocumentError(problem);
-  }
-  const tight = mechanismFits(m).filter((fit) => fit.verdict === "tight");
-  if (tight.length > 0) {
-    throw new DocumentError(
-      `${tight.map((fit) => `${fit.between}: ${fit.says}`).join(" ")} Give more clearance.`,
-    );
+  const refusal = mechanismRefusal(m);
+  if (refusal) {
+    throw new DocumentError(refusal);
   }
   return keptMechanism(m);
 }

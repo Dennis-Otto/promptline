@@ -272,6 +272,7 @@ describe("the menu of the + of the tools", () => {
       "Barcode …",
       "Tortenstecker …",
       "Box mit Fingerzinken …",
+      "Scharnier, Riegel oder Schloss …",
       "Biegescharnier",
       "Puzzle",
       "Zahnrad",

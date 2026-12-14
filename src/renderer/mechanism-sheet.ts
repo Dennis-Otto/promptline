@@ -10,7 +10,7 @@ import {
   type Mechanism,
   type MechanismKind,
   mechanismDefaults,
-  mechanismProblem,
+  mechanismRefusal,
 } from "../shared/document/mechanism.ts";
 import {
   formatNumber,
@@ -54,10 +54,14 @@ const FIELDS: Record<MechanismKind, readonly Field[]> = {
   ],
 };
 
-/** What the sheet starts with: the thickness of the material, and the kerf of its layer if any. */
+/**
+ * What the sheet starts with: the thickness of the material, and the kerf of its layer
+ * if any; or the numbers of a hinge or a lock that it changes.
+ */
 export interface MechanismSheetStart {
   readonly thickness: number;
   readonly kerf?: number | undefined;
+  readonly mechanism?: Mechanism | undefined;
 }
 
 /** A field as HTML: its label, its input with its value or what empty means, its unit. */
@@ -105,6 +109,22 @@ export function mechanismSheetHtml(
     clearance: "0.2",
     kerf: start.kerf === undefined ? "" : formatMm(start.kerf),
   };
+  // The numbers of the kit that the sheet changes, those not given left to their default.
+  const own = start.mechanism as
+    | Readonly<Record<string, number | string | undefined>>
+    | undefined;
+  if (own?.kind === kind) {
+    for (const field of [...COMMON, ...FIELDS[kind]]) {
+      const value = own[field.name];
+      if (typeof value === "number") {
+        values[field.name] = formatMm(value);
+      } else if (typeof value === "string") {
+        values[field.name] = value;
+      } else if (field.empty) {
+        values[field.name] = "";
+      }
+    }
+  }
   const kinds = MECHANISM_KINDS.map(
     (each) =>
       `<option value="${each}"${each === kind ? " selected" : ""}>${escapeHtml(text(`mechanism.${each}`))}</option>`,
@@ -165,10 +185,11 @@ export function readMechanismSheet(
     numbers[field.name] = value;
   }
   const mechanism = numbers as unknown as Mechanism;
-  return mechanismProblem(mechanism) ?? keptMechanism(mechanism);
+  // What the chat refuses, the sheet refuses too: a web too thin, a fit too tight.
+  return mechanismRefusal(mechanism) ?? keptMechanism(mechanism);
 }
 
-/** The form of the sheet of a living hinge as HTML, in the language: the radius and the angle of its bend. */
+/** The form of the sheet of a living hinge as HTML, in the language: which way its line runs, the radius and the angle of its bend. */
 export function livingSheetHtml(
   locale: Locale = "en",
   start: { readonly thickness: number } = { thickness: 3 },
@@ -177,8 +198,15 @@ export function livingSheetHtml(
   const field = (name: "radius" | "angle", value: number, unit: string) =>
     `<label class="setting"><span>${escapeHtml(text(`living.${name}`))}</span>` +
     `<span class="with-unit"><input name="${name}" value="${escapeHtml(formatNumber(locale, formatMm(value)))}" inputmode="decimal" autocomplete="off"><span class="unit">${unit}</span></span></label>`;
+  const lines = (["down", "across"] as const)
+    .map(
+      (line) =>
+        `<option value="${line}">${escapeHtml(text(`living.${line}`))}</option>`,
+    )
+    .join("");
   return (
-    `<div class="settings-group">${field("radius", Math.max(10, start.thickness), "mm")}${field("angle", 90, "°")}` +
+    `<div class="settings-group"><label class="setting"><span>${escapeHtml(text("living.line"))}</span><select name="line">${lines}</select></label>` +
+    `${field("radius", Math.max(10, start.thickness), "mm")}${field("angle", 90, "°")}` +
     `<input type="hidden" name="thickness" value="${escapeHtml(formatMm(start.thickness))}"></div>` +
     `<p class="hint">${escapeHtml(text("living.hint", { thickness: formatNumber(locale, formatMm(start.thickness)) }))}</p>` +
     '<p class="refusal" hidden></p>' +
@@ -191,7 +219,7 @@ export function livingSheetHtml(
 export function readLivingSheet(
   values: Readonly<Record<string, string | boolean>>,
   locale: Locale = "en",
-): { radius: number; angle: number } | string {
+): { radius: number; angle: number; line: "down" | "across" } | string {
   const text = textOf(locale);
   const radius = parseMm(String(values.radius ?? ""));
   if (radius === null || radius <= 0) {
@@ -208,5 +236,5 @@ export function readLivingSheet(
       thickness: formatNumber(locale, formatMm(thickness)),
     });
   }
-  return { radius, angle };
+  return { radius, angle, line: values.line === "across" ? "across" : "down" };
 }

@@ -640,14 +640,35 @@ describe("a mechanism on the canvas", () => {
     );
     assert.deepEqual(now[0]?.transform, [1, 0, 0, 1, 100, 200]);
     assert.equal(now[4]?.style.stroke, "#e03131");
-    // More parts again: new paths at the end of the layer.
-    const more = mechanismRebuild(after, edit.group, { ...LOCK, code: "1234" });
-    const grown = members(
-      applyAll(after, more.operations).document,
-      edit.group,
-    );
+    // More parts again: new paths right after the last part of the kit, before what
+    // was drawn after it, so that the kit keeps the order of its parts.
+    const drawnAfter = applyAll(after, [
+      {
+        type: "add-object",
+        layer: "cut",
+        index: after.layers[0]?.objects.length ?? 0,
+        object: {
+          id: "later",
+          kind: "rect",
+          name: "Later",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: "cut",
+          width: 5,
+          height: 5,
+          cornerRadius: 0,
+        },
+      },
+    ]).document;
+    const more = mechanismRebuild(drawnAfter, edit.group, {
+      ...LOCK,
+      code: "1234",
+    });
+    const grownDocument = applyAll(drawnAfter, more.operations).document;
+    const grown = members(grownDocument, edit.group);
     assert.equal(grown.length, 4 * 2 + 5 + 4);
     assert.equal(grown.at(-1)?.name, "Lock 1 bar");
+    assert.equal(grownDocument.layers[0]?.objects.at(-1), "later");
   });
 
   it("refuses to draw again a group without a mechanism or its parts, or numbers that make none", () => {

@@ -121,7 +121,7 @@ describe("the hinges and locks for the chat", () => {
     assert.throws(
       () =>
         call("add_mechanism", { kind: "latch", thickness: 3, clearance: 0 }),
-      /tight.*Give more clearance/,
+      /tight.*Give it more play/,
     );
     call("add_mechanism", { kind: "latch", thickness: 3 });
     assert.throws(

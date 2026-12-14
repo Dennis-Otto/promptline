@@ -335,6 +335,22 @@ export function mechanismProblem(raw: unknown): string | null {
       : lockProblem(m);
 }
 
+/**
+ * Why numbers make no mechanism that moves, in sentences, as the window and the chat
+ * refuse them alike: a web thinner than the material keeps, or a part that turns or
+ * slides with too little play to move; null for a kit that works.
+ */
+export function mechanismRefusal(m: Mechanism): string | null {
+  const problem = mechanismProblem(m);
+  if (problem) {
+    return problem;
+  }
+  const tight = mechanismFits(m).filter((fit) => fit.verdict === "tight");
+  return tight.length > 0
+    ? `${tight.map((fit) => `${fit.between}: ${fit.says}`).join(" ")} Give it more play.`
+    : null;
+}
+
 /** The numbers of a mechanism as its group keeps them: those of its kind, without those not given. */
 export function keptMechanism(m: Mechanism): Mechanism {
   const keys: Record<MechanismKind, readonly string[]> = {
@@ -1086,6 +1102,9 @@ export function mechanismRebuild(
     patch: { mechanism: keptMechanism(m) },
   });
   const paths = pathsOf(kit, kept.name, laidOut(kit, start[4], start[5]));
+  // New parts come right after the last part of the kit, so that the kit keeps the
+  // order of its parts, which the assembly reads.
+  let previous = (members.at(-1) as { id: Id }).id;
   paths.forEach((path, at) => {
     const member = members[at];
     if (member) {
@@ -1094,12 +1113,14 @@ export function mechanismRebuild(
       const target = running.layers.find(
         (each) => each.id === first.layer,
       ) as Layer;
+      const id = newId(running, "path");
       run({
         type: "add-object",
         layer: first.layer,
-        index: target.objects.length,
-        object: { id: newId(running, "path"), kind: "path", group, ...path },
+        index: target.objects.indexOf(previous) + 1,
+        object: { id, kind: "path", group, ...path },
       });
+      previous = id;
     }
   });
   for (const member of members.slice(paths.length)) {
