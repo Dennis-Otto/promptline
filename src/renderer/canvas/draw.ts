@@ -157,14 +157,16 @@ function gradientPaint(
   return result;
 }
 
-/** The pictures that CanvasKit decoded, by their data, the newest last. */
+/** The pictures that CanvasKit decoded, by their data, the one drawn last last. */
 const pictures = new Map<string, KitImage | null>();
 /** The most pictures that stay decoded. */
 export const PICTURES = 16;
 
 /**
  * Draws a picture into its box, decoded once and kept for the next drawing; false for
- * data that CanvasKit can't decode.
+ * data that CanvasKit can't decode. The picture drawn longest ago goes first, so that
+ * the parts of the bed photo that the pictures for the chat draw, each a picture of its
+ * own, don't push out the photo that the canvas draws every time.
  */
 function drawPicture(
   kit: Kit,
@@ -190,6 +192,9 @@ function drawPicture(
       decoded?.delete();
       pictures.delete(oldest);
     }
+  } else {
+    pictures.delete(picture.src);
+    pictures.set(picture.src, image);
   }
   if (!image) {
     return false;

@@ -192,7 +192,7 @@ A finding that a file or a template brought is marked as such (`source`), and th
 
 - **Where:** the artboard; some objects or groups alone (`ids`); with `zoom`, only their box with a small margin, at the full size of the picture; or a region in mm (`region`), such as 30 mm around a place of the check, at up to 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How** (`mode`): as the window draws it (`drawing`); as the hairlines of the outlines in the colour of their process, without fills, so that holes and the openings of letters show as the laser follows them (`outline`: cut red, score blue, engrave black, a picture grey, no process light grey); over the photo of the bed, which `capture_bed` takes (`material`); or as it looks burnt into its material (`as-lasered`).
-- **Time:** the window has half a minute for a picture, as one over a large photo of the bed takes it seconds and pictures asked at once wait for each other. Where it is still busy, such as with a 3D view, the error tells the agent to ask again itself in a moment, one picture at a time, and never to ask the user to free the window.
+- **Time:** the window gets only the part of the photo of the bed that a picture shows, no finer than the picture shows it, and none for a picture without the bed, so that a large photo no longer goes to it whole with each picture; it has half a minute for a picture, as pictures asked at once wait for each other. Where it is still busy, such as with a 3D view, the error tells the agent to ask again itself in a moment, one picture at a time, and never to ask the user to free the window.
 
 ### Raster engraving
 

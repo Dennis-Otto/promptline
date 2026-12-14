@@ -5722,6 +5722,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await pictureOnPartSteps(page, app);
   await reviewSteps(page);
   await previewSteps(page);
+  await previewPhotoSteps(page);
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
@@ -8033,6 +8034,139 @@ async function previewSteps(page) {
       `render_preview of a region: ${JSON.stringify({ size, words, red })}.`,
     );
   }
+  await clearProbes(page, layers);
+}
+
+/**
+ * The drawing over a large photo of the bed, as the agent looks at it: the photo of the
+ * overview camera, 782 × 360 mm at 4 pixels per mm with a blue square of 10 mm at 100,
+ * 100 mm, lies in render_preview of the mode material where it lies on the canvas, as
+ * the main process cuts out the part that each picture shows: up close at 10 pixels per
+ * mm, the square's edges within half a mm, and at 1 pixel per mm, made smaller.
+ */
+async function previewPhotoSteps(page) {
+  const layers = await probeLayers(page);
+  const bed = await page.evaluate(
+    async (operation) => {
+      const shown = await window.app.document();
+      const canvas = document.createElement("canvas");
+      canvas.width = 3128;
+      canvas.height = 1440;
+      const context = canvas.getContext("2d");
+      // Wood with noise, so that the photo is as large as one of the camera.
+      const wood = context.createImageData(canvas.width, canvas.height);
+      for (let at = 0; at < wood.data.length; at += 4) {
+        const noise = (Math.imul(at, 2654435761) >>> 24) / 16 - 8;
+        wood.data.set([180 + noise, 140 + noise, 100 + noise, 255], at);
+      }
+      context.putImageData(wood, 0, 0);
+      context.fillStyle = "#0000ff";
+      context.fillRect((92 + 100) * 4, (13 + 100) * 4, 40, 40);
+      const refused = await window.app.edit("Probe photo", [
+        operation,
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src: canvas.toDataURL("image/jpeg", 0.85),
+              x: -92,
+              y: -13,
+              width: 782,
+              height: 360,
+              taken: new Date().toISOString(),
+              camera: "far",
+              thickness: 3,
+            },
+          },
+        },
+      ]);
+      return { before: shown.bed ?? null, refused };
+    },
+    probeRect("probe-photo", "Probe photo", layers.cut, 300, 150, 10, 10),
+  );
+  expect(!bed.refused, `The photo wasn't laid: ${bed.refused}.`);
+  const client = await mcpClient(page, "Photo preview walk");
+  if (client) {
+    const looks = [];
+    for (const [region, pixels] of [
+      [{ x: 90, y: 90, width: 30, height: 30 }, 300],
+      [{ x: 0, y: 0, width: 400, height: 200 }, 400],
+    ]) {
+      const preview = await client.callTool({
+        name: "render_preview",
+        arguments: { ids: ["probe-photo"], region, pixels, mode: "material" },
+      });
+      looks.push({
+        words: preview.content.find((each) => each.type === "text")?.text,
+        png: preview.content.find((each) => each.type === "image")?.data,
+      });
+    }
+    await client.close();
+    // Whether the pixels at places of each picture are the blue of the square.
+    const blue = await page.evaluate(
+      async ({ looks, places }) => {
+        const blueAt = async (png, spots) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return spots.map(([x, y]) => {
+            const [red, green, blue] = context.getImageData(x, y, 1, 1).data;
+            return blue > 150 && red < 100 && green < 100;
+          });
+        };
+        return [
+          await blueAt(looks[0].png, places[0]),
+          await blueAt(looks[1].png, places[1]),
+        ];
+      },
+      {
+        looks,
+        // Inside the square and half a mm beside each edge, up close; then at its
+        // middle and beside it.
+        places: [
+          [
+            [150, 150],
+            [104, 150],
+            [96, 150],
+            [196, 150],
+            [204, 150],
+            [150, 104],
+            [150, 96],
+            [150, 196],
+            [150, 204],
+          ],
+          [
+            [105, 105],
+            [97, 105],
+            [113, 105],
+            [105, 97],
+            [105, 113],
+          ],
+        ],
+      },
+    );
+    expect(
+      looks[0].words ===
+        "The region from 90, 90 mm of 30 × 30 mm at 254 dpi, 10 pixels per mm, only probe-photo, as material." &&
+        blue[0].join() === "true,true,false,true,false,true,false,true,false" &&
+        blue[1].join() === "true,false,false,false,false",
+      `render_preview over the photo of the bed: ${JSON.stringify({ words: looks.map((each) => each.words), blue })}.`,
+    );
+  }
+  await page.evaluate(
+    (before) =>
+      window.app.edit("Take the probe photo away", [
+        { type: "set-bed", bed: before },
+      ]),
+    bed.before,
+  );
   await clearProbes(page, layers);
 }
 

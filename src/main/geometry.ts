@@ -80,9 +80,8 @@ export type AskPicture = (
 ) => Promise<Uint8Array | Unavailable>;
 
 /**
- * How long the page has to draw a picture, in milliseconds: one as it looks made in its
- * material over a large photo of the bed takes it up to ten seconds, and pictures asked
- * at once wait for each other.
+ * How long the page has to draw a picture, in milliseconds: pictures asked at once wait
+ * for each other, and a large one, such as one for the export, takes it seconds.
  */
 export const PICTURE_TIMEOUT = 30_000;
 

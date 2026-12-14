@@ -221,6 +221,11 @@ import { photoOf } from "./phone/server.ts";
 import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { PictureJobs } from "./picture-jobs.ts";
 import {
+  type PhotoCodec,
+  photoTrimmer,
+  trimmedPictures,
+} from "./picture-photo.ts";
+import {
   chatPictures,
   keyPictures,
   type PictureHost,
@@ -305,8 +310,11 @@ export type ElectronApi = Pick<
   | "shell"
 > & {
   autoUpdater: Updater;
-  /** The codec of pictures, which makes the small pictures of the chat for the phone; none in the tests. */
-  nativeImage?: PictureCodec;
+  /**
+   * The codec of pictures, which makes the small pictures of the chat for the phone and
+   * cuts the photo of the bed to what a picture of the window shows; none in the tests.
+   */
+  nativeImage?: PictureCodec & PhotoCodec;
 };
 
 export interface AppPaths {
@@ -1254,8 +1262,12 @@ export function startApp(
     );
     // The window that answers what only it computes: the first, while there is one.
     const pageWindow = () => BrowserWindow.getAllWindows()[0] ?? null;
-    // The picture of the artboard that the window draws, for the chat and the export.
-    const askPicture = pagePicture(ipcMain, pageWindow);
+    // The picture of the artboard that the window draws, for the chat and the export,
+    // sent with no more of the photo of the bed than it shows.
+    const askPicture = trimmedPictures(
+      pagePicture(ipcMain, pageWindow),
+      photoTrimmer(electron.nativeImage),
+    );
     // The geometry that only the window computes, for the chat and for the export.
     const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.

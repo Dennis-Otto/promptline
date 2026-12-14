@@ -111,7 +111,7 @@ describe("the geometry of the window", () => {
     assert.ok(GEOMETRY_TIMEOUT > PAGE_TIMEOUT);
   });
 
-  it("gives the window half a minute for a picture, as one over a large photo of the bed takes seconds", async () => {
+  it("gives the window half a minute for a picture, as pictures asked at once wait for each other", async () => {
     assert.equal(PICTURE_TIMEOUT, 30_000);
     assert.ok(PICTURE_TIMEOUT > PAGE_TIMEOUT);
     const silent = fakePage();
