@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.29.0](https://github.com/Dennis-Otto/promptline/compare/v1.28.0...v1.29.0) (2026-12-14)
+
+
+### Features
+
+* generated pictures keep 500 PPI of their size, made again from the picture as it came ([#473](https://github.com/Dennis-Otto/promptline/issues/473)) ([70e99ca](https://github.com/Dennis-Otto/promptline/commit/70e99ca9cecf4978457682a324752ff13f17c7d8))
+* the inspector shows a picture's PPI and brings a photo to 500 PPI ([#473](https://github.com/Dennis-Otto/promptline/issues/473)) ([70e99ca](https://github.com/Dennis-Otto/promptline/commit/70e99ca9cecf4978457682a324752ff13f17c7d8))
+
 ## [1.28.0](https://github.com/Dennis-Otto/promptline/compare/v1.27.0...v1.28.0) (2026-12-14)
 
 ### Features
