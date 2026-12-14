@@ -4,7 +4,8 @@
  * holds it, and else a picture by its data URL, such as one chosen in a chat of
  * before. A PDF of the chat also opens in the program of the system. docs/mcp.md
  */
-import { statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ElectronApi } from "./app.ts";
 
@@ -117,4 +118,19 @@ export function fileMade(
   } catch {
     return null;
   }
+}
+
+/**
+ * A file that the agent made for the user to download from the chat, such as an export
+ * as PNG, in a folder of its own that only the user may read: its file and its size.
+ */
+export function keptDownload(
+  bytes: Uint8Array,
+  name: string,
+  folder = tmpdir(),
+): { readonly file: string; readonly size: number } {
+  const own = mkdtempSync(path.join(folder, "promptline-export-"));
+  const file = path.join(own, path.basename(name));
+  writeFileSync(file, bytes, { mode: 0o600 });
+  return { file, size: bytes.length };
 }

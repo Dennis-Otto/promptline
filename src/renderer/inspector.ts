@@ -160,99 +160,102 @@ import {
   transformEdit,
 } from "./tools/transform.ts";
 
-export type FieldKey =
-  | "x"
-  | "y"
-  | "width"
-  | "height"
-  | "roundDiameter"
-  | "cornerRadius"
-  | "fill"
-  | "stroke"
-  | "strokeWidth"
-  | "rotation"
-  | "pointX"
-  | "pointY"
-  | "text"
-  | "fontSize"
-  | "capHeight"
-  | "letterSpacing"
-  | "lineHeight"
-  | "arc"
-  | "tabs"
-  | "tabWidth"
-  | "threshold"
-  | "brightness"
-  | "contrast"
-  | "gamma"
-  | "sharpen"
-  | "linesPerMm"
-  | "cell"
-  | "sides"
-  | "points"
-  | "radius"
-  | "outer"
-  | "inner"
-  | "slit"
-  | "bridge"
-  | "spacing"
-  | "teeth"
-  | "module"
-  | "bore"
-  | "material"
-  | "slots"
-  | "slotStep"
-  | "slotDepth"
-  | "boardLength"
-  | "boardBreadth"
-  | "tails"
-  | "tailDepth"
-  | "tailAngle"
-  | "screw"
-  | "screwLength"
-  | "nut"
-  | "nutThickness"
-  | "nutAt"
-  | "tagLength"
-  | "tagBreadth"
-  | "tagCorner"
-  | "hole"
-  | "diameter"
-  | "scallops"
-  | "slotLength"
-  | "slotWidth"
-  | "columns"
-  | "rows"
-  | "knob"
-  | "seed"
-  | "frame"
-  | "boxWidth"
-  | "depth"
-  | "boxHeight"
-  | "thickness"
-  | "finger"
-  | "kerf"
-  | "foldLength"
-  | "foldWidth"
-  | "foldHeight"
-  | "board"
-  | "glueFlap"
-  | "cardWidth"
-  | "cardHeight"
-  | "artboardWidth"
-  | "artboardHeight"
-  | "cupTop"
-  | "cupBottom"
-  | "cupHandle"
-  | "machineName"
-  | "machineFinest"
-  | "machineLines"
-  | "topperText"
-  | "topperHeight"
-  | "stakes"
-  | "stakeLength"
-  | "stakeWidth"
-  | "point";
+/** The fields of the inspector, by what they change. */
+export const FIELD_KEYS = [
+  "x",
+  "y",
+  "width",
+  "height",
+  "roundDiameter",
+  "cornerRadius",
+  "fill",
+  "stroke",
+  "strokeWidth",
+  "rotation",
+  "pointX",
+  "pointY",
+  "text",
+  "fontSize",
+  "capHeight",
+  "letterSpacing",
+  "lineHeight",
+  "arc",
+  "tabs",
+  "tabWidth",
+  "threshold",
+  "brightness",
+  "contrast",
+  "gamma",
+  "sharpen",
+  "linesPerMm",
+  "cell",
+  "sides",
+  "points",
+  "radius",
+  "outer",
+  "inner",
+  "slit",
+  "bridge",
+  "spacing",
+  "teeth",
+  "module",
+  "bore",
+  "material",
+  "slots",
+  "slotStep",
+  "slotDepth",
+  "boardLength",
+  "boardBreadth",
+  "tails",
+  "tailDepth",
+  "tailAngle",
+  "screw",
+  "screwLength",
+  "nut",
+  "nutThickness",
+  "nutAt",
+  "tagLength",
+  "tagBreadth",
+  "tagCorner",
+  "hole",
+  "diameter",
+  "scallops",
+  "slotLength",
+  "slotWidth",
+  "columns",
+  "rows",
+  "knob",
+  "seed",
+  "frame",
+  "boxWidth",
+  "depth",
+  "boxHeight",
+  "thickness",
+  "finger",
+  "kerf",
+  "foldLength",
+  "foldWidth",
+  "foldHeight",
+  "board",
+  "glueFlap",
+  "cardWidth",
+  "cardHeight",
+  "artboardWidth",
+  "artboardHeight",
+  "cupTop",
+  "cupBottom",
+  "cupHandle",
+  "machineName",
+  "machineFinest",
+  "machineLines",
+  "topperText",
+  "topperHeight",
+  "stakes",
+  "stakeLength",
+  "stakeWidth",
+  "point",
+] as const;
+export type FieldKey = (typeof FIELD_KEYS)[number];
 
 export interface Field {
   readonly key: FieldKey;

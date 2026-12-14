@@ -7,6 +7,17 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.26.0](https://github.com/Dennis-Otto/promptline/compare/v1.25.0...v1.26.0) (2026-12-13)
+
+### Features
+
+- **The chat sees and changes the view.** The agent of the chat now reads what the window shows: the selected objects, the plate, the zoom and the part of the canvas in sight, and the switches of the status bar. It zooms, fits objects into the view, selects objects and turns the grid, snapping, the outline view and the material preview on or off, as your clicks do, so you watch it happen. What a click can't do, the agent can't either: it can't select an object on a hidden or locked layer.
+- **More of the window for the chat.** The agent now duplicates objects and puts them on another layer, brings them to the front or sends them back, copies a layer with its objects, changes the numbers of a polygon, star or living hinge, exports only some objects or saves the export where you choose, saves the project, keeps the artboard as a machine of your own, forgets the measured heights of the bed and deletes an example photo of a material.
+- **Place on the material from the chat.** The agent now lays the design, or single parts, onto the material that the photo of the bed found, as Place on Material does: onto the largest piece, or onto a piece it names, one part per piece. It learns the angle each piece lies at.
+- **Files from the chat.** Ask the agent for a PNG, an SVG or a DXF, of the whole drawing or of some objects, and the chat shows the file on a card with Download. A PNG of objects is cut to their box.
+- **One plate, or one part, at a time.** The agent now nests onto one plate and leaves the others as they are, and opens only some parts of a plate in xTool Studio. Opening the same design again opens its file again, as xTool Studio left it, instead of a new copy each time. Every tool that takes objects now also takes a layer for all of its objects.
+- **Kept so by a test.** A test now reads every action of the window, from the menus, the shortcuts, the buttons, the sheets and the inspector, and fails when one has no tool for the agent and no reason why it needs none, such as a dialog that only you answer.
+
 ## [1.25.0](https://github.com/Dennis-Otto/promptline/compare/v1.24.1...v1.25.0) (2026-12-13)
 
 ### Features

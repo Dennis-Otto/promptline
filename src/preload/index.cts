@@ -296,6 +296,12 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerGeometry: (id: number, answer: unknown): void =>
         ipcRenderer.send("geometry-answer", id, answer),
+    // The view of the window that the agent reads and sets, as the user's clicks do.
+    onAgentView: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("agent-view", (_event, asked) => listener(asked));
+    },
+    answerAgentView: (id: number, answer: unknown): void =>
+        ipcRenderer.send("agent-view-answer", id, answer),
     // The picture of the artboard that the export asks for, which the page draws.
     onPicture: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("picture", (_event, asked) => listener(asked));

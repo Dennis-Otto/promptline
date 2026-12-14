@@ -74,6 +74,7 @@ import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
+import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
@@ -409,6 +410,12 @@ export interface AppApi {
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
   answerGeometry(id: number, answer: GeometryAnswer): void;
+  /** Calls the listener with each ask of the agent of the view of the window. */
+  onAgentView(
+    listener: (asked: WindowAsk & { readonly id: number }) => void,
+  ): void;
+  /** Answers it with how the view stands then, or with why the page can't. */
+  answerAgentView(id: number, answer: WindowView | string): void;
   /** Calls the listener with each picture of the artboard that the export asks for. */
   onPicture(listener: (asked: AskedPicture) => void): void;
   /** Answers with the picture as PNG, or with why the page couldn't draw it. */
