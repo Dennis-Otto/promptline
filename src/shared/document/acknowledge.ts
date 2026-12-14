@@ -3,12 +3,14 @@
  * stand, which the check then no longer lists, and those that came with a file or a
  * template as it was put in, which the check lists as such and the chat never gives
  * the agent back by itself. Both are kept in the document by the keys of check.ts, so
- * that they hold in the project file and an undo takes them back.
+ * that they hold in the project file and an undo takes them back; a finding let stand
+ * also by its place, so that it stays let stand where a tool draws its objects anew.
  */
 
-import { checkReport, type Finding, sourceKeys } from "./check.ts";
+import { checkReport, type Finding, samePlace, sourceKeys } from "./check.ts";
 import type { Machine } from "./machines.ts";
 import {
+  type AcceptedPlace,
   type CheckMarks,
   type Document,
   type Id,
@@ -33,11 +35,11 @@ function kept(document: Document, keys: readonly string[]): string[] {
     .slice(-MAX_CHECK_MARKS);
 }
 
-/** The marks with a list of keys in place of another, without the lists that are empty. */
+/** The marks with a list in place of another, without the lists that are empty. */
 function marked(
   marks: CheckMarks,
   list: keyof CheckMarks,
-  keys: readonly string[],
+  keys: readonly string[] | readonly AcceptedPlace[],
 ): CheckMarks | null {
   const { [list]: _old, ...rest } = marks;
   const made = keys.length > 0 ? { ...rest, [list]: keys } : rest;
@@ -53,19 +55,46 @@ export function keysOf(findings: readonly Finding[]): string[] {
   ];
 }
 
+/** The places of the findings of some keys, by their kinds, where the findings name one. */
+function placesOf(
+  findings: readonly Finding[],
+  keys: readonly string[],
+): AcceptedPlace[] {
+  return findings.flatMap((finding) =>
+    finding.places.flatMap((place) =>
+      keys.includes(place.key) && place.x !== undefined && place.y !== undefined
+        ? [{ kind: finding.kind, x: place.x, y: place.y }]
+        : [],
+    ),
+  );
+}
+
 /**
- * The step that lets findings stand, by their keys: the check lists them no more, and
- * the chat gives them the agent no more. Null where they all stand already.
+ * The step that lets findings stand, by their keys and, where the findings of the check
+ * are given, by their places too: the check lists them no more, nor any of their kinds
+ * found again where they lie, as on a path drawn anew; and the chat gives them the agent
+ * no more. Null where they all stand already.
  */
 export function acknowledgeEdit(
   document: Document,
   keys: readonly string[],
+  findings: readonly Finding[] = [],
 ): { label: string; operations: Operation[] } | null {
   const before = document.check?.accepted ?? [];
   const fresh = keys.filter((key) => !before.includes(key));
   if (fresh.length === 0) {
     return null;
   }
+  const stood = document.check?.places ?? [];
+  const places = placesOf(findings, fresh).filter(
+    (place) =>
+      !stood.some((each) => samePlace(each, place.kind, [place.x, place.y])),
+  );
+  const accepted = marked(
+    document.check ?? {},
+    "accepted",
+    kept(document, [...before, ...fresh]),
+  );
   return {
     label:
       fresh.length === 1
@@ -74,36 +103,50 @@ export function acknowledgeEdit(
     operations: [
       {
         type: "set-check",
-        check: marked(
-          document.check ?? {},
-          "accepted",
-          kept(document, [...before, ...fresh]),
-        ),
+        check:
+          places.length > 0
+            ? marked(
+                accepted ?? {},
+                "places",
+                [...stood, ...places].slice(-MAX_CHECK_MARKS),
+              )
+            : accepted,
       },
     ],
   };
 }
 
 /**
- * The step that shows findings that were let stand again: those of the keys, or all of
- * them without keys. Null where none of them stands.
+ * The step that shows findings that were let stand again: those of the keys, with the
+ * places where the findings given that stand lie, or all of them without keys. Null
+ * where none of them stands.
  */
 export function restoreEdit(
   document: Document,
   keys?: readonly string[],
+  findings: readonly Finding[] = [],
 ): { label: string; operations: Operation[] } | null {
   const before = document.check?.accepted ?? [];
+  const stood = document.check?.places ?? [];
   const left = keys ? before.filter((key) => !keys.includes(key)) : [];
-  if (left.length === before.length) {
+  const gone = keys ? placesOf(findings, keys) : [];
+  const placesLeft = keys
+    ? stood.filter(
+        (place) =>
+          !gone.some((each) => samePlace(place, each.kind, [each.x, each.y])),
+      )
+    : [];
+  if (left.length === before.length && placesLeft.length === stood.length) {
     return null;
   }
+  // Where findings stand, the document has marks.
+  const accepted = marked(document.check as CheckMarks, "accepted", left);
   return {
     label: "Show findings again",
     operations: [
       {
         type: "set-check",
-        // Where findings stand, the document has marks.
-        check: marked(document.check as CheckMarks, "accepted", left),
+        check: accepted && marked(accepted, "places", placesLeft),
       },
     ],
   };

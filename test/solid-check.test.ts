@@ -965,6 +965,8 @@ describe("the words of a problem of a build", () => {
     "fit-inside": { kind: "fit-inside", part: "Lid", length: 6 },
     "below-floor": { kind: "below-floor", part: "Lid", length: 3 },
     floating: { kind: "floating", part: "Lid" },
+    "pin-tight": { kind: "pin-tight", part: "Disc", pin: "Axle", length: 0.6 },
+    "pin-loose": { kind: "pin-loose", part: "Disc", pin: "Axle", share: 64 },
     "mark-upside-down": {
       kind: "mark-upside-down",
       part: "Lid",

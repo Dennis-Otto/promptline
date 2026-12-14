@@ -54,3 +54,5 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0455](0455-a-pdf-comes-in-as-vectors-read-by-pdfjs-in-the-main-process-each-page-on-a-plate.md) | A PDF comes in as vectors, read by pdf.js in the main process, each page on a plate | accepted |
 | [0457](0457-drafts-come-side-by-side-one-spot-changes-alone-and-a-project-keeps-one-style.md) | Drafts come side by side, one spot changes alone, a project keeps one style, and a picture is cut to its part | accepted |
 | [0473](0473-generated-pictures-keep-500-ppi-made-again-from-the-picture-as-it-came.md) | Generated pictures keep 500 PPI of their size, made again from the picture as it came | accepted |
+| [0476](0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md) | Each plate is made on a machine of its own, and turns over for its back in two jobs | accepted |
+| [0483](0483-print-is-cut-around-where-it-lies-on-the-x1s-photo-and-the-o1s-scan.md) | Print is cut around where it lies, on the X1's photo and on the O1's scan, by the rules of the C1's scan | accepted |

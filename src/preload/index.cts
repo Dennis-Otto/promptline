@@ -373,6 +373,7 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("laser-cancel-mosaic"),
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
+        cutPrint: (): Promise<unknown> => ipcRenderer.invoke("laser-cut-print"),
         // The main process asks the user first, as the head may move.
         measure: (points: unknown): Promise<unknown> =>
             ipcRenderer.invoke("laser-measure", points),
@@ -438,6 +439,7 @@ contextBridge.exposeInMainWorld("app", {
         forget: (): Promise<unknown> => ipcRenderer.invoke("printer-forget"),
         board: (): Promise<unknown> => ipcRenderer.invoke("printer-board"),
         scan: (): Promise<unknown> => ipcRenderer.invoke("printer-scan"),
+        cut: (): Promise<unknown> => ipcRenderer.invoke("printer-cut"),
     },
     onPrinterButton: (listener: () => void): void => {
         ipcRenderer.on("printer-button", () => listener());

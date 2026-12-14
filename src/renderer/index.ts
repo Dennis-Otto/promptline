@@ -12397,7 +12397,7 @@ checkList.addEventListener("click", (event) => {
   const accept = target.closest<HTMLElement>("[data-accept]");
   const standing = accept && findings[Number(accept.dataset.accept)];
   if (standing) {
-    void commit(acknowledgeEdit(shown, findingKeys([standing])));
+    void commit(acknowledgeEdit(shown, findingKeys([standing]), [standing]));
     return;
   }
   const button = target.closest<HTMLElement>("[data-finding]");
@@ -15441,6 +15441,24 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (action === "cut-print") {
+    // The cut lines around the print on the photo of the X1's bed under the drawing.
+    void laserCall(
+      "laser.cuttingPrint",
+      () => window.app.laser.cutPrint(),
+      (cut) => cutText(cut, locale, "x1"),
+    );
+  } else if (action === "board-cut") {
+    // The scan of the O1's board with its cut lines: the view shows all of the board.
+    void laserCall(
+      "laser.cutting",
+      () => window.app.printer.cut(),
+      (cut) => cutText(cut, locale, "o1"),
+    ).then((cut) => {
+      if (cut) {
+        fitArtboard();
+      }
+    });
   } else if (action === "board-scan") {
     // The scan of the O1's board from xTool Studio: the view shows all of the board.
     void laserCall(
@@ -16145,9 +16163,34 @@ function peelNames(): PeelNames {
   };
 }
 
+/** How long the page shows what a build in SolidCraft did, in ms. */
+const BUILT_SHOWN = 8_000;
+let builtShown: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Shows above the canvas for a while what a build in SolidCraft did, such as "Rebuilt 1
+ * part, kept 3 as built.", which a screen reader says too.
+ */
+function showBuilt(words: string) {
+  let bar = document.querySelector<HTMLElement>("#solid-built");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "solid-built";
+    bar.setAttribute("role", "status");
+    canvas.parentElement?.append(bar);
+  }
+  const shown = bar;
+  shown.textContent = words;
+  shown.hidden = false;
+  clearTimeout(builtShown);
+  builtShown = setTimeout(() => {
+    shown.hidden = true;
+  }, BUILT_SHOWN);
+}
+
 /**
  * The design built in 3D in SolidCraft's window, which the user watches there; the page
- * says only what went wrong: SolidCraft missing, refusing the design, or parts of it.
+ * says what it built, how many parts anew and how many kept as the last build made them,
+ * and what went wrong: SolidCraft missing, refusing the design, or parts of it.
  */
 async function buildInSolidcraft() {
   const built = await window.app.solidcraft();
@@ -16162,7 +16205,10 @@ async function buildInSolidcraft() {
         ? text("solidcraft.missingDetail")
         : built.detail,
     );
-  } else if (built.refused.length > 0 || built.problems.length > 0) {
+    return;
+  }
+  showBuilt(built.summary);
+  if (built.refused.length > 0 || built.problems.length > 0) {
     tell(
       text(
         built.refused.length > 0 ? "solidcraft.failed" : "solidcraft.checked",

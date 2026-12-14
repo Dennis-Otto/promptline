@@ -17,6 +17,9 @@ import { boxDocument } from "./solidcraft-fakes.ts";
 /** What a build gave, as SolidCraft built the box with Lid refused. */
 const BUILT: BuildResult = {
   parts: 2,
+  rebuilt: 0,
+  kept: 2,
+  incremental: true,
   thickness: 3,
   assembled: true,
   file: "/projects/Box.sc",
@@ -62,11 +65,15 @@ function handled(build: SolidcraftHost["build"], saved = true) {
 }
 
 describe("the build in SolidCraft from the menu File", () => {
-  it("builds the design of the tab that shows, and says what it built in the window's language", async () => {
+  it("builds the design of the tab that shows, and says what it built, anew and kept, in the window's language", async () => {
     const { run, given, project, library } = handled(async () => BUILT);
     assert.deepEqual(await run(), {
       ok: true,
       parts: 2,
+      rebuilt: 0,
+      kept: 2,
+      incremental: true,
+      summary: "0 Teile neu gebaut, 2 unverändert übernommen.",
       assembled: true,
       file: "/projects/Box.sc",
       refused: ["Lid"],

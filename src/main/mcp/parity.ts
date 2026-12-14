@@ -817,6 +817,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:capture-mosaic": ["capture_detail_photo"],
   "laser:cross": ["add_test_cross"],
   "laser:cut-scan": ["cut_scan"],
+  "laser:cut-print": ["cut_scan"],
+  "laser:board-cut": ["cut_scan"],
   "laser:free": ["set_material_zone"],
   "laser:live": ["live_view"],
   "laser:on-material": ["capture_bed", "place_on_material", "open_in_xtool"],
