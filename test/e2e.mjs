@@ -5775,6 +5775,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await pdfSteps(page, app);
   await xcsChatSteps(page, app);
   await webpSteps(page, app);
+  await agentGapsSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
@@ -9664,6 +9665,199 @@ async function bedSteps(page, app) {
 }
 
 /**
+ * The gaps that the logs of the chat agent showed, walked as the agent and the user go:
+ * a text centred in the free space of a lid, beside its slot, and one at its top left
+ * with a margin; an icon on a plate by x and y from the plate's corner; the document
+ * read in pages that stay short. In the window, a subtraction keeps the name and the
+ * group of the lid, and a delete of all of a group takes the group away, which undo
+ * brings back.
+ */
+async function agentGapsSteps(page, app) {
+  const client = await mcpClient(page, "e2e-agent-gaps");
+  if (!client) {
+    return;
+  }
+  const objectCount = async () =>
+    Object.keys((await page.evaluate(() => window.app.document())).objects)
+      .length;
+  const before = await objectCount();
+  try {
+    const { artboard, layers } = await callTool(client, "get_document", {
+      summary: true,
+    });
+    const cut =
+      layers.find((layer) => layer.process === "cut" && !layer.locked)?.id ??
+      (await callTool(client, "add_layer", { name: "E2E Cut", process: "cut" }))
+        .id;
+    const lid = {
+      x: artboard.width - 140,
+      y: artboard.height - 80,
+      width: 120,
+      height: 60,
+    };
+    const made = [];
+    made.push(
+      (
+        await callTool(client, "add_shape", {
+          kind: "rect",
+          ...lid,
+          name: "E2E Deckel",
+          layer: cut,
+        })
+      ).id,
+    );
+    made.push(
+      (
+        await callTool(client, "add_shape", {
+          kind: "rect",
+          x: lid.x + 10,
+          y: lid.y + 10,
+          width: 10,
+          height: 40,
+          name: "E2E Slot",
+          layer: cut,
+        })
+      ).id,
+    );
+    // "Write Mia centred in the free space of the lid."
+    const centred = await callTool(client, "add_text", {
+      text: "Mia",
+      in: "E2E Deckel",
+      fontSize: 8,
+    });
+    const box = centred.box;
+    expect(
+      centred.placed?.in === "E2E Deckel" &&
+        box.x >= lid.x + 10 + 10 + 2 - 0.5 &&
+        box.x + box.width <= lid.x + lid.width - 2 + 0.5 &&
+        box.y >= lid.y + 2 - 0.5 &&
+        box.y + box.height <= lid.y + lid.height - 2 + 0.5,
+      `add_text in the lid placed ${JSON.stringify(centred)} in ${JSON.stringify(lid)}.`,
+    );
+    // "And an A at its top left, 5 mm from the edge."
+    const corner = await callTool(client, "add_text", {
+      text: "A",
+      in: "E2E Deckel",
+      anchor: "top-left",
+      margin: 5,
+      fontSize: 5,
+    });
+    expect(
+      Math.abs(corner.box.y - (lid.y + 5)) < 1 &&
+        corner.box.x >= lid.x + 5 - 0.01 &&
+        corner.box.x < lid.x + 30,
+      `add_text at the top left placed ${JSON.stringify(corner.box)} in ${JSON.stringify(lid)}.`,
+    );
+    // An icon on plate 1, 10 mm from its corner, as list_parts gives places.
+    const icon = await callTool(client, "add_icon", {
+      icon: "heart",
+      plate: 1,
+      x: 10,
+      y: 12,
+      size: 10,
+    });
+    expect(
+      icon.plate === 1 &&
+        icon.box.x >= 10 - 0.01 &&
+        icon.box.x < 12 &&
+        icon.box.y >= 12 - 0.01 &&
+        icon.box.y < 14,
+      `add_icon on plate 1 answered ${JSON.stringify(icon)}.`,
+    );
+    // The canvas draws them.
+    await page.waitForFunction(
+      (n) => Number(document.querySelector("#canvas").dataset.objects) >= n,
+      before + 5,
+      { timeout: 10_000 },
+    );
+    // Every property of every object, in pages that stay short.
+    const read = await client.callTool({
+      name: "get_document",
+      arguments: { detail: true },
+    });
+    const text = read.content.find((each) => each.type === "text")?.text ?? "";
+    const page1 = JSON.parse(text);
+    expect(
+      !read.isError &&
+        text.length < 21_000 &&
+        page1.objects.length > 0 &&
+        (page1.next !== undefined || page1.total === page1.objects.length),
+      `get_document with detail answered ${text.length} characters: ${text.slice(0, 200)}.`,
+    );
+    await callTool(client, "remove_objects", {
+      ids: [centred.id, corner.id, icon.id],
+    });
+    // In the window: the lid less its slot keeps its name and its group.
+    await callTool(client, "group_objects", { ids: made, name: "E2E Box" });
+    await callTool(client, "select_objects", { ids: made });
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        "menu-command",
+        "subtract",
+      ),
+    );
+    await page.waitForFunction(
+      (slot) => window.app.document().then((shown) => !shown.objects[slot]),
+      made[1],
+      { timeout: 10_000 },
+    );
+    const cutOut = await page.evaluate(async (id) => {
+      const shown = await window.app.document();
+      const object = shown.objects[id];
+      return {
+        kind: object?.kind,
+        name: object?.name,
+        group: shown.groups?.[object?.group]?.name,
+      };
+    }, made[0]);
+    expect(
+      cutOut.kind === "path" &&
+        cutOut.name === "E2E Deckel" &&
+        cutOut.group === "E2E Box",
+      `Subtract in the window left the lid as ${JSON.stringify(cutOut)}.`,
+    );
+    // A delete of all of the group takes the group away, and undo brings it back.
+    await callTool(client, "select_objects", { ids: ["E2E Box"] });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Delete");
+    const groupNamed = (name) =>
+      page.evaluate(
+        async (wanted) =>
+          Object.values((await window.app.document()).groups ?? {}).some(
+            (group) => group.name === wanted,
+          ),
+        name,
+      );
+    await page.waitForFunction(
+      (id) => window.app.document().then((shown) => !shown.objects[id]),
+      made[0],
+      { timeout: 5_000 },
+    );
+    expect(
+      !(await groupNamed("E2E Box")),
+      "Deleting all of a group in the window left the group.",
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      (id) => window.app.document().then((shown) => Boolean(shown.objects[id])),
+      made[0],
+      { timeout: 5_000 },
+    );
+    expect(
+      await groupNamed("E2E Box"),
+      "Undo of the delete didn't bring the group back.",
+    );
+    await callTool(client, "remove_objects", { ids: ["E2E Box"] });
+    expect(
+      (await objectCount()) === before,
+      `The walk left ${(await objectCount()) - before} objects behind.`,
+    );
+  } finally {
+    await client.close();
+  }
+}
+
+/**
  * A client of the MCP server of the app, allowed under its name; null where another
  * Promptline open on this computer holds the port, which only the CI rules out.
  */
@@ -9948,6 +10142,41 @@ async function bedLayerSteps(app, page) {
       (await drawing()) === before,
     `The toggles didn't bring the scan and the card back: ${JSON.stringify(again)}`,
   );
+  // The chat's toggle answers in a few lines, with how much was found, not with the
+  // outlines, which read_bed gives.
+  const agent = await mcpClient(page, "e2e-bed-toggle");
+  if (agent) {
+    try {
+      const hidden = await agent.callTool({
+        name: "set_bed_photo",
+        arguments: { found: false },
+      });
+      const text = hidden.content.find((each) => each.type === "text")?.text;
+      const brief = JSON.parse(text ?? "{}");
+      await page.waitForFunction(
+        () => document.querySelector("#canvas").dataset.bedFound === "false",
+        null,
+        { timeout: 5_000 },
+      );
+      await callTool(agent, "set_bed_photo", { found: true });
+      await page.waitForFunction(
+        () => document.querySelector("#canvas").dataset.bedFound === "true",
+        null,
+        { timeout: 5_000 },
+      );
+      expect(
+        !hidden.isError &&
+          text.length < 1_000 &&
+          brief.found === false &&
+          brief.pieces === 1 &&
+          brief.zone?.area > 0 &&
+          /read_bed/.test(brief.outlines),
+        `set_bed_photo answered ${text?.length} characters: ${text?.slice(0, 300)}.`,
+      );
+    } finally {
+      await agent.close();
+    }
+  }
   // The context menu of the canvas, where no object lies, removes the scan.
   await recordMenus(app);
   const box = await page.locator("#canvas").boundingBox();
