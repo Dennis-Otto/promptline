@@ -342,6 +342,12 @@ describe("the tools", () => {
       () => call("move_objects", { ids: [first], layer: "nowhere" }),
       DocumentError,
     );
+    // A layer by its name too, as the panel of the layers shows it.
+    const name = space.history.document.layers[0]?.name as string;
+    assert.deepEqual(
+      call("move_objects", { ids: [first], layer: name.toLowerCase() }),
+      { moved: [first], layer: "layer-1" },
+    );
   });
 
   it("fill shapes with gradients, which a fill colour or null takes away", () => {

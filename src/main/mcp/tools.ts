@@ -3067,11 +3067,16 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The numbers of the pieces, from 1 as read_bed lists them; every piece without them",
         ),
-      layer: z.string().optional().describe("The id of the layer"),
+      layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
     run: (workspace, { pieces, layer }) => {
-      const edit = pieceOutlinesEdit(workspace.history.document, pieces, layer);
+      const document = workspace.history.document;
+      const edit = pieceOutlinesEdit(
+        document,
+        pieces,
+        layer === undefined ? undefined : targetLayer(document, layer),
+      );
       step(workspace, edit.label, edit.operations);
       return { ids: edit.ids };
     },
@@ -8302,12 +8307,16 @@ export const TOOLS: readonly Tool[] = [
       "Moves objects onto a layer, above its other objects, in the order of the ids; the objects keep their place on the artboard and take the process of that layer unless they have their own.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
-      layer: z.string().describe("The id of the layer to move them to"),
+      layer: z
+        .string()
+        .describe("The id or the name of the layer to move them to"),
     },
     readOnly: false,
-    run: (workspace, { ids: refs, layer }) => {
+    run: (workspace, { ids: refs, layer: ref }) => {
       let document = workspace.history.document;
       const ids = idsOf(document, refs);
+      // By its name too, as the panel of the layers shows it.
+      const layer = targetLayer(document, ref);
       const operations: Operation[] = [];
       for (const id of ids) {
         const target = document.layers.find((each) => each.id === layer);
