@@ -896,7 +896,7 @@
       <input
         type="file"
         id="material-sample-file"
-        accept="image/png,image/jpeg"
+        accept="image/png,image/jpeg,image/webp"
         hidden
       >
     </dialog>
@@ -1313,6 +1313,34 @@
         <h2 id="topper-title" data-i18n="topper.title">Cake topper</h2>
       </header>
       <form id="topper-form" method="dialog"></form>
+    </dialog>
+    <!-- A pin hinge, a sliding latch or a number lock, sized by the material: docs/mcp.md -->
+    <dialog id="mechanism-sheet" class="glass" aria-labelledby="mechanism-title">
+      <header>
+        <h2 id="mechanism-title" data-i18n="mechanism.title">Hinge or lock</h2>
+      </header>
+      <form id="mechanism-form" method="dialog"></form>
+    </dialog>
+    <!-- The cuts of a living hinge across a part, as long as its bend takes. -->
+    <dialog id="living-sheet" class="glass" aria-labelledby="living-title">
+      <header>
+        <h2 id="living-title" data-i18n="living.title">Living hinge by its bend</h2>
+      </header>
+      <form id="living-form" method="dialog"></form>
+    </dialog>
+    <!-- A path longer or shorter at a cut, such as the stakes of a cake topper. -->
+    <dialog id="stretch-sheet" class="glass" aria-labelledby="stretch-title">
+      <header>
+        <h2 id="stretch-title" data-i18n="stretch.title">Stretch</h2>
+      </header>
+      <form id="stretch-form" method="dialog"></form>
+    </dialog>
+    <!-- A kit scaled while its slots keep the thickness of the material. -->
+    <dialog id="slots-sheet" class="glass" aria-labelledby="slots-title">
+      <header>
+        <h2 id="slots-title" data-i18n="slots.title">Scale keeping the slots</h2>
+      </header>
+      <form id="slots-form" method="dialog"></form>
     </dialog>
     <!-- The settings of the app, as a sheet above the window. -->
     <!-- The shortcuts of the window, which F1 or ? opens. -->

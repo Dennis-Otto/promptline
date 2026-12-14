@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { clearedBackground } from "../shared/document/background.ts";
 import type { Framed } from "../shared/document/clip.ts";
-import { pictureMm, pictureSize } from "../shared/document/image.ts";
+import { isWebp, pictureMm, pictureSize } from "../shared/document/image.ts";
 import type { Generated } from "../shared/document/model.ts";
 import type { PictureShape, PictureStyle } from "../shared/picture-styles.ts";
 import {
@@ -36,6 +36,7 @@ import {
   openaiPictures,
 } from "./openai-pictures.ts";
 import type { JobRun, Made } from "./picture-jobs.ts";
+import type { ConvertWebp } from "./webp.ts";
 
 /** A region of a picture to remake, and the rest kept exactly: the picture, and the weight of each pixel. */
 export interface RegionEdit {
@@ -191,6 +192,8 @@ export interface PictureHost {
   show(pictures: readonly ShownPicture[], job?: string): void;
   /** A new folder for the pictures that the request starts from. */
   folder?(): string;
+  /** Makes a new picture of WebP the PNG or the JPEG that the window makes of it. */
+  readonly convert?: ConvertWebp | undefined;
 }
 
 /** Whether a picture is a GIF, by its first bytes, such as an animation of the 3D model. */
@@ -200,13 +203,43 @@ function isGif(bytes: Uint8Array): boolean {
 
 /** A picture as a data URL, of its own kind. */
 export function pictureUrl(bytes: Uint8Array): string {
-  const type = isGif(bytes) ? "gif" : (pictureSize(bytes)?.type ?? "png");
+  const type = isGif(bytes)
+    ? "gif"
+    : isWebp(bytes)
+      ? "webp"
+      : (pictureSize(bytes)?.type ?? "png");
   return `data:image/${type};base64,${Buffer.from(bytes).toString("base64")}`;
 }
 
 /** The number of drafts of a request, from 1 to MAX_PICTURES. */
 function draftCount(count: number): number {
   return Math.max(1, Math.min(MAX_PICTURES, Math.round(count)));
+}
+
+/**
+ * A new picture of WebP as the PNG or the JPEG that the window makes of it, a new file
+ * in the folder of the request, never in that of Codex; any other, and one that the
+ * window can't read, as it came.
+ */
+async function readableDraft(
+  file: string,
+  host: PictureHost,
+  folder: string,
+  draft: number,
+  origin: Generated,
+): Promise<string> {
+  const bytes = host.attached.read(file);
+  const made = host.convert && isWebp(bytes) ? await host.convert(bytes) : null;
+  if (!made || "unavailable" in made) {
+    return file;
+  }
+  const out = path.join(
+    folder,
+    `${path.parse(file).name}-${draft}.${made.ending}`,
+  );
+  writeFileSync(out, made.bytes, { mode: 0o600 });
+  host.attached.add(out, origin);
+  return out;
 }
 
 /**
@@ -284,7 +317,12 @@ async function drafts(
       for (const file of result.files) {
         host.attached.add(file, origin);
       }
-      const files = result.files.flatMap((file) => {
+      const readable = await Promise.all(
+        result.files.map((file) =>
+          readableDraft(file, host, folder, at + 1, origin),
+        ),
+      );
+      const files = readable.flatMap((file) => {
         const done = finished(file, request, host, folder, at + 1);
         if (done && done !== file) {
           host.attached.add(done, origin);
@@ -376,10 +414,11 @@ export async function keyPictures(
   const folder =
     host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
   const region = request.region;
-  // An edit of a region goes with its mask, which the API takes.
+  // An edit of a region goes with its mask, which the API takes with its alpha.
   const mask = region
     ? encodePng(
         apiMask(region.region, region.original.width, region.original.height),
+        true,
       )
     : undefined;
   const from = sources(request, false);

@@ -72,6 +72,7 @@ import {
   type Part,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { pictureSize } from "../shared/document/image.ts";
 import { hasInlayShape } from "../shared/document/inlay.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { joinable } from "../shared/document/join.ts";
@@ -87,6 +88,7 @@ import {
   allMachines,
   isO1,
   MACHINE_RANGES,
+  MACHINES,
   MAX_OWN_MACHINES,
   type Machine,
   machineOf,
@@ -94,6 +96,11 @@ import {
 } from "../shared/document/machines.ts";
 import { partsApart, roundSelected } from "../shared/document/measure.ts";
 import {
+  type Mechanism,
+  selectedMechanism,
+} from "../shared/document/mechanism.ts";
+import {
+  backAt,
   type Cup,
   type Document,
   type DrawObject,
@@ -101,6 +108,15 @@ import {
   type Group,
   type Id,
   isReserved,
+  ownPlateMachine,
+  PLATE_MACHINES,
+  plateArtboard,
+  plateNameOf,
+  platesOf,
+  SIDE_ALIGNS,
+  SIDE_FLIPS,
+  type SideAlign,
+  type SideFlip,
   type Style,
 } from "../shared/document/model.ts";
 import {
@@ -114,11 +130,19 @@ import {
   formulaEdit,
   valuesOf,
 } from "../shared/document/parametric.ts";
+import {
+  backEdit,
+  oneSideEdit,
+  twoSidedProblem,
+} from "../shared/document/plate-sides.ts";
+import { plateMachineEdit } from "../shared/document/plates.ts";
+import { atPpi, PICTURE_PPI, ppiOf } from "../shared/document/ppi.ts";
 import type { Price } from "../shared/document/price.ts";
 import { partsOf } from "../shared/document/refs.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { nameOf } from "../shared/document/scale.ts";
-import { objectSharpness } from "../shared/document/sharpness.ts";
+import { objectSharpness, srcPixels } from "../shared/document/sharpness.ts";
+import { backOf } from "../shared/document/sides.ts";
 import {
   isSingleLine,
   SINGLE_LINE_FAMILIES,
@@ -134,6 +158,7 @@ import {
   formatNumber,
   type Locale,
   type MessageKey,
+  plateTitle,
   type Text,
   textOf,
 } from "../shared/i18n.ts";
@@ -296,6 +321,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   swap: "hint.swap",
   nest: "hint.nest",
   "nest:turn": "hint.nestTurn",
+  "contour:holes": "hint.contourHoles",
   "fit-text": "hint.fitText",
   "fit-text:lines": "hint.fitTextLines",
   "letters:stencil": "hint.lettersStencil",
@@ -306,6 +332,8 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   code: "hint.code",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
+  "box:hinged": "hint.boxHinged",
+  "mechanism:edit": "hint.mechanismEdit",
   "raster:none": "hint.rasterNone",
   "raster:grey": "hint.rasterGrey",
   "raster:threshold": "hint.rasterThreshold",
@@ -377,6 +405,11 @@ export interface Inspection {
   readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
   readonly hint?: string;
+  /**
+   * The pixels per inch of a picture at its size: whether it keeps 500, and the button
+   * that brings it to 500 where it doesn't.
+   */
+  readonly ppi?: { readonly text: string; readonly act?: "ppi" };
   /** A warning above the buttons, such as a picture too coarse for its size, with the button that helps. */
   readonly warning?: {
     readonly text: string;
@@ -387,6 +420,8 @@ export interface Inspection {
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** Whether the selection has a picture, whose contour can cut its holes too, as the box beside its buttons says. */
+  readonly contourHoles?: boolean;
   /** The width of the bridges and connectors of the letters of one text or path, and whether they have islands to hold. */
   readonly letters?: { readonly width: string; readonly islands: boolean };
   /** The radius that the corners of the selected paths are rounded by, as typed. */
@@ -843,6 +878,179 @@ function artboardInspection(
   };
 }
 
+/**
+ * The buttons of the sides of a plate, counted from 0: one that engraves it on both
+ * sides, where it can be; for a plate of two sides, front or back, how its blank turns
+ * over, how the back's job finds it, and one that makes it a plate of one side again.
+ */
+function sideActions(document: Document, locale: Locale, plate: number) {
+  const text = textOf(locale);
+  const front = backAt(document, plate) ? plate - 1 : plate;
+  const back = backOf(document, front);
+  if (!back) {
+    return twoSidedProblem(document, front, "jig") &&
+      twoSidedProblem(document, front, "frame")
+      ? []
+      : [
+          {
+            act: "plate-back",
+            label: text("inspector.twoSided"),
+            hint: text("hint.twoSided", { at: front + 1 }),
+          },
+        ];
+  }
+  const c1 = plateArtboard(document, front).machine === "c1";
+  return [
+    ...SIDE_FLIPS.map((flip) => ({
+      act: `plate-flip:${flip}`,
+      label: text(
+        flip === "sideways"
+          ? "inspector.turnSideways"
+          : "inspector.turnUpsideDown",
+      ),
+      hint: text(
+        flip === "sideways" ? "hint.turnSideways" : "hint.turnUpsideDown",
+      ),
+      pressed: back.flip === flip,
+    })),
+    ...SIDE_ALIGNS.filter((align) => !(c1 && align === "jig")).map((align) => ({
+      act: `plate-align:${align}`,
+      label: text(
+        align === "jig" ? "inspector.alignJig" : "inspector.alignFrame",
+      ),
+      hint: text(align === "jig" ? "hint.alignJig" : "hint.alignFrame"),
+      pressed: back.align === align,
+    })),
+    {
+      act: "plate-one-side",
+      label: text("inspector.oneSide"),
+      hint: text("hint.oneSide", { at: front + 1 }),
+    },
+  ];
+}
+
+/** An inspection of a plate with the buttons of its sides after its own, where the drawing has several plates. */
+function withSides(
+  inspection: Inspection,
+  document: Document,
+  locale: Locale,
+  plate: number,
+): Inspection {
+  const sides =
+    platesOf(document) > 1 || document.plateBacks
+      ? sideActions(document, locale, plate)
+      : [];
+  return sides.length > 0
+    ? { ...inspection, actions: [...(inspection.actions ?? []), ...sides] }
+    : inspection;
+}
+
+/**
+ * A plate after the first, which the inspector shows when it is shown and nothing is
+ * selected: its size on its machine, the machines that it can be made on, the one that
+ * it is made on pressed, and the buttons of its sides; a back follows its front's
+ * machine, so it shows whose back it is instead.
+ */
+function plateInspection(
+  document: Document,
+  locale: Locale,
+  plate: number,
+): Inspection {
+  const text = textOf(locale);
+  const mm = (value: number) => formatNumber(locale, formatMm(value));
+  const artboard = plateArtboard(document, plate);
+  const machine = MACHINES.find((each) => each.id === artboard.machine);
+  const size = { width: mm(artboard.width), height: mm(artboard.height) };
+  const front = backAt(document, plate) ? plate - 1 : null;
+  const detail = machine
+    ? text("inspector.sizeOn", { ...size, machine: machineName(machine, text) })
+    : text("inspector.size", size);
+  const own = ownPlateMachine(document, plate) !== "";
+  const machines =
+    front === null
+      ? [
+          ...PLATE_MACHINES.map((id) => {
+            const each = MACHINES.find((one) => one.id === id) as Machine;
+            return {
+              act: `plate-machine:${id}`,
+              label: machineLabel(each, text),
+              hint: text("hint.plateMachine", {
+                at: plate + 1,
+                name: machineName(each, text),
+                width: mm(each.width),
+                height: mm(each.height),
+              }),
+              pressed: each.id === artboard.machine,
+            };
+          }),
+          // Back to the artboard's machine, where it isn't among those above.
+          ...(own
+            ? [
+                {
+                  act: "plate-machine:",
+                  label: text("inspector.plateLikeFirst"),
+                  hint: text("hint.plateLikeFirst", { at: plate + 1 }),
+                },
+              ]
+            : []),
+        ]
+      : [];
+  return withSides(
+    {
+      title: plateTitle(text, plate, plateNameOf(document, plate)),
+      detail:
+        front === null
+          ? detail
+          : `${detail} · ${text("inspector.backOf", { at: front + 1 })}`,
+      fields: [],
+      actions: machines,
+      hint: text("inspector.plateHint"),
+      parameters: parameterRows(document, locale),
+    },
+    document,
+    locale,
+    plate,
+  );
+}
+
+/**
+ * The step of a button of a plate, counted from 0, by what it does: its machine, its
+ * back, how the back turns over or is found, or one side again; null where nothing
+ * changes or it can't, as the buttons offer only what it can.
+ */
+export function plateActionEdit(
+  document: Document,
+  plate: number,
+  act: string,
+): Edit | null {
+  const front = backAt(document, plate) ? plate - 1 : plate;
+  try {
+    if (act.startsWith("plate-machine:")) {
+      return plateMachineEdit(
+        document,
+        plate,
+        act.slice("plate-machine:".length),
+      );
+    }
+    if (act === "plate-back") {
+      return backEdit(document, front);
+    }
+    if (act.startsWith("plate-flip:")) {
+      return backEdit(document, front, {
+        flip: act.slice("plate-flip:".length) as SideFlip,
+      });
+    }
+    if (act.startsWith("plate-align:")) {
+      return backEdit(document, front, {
+        align: act.slice("plate-align:".length) as SideAlign,
+      });
+    }
+    return act === "plate-one-side" ? oneSideEdit(document, front) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** What the inspector shows of the selection; the artboard when nothing is selected. */
 export function inspect(
   document: Document,
@@ -856,6 +1064,7 @@ export function inspect(
   widthOf: (object: DrawObject) => number | null = () => null,
   own: readonly Machine[] = [],
   capOf: (object: DrawObject) => number | null = () => null,
+  plate = 0,
 ): Inspection {
   const plain = inspectPlain(
     document,
@@ -864,6 +1073,7 @@ export function inspect(
     locale,
     contour,
     own,
+    plate,
   );
   const ids = stillThere(document, selection);
   // A path's sharp corners can be rounded, and open paths whose ends meet joined.
@@ -902,14 +1112,20 @@ export function inspect(
     inspection.contour !== undefined && hasInlayShape(document, ids)
       ? { ...cutting, inlay: true }
       : cutting;
+  // A picture's contour goes around it alone, or cuts the holes of what it shows too.
+  const holed =
+    inspection.contour !== undefined &&
+    ids.some((id) => document.objects[id]?.kind === "image")
+      ? { ...inlaid, contourHoles: true }
+      : inlaid;
   const sized =
     ids.length > 0 && boxAround(document, ids)
       ? {
-          ...inlaid,
+          ...holed,
           dimension: true,
           dimensioned: dimensionsOf(document, ids).length > 0,
         }
-      : inlaid;
+      : holed;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
@@ -1119,10 +1335,19 @@ function inspectPlain(
   locale: Locale,
   contour: string,
   own: readonly Machine[],
+  plate = 0,
 ): Inspection {
   const ids = stillThere(document, selection);
   if (ids.length === 0) {
-    return artboardInspection(document, locale, own);
+    // A plate after the first shows itself: its machine and its sides; the first, the artboard.
+    return plate > 0 && plate < platesOf(document)
+      ? plateInspection(document, locale, plate)
+      : withSides(
+          artboardInspection(document, locale, own),
+          document,
+          locale,
+          0,
+        );
   }
   const text = textOf(locale);
   // A length as the language writes it.
@@ -1164,6 +1389,11 @@ function inspectPlain(
       ],
       actions: [
         { act: "box:lid", label: text("inspector.lid"), pressed: !!size.lid },
+        {
+          act: "box:hinged",
+          label: text("inspector.hinged"),
+          pressed: !!size.hinged,
+        },
         {
           act: "box:outer",
           label: text("inspector.outer"),
@@ -1214,6 +1444,23 @@ function inspectPlain(
           : []),
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
+        { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+      ],
+    };
+  }
+  // A hinge or a lock: what kind, where it is, and its numbers changed in its sheet.
+  const mechanismGroup = selectedMechanism(document, ids);
+  if (mechanismGroup) {
+    const group = document.groups?.[mechanismGroup] as Group;
+    const kit = group.mechanism as Mechanism;
+    return {
+      kind: "part",
+      title: group.name,
+      detail: text(`mechanism.${kit.kind}`),
+      fields: position,
+      actions: [
+        { act: "mechanism:edit", label: text("inspector.mechanismEdit") },
+        { act: "nest", label: text("inspector.nest") },
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
       ],
     };
@@ -1447,20 +1694,43 @@ function inspectPlain(
       ...(object.generated
         ? { hint: generatedText(object.generated, text) }
         : {}),
-      // Too coarse for its size and process: a warning, and the button that makes it sharp.
+      // Too coarse for its size and process: a warning, and the button that brings it
+      // to 500 pixels per inch; one that keeps them is made so after each size.
       ...((sharp) =>
-        sharp?.coarse
+        sharp?.coarse && object.unscaled === undefined
           ? {
               warning: {
                 text: text(
                   sharp.print ? "sharpness.coarsePrint" : "sharpness.coarse",
                   { dpi: sharp.dpi, needed: sharp.needed },
                 ),
-                act: `upscale:${sharp.factor}`,
-                label: text("sharpness.upscale", { factor: sharp.factor }),
+                act: "ppi",
+                label: text("ppi.bring"),
               },
             }
           : {})(objectSharpness(document, object.id)),
+      // Its pixels per inch, and whether it keeps 500.
+      ...((own) => {
+        if (!own) {
+          return {};
+        }
+        const ppi = ppiOf(object, own);
+        if (object.unscaled === undefined) {
+          const warned = objectSharpness(document, object.id)?.coarse;
+          return {
+            ppi: {
+              text: text("ppi.own", { ppi }),
+              ...(warned ? {} : { act: "ppi" as const }),
+            },
+          };
+        }
+        const key = !atPpi(object, own)
+          ? "ppi.making"
+          : ppi < PICTURE_PPI - 1
+            ? "ppi.capped"
+            : "ppi.kept";
+        return { ppi: { text: text(key, { ppi }) } };
+      })(srcPixels(object.original ?? object.src, pictureSize)),
       actions: [
         ...(["none", ...RASTER_MODES] as const).map((mode) => ({
           act: `raster:${mode}`,
@@ -1809,6 +2079,13 @@ export function inspectorHtml(
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         button("contour:out", "inspector.outside", "hint.contourOut") +
         button("contour:in", "inspector.inside", "hint.contourIn") +
+        (inspection.contourHoles
+          ? actionHtml({
+              act: "contour:holes",
+              label: text("inspector.contourHoles"),
+              check: true,
+            })
+          : "") +
         "</div>",
     );
     // A sticker: printed, its contour at the distance cut.
@@ -1945,6 +2222,9 @@ export function inspectorHtml(
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";
+  const ppi = inspection.ppi
+    ? `<div class="inspector-ppi" role="status"><span class="inspector-ppi-text">${escapeHtml(inspection.ppi.text)}</span>${inspection.ppi.act ? `<button type="button" class="inspector-ppi-button" data-act="${inspection.ppi.act}" title="${escapeHtml(text("hint.ppi"))}">${escapeHtml(text("ppi.bring"))}</button>` : ""}</div>`
+    : "";
   const warning = inspection.warning
     ? `<div class="inspector-warning" role="status"><p class="inspector-warning-text">${escapeHtml(inspection.warning.text)}</p><button type="button" class="inspector-warning-button" data-act="${escapeHtml(inspection.warning.act)}">${escapeHtml(inspection.warning.label)}</button></div>`
     : "";
@@ -1960,6 +2240,7 @@ export function inspectorHtml(
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
+    ppi +
     warning +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.gradient
@@ -2283,11 +2564,25 @@ export function boxActionEdit(
 ): Edit | string | null {
   const group = selectedBox(document, stillThere(document, selection));
   const size = group ? document.groups?.[group]?.box : undefined;
-  const key = act === "box:lid" ? "lid" : act === "box:outer" ? "outer" : null;
+  const key =
+    act === "box:lid"
+      ? "lid"
+      : act === "box:outer"
+        ? "outer"
+        : act === "box:hinged"
+          ? "hinged"
+          : null;
   if (!(group && size && key)) {
     return null;
   }
-  const changed = { ...size, [key]: !size[key] };
+  // A lid on a hinge is a lid; without a lid, none is on a hinge.
+  const on = !size[key];
+  const changed = {
+    ...size,
+    [key]: on,
+    ...(key === "hinged" && on ? { lid: true } : {}),
+    ...(key === "lid" && !on ? { hinged: false } : {}),
+  };
   if (boxProblem(changed)) {
     return textOf(locale)("refused.box");
   }

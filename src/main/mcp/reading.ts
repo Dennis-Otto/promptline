@@ -6,7 +6,9 @@
  * a group or of ids a page at a time, with the properties that it asks for. A picture
  * never comes with its pixels, which fill the context of an agent with nothing it can
  * read: its type and its size in bytes and pixels instead, and render_preview shows it.
- * Path data longer than LONGEST_DATA comes only where the call asks for it.
+ * Path data longer than LONGEST_DATA comes only where the call asks for it, and no
+ * answer is longer than ANSWER_CHARS unless one object alone is: a page stops there,
+ * and next goes on, so that an agent reads all of a document and its context holds it.
  */
 import { type PictureSize, pictureSize } from "../../shared/document/image.ts";
 import {
@@ -17,15 +19,18 @@ import {
   type Id,
   type Layer,
   noSuchLayer,
+  type Picture,
   platesOf,
 } from "../../shared/document/model.ts";
 import { plateOf } from "../../shared/document/plates.ts";
+import { atPpi, ppiOf } from "../../shared/document/ppi.ts";
 import {
   type Bounds,
   boundsOf,
   moved,
   outlinesOf,
 } from "../../shared/document/region.ts";
+import { srcPixels } from "../../shared/document/sharpness.ts";
 
 /** From how many objects get_document gives the summary unless asked otherwise. */
 export const SUMMARY_OBJECTS = 150;
@@ -37,14 +42,21 @@ export const LISTED_LOOSE = 20;
 export const LISTED_GROUPS = 50;
 
 /** How many objects a page lists unless asked otherwise: plainly, and with every property. */
-export const PAGE = 200;
+export const PAGE = 100;
 export const DETAIL_PAGE = 40;
 
 /** The most objects a page lists. */
 export const MAX_PAGE = 1000;
 
 /** The longest path data that get_document gives unless the fields name d. */
-export const LONGEST_DATA = 20_000;
+export const LONGEST_DATA = 4_000;
+
+/**
+ * The most characters of an answer of get_document, about 5,000 tokens: a page of
+ * objects stops before it, and a small document that would take more comes as its
+ * summary, unless the call asks for it whole with summary false.
+ */
+export const ANSWER_CHARS = 20_000;
 
 /** What a call of get_document asks for. */
 export interface ReadRequest {
@@ -131,6 +143,27 @@ export function pictureData(src: string): Record<string, unknown> {
 }
 
 /**
+ * The pixels per inch of a picture at the size that it lies at, of its pixels before an
+ * engraving made them into dots: whether it keeps 500 whenever its size changes, as a
+ * generated picture does, and whether it is being brought to them now.
+ */
+export function picturePpi(picture: Picture): {
+  now: number | null;
+  kept: boolean;
+  making?: true;
+} {
+  const pixels = srcPixels(picture.original ?? picture.src, pictureSize);
+  const kept = picture.unscaled !== undefined;
+  return {
+    now: pixels ? ppiOf(picture, pixels) : null,
+    kept,
+    ...(kept && pixels && !atPpi(picture, pixels)
+      ? { making: true as const }
+      : {}),
+  };
+}
+
+/**
  * An object with its properties as get_document gives them: a picture without its
  * pixels, and path data longer than LONGEST_DATA left out unless the fields name d;
  * only the properties of the fields where there are some.
@@ -144,7 +177,10 @@ export function readable(
     if (fields && key !== "id" && !fields.has(key)) {
       continue;
     }
-    if ((key === "src" || key === "original") && typeof value === "string") {
+    if (
+      (key === "src" || key === "original" || key === "unscaled") &&
+      typeof value === "string"
+    ) {
       read[key] = pictureData(value);
     } else if (
       key === "d" &&
@@ -156,6 +192,10 @@ export function readable(
     } else {
       read[key] = value;
     }
+  }
+  // A picture says its pixels per inch at its size, and whether it keeps 500.
+  if (object.kind === "image" && (!fields || fields.has("ppi"))) {
+    read.ppi = picturePpi(object);
   }
   return read;
 }
@@ -280,7 +320,7 @@ export function documentSummary<Base extends object>(
   }
   return {
     ...base,
-    summary: `The document has ${count} objects, so it comes as its layers and groups, with how many objects each holds and its box in mm. get_document with layer, group or ids, and offset and limit, lists the objects a page at a time; with detail or fields, their properties. summary false gives every object at once.`,
+    summary: `The document has ${count} objects, too many to read at once, so it comes as its layers and groups, with how many objects each holds and its box in mm. get_document with layer, group or ids, and offset and limit, lists the objects a page at a time; with detail or fields, their properties. summary false gives every object at once.`,
     objects: count,
     layers,
     groups: all.slice(0, LISTED_GROUPS).map((group) => {
@@ -357,19 +397,33 @@ export function objectPage(
             box: objectBox(object),
           };
     });
+  // As many as fit into an answer, one at least.
+  let used = 0;
+  const shown = listed.filter((each, at) => {
+    used += JSON.stringify(each).length + 1;
+    return at === 0 || used <= ANSWER_CHARS;
+  });
+  const end = offset + shown.length;
   return {
     total: matching.length,
     offset,
     limit,
-    objects: listed,
-    ...(offset + limit < matching.length ? { next: offset + limit } : {}),
+    objects: shown,
+    ...(end < matching.length ? { next: end } : {}),
+    ...(shown.length < listed.length
+      ? {
+          cut: `The page stops after ${shown.length} objects, at about ${ANSWER_CHARS} characters: next goes on; fields gives fewer properties of more objects.`,
+        }
+      : {}),
   };
 }
 
 /**
  * What get_document gives: a page of objects where the call names a layer, a group,
- * ids, a page or fields; the summary of a large document, or where asked; else the
- * whole document as the short view gives it, with every property where asked.
+ * ids, a page or fields, or asks for detail; the summary of a large document, of one
+ * whose short view is longer than ANSWER_CHARS, or where asked; else the whole
+ * document as the short view gives it, with every property of every object at once
+ * only with detail and summary false.
  */
 export function readDocument<Base extends object>(
   document: Document,
@@ -377,23 +431,29 @@ export function readDocument<Base extends object>(
   short: (document: Document) => Base,
   resolve: (document: Document, refs: readonly string[]) => string[],
 ) {
+  // Every property of every object comes a page at a time, as those of a layer do.
   if (
     request.layer !== undefined ||
     request.group !== undefined ||
     request.ids !== undefined ||
     request.offset !== undefined ||
     request.limit !== undefined ||
-    request.fields !== undefined
+    request.fields !== undefined ||
+    (request.detail === true && request.summary !== false)
   ) {
     return objectPage(document, request, resolve);
   }
   const count = Object.keys(document.objects).length;
-  if (request.summary ?? count >= SUMMARY_OBJECTS) {
+  const view = short(document);
+  if (
+    request.summary ??
+    (count >= SUMMARY_OBJECTS || JSON.stringify(view).length > ANSWER_CHARS)
+  ) {
     const {
       layers: _,
       groups: __,
       ...base
-    } = short(document) as Base & {
+    } = view as Base & {
       layers?: unknown;
       groups?: unknown;
     };
@@ -401,7 +461,7 @@ export function readDocument<Base extends object>(
   }
   return request.detail
     ? {
-        ...short(document),
+        ...view,
         objects: Object.fromEntries(
           Object.entries(document.objects).map(([id, object]) => [
             id,
@@ -409,5 +469,5 @@ export function readDocument<Base extends object>(
           ]),
         ),
       }
-    : short(document);
+    : view;
 }

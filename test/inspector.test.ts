@@ -755,6 +755,7 @@ describe("a picture too coarse for its size", () => {
     width: number,
     height: number,
     process: Picture["process"],
+    extra: Partial<Picture> = {},
   ) =>
     applyAll(welcome, [
       {
@@ -771,11 +772,12 @@ describe("a picture too coarse for its size", () => {
           width: 40,
           height: 30,
           src: pngUrl(width, height),
+          ...extra,
         },
       },
     ]).document;
 
-  it("warns of an engraved picture with too few pixels, and offers to make it twice as large and sharp", () => {
+  it("warns of an engraved picture with too few pixels, and offers to bring it to 500 PPI", () => {
     const inspection = inspect(
       withPhoto(200, 150, "engrave-raster"),
       ["photo"],
@@ -783,19 +785,21 @@ describe("a picture too coarse for its size", () => {
     );
     assert.deepEqual(inspection.warning, {
       text: "Too coarse for its size: 127 dpi, the laser needs about 254 dpi.",
-      act: "upscale:2",
-      label: "Make sharp ×2",
+      act: "ppi",
+      label: "Bring to 500 PPI",
     });
+    assert.deepEqual(inspection.ppi, { text: "127 PPI" });
     assert.ok(
       inspectorHtml(inspection).includes(
-        '</form><div class="inspector-warning" role="status">' +
+        '</form><div class="inspector-ppi" role="status"><span class="inspector-ppi-text">127 PPI</span></div>' +
+          '<div class="inspector-warning" role="status">' +
           '<p class="inspector-warning-text">Too coarse for its size: 127 dpi, the laser needs about 254 dpi.</p>' +
-          '<button type="button" class="inspector-warning-button" data-act="upscale:2">Make sharp ×2</button></div>',
+          '<button type="button" class="inspector-warning-button" data-act="ppi">Bring to 500 PPI</button></div>',
       ),
     );
   });
 
-  it("offers four times as large for a picture far too coarse, in German too", () => {
+  it("offers the same for a picture far too coarse, in German too", () => {
     const inspection = inspect(
       withPhoto(50, 38, "engrave-raster"),
       ["photo"],
@@ -804,12 +808,12 @@ describe("a picture too coarse for its size", () => {
     );
     assert.deepEqual(inspection.warning, {
       text: "Zu grob für diese Größe: 32 dpi, der Laser braucht etwa 254 dpi.",
-      act: "upscale:4",
-      label: "Scharf vergrößern ×4",
+      act: "ppi",
+      label: "Auf 500 PPI bringen",
     });
     assert.match(
       inspectorHtml(inspection, "de"),
-      /data-act="upscale:4">Scharf vergrößern ×4<\/button><\/div>/,
+      /data-act="ppi">Auf 500 PPI bringen<\/button><\/div>/,
     );
   });
 
@@ -818,8 +822,8 @@ describe("a picture too coarse for its size", () => {
       inspect(withPhoto(200, 150, "print-and-cut"), ["photo"], bounds).warning,
       {
         text: "Too coarse to print sharp: 127 dpi, the print needs about 300 dpi.",
-        act: "upscale:2",
-        label: "Make sharp ×2",
+        act: "ppi",
+        label: "Bring to 500 PPI",
       },
     );
   });
@@ -838,5 +842,100 @@ describe("a picture too coarse for its size", () => {
       assert.equal(inspection.warning, undefined, `${width} ${process}`);
       assert.doesNotMatch(inspectorHtml(inspection), /inspector-warning/);
     }
+  });
+
+  it("shows the pixels per inch of a photo, with the button that keeps it at 500", () => {
+    const inspection = inspect(
+      withPhoto(400, 300, "engrave-raster"),
+      ["photo"],
+      bounds,
+    );
+    assert.deepEqual(inspection.ppi, { text: "254 PPI", act: "ppi" });
+    assert.ok(
+      inspectorHtml(inspection).includes(
+        '<div class="inspector-ppi" role="status"><span class="inspector-ppi-text">254 PPI</span>' +
+          '<button type="button" class="inspector-ppi-button" data-act="ppi" title="',
+      ),
+    );
+    assert.match(
+      inspectorHtml(inspection),
+      />Bring to 500 PPI<\/button><\/div>/,
+    );
+  });
+
+  it("says that a picture keeps 500 PPI, or is being brought there, and warns of none", () => {
+    const kept = inspect(
+      withPhoto(787, 591, "engrave-raster", { unscaled: pngUrl(20, 15) }),
+      ["photo"],
+      bounds,
+      "de",
+    );
+    assert.deepEqual(kept.ppi, {
+      text: "500 PPI, bleibt beim Skalieren bei 500",
+    });
+    assert.equal(kept.warning, undefined);
+    assert.doesNotMatch(inspectorHtml(kept, "de"), /inspector-ppi-button/);
+    // Engraved, by the pixels before the engraving.
+    const engraved = inspect(
+      withPhoto(20, 15, "engrave-raster", {
+        original: pngUrl(787, 591),
+        unscaled: pngUrl(20, 15),
+      }),
+      ["photo"],
+      bounds,
+    );
+    assert.deepEqual(engraved.ppi, {
+      text: "500 PPI, kept at 500 when its size changes",
+    });
+    const making = inspect(
+      withPhoto(20, 15, "engrave-raster", { unscaled: pngUrl(20, 15) }),
+      ["photo"],
+      bounds,
+    );
+    assert.deepEqual(making.ppi, { text: "13 PPI, being brought to 500" });
+    assert.equal(making.warning, undefined);
+  });
+
+  it("says that a picture too large for 500 PPI keeps as many as it can", () => {
+    const huge = applyAll(
+      withPhoto(20, 15, null, { unscaled: pngUrl(20, 15) }),
+      [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: {
+            width: 1000,
+            height: 750,
+            src: pngUrl(8165, 6124),
+            unscaled: pngUrl(20, 15),
+          },
+        },
+      ],
+    ).document;
+    assert.deepEqual(inspect(huge, ["photo"], bounds).ppi, {
+      text: "207 PPI, as many as a picture this large can keep",
+    });
+  });
+
+  it("shows no pixels per inch of a picture that it can't read", () => {
+    const unread = applyAll(welcome, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "photo",
+          kind: "image",
+          name: "Photo",
+          transform: [1, 0, 0, 1, 10, 20],
+          style: { fill: null, stroke: null, strokeWidth: 0 },
+          process: null,
+          width: 40,
+          height: 30,
+          src: "data:image/png;base64,AAAA",
+        },
+      },
+    ]).document;
+    assert.equal(inspect(unread, ["photo"], bounds).ppi, undefined);
   });
 });

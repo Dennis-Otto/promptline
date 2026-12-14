@@ -27,7 +27,11 @@ const REVIEWED: readonly FindingKind[] = [
   "double-line",
   "crossing",
   "too-fine",
+  "thin-web",
+  "pin-tight",
+  "pin-loose",
   "tiny",
+  "off-blank",
 ];
 
 /** The most places of a kind that the message names; the rest it counts. */
@@ -88,8 +92,16 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     "cross each other as parts to cut, so that both come out in pieces",
   "too-fine": (problem) =>
     `has a detail or a gap narrower than ${problem.size} mm, which the laser burns away`,
+  "thin-web": (problem) =>
+    `leave a web of material narrower than ${problem.size} mm between their cuts, as between a hole and the edge, which breaks or burns through`,
+  "pin-tight": (problem) =>
+    `are a hole and the part through it, which reaches ${problem.size} mm into the material around the hole: it doesn't go in or splits the part`,
+  "pin-loose": (problem) =>
+    `are a hole and the part through it, which fills only ${problem.size} % of the hole: it turns loose or doesn't grip`,
   tiny: () =>
     "is a part smaller than 0.5 mm, which the laser doesn't cut cleanly",
+  "off-blank": () =>
+    "lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over",
 };
 
 /** The message that gives the agent the problems of its turn back. */

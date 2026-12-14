@@ -64,8 +64,13 @@ import {
   materialOf,
   type ProcessModules,
 } from "../shared/document/materials.ts";
-import type { Document } from "../shared/document/model.ts";
+import {
+  backAt,
+  type Document,
+  plateArtboard,
+} from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import { plateMachineEdit } from "../shared/document/plates.ts";
 import {
   formatNumber,
   type Locale,
@@ -277,6 +282,33 @@ export function deviceEdit(
     : { label: USE_LABELS[device], operations };
 }
 
+/**
+ * The step that sets a plate, counted from 0, up for a device: the first plate the
+ * whole drawing, as deviceEdit does; a plate after it, or the back of one, made on the
+ * device's machine, as each plate is a job of its own; null where it is already, or
+ * where the plate can't be made on it, as a plate of two sides on the O1.
+ */
+export function plateDeviceEdit(
+  document: Document,
+  plate: number,
+  device: SheetDevice,
+): Edit | null {
+  const front = backAt(document, plate) ? plate - 1 : plate;
+  if (front <= 0) {
+    return deviceEdit(document, device);
+  }
+  const now = plateArtboard(document, front).machine;
+  try {
+    return plateMachineEdit(
+      document,
+      front,
+      device === "o1" && isO1(now) ? (now as string) : device,
+    );
+  } catch {
+    return null;
+  }
+}
+
 /** The step that makes the artboard a board of the O1, as the O1 says it lies in it; null where it is already. */
 export function boardEdit(document: Document, board: string): Edit | null {
   const machine = MACHINES.find(({ id }) => id === board) as Machine;
@@ -435,15 +467,26 @@ export function boardText(board: string | null, locale: Locale = "en"): string {
     : text("laser.o1BoardDone", { board: boardName(board, locale) });
 }
 
-/** What cutting around the print of the last scan drew, in a line. */
+/**
+ * What cutting around the print drew, in a line: on the last scan of the C1, on the
+ * photo of the X1's bed under the drawing, or on the last scan of the O1's board.
+ */
 export function cutText(
   cut: { readonly shapes: number },
   locale: Locale = "en",
+  device: SheetDevice = "c1",
 ): string {
   const text = textOf(locale);
+  if (device === "x1") {
+    return cut.shapes === 0
+      ? text("laser.cutPrintNone")
+      : text("laser.cutPrintDone", { count: cut.shapes });
+  }
   return cut.shapes === 0
     ? text("laser.cutNone")
-    : text("laser.cutDone", { count: cut.shapes });
+    : text(device === "o1" ? "laser.o1CutDone" : "laser.cutDone", {
+        count: cut.shapes,
+      });
 }
 
 /** What of the sheet on the scan is still free, in a line. */
@@ -554,7 +597,8 @@ interface LaserAction {
 
 /**
  * What the X1 does, in the order a user goes: the photo, the photo with its height, the
- * design onto the material, the height alone, the detail photo, and the alignment.
+ * design onto the material, the height alone, the detail photo, the cut around the
+ * print on a photo, and the alignment.
  */
 const X1_ACTIONS: readonly LaserAction[] = [
   {
@@ -605,6 +649,13 @@ const X1_ACTIONS: readonly LaserAction[] = [
     untried: true,
   },
   {
+    action: "cut-print",
+    label: "laser.cutPrint",
+    icon: Scissors,
+    tip: "laser.tipCutPrint",
+    hint: "laser.cutPrintHint",
+  },
+  {
     action: "align",
     label: "laser.align",
     icon: Crosshair,
@@ -641,7 +692,8 @@ const C1_ACTIONS: readonly LaserAction[] = [
 
 /**
  * What the O1 does, nothing of it moving: the last scan of its board that xTool Studio
- * keeps, which needs no pairing, and the board that lies in it, which the O1 says.
+ * keeps, alone or with a cut line around each printed shape on it, which need no
+ * pairing, and the board that lies in it, which the O1 says.
  */
 const O1_ACTIONS: readonly LaserAction[] = [
   {
@@ -650,6 +702,13 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: ScanLine,
     tip: "laser.tipO1Scan",
     hint: "laser.o1ScanHint",
+  },
+  {
+    action: "board-cut",
+    label: "laser.o1Cut",
+    icon: Scissors,
+    tip: "laser.tipO1Cut",
+    hint: "laser.o1CutHint",
   },
   {
     action: "board",
@@ -874,7 +933,17 @@ export function laserSheetHtml(
     `<label class="setting"><span>${say("laser.thickness")}</span><input name="thickness" value="${escapeHtml(state.thickness)}" inputmode="decimal" autocomplete="off" class="short"></label>` +
     `</div>` +
     suggestionHtml(state, locale) +
-    actionsHtml(X1_ACTIONS, state, locale) +
+    actionsHtml(
+      // The cut around the print only on a photo of the X1 under the drawing.
+      X1_ACTIONS.filter(
+        (each) =>
+          each.action !== "cut-print" ||
+          bed?.photo?.camera === "far" ||
+          bed?.photo?.camera === "near",
+      ),
+      state,
+      locale,
+    ) +
     heightHtml(bed, locale, busy) +
     holdersHtml(bed, state.openHolders, locale, busy) +
     shown +

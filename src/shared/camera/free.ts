@@ -10,6 +10,7 @@
 import type { Bed, Point } from "../document/bed.ts";
 import type { Rgba } from "./lens.ts";
 import {
+  type Area,
   holesOf,
   MATERIAL_SCALE,
   type Mask,
@@ -23,6 +24,13 @@ import { matColour, withoutMat } from "./scan.ts";
 export const SHEET_LIKE = 40;
 /** The largest speck of another colour in mm² that is dust rather than a mark. */
 export const DUST = 1;
+/**
+ * How much lighter than its sheet a pixel of a gap in it is, in grey, to show the bed
+ * of the X1 through it, as the walls of the honeycomb do, or a holder on it.
+ */
+export const BED_LIGHTER = 30;
+/** The share of a gap in a sheet that is that much lighter for the gap to show the bed. */
+export const BED_SHARE = 0.15;
 
 /**
  * The colour of each pixel of a grid of a width and a height at a scale of pixels per
@@ -76,12 +84,57 @@ export interface FreeSheet {
   readonly seen: Rgba;
 }
 
-/** The pixels of a scan at a scale of pixels per mm that are free sheet. */
-export function freeSheet(photo: Rgba, scale: number): FreeSheet {
-  const mat = matColour(photo, scale);
-  const seen = mat ? withoutMat(photo, mat) : photo;
+/**
+ * How the sheets are told from what they lie on: by a colour that the photo is cleared
+ * of, the mat of the C1 unless given, as the grey of the O1's board is given, or none
+ * where null; or on the bed of the X1, within an area of the photo in mm, where the
+ * material is found as its camera finds it.
+ */
+export interface SheetLook {
+  readonly ground?: readonly [number, number, number] | null;
+  readonly bed?: Area;
+}
+
+/**
+ * The photo with what lies off the sheets clear, from a mask of them at MATERIAL_SCALE:
+ * a photo of the bed shows the bed there, which a scan clears.
+ */
+function onSheets(photo: Rgba, scale: number, sheet: Mask): Rgba {
+  const data = Uint8ClampedArray.from(photo.data);
+  const step = scale / MATERIAL_SCALE;
+  for (let y = 0; y < photo.height; y += 1) {
+    const row = Math.min(sheet.height - 1, Math.floor(y / step));
+    for (let x = 0; x < photo.width; x += 1) {
+      if (
+        !sheet.cells[
+          row * sheet.width + Math.min(sheet.width - 1, Math.floor(x / step))
+        ]
+      ) {
+        data[(y * photo.width + x) * 4 + 3] = 0;
+      }
+    }
+  }
+  return { data, width: photo.width, height: photo.height };
+}
+
+/**
+ * The pixels of a scan at a scale of pixels per mm that are free sheet; of a scan of
+ * the O1's board or a photo of the X1's bed, as the look says.
+ */
+export function freeSheet(
+  photo: Rgba,
+  scale: number,
+  look: SheetLook = {},
+): FreeSheet {
+  const { bed } = look;
+  const mat = bed
+    ? null
+    : look.ground === undefined
+      ? matColour(photo, scale)
+      : look.ground;
+  let seen = mat ? withoutMat(photo, mat) : photo;
   // A scan shows no frame of a bed, and nothing holds the sheets down on the mat.
-  const found = materialOf(seen, scale, undefined, { bed: false });
+  const found = materialOf(seen, scale, bed, { bed: bed !== undefined });
   const { width, height } = found.mask;
   const colours = coloursOf(seen, scale, width, height);
   // Each sheet with what lies inside its outline, used or not: its own colour is
@@ -113,6 +166,30 @@ export function freeSheet(photo: Rgba, scale: number): FreeSheet {
         free[at] = 1;
       }
     }
+  }
+  if (bed) {
+    // On the bed, a gap in a sheet that shows something lighter than it, as the walls
+    // of the honeycomb through a hole or a holder on it, is none of the sheet, which
+    // is all else, print, knots and burns alike; the bed beside it is clear, as on a scan.
+    const grey = (colour: ArrayLike<number>, at = 0) =>
+      ((colour[at] as number) +
+        (colour[at + 1] as number) +
+        (colour[at + 2] as number)) /
+      3;
+    for (const gap of piecesOf({ cells: holes, width, height })) {
+      const own = grey(
+        paper[owner[gap[0] as number] as number] as readonly number[],
+      );
+      const lighter = gap.filter(
+        (at) => grey(colours, at * 3) > own + BED_LIGHTER,
+      ).length;
+      if (lighter > BED_SHARE * gap.length) {
+        for (const at of gap) {
+          sheet[at] = 0;
+        }
+      }
+    }
+    seen = onSheets(photo, scale, { cells: sheet, width, height });
   }
   // A speck of another colour is dust, which stays free.
   const marks = Uint8Array.from(

@@ -1,0 +1,301 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { Topper } from "../src/shared/document/letters.ts";
+import {
+  type Document,
+  DocumentError,
+  type DrawObject,
+  IDENTITY,
+  type Matrix,
+  type Path,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import {
+  stretchBands,
+  stretchEdit,
+  stretchedPath,
+} from "../src/shared/document/stretch.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
+
+/** A topper as letters in a box of 60 × 20 mm on two stakes, their points ending at 90 mm. */
+const TOPPER =
+  "M0 0 L60 0 L60 20 L48 20 L48 80 L45 90 L42 80 L42 20 L18 20 L18 80 L15 90 L12 80 L12 20 L0 20 Z";
+
+const NUMBERS: Topper = {
+  text: "Ab",
+  fontFamily: "Inter",
+  height: 20,
+  stakes: 2,
+  stakeLength: 70,
+  stakeWidth: 6,
+  point: 10,
+  bar: true,
+};
+
+/** A document with a path, as given, on the layer to cut. */
+function withPath(
+  object: Partial<Path> = {},
+  before: Operation[] = [],
+): Document {
+  return applyAll(welcomeDocument(), [
+    ...before,
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 1,
+      object: {
+        id: "topper",
+        kind: "path",
+        name: "Topper",
+        transform: [1, 0, 0, 1, 10, 30],
+        style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+        process: "cut",
+        d: TOPPER,
+        ...object,
+      } as DrawObject,
+    },
+  ]).document;
+}
+
+const after = (document: Document, operations: Operation[]) =>
+  applyAll(document, operations).document;
+
+describe("a path stretched at a cut", () => {
+  it("finds the bands that only straight lines cross, the longest first", () => {
+    assert.deepEqual(stretchBands(TOPPER, IDENTITY, "y"), [
+      { from: 20, to: 80 },
+      { from: 0, to: 20 },
+      { from: 80, to: 90 },
+    ]);
+    // On the artboard: the transform moves them.
+    assert.deepEqual(stretchBands(TOPPER, [1, 0, 0, 1, 10, 30], "y")[0], {
+      from: 50,
+      to: 110,
+    });
+    // A curve crosses the band between its points: none there.
+    assert.deepEqual(
+      stretchBands(
+        "M0 0 C 10 -10 20 -10 30 0 C 20 10 10 10 0 0 Z",
+        IDENTITY,
+        "x",
+      ),
+      [],
+    );
+  });
+
+  it("lengthens and shortens the straight lines that cross, the rest as it was", () => {
+    assert.equal(
+      stretchedPath(TOPPER, IDENTITY, "y", 50, 20),
+      "M 0 0 L 60 0 L 60 20 L 48 20 L 48 100 L 45 110 L 42 100 L 42 20 L 18 20 L 18 100 L 15 110 L 12 100 L 12 20 L 0 20 Z",
+    );
+    assert.equal(
+      stretchedPath(TOPPER, IDENTITY, "y", 50, -59),
+      "M 0 0 L 60 0 L 60 20 L 48 20 L 48 21 L 45 31 L 42 21 L 42 20 L 18 20 L 18 21 L 15 31 L 12 21 L 12 20 L 0 20 Z",
+    );
+    // Across, the second stake moves to the right with the right end of the letters.
+    assert.equal(
+      stretchedPath(TOPPER, IDENTITY, "x", 30, 10),
+      "M 0 0 L 70 0 L 70 20 L 58 20 L 58 80 L 55 90 L 52 80 L 52 20 L 18 20 L 18 80 L 15 90 L 12 80 L 12 20 L 0 20 Z",
+    );
+  });
+
+  it("stretches on the artboard, whatever the transform of the path", () => {
+    // Turned by a quarter: down on the artboard is along x of the path.
+    const turned: Matrix = [0, 1, -1, 0, 100, 0];
+    assert.equal(
+      stretchedPath(TOPPER, turned, "y", 30, 10),
+      "M 0 0 L 70 0 L 70 20 L 58 20 L 58 80 L 55 90 L 52 80 L 52 20 L 18 20 L 18 80 L 15 90 L 12 80 L 12 20 L 0 20 Z",
+    );
+    // An open path, as a rod alone.
+    assert.equal(
+      stretchedPath("M0 0 L0 50", IDENTITY, "y", 20, 10),
+      "M 0 0 L 0 60",
+    );
+    // Handles move with their points, on whichever side they lie.
+    assert.equal(
+      stretchedPath(
+        "M0 0 L0 10 C 0 15 10 15 10 10 L10 0 Z",
+        IDENTITY,
+        "y",
+        5,
+        10,
+      ),
+      "M 0 0 L 0 20 C 0 25 10 25 10 20 L 10 0 Z",
+    );
+  });
+
+  it("refuses a curve across the cut, a fold, a cut that no line crosses and data that isn't a path", () => {
+    const curve = "M0 0 C 0 10 10 10 10 0 Z";
+    assert.throws(
+      () => stretchedPath(curve, IDENTITY, "y", 3, 5),
+      (error: Error) =>
+        error instanceof DocumentError &&
+        /A curve crosses y = 3 mm: only straight lines/.test(error.message),
+    );
+    assert.throws(
+      () => stretchedPath(TOPPER, IDENTITY, "y", 50, -60),
+      /run 60 mm without a corner/,
+    );
+    assert.throws(
+      () => stretchedPath(TOPPER, IDENTITY, "x", 200, 5),
+      /No line of the path crosses x = 200 mm/,
+    );
+    assert.throws(
+      () => stretchedPath(TOPPER, IDENTITY, "y", -5, 5),
+      /crosses y = -5 mm/,
+    );
+    assert.throws(() => stretchBands("M0 0 L", IDENTITY, "y"), /can't be read/);
+    // A transform that flattens the path leaves it nothing to stretch.
+    assert.throws(
+      () => stretchedPath(TOPPER, [1, 0, 0, 0, 0, 0], "x", 30, 5),
+      /flattened to a line/,
+    );
+  });
+});
+
+describe("the step that stretches a path", () => {
+  it("cuts in the middle of its longest band, as along the stakes of a topper", () => {
+    const document = withPath();
+    const made = stretchEdit(document, "topper", { axis: "y", by: 20 });
+    assert.equal(made.label, "Stretch Topper");
+    assert.equal(made.at, 80);
+    assert.deepEqual(made.band, { from: 50, to: 110 });
+    assert.deepEqual(made.size, { before: 90, after: 110 });
+    assert.deepEqual(made.operations, [
+      {
+        type: "update-object",
+        id: "topper",
+        patch: {
+          d: "M 0 0 L 60 0 L 60 20 L 48 20 L 48 100 L 45 110 L 42 100 L 42 20 L 18 20 L 18 100 L 15 110 L 12 100 L 12 20 L 0 20 Z",
+        },
+      },
+    ]);
+    // Where it is given, shorter.
+    const shorter = stretchEdit(document, "topper", {
+      axis: "y",
+      by: -30,
+      at: 60,
+    });
+    assert.equal(shorter.at, 60);
+    assert.deepEqual(shorter.size, { before: 90, after: 60 });
+  });
+
+  it("makes a parametric shape a plain path", () => {
+    const document = withPath({
+      transform: IDENTITY,
+      d: "M0 -10 L10 0 L0 10 L-10 0 Z",
+      generator: { type: "polygon", sides: 4, radius: 10 },
+    });
+    const made = stretchEdit(document, "topper", { axis: "y", by: 5, at: 0 });
+    assert.deepEqual(made.operations[0], {
+      type: "update-object",
+      id: "topper",
+      patch: { d: "M 0 -10 L 10 0 L 0 15 L -10 0 Z", generator: undefined },
+    });
+    assert.equal(
+      (after(document, made.operations).objects.topper as Path).generator,
+      undefined,
+    );
+  });
+
+  it("keeps the numbers of a topper whose stakes it stretches, and drops them elsewhere", () => {
+    const group: Operation = {
+      type: "add-group",
+      group: { id: "group-1", name: "Topper 1", topper: NUMBERS },
+    };
+    const document = withPath({ group: "group-1" }, [group]);
+    const longer = stretchEdit(document, "topper", { axis: "y", by: 20 });
+    assert.deepEqual(longer.operations[1], {
+      type: "update-group",
+      id: "group-1",
+      patch: { topper: { ...NUMBERS, stakeLength: 90 } },
+    });
+    assert.equal(
+      after(document, longer.operations).groups?.["group-1"]?.topper
+        ?.stakeLength,
+      90,
+    );
+    // Shorter than their points: the numbers no longer make a topper.
+    const pointed = withPath({ group: "group-1" }, [
+      {
+        type: "add-group",
+        group: {
+          id: "group-1",
+          name: "Topper 1",
+          topper: { ...NUMBERS, point: 12 },
+        },
+      },
+    ]);
+    const stub = stretchEdit(pointed, "topper", { axis: "y", by: -59 });
+    assert.deepEqual(stub.operations[1], {
+      type: "update-group",
+      id: "group-1",
+      patch: { topper: undefined },
+    });
+    assert.equal(
+      after(pointed, stub.operations).groups?.["group-1"]?.topper,
+      undefined,
+    );
+    // Through its letters, or across: its numbers no longer draw it.
+    for (const request of [
+      { axis: "y", by: 5, at: 40 },
+      { axis: "x", by: 5 },
+    ] as const) {
+      const made = stretchEdit(document, "topper", request);
+      assert.deepEqual(made.operations[1], {
+        type: "update-group",
+        id: "group-1",
+        patch: { topper: undefined },
+      });
+    }
+    // A plain group stays as it is.
+    const plain = withPath({ group: "group-1" }, [
+      { type: "add-group", group: { id: "group-1", name: "Group" } },
+    ]);
+    assert.equal(
+      stretchEdit(plain, "topper", { axis: "y", by: 5 }).operations.length,
+      1,
+    );
+  });
+
+  it("refuses another kind, a locked path, no length, no band and a missing object", () => {
+    const document = withPath();
+    assert.throws(
+      () => stretchEdit(document, "frame", { axis: "y", by: 5 }),
+      /is a rect, no path: transform_objects scales it/,
+    );
+    assert.throws(
+      () => stretchEdit(document, "nothing", { axis: "y", by: 5 }),
+      /no object nothing/,
+    );
+    assert.throws(
+      () =>
+        stretchEdit(withPath({ locked: true }), "topper", { axis: "y", by: 5 }),
+      /locked/,
+    );
+    const lockedLayer = after(document, [
+      { type: "update-layer", id: "layer-1", patch: { locked: true } },
+    ]);
+    assert.throws(
+      () => stretchEdit(lockedLayer, "topper", { axis: "y", by: 5 }),
+      /locked layer/,
+    );
+    for (const by of [0, Number.NaN]) {
+      assert.throws(
+        () => stretchEdit(document, "topper", { axis: "y", by }),
+        /Give how far it stretches/,
+      );
+    }
+    const round = withPath({
+      d: "M0 0 C 10 -10 20 -10 30 0 C 20 10 10 10 0 0 Z",
+    });
+    assert.throws(
+      () => stretchEdit(round, "topper", { axis: "x", by: 5 }),
+      /no band that only straight lines cross across/,
+    );
+    assert.throws(
+      () => stretchEdit(round, "topper", { axis: "y", by: 5 }),
+      /cross down/,
+    );
+  });
+});

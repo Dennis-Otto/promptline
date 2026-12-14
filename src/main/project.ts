@@ -14,6 +14,7 @@ import { importDxf } from "../shared/document/dxf-import.ts";
 import { EXTENSION } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
+  isWebp,
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -28,7 +29,6 @@ import {
   type DrawObject,
   MAX_PLATES,
   newId,
-  plateNameOf,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
@@ -45,6 +45,7 @@ import {
   plateObjects,
   platesOf,
 } from "../shared/document/plates.ts";
+import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
@@ -59,6 +60,7 @@ import { type Text, textOf } from "../shared/i18n.ts";
 import type { ClipboardPdf } from "./clipboard.ts";
 import type { AskPicture } from "./geometry.ts";
 import { isPdf, PDF_FILE, PDF_LOCKED, readPdf } from "./pdf-read.ts";
+import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 import { digestOf, memoryWritten, type WrittenFiles } from "./written-files.ts";
 
@@ -171,6 +173,12 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects. */
   written: WrittenFiles = memoryWritten();
+  /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
+  settled: () => Promise<unknown> = async () => {};
+  /** Makes a WebP that comes in the PNG or the JPEG that the window makes of it. */
+  convertWebp: ConvertWebp = async () => ({
+    unavailable: "the window of Promptline isn't open",
+  });
   /** The design that each file for xTool Studio opened, by its digest, while Promptline runs. */
   readonly #opened = new Map<string, string>();
 
@@ -293,7 +301,7 @@ export class Project {
    * Imports a picture onto a new layer on top, named after the file, for raster
    * engraving, at its size in mm from its density, from the corner of the artboard.
    */
-  #importPicture(name: string, data: Buffer, size: PictureSize): boolean {
+  #importPicture(name: string, data: Uint8Array, size: PictureSize): boolean {
     const document = this.#history.document;
     const layer = newId(document, "layer");
     const id = newId(document, "image");
@@ -306,7 +314,7 @@ export class Project {
           type: "add-layer",
           layer: {
             id: layer,
-            name: name.replace(/\.(png|jpe?g)$/i, ""),
+            name: name.replace(/\.(png|jpe?g|webp)$/i, ""),
             visible: true,
             locked: false,
             process: "engrave-raster",
@@ -321,13 +329,13 @@ export class Project {
           object: {
             id,
             kind: "image",
-            name: name.replace(/\.(png|jpe?g)$/i, ""),
+            name: name.replace(/\.(png|jpe?g|webp)$/i, ""),
             transform: [1, 0, 0, 1, 0, 0],
             style: { fill: null, stroke: null, strokeWidth: 0 },
             process: null,
             width,
             height,
-            src: `data:image/${size.type};base64,${data.toString("base64")}`,
+            src: `data:image/${size.type};base64,${Buffer.from(data).toString("base64")}`,
           },
         },
       ],
@@ -364,10 +372,19 @@ export class Project {
       if (PDF_FILE.test(name)) {
         return this.importPdf(name, new Uint8Array(data), fail);
       }
-      // A picture comes in as it is, at its size; anything else is read as SVG.
-      const picture = pictureSize(new Uint8Array(data));
+      // A picture comes in as it is, at its size, a WebP as the PNG or the JPEG that
+      // the window makes of it; anything else is read as SVG.
+      let bytes: Uint8Array = new Uint8Array(data);
+      if (isWebp(bytes)) {
+        const made = await this.convertWebp(bytes);
+        if ("unavailable" in made) {
+          return fail(this.#text("file.webpUnread", { why: made.unavailable }));
+        }
+        bytes = made.bytes;
+      }
+      const picture = pictureSize(bytes);
       if (picture) {
-        return this.#importPicture(name, data, picture);
+        return this.#importPicture(name, bytes, picture);
       }
       imported = /\.dxf$/i.test(name)
         ? importDxf(data.toString("utf8"))
@@ -630,6 +647,15 @@ export class Project {
    * The name of a plate of the drawing: the project's alone where it takes one, and
    * the name that the user or the agent gave the plate after its number.
    */
+  /** The names of the plates, with the side of each plate of two sides in words. */
+  #sidedNames(document: Document): string[] | undefined {
+    return sidedNames(
+      document,
+      this.#text("plates.front"),
+      this.#text("plates.back"),
+    );
+  }
+
   #plateName(at: number, of: number, alias = ""): string {
     const base = safeName(this.name);
     const named =
@@ -671,6 +697,7 @@ export class Project {
     if (!project) {
       return false;
     }
+    await this.settled();
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
@@ -681,7 +708,11 @@ export class Project {
     if (!document) {
       return false;
     }
-    const plateName = this.#plateName(shown, plates, plateNameOf(whole, shown));
+    const plateName = this.#plateName(
+      shown,
+      plates,
+      this.#sidedNames(whole)?.[shown] ?? "",
+    );
     // The objects alone under the name of the first, and how many more.
     const name = only
       ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
@@ -812,14 +843,18 @@ export class Project {
    */
   saveXtool(): Promise<string[] | null> {
     const document = this.#history.document;
+    // The back of a plate of two sides cuts the front's parts, though it may engrave nothing.
     const full = Array.from(
       { length: platesOf(document) },
       (_, at) => at,
-    ).filter((at) => plateObjects(document, at).length > 0);
+    ).filter(
+      (at) => plateObjects(document, at).length > 0 || isTwoSided(document, at),
+    );
+    const names = this.#sidedNames(document);
     return full.length > 0
       ? this.savePlates(
           full.map((at) => plateDocument(document, at)),
-          full.map((at) => plateNameOf(document, at)),
+          full.map((at) => names?.[at] ?? ""),
         )
       : this.savePlates([document]);
   }
@@ -874,6 +909,7 @@ export class Project {
     if (!chosen) {
       return false;
     }
+    await this.settled();
     // The objects named alone, such as the selection, or the whole document, without
     // the objects that only help to draw.
     const document = withoutHelpers(

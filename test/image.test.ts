@@ -8,6 +8,7 @@ import { boxOf } from "../src/shared/document/check.ts";
 import { localBox } from "../src/shared/document/gradient.ts";
 import {
   DEFAULT_DPI,
+  dataUrlOf,
   pictureMm,
   pictureSize,
   upscaleEdit,
@@ -185,6 +186,16 @@ describe("pictures in the document", () => {
             { type: "add-object", layer: "engrave", index: 0, object: broken },
           ]),
         DocumentError,
+      );
+    }
+  });
+
+  it("keep their bytes as a data URL in base64, of any length", () => {
+    for (const length of [0, 1, 2, 3, 4, 5, 300]) {
+      const bytes = Uint8Array.from({ length }, (_, at) => (at * 37) & 255);
+      assert.equal(
+        dataUrlOf(bytes, "image/png"),
+        `data:image/png;base64,${Buffer.from(bytes).toString("base64")}`,
       );
     }
   });

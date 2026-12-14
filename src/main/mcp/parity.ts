@@ -99,6 +99,14 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   "command:cake-topper": ["add_cake_topper", "update_cake_topper"],
   "command:finger-box": ["add_finger_box", "update_box"],
+  ...same(
+    ["command:mechanism", "command:act:mechanism:edit", "act:mechanism:edit"],
+    ["add_mechanism", "update_mechanism"],
+  ),
+  "command:living-hinge": ["add_living_hinge"],
+  "command:stretch": ["stretch_path"],
+  "command:keep-slots": ["scale_keeping_slots", "transform_objects"],
+  "command:assemble": ["assemble_parts"],
   "command:puzzle": ["add_puzzle"],
   ...same(
     ["command:card", "command:envelope", "command:folding-box"],
@@ -431,7 +439,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["set_style_reference"],
   ),
   "click:data-cancel-job": ["cancel_pictures", "wait_for_pictures"],
-  "act:upscale:*": ["upscale_picture"],
+  "act:ppi": ["bring_picture_to_500_ppi"],
   // The photo or the scan of the bed and the material found on it: shown, hidden or
   // taken out, as set_bed_photo does with shown, found and remove.
   ...same(
@@ -494,6 +502,11 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:guide-editor": ["edit_assembly_guide"],
   "click:data-swap": ["edit_assembly_guide"],
   "sheet:topper-sheet": ["add_cake_topper", "update_cake_topper"],
+  "sheet:mechanism-sheet": ["add_mechanism", "update_mechanism"],
+  "sheet:living-sheet": ["add_living_hinge"],
+  "sheet:stretch-sheet": ["stretch_path"],
+  "sheet:slots-sheet": ["scale_keeping_slots", "transform_objects"],
+  "click:data-assemble": ["assemble_parts"],
 
   // The fields of the inspector.
   ...same(
@@ -635,6 +648,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "act:letters:bar": ["weld_letters"],
   "act:fit-text:lines": ["fit_text_in_shape"],
   "act:nest:turn": ["nest_objects"],
+  "act:contour:holes": ["add_contour", "make_sticker"],
   ...same(["act:align:*", "act:space:*"], ["align_objects"]),
   ...same(
     [
@@ -664,9 +678,19 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "act:unconstrain:*:*": ["unconstrain_side"],
   ...same(["act:parameter:add", "act:parameter:remove"], ["set_parameter"]),
   ...same(["act:machine:*", "act:swap"], ["set_artboard"]),
+  ...same(["act:plate-machine:*", "act:plate-machine:"], ["set_plate_machine"]),
+  ...same(
+    [
+      "act:plate-back",
+      "act:plate-flip:*",
+      "act:plate-align:*",
+      "act:plate-one-side",
+    ],
+    ["set_plate_back"],
+  ),
   ...same(["act:save-machine", "act:remove-machine"], ["save_machine"]),
   "act:fit": ["move_objects", "set_artboard"],
-  ...same(["act:box:lid", "act:box:outer"], ["update_box"]),
+  ...same(["act:box:lid", "act:box:outer", "act:box:hinged"], ["update_box"]),
   "act:folding:*": ["update_folding"],
   "act:topper:bar": ["update_cake_topper"],
   "act:boolean:*": ["combine_shapes"],
@@ -806,6 +830,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:capture-mosaic": ["capture_detail_photo"],
   "laser:cross": ["add_test_cross"],
   "laser:cut-scan": ["cut_scan"],
+  "laser:cut-print": ["cut_scan"],
+  "laser:board-cut": ["cut_scan"],
   "laser:free": ["set_material_zone"],
   "laser:live": ["live_view"],
   "laser:on-material": ["capture_bed", "place_on_material", "open_in_xtool"],

@@ -8,25 +8,28 @@ import {
   pictureVectorized,
 } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
-import { inspect } from "../src/renderer/inspector.ts";
+import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import {
   DEFAULT_STYLE,
   type Document,
   type Picture,
 } from "../src/shared/document/model.ts";
 import {
+  holeMask,
   loopsOf,
+  MIN_HOLE_AREA,
   maskOf,
   simplified,
   tracedEdit,
   traceOutline,
   turning,
 } from "../src/shared/document/trace.ts";
+import { welcomeDocument } from "../src/shared/document/welcome.ts";
 
 const PIXEL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-/** Pixels in RGBA from rows of characters: # opaque black, . clear. */
+/** Pixels in RGBA from rows of characters: # opaque black, w opaque white, . clear. */
 function pixels(rows: readonly string[]): {
   rgba: Uint8Array;
   width: number;
@@ -38,7 +41,11 @@ function pixels(rows: readonly string[]): {
   rows.forEach((row, y) => {
     [...row].forEach((cell, x) => {
       rgba.set(
-        cell === "#" ? [0, 0, 0, 255] : [0, 0, 0, 0],
+        cell === "#"
+          ? [0, 0, 0, 255]
+          : cell === "w"
+            ? [255, 255, 255, 255]
+            : [0, 0, 0, 0],
         (y * width + x) * 4,
       );
     });
@@ -133,6 +140,89 @@ describe("the outline of what a picture shows", () => {
     );
     const empty = pixels(["..", ".."]);
     assert.equal(traceOutline(empty.rgba, 2, 2, 2, 2), null);
+    // A speck beside it, as the smoothed edge of a picture leaves one, goes: a pixel of
+    // 0.5 mm here. Alone, it is what the picture shows, and stays.
+    const specked = pixels(["###..", "###..", "###.#"]);
+    assert.equal(
+      traceOutline(specked.rgba, 5, 3, 2.5, 1.5),
+      "M0 0 L1.5 0 L1.5 1.5 L0 1.5 Z",
+    );
+    const speck = pixels(["...", ".#.", "..."]);
+    assert.equal(
+      traceOutline(speck.rgba, 3, 3, 1.5, 1.5),
+      "M0.5 0.5 L1 0.5 L1 1 L0.5 1 Z",
+    );
+  });
+
+  it("finds the holes: what is clear or white inside, where the edge can't reach it", () => {
+    // A clear inside, and a white one that the clear background was made clear around.
+    const clear = pixels(["####", "#..#", "#..#", "####"]);
+    assert.deepEqual(
+      [...holeMask(clear.rgba, 4, 4)],
+      [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0],
+    );
+    const white = pixels([".....", ".###.", ".#w#.", ".###.", "....."]);
+    assert.deepEqual(
+      [...holeMask(white.rgba, 5, 5)].join(""),
+      "0000000000001000000000000",
+    );
+    // White that reaches the edge, as a white border of a sticker, is no hole.
+    const border = pixels(["wwwww", "w###w", "w#w#w", "w###w", "wwwww"]);
+    assert.deepEqual(
+      [...holeMask(border.rgba, 5, 5)].join(""),
+      "0000000000001000000000000",
+    );
+    const open = pixels(["###", "#w.", "###"]);
+    assert.deepEqual([...holeMask(open.rgba, 3, 3)].join(""), "000000000");
+  });
+
+  it("gives the holes too where asked, each turning the other way, without specks", () => {
+    const ring = pixels(["####", "#..#", "#..#", "####"]);
+    assert.equal(
+      traceOutline(ring.rgba, 4, 4, 8, 8, [1, 0, 0, 1, 10, 20], true),
+      "M10 20 L18 20 L18 28 L10 28 Z M14 22 L12 22 L12 26 L16 26 L16 22 Z",
+    );
+    // The inside of a letter that stayed white, its background clear around it.
+    const white = pixels([".....", ".###.", ".#w#.", ".###.", "....."]);
+    assert.equal(
+      traceOutline(white.rgba, 5, 5, 5, 5, [1, 0, 0, 1, 0, 0], true),
+      "M1 1 L4 1 L4 4 L1 4 Z M3 2 L2 2 L2 3 L3 3 Z",
+    );
+    // A hole of a pixel of 0.5 mm, 0.25 mm², is a speck; a scaled picture counts its scale.
+    assert.ok(0.25 < MIN_HOLE_AREA);
+    assert.equal(
+      traceOutline(white.rgba, 5, 5, 2.5, 2.5, [1, 0, 0, 1, 0, 0], true),
+      "M0.5 0.5 L2 0.5 L2 2 L0.5 2 Z",
+    );
+    assert.match(
+      traceOutline(white.rgba, 5, 5, 2.5, 2.5, [2, 0, 0, 2, 0, 0], true) ?? "",
+      / Z M/,
+    );
+    // An island of black in a white hole stays; a speck of one goes with the hole.
+    const island = pixels([
+      ".......",
+      ".#####.",
+      ".#www#.",
+      ".#w#w#.",
+      ".#www#.",
+      ".#####.",
+      ".......",
+    ]);
+    assert.equal(
+      (
+        traceOutline(island.rgba, 7, 7, 7, 7, [1, 0, 0, 1, 0, 0], true) ?? ""
+      ).split("M").length - 1,
+      3,
+    );
+    assert.equal(
+      (
+        traceOutline(island.rgba, 7, 7, 3.5, 3.5, [1, 0, 0, 1, 0, 0], true) ??
+        ""
+      ).split("M").length - 1,
+      2,
+    );
+    const empty = pixels(["..", ".."]);
+    assert.equal(traceOutline(empty.rgba, 2, 2, 2, 2, undefined, true), null);
   });
 });
 
@@ -193,6 +283,11 @@ describe("the sticker contour of a picture", () => {
     assert.equal(pictureOutline(fake.kit, picture), null);
     assert.deepEqual(fake.calls, ["surface 10 5", "clear rgba(0,0,0,0)"]);
     assert.equal(pictureOutline(fakeKit(false).kit, picture), null);
+    // Grey throughout, with its holes asked for: it has none.
+    assert.equal(
+      pictureOutline(fakeKit(true, 200).kit, picture, true),
+      "M5 5 L7 5 L7 6 L5 6 Z",
+    );
     // A large one is traced at fewer dots.
     const large = fakeKit();
     pictureOutline(large.kit, { ...picture, width: 1000, height: 1000 });
@@ -356,7 +451,7 @@ describe("the sticker contour of a picture", () => {
     );
   });
 
-  it("has a contour in the inspector, as shapes do", () => {
+  it("has a contour in the inspector, as shapes do, with a box for its holes", () => {
     const document = {
       version: 1,
       units: "mm",
@@ -373,9 +468,29 @@ describe("the sticker contour of a picture", () => {
       ],
       objects: { photo: picture },
     } as never;
+    const inspection = inspect(
+      document,
+      ["photo"],
+      () => [0, 0, 1, 1] as const,
+    );
+    assert.equal(inspection.contour, "2");
+    assert.equal(inspection.contourHoles, true);
+    assert.match(
+      inspectorHtml(inspection, "de"),
+      /<label class="action-check" title="Auch um die Löcher[^"]*"><input type="checkbox" data-act="contour:holes"><span>Innen auch<\/span><\/label><\/div>/,
+    );
+    // A shape keeps its holes anyway: no box.
+    const shape = inspect(welcomeDocument(), ["frame"], () => [0, 0, 1, 1]);
+    assert.equal(shape.contour, "2");
+    assert.equal(shape.contourHoles, undefined);
     assert.equal(
-      inspect(document, ["photo"], () => [0, 0, 1, 1] as const).contour,
-      "2",
+      inspectorHtml(shape, "en").includes('data-act="contour:holes"'),
+      false,
+    );
+    // Without a selection, nothing to cut around.
+    assert.equal(
+      inspect(welcomeDocument(), [], () => [0, 0, 1, 1]).contourHoles,
+      undefined,
     );
   });
 });

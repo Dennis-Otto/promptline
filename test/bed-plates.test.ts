@@ -160,6 +160,25 @@ describe("the photo of the bed under any plate", () => {
     assert.deepEqual(moved.heights, [
       { x: 30 + STRIDE, y: 30 + DOWN, height: 49.3 },
     ]);
+    // The pieces that the heights were measured on with them.
+    const on = { height: 49.3, material: null, thickness: 3 };
+    assert.deepEqual(
+      movedBed(
+        {
+          ...BED,
+          measuredOn: {
+            ...on,
+            pieces: [{ x: 10, y: 10, width: 40, height: 40 }],
+          },
+        },
+        STRIDE,
+        DOWN,
+      ).measuredOn,
+      {
+        ...on,
+        pieces: [{ x: 10 + STRIDE, y: 10 + DOWN, width: 40, height: 40 }],
+      },
+    );
     // A bed of heights alone has nothing else to move.
     assert.deepEqual(movedBed({ shown: true, kept: false }, STRIDE, DOWN), {
       shown: true,

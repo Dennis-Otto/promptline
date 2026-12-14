@@ -22,6 +22,12 @@ Agents use `add_part`, with the type and its numbers, and with `id` to change on
 
 A **cake topper** from the + menu is a name to cut, in a font of its own, standing on one stake in the middle or on two: its letters are welded into one piece, united where they touch and joined by short connectors just above their line where they don't, the dot of an i to its stem, and along a bar under them unless that is switched off. Its group keeps the name, the font, the height of the capitals, the stakes with their length, width and point, and the bar; the inspector changes them, and its outline is drawn anew. Agents use `add_cake_topper` and `update_cake_topper`.
 
+*Stretch…* of the context menu of a path makes it longer or shorter at a cut across it, such as the stakes of a topper, also of one that was imported: what lies beyond the cut moves, and the straight lines across it grow or shrink. A topper of Promptline keeps its new stake length. Agents use `stretch_path`.
+
+A **hinge, latch or lock** from the + menu is a kit of parts to cut that moves: a pin hinge for a lid, a sliding latch, or a number lock with its code. Its group keeps its numbers, sized by the thickness, the play and the kerf, and the inspector opens its sheet again to change them. *Lid on a hinge* gives a box with finger joints a lid that the hinge opens, and *Living Hinge for a Bend…* of the context menu cuts a living hinge across a part by its bend. Agents use `add_mechanism`, `update_mechanism` and `add_living_hinge` ([Hinges, locks and the assembly](mcp.md#hinges-locks-and-the-assembly)).
+
+*Scale Keeping the Slots…* of the context menu scales a kit of plates, such as a plane, while its slots stay as wide and its tabs as long as the material is thick. Agents use `scale_keeping_slots`, or `keep_slots` of `transform_objects`.
+
 The same welding joins the letters of any text or path, with *Join* under *Letters* in the inspector, in *More… → Make*, and *Bridges* holds the islands of letters, such as the middle of an O, as a stencil needs them. Agents use `weld_letters` and `add_stencil_bridges`.
 
 A **jigsaw puzzle** from the + menu fills an area, or covers the picture selected, with pieces to cut.

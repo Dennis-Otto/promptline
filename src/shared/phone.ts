@@ -10,7 +10,7 @@ import type { ChatEntry, ChatLog, LoggedChip } from "./chat-log.ts";
 import type { BedCamera } from "./document/bed.ts";
 import type { TurnState } from "./document/history.ts";
 import type { Document } from "./document/model.ts";
-import { canvasBed } from "./document/model.ts";
+import { canvasBed, plateArtboard, plateSlot } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
 import type { Locale, Text } from "./i18n.ts";
 import type { LiveState } from "./live.ts";
@@ -62,6 +62,14 @@ export interface PhoneCanvas {
   readonly height: number;
   /** How many plates of its size lie in their rows (plateCorner), where more than one. */
   readonly plates?: number;
+  /**
+   * The size of each plate, where one is made on a machine of another working area:
+   * the place of each plate is then the size above, the largest of them.
+   */
+  readonly sizes?: readonly {
+    readonly width: number;
+    readonly height: number;
+  }[];
   /** The names of the plates, "" for a plate without one, where one has a name. */
   readonly names?: readonly string[];
   /** The inside of an SVG of the drawing in mm, its hidden layers left out. */
@@ -486,7 +494,8 @@ export function phoneCanvas(
   document: Document,
   photoShown = true,
 ): PhoneCanvas {
-  const { width, height } = document.artboard;
+  // The place of each plate, and the size of each where they differ.
+  const { width, height } = plateSlot(document);
   const { svg } = documentSvg(document);
   const inside = svg.slice(
     svg.indexOf(">", svg.indexOf("<svg")) + 1,
@@ -501,6 +510,14 @@ export function phoneCanvas(
     height,
     ...(plates > 1 ? { plates } : {}),
     ...(document.plateNames ? { names: document.plateNames } : {}),
+    ...(document.plateMachines
+      ? {
+          sizes: Array.from({ length: plates }, (_, at) => {
+            const plate = plateArtboard(document, at);
+            return { width: plate.width, height: plate.height };
+          }),
+        }
+      : {}),
     svg: inside.trim(),
     photo: photo
       ? {

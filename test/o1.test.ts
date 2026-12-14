@@ -486,6 +486,7 @@ describe("the calls of the window to the O1", () => {
         forget: () => undefined,
         board: async () => board,
         lastScan: () => scan,
+        picture: () => null,
       },
       history,
       (document) => changes.push(document),
@@ -551,6 +552,7 @@ describe("the calls of the window to the O1", () => {
         lastScan: () => {
           throw Object.assign(new Error("none"), { problem: "no-scan" });
         },
+        picture: () => null,
       },
       history,
       () => undefined,

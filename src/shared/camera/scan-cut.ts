@@ -1,5 +1,7 @@
 /**
- * Cut lines around the shapes printed on a sheet, from a scan of the C1: the sheet is
+ * Cut lines around the shapes printed on a sheet, from a scan of the C1, a scan of the
+ * O1's board or a photo of the X1's bed, by its overview camera or a detail photo of
+ * its close one, each in mm where it lies. On a scan of the C1, the sheet is
  * what the mat doesn't show, less what is too thin to be one, as the lines of the
  * mat's grid are, and less a band along its edges, where the scan blends it with the
  * mat; only a sheet that is found as material counts, not a stain on the mat. Each of
@@ -8,15 +10,20 @@
  * which joins shapes closer than twice it into one, a shape with less print than a
  * few mm² goes too, and the outer outline of each is cut, its holes left in, as a
  * sticker is. The scan lies in mm on the mat, so the lines lie where the print does.
+ * On the O1's scan, its board's grey is cleared as the mat is; on the X1's photo, the
+ * sheet is the material that the camera finds there with all it surrounds, print and
+ * burns alike, less a hole or a holder that shows something lighter than it.
  * Plain functions on pixels in RGBA, so that the tests run them without a window.
  */
 import type { BedPhoto, Point } from "../document/bed.ts";
 import { CUT_STYLE } from "../document/folding.ts";
+import { MACHINES, type Machine } from "../document/machines.ts";
 import { type Document, type Id, newId } from "../document/model.ts";
 import { apply, type Operation } from "../document/operations.ts";
 import { CUT_LAYERS } from "../document/print-cut.ts";
 import { loopsOf, simplified, smoothLoop, turning } from "../document/trace.ts";
-import { coloursOf, DUST, freeSheet } from "./free.ts";
+import { boardColour } from "./board.ts";
+import { coloursOf, DUST, freeSheet, type SheetLook } from "./free.ts";
 import type { Rgba } from "./lens.ts";
 import { grownMask, MATERIAL_SCALE, piecesOf, shrunk } from "./material.ts";
 
@@ -38,14 +45,17 @@ export const MAX_CUT_MARGIN = 10;
 
 /**
  * The outlines to cut around the print on a scan at a scale of pixels per mm, a
- * margin in mm away, in mm from the corner of the scan, each turning clockwise.
+ * margin in mm away, in mm from the corner of the scan, each turning clockwise; on a
+ * scan of the O1's board or a photo of the X1's bed, the sheets told apart as the
+ * look says.
  */
 export function printLoops(
   photo: Rgba,
   scale: number,
   margin: number = CUT_MARGIN,
+  look: SheetLook = {},
 ): Point[][] {
-  const found = freeSheet(photo, scale);
+  const found = freeSheet(photo, scale, look);
   const perMm = Math.min(CUT_SCALE, scale);
   const step = scale / perMm;
   const width = Math.max(1, Math.floor(photo.width / step));
@@ -138,21 +148,58 @@ export function printLoops(
 }
 
 /**
- * The outlines to cut around the print on a scan under the drawing, a margin in mm
- * away, in mm on the artboard; none where its pixels can't be read.
+ * How the sheets on a photo under the drawing are told apart: on a scan of the C1
+ * from its mat, on a scan of the O1 from the grey of its board, and on a photo of the
+ * X1, by its overview camera or a detail photo of its close one, as the material is
+ * found on the bed within the reach of its laser, from 0, 0 of the artboard.
+ */
+function lookOf(
+  photo: BedPhoto,
+  image: Rgba,
+  reach: { readonly width: number; readonly height: number },
+): SheetLook {
+  const scale = image.width / photo.width;
+  if (photo.camera === "scan") {
+    return {};
+  }
+  if (photo.camera === "board") {
+    return { ground: boardColour(image, scale) };
+  }
+  return {
+    bed: {
+      x: -photo.x,
+      y: -photo.y,
+      width: reach.width,
+      height: reach.height,
+    },
+  };
+}
+
+/**
+ * The outlines to cut around the print on a scan or a photo under the drawing, a
+ * margin in mm away, in mm on the artboard; none where its pixels can't be read. A
+ * photo of the X1 lies in mm on the bed by the calibration of its camera, as a scan
+ * does on its mat or board, so the lines lie on the print.
  */
 export function scanLoops(
   photo: BedPhoto,
   pixels: (src: string) => Rgba | null,
   margin: number = CUT_MARGIN,
+  reach: { readonly width: number; readonly height: number } = X1_REACH,
 ): Point[][] {
   const image = pixels(photo.src);
   return image
-    ? printLoops(image, image.width / photo.width, margin).map((loop) =>
-        loop.map(([x, y]): Point => [x + photo.x, y + photo.y]),
-      )
+    ? printLoops(
+        image,
+        image.width / photo.width,
+        margin,
+        lookOf(photo, image, reach),
+      ).map((loop) => loop.map(([x, y]): Point => [x + photo.x, y + photo.y]))
     : [];
 }
+
+/** The reach of the X1's laser in mm, where the material on its photos is looked for. */
+const X1_REACH = MACHINES[0] as Machine;
 
 /** The names of what the step adds, in the language of the window; English unless given. */
 export interface ScanCutNames {
@@ -171,6 +218,12 @@ export const SCAN_CUT_NAMES: ScanCutNames = {
   cutLayer: CUT_LAYERS[0] as string,
 };
 
+/** The names in English for the lines around the print on a photo of the X1. */
+export const PHOTO_CUT_NAMES: ScanCutNames = {
+  ...SCAN_CUT_NAMES,
+  title: "Photo cut",
+};
+
 /**
  * The step that cuts around the print: the operations before it, such as the scan put
  * under the drawing, then each outline in mm on the artboard as a path on the first
@@ -182,6 +235,8 @@ export function scanCutEdit(
   loops: readonly (readonly Point[])[],
   names: ScanCutNames = SCAN_CUT_NAMES,
   before: readonly Operation[] = [],
+  // The label of the step where it only puts a scan under the drawing.
+  fetched = "Fetch the scan of the C1",
 ): { label: string; operations: Operation[]; group: Id | null; ids: Id[] } {
   let running = document;
   const operations: Operation[] = [];
@@ -194,7 +249,7 @@ export function scanCutEdit(
   }
   if (loops.length === 0) {
     return {
-      label: "Fetch the scan of the C1",
+      label: fetched,
       operations,
       group: null,
       ids: [],

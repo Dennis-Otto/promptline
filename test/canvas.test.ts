@@ -26,6 +26,7 @@ import {
   pathBounds,
   RESERVED_TINT,
   ROTATE_GAP,
+  TURNED,
   ZONE_COLOR,
   zonePath,
 } from "../src/renderer/canvas/draw.ts";
@@ -1058,6 +1059,83 @@ describe("drawDocument", () => {
     }
   });
 
+  it("draws each plate at the size of its machine, and on a back the front turned over", () => {
+    const base = createDocument({ width: 20, height: 10 });
+    const layer = base.layers[0]?.id as string;
+    const drawn = applyAll(base, [
+      { type: "update-layer", id: layer, patch: { process: "cut" } },
+      {
+        type: "add-object",
+        layer,
+        index: 0,
+        object: {
+          id: "part",
+          kind: "rect",
+          name: "Part",
+          transform: [1, 0, 0, 1, 5, 2],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 4,
+          height: 4,
+          cornerRadius: 0,
+        },
+      },
+      {
+        type: "set-plates",
+        plates: 3,
+        machines: ["", "", "c1"],
+        backs: [{ plate: 1, flip: "sideways", align: "jig" }],
+      },
+    ]).document;
+    const plated = fakeKit();
+    drawDocument(
+      plated.kit,
+      plated.canvas,
+      drawn,
+      view,
+      LIGHT,
+      null,
+      false,
+      null,
+      false,
+      4,
+    );
+    // The third plate the C1's, the others the artboard's, in places as large as the C1.
+    assert.ok(
+      plated.calls.includes(`rect [0,0,20,10] fill:${LIGHT.artboard}:0`),
+    );
+    assert.ok(
+      plated.calls.some((call) =>
+        /^rect \[[0-9.]+,0,304.8,304.8\] fill:/.test(call),
+      ),
+    );
+    // The blank on the back's plate, the axis and the part turned over.
+    const turned = plated.calls.filter((call) => call.includes(TURNED));
+    assert.equal(turned.length, 2);
+    assert.match(turned[0] as string, /^rect \[334.8,0,14,10\] stroke:#0a84ff/);
+    assert.match(turned[1] as string, /^path .*stroke:#0a84ff@0.7/);
+    // As it looks lasered, none.
+    const looked = fakeKit();
+    drawDocument(looked.kit, looked.canvas, drawn, view, LIGHT, null, false, {
+      material: null,
+    } as never);
+    assert.ok(!looked.calls.some((call) => call.includes(TURNED)));
+    // A path that doesn't parse draws the blank alone.
+    const broken = fakeKit(false);
+    drawDocument(broken.kit, broken.canvas, drawn, view);
+    assert.equal(
+      broken.calls.filter((call) => call.includes(TURNED)).length,
+      1,
+    );
+    // A back whose front makes nothing draws nothing.
+    const empty = applyAll(drawn, [
+      { type: "remove-object", id: "part" },
+    ]).document;
+    const none = fakeKit();
+    drawDocument(none.kit, none.canvas, empty, view);
+    assert.ok(!none.calls.some((call) => call.includes(TURNED)));
+  });
+
   it("draws only the lines of the grid that the canvas shows, of the plates in it", () => {
     // A canvas that shows from 0 to 100 pixels across and from 12 to 60 down: all of
     // the first plate across, the second up to 4 mm in, the third and fourth not;
@@ -1508,6 +1586,34 @@ describe("pictures on the canvas", () => {
     assert.ok(fake.calls.includes("image.delete"));
   });
 
+  it("keeps the picture drawn last, however many others came after it was decoded", () => {
+    const fake = fakeKit();
+    const decoded: string[] = [];
+    const kit = {
+      ...fake.kit,
+      MakeImageFromEncoded: (bytes: Uint8Array) => {
+        decoded.push(Buffer.from(bytes).toString());
+        return fake.kit.MakeImageFromEncoded(bytes);
+      },
+    } as typeof fake.kit;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    const alone = (id: string, bytes: string) =>
+      applyAll(createDocument(), [picture(id, bytes)]).document;
+    // The canvas draws its photo between pictures of parts of it, more than are kept.
+    const photo = alone("bed", "the photo that the canvas shows");
+    drawDocument(kit, fake.canvas, photo, view);
+    for (let at = 0; at <= PICTURES; at += 1) {
+      drawDocument(kit, fake.canvas, alone("part", `a part ${at}`), view);
+      drawDocument(kit, fake.canvas, photo, view);
+    }
+    assert.equal(
+      decoded.filter((bytes) => bytes === "the photo that the canvas shows")
+        .length,
+      1,
+    );
+    assert.equal(decoded.length, PICTURES + 2);
+  });
+
   it("draws a depth map on a sheet of the artboard, so the photo under it doesn't show through", () => {
     const photo = picture("photo", "four");
     const map = picture("map", "depth", 0);
@@ -1763,6 +1869,7 @@ describe("mount", () => {
     depthModel: async () => null,
     upscaleModel: async () => null,
     upscalePicture: async () => null,
+    picturePpi: async () => false,
     cancelPictures: async () => false,
     regionEdit: async () => ({ problem: "gone" as const }),
     styleReference: async () => false,
@@ -1823,6 +1930,10 @@ describe("mount", () => {
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
+      rebuilt: 0,
+      kept: 0,
+      incremental: false,
+      summary: "Built 0 parts in SolidCraft.",
       assembled: false,
       file: "Untitled.sc",
       refused: [],
@@ -1850,10 +1961,13 @@ describe("mount", () => {
     answerAlert: () => {},
     onGeometry: () => {},
     answerGeometry: () => {},
+    geometryProgress: () => {},
     onAgentView: () => {},
     answerAgentView: () => {},
     onPicture: () => {},
     answerPicture: () => {},
+    onWebp: () => {},
+    answerWebp: () => {},
     onCompare: () => {},
     answerCompare: () => {},
     laser: {
@@ -1903,6 +2017,11 @@ describe("mount", () => {
         message: "",
       }),
       cancelMosaic: async () => {},
+      cutPrint: async () => ({
+        ok: false as const,
+        problem: "input" as const,
+        message: "",
+      }),
     },
     onLaserButton: () => {},
     onMosaicProgress: () => {},
@@ -1975,6 +2094,11 @@ describe("mount", () => {
         message: "",
       }),
       scan: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+      cut: async () => ({
         ok: false as const,
         problem: "no-scan" as const,
         message: "",

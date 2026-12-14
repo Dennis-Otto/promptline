@@ -27,6 +27,12 @@ export type GeometryRequest =
       readonly ids: readonly string[];
       /** In mm: outside where positive, inside where negative. */
       readonly distance: number;
+      /**
+       * Whether the holes are cut too, such as the inside of an "a": true takes those
+       * of a picture's outline too, false fills a shape's first; unless given, a
+       * picture's contour goes around it alone and a shape's keeps its holes.
+       */
+      readonly holes?: boolean | undefined;
     }
   | {
       readonly kind: "engrave";
@@ -120,6 +126,18 @@ export type GeometryRequest =
       readonly kind: "upscale";
       readonly ids: readonly string[];
       readonly factor: number;
+      readonly method: "model" | "local";
+    }
+  | {
+      /**
+       * The one picture made again from the picture it came as, at these pixels, 500
+       * per inch of its size: by the model of the worker and Lanczos, or by Lanczos
+       * alone where `method` is local; engraved again where it is engraved.
+       */
+      readonly kind: "ppi";
+      readonly ids: readonly string[];
+      readonly width: number;
+      readonly height: number;
       readonly method: "model" | "local";
     }
   | {

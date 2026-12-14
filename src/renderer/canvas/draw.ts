@@ -29,9 +29,12 @@ import {
   type Matrix,
   type Picture,
   type Process,
-  plateCorner,
+  plateArtboard,
+  plateCornerOf,
+  platesOf,
 } from "../../shared/document/model.ts";
 import type { Point } from "../../shared/document/path-data.ts";
+import { turnedFront } from "../../shared/document/sides.ts";
 import { tabbedPath } from "../../shared/document/tabs.ts";
 import { variantShift, variantsOf } from "../../shared/document/variants.ts";
 import type { Guide } from "../tools/guides.ts";
@@ -157,14 +160,16 @@ function gradientPaint(
   return result;
 }
 
-/** The pictures that CanvasKit decoded, by their data, the newest last. */
+/** The pictures that CanvasKit decoded, by their data, the one drawn last last. */
 const pictures = new Map<string, KitImage | null>();
 /** The most pictures that stay decoded. */
 export const PICTURES = 16;
 
 /**
  * Draws a picture into its box, decoded once and kept for the next drawing; false for
- * data that CanvasKit can't decode.
+ * data that CanvasKit can't decode. The picture drawn longest ago goes first, so that
+ * the parts of the bed photo that the pictures for the chat draw, each a picture of its
+ * own, don't push out the photo that the canvas draws every time.
  */
 function drawPicture(
   kit: Kit,
@@ -190,6 +195,9 @@ function drawPicture(
       decoded?.delete();
       pictures.delete(oldest);
     }
+  } else {
+    pictures.delete(picture.src);
+    pictures.set(picture.src, image);
   }
   if (!image) {
     return false;
@@ -732,11 +740,23 @@ function drawBackdrop(
     .map((each) => [variantShift(document, each.name), 0] as const);
   // The further plates of the drawing, or of an order that a sheet shows, in rows
   // from it, each a sheet like it.
+  // Each plate is as large as the working area of the machine that it is made on.
+  const sizes: { width: number; height: number }[] = corners.map(
+    () => document.artboard,
+  );
   for (let at = 1; at < plates; at += 1) {
-    corners.push(plateCorner(document.artboard, at));
+    corners.push(plateCornerOf(document, at));
+    sizes.push(
+      at < platesOf(document) ? plateArtboard(document, at) : document.artboard,
+    );
   }
-  const places = corners.map(([left, top]) =>
-    kit.XYWHRect(left, top, document.artboard.width, document.artboard.height),
+  const places = corners.map(([left, top], at) =>
+    kit.XYWHRect(
+      left,
+      top,
+      (sizes[at] as { width: number }).width,
+      (sizes[at] as { height: number }).height,
+    ),
   );
   for (const place of places) {
     canvas.drawRect(place, boardFill);
@@ -760,7 +780,7 @@ function drawBackdrop(
   const shown = bed === true ? BED_SHOWN : bed;
   if (shown && !look && document.bed) {
     canvas.save();
-    const [left, top] = plateCorner(document.artboard, bedPlate(document));
+    const [left, top] = plateCornerOf(document, bedPlate(document));
     canvas.concat(rows([1, 0, 0, 1, left, top]));
     drawBed(
       kit,
@@ -772,6 +792,11 @@ function drawBackdrop(
       shown,
     );
     canvas.restore();
+  }
+  // On the plate of a back, the front turned over: its blank, the line that it turns
+  // over about, and the outlines of its parts, so that the back lands on them.
+  if (!look) {
+    drawTurnedFronts(kit, canvas, document, view.scale);
   }
   canvas.restore();
   // The grid on every sheet, the artboard and each place beside it.
@@ -789,6 +814,47 @@ function drawBackdrop(
   }
   boardEdge.delete();
   canvas.restore();
+}
+
+/** The colour of what the plate of a back shows of its front, turned over. */
+export const TURNED = "#0a84ff";
+
+/**
+ * The front of each back turned over onto its plate: the blank as a frame, the line
+ * that it turns over about, and the outlines of the front's parts, in thin lines of
+ * the accent, under the drawing.
+ */
+function drawTurnedFronts(
+  kit: Kit,
+  canvas: Canvas,
+  document: Document,
+  scale: number,
+): void {
+  for (const back of document.plateBacks ?? []) {
+    const turned = turnedFront(document, back.plate);
+    if (!turned) {
+      continue;
+    }
+    const { blank, axis, outlines } = turned;
+    const line = paint(kit, TURNED, "stroke", 1 / scale);
+    canvas.drawRect(
+      kit.XYWHRect(blank.x, blank.y, blank.width, blank.height),
+      line,
+    );
+    const d = [
+      `M${axis[0][0]} ${axis[0][1]}L${axis[1][0]} ${axis[1][1]}`,
+      ...outlines.map(
+        (points) => `M${points.map(([x, y]) => `${x} ${y}`).join("L")}`,
+      ),
+    ].join("");
+    const path = kit.Path.MakeFromSVGString(d);
+    if (path) {
+      line.setAlphaf(0.7);
+      canvas.drawPath(path, line);
+      path.delete();
+    }
+    line.delete();
+  }
 }
 
 type Bounds = readonly [number, number, number, number];

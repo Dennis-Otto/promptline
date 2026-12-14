@@ -14,7 +14,7 @@ import {
   type Id,
   MAX_PLATES,
   type Matrix,
-  plateCorner,
+  plateCornerOf,
   type Text as TextObject,
   withOnly,
 } from "./model.ts";
@@ -219,7 +219,7 @@ export function orderPlan(
       seconds: jobTime(plate).seconds,
       cost: price?.total ?? 0,
     });
-    const by = plateCorner(document.artboard, plates.length - 1);
+    const by = plateCornerOf(document, plates.length - 1);
     for (const id of onPlate.flat()) {
       operations.push({
         type: "update-object",

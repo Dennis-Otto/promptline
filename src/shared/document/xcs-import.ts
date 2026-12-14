@@ -5,12 +5,15 @@
  * each display. They become the files of a project of xTool Studio first, as xTool
  * Studio itself makes them when it opens such a file: the pictures as files of their
  * own, the settings as a profile for each display, the colours of the layers and the
- * groups as xTool Studio takes them over. Plain functions, for the main process and
- * the tests.
+ * groups as xTool Studio takes them over. Its components and its displays of 3D stay
+ * as they are, as xTool Studio keeps them: the reader of its projects makes each
+ * component a group of its parts and names what it leaves out. Plain functions, for
+ * the main process and the tests.
  */
 import { strFromU8, strToU8 } from "fflate";
 import { DocumentError } from "./model.ts";
 import {
+  pictureBytes,
   readXs,
   readXsFiles,
   XS_NAMES,
@@ -90,19 +93,6 @@ function layerColorOf(display: Json): unknown {
   return display.type === "BITMAP"
     ? "#2366ff"
     : (LINE_LAYERS[String(display.lineColor)] ?? "#000000");
-}
-
-/** The bytes of a picture of a data URL in base64; null for anything else. */
-function pictureBytes(url: unknown): Uint8Array | null {
-  const data = /^data:image\/[^;,]+;base64,(.*)$/s.exec(String(url))?.[1];
-  if (data === undefined) {
-    return null;
-  }
-  try {
-    return Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
-  } catch {
-    return null;
-  }
 }
 
 /**

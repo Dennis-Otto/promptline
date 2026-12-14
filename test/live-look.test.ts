@@ -82,6 +82,23 @@ describe("what a nesting tries, in words", () => {
     );
   });
 
+  it("counts the pairs that a combination has combined so far", () => {
+    assert.deepEqual(
+      nestLookText(
+        { kind: "combining", document: board, done: 12, of: 63 },
+        "en",
+      ),
+      { title: "Combining shapes", detail: "12 of 63 pairs" },
+    );
+    assert.deepEqual(
+      nestLookText(
+        { kind: "combining", document: board, done: 0, of: 2 },
+        "de",
+      ),
+      { title: "Kombiniert Formen", detail: "0 von 2 Paaren" },
+    );
+  });
+
   it("counts the copies that fit so far, in the language of the user", () => {
     assert.deepEqual(
       nestLookText({ kind: "fitting", document: board, count: 7 }, "de"),

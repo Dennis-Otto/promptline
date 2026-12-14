@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld("app", {
     upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
     upscalePicture: (id: string, factor?: number): Promise<unknown> =>
         ipcRenderer.invoke("upscale-picture", { id, factor }),
+    picturePpi: (id: string): Promise<unknown> =>
+        ipcRenderer.invoke("picture-ppi", id),
     // An inlay that the page made, its inserts nested beside the main process.
     inlay: (label: string, operations: readonly unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("inlay", { label, operations }),
@@ -317,6 +319,9 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerGeometry: (id: number, answer: unknown): void =>
         ipcRenderer.send("geometry-answer", id, answer),
+    // That the page is still at work on it, so that the main process waits on.
+    geometryProgress: (id: number): void =>
+        ipcRenderer.send("geometry-progress", id),
     // The view of the window that the agent reads and sets, as the user's clicks do.
     onAgentView: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("agent-view", (_event, asked) => listener(asked));
@@ -329,6 +334,12 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerPicture: (id: number, answer: unknown): void =>
         ipcRenderer.send("picture-answer", id, answer),
+    // A WebP that came in, which the page writes again as a PNG or a JPEG.
+    onWebp: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("webp", (_event, asked) => listener(asked));
+    },
+    answerWebp: (id: number, answer: unknown): void =>
+        ipcRenderer.send("webp-answer", id, answer),
     // The raster methods of a picture side by side, which the chat asks for.
     onCompare: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("compare", (_event, asked) => listener(asked));
@@ -362,6 +373,7 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("laser-cancel-mosaic"),
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
+        cutPrint: (): Promise<unknown> => ipcRenderer.invoke("laser-cut-print"),
         // The main process asks the user first, as the head may move.
         measure: (points: unknown): Promise<unknown> =>
             ipcRenderer.invoke("laser-measure", points),
@@ -427,6 +439,7 @@ contextBridge.exposeInMainWorld("app", {
         forget: (): Promise<unknown> => ipcRenderer.invoke("printer-forget"),
         board: (): Promise<unknown> => ipcRenderer.invoke("printer-board"),
         scan: (): Promise<unknown> => ipcRenderer.invoke("printer-scan"),
+        cut: (): Promise<unknown> => ipcRenderer.invoke("printer-cut"),
     },
     onPrinterButton: (listener: () => void): void => {
         ipcRenderer.on("printer-button", () => listener());

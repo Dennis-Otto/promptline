@@ -12,6 +12,7 @@ import { NAME, parameterValues } from "./formula.ts";
 import { inlayPartProblem } from "./inlay-part.ts";
 import { type Topper, topperProblem } from "./letters.ts";
 import { materialTestProblem } from "./material-test.ts";
+import { type Mechanism, mechanismProblem } from "./mechanism.ts";
 import {
   type Artboard,
   type CheckMarks,
@@ -33,12 +34,16 @@ import {
   layerOf,
   objectOf,
   type Parameter,
+  type PlateBack,
+  plateBacksProblem,
+  plateMachinesProblem,
   plateNamesProblem,
   platesProblem,
   type RulerGuide,
   type StyleReference,
   styleReferenceProblem,
 } from "./model.ts";
+import { keptPixels } from "./ppi.ts";
 import { weedingProblem } from "./weeding.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
@@ -103,6 +108,10 @@ export type Operation =
       readonly type: "set-plates";
       readonly plates: number;
       readonly names?: readonly string[];
+      /** The machines of the plates, as Document.plateMachines keeps them. */
+      readonly machines?: readonly string[];
+      /** The backs of the plates, as Document.plateBacks keeps them. */
+      readonly backs?: readonly PlateBack[];
     }
   | {
       /** The material that the user chose for the drawing, or none. */
@@ -142,6 +151,8 @@ export type Operation =
         /** New numbers of a folding box, card or envelope. */
         readonly folding?: Folding | undefined;
         readonly topper?: Topper | undefined;
+        /** New numbers of a hinge, a latch or a number lock. */
+        readonly mechanism?: Mechanism | undefined;
       };
     }
   /**
@@ -218,6 +229,16 @@ function checkTopper(id: Id, topper: unknown): void {
   if (problem) {
     throw new DocumentError(
       `The topper of the group ${id} is wrong: ${problem}`,
+    );
+  }
+}
+
+/** The numbers of a hinge, a latch or a number lock make one, where a group has them. */
+function checkMechanism(id: Id, mechanism: unknown): void {
+  const problem = mechanism === undefined ? null : mechanismProblem(mechanism);
+  if (problem) {
+    throw new DocumentError(
+      `The mechanism of the group ${id} is wrong: ${problem}`,
     );
   }
 }
@@ -397,37 +418,68 @@ function applyWhole(
         platesProblem(operation.plates) ??
         (operation.names === undefined
           ? null
-          : plateNamesProblem(operation.names));
+          : plateNamesProblem(operation.names)) ??
+        (operation.machines === undefined
+          ? null
+          : plateMachinesProblem(operation.machines)) ??
+        (operation.backs === undefined
+          ? null
+          : plateBacksProblem(operation.backs));
       if (problem) {
         throw new DocumentError(`The plates are wrong: ${problem}.`);
       }
       // One plate is what a document without the field has, so it keeps none; and
-      // names only up to the last plate that has one.
-      const { plates: _plates, plateNames: _names, ...rest } = document;
-      const names = [
-        ...(operation.names ?? document.plateNames ?? []).slice(
-          0,
-          operation.plates,
+      // names and machines only up to the last plate that has one; the backs of the
+      // plates that stay.
+      const {
+        plates: _plates,
+        plateNames: _names,
+        plateMachines: _machines,
+        plateBacks: _backs,
+        ...rest
+      } = document;
+      const upTo = (list: readonly string[]) => {
+        const kept = list.slice(0, operation.plates);
+        while (kept.length > 0 && kept[kept.length - 1] === "") {
+          kept.pop();
+        }
+        return kept;
+      };
+      const names = upTo(operation.names ?? document.plateNames ?? []);
+      const backs = (operation.backs ?? document.plateBacks ?? []).filter(
+        (back) => back.plate < operation.plates,
+      );
+      // A back is made on its front's machine, so it keeps no machine of its own.
+      const machines = upTo(
+        (operation.machines ?? document.plateMachines ?? []).map(
+          (machine, at) =>
+            backs.some((back) => back.plate === at) ? "" : machine,
         ),
-      ];
-      while (names.length > 0 && names[names.length - 1] === "") {
-        names.pop();
-      }
+      );
       return {
         document: {
           ...rest,
           ...(operation.plates === 1 ? {} : { plates: operation.plates }),
           ...(names.length > 0 ? { plateNames: names } : {}),
+          ...(machines.length > 0 ? { plateMachines: machines } : {}),
+          ...(backs.length > 0 ? { plateBacks: backs } : {}),
         },
-        // The names come back with an undo where there were some, or some were given.
-        inverse:
-          document.plateNames === undefined && operation.names === undefined
-            ? { type: "set-plates", plates: document.plates ?? 1 }
-            : {
-                type: "set-plates",
-                plates: document.plates ?? 1,
-                names: document.plateNames ?? [],
-              },
+        // The names, the machines and the backs come back with an undo where there
+        // were some, or some were given.
+        inverse: {
+          type: "set-plates",
+          plates: document.plates ?? 1,
+          ...(document.plateNames === undefined && operation.names === undefined
+            ? {}
+            : { names: document.plateNames ?? [] }),
+          ...(document.plateMachines === undefined &&
+          operation.machines === undefined
+            ? {}
+            : { machines: document.plateMachines ?? [] }),
+          ...(document.plateBacks === undefined && operation.backs === undefined
+            ? {}
+            : { backs: document.plateBacks ?? [] }),
+        },
       };
     }
     case "set-material": {
@@ -573,13 +625,24 @@ function applyWhole(
       };
     }
     case "add-group": {
-      const { id, name, box, topper, measures, weeding, folding, test, inlay } =
-        operation.group;
+      const {
+        id,
+        name,
+        box,
+        topper,
+        measures,
+        weeding,
+        folding,
+        test,
+        inlay,
+        mechanism,
+      } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
       checkFolding(id, folding);
+      checkMechanism(id, mechanism);
       const inlayWrong = inlay === undefined ? null : inlayPartProblem(inlay);
       if (inlayWrong) {
         throw new DocumentError(
@@ -629,6 +692,7 @@ function applyWhole(
               ...(folding === undefined ? {} : { folding }),
               ...(test === undefined ? {} : { test }),
               ...(inlay === undefined ? {} : { inlay }),
+              ...(mechanism === undefined ? {} : { mechanism }),
             },
           },
         },
@@ -664,7 +728,16 @@ function applyWhole(
       checkFolding(group.id, folding);
       const topper = "topper" in patch ? patch.topper : group.topper;
       checkTopper(group.id, topper);
-      const { box: _before, folding: _folded, topper: _was, ...plain } = group;
+      const mechanism =
+        "mechanism" in patch ? patch.mechanism : group.mechanism;
+      checkMechanism(group.id, mechanism);
+      const {
+        box: _before,
+        folding: _folded,
+        topper: _was,
+        mechanism: _had,
+        ...plain
+      } = group;
       return {
         document: {
           ...document,
@@ -676,6 +749,7 @@ function applyWhole(
               ...(box === undefined ? {} : { box }),
               ...(folding === undefined ? {} : { folding }),
               ...(topper === undefined ? {} : { topper }),
+              ...(mechanism === undefined ? {} : { mechanism }),
             },
           },
         },
@@ -689,6 +763,7 @@ function applyWhole(
             ...("box" in patch ? { box: group.box } : {}),
             ...("folding" in patch ? { folding: group.folding } : {}),
             ...("topper" in patch ? { topper: group.topper } : {}),
+            ...("mechanism" in patch ? { mechanism: group.mechanism } : {}),
           },
         },
       };
@@ -906,7 +981,10 @@ class Draft {
           object.kind === "path"
         ) &&
         !(
-          (key === "original" || key === "raster" || key === "clip") &&
+          (key === "original" ||
+            key === "raster" ||
+            key === "clip" ||
+            key === "unscaled") &&
           object.kind === "image"
         ) &&
         !(
@@ -922,14 +1000,17 @@ class Draft {
         `An object of the kind ${object.kind} has no ${unknown.join(", ")}.`,
       );
     }
-    const updated = { ...object, ...operation.patch } as DrawObject;
+    // A picture kept at 500 pixels per inch whose pixels a step changes, as a crop or
+    // a background made clear, keeps those pixels as the ones it is made from.
+    const patch = keptPixels(object, operation.patch);
+    const updated = { ...object, ...patch } as DrawObject;
     checkObject(updated);
     checkGroupOf(this.#document, updated);
     put(this.#objects(), object.id, updated);
     return {
       type: "update-object",
       id: object.id,
-      patch: previous(object, operation.patch),
+      patch: previous(object, patch),
     };
   }
 

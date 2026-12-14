@@ -1674,6 +1674,81 @@ describe("the chat of the app", () => {
     assert.equal(auto[auto.indexOf("--model") + 1], "haiku");
   });
 
+  it("gives the agent a WebP of a message as the PNG that the window makes of it, and one it can't read as it came", async () => {
+    const fake = fakeElectron(false);
+    const { agents, runs, saved } = host(recording);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    // A lossless WebP of 2 by 1 pixels, as far as its header goes.
+    const sticker = new Uint8Array([
+      ...Buffer.from(
+        "RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\x01\0\0\x10",
+        "latin1",
+      ),
+      ...new Array(8).fill(0),
+    ]);
+    const png = encodePng({ width: 2, height: 1, rgba: new Uint8Array(8) });
+    const asked = () => fake.sent.filter(([channel]) => channel === "webp");
+    /** Answers the WebP that the window is asked to write again, counted from 0. */
+    const answer = async (made: unknown, at: number) => {
+      await until(() => asked().length > at);
+      const request = asked()[at]?.[1] as {
+        id: number;
+        bytes: Uint8Array;
+        type: string;
+      };
+      fake.ipcListeners.get("webp-answer")?.(
+        ...([{ sender: window.webContents }, request.id, made] as never[]),
+      );
+      return request;
+    };
+    const event = { sender: { send: () => {} } };
+    const chat = fake.handlers.get("chat");
+    // While the window loads, the WebP goes as it came.
+    await chat?.(
+      ...([event, "Look", [{ name: "Owl.webp", data: sticker }]] as never[]),
+    );
+    assert.deepEqual(saved.at(-1), ["Owl.webp"]);
+    window.loading = false;
+    const message = chat?.(
+      ...([
+        event,
+        "Place this",
+        [
+          { name: "Sticker.webp", data: sticker },
+          { name: "notes.txt", data: new Uint8Array([65]) },
+        ],
+      ] as never[]),
+    );
+    const request = await answer(png, 0);
+    assert.deepEqual([request.type, request.bytes], ["image/png", sticker]);
+    await message;
+    assert.deepEqual(saved.at(-1), ["Sticker.png", "notes.txt"]);
+    assert.match(
+      runs.at(-1)?.prompt ?? "",
+      /\/agent\/attachments\/1\/Sticker\.png/,
+    );
+    // The chat names it as the user sent it.
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    const user = log.entries.findLast((entry) => entry.type === "user");
+    assert.equal(
+      user?.type === "user" && user.chips.map((chip) => chip.name).join(),
+      "Sticker.webp,notes.txt",
+    );
+    // Written meanwhile, it waits for the window too; nothing runs, so the page sends it.
+    const steer = fake.handlers.get("chat-steer") as (
+      ...args: unknown[]
+    ) => boolean | Promise<boolean>;
+    const steered = steer({}, "s1", "And this", [], null, [
+      { name: "Owl.webp", data: sticker },
+    ]);
+    await answer("the window couldn't read the WebP: broken", 1);
+    assert.equal(await steered, false);
+    assert.equal(steer({}, "s2", "Blue", []), false);
+  });
+
   it("keeps the answers that the agent offers beside its message, out of its words", async () => {
     const fake = fakeElectron(false);
     const offered = recording
@@ -2393,6 +2468,18 @@ describe("the chat of the app", () => {
       ] as never[]),
     );
     assert.equal(await picked, true);
+    // A moment after, the window brings it to 500 pixels per inch of its size; this
+    // one says that it can't, and the picture stays as it came.
+    const ppi = () =>
+      cut().filter(([, asked]) => asked.request.kind === "ppi") as Asked[];
+    await until(() => ppi().length === 1);
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        (ppi()[0] as Asked)[1].id,
+        null,
+      ] as never[]),
+    );
     const onPart = options?.history.document.objects[request.ids[0] as string];
     assert.equal(onPart?.kind === "image" && onPart.clip, "frame");
     assert.match(options?.history.steps.at(-1)?.label ?? "", / on Frame$/);
@@ -2505,6 +2592,10 @@ describe("the chat of the app", () => {
       key: fileKey(bytes),
       thumb: "data:image/jpeg;base64,/9gB",
     });
+    // The tools hear that the user hasn't chosen it yet, and that no slideshow shows
+    // another file.
+    assert.equal(options?.chosen?.(picture), false);
+    assert.equal(options?.chosen?.(path.join(run, "other.png")), null);
     // The window gets the picture whole beside it.
     const shown = (
       fake.sent.at(-1) as [string, { pictures: { url: string }[] }]
@@ -4264,6 +4355,38 @@ describe("the fonts of the app", () => {
       /couldn't be read/,
     );
   });
+  it("keeps the names of the fonts of the system in its cache for the next start", async () => {
+    const windows = mkdtempSync(path.join(tmpdir(), "promptline-windows-"));
+    mkdirSync(path.join(windows, "Fonts"));
+    writeFileSync(
+      path.join(windows, "Fonts", "inter.woff"),
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-400-normal.woff",
+        ),
+      ),
+    );
+    const cache = path.join(windows, "font-cache.json");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, fontCache: cache },
+      "win32",
+      undefined,
+      fake.mcp,
+      { WINDIR: windows },
+    );
+    await fake.becomeReady();
+    assert.deepEqual(
+      await fake.handlers.get("fonts")?.(...([{ sender: {} }] as never[])),
+      [{ family: "Inter", style: "Regular" }],
+    );
+    const kept = JSON.parse(readFileSync(cache, "utf8"));
+    assert.equal(
+      kept.files[path.join(windows, "Fonts", "inter.woff")].family,
+      "Inter",
+    );
+  });
 });
 
 describe("the project of the app", () => {
@@ -4686,6 +4809,95 @@ describe("the project of the app", () => {
     assert.deepEqual(Object.keys(read.pictures), [picture]);
   });
 
+  it("moves a guide of a temporary folder of before into the app's data, which its old path still reads", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-moved-"));
+    const own = mkdtempSync(path.join(tmpdir(), "promptline-guide-"));
+    const guide = path.join(own, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
+    writeFileSync(
+      path.join(own, "guide.json"),
+      JSON.stringify({
+        title: "Box",
+        language: "de",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [],
+        steps: [{ text: "Steck sie zusammen.", parts: [], pictures: [] }],
+      }),
+    );
+    writeFileSync(
+      path.join(folder, "Box.promptline"),
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [
+          {
+            type: "download",
+            file: guide,
+            name: "Box.pdf",
+            size: 8,
+            guide: true,
+          },
+        ],
+      }),
+    );
+    const chatFiles = path.join(folder, "chat-files");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, chatFiles },
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ["/opt/Promptline/promptline", "Box.promptline"],
+      folder,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    for (
+      let wait = 0;
+      wait < 1000 &&
+      (call("chat-log") as { entries: unknown[] }).entries.length === 0;
+      wait += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const moved = path.join(chatFiles, "guides", path.basename(own), "Box.pdf");
+    assert.equal(
+      (call("chat-log") as { entries: { file: string }[] }).entries[0]?.file,
+      moved,
+    );
+    // The temporary folder goes; the guide stays, by its new path and its old one.
+    rmSync(own, { recursive: true });
+    assert.equal(
+      ((await call("guide-read", guide)) as { source: { title: string } })
+        .source.title,
+      "Box",
+    );
+    assert.equal(await call("chat-download", { file: moved }), "cancelled");
+    assert.equal(await call("chat-download", { file: guide }), "cancelled");
+    // The pictures of the tools go into the app's data too.
+    const kept = fake.served[0]?.keep?.(new Uint8Array([1]), "image/png");
+    assert.equal(
+      path.relative(chatFiles, path.dirname(path.dirname(kept as string))),
+      "tool-pictures",
+    );
+  });
+
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
     for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {
@@ -4828,6 +5040,31 @@ describe("the project of the app", () => {
       await fake.handlers.get("project")?.(...([{}] as never[])),
       "Alt",
     );
+    // A WebP comes in as the PNG that the window makes of it.
+    const window = fake.windows[0];
+    assert.ok(window);
+    window.loading = false;
+    const webp = path.join(folder, "Sticker.webp");
+    writeFileSync(
+      webp,
+      Buffer.from(
+        "RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\x01\0\0\x10\0\0\0\0\0\0\0\0",
+        "latin1",
+      ),
+    );
+    const dropped = call(webp);
+    const asked = () => fake.sent.filter(([channel]) => channel === "webp");
+    await until(() => asked().length === 1);
+    const id = (asked()[0]?.[1] as { id: number } | undefined)?.id;
+    fake.ipcListeners.get("webp-answer")?.(
+      ...([
+        { sender: window.webContents },
+        id,
+        encodePng({ width: 2, height: 1, rgba: new Uint8Array(8) }),
+      ] as never[]),
+    );
+    assert.equal(await dropped, true);
+    assert.equal(layers().at(-1)?.name, "Sticker");
   });
 
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {
@@ -6762,6 +6999,18 @@ describe("the pictures of the chat in the app", () => {
       assert.equal(await again, null);
       assert.equal(await handle("upscale-picture", { id: 3 }), null);
       assert.equal(await handle("upscale-picture", undefined), null);
+      // Kept at 500 pixels per inch from now on by the button beside its pixels per
+      // inch: one step of the user, and the window brings it there a moment after;
+      // here it can't, and the picture stays as it is.
+      assert.equal(await handle("picture-ppi", "photo"), true);
+      assert.match(history.steps.at(-1)?.label ?? "", /^Bring .+ to 500 PPI$/);
+      assert.equal(history.steps.at(-1)?.author.kind, "user");
+      assert.equal(await handle("picture-ppi", "photo"), false);
+      assert.equal(await handle("picture-ppi", 3), false);
+      await until(() =>
+        asked().some(([, each]) => each.request.kind === "ppi"),
+      );
+      answer(false);
     } finally {
       rmSync(folder, { recursive: true, force: true });
       rmSync(models, { recursive: true, force: true });

@@ -240,6 +240,30 @@ describe("the parts of a design", () => {
     assert.equal(part?.area, 400);
   });
 
+  it("leave out what a layer prints: a print to cut round is a sticker, a mark on a part", () => {
+    // The plane of the O1: its wing is cut, its decals are printed, one of them on the
+    // wing, and a print that an object of its own makes on the cut layer.
+    const document = design([
+      [
+        layer("cut", "cut"),
+        [
+          rect("wing", 0, 0, 120, 30),
+          rect("badge", 140, 0, 20, 20, { process: "print-and-cut" }),
+        ],
+      ],
+      [
+        layer("print", "print-and-cut"),
+        [rect("decal", 10, 5, 20, 10), rect("sticker", 200, 0, 40, 40)],
+      ],
+    ]);
+    assert.deepEqual(
+      solidParts(document).map((part) => part.id),
+      ["wing"],
+    );
+    const [wing] = solidParts(document) as [SolidPart];
+    assert.deepEqual(faceObjects(document, frontArea(wing)), ["decal"]);
+  });
+
   it("are none for a design without cuts", () => {
     assert.deepEqual(
       solidParts(
@@ -607,11 +631,13 @@ describe("the marks of a face", () => {
     });
   });
 
-  it("take a part that prints and cuts as its own mark", () => {
-    const sticker = MARKED_BY_ID.sticker as SolidPart;
-    assert.deepEqual(runsOf(faceMarks(MARKED, frontArea(sticker))), [
-      ["svg", ["sticker"]],
-    ]);
+  it("leave a print of its own to its sheet: it is no part, and no mark gone astray", () => {
+    assert.equal(MARKED_BY_ID.sticker, undefined);
+    assert.ok(
+      !looseMarks(MARKED, MARKED_PARTS, new Map()).some((each) =>
+        each.ids.includes("sticker"),
+      ),
+    );
   });
 
   it("are none on a face without marks, and those of the back on the back", () => {

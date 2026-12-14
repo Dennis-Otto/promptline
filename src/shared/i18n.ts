@@ -227,6 +227,7 @@ const EN = {
   "chat.tool.set_style_reference": "Set the style of the project",
   "chat.tool.change_picture_region": "Change one spot of a picture",
   "chat.tool.upscale_picture": "Make a picture sharp",
+  "chat.tool.bring_picture_to_500_ppi": "Bring a picture to 500 PPI",
   "chat.tool.show_pictures": "Look at pictures",
   "chat.tool.check_document": "Check for the machine",
   "chat.tool.acknowledge_findings": "Leave findings as they are",
@@ -258,6 +259,8 @@ const EN = {
   "chat.tool.nest_objects": "Nest parts",
   "chat.tool.list_plates": "List the plates",
   "chat.tool.show_plate": "Show a plate",
+  "chat.tool.set_plate_machine": "Make a plate on another machine",
+  "chat.tool.set_plate_back": "Engrave a plate on both sides",
   "chat.tool.add_plate": "Add a plate",
   "chat.tool.remove_plate": "Remove a plate",
   "chat.tool.name_plate": "Name a plate",
@@ -318,7 +321,7 @@ const EN = {
   "chat.tool.read_from_solidcraft": "Read back from SolidCraft",
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
-  "chat.tool.cut_scan": "Cut around the print on the scan",
+  "chat.tool.cut_scan": "Cut around the print on a scan or photo",
   "chat.tool.set_bed_photo": "Show, hide, keep or remove the photo or scan",
   "chat.tool.add_test_cross": "Add the test cross",
   "chat.tool.align_camera": "Align the camera with the laser",
@@ -334,6 +337,12 @@ const EN = {
   "chat.tool.set_parameter": "Set a parameter",
   "chat.tool.add_finger_box": "Make a box with finger joints",
   "chat.tool.update_box": "Change the box",
+  "chat.tool.add_mechanism": "Make a hinge, latch or lock",
+  "chat.tool.update_mechanism": "Change the hinge, latch or lock",
+  "chat.tool.add_living_hinge": "Cut a living hinge for a bend",
+  "chat.tool.stretch_path": "Stretch a path",
+  "chat.tool.scale_keeping_slots": "Scale keeping the slots",
+  "chat.tool.assemble_parts": "Assemble the parts in 3D",
   "chat.tool.add_folding": "Add a folding box, card or envelope",
   "chat.tool.update_folding": "Change a folding box, card or envelope",
   "chat.tool.replace_picture": "Replace a picture",
@@ -366,6 +375,14 @@ const EN = {
   "guide.hard": "demanding",
   "guide.tip": "Tip",
   "guide.warning": "Caution",
+  "guide.turnJig":
+    "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
+  "guide.turnFrame":
+    "Laser plate {front}, the front: it engraves the front and scores four corners round the blank onto what it lies on. Take the blank out, turn it over {how} and lay it back into the corners. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
+  "guide.turnSideways": "sideways, left to right",
+  "guide.turnUpsideDown": "upside down, top to bottom",
+  "guide.turnTip":
+    "Tape the sheet or the blank down at its edges, so that nothing moves between the two jobs, and don't change the focus.",
   "guide.done": "Done",
   "guide.made": "Made with Promptline",
   "guide.progress": "Step {n} of {count}",
@@ -498,7 +515,16 @@ const EN = {
     "Too coarse for its size: {dpi} dpi, the laser needs about {needed} dpi.",
   "sharpness.coarsePrint":
     "Too coarse to print sharp: {dpi} dpi, the print needs about {needed} dpi.",
-  "sharpness.upscale": "Make sharp ×{factor}",
+  "ppi.look.running": "Bringing {name} to 500 PPI",
+  "ppi.look.done": "{name} has 500 PPI, made sharp by the model",
+  "ppi.look.local": "{name} has 500 PPI",
+  "ppi.kept": "{ppi} PPI, kept at 500 when its size changes",
+  "ppi.making": "{ppi} PPI, being brought to 500",
+  "ppi.capped": "{ppi} PPI, as many as a picture this large can keep",
+  "ppi.own": "{ppi} PPI",
+  "ppi.bring": "Bring to 500 PPI",
+  "hint.ppi":
+    "Makes the picture sharp at 500 pixels per inch of its size, from the picture as it is now, and keeps it so when its size changes",
   "depth.look.estimating": "Computing the depth map…",
   "depth.look.drawing": "The picture model draws the depth map…",
   "depth.look.done": "Depth map made",
@@ -522,6 +548,8 @@ const EN = {
     "Estimate the depth map again here on the computer, in its place",
   "nest.look.series": "Series of names",
   "nest.look.names": "{made} of {of} names",
+  "combine.look.title": "Combining shapes",
+  "combine.look.pairs": "{done} of {of} pairs",
   "fits.counting": "Counting how many more fit…",
   "fits.count": "{count}× more fit",
   "fits.capped": "{count}× or more fit",
@@ -621,6 +649,7 @@ const EN = {
     "Prints the selection and cuts its contour at the distance, for the C1 or a printer with registration marks",
   "sticker.layer": "Cut",
   "scanCut.title": "Scan cut",
+  "photoCut.title": "Photo cut",
   "scanCut.line": "line",
   "bed.holderName": "Holder",
   "bed.outlineName": "Outline of piece",
@@ -718,6 +747,16 @@ const EN = {
   "inspector.artboard": "Artboard",
   "inspector.artboardHint":
     "The artboard is the material, and the page of the export. The canvas around it has no end.",
+  "inspector.plateHint":
+    "Each plate is a job of its own, on the machine that it is made on. Plate 1 is the artboard, whose machine every plate without one of its own follows.",
+  "inspector.plateLikeFirst": "Like Plate 1",
+  "inspector.backOf": "the back of plate {at}",
+  "inspector.twoSided": "Engrave Both Sides",
+  "inspector.turnSideways": "Turn Sideways",
+  "inspector.turnUpsideDown": "Turn Upside Down",
+  "inspector.alignJig": "Jig",
+  "inspector.alignFrame": "Frame",
+  "inspector.oneSide": "One Side Only",
   "inspector.swap": "Portrait ⇄ landscape",
   "inspector.fit": "Fit to content ({margin} mm margin)",
   "field.artboardWidth": "W",
@@ -786,6 +825,8 @@ const EN = {
     "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
   "check.coarse":
     "{count} picture(s) with only {size} dpi at their size: they engrave or print blurred. The inspector makes them larger and sharp.",
+  "check.off-blank":
+    "{count} object(s) on a plate of two sides lie off the blank: turned over, they land on the sheet round it or on what it lies on.",
   "check.beyond-machine":
     "{count} object(s) reach beyond the working area of the {machine}.",
   "check.not-offered":
@@ -796,6 +837,12 @@ const EN = {
     "{count} parts to cut cross each other: they come out in pieces.",
   "check.too-fine":
     "{count} part(s) to cut have details or gaps narrower than {size} mm, which the laser burns away.",
+  "check.thin-web":
+    "{count} web(s) of material between the cuts of a part are narrower than {size} mm, as between a hole and the edge: they break or burn through.",
+  "check.pin-tight":
+    "{count} hole(s) are smaller than the part through them, which reaches {size} mm into the material: it doesn't go in or splits the part.",
+  "check.pin-loose":
+    "{count} hole(s) are only {size} % filled by the part through them: it turns loose or doesn't grip.",
   "check.reserved":
     "{count} object(s) lie on an area kept free, or nearer to it than {size} mm.",
   "check.overlap": "{count} part(s) lie on each other.",
@@ -832,6 +879,11 @@ const EN = {
   "menu.series": "Series of Names…",
   "menu.peelTabs": "Add Peel Tabs",
   "menu.fingerBox": "Box with Finger Joints…",
+  "menu.mechanism": "Hinge, Latch or Lock…",
+  "menu.livingHinge": "Living Hinge for a Bend…",
+  "menu.stretch": "Stretch…",
+  "menu.keepSlots": "Scale Keeping the Slots…",
+  "menu.assemble": "Assemble in 3D",
   "menu.foldingBox": "Folding Box…",
   "menu.card": "Greeting Card…",
   "menu.envelope": "Envelope…",
@@ -1034,6 +1086,8 @@ const EN = {
     "A barcode, Code 128 or EAN-13, or a DataMatrix, to engrave.",
   "add.hint.finger-box":
     "The sides of a box that plug together, for the thickness of your material.",
+  "add.hint.mechanism":
+    "A hinge for a lid, a sliding latch or a number lock with its code, that moves in your material.",
   "add.hint.hinge":
     "Rows of slits that make a stiff sheet bend, such as plywood.",
   "add.hint.puzzle":
@@ -1094,6 +1148,8 @@ const EN = {
   "plates.title": "Plates",
   "plates.plate": "Plate {at}",
   "plates.named": "Plate {at} · {name}",
+  "plates.front": "front",
+  "plates.back": "back",
   "plates.rename": "Name of plate {at}",
   "plates.tag":
     "Makes plate {at} the one shown, which xTool Studio opens. A double click names it.",
@@ -1260,6 +1316,7 @@ const EN = {
   "box.kerf": "Kerf of the laser",
   "box.outer": "Sizes outside the material",
   "box.lid": "With a lid",
+  "box.hinged": "Lid on a hinge, without fingers",
   "box.make": "Make",
   "folding.box": "Folding box",
   "folding.card": "Greeting card",
@@ -1290,6 +1347,50 @@ const EN = {
   "folding.sideHint": "The card folds at its left side, as a book opens",
   "folding.topHint": "The card folds at its top",
   "box.refused": "{field} takes a number of mm, more than 0.",
+  "mechanism.title": "Hinge or lock",
+  "mechanism.kind": "Kind",
+  "mechanism.pin-hinge": "Pin hinge for a lid",
+  "mechanism.latch": "Sliding latch",
+  "mechanism.number-lock": "Number lock",
+  "mechanism.thickness": "Thickness of the material",
+  "mechanism.clearance": "Play of what moves",
+  "mechanism.kerf": "Kerf of the laser",
+  "mechanism.kerfAuto": "As the layer",
+  "mechanism.knuckles": "Knuckles",
+  "mechanism.radius": "Radius of a knuckle",
+  "mechanism.radiusAuto": "The least that holds",
+  "mechanism.pin": "Bought round pin",
+  "mechanism.pinAuto": "Square pin from the sheet",
+  "mechanism.opening": "Opens by",
+  "mechanism.width": "Width of the bolt",
+  "mechanism.length": "Length of the bolt",
+  "mechanism.travel": "Travel into the keeper",
+  "mechanism.code": "Code",
+  "mechanism.diameter": "Diameter of a disc",
+  "mechanism.hint.pin-hinge":
+    "Knuckles on the lid and on the back of the box in turn, and a pin through them. The 3D view turns the lid on it.",
+  "mechanism.hint.latch":
+    "A bolt in a track on the front of the box that slides up into a keeper on the lid, with a knob and a grip to slide it.",
+  "mechanism.hint.number-lock":
+    "A disc with the digits 0 to 9 for each digit of the code, on a square axle between two side plates; the bar drops into their notches when the code is set.",
+  "mechanism.make": "Make",
+  "mechanism.refused": "{field} takes a number, more than 0.",
+  "mechanism.refusedZero": "{field} takes a number, 0 or more.",
+  "mechanism.refusedCode": "The code takes 1 to 6 digits.",
+  "living.title": "Living hinge by its bend",
+  "living.line": "Line of the bend",
+  "living.down": "Down the part",
+  "living.across": "Across the part",
+  "living.radius": "Radius of the bend",
+  "living.angle": "Angle of the bend",
+  "living.hint":
+    "The slits go where the part bends: as long as the middle of the {thickness} mm material round the bend, across the whole part but a margin at each edge.",
+  "living.make": "Make",
+  "living.refused": "{field} takes a number, more than 0.",
+  "living.refusedAngle":
+    "The bend takes an angle of more than 0 and up to 360 degrees.",
+  "living.refusedTight":
+    "A bend of {radius} mm is tighter than {thickness} mm material bends: a radius of {thickness} mm at least.",
   "topper.title": "Cake topper",
   "topper.text": "Name",
   "topper.placeholder": "Happy Birthday",
@@ -1305,6 +1406,35 @@ const EN = {
   "topper.make": "Make",
   "topper.empty": "The topper needs a name, on one line.",
   "topper.none": "None of the letters draws in this font.",
+  "stretch.title": "Stretch",
+  "stretch.axis": "Direction",
+  "stretch.down": "Down",
+  "stretch.across": "Across",
+  "stretch.by": "By",
+  "stretch.byHint": "20 longer, -20 shorter",
+  "stretch.at": "Cut at",
+  "stretch.auto": "Automatic",
+  "stretch.hint":
+    "Everything beyond the cut moves; only straight lines may cross it, such as the stakes of a topper. Without a place, Promptline cuts in the middle of the longest straight stretch.",
+  "stretch.make": "Stretch",
+  "stretch.refusedBy":
+    "Give how far it stretches in mm: more than 0 lengthens, less than 0 shortens.",
+  "stretch.refusedAt":
+    "Where it cuts takes a number of mm on the artboard, or stays empty.",
+  "slots.title": "Scale keeping the slots",
+  "slots.scale": "Scale",
+  "slots.width": "Width",
+  "slots.height": "Height",
+  "slots.thickness": "Thickness of the material",
+  "slots.fit": "Fit",
+  "slots.fitKeep": "As drawn",
+  "slots.hint":
+    "Slots stay as wide as the material and tabs stand out as far; everything else scales. A fit makes every slot that much wider than the material.",
+  "slots.make": "Scale",
+  "slots.oneSize": "Give one size: a scale in %, a width or a height.",
+  "slots.refused": "{field} takes a number more than 0.",
+  "slots.refusedFit":
+    "The fit takes a number of mm that leaves the slots wider than 0, or stays empty.",
   "field.sides": "Sides",
   "field.points": "Points",
   "field.stepUp": "Up by 1 (Shift: 10, Alt: 0.1)",
@@ -1458,6 +1588,8 @@ const EN = {
   "field.stakeWidth": "Width",
   "field.point": "Point",
   "inspector.topperBar": "Bar under the letters",
+  "inspector.hinged": "Lid on a hinge",
+  "inspector.mechanismEdit": "Change its numbers…",
   "refused.topper":
     "A cake topper takes a name on one line, 1 or 2 stakes, a height and stakes of more than 0 mm, and a point shorter than the stakes.",
   "inspector.letters": "Letters",
@@ -1492,6 +1624,21 @@ const EN = {
   "link.title": "Link",
   "hint.machine":
     "Make the artboard the working area of the {name}: {width} × {height} mm, which the export and the check go by",
+  "hint.plateMachine":
+    "Make plate {at} on the {name}: {width} × {height} mm, which its check, its processes and its file for xTool Studio go by",
+  "hint.plateLikeFirst": "Make plate {at} on the machine of plate 1 again",
+  "hint.twoSided":
+    "Puts a plate for the back after plate {at}: draw the back there onto its parts, which it shows turned over. The first job engraves the front, then you turn the blank over and the second engraves the back and cuts the parts out",
+  "hint.turnSideways":
+    "The blank turns over about its upright middle line: left becomes right",
+  "hint.turnUpsideDown":
+    "The blank turns over about its level middle line: top becomes bottom",
+  "hint.alignJig":
+    "The first job cuts the blank out of the sheet last; the sheet stays where it lies and holds the blank turned over in its hole",
+  "hint.alignFrame":
+    "The first job scores four corners round the blank onto what it lies on, which the blank goes back into turned over",
+  "hint.oneSide":
+    "Plate {at} is engraved on one side again; the plate of its back goes where it is empty",
   "hint.saveMachine":
     "Keep this size as a machine of your own, beside those of xTool, with its finest detail and lines per mm",
   "hint.swap": "Swap width and height: portrait or landscape",
@@ -1547,11 +1694,17 @@ const EN = {
     "Change what the code says, its kind, its size or its options; a double click opens it too",
   "hint.boxLid": "Add a lid as a seventh panel",
   "hint.boxOuter": "The sizes are the outside of the box, not its inside",
+  "hint.boxHinged":
+    "The lid without fingers, to open on a pin hinge, which Assemble in 3D puts on the back",
+  "hint.mechanismEdit":
+    "Opens its sheet with its numbers; Make draws its parts anew where they are",
   "hint.repeatGrid": "Repeat the selection in rows and columns",
   "hint.repeatCircle": "Repeat the selection around a centre",
   "hint.contourOut":
     "Draw a line at this distance outside the shape, e.g. for a sticker border",
   "hint.contourIn": "Draw a line at this distance inside the shape",
+  "hint.contourHoles":
+    "Also cut around the holes of what the picture shows, such as the inside of an a; specks under 1 mm² are left out",
   "hint.parameterAdd":
     "Add a named value, such as the thickness, that sizes and formulas can use",
   "layers.processHint":
@@ -1706,6 +1859,7 @@ const EN = {
   "inspector.roundAct": "Round",
   "inspector.outside": "Outside",
   "inspector.inside": "Inside",
+  "inspector.contourHoles": "Inside too",
   "inspector.contourOf": "{name} contour",
   "inspector.trace": "Trace",
   "inspector.generated": "Generated by {provider}: “{prompt}”",
@@ -1879,6 +2033,10 @@ const EN = {
   "model3d.parts": "{count} parts",
   "model3d.apart": "Apart",
   "model3d.reset": "Reset view",
+  "model3d.assemble": "Assemble by their joints",
+  "assemble.none": "Nothing to assemble",
+  "assemble.noneDetail":
+    "Promptline assembles parts by their joints: the panels of a box with finger joints, a hinge, latch or lock beside it, and plates whose slots and tabs are as wide as the material is thick.",
   "model3d.close": "Close",
   "model3d.hint": "Drag turns · the wheel zooms · a right drag moves",
   "model3d.hintTouch": "One finger turns · two fingers zoom and move",
@@ -1898,6 +2056,13 @@ const EN = {
   "solidcraft.refused":
     "SolidCraft built {parts} parts, but not these: {names}.",
   "solidcraft.checked": "The 3D model differs from the plates",
+  "solidcraft.built": "Built {count} parts in SolidCraft.",
+  "solidcraft.builtOne": "Built 1 part in SolidCraft.",
+  "solidcraft.incremental": "{rebuilt}, {kept}.",
+  "solidcraft.rebuilt": "Rebuilt {count} parts",
+  "solidcraft.rebuiltOne": "Rebuilt 1 part",
+  "solidcraft.kept": "kept {count} as built",
+  "solidcraft.keptOne": "kept 1 as built",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft didn't build this part.",
   "solidcraft.problem.body-volume":
@@ -1941,6 +2106,10 @@ const EN = {
   "solidcraft.problem.below-floor":
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
+  "solidcraft.problem.pin-tight":
+    "{pin} is larger than its hole in {part}: it reaches {length} mm into the material around it. Make the hole as large as {pin}.",
+  "solidcraft.problem.pin-loose":
+    "{pin} fills only {share} % of its hole in {part}: it turns loose or doesn't grip. Give the hole the shape and the size of {pin}.",
   "solidcraft.problem.mark-upside-down":
     "{part}: engravings stand on their heads ({marks}): the wall is turned upside down.",
   "solidcraft.problem.mark-sideways":
@@ -2025,6 +2194,25 @@ const EN = {
   "laser.cutHint":
     "Shapes printed on paper: scan the sheet at the C1, then this fetches the scan and draws a cut line around each shape, 1.5 mm away, in one step.",
   "laser.cut": "Cut around print",
+  "laser.cutPrint": "Cut around print",
+  "laser.tipCutPrint":
+    "Draw a cut line around each shape printed on the material in the photo",
+  "laser.cutPrintHint":
+    "Material printed before, such as on the O1: lay it on the bed and take a photo or a detail photo, then this draws a cut line around each printed shape, 1.5 mm away, where the photo shows it, in one step. A hole or a holder that is lighter than the material is no print.",
+  "laser.cuttingPrint": "Finding the print on the photo …",
+  "laser.cutPrintDone":
+    "{count} cut line(s) around the print, on the layer that cuts. Leave the material on the bed as it was photographed.",
+  "laser.cutPrintNone":
+    "Nothing on the photo is printed clearly darker or more colourful than the material.",
+  "laser.problemNoPhoto":
+    "The drawing has no photo of the X1's bed under it: take a photo or a detail photo first.",
+  "laser.o1Cut": "Cut around print",
+  "laser.tipO1Cut":
+    "Fetch the scan from xTool Studio and draw a cut line around each printed shape",
+  "laser.o1CutHint":
+    "What the O1 printed: scan the board in xTool Studio, then this fetches the scan and draws a cut line around each printed shape, 1.5 mm away, in one step. The O1 cuts nothing: a laser or the C1 cuts the lines.",
+  "laser.o1CutDone":
+    "{count} cut line(s) around the print, on the layer that cuts, where the scan shows it on the board.",
   "laser.cutting": "Fetching the scan and finding the print …",
   "laser.cutDone":
     "{count} cut line(s) around the print, on the layer that cuts. Leave the sheet on the mat as it was scanned.",
@@ -2259,6 +2447,8 @@ const EN = {
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
+  "file.webpUnread":
+    "Promptline reads a WebP through its window, which couldn't read this one: {why}.",
   "file.importLeft": "{file} came in without some of its elements.",
   "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
   "file.pastedPdf": "Pasted PDF",
@@ -2469,6 +2659,15 @@ const EN = {
   "words.barcode": "EAN, Code 128, DataMatrix, article number",
   "words.cake-topper": "cake, name, wedding",
   "words.finger-box": "box, case, crate, joints",
+  "words.mechanism":
+    "hinge, pin hinge, latch, bolt, lock, number lock, combination lock, code, discs",
+  "words.living-hinge": "bend, flex, radius, kerf bending, curve, round",
+  "words.stretch":
+    "lengthen, shorten, longer, shorter, stake, rod, stick, extend, cake topper",
+  "words.keep-slots":
+    "scale, resize, bigger, smaller, slots, tabs, kit, plane, thickness",
+  "words.assemble":
+    "assemble, put together, joints, 3D, build, fit, slots, tabs, fingers",
   "words.hinge": "flex, living hinge, bend wood",
   "words.puzzle": "jigsaw, pieces",
   "words.gear": "cog, gear wheel, teeth",
@@ -2678,6 +2877,7 @@ const EN = {
   "layers.moduleOf": "The laser module that runs {name}",
   "layers.moduleHint":
     "The module of the X1 that runs the layer; the settings choose one for each process.",
+  "layers.unsuitedModule": "{module} (not for this material in xTool Studio)",
   "chat.tool.set_laser_modules": "Choose laser modules",
   "setup.title": "Welcome to Promptline",
   "setup.intro":
@@ -2770,7 +2970,7 @@ const EN = {
   "materials.noBed": "Take a photo of the bed with the X1 first",
   "materials.fromFile": "From Picture…",
   "materials.fromFileHint":
-    "Keeps the middle of a photo of the material, PNG or JPEG; one of the bed under the fill light tells it best",
+    "Keeps the middle of a photo of the material, PNG, JPEG or WebP; one of the bed under the fill light tells it best",
   "materials.noSamples": "No example photos yet.",
   "materials.sampleBed": "Bed photo of {date}",
   "materials.sampleFile": "Picture of {date}",
@@ -3021,6 +3221,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.set_style_reference": "Stil des Projekts festlegen",
   "chat.tool.change_picture_region": "Eine Stelle im Bild ändern",
   "chat.tool.upscale_picture": "Bild scharf vergrößern",
+  "chat.tool.bring_picture_to_500_ppi": "Bild auf 500 PPI bringen",
   "chat.tool.show_pictures": "Bilder ansehen",
   "chat.tool.check_document": "Für die Maschine prüfen",
   "chat.tool.acknowledge_findings": "Befunde als in Ordnung markieren",
@@ -3052,6 +3253,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.nest_objects": "Teile verschachteln",
   "chat.tool.list_plates": "Platten auflisten",
   "chat.tool.show_plate": "Platte zeigen",
+  "chat.tool.set_plate_machine": "Platte auf anderer Maschine machen",
+  "chat.tool.set_plate_back": "Platte beidseitig gravieren",
   "chat.tool.add_plate": "Platte hinzufügen",
   "chat.tool.remove_plate": "Platte entfernen",
   "chat.tool.name_plate": "Platte benennen",
@@ -3112,7 +3315,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.read_from_solidcraft": "Aus SolidCraft zurücklesen",
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
-  "chat.tool.cut_scan": "Um den Druck des Scans schneiden",
+  "chat.tool.cut_scan": "Um den Druck auf Scan oder Foto schneiden",
   "chat.tool.set_bed_photo":
     "Foto/Scan ein- oder ausblenden, behalten oder entfernen",
   "chat.tool.add_test_cross": "Testkreuz hinzufügen",
@@ -3129,6 +3332,12 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.set_parameter": "Parameter setzen",
   "chat.tool.add_finger_box": "Box mit Fingerzinken erstellen",
   "chat.tool.update_box": "Box ändern",
+  "chat.tool.add_mechanism": "Scharnier, Riegel oder Schloss erstellen",
+  "chat.tool.update_mechanism": "Scharnier, Riegel oder Schloss ändern",
+  "chat.tool.add_living_hinge": "Biegescharnier für eine Biegung schneiden",
+  "chat.tool.stretch_path": "Pfad strecken",
+  "chat.tool.scale_keeping_slots": "Skalieren, Schlitze behalten",
+  "chat.tool.assemble_parts": "Teile in 3D zusammensetzen",
   "chat.tool.add_folding": "Faltschachtel, Karte oder Umschlag hinzufügen",
   "chat.tool.update_folding": "Faltschachtel, Karte oder Umschlag ändern",
   "chat.tool.replace_picture": "Bild ersetzen",
@@ -3161,6 +3370,14 @@ const DE: Record<MessageKey, string> = {
   "guide.hard": "anspruchsvoll",
   "guide.tip": "Tipp",
   "guide.warning": "Achtung",
+  "guide.turnJig":
+    "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
+  "guide.turnFrame":
+    "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und ritzt vier Ecken um den Rohling auf die Unterlage. Den Rohling herausnehmen, {how} wenden und wieder in die Ecken legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
+  "guide.turnSideways": "seitlich, von links nach rechts",
+  "guide.turnUpsideDown": "kopfüber, von oben nach unten",
+  "guide.turnTip":
+    "Blatt oder Rohling an den Rändern festkleben, damit sich zwischen den beiden Aufträgen nichts verschiebt, und den Fokus nicht ändern.",
   "guide.done": "Fertig",
   "guide.made": "Erstellt mit Promptline",
   "guide.progress": "Schritt {n} von {count}",
@@ -3295,7 +3512,16 @@ const DE: Record<MessageKey, string> = {
     "Zu grob für diese Größe: {dpi} dpi, der Laser braucht etwa {needed} dpi.",
   "sharpness.coarsePrint":
     "Zu grob für einen scharfen Druck: {dpi} dpi, der Druck braucht etwa {needed} dpi.",
-  "sharpness.upscale": "Scharf vergrößern ×{factor}",
+  "ppi.look.running": "{name} wird auf 500 PPI gebracht",
+  "ppi.look.done": "{name} hat 500 PPI, vom Modell geschärft",
+  "ppi.look.local": "{name} hat 500 PPI",
+  "ppi.kept": "{ppi} PPI, bleibt beim Skalieren bei 500",
+  "ppi.making": "{ppi} PPI, wird auf 500 gebracht",
+  "ppi.capped": "{ppi} PPI, mehr hält ein so großes Bild nicht",
+  "ppi.own": "{ppi} PPI",
+  "ppi.bring": "Auf 500 PPI bringen",
+  "hint.ppi":
+    "Macht das Bild scharf mit 500 Pixeln pro Zoll seiner Größe, aus dem Bild wie es jetzt ist, und hält es dabei, wenn sich seine Größe ändert",
   "depth.look.estimating": "Tiefenkarte wird berechnet …",
   "depth.look.drawing": "Das Bildmodell zeichnet die Tiefenkarte …",
   "depth.look.done": "Tiefenkarte erstellt",
@@ -3319,6 +3545,8 @@ const DE: Record<MessageKey, string> = {
     "Die Tiefenkarte hier auf dem Computer neu schätzen, an ihrer Stelle",
   "nest.look.series": "Serie mit Namen",
   "nest.look.names": "{made} von {of} Namen",
+  "combine.look.title": "Kombiniert Formen",
+  "combine.look.pairs": "{done} von {of} Paaren",
   "fits.counting": "Zählt, wie viele noch passen …",
   "fits.count": "Passt noch {count}×",
   "fits.capped": "Passt noch {count}× oder mehr",
@@ -3418,6 +3646,7 @@ const DE: Record<MessageKey, string> = {
     "Druckt die Auswahl und schneidet ihre Kontur im Abstand, für den C1 oder einen Drucker mit Passermarken",
   "sticker.layer": "Schnitt",
   "scanCut.title": "Scan-Schnitt",
+  "photoCut.title": "Foto-Schnitt",
   "bed.holderName": "Halter",
   "bed.outlineName": "Umriss Stück",
   "scanCut.line": "Linie",
@@ -3513,6 +3742,16 @@ const DE: Record<MessageKey, string> = {
   "inspector.artboard": "Arbeitsfläche",
   "inspector.artboardHint":
     "Die Arbeitsfläche ist das Material und die Seite des Exports. Die Fläche drumherum ist unbegrenzt.",
+  "inspector.plateHint":
+    "Jede Platte ist ein eigener Auftrag, auf der Maschine, auf der sie gemacht wird. Platte 1 ist die Arbeitsfläche, deren Maschine jede Platte ohne eigene folgt.",
+  "inspector.plateLikeFirst": "Wie Platte 1",
+  "inspector.backOf": "die Rückseite von Platte {at}",
+  "inspector.twoSided": "Beidseitig gravieren",
+  "inspector.turnSideways": "Seitlich wenden",
+  "inspector.turnUpsideDown": "Kopfüber wenden",
+  "inspector.alignJig": "Schablone",
+  "inspector.alignFrame": "Rahmen",
+  "inspector.oneSide": "Nur eine Seite",
   "inspector.swap": "Hoch ⇄ quer",
   "inspector.fit": "An Inhalt anpassen ({margin} mm Rand)",
   "field.artboardWidth": "B",
@@ -3581,6 +3820,8 @@ const DE: Record<MessageKey, string> = {
     "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekt(e) fehlen im Export.",
   "check.coarse":
     "{count} Bild(er) mit nur {size} dpi in ihrer Größe: Sie werden unscharf graviert oder gedruckt. Der Inspektor vergrößert sie scharf.",
+  "check.off-blank":
+    "{count} Objekt(e) auf einer beidseitigen Platte liegen neben dem Rohling: Gewendet landen sie auf dem Blatt darum oder auf der Unterlage.",
   "check.beyond-machine":
     "{count} Objekt(e) ragen über den Arbeitsbereich des {machine} hinaus.",
   "check.not-offered":
@@ -3591,6 +3832,12 @@ const DE: Record<MessageKey, string> = {
     "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
   "check.too-fine":
     "{count} Teil(e) zum Schneiden haben Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
+  "check.thin-web":
+    "{count} Steg(e) zwischen den Schnitten eines Teils sind schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: Sie brechen oder brennen durch.",
+  "check.pin-tight":
+    "{count} Bohrung(en) sind kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
+  "check.pin-loose":
+    "{count} Bohrung(en) füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
   "check.reserved":
     "{count} Objekt(e) liegen auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
   "check.overlap": "{count} Teil(e) liegen übereinander.",
@@ -3627,6 +3874,11 @@ const DE: Record<MessageKey, string> = {
   "menu.series": "Serie mit Namen …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
+  "menu.mechanism": "Scharnier oder Schloss …",
+  "menu.livingHinge": "Biegescharnier für eine Biegung …",
+  "menu.stretch": "Strecken …",
+  "menu.keepSlots": "Skalieren, Schlitze behalten …",
+  "menu.assemble": "In 3D zusammensetzen",
   "menu.foldingBox": "Faltschachtel …",
   "menu.card": "Grußkarte …",
   "menu.envelope": "Briefumschlag …",
@@ -3835,6 +4087,8 @@ const DE: Record<MessageKey, string> = {
     "Ein Barcode, Code 128 oder EAN-13, oder ein DataMatrix, zum Gravieren.",
   "add.hint.finger-box":
     "Die Seiten einer Box, die ineinander stecken, für die Dicke deines Materials.",
+  "add.hint.mechanism":
+    "Ein Scharnier für einen Deckel, ein Schieberiegel oder ein Zahlenschloss mit seinem Code, das sich in deinem Material bewegt.",
   "add.hint.hinge":
     "Reihen von Schlitzen, mit denen sich eine feste Platte wie Sperrholz biegen lässt.",
   "add.hint.puzzle":
@@ -3898,6 +4152,8 @@ const DE: Record<MessageKey, string> = {
   "plates.title": "Platten",
   "plates.plate": "Platte {at}",
   "plates.named": "Platte {at} · {name}",
+  "plates.front": "Vorderseite",
+  "plates.back": "Rückseite",
   "plates.rename": "Name von Platte {at}",
   "plates.tag":
     "Macht Platte {at} zur aktiven Platte, die xTool Studio öffnet. Ein Doppelklick benennt sie.",
@@ -4069,6 +4325,7 @@ const DE: Record<MessageKey, string> = {
   "box.kerf": "Schnittbreite des Lasers",
   "box.outer": "Außenmaße",
   "box.lid": "Mit Deckel",
+  "box.hinged": "Deckel zum Klappen, ohne Zinken",
   "box.make": "Erstellen",
   "folding.box": "Faltschachtel",
   "folding.card": "Grußkarte",
@@ -4100,6 +4357,50 @@ const DE: Record<MessageKey, string> = {
     "Die Karte ist an ihrer linken Seite gefaltet, wie ein Buch",
   "folding.topHint": "Die Karte ist oben gefaltet",
   "box.refused": "{field} nimmt eine Zahl in mm, mehr als 0.",
+  "mechanism.title": "Scharnier oder Schloss",
+  "mechanism.kind": "Art",
+  "mechanism.pin-hinge": "Stiftscharnier für einen Deckel",
+  "mechanism.latch": "Schieberiegel",
+  "mechanism.number-lock": "Zahlenschloss",
+  "mechanism.thickness": "Materialstärke",
+  "mechanism.clearance": "Spiel beweglicher Teile",
+  "mechanism.kerf": "Schnittbreite des Lasers",
+  "mechanism.kerfAuto": "Wie die Ebene",
+  "mechanism.knuckles": "Scharnierglieder",
+  "mechanism.radius": "Radius eines Glieds",
+  "mechanism.radiusAuto": "Das Mindeste, das hält",
+  "mechanism.pin": "Gekaufter runder Stift",
+  "mechanism.pinAuto": "Vierkantstift aus der Platte",
+  "mechanism.opening": "Öffnet um",
+  "mechanism.width": "Breite des Riegels",
+  "mechanism.length": "Länge des Riegels",
+  "mechanism.travel": "Weg in die Falle",
+  "mechanism.code": "Code",
+  "mechanism.diameter": "Durchmesser einer Scheibe",
+  "mechanism.hint.pin-hinge":
+    "Glieder abwechselnd auf dem Deckel und hinten an der Box, und ein Stift durch sie. Die 3D-Ansicht dreht den Deckel darauf.",
+  "mechanism.hint.latch":
+    "Ein Riegel in einer Führung vorn an der Box, der nach oben in eine Falle am Deckel gleitet, mit Knopf und Griff zum Schieben.",
+  "mechanism.hint.number-lock":
+    "Eine Scheibe mit den Ziffern 0 bis 9 für jede Ziffer des Codes, auf einer Vierkantachse zwischen zwei Seitenplatten; der Bügel fällt in ihre Kerben, wenn der Code stimmt.",
+  "mechanism.make": "Erstellen",
+  "mechanism.refused": "{field} nimmt eine Zahl, mehr als 0.",
+  "mechanism.refusedZero": "{field} nimmt eine Zahl, 0 oder mehr.",
+  "mechanism.refusedCode": "Der Code nimmt 1 bis 6 Ziffern.",
+  "living.title": "Biegescharnier nach Biegung",
+  "living.line": "Linie der Biegung",
+  "living.down": "Senkrecht durch das Teil",
+  "living.across": "Waagerecht durch das Teil",
+  "living.radius": "Radius der Biegung",
+  "living.angle": "Winkel der Biegung",
+  "living.hint":
+    "Die Schlitze liegen, wo das Teil sich biegt: so lang wie die Mitte des {thickness} mm starken Materials um die Biegung, über das ganze Teil bis auf einen Rand an jeder Kante.",
+  "living.make": "Erstellen",
+  "living.refused": "{field} nimmt eine Zahl, mehr als 0.",
+  "living.refusedAngle":
+    "Die Biegung nimmt einen Winkel über 0 und bis 360 Grad.",
+  "living.refusedTight":
+    "Eine Biegung von {radius} mm ist enger, als sich {thickness} mm starkes Material biegt: ein Radius von mindestens {thickness} mm.",
   "topper.title": "Tortenstecker",
   "topper.text": "Name",
   "topper.placeholder": "Alles Gute",
@@ -4115,6 +4416,36 @@ const DE: Record<MessageKey, string> = {
   "topper.make": "Erstellen",
   "topper.empty": "Der Tortenstecker braucht einen Namen in einer Zeile.",
   "topper.none": "Diese Schrift hat keinen der Buchstaben.",
+  "stretch.title": "Strecken",
+  "stretch.axis": "Richtung",
+  "stretch.down": "Nach unten",
+  "stretch.across": "Quer",
+  "stretch.by": "Um",
+  "stretch.byHint": "20 länger, -20 kürzer",
+  "stretch.at": "Schnitt bei",
+  "stretch.auto": "Automatisch",
+  "stretch.hint":
+    "Alles hinter dem Schnitt verschiebt sich; nur gerade Linien dürfen ihn kreuzen, etwa die Stäbe eines Tortensteckers. Ohne Angabe schneidet Promptline in der Mitte der längsten geraden Strecke.",
+  "stretch.make": "Strecken",
+  "stretch.refusedBy":
+    "Gib an, um wie viele mm gestreckt wird: mehr als 0 verlängert, weniger als 0 kürzt.",
+  "stretch.refusedAt":
+    "Der Schnitt nimmt eine Zahl in mm auf der Arbeitsfläche, oder er bleibt leer.",
+  "slots.title": "Skalieren, Schlitze behalten",
+  "slots.scale": "Maßstab",
+  "slots.width": "Breite",
+  "slots.height": "Höhe",
+  "slots.thickness": "Materialstärke",
+  "slots.fit": "Passung",
+  "slots.fitKeep": "Wie gezeichnet",
+  "slots.hint":
+    "Schlitze bleiben so breit wie das Material und Laschen stehen so weit vor; alles andere skaliert. Eine Passung macht jeden Schlitz um so viel breiter als das Material.",
+  "slots.make": "Skalieren",
+  "slots.oneSize":
+    "Gib eine Größe an: einen Maßstab in %, eine Breite oder eine Höhe.",
+  "slots.refused": "{field} nimmt eine Zahl, mehr als 0.",
+  "slots.refusedFit":
+    "Die Passung nimmt eine Zahl in mm, bei der die Schlitze breiter als 0 bleiben, oder sie bleibt leer.",
   "field.sides": "Seiten",
   "field.points": "Zacken",
   "field.stepUp": "Um 1 höher (Umschalt: 10, Alt: 0,1)",
@@ -4269,6 +4600,8 @@ const DE: Record<MessageKey, string> = {
   "field.stakeWidth": "Breite",
   "field.point": "Spitze",
   "inspector.topperBar": "Leiste unter der Schrift",
+  "inspector.hinged": "Deckel zum Klappen",
+  "inspector.mechanismEdit": "Maße ändern …",
   "refused.topper":
     "Ein Tortenstecker nimmt einen Namen in einer Zeile, 1 oder 2 Stäbe, Höhe und Stäbe über 0 mm und eine Spitze kürzer als die Stäbe.",
   "inspector.letters": "Buchstaben",
@@ -4303,6 +4636,22 @@ const DE: Record<MessageKey, string> = {
   "link.title": "Verknüpfen",
   "hint.machine":
     "Die Zeichenfläche zum Arbeitsbereich des {name} machen: {width} × {height} mm, nach dem sich Export und Prüfung richten",
+  "hint.plateMachine":
+    "Platte {at} auf dem {name} machen: {width} × {height} mm, nach denen sich ihre Prüfung, ihre Prozesse und ihre Datei für xTool Studio richten",
+  "hint.plateLikeFirst":
+    "Platte {at} wieder auf der Maschine von Platte 1 machen",
+  "hint.twoSided":
+    "Legt nach Platte {at} eine Platte für die Rückseite an: Zeichne die Rückseite dort auf ihre Teile, die sie gewendet zeigt. Der erste Auftrag graviert die Vorderseite, dann wendest du den Rohling, und der zweite graviert die Rückseite und schneidet die Teile aus",
+  "hint.turnSideways":
+    "Der Rohling wird um seine senkrechte Mittellinie gewendet: Links wird rechts",
+  "hint.turnUpsideDown":
+    "Der Rohling wird um seine waagrechte Mittellinie gewendet: Oben wird unten",
+  "hint.alignJig":
+    "Der erste Auftrag schneidet den Rohling zuletzt aus dem Blatt; das Blatt bleibt liegen und hält den gewendeten Rohling in seinem Loch",
+  "hint.alignFrame":
+    "Der erste Auftrag ritzt vier Ecken um den Rohling auf die Unterlage, in die der Rohling gewendet zurückkommt",
+  "hint.oneSide":
+    "Platte {at} wird wieder einseitig graviert; die Platte ihrer Rückseite geht, wo sie leer ist",
   "hint.saveMachine":
     "Diese Größe als eigene Maschine neben denen von xTool behalten, mit feinstem Detail und Linien je mm",
   "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",
@@ -4363,11 +4712,17 @@ const DE: Record<MessageKey, string> = {
     "Inhalt, Art, Größe oder Optionen des Codes ändern; ein Doppelklick öffnet ihn ebenso",
   "hint.boxLid": "Einen Deckel als siebte Platte hinzufügen",
   "hint.boxOuter": "Die Maße sind die Außenmaße der Box, nicht ihre Innenmaße",
+  "hint.boxHinged":
+    "Der Deckel ohne Zinken, zum Klappen an einem Stiftscharnier, das „In 3D zusammensetzen“ hinten anbringt",
+  "hint.mechanismEdit":
+    "Öffnet sein Blatt mit seinen Maßen; Erstellen zeichnet seine Teile neu, wo sie liegen",
   "hint.repeatGrid": "Die Auswahl in Zeilen und Spalten wiederholen",
   "hint.repeatCircle": "Die Auswahl im Kreis um einen Mittelpunkt wiederholen",
   "hint.contourOut":
     "Eine Linie in diesem Abstand außen um die Form ziehen, z. B. als Sticker-Rand",
   "hint.contourIn": "Eine Linie in diesem Abstand innerhalb der Form ziehen",
+  "hint.contourHoles":
+    "Auch um die Löcher dessen schneiden, was das Bild zeigt, etwa das Innere eines a; Krümel unter 1 mm² bleiben weg",
   "hint.parameterAdd":
     "Einen benannten Wert wie die Materialstärke anlegen, den Maße und Formeln nutzen können",
   "layers.processHint":
@@ -4523,6 +4878,7 @@ const DE: Record<MessageKey, string> = {
   "inspector.roundAct": "Abrunden",
   "inspector.outside": "Außen",
   "inspector.inside": "Innen",
+  "inspector.contourHoles": "Innen auch",
   "inspector.contourOf": "Kontur von {name}",
   "inspector.trace": "Nachzeichnen",
   "inspector.generated": "Erzeugt von {provider}: „{prompt}“",
@@ -4695,6 +5051,10 @@ const DE: Record<MessageKey, string> = {
   "model3d.parts": "{count} Teile",
   "model3d.apart": "Auseinander",
   "model3d.reset": "Ansicht zurücksetzen",
+  "model3d.assemble": "An ihren Verbindungen zusammensetzen",
+  "assemble.none": "Nichts zum Zusammensetzen",
+  "assemble.noneDetail":
+    "Promptline setzt Teile an ihren Verbindungen zusammen: die Platten einer Box mit Fingerzinken, ein Scharnier, Riegel oder Schloss daneben und Platten, deren Schlitze und Zapfen so breit sind, wie das Material dick ist.",
   "model3d.close": "Schließen",
   "model3d.hint": "Ziehen dreht · das Rad zoomt · rechts ziehen verschiebt",
   "model3d.hintTouch": "Ein Finger dreht · zwei Finger zoomen und verschieben",
@@ -4715,6 +5075,13 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
   "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",
+  "solidcraft.built": "{count} Teile in SolidCraft gebaut.",
+  "solidcraft.builtOne": "1 Teil in SolidCraft gebaut.",
+  "solidcraft.incremental": "{rebuilt}, {kept}.",
+  "solidcraft.rebuilt": "{count} Teile neu gebaut",
+  "solidcraft.rebuiltOne": "1 Teil neu gebaut",
+  "solidcraft.kept": "{count} unverändert übernommen",
+  "solidcraft.keptOne": "1 unverändert übernommen",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft hat dieses Teil nicht gebaut.",
   "solidcraft.problem.body-volume":
@@ -4757,6 +5124,10 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
+  "solidcraft.problem.pin-tight":
+    "{pin} ist größer als sein Loch in {part}: Es ragt {length} mm ins Material darum. Mach das Loch so groß wie {pin}.",
+  "solidcraft.problem.pin-loose":
+    "{pin} füllt nur {share} % seines Lochs in {part}: Es dreht sich lose oder greift nicht. Gib dem Loch die Form und die Größe von {pin}.",
   "solidcraft.problem.mark-upside-down":
     "{part}: Gravuren stehen auf dem Kopf ({marks}): Die Wand ist verkehrt herum eingebaut.",
   "solidcraft.problem.mark-sideways":
@@ -4841,6 +5212,25 @@ const DE: Record<MessageKey, string> = {
   "laser.cutHint":
     "Auf Papier gedruckte Formen: Scanne den Bogen am C1, dann holt dies den Scan und zieht um jede Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt.",
   "laser.cut": "Druck ausschneiden",
+  "laser.cutPrint": "Druck ausschneiden",
+  "laser.tipCutPrint":
+    "Um jede gedruckte Form auf dem Material im Foto eine Schnittlinie ziehen",
+  "laser.cutPrintHint":
+    "Zuvor bedrucktes Material, etwa vom O1: Leg es aufs Bett und mach ein Foto oder ein Detailfoto, dann zieht dies um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, dort, wo das Foto sie zeigt, in einem Schritt. Ein Loch oder ein Halter, der heller als das Material ist, ist kein Druck.",
+  "laser.cuttingPrint": "Suche den Druck auf dem Foto …",
+  "laser.cutPrintDone":
+    "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett, wie es fotografiert wurde.",
+  "laser.cutPrintNone":
+    "Nichts auf dem Foto ist deutlich dunkler oder bunter als das Material gedruckt.",
+  "laser.problemNoPhoto":
+    "Unter der Zeichnung liegt kein Foto vom Bett des X1: Mach zuerst ein Foto oder ein Detailfoto.",
+  "laser.o1Cut": "Druck ausschneiden",
+  "laser.tipO1Cut":
+    "Den Scan aus xTool Studio holen und um jede gedruckte Form eine Schnittlinie ziehen",
+  "laser.o1CutHint":
+    "Was der O1 gedruckt hat: Scanne die Platte in xTool Studio, dann holt dies den Scan und zieht um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt. Der O1 schneidet nichts: Ein Laser oder der C1 schneidet die Linien.",
+  "laser.o1CutDone":
+    "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet, dort, wo der Scan ihn auf der Platte zeigt.",
   "laser.cutting": "Hole den Scan und suche den Druck …",
   "laser.cutDone":
     "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass den Bogen so auf der Matte, wie er gescannt wurde.",
@@ -5079,6 +5469,8 @@ const DE: Record<MessageKey, string> = {
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
+  "file.webpUnread":
+    "Promptline liest ein WebP über sein Fenster, das dieses nicht lesen konnte: {why}.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
   "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
   "file.pastedPdf": "Eingefügtes PDF",
@@ -5294,6 +5686,15 @@ const DE: Record<MessageKey, string> = {
   "words.barcode": "Strichcode, EAN, Artikelnummer, DataMatrix",
   "words.cake-topper": "Torte, Kuchen, Name, Hochzeit",
   "words.finger-box": "Kiste, Kasten, Schachtel, Zinken",
+  "words.mechanism":
+    "Scharnier, Stiftscharnier, Riegel, Schieberiegel, Schloss, Zahlenschloss, Code, Scheiben",
+  "words.living-hinge": "biegen, flexibel, Radius, Biegung, Kurve, rund",
+  "words.stretch":
+    "verlängern, kürzen, länger, kürzer, Stab, Stecker, Stiel, Tortenstecker",
+  "words.keep-slots":
+    "skalieren, größer, kleiner, Schlitze, Zapfen, Bausatz, Flugzeug, Materialstärke",
+  "words.assemble":
+    "zusammenbauen, zusammensetzen, Verbindungen, 3D, Passung, Schlitze, Zinken",
   "words.hinge": "Scharnier, flexibel, Holz biegen",
   "words.puzzle": "Puzzleteile, Legespiel",
   "words.gear": "Zahnrad, Getriebe, Zähne",
@@ -5509,6 +5910,8 @@ const DE: Record<MessageKey, string> = {
   "layers.moduleOf": "Das Lasermodul, das {name} bearbeitet",
   "layers.moduleHint":
     "Das Modul des X1, das die Ebene bearbeitet; die Einstellungen wählen eines je Vorgang.",
+  "layers.unsuitedModule":
+    "{module} (laut xTool Studio nicht für dieses Material)",
   "chat.tool.set_laser_modules": "Lasermodule wählen",
   "setup.title": "Willkommen bei Promptline",
   "setup.intro":
@@ -5601,7 +6004,7 @@ const DE: Record<MessageKey, string> = {
   "materials.noBed": "Mach zuerst ein Foto des Betts mit der X1",
   "materials.fromFile": "Aus Bilddatei …",
   "materials.fromFileHint":
-    "Nimmt die Mitte eines Fotos des Materials, PNG oder JPEG; eines vom Bett im Licht der X1 sagt am meisten",
+    "Nimmt die Mitte eines Fotos des Materials, PNG, JPEG oder WebP; eines vom Bett im Licht der X1 sagt am meisten",
   "materials.noSamples": "Noch keine Beispielfotos.",
   "materials.sampleBed": "Bettfoto vom {date}",
   "materials.sampleFile": "Bilddatei vom {date}",
