@@ -259,6 +259,8 @@ const EN = {
   "chat.tool.nest_objects": "Nest parts",
   "chat.tool.list_plates": "List the plates",
   "chat.tool.show_plate": "Show a plate",
+  "chat.tool.set_plate_machine": "Make a plate on another machine",
+  "chat.tool.set_plate_back": "Engrave a plate on both sides",
   "chat.tool.add_plate": "Add a plate",
   "chat.tool.remove_plate": "Remove a plate",
   "chat.tool.name_plate": "Name a plate",
@@ -367,6 +369,14 @@ const EN = {
   "guide.hard": "demanding",
   "guide.tip": "Tip",
   "guide.warning": "Caution",
+  "guide.turnJig":
+    "Laser plate {front}, the front: it engraves the front and cuts the blank out of the sheet last. Leave the sheet where it lies, take the blank out, turn it over {how} and lay it back into its hole. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
+  "guide.turnFrame":
+    "Laser plate {front}, the front: it engraves the front and scores four corners round the blank onto what it lies on. Take the blank out, turn it over {how} and lay it back into the corners. Then laser plate {back}, the back, which engraves it and cuts the parts out.",
+  "guide.turnSideways": "sideways, left to right",
+  "guide.turnUpsideDown": "upside down, top to bottom",
+  "guide.turnTip":
+    "Tape the sheet or the blank down at its edges, so that nothing moves between the two jobs, and don't change the focus.",
   "guide.done": "Done",
   "guide.made": "Made with Promptline",
   "guide.progress": "Step {n} of {count}",
@@ -728,6 +738,16 @@ const EN = {
   "inspector.artboard": "Artboard",
   "inspector.artboardHint":
     "The artboard is the material, and the page of the export. The canvas around it has no end.",
+  "inspector.plateHint":
+    "Each plate is a job of its own, on the machine that it is made on. Plate 1 is the artboard, whose machine every plate without one of its own follows.",
+  "inspector.plateLikeFirst": "Like Plate 1",
+  "inspector.backOf": "the back of plate {at}",
+  "inspector.twoSided": "Engrave Both Sides",
+  "inspector.turnSideways": "Turn Sideways",
+  "inspector.turnUpsideDown": "Turn Upside Down",
+  "inspector.alignJig": "Jig",
+  "inspector.alignFrame": "Frame",
+  "inspector.oneSide": "One Side Only",
   "inspector.swap": "Portrait ⇄ landscape",
   "inspector.fit": "Fit to content ({margin} mm margin)",
   "field.artboardWidth": "W",
@@ -796,6 +816,8 @@ const EN = {
     "The layer {layer} is hidden: its {count} object(s) stay out of the export.",
   "check.coarse":
     "{count} picture(s) with only {size} dpi at their size: they engrave or print blurred. The inspector makes them larger and sharp.",
+  "check.off-blank":
+    "{count} object(s) on a plate of two sides lie off the blank: turned over, they land on the sheet round it or on what it lies on.",
   "check.beyond-machine":
     "{count} object(s) reach beyond the working area of the {machine}.",
   "check.not-offered":
@@ -1104,6 +1126,8 @@ const EN = {
   "plates.title": "Plates",
   "plates.plate": "Plate {at}",
   "plates.named": "Plate {at} · {name}",
+  "plates.front": "front",
+  "plates.back": "back",
   "plates.rename": "Name of plate {at}",
   "plates.tag":
     "Makes plate {at} the one shown, which xTool Studio opens. A double click names it.",
@@ -1502,6 +1526,21 @@ const EN = {
   "link.title": "Link",
   "hint.machine":
     "Make the artboard the working area of the {name}: {width} × {height} mm, which the export and the check go by",
+  "hint.plateMachine":
+    "Make plate {at} on the {name}: {width} × {height} mm, which its check, its processes and its file for xTool Studio go by",
+  "hint.plateLikeFirst": "Make plate {at} on the machine of plate 1 again",
+  "hint.twoSided":
+    "Puts a plate for the back after plate {at}: draw the back there onto its parts, which it shows turned over. The first job engraves the front, then you turn the blank over and the second engraves the back and cuts the parts out",
+  "hint.turnSideways":
+    "The blank turns over about its upright middle line: left becomes right",
+  "hint.turnUpsideDown":
+    "The blank turns over about its level middle line: top becomes bottom",
+  "hint.alignJig":
+    "The first job cuts the blank out of the sheet last; the sheet stays where it lies and holds the blank turned over in its hole",
+  "hint.alignFrame":
+    "The first job scores four corners round the blank onto what it lies on, which the blank goes back into turned over",
+  "hint.oneSide":
+    "Plate {at} is engraved on one side again; the plate of its back goes where it is empty",
   "hint.saveMachine":
     "Keep this size as a machine of your own, beside those of xTool, with its finest detail and lines per mm",
   "hint.swap": "Swap width and height: portrait or landscape",
@@ -2688,6 +2727,7 @@ const EN = {
   "layers.moduleOf": "The laser module that runs {name}",
   "layers.moduleHint":
     "The module of the X1 that runs the layer; the settings choose one for each process.",
+  "layers.unsuitedModule": "{module} (not for this material in xTool Studio)",
   "chat.tool.set_laser_modules": "Choose laser modules",
   "setup.title": "Welcome to Promptline",
   "setup.intro":
@@ -3063,6 +3103,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.nest_objects": "Teile verschachteln",
   "chat.tool.list_plates": "Platten auflisten",
   "chat.tool.show_plate": "Platte zeigen",
+  "chat.tool.set_plate_machine": "Platte auf anderer Maschine machen",
+  "chat.tool.set_plate_back": "Platte beidseitig gravieren",
   "chat.tool.add_plate": "Platte hinzufügen",
   "chat.tool.remove_plate": "Platte entfernen",
   "chat.tool.name_plate": "Platte benennen",
@@ -3172,6 +3214,14 @@ const DE: Record<MessageKey, string> = {
   "guide.hard": "anspruchsvoll",
   "guide.tip": "Tipp",
   "guide.warning": "Achtung",
+  "guide.turnJig":
+    "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und schneidet den Rohling zuletzt aus dem Blatt. Das Blatt liegen lassen, den Rohling herausnehmen, {how} wenden und wieder in sein Loch legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
+  "guide.turnFrame":
+    "Platte {front} lasern, die Vorderseite: Sie graviert die Vorderseite und ritzt vier Ecken um den Rohling auf die Unterlage. Den Rohling herausnehmen, {how} wenden und wieder in die Ecken legen. Dann Platte {back} lasern, die Rückseite: Sie graviert sie und schneidet die Teile aus.",
+  "guide.turnSideways": "seitlich, von links nach rechts",
+  "guide.turnUpsideDown": "kopfüber, von oben nach unten",
+  "guide.turnTip":
+    "Blatt oder Rohling an den Rändern festkleben, damit sich zwischen den beiden Aufträgen nichts verschiebt, und den Fokus nicht ändern.",
   "guide.done": "Fertig",
   "guide.made": "Erstellt mit Promptline",
   "guide.progress": "Schritt {n} von {count}",
@@ -3533,6 +3583,16 @@ const DE: Record<MessageKey, string> = {
   "inspector.artboard": "Arbeitsfläche",
   "inspector.artboardHint":
     "Die Arbeitsfläche ist das Material und die Seite des Exports. Die Fläche drumherum ist unbegrenzt.",
+  "inspector.plateHint":
+    "Jede Platte ist ein eigener Auftrag, auf der Maschine, auf der sie gemacht wird. Platte 1 ist die Arbeitsfläche, deren Maschine jede Platte ohne eigene folgt.",
+  "inspector.plateLikeFirst": "Wie Platte 1",
+  "inspector.backOf": "die Rückseite von Platte {at}",
+  "inspector.twoSided": "Beidseitig gravieren",
+  "inspector.turnSideways": "Seitlich wenden",
+  "inspector.turnUpsideDown": "Kopfüber wenden",
+  "inspector.alignJig": "Schablone",
+  "inspector.alignFrame": "Rahmen",
+  "inspector.oneSide": "Nur eine Seite",
   "inspector.swap": "Hoch ⇄ quer",
   "inspector.fit": "An Inhalt anpassen ({margin} mm Rand)",
   "field.artboardWidth": "B",
@@ -3601,6 +3661,8 @@ const DE: Record<MessageKey, string> = {
     "Die Ebene „{layer}“ ist ausgeblendet: Ihre {count} Objekt(e) fehlen im Export.",
   "check.coarse":
     "{count} Bild(er) mit nur {size} dpi in ihrer Größe: Sie werden unscharf graviert oder gedruckt. Der Inspektor vergrößert sie scharf.",
+  "check.off-blank":
+    "{count} Objekt(e) auf einer beidseitigen Platte liegen neben dem Rohling: Gewendet landen sie auf dem Blatt darum oder auf der Unterlage.",
   "check.beyond-machine":
     "{count} Objekt(e) ragen über den Arbeitsbereich des {machine} hinaus.",
   "check.not-offered":
@@ -3918,6 +3980,8 @@ const DE: Record<MessageKey, string> = {
   "plates.title": "Platten",
   "plates.plate": "Platte {at}",
   "plates.named": "Platte {at} · {name}",
+  "plates.front": "Vorderseite",
+  "plates.back": "Rückseite",
   "plates.rename": "Name von Platte {at}",
   "plates.tag":
     "Macht Platte {at} zur aktiven Platte, die xTool Studio öffnet. Ein Doppelklick benennt sie.",
@@ -4323,6 +4387,22 @@ const DE: Record<MessageKey, string> = {
   "link.title": "Verknüpfen",
   "hint.machine":
     "Die Zeichenfläche zum Arbeitsbereich des {name} machen: {width} × {height} mm, nach dem sich Export und Prüfung richten",
+  "hint.plateMachine":
+    "Platte {at} auf dem {name} machen: {width} × {height} mm, nach denen sich ihre Prüfung, ihre Prozesse und ihre Datei für xTool Studio richten",
+  "hint.plateLikeFirst":
+    "Platte {at} wieder auf der Maschine von Platte 1 machen",
+  "hint.twoSided":
+    "Legt nach Platte {at} eine Platte für die Rückseite an: Zeichne die Rückseite dort auf ihre Teile, die sie gewendet zeigt. Der erste Auftrag graviert die Vorderseite, dann wendest du den Rohling, und der zweite graviert die Rückseite und schneidet die Teile aus",
+  "hint.turnSideways":
+    "Der Rohling wird um seine senkrechte Mittellinie gewendet: Links wird rechts",
+  "hint.turnUpsideDown":
+    "Der Rohling wird um seine waagrechte Mittellinie gewendet: Oben wird unten",
+  "hint.alignJig":
+    "Der erste Auftrag schneidet den Rohling zuletzt aus dem Blatt; das Blatt bleibt liegen und hält den gewendeten Rohling in seinem Loch",
+  "hint.alignFrame":
+    "Der erste Auftrag ritzt vier Ecken um den Rohling auf die Unterlage, in die der Rohling gewendet zurückkommt",
+  "hint.oneSide":
+    "Platte {at} wird wieder einseitig graviert; die Platte ihrer Rückseite geht, wo sie leer ist",
   "hint.saveMachine":
     "Diese Größe als eigene Maschine neben denen von xTool behalten, mit feinstem Detail und Linien je mm",
   "hint.swap": "Breite und Höhe tauschen: Hoch- oder Querformat",
@@ -5529,6 +5609,8 @@ const DE: Record<MessageKey, string> = {
   "layers.moduleOf": "Das Lasermodul, das {name} bearbeitet",
   "layers.moduleHint":
     "Das Modul des X1, das die Ebene bearbeitet; die Einstellungen wählen eines je Vorgang.",
+  "layers.unsuitedModule":
+    "{module} (laut xTool Studio nicht für dieses Material)",
   "chat.tool.set_laser_modules": "Lasermodule wählen",
   "setup.title": "Willkommen bei Promptline",
   "setup.intro":
