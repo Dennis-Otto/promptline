@@ -107,6 +107,18 @@ export const PICTURE_DPI = 300;
 /** What opens a file in xTool Studio: null where it did, else why not. */
 export type OpenInXtool = (file: string) => string | null;
 
+/** What opening a design in xTool Studio did. */
+export interface XtoolOpened {
+  /** The name of the file without its ending, which the tab of xTool Studio shows. */
+  readonly tab: string;
+  /**
+   * The tab of the state before, where this state went into a new file and so into a
+   * new tab: xTool Studio only brings the tab of a file that it has open to the front,
+   * as it was, so the old file would show the old state again.
+   */
+  readonly earlier?: string;
+}
+
 export const PROJECT_COMMANDS = [
   "new",
   "open",
@@ -141,6 +153,16 @@ function safeName(name: string): string {
   return name.replace(/[\\/:*?"<>|]+/g, "_");
 }
 
+/** Whether a file for xTool Studio has the name, alone or with a number after it, "Box (2).xs". */
+function namedSo(file: string, name: string): boolean {
+  const base = path.basename(file);
+  return (
+    base === `${name}.xs` ||
+    (base.startsWith(`${name} (`) &&
+      /^[1-9]\d*\)\.xs$/.test(base.slice(name.length + 2)))
+  );
+}
+
 /** Where the chat of the project lives, which its file keeps and which opening it replaces. */
 export interface ChatHolder {
   get(): ChatLog;
@@ -171,7 +193,7 @@ export class Project {
   #taken = 0;
   /** The module of the X1 for each kind of work, as the settings choose them, which the files for xTool Studio take. */
   modules: () => ProcessModules = () => DEFAULT_MODULES;
-  /** The files that Promptline wrote for xTool Studio beside its projects. */
+  /** The files that Promptline wrote for xTool Studio beside its projects, with their designs. */
   written: WrittenFiles = memoryWritten();
   /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
   settled: () => Promise<unknown> = async () => {};
@@ -179,9 +201,6 @@ export class Project {
   convertWebp: ConvertWebp = async () => ({
     unavailable: "the window of Promptline isn't open",
   });
-  /** The design that each file for xTool Studio opened, by its digest, while Promptline runs. */
-  readonly #opened = new Map<string, string>();
-
   /**
    * @param changed called with the document after it was replaced, by opening or
    *   starting one, and after each save, so that the windows draw it and its title.
@@ -289,7 +308,7 @@ export class Project {
       case "import":
         return this.import();
       case "open-in-xtool":
-        return this.openInXtool();
+        return this.openInXtool().then((opened) => opened !== null);
       case "save-xtool":
         return this.saveXtool().then((files) => files !== null);
       case "sample":
@@ -681,21 +700,27 @@ export class Project {
    * Opens the document in xTool Studio: as a project of xTool Studio beside the project,
    * named as it is, without the helpers, the cuts with a kerf made up for; says which
    * objects it lacks, or why it didn't open. A project without a file is saved first,
-   * where the user chooses. The file takes the place of the one that Promptline wrote
-   * last, never of one that xTool Studio or the user changed since: that one stays,
-   * and the new one takes a number after its name. A design that it opened already, as
-   * it is still, opens its file again, as xTool Studio or the user left it, rather than
-   * a copy each time. A drawing of several plates opens the plate that the window
-   * shows, or the one asked for, alone, as each is a job of its own; `only` opens
-   * these objects of it alone, under the name of the first.
+   * where the user chooses. A design that it opened already, as it is still, opens its
+   * file again, as xTool Studio or the user left it, rather than a copy each time, and
+   * xTool Studio shows its tab. A new state goes into a new file, never into one that
+   * Promptline wrote before or that is there: xTool Studio only brings the tab of a file
+   * that it has open to the front, as it was, and a tab may still show each file. The
+   * first new file takes the name, each after it the next number after the name, as
+   * "Box (2)", and opens in a new tab; what it did names the tab of the state before,
+   * which the user may close. A drawing of several plates opens the plate that the
+   * window shows, or the one asked for, alone, as each is a job of its own; `only` opens
+   * these objects of it alone, under the name of the first. Null where nothing opened.
    */
-  async openInXtool(at?: number, only?: readonly string[]): Promise<boolean> {
+  async openInXtool(
+    at?: number,
+    only?: readonly string[],
+  ): Promise<XtoolOpened | null> {
     if (at !== undefined) {
       this.plate = at;
     }
     const project = await this.saveFirst(this.#text("xtool.saveFirst"));
     if (!project) {
-      return false;
+      return null;
     }
     await this.settled();
     const whole = this.#history.document;
@@ -706,7 +731,7 @@ export class Project {
       withoutHelpers(plates > 1 ? plateDocument(chosen, shown) : chosen),
     );
     if (!document) {
-      return false;
+      return null;
     }
     const plateName = this.#plateName(
       shown,
@@ -717,12 +742,14 @@ export class Project {
     const name = only
       ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
       : plateName;
+    const folder = path.dirname(project);
+    // The files of the name that xTool Studio got before, the newest last.
+    const before = this.written
+      .entries()
+      .filter(([file]) => path.dirname(file) === folder && namedSo(file, name));
     // The same design as a file opened before: that file again, where it still is.
     const design = digestOf(new TextEncoder().encode(JSON.stringify(document)));
-    const again = [...this.#opened].find(
-      ([opened, sent]) =>
-        sent === design && path.dirname(opened) === path.dirname(project),
-    )?.[0];
+    const again = before.findLast(([, sent]) => sent === design)?.[0];
     let file = again && (await readFile(again).catch(() => null)) ? again : "";
     let made: ReturnType<typeof documentXs> | null = null;
     if (!file) {
@@ -734,22 +761,26 @@ export class Project {
         this.modules(),
       );
       try {
-        file = await this.#besideProject(project, name);
-        await writeFile(file, made.bytes);
-        this.written.set(file, digestOf(made.bytes));
-        this.#opened.set(file, design);
+        file = await this.#written(
+          folder,
+          name,
+          made.bytes,
+          new Set(before.map(([each]) => each)),
+        );
       } catch (error) {
         await this.#dialogs.failed(
           this.#text("xtool.notOpened"),
           (error as Error).message,
         );
-        return false;
+        return null;
       }
     }
+    // The newest of its name now, whose tab the next state names as the one before.
+    this.written.set(file, design);
     const refused = this.#xtool(file);
     if (refused) {
       await this.#dialogs.failed(this.#text("xtool.notOpened"), refused);
-      return false;
+      return null;
     }
     if (made && made.skipped.length > 0) {
       await this.#dialogs.warned(
@@ -757,26 +788,11 @@ export class Project {
         this.#text("xtool.leftWhy", { names: made.skipped.join(", ") }),
       );
     }
-    return true;
-  }
-
-  /**
-   * The file for xTool Studio of the name beside the project: the one that Promptline
-   * wrote last, as it left it, or a name that no file has; else the name with the next
-   * number after it.
-   */
-  async #besideProject(project: string, name: string): Promise<string> {
-    const folder = path.dirname(project);
-    for (let at = 1; ; at += 1) {
-      const file = path.join(
-        folder,
-        at === 1 ? `${name}.xs` : `${name} (${at}).xs`,
-      );
-      const there = await readFile(file).catch(() => null);
-      if (!there || this.written.get(file) === digestOf(there)) {
-        return file;
-      }
-    }
+    const earlier = made ? before.at(-1)?.[0] : undefined;
+    return {
+      tab: path.basename(file, ".xs"),
+      ...(earlier ? { earlier: path.basename(earlier, ".xs") } : {}),
+    };
   }
 
   /**
@@ -859,17 +875,26 @@ export class Project {
       : this.savePlates([document]);
   }
 
-  /** Writes a new file of a name in a folder, with a number after the name where one is there; its path. */
+  /**
+   * Writes a new file of a name in a folder, with a number after the name where one is
+   * there or where the path is taken, as by a file that xTool Studio may still have in
+   * a tab though it is gone; its path.
+   */
   async #written(
     folder: string,
     name: string,
     bytes: Uint8Array,
+    taken: ReadonlySet<string> = new Set(),
     count = 1,
   ): Promise<string> {
     const file = path.join(
       folder,
       count === 1 ? `${name}.xs` : `${name} (${count}).xs`,
     );
+    const next = () => this.#written(folder, name, bytes, taken, count + 1);
+    if (taken.has(file)) {
+      return next();
+    }
     try {
       await writeFile(file, bytes, { flag: "wx" });
       return file;
@@ -877,7 +902,7 @@ export class Project {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
         throw error;
       }
-      return this.#written(folder, name, bytes, count + 1);
+      return next();
     }
   }
 

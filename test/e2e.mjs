@@ -5765,6 +5765,7 @@ The folder holds: ${JSON.stringify(saved)}`,
     () => document.querySelector("#canvas")?.dataset.previewing === undefined,
   );
   await platesSteps(page, app);
+  await xtoolAgainSteps(page, app);
   await laserModulesSteps(page);
   await o1PrintSteps(page);
   await plateMachinesSteps(page);
@@ -10055,6 +10056,187 @@ async function bedUnderPlateSteps(page, command) {
   );
   await page.click('#laser-sheet [data-laser="back"]');
   await page.waitForSelector('#laser-sheet[open] [data-laser="close"]');
+}
+
+/**
+ * Open in xTool Studio again after a change, as the user and the chat agent go, with a
+ * stand-in that notes each file that xTool Studio would get: xTool Studio only brings
+ * the tab of a file that it has open to the front, as it was, so the same design opens
+ * its file again, and a changed one a new file, which it opens in a new tab; the chat
+ * of the window says so once, and the file of the old tab stays as it was. The agent's
+ * answer names the new tab with a note for the user, and the window adds no word of
+ * its own. No xTool Studio starts.
+ */
+async function xtoolAgainSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-xtool-again-"));
+  const standIn = path.join(folder, "opened.txt");
+  const file = (tab) => path.join(folder, `${tab}.xs`);
+  /** The files that xTool Studio got, in order. */
+  const opened = () =>
+    existsSync(standIn)
+      ? readFileSync(standIn, "utf8").split("\n").filter(Boolean)
+      : [];
+  const got = async (count) => {
+    const until = Date.now() + 15_000;
+    while (opened().length < count && Date.now() < until) {
+      await page.waitForTimeout(50);
+    }
+    expect(
+      opened().length === count,
+      `xTool Studio got ${JSON.stringify(opened())}, not ${count} file(s).`,
+    );
+    return opened().at(-1);
+  };
+  const notes = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#messages .message.note")].map(
+        (each) => each.textContent,
+      ),
+    );
+  await page.evaluate(() => window.app.project("new-tab"));
+  const { active: tab } = await page.evaluate(() => window.app.tabs());
+  const before = await app.evaluate(
+    ({ dialog }, { standIn, project }) => {
+      globalThis.xtoolAgainSave = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: project,
+      });
+      const was = process.env.PROMPTLINE_XTOOL_STAND_IN ?? null;
+      process.env.PROMPTLINE_XTOOL_STAND_IN = standIn;
+      return was;
+    },
+    { standIn, project: path.join(folder, "Again.promptline") },
+  );
+  const client = await mcpClient(page, "e2e-xtool-again");
+  try {
+    const refused = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("A part for xTool Studio", [
+        {
+          type: "add-object",
+          layer: shown.layers[0].id,
+          index: 0,
+          object: {
+            id: "again-part",
+            kind: "rect",
+            name: "Again part",
+            transform: [1, 0, 0, 1, 20, 20],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 40,
+            height: 20,
+            cornerRadius: 0,
+          },
+        },
+      ]);
+    });
+    expect(!refused, `The part for xTool Studio was refused: ${refused}.`);
+    const notesBefore = (await notes()).length;
+    // As the user: the button of the title bar saves the project first, then opens its
+    // file; the same design again opens the same file, whose tab xTool Studio shows.
+    await page.click('[data-command="open-in-xtool"]');
+    expect(
+      (await got(1)) === file("Again"),
+      `The first open gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    await page.click('[data-command="open-in-xtool"]');
+    expect(
+      (await got(2)) === file("Again"),
+      `The same design opened again gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    const first = readFileSync(file("Again"));
+    // Changed, the design goes into a new file, which xTool Studio opens in a new tab,
+    // and the chat says so once; the file of the old tab stays as it was.
+    await page.evaluate(() =>
+      window.app.edit("Wider", [
+        { type: "update-object", id: "again-part", patch: { width: 60 } },
+      ]),
+    );
+    await page.click('[data-command="open-in-xtool"]');
+    expect(
+      (await got(3)) === file("Again (2)"),
+      `The changed design gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    const said =
+      "xTool Studio shows the new state in a new tab, “Again (2)”. You may close the tab “Again” with the state before, if it is still open.";
+    await page.waitForFunction(
+      (said) =>
+        [...document.querySelectorAll("#messages .message.note")].some(
+          (each) => each.textContent === said,
+        ),
+      said,
+      { timeout: 15_000 },
+    );
+    expect(
+      (await notes()).length === notesBefore + 1 &&
+        Buffer.compare(readFileSync(file("Again")), first) === 0,
+      `After the change the chat says ${JSON.stringify(await notes())}, and the old file changed: ${Buffer.compare(readFileSync(file("Again")), first) !== 0}.`,
+    );
+    // As the chat agent: the same design opens its tab again, a change a new file in a
+    // new tab, which the answer names with a note for the user; the window adds none.
+    if (client) {
+      const call = (name, input) => callTool(client, name, input);
+      const again = await call("open_in_xtool");
+      expect(
+        again.opened && again.tab === "Again (2)" && !again.note,
+        `open_in_xtool of the same design answered ${JSON.stringify(again)}.`,
+      );
+      expect(
+        (await got(4)) === file("Again (2)"),
+        `The agent's open of the same design gave xTool Studio ${JSON.stringify(opened())}.`,
+      );
+      await call("update_object", { id: "again-part", height: 30 });
+      const changed = await call("open_in_xtool");
+      expect(
+        changed.opened &&
+          changed.tab === "Again (3)" &&
+          /new tab, "Again \(3\)"/.test(changed.note ?? "") &&
+          /close the tab "Again \(2\)"/.test(changed.note ?? ""),
+        `open_in_xtool after a change answered ${JSON.stringify(changed)}.`,
+      );
+      expect(
+        (await got(5)) === file("Again (3)") &&
+          existsSync(file("Again (2)")) &&
+          (await notes()).length === notesBefore + 1,
+        `The agent's open after a change gave xTool Studio ${JSON.stringify(opened())}, and the chat says ${JSON.stringify(await notes())}.`,
+      );
+    } else {
+      console.log(
+        "open_in_xtool goes untested here: another Promptline holds the port of MCP.",
+      );
+    }
+  } finally {
+    await app.evaluate(({ dialog }, was) => {
+      dialog.showSaveDialog = globalThis.xtoolAgainSave;
+      if (was === null) {
+        delete process.env.PROMPTLINE_XTOOL_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_XTOOL_STAND_IN = was;
+      }
+    }, before);
+    await client?.close();
+    // The tab goes again, its changes since the save with it.
+    await page.evaluate((id) => {
+      void window.app.closeTab(id);
+    }, tab);
+    await page.waitForFunction(
+      (id) =>
+        !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
+        document.querySelector("#alert")?.open,
+      tab,
+      { timeout: 15_000 },
+    );
+    if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
+      await page.click('#alert button[data-answer="1"]');
+    }
+    await page.waitForFunction(
+      (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+      tab,
+      { timeout: 15_000 },
+    );
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 async function platesSteps(page, app) {

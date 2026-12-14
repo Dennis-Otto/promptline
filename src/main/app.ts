@@ -3421,6 +3421,25 @@ export function startApp(
       if (command === "sample") {
         return tabbed.open(() => opened.openSample());
       }
+      if (command === "open-in-xtool") {
+        // A new state in a new tab of xTool Studio beside the tab of the state before,
+        // which the chat of the window says, as the agent's answer says it for the agent.
+        const went = await opened.openInXtool();
+        if (went?.earlier) {
+          const note = {
+            type: "note" as const,
+            text: text("xtool.newTab", {
+              tab: went.tab,
+              earlier: went.earlier,
+            }),
+          };
+          chatLog = logged(chatLog, note);
+          for (const window of BrowserWindow.getAllWindows()) {
+            window.webContents.send("chat-event", note);
+          }
+        }
+        return went !== null;
+      }
       if (command === "save-xtool") {
         // The folder of the files, shown where they went, as an order's.
         const files = await opened.saveXtool();
