@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Electron from "electron";
 import {
+  GEOMETRY_LONGEST,
   GEOMETRY_TIMEOUT,
   PICTURE_TIMEOUT,
   pageCompare,
@@ -29,11 +30,19 @@ import { apply } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
 
-/** A fake window with its page, and the channel of IPC that the page answers on. */
+/**
+ * A fake window with its page, and the channels of IPC on which the page answers and
+ * says that it is still at work.
+ */
 function fakePage(state: { destroyed?: boolean; loading?: boolean } = {}) {
   type Listener = (...args: unknown[]) => void;
   const sent: unknown[][] = [];
-  const answers = new Set<Listener>();
+  const channels = new Map<string, Set<Listener>>();
+  const on = (channel: string) => {
+    const listeners = channels.get(channel) ?? new Set<Listener>();
+    channels.set(channel, listeners);
+    return listeners;
+  };
   const webContents = {
     isLoading: () => state.loading ?? false,
     send: (...args: unknown[]) => sent.push(args),
@@ -43,16 +52,43 @@ function fakePage(state: { destroyed?: boolean; loading?: boolean } = {}) {
     webContents,
   } as unknown as Electron.BrowserWindow;
   const ipc = {
-    on: (_channel: string, listener: Listener) => answers.add(listener),
-    removeListener: (_channel: string, listener: Listener) =>
-      answers.delete(listener),
+    on: (channel: string, listener: Listener) => on(channel).add(listener),
+    removeListener: (channel: string, listener: Listener) =>
+      on(channel).delete(listener),
   } as unknown as Pick<Electron.IpcMain, "on" | "removeListener">;
-  const answer = (sender: unknown, ...args: unknown[]) => {
-    for (const listener of [...answers]) {
-      listener({ sender }, ...args);
-    }
+  /** Sends to the listeners of the channels that end so. */
+  const to =
+    (end: string) =>
+    (sender: unknown, ...args: unknown[]) => {
+      for (const [channel, listeners] of channels) {
+        if (channel.endsWith(end)) {
+          for (const listener of [...listeners]) {
+            listener({ sender }, ...args);
+          }
+        }
+      }
+    };
+  const count = (end: string) =>
+    [...channels]
+      .filter(([channel]) => channel.endsWith(end))
+      .reduce((sum, [, listeners]) => sum + listeners.size, 0);
+  // The listeners of the answers, and of all channels.
+  const answers = {
+    get size() {
+      return count("-answer");
+    },
   };
-  return { page, webContents, ipc, sent, answer, answers };
+  const listening = () => count("");
+  return {
+    page,
+    webContents,
+    ipc,
+    sent,
+    answer: to("-answer"),
+    progress: to("-progress"),
+    answers,
+    listening,
+  };
 }
 
 const request: GeometryRequest = {
@@ -109,6 +145,48 @@ describe("the geometry of the window", () => {
   it("gives the window a minute for geometry, as detailed shapes take CanvasKit some seconds", () => {
     assert.equal(GEOMETRY_TIMEOUT, 60_000);
     assert.ok(GEOMETRY_TIMEOUT > PAGE_TIMEOUT);
+    // Ten minutes at most while it says that it is still at work.
+    assert.equal(GEOMETRY_LONGEST, 600_000);
+  });
+
+  it("waits on while the page says that it is still at work, up to the longest time", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fake = fakePage();
+    const ask = pageGeometry(fake.ipc, () => fake.page, 100, 1000);
+    const asked = ask(request, document);
+    for (let n = 0; n < 5; n += 1) {
+      t.mock.timers.tick(80);
+      fake.progress(fake.webContents, 1);
+    }
+    // Another page, or another request, says nothing of this one.
+    t.mock.timers.tick(80);
+    fake.progress({}, 1);
+    fake.progress(fake.webContents, 2);
+    t.mock.timers.tick(10);
+    const step = { label: "Unite 2 objects", operations: [] };
+    fake.answer(fake.webContents, 1, step);
+    assert.deepEqual(await asked, step);
+    assert.equal(fake.listening(), 0);
+    // Said again and again, it gets no more than the longest time.
+    const long = ask(request, document);
+    for (let n = 0; n < 13; n += 1) {
+      t.mock.timers.tick(80);
+      fake.progress(fake.webContents, 2);
+    }
+    assert.deepEqual(await long, {
+      unavailable:
+        "the window was still at work after 1 s, as the shapes are too detailed for one step: take fewer at once, or simpler ones",
+    });
+    // A page that says nothing for longer than its time gets no more.
+    const quiet = ask(request, document);
+    t.mock.timers.tick(80);
+    fake.progress(fake.webContents, 3);
+    t.mock.timers.tick(100);
+    assert.deepEqual(await quiet, {
+      unavailable:
+        "the window didn't answer within 0.1 s, as the shapes are too detailed for one step: take fewer at once, or simpler ones",
+    });
+    assert.equal(fake.listening(), 0);
   });
 
   it("gives the window half a minute for a picture, as pictures asked at once wait for each other", async () => {

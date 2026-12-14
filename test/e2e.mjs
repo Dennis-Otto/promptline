@@ -376,7 +376,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -3747,6 +3747,16 @@ async function steps(page, app) {
       answered.answer.operations.length === 3,
     `The page answered the geometry with ${JSON.stringify(answered).slice(0, 200)}.`,
   );
+  // Many detailed shapes combine in workers off the page, while the window shows how
+  // far they are and keeps drawing.
+  const combiner = await mcpClient(page, "e2e-combine");
+  if (combiner) {
+    try {
+      await combineProgressSteps(page, combiner);
+    } finally {
+      await combiner.close();
+    }
+  }
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
@@ -9750,6 +9760,116 @@ async function bedSteps(page, app) {
   console.log(
     `Bed: found 3 pieces and 2 holders in ${took} ms; the walk took ${Date.now() - started} ms.`,
   );
+}
+
+/**
+ * Unites eight detailed stars through the MCP server, as an agent does: the workers
+ * combine them off the page, the bar above the canvas counts the pairs combined while
+ * the window keeps drawing frames, and the step is one path in the place of the stars,
+ * which undo takes back.
+ */
+async function combineProgressSteps(page, client) {
+  const count = 8;
+  const spikes = 500;
+  const star = (cx, cy, phase) =>
+    `${Array.from({ length: 2 * spikes }, (_, i) => {
+      const angle = (Math.PI * i) / spikes + phase;
+      const r = i % 2 === 0 ? 14 : 11;
+      return `${i === 0 ? "M" : "L"}${(cx + r * Math.cos(angle)).toFixed(3)} ${(cy + r * Math.sin(angle)).toFixed(3)}`;
+    }).join(" ")} Z`;
+  const before = await page.evaluate(() => window.app.document());
+  const layer = before.layers.find((each) => !each.locked && each.visible);
+  const ids = Array.from({ length: count }, (_, i) => `e2e-star-${i}`);
+  const refused = await page.evaluate(
+    (operations) => window.app.edit("Stars", operations),
+    ids.map((id, i) => ({
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.length + i,
+      object: {
+        id,
+        kind: "path",
+        name: `Star ${i}`,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+        process: null,
+        // A grid of three columns, each star over its neighbours.
+        d: star(40 + (i % 3) * 18, 40 + Math.floor(i / 3) * 18, i * 0.37),
+      },
+    })),
+  );
+  expect(refused === null, `The stars weren't added: ${refused}`);
+  // What the window shows while the workers combine: the bar, and its frames.
+  await page.evaluate(() => {
+    const watch = { bars: [], frames: 0, gap: 0, done: false };
+    window.combineWatch = watch;
+    let last = performance.now();
+    const frame = () => {
+      const now = performance.now();
+      watch.gap = Math.max(watch.gap, now - last);
+      last = now;
+      watch.frames += 1;
+      if (!watch.done) {
+        requestAnimationFrame(frame);
+      }
+    };
+    requestAnimationFrame(frame);
+    watch.observer = new MutationObserver(() => {
+      const bar = document.querySelector("#nest-look");
+      if (bar && !bar.hidden && bar.textContent) {
+        watch.bars.push(bar.textContent);
+      }
+    });
+    watch.observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+  });
+  const started = Date.now();
+  const made = await callTool(client, "combine_shapes", { ids, op: "union" });
+  const took = Date.now() - started;
+  const watched = await page.evaluate(() => {
+    const watch = window.combineWatch;
+    watch.done = true;
+    watch.observer.disconnect();
+    return {
+      bars: [...new Set(watch.bars)],
+      frames: watch.frames,
+      gap: watch.gap,
+      shown: document.querySelector("#nest-look")?.hidden === false,
+    };
+  });
+  expect(
+    watched.bars.some((bar) => bar.includes(`of ${count - 1} pairs`)) &&
+      !watched.shown,
+    `The bar of the combination showed ${JSON.stringify(watched)}.`,
+  );
+  expect(
+    watched.frames >= 3 && watched.gap < took / 2,
+    `The window drew ${watched.frames} frames in ${took} ms, the longest gap ${Math.round(watched.gap)} ms.`,
+  );
+  const after = await page.evaluate(() => window.app.document());
+  const [path] = made.added ?? [];
+  expect(
+    made.added?.length === 1 &&
+      after.objects[path]?.kind === "path" &&
+      ids.every((id) => !after.objects[id]) &&
+      Math.abs(made.box.x - 26) < 0.5 &&
+      Math.abs(made.box.y - 26) < 0.5 &&
+      Math.abs(made.box.width - 64) < 0.5 &&
+      Math.abs(made.box.height - 64) < 0.5,
+    `combine_shapes made ${JSON.stringify(made)}.`,
+  );
+  // One undo brings the stars back, a second takes them away.
+  await page.evaluate(() => window.app.undo());
+  const undone = await page.evaluate(() => window.app.document());
+  expect(
+    ids.every((id) => undone.objects[id]) && !undone.objects[path],
+    "Undo didn't bring the stars back.",
+  );
+  await page.evaluate(() => window.app.undo());
 }
 
 /**

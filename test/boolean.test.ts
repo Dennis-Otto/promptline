@@ -3,9 +3,14 @@ import { describe, it } from "node:test";
 import {
   type BooleanOp,
   booleanEdit,
+  type Combined,
+  type CombineProgress,
   combined,
+  combinedLive,
+  combineLook,
   type Geometry,
   offsetEdit,
+  rebasedCombine,
   stacked,
   strokeEdit,
 } from "../src/renderer/tools/boolean.ts";
@@ -51,11 +56,11 @@ describe("shapes made of shapes", () => {
     ]);
   });
 
-  it("unite the selection into one path in the place, style and name of the bottom one", () => {
+  it("unite the selection into one path in the place, style and name of the bottom one", async () => {
     const { geometry, calls } = fakeGeometry();
     // The frame on the bottom layer, the star and the circle on the one above; the
     // text has no outline and stays.
-    const edit = booleanEdit(
+    const edit = await booleanEdit(
       welcome,
       ["circle", "frame", "star", "title"],
       "union",
@@ -77,10 +82,10 @@ describe("shapes made of shapes", () => {
     });
   });
 
-  it("subtract, intersect and exclude with the operation of CanvasKit", () => {
+  it("subtract, intersect and exclude with the operation of CanvasKit", async () => {
     for (const op of ["subtract", "intersect", "exclude"] as const) {
       const { geometry, calls } = fakeGeometry();
-      const edit = booleanEdit(welcome, ["star", "circle"], op, geometry);
+      const edit = await booleanEdit(welcome, ["star", "circle"], op, geometry);
       assert.deepEqual(calls, [`${op}(star, circle)`]);
       assert.equal(after(edit).objects["path-1"]?.name, "Star");
     }
@@ -114,17 +119,253 @@ describe("shapes made of shapes", () => {
     assert.equal(combined(["a"], "subtract", geometry), "a");
   });
 
-  it("change nothing with fewer than two shapes, or where nothing is left", () => {
+  it("change nothing with fewer than two shapes, or where nothing is left", async () => {
     const { geometry } = fakeGeometry({ combine: "intersect" });
-    assert.equal(booleanEdit(welcome, ["star"], "union", geometry), null);
+    assert.equal(await booleanEdit(welcome, ["star"], "union", geometry), null);
     assert.equal(
-      booleanEdit(welcome, ["star", "title"], "union", geometry),
+      await booleanEdit(welcome, ["star", "title"], "union", geometry),
       null,
     );
     assert.equal(
-      booleanEdit(welcome, ["frame", "star", "circle"], "intersect", geometry),
+      await booleanEdit(
+        welcome,
+        ["frame", "star", "circle"],
+        "intersect",
+        geometry,
+      ),
       null,
     );
+  });
+});
+
+/** Geometry that writes each pair as its two shapes in brackets, and leaves nothing of a shape excluded from itself. */
+function bracketing(calls: string[] = []): Geometry {
+  return {
+    ...fakeGeometry().geometry,
+    combine: (a, b, op) => {
+      calls.push(`${op}(${a}, ${b})`);
+      return op === "exclude" && a === b ? null : `(${a}${b})`;
+    },
+  };
+}
+
+/** Geometry whose pairs answer only once the test lets them, as workers answer later. */
+function deferred() {
+  const asked: {
+    readonly pair: string;
+    readonly answer: (d: string | null) => void;
+  }[] = [];
+  const geometry = {
+    outline: (object: DrawObject) => Promise.resolve(object.id),
+    combine: (a: string, b: string) =>
+      new Promise<string | null>((answer) =>
+        asked.push({ pair: `(${a}${b})`, answer }),
+      ),
+  };
+  /** Answers the pair asked, as its two shapes in brackets, and waits for what follows. */
+  const answer = async (pair: string) => {
+    const at = asked.findIndex((each) => each.pair === pair);
+    assert.notEqual(at, -1, `${pair} wasn't asked`);
+    const [each] = asked.splice(at, 1);
+    each?.answer(pair);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  const waiting = () => asked.map((each) => each.pair);
+  return { geometry, answer, waiting };
+}
+
+describe("shapes combined as they come", () => {
+  it("combine in the same pairs as combined(), to the same shape, for any number and operation", async () => {
+    for (const op of ["union", "subtract", "intersect", "exclude"] as const) {
+      for (let count = 0; count <= 9; count += 1) {
+        const outlines = Array.from({ length: count }, (_, at) =>
+          String.fromCharCode(97 + at),
+        );
+        const before: string[] = [];
+        const now: string[] = [];
+        assert.equal(
+          await combinedLive(outlines, op, bracketing(now)),
+          combined(outlines, op, bracketing(before)),
+        );
+        assert.deepEqual(now, before);
+      }
+    }
+    // Where nothing is left of a pair, as combined() does it.
+    assert.equal(
+      await combinedLive(["a", "a", "b"], "exclude", bracketing()),
+      "b",
+    );
+    const empty: Geometry = { ...bracketing(), combine: () => null };
+    assert.equal(await combinedLive(["a", "b", "c"], "intersect", empty), null);
+    assert.equal(combined(["a", "b", "c"], "intersect", empty), null);
+    assert.equal(await combinedLive(["a", "b", "c"], "subtract", empty), "a");
+  });
+
+  it("say at the start and after each pair how many are done and the shapes so far, from the bottom up", async () => {
+    const seen: Combined[] = [];
+    assert.equal(
+      await combinedLive(
+        ["a", "b", "c", "d", "e"],
+        "union",
+        bracketing(),
+        (made) => seen.push(made),
+      ),
+      "(((ab)(cd))e)",
+    );
+    assert.deepEqual(seen, [
+      { done: 0, total: 4, shapes: ["a", "b", "c", "d", "e"] },
+      { done: 1, total: 4, shapes: ["(ab)", "c", "d", "e"] },
+      { done: 2, total: 4, shapes: ["(ab)", "(cd)", "e"] },
+      { done: 3, total: 4, shapes: ["((ab)(cd))", "e"] },
+      { done: 4, total: 4, shapes: ["(((ab)(cd))e)"] },
+    ]);
+    // Subtract unites the others first, then takes them from the bottom one.
+    const cut: Combined[] = [];
+    await combinedLive(["a", "b", "c"], "subtract", bracketing(), (made) =>
+      cut.push(made),
+    );
+    assert.deepEqual(cut, [
+      { done: 0, total: 2, shapes: ["a", "b", "c"] },
+      { done: 1, total: 2, shapes: ["a", "(bc)"] },
+      { done: 2, total: 2, shapes: ["(a(bc))"] },
+    ]);
+    // A shape of which nothing is left shows no more.
+    const excluded: Combined[] = [];
+    await combinedLive(["a", "a", "b"], "exclude", bracketing(), (made) =>
+      excluded.push(made),
+    );
+    assert.deepEqual(excluded.at(1), { done: 1, total: 2, shapes: ["b"] });
+  });
+
+  it("ask the pairs of a level side by side, and each pair of the next as soon as both of its shapes are there", async () => {
+    const { geometry, answer, waiting } = deferred();
+    const seen: Combined[] = [];
+    const made = combinedLive(
+      ["a", "b", "c", "d", "e", "f"],
+      "union",
+      geometry,
+      (each) => seen.push(each),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(waiting(), ["(ab)", "(cd)", "(ef)"]);
+    // The second pair first: the shapes stay in their order.
+    await answer("(cd)");
+    assert.deepEqual(seen.at(-1)?.shapes, ["a", "b", "(cd)", "e", "f"]);
+    assert.deepEqual(waiting(), ["(ab)", "(ef)"]);
+    await answer("(ab)");
+    // The pair of the next level starts while (ef) still runs.
+    assert.deepEqual(waiting(), ["(ef)", "((ab)(cd))"]);
+    await answer("((ab)(cd))");
+    await answer("(ef)");
+    assert.deepEqual(waiting(), ["(((ab)(cd))(ef))"]);
+    await answer("(((ab)(cd))(ef))");
+    assert.equal(await made, "(((ab)(cd))(ef))");
+    assert.deepEqual(seen.at(-1), {
+      done: 5,
+      total: 5,
+      shapes: ["(((ab)(cd))(ef))"],
+    });
+  });
+
+  it("outline each shape once, and tell the step how far it has come with the shapes that it takes in", async () => {
+    const outlined: string[] = [];
+    const geometry: Geometry = {
+      ...bracketing(),
+      outline: (object) => {
+        outlined.push(object.id);
+        return object.kind === "text" ? null : object.id;
+      },
+    };
+    const seen: CombineProgress[] = [];
+    const edit = await booleanEdit(
+      welcome,
+      ["title", "circle", "frame", "star"],
+      "union",
+      geometry,
+      (made) => seen.push(made),
+    );
+    assert.deepEqual(outlined, ["frame", "star", "circle", "title"]);
+    assert.equal(edit?.label, "Unite 3 objects");
+    assert.deepEqual(seen.at(-1), {
+      done: 2,
+      total: 2,
+      shapes: ["((framestar)circle)"],
+      order: ["frame", "star", "circle"],
+    });
+    const added = edit?.operations.at(-1) as { object: { d: string } };
+    assert.equal(added.object.d, "((framestar)circle)");
+  });
+
+  it("show the shapes so far in the place and the style of the bottom one", () => {
+    const look = combineLook(
+      welcome,
+      ["star", "circle"],
+      ["M0 0 L1 1", "M2 2 L3 3"],
+    );
+    assert.deepEqual(look.layers[1]?.objects, [
+      "combining-1-0",
+      "combining-1-1",
+      "title",
+    ]);
+    assert.equal(look.objects.star, undefined);
+    assert.deepEqual(look.objects["combining-1-1"], {
+      id: "combining-1-1",
+      kind: "path",
+      name: "Star",
+      transform: [1, 0, 0, 1, 0, 0],
+      style: welcome.objects.star?.style,
+      process: null,
+      d: "M2 2 L3 3",
+    });
+    // The other layer stays as it was.
+    assert.equal(look.layers[0], welcome.layers[0]);
+  });
+
+  it("put the path where the shapes lie now, where the drawing changed meanwhile but not them", async () => {
+    const { geometry } = fakeGeometry();
+    const edit = await booleanEdit(
+      welcome,
+      ["star", "circle"],
+      "union",
+      geometry,
+    );
+    assert.ok(edit);
+    assert.equal(rebasedCombine(edit, "union", welcome, welcome), edit);
+    // Meanwhile a path came below the star, and took the id of the step.
+    const grown = applyAll(welcome, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "path-1",
+          kind: "path",
+          name: "Line",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          d: "M0 0 L5 5",
+        },
+      },
+    ]).document;
+    const rebased = rebasedCombine(edit, "union", welcome, grown);
+    assert.equal(rebased?.label, "Unite 2 objects");
+    const united = after(rebased, grown);
+    assert.deepEqual(united.layers[1]?.objects, ["path-1", "path-2", "title"]);
+    assert.equal((united.objects["path-2"] as { d?: string }).d, "M0 0 union");
+    // A shape that moved or went meanwhile takes no path that no longer fits it.
+    const moved = applyAll(welcome, [
+      {
+        type: "update-object",
+        id: "circle",
+        patch: { transform: [1, 0, 0, 1, 5, 5] },
+      },
+    ]).document;
+    assert.equal(rebasedCombine(edit, "union", welcome, moved), null);
+    const gone = applyAll(welcome, [
+      { type: "remove-object", id: "star" },
+    ]).document;
+    assert.equal(rebasedCombine(edit, "union", welcome, gone), null);
   });
 });
 

@@ -1878,6 +1878,7 @@ describe("mount", () => {
     answerAlert: () => {},
     onGeometry: () => {},
     answerGeometry: () => {},
+    geometryProgress: () => {},
     onAgentView: () => {},
     answerAgentView: () => {},
     onPicture: () => {},

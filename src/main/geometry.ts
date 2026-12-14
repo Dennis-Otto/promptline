@@ -17,7 +17,7 @@ import type {
   GeometryRequest,
   PictureView,
 } from "../shared/geometry-request.ts";
-import { askPage, LATE, type Unavailable } from "./page.ts";
+import { askPage, LATE, TOO_LONG, type Unavailable } from "./page.ts";
 import type { MakeUpForKerf } from "./project.ts";
 
 /** Asks the window; the step, null where nothing changes, or why the window can't. */
@@ -33,10 +33,18 @@ export type AskGeometry = (
  */
 export const GEOMETRY_TIMEOUT = 60_000;
 
+/**
+ * How long the page has at most while it says that it is still at work, in
+ * milliseconds: the workers that combine many detailed shapes, such as the outline of
+ * a plane, take minutes, and the page says after each pair how far they have come.
+ */
+export const GEOMETRY_LONGEST = 600_000;
+
 export function pageGeometry(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
   timeout: number = GEOMETRY_TIMEOUT,
+  longest: number = GEOMETRY_LONGEST,
 ): AskGeometry {
   const ask = askPage<
     { request: GeometryRequest; document: Document },
@@ -55,15 +63,21 @@ export function pageGeometry(
         : null;
     },
     timeout,
+    longest,
   );
   return async (request, document) => {
     const answer = await ask({ request, document });
     // Too long, which says what to do about it.
-    return answer && "unavailable" in answer && answer.unavailable === LATE
+    const why = answer && "unavailable" in answer ? answer.unavailable : null;
+    return why === LATE
       ? {
           unavailable: `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
         }
-      : answer;
+      : why === TOO_LONG
+        ? {
+            unavailable: `the window was still at work after ${longest / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
+          }
+        : answer;
   };
 }
 

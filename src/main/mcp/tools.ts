@@ -9466,7 +9466,7 @@ export const TOOLS: readonly Tool[] = [
     name: "combine_shapes",
     title: "Combine shapes",
     description:
-      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id and its box in mm.",
+      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Many detailed shapes, such as the outline of a plane, take the window up to minutes, which the user watches on the canvas: give them all in one call and wait for its answer. Returns its id and its box in mm.",
     input: {
       ids: z.array(z.string()).min(2).describe(GROUPED),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
