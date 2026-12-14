@@ -15,7 +15,8 @@ import {
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
 import { emptiedGroups } from "../../shared/document/refs.ts";
-import { withoutHoles } from "../../shared/document/subpaths.ts";
+import { withoutHoles, withoutSpecks } from "../../shared/document/subpaths.ts";
+import { MIN_HOLE_AREA } from "../../shared/document/trace.ts";
 import type { Edit } from "./shapes.ts";
 
 export const BOOLEAN_OPS = [
@@ -196,23 +197,26 @@ export function offsetEdit(
     const layer = running.layers.find((each) =>
       each.objects.includes(id),
     ) as Document["layers"][number];
+    const contour: DrawObject = {
+      id: newId(running, "path"),
+      kind: "path",
+      name: name(object.name),
+      transform: IDENTITY,
+      style: {
+        fill: null,
+        stroke: object.style.stroke ?? "#000000",
+        strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
+      },
+      process: object.process,
+      d,
+    };
     const operation: Operation = {
       type: "add-object",
       layer: layer.id,
       index: layer.objects.indexOf(id) + 1,
-      object: {
-        id: newId(running, "path"),
-        kind: "path",
-        name: name(object.name),
-        transform: IDENTITY,
-        style: {
-          fill: null,
-          stroke: object.style.stroke ?? "#000000",
-          strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
-        },
-        process: object.process,
-        d,
-      },
+      // A hole a little wider than twice the distance leaves a speck, which a laser
+      // would only burn a dot of: it goes, as the trace of a picture leaves specks out.
+      object: holes === true ? withoutSpecks(contour, MIN_HOLE_AREA) : contour,
     };
     running = apply(running, operation).document;
     operations.push(operation);

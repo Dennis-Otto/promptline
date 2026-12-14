@@ -287,6 +287,38 @@ describe("the holes of contours", () => {
       "frame false rect",
     ]);
   });
+
+  it("leave out the specks of holes a little wider than twice the distance", () => {
+    // As CanvasKit gives it: the square grown by 1 mm, a hole of 10 mm less 2 mm, and
+    // what is left of one of 2.1 mm, 0.1 mm wide.
+    const grown =
+      "M-1 -1 L31 -1 L31 31 L-1 31 Z M11 11 L11 19 L19 19 L19 11 Z M24 24 L24 24.1 L24.1 24.1 L24.1 24 Z";
+    const geometry: Geometry = {
+      ...fakeGeometry().geometry,
+      offset: () => grown,
+    };
+    const contourOf = (holes?: boolean) => {
+      const made = offsetEdit(ring, ["ring"], 1, geometry, (n) => n, holes);
+      const operation = made?.operations[0] as { object: { d: string } };
+      return operation.object.d;
+    };
+    const cut = contourOf(true);
+    assert.equal((cut.match(/M/gi) ?? []).length, 2, cut);
+    assert.ok(!cut.includes("24.1"), cut);
+    // Unless the holes are asked for, the contour stays as the geometry gives it.
+    assert.equal(contourOf(), grown);
+    // Where all of it would go, it stays.
+    const speck = "M0 0 L0.1 0 L0.1 0.1 L0 0.1 Z";
+    const small = offsetEdit(
+      ring,
+      ["ring"],
+      1,
+      { ...geometry, offset: () => speck },
+      (n) => n,
+      true,
+    )?.operations[0] as { object: { d: string } };
+    assert.equal(small.object.d, speck);
+  });
 });
 
 describe("outline stroke", () => {
