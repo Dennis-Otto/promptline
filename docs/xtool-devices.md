@@ -9,7 +9,8 @@ Promptline complements xTool Studio: jobs stay there, as [decision 0031](decisio
 | Device | Picture of the bed | Height | What moves | Tested |
 | --- | --- | --- | --- | --- |
 | X1 | A photo of the overview camera in the lid or the close camera at the head, made straight onto the artboard in mm | The red dot measures where the user clicks on the picture, at one point or up to nine, after a window of Promptline asks | The measurement by the red dot and the detail photo move the head; the measurement also the bed where the material lies low | The photos on an X1; the red dot and the detail photo not yet |
-| C1 | The last scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps | The C1 measures no height | Nothing: Promptline starts no scan | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio |
+| C1 | A scan of its line scanner, made straight onto the mat in mm by the calibration that the C1 keeps: the last one, or a new one by *Start scan* | The C1 measures no height | Only *Start scan*, after a window of Promptline asks: the C1 pulls the loaded mat through | The pairing and the last scan on a C1, within 0.3 mm of xTool Studio; *Start scan* not yet |
+| O1 | The board seen by its scanner, 10 pixels per mm: the last scan that xTool Studio keeps, or a new one by *Start scan*, stitched as Studio does | Its scanner measures how high the board stands, for its own scan | Only *Start scan*, after a window of Promptline asks: the head goes home, measures and runs the scanner over the board; nothing prints | The board from Studio's scan on an O1; *Start scan* not yet |
 
 ## Several plates
 
@@ -42,7 +43,7 @@ The button in the title bar names the device that the drawing is set up for, *xT
 - **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
-- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Fetch last scan*, *Cut around print* and, under a scan, *Find free area*; on the O1 *Fetch scan from xTool Studio*, *Cut around print* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real X1 yet has a small *Experimental* tag.
+- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print* and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Cut around print* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag.
 
 ## X1
 
@@ -147,11 +148,18 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
 - **Open in xTool Studio.** The project opens in xTool Studio's mode *UV print* on the board of the artboard, as xTool's own projects of the O1 do: white under the colour, one layer of each, at 720 dpi. Set white, varnish and the quality there for the material; Studio prints. Lay the board in the O1 that the drawing is made for, as xTool Studio checks it before it prints.
 - **Projects of xTool Studio.** A project of the O1 opens on its board, its prints on a layer of *Print*, its pictures of *Raster*.
 - **DTF and DTG.** xTool Studio offers them only on an O1 that prints on textiles; Promptline doesn't write them.
-- **Only read.** Promptline never starts a scan, moves nothing of the O1 and prints nothing: xTool Studio does all of it ([decision 0381](decisions/0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md)).
+- **What moves.** Promptline moves the O1 only for a scan of its board that the user starts and confirms, and prints nothing: xTool Studio prints ([decision 0381](decisions/0381-the-o1-is-read-and-its-board-comes-from-xtool-studio.md), its scan by [decision 0000](decisions/0000-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)).
 
 ### The board under the drawing
 
-- **The scan from xTool Studio.** Each time xTool Studio shows the O1's board, it keeps the picture that it put together from the O1's scanner, 10 pixels per mm. *Fetch scan from xTool Studio* takes the newest of them, of the paired O1 where Studio keeps one of it, cut to the board: the artboard becomes the board that it shows, the scan lies under the drawing, and the material on it is found as on a scan of the C1, the board's own grey left out. This is one step, which undo takes back, and needs no pairing; `fetch_o1_scan` does the same in the chat. Scan the board in xTool Studio first: Promptline starts none.
+- **The scan from xTool Studio.** Each time xTool Studio shows the O1's board, it keeps the picture that it put together from the O1's scanner, 10 pixels per mm. *Fetch last scan* takes the newest of them, of the paired O1 where Studio keeps one of it, cut to the board, or the scan that *Start scan* made where that is newer: the artboard becomes the board that it shows, the scan lies under the drawing, and the material on it is found as on a scan of the C1, the board's own grey left out. This is one step, which undo takes back, and needs no pairing; `fetch_o1_scan` does the same in the chat.
+- **Start scan.** Paired, the O1 scans its board as xTool Studio does ([decision 0000](decisions/0000-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)):
+  - First Promptline asks the O1, which moves nothing: whether its lid is closed, which board lies in it, whether it works on something else, and how its scanner is calibrated. An open lid, the board for textiles and a busy O1 say so, and nothing starts.
+  - A window of Promptline then names the board and the time, about 1 minute for the small board and 2 for the large one; only its default button starts the scan.
+  - The O1 goes home, measures how high the board stands, at one place on the small board and two on the large one, raises its scanner by the offset that it keeps, and runs it along the board once for each strip, at xTool Studio's speeds.
+  - Promptline fetches each strip and stitches the board, 10 pixels per mm, by the O1's calibration, brightened as Studio does. The bar above the canvas and the sheet say each step, such as *The O1 measures how high the board stands … (2 of 5)*.
+  - The scan lies under the drawing as one step, the artboard that board, with the material found, and stays the last scan until xTool Studio keeps a newer one. `fetch_o1_scan` with `start` does the same from the chat, after the same window.
+  - Nothing prints, and nothing else of the O1 moves. Where a measurement fails, the sheet says why, such as a dirty window of the scanner, and the O1 leaves its mode of measuring.
 - **Pairing.** The O1 is found in the network as the X1 is and paired by its button. Paired, *Take the board in the O1* reads which board lies in it, the large or the small one, and makes the artboard that board; for the board for textiles it says so, and the board is chosen in the inspector.
 - **Printing on it.** Placed on the material, the drawing opens in xTool Studio on the same board, where the board lies as it was scanned.
 
@@ -165,11 +173,16 @@ On its rotary attachment, the O1 prints round cups, tumblers and bottles. *O1 ·
 
 ## C1
 
-The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the binary messages of xTool Studio. The sheet *xTool devices* switches to it, and the chat fetches its scan with `fetch_c1_scan`.
+The C1 speaks Connect over HTTPS on port 23333, which takes JSON as well as the binary messages of xTool Studio. The sheet *xTool devices* switches to it, and the chat fetches its last scan, or starts a new one, with `fetch_c1_scan`.
 
 - **Finding and pairing.** The window finds the C1 by mDNS, with a question for the service `_ucp._tcp.local`, or at its IP address. The pairing waits for the button of the C1.
 - **The certificate.** It is of Let's Encrypt for `<serial>.xtooldevice.com`. The pairing checks that it names the serial number that the C1 gives and pins that name ([decision 0243](decisions/0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md)); the keychain of the system seals the token of the pairing.
-- **The last scan.** The fixed line scanner sees the mat as the rollers pull it through, so a new scan feeds the mat. Promptline asks the scanner only for its last result, a JPEG at 300 dpi, and downloads it.
+- **The last scan.** The fixed line scanner sees the mat as the rollers pull it through, so a new scan feeds the mat. *Fetch last scan* asks the scanner for its last result, a JPEG at 300 dpi, and downloads it.
+- **Start scan.** The C1 scans the loaded mat as xTool Studio's button of the scan does ([decision 0000](decisions/0000-promptline-starts-a-scan-of-the-o1-and-the-c1-after-the-user-confirms.md)):
+  - First Promptline asks the C1 for its status, which moves nothing: no mat loaded, or a C1 that runs, feeds or scans already, says so, and nothing starts.
+  - A window of Promptline then asks; only its default button starts the scan.
+  - The C1 pulls the mat through by itself, and Promptline asks every 1.5 s until its last result names a new scan, for three minutes at most. The bar above the canvas and the sheet say each step.
+  - The new scan lies under the drawing as the last one does. `fetch_c1_scan` with `start` does the same from the chat, after the same window. Nothing is cut.
 - **The calibration.** The C1 keeps a matrix from its frame in mm to the pixels of a raw scan at 600 dpi, mirrored, and where it found a square at the top right of the mat. Promptline reads it from the store of the configuration, as xTool Studio does, since the store of calibrations answers "no plan registered".
 - **The mat.** Its corner lies 1.03 mm right of and 2.52 mm below that square. Each pixel of the mat, 8 per mm, is read where the matrix puts it, and each column of the sensor is evened out against its neighbours, which takes out the fine stripes of the scan. On a C1, this lay within 0.3 mm of the picture that xTool Studio made from the same scan.
 - **On the artboard.** The scan covers the 12-inch mat, 304.8 × 304.8 mm, or 609.6 mm where the raw scan is that long. It lies under the drawing as the photo of the X1 does.
@@ -195,7 +208,7 @@ Once the last scan lies under the drawing, *Find free area* in the sheet of the 
 
 ### Cutting out what is printed
 
-Print shapes on paper with any printer, lay the sheet on the mat and scan it at the C1. *Cut around print* in the sheet of the C1 does the rest as one step, which undo takes back:
+Print shapes on paper with any printer, lay the sheet on the mat and scan it, with *Start scan* or at the C1. *Cut around print* in the sheet of the C1 does the rest as one step, which undo takes back:
 
 - it fetches the last scan and puts it under the drawing, as *Fetch last scan* does;
 - what on the sheet is clearly darker or more colourful than the paper is print; the paper's colour is that of most of the sheet, and a hole of an earlier cut, where the mat shows, is no print;
@@ -211,7 +224,7 @@ The same works on what the X1 and the O1 see:
   - The material is found on the photo as always; what it surrounds is the sheet, black print and colour alike, and so is print at its edge, which takes a bite out of its outline.
   - A hole or a holder that shows something lighter than the material, as the walls of the honeycomb or a white magnet, is no print, nor is a clamp that reaches over the edge.
   - Two boxes in the sheet say what the photo can't tell apart. *White print too* cuts around print lighter than the material, such as white ink, and so around a magnet on it as well: take the magnets off first. *Leave burns* leaves black and brown marks darker than a light material uncut, the burns of an earlier job, and black print with them. `cut_scan` takes the same as `light` and `burns`.
-- **On the O1.** Scan the board in xTool Studio. *Cut around print* in the sheet of the O1, which needs no pairing, fetches the last scan, makes the artboard that board, and draws the lines, as one step; the board's grey is left out as the C1's mat is. The O1 cuts nothing itself: a laser or the C1 cuts the lines.
+- **On the O1.** Scan the board with *Start scan* or in xTool Studio. *Cut around print* in the sheet of the O1, which needs no pairing, fetches the last scan, makes the artboard that board, and draws the lines, as one step; the board's grey is left out as the C1's mat is. The O1 cuts nothing itself: a laser or the C1 cuts the lines.
 - **In the chat.** `cut_scan` takes `from`: `c1` or `o1` fetches that device's last scan, `photo` takes the photo or scan under the drawing. Unless given, it takes the X1's photo under the drawing, the O1's scan where the drawing is the O1's board, and else the C1's scan.
 
 ### Kiss cuts and die cuts
@@ -269,7 +282,7 @@ Promptline never fires the laser: it lays out a test, xTool Studio lasers it, an
 
 ## A checklist for the first tests
 
-The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height*, *Place on Material* and the detail photo. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
+The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height*, *Place on Material*, the detail photo and *Start scan* of the O1 and the C1. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
 
 ### X1, with 3 mm plywood on the honeycomb
 
@@ -294,6 +307,15 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 2. **Last scan.** Scan the sheet in xTool Studio, then *Take photo* in Promptline: the scan lies on the mat, the sheet outlined, within 0.3 mm of where xTool Studio shows it.
 3. **After a restart.** Turn the C1 off and on, *Take photo* again: the same scan comes back, or the sheet says that there is none.
 4. **Cut what is printed.** Trace a printed shape, *Open in xTool Studio*: its cut should lie on the print.
+5. **Start scan.** Load the mat with a card on it, *Start scan* in the sheet of the C1, *Scan* in the window: the C1 pulls the mat through, the bar above the canvas says each step, and the scan lies under the drawing with the card outlined, as a scan from xTool Studio would. Without a mat, the sheet should say so before anything moves.
+
+### O1, with a card on the small board
+
+1. **Pairing.** *Pair a device*, press the O1's button: the row shows the O1.
+2. **Refusals.** With the lid open, *Start scan*: the sheet says so and nothing moves.
+3. **Start scan.** Lid closed, the small board in it, a card on the board, *Start scan*, *Scan* in the window: the O1 goes home, measures, runs its scanner over the board once, about a minute; the bar above the canvas says each step. The scan lies under the drawing, the artboard the small board, the card outlined where it lies, and the board as bright as in xTool Studio.
+4. **The large board.** The same on the large board: two strips, two measurements, about two minutes; the card should lie where it lies, also across the seam of the strips, about 210 mm down.
+5. **Compared.** Show the board in xTool Studio afterwards, then *Fetch last scan*: Studio's newer scan should lie on the same spot as Promptline's, within half a millimetre.
 
 ## What the first tests decide
 
@@ -301,4 +323,5 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 - Whether the head stops where the detail photo asks, and how well the photos of the close camera meet at their seams.
 - Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
+- Whether the O1 and the C1 answer *Start scan* as they answered xTool Studio in its logs: the O1's events of each move and measurement and its report of its mode, the C1's answer to `Scan` and the result of a scan that failed.
 - Whether xTool Studio runs the kiss cuts of a sticker sheet first, as the first layer of its project, and how deep a half and a full cut of the C1 go into sticker paper: none has been cut yet.
