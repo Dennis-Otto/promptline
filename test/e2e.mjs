@@ -380,8 +380,21 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
+  );
+  // What the status bar hides doesn't show, such as the live video, which no X1 paired
+  // offers, though every button has a display of its own.
+  const hiddenShown = await page.evaluate(() =>
+    [...document.querySelectorAll("#statusbar [hidden]")].map((each) => [
+      each.id || each.className,
+      getComputedStyle(each).display,
+    ]),
+  );
+  expect(
+    hiddenShown.some(([id]) => id === "toggle-live") &&
+      hiddenShown.every(([, display]) => display === "none"),
+    `The status bar shows what it hides: ${JSON.stringify(hiddenShown)}.`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
   // the canvas, which CanvasKit draws, matches the exported SVG, which Chromium draws,
@@ -416,6 +429,24 @@ async function steps(page, app) {
     await client.close();
     const png = preview.content.find((each) => each.type === "image")?.data;
     expect(png, "render_preview gave no picture.");
+    // The picture is kept as a file of the chat in the app's data, where it stays
+    // after a restart, not in a temporary folder.
+    const keptFile = preview.content
+      .filter((each) => each.type === "text")
+      .map((each) => each.text)
+      .join("\n")
+      .match(/files? of the chat, .*?: (.+)$/m)?.[1];
+    const dataFolder = await app.evaluate(({ app }) => app.getPath("userData"));
+    expect(
+      keptFile &&
+        path
+          .relative(
+            path.join(dataFolder, "chat-files", "tool-pictures"),
+            keptFile,
+          )
+          .split(path.sep).length === 2,
+      `render_preview kept its picture at ${keptFile}, not in ${dataFolder}.`,
+    );
     const shown = await page.evaluate(() => window.app.document());
     const compared = await page.evaluate(
       async ({ png, svg }) => {
@@ -3555,6 +3586,10 @@ async function steps(page, app) {
   // the name typed in it.
   await page.click("#topper-form [data-sheet-font]");
   await page.waitForSelector(".font-menu:popover-open [data-family]");
+  // A preview of a font of this computer reads and parses its file in the window, some
+  // of many MB, one after another; on a busy runner of Windows with its hundreds of
+  // fonts the first one other than the chosen comes after a while, so this waits for
+  // it longer than for a step that the page does at once.
   const previewed = await page.waitForFunction(
     () => {
       const field = document.querySelector(
@@ -3570,7 +3605,7 @@ async function steps(page, app) {
       return drawn?.dataset.family;
     },
     null,
-    { timeout: 15_000 },
+    { timeout: 45_000 },
   );
   const otherFont = await previewed.jsonValue();
   await page.evaluate((family) => {
@@ -3751,6 +3786,16 @@ async function steps(page, app) {
       answered.answer.operations.length === 3,
     `The page answered the geometry with ${JSON.stringify(answered).slice(0, 200)}.`,
   );
+  // Many detailed shapes combine in workers off the page, while the window shows how
+  // far they are and keeps drawing.
+  const combiner = await mcpClient(page, "e2e-combine");
+  if (combiner) {
+    try {
+      await combineProgressSteps(page, combiner);
+    } finally {
+      await combiner.close();
+    }
+  }
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
@@ -4021,6 +4066,7 @@ async function steps(page, app) {
   });
   await page.keyboard.press("Escape");
   await page.waitForSelector(".font-menu", { state: "detached" });
+  await fontListSteps(page, app);
   // Its lines line up in the middle, a step that undo takes back first.
   await page.click('#panel-inspector [data-act="textAlign:center"]');
   await page.waitForSelector(
@@ -5719,6 +5765,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await laserModulesSteps(page);
+  await o1PrintSteps(page);
   await plateMachinesSteps(page);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
@@ -5727,6 +5774,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await pictureOnPartSteps(page, app);
   await reviewSteps(page);
   await previewSteps(page);
+  await previewPhotoSteps(page);
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
@@ -5739,6 +5787,8 @@ The folder holds: ${JSON.stringify(saved)}`,
   await sizesSteps(page, app);
   await pdfSteps(page, app);
   await xcsChatSteps(page, app);
+  await webpSteps(page, app);
+  await agentGapsSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
@@ -6423,9 +6473,13 @@ async function safariSteps(page, app, playing) {
     `The app opened ${first} and ${second}, and offers ${link}.`,
   );
   // The link, pasted into Safari: paired as the phone's Safari, on the Live tab, playing.
+  // A new browser on a busy runner of Windows takes a while to open the stream of the
+  // app, which the page tries again every 3 s where its first try comes too early, so
+  // the dot of the bar waits for its state longer than for a page already open.
+  const SAFARI_LINK_WAIT = 30_000;
   const safari = await open("phone-safari-1", link);
   await safari.window.waitForSelector('.link[data-state="on"]', {
-    timeout: 10_000,
+    timeout: SAFARI_LINK_WAIT,
   });
   await liveOpen(safari.window);
   await playing(safari.window, "far");
@@ -6447,7 +6501,7 @@ async function safariSteps(page, app, playing) {
   });
   await go(safari.id, link);
   await safari.window.waitForSelector('.link[data-state="on"]', {
-    timeout: 10_000,
+    timeout: SAFARI_LINK_WAIT,
   });
   await liveOpen(safari.window);
   expect(
@@ -6477,7 +6531,7 @@ async function safariSteps(page, app, playing) {
   const third = await openSafari();
   const other = await open("phone-safari-2", third.replace(/^x-safari-/, ""));
   await other.window.waitForSelector('.link[data-state="on"]', {
-    timeout: 10_000,
+    timeout: SAFARI_LINK_WAIT,
   });
   await liveOpen(other.window);
   const trusted = await app.evaluate(() => globalThis.trusted);
@@ -8042,6 +8096,139 @@ async function previewSteps(page) {
 }
 
 /**
+ * The drawing over a large photo of the bed, as the agent looks at it: the photo of the
+ * overview camera, 782 × 360 mm at 4 pixels per mm with a blue square of 10 mm at 100,
+ * 100 mm, lies in render_preview of the mode material where it lies on the canvas, as
+ * the main process cuts out the part that each picture shows: up close at 10 pixels per
+ * mm, the square's edges within half a mm, and at 1 pixel per mm, made smaller.
+ */
+async function previewPhotoSteps(page) {
+  const layers = await probeLayers(page);
+  const bed = await page.evaluate(
+    async (operation) => {
+      const shown = await window.app.document();
+      const canvas = document.createElement("canvas");
+      canvas.width = 3128;
+      canvas.height = 1440;
+      const context = canvas.getContext("2d");
+      // Wood with noise, so that the photo is as large as one of the camera.
+      const wood = context.createImageData(canvas.width, canvas.height);
+      for (let at = 0; at < wood.data.length; at += 4) {
+        const noise = (Math.imul(at, 2654435761) >>> 24) / 16 - 8;
+        wood.data.set([180 + noise, 140 + noise, 100 + noise, 255], at);
+      }
+      context.putImageData(wood, 0, 0);
+      context.fillStyle = "#0000ff";
+      context.fillRect((92 + 100) * 4, (13 + 100) * 4, 40, 40);
+      const refused = await window.app.edit("Probe photo", [
+        operation,
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src: canvas.toDataURL("image/jpeg", 0.85),
+              x: -92,
+              y: -13,
+              width: 782,
+              height: 360,
+              taken: new Date().toISOString(),
+              camera: "far",
+              thickness: 3,
+            },
+          },
+        },
+      ]);
+      return { before: shown.bed ?? null, refused };
+    },
+    probeRect("probe-photo", "Probe photo", layers.cut, 300, 150, 10, 10),
+  );
+  expect(!bed.refused, `The photo wasn't laid: ${bed.refused}.`);
+  const client = await mcpClient(page, "Photo preview walk");
+  if (client) {
+    const looks = [];
+    for (const [region, pixels] of [
+      [{ x: 90, y: 90, width: 30, height: 30 }, 300],
+      [{ x: 0, y: 0, width: 400, height: 200 }, 400],
+    ]) {
+      const preview = await client.callTool({
+        name: "render_preview",
+        arguments: { ids: ["probe-photo"], region, pixels, mode: "material" },
+      });
+      looks.push({
+        words: preview.content.find((each) => each.type === "text")?.text,
+        png: preview.content.find((each) => each.type === "image")?.data,
+      });
+    }
+    await client.close();
+    // Whether the pixels at places of each picture are the blue of the square.
+    const blue = await page.evaluate(
+      async ({ looks, places }) => {
+        const blueAt = async (png, spots) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return spots.map(([x, y]) => {
+            const [red, green, blue] = context.getImageData(x, y, 1, 1).data;
+            return blue > 150 && red < 100 && green < 100;
+          });
+        };
+        return [
+          await blueAt(looks[0].png, places[0]),
+          await blueAt(looks[1].png, places[1]),
+        ];
+      },
+      {
+        looks,
+        // Inside the square and half a mm beside each edge, up close; then at its
+        // middle and beside it.
+        places: [
+          [
+            [150, 150],
+            [104, 150],
+            [96, 150],
+            [196, 150],
+            [204, 150],
+            [150, 104],
+            [150, 96],
+            [150, 196],
+            [150, 204],
+          ],
+          [
+            [105, 105],
+            [97, 105],
+            [113, 105],
+            [105, 97],
+            [105, 113],
+          ],
+        ],
+      },
+    );
+    expect(
+      looks[0].words ===
+        "The region from 90, 90 mm of 30 × 30 mm at 254 dpi, 10 pixels per mm, only probe-photo, as material." &&
+        blue[0].join() === "true,true,false,true,false,true,false,true,false" &&
+        blue[1].join() === "true,false,false,false,false",
+      `render_preview over the photo of the bed: ${JSON.stringify({ words: looks.map((each) => each.words), blue })}.`,
+    );
+  }
+  await page.evaluate(
+    (before) =>
+      window.app.edit("Take the probe photo away", [
+        { type: "set-bed", bed: before },
+      ]),
+    bed.before,
+  );
+  await clearProbes(page, layers);
+}
+
+/**
  * A turn that hangs, as a user goes: a stand-in for Claude Code that says nothing for
  * two seconds brings the word that it says nothing, with Try again and Stop; tried
  * again, the agent starts anew and says nothing again, and Stop ends the turn.
@@ -8079,6 +8266,123 @@ async function stallSteps(page, app) {
     delete process.env.PROMPTLINE_STALL_MS;
   });
   await done();
+}
+
+/**
+ * What the O1 prints is a picture, never a part or a cut: on a layer of print and cut,
+ * an open line and two shapes printed over each other are no cut gone wrong on the O1,
+ * and list_parts finds no part in them; on the C1, which cuts round its prints, the
+ * check names them. Everything is put back as it was.
+ */
+async function o1PrintSteps(page) {
+  const client = await mcpClient(page, "e2e-o1-print");
+  if (!client) {
+    console.log(
+      "What the O1 prints goes unchecked here: another Promptline holds the port.",
+    );
+    return;
+  }
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const template = shown.layers[0];
+    const style = { fill: null, stroke: "#000000", strokeWidth: 0.1 };
+    const rect = (id, x, y) => ({
+      id,
+      name: id,
+      kind: "rect",
+      transform: [1, 0, 0, 1, x, y],
+      style,
+      process: null,
+      width: 40,
+      height: 30,
+      cornerRadius: 0,
+    });
+    await window.app.edit("Prints on the O1", [
+      {
+        type: "set-artboard",
+        artboard: { ...shown.artboard, machine: "o1", width: 330, height: 420 },
+      },
+      {
+        type: "add-layer",
+        layer: {
+          ...template,
+          id: "probe-print",
+          name: "Probe print",
+          process: "print-and-cut",
+          objects: [],
+          visible: true,
+          locked: false,
+        },
+        index: 0,
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 0,
+        object: rect("print-a", 20, 40),
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 1,
+        object: rect("print-b", 40, 50),
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 2,
+        object: {
+          id: "print-line",
+          name: "print-line",
+          kind: "path",
+          d: "M 20 120 L 80 120",
+          transform: [1, 0, 0, 1, 0, 0],
+          style,
+          process: null,
+        },
+      },
+    ]);
+    return shown.artboard;
+  });
+  // The findings of the probe's prints, by their kinds.
+  const printed = async () => {
+    const checked = await callTool(client, "check_document");
+    return [
+      ...new Set(
+        checked.findings
+          .filter((each) =>
+            each.places.some((place) => place.key.includes("print-")),
+          )
+          .map((each) => each.kind),
+      ),
+    ].sort();
+  };
+  const onO1 = await printed();
+  const parts = await callTool(client, "list_parts");
+  const printParts = parts.parts.filter((part) => part.id.startsWith("print-"));
+  // On the C1, which cuts round what it prints, the open line and the crossing count.
+  await page.evaluate(
+    (artboard) =>
+      window.app.edit("Prints on the C1", [
+        {
+          type: "set-artboard",
+          artboard: { ...artboard, machine: "c1", width: 330, height: 420 },
+        },
+      ]),
+    before,
+  );
+  const onC1 = await printed();
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await client.close();
+  expect(
+    !onO1.includes("open-cut") &&
+      !onO1.includes("crossing") &&
+      printParts.length === 0 &&
+      onC1.includes("open-cut") &&
+      onC1.includes("crossing"),
+    `The prints found ${JSON.stringify({ onO1, onC1, printParts })}.`,
+  );
 }
 
 /**
@@ -9850,16 +10154,339 @@ async function bedSteps(page, app) {
 }
 
 /**
+ * Unites eight detailed stars through the MCP server, as an agent does: the workers
+ * combine them off the page, the bar above the canvas counts the pairs combined while
+ * the window keeps drawing frames, and the step makes the bottom star one path in the
+ * place of them all, which undo takes back.
+ */
+async function combineProgressSteps(page, client) {
+  const count = 8;
+  const spikes = 500;
+  const star = (cx, cy, phase) =>
+    `${Array.from({ length: 2 * spikes }, (_, i) => {
+      const angle = (Math.PI * i) / spikes + phase;
+      const r = i % 2 === 0 ? 14 : 11;
+      return `${i === 0 ? "M" : "L"}${(cx + r * Math.cos(angle)).toFixed(3)} ${(cy + r * Math.sin(angle)).toFixed(3)}`;
+    }).join(" ")} Z`;
+  const before = await page.evaluate(() => window.app.document());
+  const layer = before.layers.find((each) => !each.locked && each.visible);
+  const ids = Array.from({ length: count }, (_, i) => `e2e-star-${i}`);
+  const refused = await page.evaluate(
+    (operations) => window.app.edit("Stars", operations),
+    ids.map((id, i) => ({
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.length + i,
+      object: {
+        id,
+        kind: "path",
+        name: `Star ${i}`,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+        process: null,
+        // A grid of three columns, each star over its neighbours.
+        d: star(40 + (i % 3) * 18, 40 + Math.floor(i / 3) * 18, i * 0.37),
+      },
+    })),
+  );
+  expect(refused === null, `The stars weren't added: ${refused}`);
+  // What the window shows while the workers combine: the bar, and its frames.
+  await page.evaluate(() => {
+    const watch = { bars: [], frames: 0, gap: 0, done: false };
+    window.combineWatch = watch;
+    let last = performance.now();
+    const frame = () => {
+      const now = performance.now();
+      watch.gap = Math.max(watch.gap, now - last);
+      last = now;
+      watch.frames += 1;
+      if (!watch.done) {
+        requestAnimationFrame(frame);
+      }
+    };
+    requestAnimationFrame(frame);
+    watch.observer = new MutationObserver(() => {
+      const bar = document.querySelector("#nest-look");
+      if (bar && !bar.hidden && bar.textContent) {
+        watch.bars.push(bar.textContent);
+      }
+    });
+    watch.observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+  });
+  const started = Date.now();
+  const made = await callTool(client, "combine_shapes", { ids, op: "union" });
+  const took = Date.now() - started;
+  const watched = await page.evaluate(() => {
+    const watch = window.combineWatch;
+    watch.done = true;
+    watch.observer.disconnect();
+    return {
+      bars: [...new Set(watch.bars)],
+      frames: watch.frames,
+      gap: watch.gap,
+      shown: document.querySelector("#nest-look")?.hidden === false,
+    };
+  });
+  expect(
+    watched.bars.some((bar) => bar.includes(`of ${count - 1} pairs`)) &&
+      !watched.shown,
+    `The bar of the combination showed ${JSON.stringify(watched)}.`,
+  );
+  expect(
+    watched.frames >= 3 && watched.gap < took / 2,
+    `The window drew ${watched.frames} frames in ${took} ms, the longest gap ${Math.round(watched.gap)} ms.`,
+  );
+  const after = await page.evaluate(() => window.app.document());
+  const [path] = made.added ?? [];
+  expect(
+    made.added?.length === 1 &&
+      path === ids[0] &&
+      after.objects[path]?.kind === "path" &&
+      after.objects[path]?.name === "Star 0" &&
+      ids.slice(1).every((id) => !after.objects[id]) &&
+      Math.abs(made.box.x - 26) < 0.5 &&
+      Math.abs(made.box.y - 26) < 0.5 &&
+      Math.abs(made.box.width - 64) < 0.5 &&
+      Math.abs(made.box.height - 64) < 0.5,
+    `combine_shapes made ${JSON.stringify(made)}.`,
+  );
+  // One undo brings the stars back, a second takes them away.
+  await page.evaluate(() => window.app.undo());
+  const undone = await page.evaluate(() => window.app.document());
+  expect(
+    ids.every((id) => undone.objects[id]) &&
+      undone.objects[path]?.d !== after.objects[path]?.d,
+    "Undo didn't bring the stars back.",
+  );
+  await page.evaluate(() => window.app.undo());
+}
+
+/**
+ * The gaps that the logs of the chat agent showed, walked as the agent and the user go:
+ * a text centred in the free space of a lid, beside its slot, and one at its top left
+ * with a margin; an icon on a plate by x and y from the plate's corner; the document
+ * read in pages that stay short. In the window, a subtraction keeps the name and the
+ * group of the lid, and a delete of all of a group takes the group away, which undo
+ * brings back.
+ */
+async function agentGapsSteps(page, app) {
+  const client = await mcpClient(page, "e2e-agent-gaps");
+  if (!client) {
+    return;
+  }
+  const objectCount = async () =>
+    Object.keys((await page.evaluate(() => window.app.document())).objects)
+      .length;
+  const before = await objectCount();
+  try {
+    const { artboard, layers } = await callTool(client, "get_document", {
+      summary: true,
+    });
+    const cut =
+      layers.find(
+        (layer) => layer.process === "cut" && !layer.locked && layer.visible,
+      )?.id ??
+      (await callTool(client, "add_layer", { name: "E2E Cut", process: "cut" }))
+        .id;
+    const lid = {
+      x: artboard.width - 140,
+      y: artboard.height - 80,
+      width: 120,
+      height: 60,
+    };
+    const made = [];
+    made.push(
+      (
+        await callTool(client, "add_shape", {
+          kind: "rect",
+          ...lid,
+          name: "E2E Deckel",
+          layer: cut,
+        })
+      ).id,
+    );
+    made.push(
+      (
+        await callTool(client, "add_shape", {
+          kind: "rect",
+          x: lid.x + 10,
+          y: lid.y + 10,
+          width: 10,
+          height: 40,
+          name: "E2E Slot",
+          layer: cut,
+        })
+      ).id,
+    );
+    // "Write Mia centred in the free space of the lid."
+    const centred = await callTool(client, "add_text", {
+      text: "Mia",
+      in: "E2E Deckel",
+      fontSize: 8,
+    });
+    const box = centred.box;
+    expect(
+      centred.placed?.in === "E2E Deckel" &&
+        box.x >= lid.x + 10 + 10 + 2 - 0.5 &&
+        box.x + box.width <= lid.x + lid.width - 2 + 0.5 &&
+        box.y >= lid.y + 2 - 0.5 &&
+        box.y + box.height <= lid.y + lid.height - 2 + 0.5,
+      `add_text in the lid placed ${JSON.stringify(centred)} in ${JSON.stringify(lid)}.`,
+    );
+    // "And an A at its top left, 5 mm from the edge."
+    const corner = await callTool(client, "add_text", {
+      text: "A",
+      in: "E2E Deckel",
+      anchor: "top-left",
+      margin: 5,
+      fontSize: 5,
+    });
+    expect(
+      Math.abs(corner.box.y - (lid.y + 5)) < 1 &&
+        corner.box.x >= lid.x + 5 - 0.01 &&
+        corner.box.x < lid.x + 30,
+      `add_text at the top left placed ${JSON.stringify(corner.box)} in ${JSON.stringify(lid)}.`,
+    );
+    // An icon on plate 1, 10 mm from its corner, as list_parts gives places.
+    const icon = await callTool(client, "add_icon", {
+      icon: "heart",
+      plate: 1,
+      x: 10,
+      y: 12,
+      size: 10,
+    });
+    expect(
+      icon.plate === 1 &&
+        icon.box.x >= 10 - 0.01 &&
+        icon.box.x < 12 &&
+        icon.box.y >= 12 - 0.01 &&
+        icon.box.y < 14,
+      `add_icon on plate 1 answered ${JSON.stringify(icon)}.`,
+    );
+    // The window has them.
+    await page.waitForFunction(
+      (ids) =>
+        window.app
+          .document()
+          .then((shown) => ids.every((id) => Boolean(shown.objects[id]))),
+      [centred.id, corner.id, icon.id],
+      { timeout: 10_000 },
+    );
+    // Every property of every object, in pages that stay short.
+    const read = await client.callTool({
+      name: "get_document",
+      arguments: { detail: true },
+    });
+    const text = read.content.find((each) => each.type === "text")?.text ?? "";
+    const page1 = JSON.parse(text);
+    expect(
+      !read.isError &&
+        text.length < 21_000 &&
+        page1.objects.length > 0 &&
+        (page1.next !== undefined || page1.total === page1.objects.length),
+      `get_document with detail answered ${text.length} characters: ${text.slice(0, 200)}.`,
+    );
+    await callTool(client, "remove_objects", {
+      ids: [centred.id, corner.id, icon.id],
+    });
+    // In the window: the lid less its slot keeps its name and its group.
+    await callTool(client, "group_objects", { ids: made, name: "E2E Box" });
+    await callTool(client, "select_objects", { ids: made });
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        "menu-command",
+        "subtract",
+      ),
+    );
+    await page.waitForFunction(
+      (slot) => window.app.document().then((shown) => !shown.objects[slot]),
+      made[1],
+      { timeout: 10_000 },
+    );
+    const cutOut = await page.evaluate(async (id) => {
+      const shown = await window.app.document();
+      const object = shown.objects[id];
+      return {
+        kind: object?.kind,
+        name: object?.name,
+        group: shown.groups?.[object?.group]?.name,
+      };
+    }, made[0]);
+    expect(
+      cutOut.kind === "path" &&
+        cutOut.name === "E2E Deckel" &&
+        cutOut.group === "E2E Box",
+      `Subtract in the window left the lid as ${JSON.stringify(cutOut)}.`,
+    );
+    // A delete of all of the group takes the group away, and undo brings it back.
+    await callTool(client, "select_objects", { ids: ["E2E Box"] });
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("Delete");
+    const groupNamed = (name) =>
+      page.evaluate(
+        async (wanted) =>
+          Object.values((await window.app.document()).groups ?? {}).some(
+            (group) => group.name === wanted,
+          ),
+        name,
+      );
+    await page.waitForFunction(
+      (id) => window.app.document().then((shown) => !shown.objects[id]),
+      made[0],
+      { timeout: 5_000 },
+    );
+    expect(
+      !(await groupNamed("E2E Box")),
+      "Deleting all of a group in the window left the group.",
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      (id) => window.app.document().then((shown) => Boolean(shown.objects[id])),
+      made[0],
+      { timeout: 5_000 },
+    );
+    expect(
+      await groupNamed("E2E Box"),
+      "Undo of the delete didn't bring the group back.",
+    );
+    await callTool(client, "remove_objects", { ids: ["E2E Box"] });
+    expect(
+      (await objectCount()) === before,
+      `The walk left ${(await objectCount()) - before} objects behind.`,
+    );
+  } finally {
+    await client.close();
+  }
+}
+
+/**
  * A client of the MCP server of the app, allowed under its name; null where another
  * Promptline open on this computer holds the port, which only the CI rules out.
+ * Closed, it is no longer allowed, so that the list of the settings shows only the
+ * clients that a step allows there.
  */
 async function mcpClient(page, name) {
   const allowed = await page.evaluate(
     (who) => window.app.allowMcpClient(who),
     name,
   );
+  // Where a step closed the window first, the client went with the app's settings.
+  const revoke = () =>
+    page
+      .evaluate((id) => window.app.revokeMcpClient(id), allowed.client.id)
+      .catch((error) => {
+        if (!page.isClosed()) {
+          throw error;
+        }
+      });
   const { url } = await page.evaluate(() => window.app.mcpClients());
   if (url === null) {
+    await revoke();
     return null;
   }
   const client = new Client({ name, version: "1.0.0" });
@@ -9868,7 +10495,74 @@ async function mcpClient(page, name) {
       requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
     }),
   );
+  const close = client.close.bind(client);
+  client.close = async () => {
+    await close();
+    await revoke();
+  };
   return client;
+}
+
+/**
+ * The fonts of this computer, as the chat and the window list them, with a text
+ * selected: list_fonts answers a second time at once, as only the files that came or
+ * changed are read, and the same fonts as the window has; their names are kept in
+ * the cache in the user's data for the next start; and the list of the inspector,
+ * opened again, still offers them.
+ */
+async function fontListSteps(page, app) {
+  const client = await mcpClient(page, "e2e-fonts");
+  let computer = (await page.evaluate(() => window.app.fonts())).map(
+    (each) => each.family,
+  );
+  if (client) {
+    const timed = async () => {
+      const started = Date.now();
+      const listed = await callTool(client, "list_fonts");
+      return { listed, took: Date.now() - started };
+    };
+    const first = await timed();
+    const second = await timed();
+    await client.close();
+    console.log(
+      `Fonts: list_fonts named ${second.listed.computer.length} of this computer in ${first.took} ms, then in ${second.took} ms.`,
+    );
+    expect(
+      second.took < 2_000 &&
+        second.listed.computer.join() === first.listed.computer.join() &&
+        second.listed.computer.join() === computer.join(),
+      `list_fonts took ${second.took} ms the second time, and named ${second.listed.computer.length} fonts where the window has ${computer.length}.`,
+    );
+    computer = second.listed.computer;
+  }
+  // Their names kept for the next start, where this computer has fonts.
+  const cache = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "font-cache.json",
+  );
+  if (computer.length > 0) {
+    const kept = JSON.parse(readFileSync(cache, "utf8"));
+    expect(
+      kept.version === 1 && Object.keys(kept.files).length >= computer.length,
+      `The cache of the fonts keeps ${Object.keys(kept.files ?? {}).length} files for ${computer.length} fonts.`,
+    );
+  }
+  // The list of the inspector, opened again, offers them still.
+  await page.click("#panel-inspector [data-font]");
+  await page.waitForFunction(
+    (some) => {
+      const offered = new Set(
+        [...document.querySelectorAll(".font-menu [data-family]")].map(
+          (option) => option.dataset.family,
+        ),
+      );
+      return offered.has("Inter") && some.every((each) => offered.has(each));
+    },
+    computer.slice(0, 5),
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".font-menu", { state: "detached" });
 }
 
 /**
@@ -10072,6 +10766,41 @@ async function bedLayerSteps(app, page) {
       (await drawing()) === before,
     `The toggles didn't bring the scan and the card back: ${JSON.stringify(again)}`,
   );
+  // The chat's toggle answers in a few lines, with how much was found, not with the
+  // outlines, which read_bed gives.
+  const agent = await mcpClient(page, "e2e-bed-toggle");
+  if (agent) {
+    try {
+      const hidden = await agent.callTool({
+        name: "set_bed_photo",
+        arguments: { found: false },
+      });
+      const text = hidden.content.find((each) => each.type === "text")?.text;
+      const brief = JSON.parse(text ?? "{}");
+      await page.waitForFunction(
+        () => document.querySelector("#canvas").dataset.bedFound === "false",
+        null,
+        { timeout: 5_000 },
+      );
+      await callTool(agent, "set_bed_photo", { found: true });
+      await page.waitForFunction(
+        () => document.querySelector("#canvas").dataset.bedFound === "true",
+        null,
+        { timeout: 5_000 },
+      );
+      expect(
+        !hidden.isError &&
+          text.length < 1_000 &&
+          brief.found === false &&
+          brief.pieces === 1 &&
+          brief.zone?.area > 0 &&
+          /read_bed/.test(brief.outlines),
+        `set_bed_photo answered ${text?.length} characters: ${text?.slice(0, 300)}.`,
+      );
+    } finally {
+      await agent.close();
+    }
+  }
   // The context menu of the canvas, where no object lies, removes the scan.
   await recordMenus(app);
   const box = await page.locator("#canvas").boundingBox();
@@ -10660,6 +11389,7 @@ async function backgroundSteps(page, app) {
       `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
     );
   }
+  await contourHolesSteps(page, app);
   const clearRefused = await page.evaluate(async () => {
     const shown = await window.app.document();
     return window.app.edit("Clear the sticker", [
@@ -10670,6 +11400,96 @@ async function backgroundSteps(page, app) {
     ]);
   });
   expect(!clearRefused, `Clearing the sticker was refused: ${clearRefused}.`);
+}
+
+/**
+ * The inside of the ring cut out too, as a user asks "the inside of the a should come
+ * out as well" of a sticker whose background went and whose inside stayed white: the
+ * chat's add_contour goes around the ring alone, and with holes true around its inside
+ * too, one contour of two loops that says it has one hole; in the window, the box
+ * Inside too beside the contour of the picture does the same. Undo takes each back.
+ */
+async function contourHolesSteps(page, app) {
+  const loops = (shown, id) =>
+    (shown.objects[id]?.d?.match(/M/gi) ?? []).length;
+  const client = await mcpClient(page, "e2e-contour-holes");
+  if (client) {
+    const outer = await callTool(client, "add_contour", {
+      ids: ["Muster"],
+      distance: 1,
+    });
+    const cut = await callTool(client, "add_contour", {
+      ids: ["Muster"],
+      distance: 1,
+      holes: true,
+    });
+    await client.close();
+    const shown = await page.evaluate(() => window.app.document());
+    const [around] = outer.added;
+    const [inside] = cut.added;
+    expect(
+      loops(shown, around) === 1 &&
+        cut.holes === 1 &&
+        loops(shown, inside) === 2,
+      `add_contour gave ${loops(shown, around)} loop(s) around the ring, and with holes ${loops(shown, inside)} loop(s) and ${cut.holes} hole(s).`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async (ids) => {
+        const objects = (await window.app.document()).objects;
+        return ids.every((id) => objects[id] === undefined);
+      },
+      [around, inside],
+      { timeout: 5_000 },
+    );
+  }
+  // The window: the picture selected, its box Inside too ticked, then Outside.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.selected === "sticker",
+  );
+  await page.click('[data-panel="inspector"]');
+  const box = '#panel-inspector input[data-act="contour:holes"]';
+  if (!(await page.isVisible(box))) {
+    await page.click("#panel-inspector [data-more]");
+  }
+  await page.fill('input[name="offset"]', "1");
+  await page.press('input[name="offset"]', "Tab");
+  await page.check(box);
+  const before = Object.keys(
+    (await page.evaluate(() => window.app.document())).objects,
+  );
+  await page.click('#panel-inspector [data-act="contour:out"]');
+  await page.waitForFunction(
+    async (count) =>
+      Object.keys((await window.app.document()).objects).length > count,
+    before.length,
+    { timeout: 10_000 },
+  );
+  const shown = await page.evaluate(() => window.app.document());
+  const added = Object.keys(shown.objects).filter((id) => !before.includes(id));
+  // The box stays ticked while the inspector draws anew, as the next contour reads it.
+  const ticked = await page.evaluate(
+    (box) => document.querySelector(box)?.checked === true,
+    box,
+  );
+  expect(
+    added.length === 1 && loops(shown, added[0]) === 2 && ticked,
+    `Inside too gave ${added.length} contour(s) of ${loops(shown, added[0])} loop(s), its box ${ticked ? "ticked" : "cleared"}.`,
+  );
+  await page.uncheck(box);
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async (id) => (await window.app.document()).objects[id] === undefined,
+    added[0],
+    { timeout: 5_000 },
+  );
 }
 
 /**
@@ -11613,7 +12433,8 @@ async function model3dSteps(page, app) {
       { selector: sheet, yaw: first.yaw, distance: first.distance },
       { timeout: 5_000 },
     );
-    // The slider takes the model apart: the lid goes up and back, its engraving on it.
+    // The slider takes the model apart, every part of each box the way it comes off: the
+    // lid goes up, its engraving on it.
     const slide = (target, selector, value) =>
       target.evaluate(
         ({ selector, value }) => {
@@ -11625,15 +12446,20 @@ async function model3dSteps(page, app) {
         { selector, value },
       );
     await slide(page, "#model-sheet [data-apart]", 100);
-    const middle = [(5 * (W + GAP) - GAP) / 2, D / 2, H / 2];
-    const lidMiddle = [W / 2, D / 2, H - 1.5];
-    const apartMark = mark.map(
-      (value, axis) => value + (lidMiddle[axis] - middle[axis]) * 1.2,
-    );
+    const apartMark = [
+      mark[0],
+      mark[1],
+      mark[2] + (Math.max(W, D, H) / 2) * 1.2,
+    ];
     const [apartOn] = await sample(page, sheet, [apartMark]);
+    const apartState = await state(page, sheet);
     expect(
-      (await state(page, sheet)).apart === 1 && dark(apartOn),
+      apartState.apart === 1 && dark(apartOn),
       `Taken apart, the lid shows ${apartOn} where its engraving went.`,
+    );
+    expect(
+      apartState.drawn === 30 && apartState.moved === apartState.drawn,
+      `Taken apart, ${apartState.moved} of the ${apartState.drawn} parts moved.`,
     );
     await slide(page, "#model-sheet [data-apart]", 0);
     // The lid opens by its joint: from the front, its back shows, without the engraving;
@@ -12314,6 +13140,11 @@ async function speedSteps(page, app) {
         `While ${name} opened, the main process didn't answer for ${opening} ms.`,
       );
     }
+    // The longest that a switch of tabs may hold the main process up. A shared runner
+    // of macOS wakes the probe's timer late by itself now and then, by up to 150 ms
+    // under load (408 ms were seen where Windows and Linux stay under 300), so it gets
+    // more room there; a stall that the user notices is longer still.
+    const switchStall = process.platform === "darwin" ? 600 : 400;
     for (const round of [0, 1, 2, 3]) {
       const { name } = projects[round % 2];
       await page.waitForTimeout(300);
@@ -12363,7 +13194,7 @@ async function speedSteps(page, app) {
           timing.chat < 5_000 &&
           timing.rows > 0 &&
           timing.rows < 100 &&
-          switching < 400,
+          switching < switchStall,
         `Switching to ${name}: ${JSON.stringify({ ...timing, switching })}.`,
       );
     }
@@ -13614,6 +14445,19 @@ async function sizesSteps(page, app) {
     guide.parts >= 1 && guide.steps === 2 && guide.file.endsWith("Kugel.pdf"),
     `make_assembly_guide made ${JSON.stringify(guide)}.`,
   );
+  // The guide lies in the app's data, not in a temporary folder that the system
+  // empties, so the chat of the project still offers it after a restart.
+  const userData = await app.evaluate(({ app }) => app.getPath("userData"));
+  const inData = (file) =>
+    path
+      .relative(path.join(userData, "chat-files"), file)
+      .split(path.sep)
+      .slice(0, 1)
+      .join();
+  expect(
+    inData(guide.file) === "guides",
+    `The guide lies at ${guide.file}, not in ${userData}.`,
+  );
   await page.click('[data-panel="chat"]');
   const card = page.locator("#messages .download").last();
   await card.waitFor({ timeout: 10_000 });
@@ -13781,9 +14625,11 @@ async function sizesSteps(page, app) {
 /**
  * A project of xTool Creative Space, made by hand as its file of JSON: a part to cut,
  * a line to score and a picture to engrave, each with the values of its laser, as
- * xTool Creative Space writes them.
+ * xTool Creative Space writes them. With component, also a component "Propeller" of
+ * two blades to cut, relative to it at 120, 10, and a model of 3D, which Promptline
+ * leaves out and names.
  */
-function xcsProject() {
+function xcsProject(component = false) {
   const map = (value) => ({ dataType: "Map", value });
   const place = { angle: 0, scale: { x: 1, y: 1 }, skew: { x: 0, y: 0 } };
   const path = (id, dPath) => ({
@@ -13810,6 +14656,27 @@ function xcsProject() {
     },
   });
   const picture = noisePng(64, 48, 3).toString("base64");
+  const blade = (id, offsetY) => ({
+    ...path(id, "M0 0 L20 0 L20 6 Z"),
+    offsetX: 0,
+    offsetY,
+  });
+  const more = component
+    ? [
+        {
+          ...place,
+          id: "propeller",
+          type: "COMPONENT",
+          name: "Propeller",
+          offsetX: 120,
+          offsetY: 10,
+          layerTag: "#ff7f56",
+          layerColor: "#ff7f56",
+          childrenJSON: [blade("blade-1", 0), blade("blade-2", 12)],
+        },
+        { ...place, id: "model", type: "MODEL_3D", offsetX: 0, offsetY: 0 },
+      ]
+    : [];
   return Buffer.from(
     JSON.stringify({
       canvasId: "c1",
@@ -13836,6 +14703,7 @@ function xcsProject() {
               height: 24,
               base64: `data:image/png;base64,${picture}`,
             },
+            ...more,
           ],
         },
       ],
@@ -13851,6 +14719,9 @@ function xcsProject() {
                 ["cut", setting("VECTOR_CUTTING", 80, 8)],
                 ["score", setting("VECTOR_ENGRAVING", 20, 100)],
                 ["picture", setting("BITMAP_ENGRAVING", 30, 200)],
+                ...(component
+                  ? [["propeller", setting("VECTOR_CUTTING", 80, 8)]]
+                  : []),
               ]),
             },
           ],
@@ -13863,6 +14734,13 @@ function xcsProject() {
 /** The process, power, speed and number of objects of each layer of xcsProject. */
 const XCS_LAYERS = [
   ["cut", 80, 8, 1],
+  ["score", 20, 100, 1],
+  ["engrave-raster", 30, 200, 1],
+];
+
+/** The same of xcsProject with its component, whose blades go onto the layer that cuts. */
+const XCS_COMPONENT_LAYERS = [
+  ["cut", 80, 8, 3],
   ["score", 20, 100, 1],
   ["engrave-raster", 30, 200, 1],
 ];
@@ -14030,7 +14908,9 @@ async function pdfSteps(page, app) {
 /**
  * A project of xTool Creative Space sent with a message of the chat: the chat takes
  * and keeps it, and import_xs, as the agent calls it over MCP, brings its objects in
- * as one step, on a layer for each process with the values of its laser.
+ * as one step, on a layer for each process with the values of its laser, its component
+ * as a group of its blades where the component puts them, and names the model of 3D
+ * that it left out.
  */
 async function xcsChatSteps(page, app) {
   const allowed = await page.evaluate(() =>
@@ -14042,7 +14922,11 @@ async function xcsChatSteps(page, app) {
     return;
   }
   await page.setInputFiles('.composer input[name="files"]', [
-    { name: "Flieger.xcs", mimeType: "application/json", buffer: xcsProject() },
+    {
+      name: "Flieger.xcs",
+      mimeType: "application/json",
+      buffer: xcsProject(true),
+    },
   ]);
   await page.click('[data-panel="chat"]');
   const sentBefore = await page.$$eval(
@@ -14086,10 +14970,11 @@ async function xcsChatSteps(page, app) {
   await agent.close();
   expect(!answer.isError, `import_xs failed: ${JSON.stringify(answer)}`);
   const imported = JSON.parse(answer.content[0].text);
+  // The model of 3D stays out, and the answer names it for the user.
   expect(
-    imported.objects === 3 &&
+    imported.objects === 5 &&
       imported.layers.length === 3 &&
-      imported.skipped.length === 0,
+      JSON.stringify(imported.skipped) === JSON.stringify(["MODEL_3D"]),
     `import_xs brought ${JSON.stringify(imported)} of Flieger.xcs.`,
   );
   const after = await page.evaluate(() => window.app.document());
@@ -14105,25 +14990,226 @@ async function xcsChatSteps(page, app) {
   // On top of the drawing that is there, each layer named after the project.
   expect(
     Object.keys(before.objects).length > 0 &&
-      JSON.stringify(layers) === JSON.stringify(XCS_LAYERS) &&
+      JSON.stringify(layers) === JSON.stringify(XCS_COMPONENT_LAYERS) &&
       added.every((layer) => layer.name.startsWith("Flieger – ")),
     `Flieger.xcs came in on the layers ${JSON.stringify(added.map((layer) => layer.name))} with ${JSON.stringify(layers)}.`,
   );
-  // The layers of the project go again, so that the steps after begin as before.
+  // The component is a group of its two blades, each where the component puts it.
+  const propeller = Object.values(after.groups ?? {}).find(
+    (group) => group.name === "Propeller" && !before.groups?.[group.id],
+  );
+  const blades = Object.values(after.objects)
+    .filter((object) => propeller && object.group === propeller.id)
+    .map((object) => object.d?.split(" L")[0])
+    .sort();
+  expect(
+    JSON.stringify(blades) === JSON.stringify(["M 120 10", "M 120 22"]),
+    `The component of Flieger.xcs came in as ${JSON.stringify(propeller)} with the blades ${JSON.stringify(blades)}.`,
+  );
+  // The layers and the group of the project go again, so that the steps after begin as before.
   const refused = await page.evaluate(
-    ([ids]) =>
+    ([ids, group]) =>
       window.app.document().then((shown) =>
         window.app.edit("Without Flieger", [
           ...shown.layers
             .filter((layer) => ids.includes(layer.id))
             .flatMap((layer) => layer.objects)
             .map((id) => ({ type: "remove-object", id })),
+          { type: "remove-group", id: group },
           ...ids.map((id) => ({ type: "remove-layer", id })),
         ]),
       ),
-    [imported.layers],
+    [imported.layers, propeller.id],
   );
   expect(!refused, `The layers of Flieger.xcs didn't go: ${refused}.`);
+}
+
+/**
+ * WebP wherever PNG and JPEG go: a sticker of WebP sent with a message of the chat is
+ * kept as the JPEG or PNG that the window makes of it, which show_pictures shows the
+ * agent and add_picture, as the agent calls it over MCP, places on the canvas; a badge
+ * of WebP with a clear background, imported as a user does, comes in as a PNG.
+ */
+async function webpSteps(page, app) {
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("WebP test"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    // Another Promptline holds the port, which only the CI rules out.
+    return;
+  }
+  // Made by Chromium as a user's browser saves them: an opaque sticker, lossy, and a
+  // badge with a clear background.
+  const [sticker, badge] = await page.evaluate(() =>
+    [
+      ["#d05a3c", 0.8],
+      ["transparent", 1],
+    ].map(([ground, quality]) => {
+      const paper = document.createElement("canvas");
+      paper.width = 96;
+      paper.height = 64;
+      const pen = paper.getContext("2d");
+      pen.fillStyle = ground;
+      pen.fillRect(0, 0, 96, 64);
+      pen.fillStyle = "#1f3f8f";
+      pen.beginPath();
+      pen.arc(48, 32, 24, 0, Math.PI * 2);
+      pen.fill();
+      return paper.toDataURL("image/webp", quality).split(",")[1];
+    }),
+  );
+  const webp = (base64) => Buffer.from(base64, "base64");
+  expect(
+    [sticker, badge].every(
+      (each) =>
+        webp(each).subarray(0, 4).toString("latin1") === "RIFF" &&
+        webp(each).subarray(8, 12).toString("latin1") === "WEBP",
+    ),
+    "The window made no WebP to send.",
+  );
+  await page.setInputFiles('.composer input[name="files"]', [
+    { name: "Sticker.webp", mimeType: "image/webp", buffer: webp(sticker) },
+  ]);
+  await page.click('[data-panel="chat"]');
+  const sentBefore = await page.$$eval(
+    "#messages .message.user",
+    (messages) => messages.length,
+  );
+  await page.fill(
+    '.composer textarea[name="prompt"]',
+    "Place this sticker on the board",
+  );
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForFunction(
+    (before) =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll("#messages .message.user").length > before,
+    sentBefore,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  // The chat kept it as a JPEG or a PNG by its bytes, no longer a WebP.
+  const attachments = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "agent",
+    "attachments",
+  );
+  const sent = readdirSync(attachments)
+    .flatMap((folder) =>
+      ["Sticker.jpg", "Sticker.png"].map((name) =>
+        path.join(attachments, folder, name),
+      ),
+    )
+    .filter((file) => existsSync(file))
+    .at(-1);
+  expect(
+    sent,
+    `The chat kept no Sticker.jpg or Sticker.png in ${attachments}.`,
+  );
+  const kept = readFileSync(sent);
+  expect(
+    sent.endsWith(".jpg")
+      ? kept[0] === 0xff && kept[1] === 0xd8
+      : kept.subarray(1, 4).toString("latin1") === "PNG",
+    `${sent} begins with ${kept.subarray(0, 12).toString("hex")}.`,
+  );
+  const agent = new Client({ name: "e2e-webp", version: "1.0.0" });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  try {
+    // The agent sees it, small, as it sees a PNG.
+    const shown = await agent.callTool({
+      name: "show_pictures",
+      arguments: { files: [sent] },
+    });
+    expect(
+      !shown.isError &&
+        shown.content.filter((each) => each.type === "image").length === 1,
+      `show_pictures answered ${JSON.stringify(shown).slice(0, 400)}.`,
+    );
+    const objects = await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    );
+    const answer = await agent.callTool({
+      name: "add_picture",
+      arguments: { file: sent, x: 20, y: 20, width: 30 },
+    });
+    expect(!answer.isError, `add_picture failed: ${JSON.stringify(answer)}`);
+    const placed = JSON.parse(answer.content[0].text);
+    // The canvas draws it, a picture of PNG or JPEG named after the sticker.
+    await page.waitForFunction(
+      (n) =>
+        document.querySelector("#canvas").dataset.objects ===
+        String(Number(n) + 1),
+      objects,
+      { timeout: 5_000 },
+    );
+    const picture = (await page.evaluate(() => window.app.document())).objects[
+      placed.id
+    ];
+    expect(
+      picture?.kind === "image" &&
+        picture.name === "Sticker" &&
+        /^data:image\/(jpeg|png);base64,/.test(picture.src) &&
+        Math.round(placed.width) === 30,
+      `add_picture placed ${JSON.stringify({ ...picture, src: picture?.src.slice(0, 30) })}.`,
+    );
+    // The sticker goes again, so that the steps after begin as before.
+    const refused = await page.evaluate(
+      ([id, layer]) =>
+        window.app.edit("Without the sticker", [
+          { type: "remove-object", id },
+          { type: "remove-layer", id: layer },
+        ]),
+      [placed.id, placed.layer],
+    );
+    expect(!refused, `The sticker didn't go: ${refused}.`);
+  } finally {
+    await agent.close();
+  }
+  // A badge of WebP imported as a user does it comes in as a PNG, on a layer of raster
+  // engraving named after it, which undo takes back.
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-webp-"));
+  const badgeFile = path.join(folder, "Badge.webp");
+  writeFileSync(badgeFile, webp(badge));
+  await app.evaluate(({ dialog }, chosen) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [chosen],
+    });
+  }, badgeFile);
+  const objects = await page.evaluate(
+    () => document.querySelector("#canvas").dataset.objects,
+  );
+  await page.evaluate(() => window.app.project("import"));
+  await page.waitForFunction(
+    (n) =>
+      document.querySelector("#canvas").dataset.objects ===
+      String(Number(n) + 1),
+    objects,
+    { timeout: 10_000 },
+  );
+  const withBadge = await page.evaluate(() => window.app.document());
+  const top = withBadge.layers.at(-1);
+  const imported = withBadge.objects[top?.objects[0]];
+  expect(
+    top?.name === "Badge" &&
+      top.process === "engrave-raster" &&
+      imported?.kind === "image" &&
+      imported.src.startsWith("data:image/png;base64,"),
+    `Badge.webp came in on ${top?.name} (${top?.process}) as ${imported?.src?.slice(0, 30)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (n) => document.querySelector("#canvas").dataset.objects === n,
+    objects,
+    { timeout: 5_000 },
+  );
+  rmSync(folder, { recursive: true, force: true });
 }
 
 /**
@@ -14744,6 +15830,31 @@ async function chatPictureSteps(page, app) {
         seen.every((each) => each.mimeType === "image/jpeg"),
       `wait_for_pictures answered ${JSON.stringify(waited).slice(0, 400)}.`,
     );
+    // The agent places none of them before the user chose one (K4), nor with words
+    // that the user didn't write.
+    const textOf = (answer) =>
+      answer.content.find((each) => each.type === "text")?.text ?? "";
+    const early = await client.callTool({
+      name: "add_picture",
+      arguments: { file: files[1], x: 0, y: 0, width: 20 },
+    });
+    const invented = await client.callTool({
+      name: "add_picture",
+      arguments: {
+        file: files[1],
+        x: 0,
+        y: 0,
+        width: 20,
+        said: "take the second one",
+      },
+    });
+    expect(
+      early.isError &&
+        /hasn't chosen this picture/.test(textOf(early)) &&
+        invented.isError &&
+        /didn't write "take the second one"/.test(textOf(invented)),
+      `add_picture before the choice answered ${textOf(early)} and ${textOf(invented)}.`,
+    );
     // The window shows them as a slideshow, the first whole.
     await page.waitForFunction(
       () => {
@@ -14849,6 +15960,16 @@ async function chatPictureSteps(page, app) {
         chosen.sent,
       `After the choice the slideshow is ${JSON.stringify(chosen)}.`,
     );
+    // Chosen, the agent places it, and it goes again for the steps after, with the
+    // layer that it came on, which an agent's tools leave empty.
+    const placedChosen = await callTool(client, "add_picture", {
+      file: files[1],
+      x: 0,
+      y: 0,
+      width: 20,
+      name: "E2E chosen draft",
+    });
+    await callTool(client, "remove_objects", { ids: [placedChosen.id] });
     // Show All brings the others back.
     await slideshow.locator(".slide-others").click();
     expect(

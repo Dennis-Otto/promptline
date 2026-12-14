@@ -504,6 +504,198 @@ describe("reading a project of xTool Studio", () => {
       ["group-1", "group-2", undefined, "group-3"],
     );
   });
+
+  it("reads a component as a group of its parts, each where the component puts it, in the colour of its layer", () => {
+    const read = readXs(
+      canvas([
+        {
+          id: "propeller",
+          type: "COMPONENT",
+          name: "Propeller",
+          transform: [1, 0, 0, 1, 100, 50],
+          layerColor: "#00FF00",
+          template: [{ type: "PATH", dPath: "{{shape}}" }],
+          // Its parts are relative to it, as xTool Studio keeps them.
+          childrenJSON: [
+            path({ id: "blade", name: "Blatt", transform: [1, 0, 0, 1, 5, 0] }),
+            {
+              id: "hub",
+              type: "COMPONENT",
+              name: "Nabe",
+              transform: [2, 0, 0, 2, 0, 10],
+              childrenJSON: [
+                // As large as it is in the component, which doubles it.
+                {
+                  id: "nut",
+                  name: "Mutter",
+                  type: "RECT",
+                  transform: [1, 0, 0, 1, 1, 1],
+                  width: 3,
+                  height: 2,
+                  layerColor: "#ff0000",
+                },
+              ],
+            },
+            {
+              id: "word",
+              type: "TEXT",
+              text: "Hi",
+              charJSONs: [
+                { dPath: "M0 0 L2 0 L2 3 Z", transform: [1, 0, 0, 1, 20, 0] },
+              ],
+            },
+            // A picture of a part keeps its data with it.
+            {
+              id: "picture",
+              name: "Bild",
+              type: "BITMAP",
+              transform: [0.5, 0, 0, 0.25, 30, 0],
+              base64: `data:image/png;base64,${PNG.toString("base64")}`,
+            },
+            { id: "star", type: "STAR" },
+          ],
+        },
+        path({ id: "loose", name: "Lose" }),
+      ]),
+    );
+    assert.deepEqual(read.skipped, ["STAR"]);
+    const { document } = read;
+    assert.deepEqual(document.groups, {
+      "group-1": { id: "group-1", name: "Propeller" },
+    });
+    const parts = Object.fromEntries(
+      Object.values(document.objects).map((object) => [
+        object.name,
+        [object.kind, object.group ?? null, object.style.stroke, box(object)],
+      ]),
+    );
+    assert.deepEqual(parts, {
+      Blatt: ["path", "group-1", "#00ff00", [105, 50, 10, 5]],
+      Mutter: ["rect", "group-1", "#00ff00", [102, 62, 6, 4]],
+      Hi: ["path", "group-1", "#00ff00", [120, 50, 2, 3]],
+      Bild: ["image", "group-1", null, [130, 50, 0.5, 0.25]],
+      Lose: ["path", null, "#ff0000", [10, 20, 10, 5]],
+    });
+  });
+
+  it("reads the parts of a component from their file, or as they lie, puts a component of a group into it, and names one without parts", () => {
+    const read = readXs(
+      canvas(
+        [
+          {
+            id: "kept",
+            type: "COMPONENT",
+            transform: [1, 0, 0, 1, 40, 0],
+            childrenJSONRef: "resources/parts.json",
+            groupTag: "g-lid",
+          },
+          // Only as its parts lie on the canvas, which its own place doesn't move.
+          {
+            id: "flat",
+            type: "COMPONENT",
+            name: "Flach",
+            transform: [3, 0, 0, 3, 500, 500],
+            childrenJSON: [],
+            flattenDisplayJSON: [
+              path({
+                id: "lying",
+                name: "Liegend",
+                transform: [1, 0, 0, 1, 60, 0],
+              }),
+            ],
+          },
+          {
+            id: "puzzle",
+            type: "COMPONENT",
+            name: "Puzzle\nzweite Zeile",
+            template: [{ type: "PATH", dPath: "{{shape}}" }],
+            childrenJSONRef: "resources/gone.json",
+          },
+          { id: "blank", type: "COMPONENT", name: " " },
+        ],
+        {
+          "canvases/c1.json": {
+            groupData: { "g-lid": { groupName: "Deckel" } },
+          },
+          "resources/parts.json": [
+            path({
+              id: "inner",
+              name: "Innen",
+              transform: [1, 0, 0, 1, 1, 2],
+              dPath: undefined,
+              vectorRef: { vectorHash: "h1" },
+            }),
+          ],
+          "vectors/svg/data-0.json": { entries: { h1: "M0 0 L4 0 L4 2 Z" } },
+        },
+      ),
+    );
+    assert.deepEqual(read.skipped, ['COMPONENT "Puzzle"', "COMPONENT"]);
+    const { document } = read;
+    assert.deepEqual(document.groups, {
+      "group-1": { id: "group-1", name: "Deckel" },
+      "group-2": { id: "group-2", name: "Flach" },
+    });
+    assert.deepEqual(
+      Object.values(document.objects).map((object) => [
+        object.name,
+        object.group,
+        box(object),
+      ]),
+      [
+        ["Innen", "group-1", [41, 2, 4, 2]],
+        ["Liegend", "group-2", [60, 0, 10, 5]],
+      ],
+    );
+    // A component without a name of its own is a group numbered as the others.
+    const unnamed = readXs(
+      canvas([
+        {
+          id: "c",
+          type: "COMPONENT",
+          childrenJSON: [path({ id: "p" })],
+        },
+      ]),
+    );
+    assert.deepEqual(unnamed.document.groups, {
+      "group-1": { id: "group-1", name: "Group 1" },
+    });
+    assert.throws(
+      () =>
+        readXs(
+          canvas(
+            [
+              {
+                id: "c",
+                type: "COMPONENT",
+                childrenJSONRef: "resources/broken.json",
+              },
+            ],
+            { "resources/broken.json": "[" },
+          ),
+        ),
+      /a broken file resources\/broken\.json/,
+    );
+  });
+
+  it("names the displays of a canvas in 3D, which a drawing in the plane can't hold", () => {
+    const read = readXs(
+      canvas([
+        { id: "m", type: "MODEL_3D", modelDataRef: "resources/m.json" },
+        { id: "p", type: "PATH_3D", dPath: "M0 0 L10 0 L10 5 Z" },
+        {
+          id: "t1",
+          type: "TEXT_3D",
+          text: "Hallo",
+          charJSONs: [{ dPath: "M0 0 L1 1" }],
+        },
+        { id: "t2", type: "TEXT_3D" },
+        path({ id: "flat", name: "Flach" }),
+      ]),
+    );
+    assert.deepEqual(read.skipped, ["MODEL_3D", "PATH_3D", "2 × TEXT_3D"]);
+    assert.equal(only(read.document).name, "Flach");
+  });
 });
 
 describe("the settings of a project of xTool Studio", () => {
@@ -636,6 +828,93 @@ describe("the settings of a project of xTool Studio", () => {
         ["none", undefined],
       ],
     );
+  });
+
+  it("processes a part of a component by its own settings, else by those of the components around it, and on the X1 where its frame begins", () => {
+    const [ox, oy] = X1_ORIGIN;
+    const component = (
+      id: string,
+      parts: readonly Record<string, unknown>[],
+      more: Record<string, unknown> = {},
+    ) => ({ id, type: "COMPONENT", childrenJSON: parts, ...more });
+    const read = readXs(
+      onDevice(
+        { extId: "X1" },
+        {
+          bindings: [
+            { baseProfileId: "cut", displayIds: ["outer"] },
+            { baseProfileId: "score", displayIds: ["scored"] },
+          ],
+          ignoredDisplayIds: ["off"],
+        },
+        [
+          component(
+            "outer",
+            [
+              path({ id: "inherits", name: "erbt" }),
+              path({ id: "scored", name: "eigen" }),
+              component("inner", [path({ id: "deep", name: "tief" })]),
+            ],
+            { transform: [1, 0, 0, 1, ox - 9, oy - 18] },
+          ),
+          component("off", [path({ id: "ignored", name: "aus" })]),
+          // A component's type, where its part has none.
+          component("typed", [path({ id: "t", name: "Typ" })], {
+            processingType: "VECTOR_ENGRAVING",
+          }),
+          // The data of a component, on top of its part's.
+          component(
+            "data",
+            [
+              path({
+                id: "d",
+                name: "Daten",
+                customData: { processingType: "VECTOR_CUTTING" },
+              }),
+            ],
+            { customData: { processingType: "FILL_VECTOR_ENGRAVING" } },
+          ),
+        ],
+        {
+          "profiles.json": {
+            profiles: {
+              cut: {
+                processingType: "VECTOR_CUTTING",
+                values: { power: 80, speed: 15, processHead: "LASER" },
+              },
+              score: {
+                processingType: "VECTOR_ENGRAVING",
+                values: { power: 20, speed: 100, processHead: "LASER" },
+              },
+            },
+          },
+        },
+      ),
+    );
+    const { document } = read;
+    assert.deepEqual(
+      Object.fromEntries(
+        document.layers.flatMap((layer) =>
+          layer.objects.map((id) => [
+            document.objects[id]?.name,
+            [layer.process, layer.laser ?? null],
+          ]),
+        ),
+      ),
+      {
+        erbt: ["cut", { power: 80, speed: 15, passes: 1 }],
+        tief: ["cut", { power: 80, speed: 15, passes: 1 }],
+        eigen: ["score", { power: 20, speed: 100, passes: 1 }],
+        aus: ["none", null],
+        Typ: ["score", null],
+        Daten: ["engrave-vector", null],
+      },
+    );
+    // The part at 10, 20 of the component, which lies 9, 18 before the frame.
+    const erbt = Object.values(document.objects).find(
+      (object) => object.name === "erbt",
+    );
+    assert.deepEqual(box(erbt), [1, 2, 10, 5]);
   });
 
   it("reads a project of the O1 onto its board, or round a cup as large as xTool Studio measured it", () => {

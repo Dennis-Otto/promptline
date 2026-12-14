@@ -51,6 +51,8 @@ export interface McpOptions {
   readonly said?: ((words: string) => boolean) | undefined;
   /** What a picture of the chat was generated from, which add_picture keeps with it. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
+  /** Whether the user chose a picture of a slideshow, which add_picture and replace_picture ask. */
+  readonly chosen?: ((file: string) => boolean | null) | undefined;
   /** A picture that a tool showed the agent, kept as a file of the chat: its path. */
   readonly keep?: Workspace["keep"];
   /** New pictures from Codex for the chat, for generate_pictures. */
@@ -313,6 +315,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       attachment: options.attachment,
       said: options.said,
       origin: options.origin,
+      chosen: options.chosen,
       keep: options.keep,
       generate: options.generate,
       preview: options.preview,

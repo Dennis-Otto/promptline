@@ -120,6 +120,41 @@ describe("the cameras of the X1", () => {
     }
   });
 
+  it("reads a calibration of the photo turned a quarter, as the close camera's sensor lies on its side, its lens turned with it", () => {
+    const lens = { ...LENS, fy: 1010, cx: 60, p1: 0.01, p2: 0.02 };
+    // The board's pixels on the photo turned left, 80 × 100: the lens's middle at
+    // 60, 40 of the photo lies at 40, 39 of the turned one.
+    const calibration = {
+      once_calib: {
+        ...CALIBRATION.once_calib,
+        img_points: [
+          [40, 39],
+          [50.1, 39],
+          [40, 49],
+        ],
+      },
+    };
+    const turned = cameraOf(lens, calibration, true) as Camera;
+    assert.deepEqual(turned.lens, {
+      fx: 1010,
+      fy: 1000,
+      cx: 40,
+      cy: 39,
+      k: [0, 0, 0, 0, 0, 0],
+      p1: -0.02,
+      p2: 0.01,
+    });
+    assert.deepEqual(turned.photo, { width: 80, height: 100 });
+    // The board's pixels lie where the turned model puts them, within a hundredth.
+    near(turned.shift[0], 0, 0.01);
+    near(turned.shift[1], 0, 0.01);
+    near(boardError(turned, calibration), 0, 0.01);
+    // Read as a photo that isn't turned, they lie some 20 pixels off.
+    const flat = cameraOf(lens, calibration) as Camera;
+    near(flat.shift[0], 20, 0.05);
+    near(flat.shift[1], 1, 0.05);
+  });
+
   it("puts a point where the lens bends it", () => {
     const bent = (lens: Partial<typeof LENS>) =>
       cameraOf({ ...LENS, ...lens }, CALIBRATION) as Camera;

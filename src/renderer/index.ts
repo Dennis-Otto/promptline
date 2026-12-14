@@ -170,6 +170,7 @@ import {
   type CropArea,
   cropArea,
   cropEdit,
+  isWebp,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -474,6 +475,13 @@ import {
 import { type CheckWorker, checker } from "./checker.ts";
 import type { CodeValues } from "./code-sheet.ts";
 import {
+  COMBINE_OFF_PAGE,
+  type CombineWorker,
+  combiners,
+  combineWeight,
+  combineWorkers,
+} from "./combiner.ts";
+import {
   type CommandId,
   type FileCommand,
   type Offered,
@@ -756,8 +764,10 @@ import {
 import {
   type BooleanOp,
   booleanEdit,
+  combineLook,
   type Geometry,
   offsetEdit,
+  rebasedCombine,
   strokeEdit,
 } from "./tools/boolean.ts";
 import {
@@ -878,6 +888,7 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { type PicturePage, webpAs } from "./webp.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1142,6 +1153,11 @@ addEventListener("unhandledrejection", (event) => {
 });
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+// How the page reads a picture and draws it off the page, to write a WebP again.
+const picturePage: PicturePage = {
+  read: (blob) => createImageBitmap(blob),
+  canvas: (width, height) => new OffscreenCanvas(width, height),
+};
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
   () => new Worker("dither.js") as unknown as DitherWorker,
@@ -9787,8 +9803,13 @@ inspector.addEventListener("click", (event) => {
         stickerEdit(
           current,
           ids,
-          offsetEdit(current, ids, typed, tracing, (name) =>
-            text("inspector.contourOf", { name }),
+          offsetEdit(
+            current,
+            ids,
+            typed,
+            tracing,
+            (name) => text("inspector.contourOf", { name }),
+            contourHoles(),
           ),
           text("sticker.layer"),
         ),
@@ -9809,6 +9830,7 @@ inspector.addEventListener("click", (event) => {
           what === "contour:in" ? -typed : typed,
           tracing,
           (name) => text("inspector.contourOf", { name }),
+          contourHoles(),
         ),
       );
     } else if (what === "save-machine" || what === "remove-machine") {
@@ -11819,7 +11841,12 @@ sampleFile.addEventListener("change", async () => {
   if (!(file && material)) {
     return;
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const read = new Uint8Array(await file.arrayBuffer());
+  // A WebP as a PNG, as the main process reads PNG and JPEG.
+  const made = isWebp(read)
+    ? await webpAs(read, "image/png", picturePage)
+    : read;
+  const bytes = typeof made === "string" ? read : made;
   await keepMaterial(window.app.addMaterialSample(material.id, { bytes }));
   showSamples();
 });
@@ -12025,6 +12052,13 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** Whether the contour of a picture cuts its holes too, as the box beside its buttons says; else as a contour goes by default. */
+function contourHoles(): true | undefined {
+  return (
+    inspector.querySelector<HTMLInputElement>('input[data-act="contour:holes"]')
+      ?.checked || undefined
+  );
+}
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
 let spreadCount = "3";
@@ -12158,30 +12192,111 @@ const iconGeometry: IconGeometry = {
   unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
-/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+/** The geometry in which a picture's outline is what it shows, traced from its pixels, with its holes where asked. */
 const tracing: Geometry = {
   ...geometry,
-  outline: (object) =>
+  outline: (object, holes) =>
     object.kind === "image"
-      ? pictureOutline(kit, object)
+      ? pictureOutline(kit, object, holes)
       : geometry.outline(object),
 };
-/** Combines the selection into one path, which becomes the selection. */
+// The shapes of a large combination, outlined and combined by workers off the page,
+// each with CanvasKit of its own, so that the window stays to be used meanwhile.
+const combining = combiners(
+  () => new Worker("combine.js") as unknown as CombineWorker,
+  combineWorkers(navigator.hardwareConcurrency),
+  geometry,
+  (why) => console.warn("A worker that combines shapes failed:", why),
+);
+/**
+ * How often the canvas draws the shapes that a combination has so far, at most, in ms;
+ * shapes that take long to draw wait four times as long as they took, so that the
+ * window spends most of its time on the user.
+ */
+const COMBINE_FRAME = 250;
+/** How often the page tells the main process that a combination is still at work, in ms. */
+const COMBINE_BEAT = 5_000;
+/**
+ * The step that combines shapes into one path: a few small ones at once on the page,
+ * as before; many detailed ones by the workers, while the bar above the canvas, and
+ * for the chat the row of its tool, count the pairs combined, and the canvas shows the
+ * shapes that it has so far. `alive` hears that it is still at work: after each pair,
+ * and every few seconds while a long pair runs. Where nothing comes of it, the canvas
+ * shows the drawing as it was; otherwise the last shapes stay until the step comes.
+ */
+async function combineShown(
+  asked: Document,
+  ids: readonly string[],
+  op: BooleanOp,
+  chat: boolean,
+  alive: () => void = () => {},
+): Promise<Edit | null> {
+  if (combineWeight(asked, ids) < COMBINE_OFF_PAGE) {
+    return booleanEdit(asked, ids, op, geometry);
+  }
+  let next = Number.NEGATIVE_INFINITY;
+  let edit: Edit | null = null;
+  const beat = window.setInterval(alive, COMBINE_BEAT);
+  try {
+    edit = await booleanEdit(asked, ids, op, combining, (made) => {
+      alive();
+      showNestLook(
+        { kind: "combining", document: asked, done: made.done, of: made.total },
+        chat,
+      );
+      const now = performance.now();
+      if (made.done < made.total && now < next) {
+        return;
+      }
+      looking = combineLook(asked, made.order, made.shapes);
+      // The canvas alone: the inspector keeps showing the selection as it is.
+      draw(looking, "sharp");
+      const end = performance.now();
+      next = end + Math.max(COMBINE_FRAME, 4 * (end - now));
+    });
+  } finally {
+    clearInterval(beat);
+    looking = null;
+    showNestLook(null, chat);
+    if (!edit) {
+      repaint();
+    }
+  }
+  return edit;
+}
+/** Whether the window combines shapes now, which a second Combine then leaves be. */
+let combiningShapes = false;
+/**
+ * Combines the selection into one path, which becomes the selection; where the drawing
+ * changed meanwhile, the path goes where the shapes lie now, unless one of them changed.
+ */
 async function combine(op: BooleanOp) {
-  if (!current) {
+  if (!current || combiningShapes) {
     return;
   }
-  const edit = booleanEdit(
-    current,
-    stillThere(current, selection),
-    op,
-    geometry,
-  );
-  const added = edit?.operations.at(-1);
-  if (added?.type === "add-object") {
-    selection = [added.object.id];
+  combiningShapes = true;
+  const start = current;
+  try {
+    const made = await combineShown(
+      start,
+      stillThere(start, selection),
+      op,
+      false,
+    );
+    const edit = made
+      ? rebasedCombine(made, op, start, current ?? start)
+      : null;
+    const added = edit?.operations.at(-1);
+    if (added?.type === "add-object") {
+      selection = [added.object.id];
+    }
+    if (made && !edit) {
+      repaint();
+    }
+    await commit(edit);
+  } finally {
+    combiningShapes = false;
   }
-  await commit(edit);
 }
 
 // The check for the machine, in the status bar: its button counts what to fix, in the
@@ -13061,8 +13176,8 @@ function layeredStep(asked: Document, id: string, options: LayeredOptions) {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  void answerOf(asked, request).then((answer) =>
-    window.app.answerGeometry(id, answer),
+  void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
+    (answer) => window.app.answerGeometry(id, answer),
   );
 });
 /**
@@ -13199,14 +13314,26 @@ async function ppiStep(
   return ppiEdit(asked, id, src, engraved, made.method === "model");
 }
 
-/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
-async function answerOf(asked: Document, request: GeometryRequest) {
+/**
+ * The step that the chat asked for, computed with CanvasKit, as the inspector does it;
+ * `alive` hears that a long one is still at work.
+ */
+async function answerOf(
+  asked: Document,
+  request: GeometryRequest,
+  alive: () => void = () => {},
+) {
   let edit: Edit | null;
   if (request.kind === "combine") {
-    edit = booleanEdit(asked, request.ids, request.op, geometry);
+    edit = await combineShown(asked, request.ids, request.op, true, alive);
   } else if (request.kind === "contour") {
-    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
-      text("inspector.contourOf", { name }),
+    edit = offsetEdit(
+      asked,
+      request.ids,
+      request.distance,
+      tracing,
+      (name) => text("inspector.contourOf", { name }),
+      request.holes,
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
@@ -13321,6 +13448,14 @@ window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
       look ? lookOf(documentMaterial(asked)) : null,
       view,
     ),
+  );
+});
+
+// A WebP that came in, which the main process reads not, written again as the PNG or
+// the JPEG that it becomes, as Chromium reads it.
+window.app.onWebp(({ id, bytes, type }) => {
+  void webpAs(bytes, type, picturePage).then((answer) =>
+    window.app.answerWebp(id, answer),
   );
 });
 
@@ -13660,6 +13795,8 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
   menu.popover = "manual";
   const sample =
     chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
+  // The previews drawn, by their fonts, which a list filled again shows at once.
+  const drawn = new Map<string, string>();
   const fill = () => {
     menu.innerHTML = fontMenuHtml(
       {
@@ -13679,31 +13816,49 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
           }
           const place = entry.target as HTMLElement;
           watcher.unobserve(place);
-          void fontFor(place.dataset.preview as string).then((each) => {
+          const family = place.dataset.preview as string;
+          void fontFor(family).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
-            place.innerHTML = fontPreviewSvg(
+            const svg = fontPreviewSvg(
               d,
               d ? measure(d) : null,
-              isSingleLine(place.dataset.preview as string),
+              isSingleLine(family),
             );
+            drawn.set(family, svg);
+            // Into the list as it is now, which the fonts of this computer may have
+            // filled again meanwhile.
+            for (const shown of menu.querySelectorAll<HTMLElement>(
+              "[data-preview]",
+            )) {
+              if (shown.dataset.preview === family) {
+                shown.innerHTML = svg;
+              }
+            }
           });
         }
       },
       { root: menu },
     );
-    for (const place of menu.querySelectorAll("[data-preview]")) {
-      watcher.observe(place);
+    for (const place of menu.querySelectorAll<HTMLElement>("[data-preview]")) {
+      const svg = drawn.get(place.dataset.preview as string);
+      if (svg === undefined) {
+        watcher.observe(place);
+      } else {
+        place.innerHTML = svg;
+      }
     }
   };
   fill();
-  if (systemFamilies === null) {
-    void window.app.fonts().then((found) => {
-      systemFamilies = found.map((each) => each.family);
+  // The fonts of this computer, asked anew each time, as one may have come or gone.
+  void window.app.fonts().then((found) => {
+    const families = found.map((each) => each.family);
+    if (families.join("\n") !== systemFamilies?.join("\n")) {
+      systemFamilies = families;
       if (fontMenu === menu) {
         fill();
       }
-    });
-  }
+    }
+  });
   const box = button.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 328))}px`;
   menu.style.top = `${Math.min(box.bottom + 4, innerHeight - 200)}px`;

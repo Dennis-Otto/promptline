@@ -390,26 +390,31 @@ describe("how the parts of the 3D view move", () => {
     );
   });
 
-  it("pull the parts apart from the middle of the model, at most as far as the slider goes", () => {
-    const model = modelOf([{ id: "a" }]);
+  it("take the parts apart each the way that it comes off, at most as far as the slider goes", () => {
+    // A bottom with a wall standing on it, 100 mm long: half that, by the reach.
     const boxes = new Map([
-      ["a", { min: [0, 0, 0] as Vector, max: [10, 10, 10] as Vector }],
-      ["b", { min: [90, 40, 40] as Vector, max: [100, 60, 60] as Vector }],
+      ["a", { min: [0, 0, 0] as Vector, max: [100, 60, 3] as Vector }],
+      ["b", { min: [97, 0, 3] as Vector, max: [100, 60, 40] as Vector }],
     ]);
-    nearVector(apartOffsets(model, boxes, 0.5).get("a") ?? assert.fail(), [
-      -45 * APART * 0.5,
-      -45 * APART * 0.5,
-      -45 * APART * 0.5,
+    nearVector(apartOffsets(boxes, 0.5).get("a") ?? assert.fail(), [
+      0,
+      0,
+      -50 * APART * 0.5,
     ]);
-    nearVector(apartOffsets(model, boxes, 3).get("b") ?? assert.fail(), [
-      45 * APART,
+    nearVector(apartOffsets(boxes, 3).get("b") ?? assert.fail(), [
+      50 * APART,
       0,
       0,
     ]);
-    nearVector(
-      apartOffsets(model, boxes, -1).get("b") ?? assert.fail(),
-      [0, 0, 0],
-    );
+    nearVector(apartOffsets(boxes, -1).get("b") ?? assert.fail(), [0, 0, 0]);
+    // A part that the view adds to the boxes takes its way too: alone, up, by half its
+    // own longest side.
+    boxes.set("c", { min: [200, 0, 0] as Vector, max: [210, 10, 10] });
+    nearVector(apartOffsets(boxes, 1).get("c") ?? assert.fail(), [
+      0,
+      0,
+      5 * APART,
+    ]);
   });
 });
 

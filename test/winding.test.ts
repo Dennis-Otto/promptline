@@ -84,7 +84,7 @@ describe("the geometry of CanvasKit", () => {
     assert.equal(filled(island, 6, 6), false);
   });
 
-  it("unites a ring of the document with a square into one path that keeps the opening", () => {
+  it("unites a ring of the document with a square into one path that keeps the opening", async () => {
     const document = applyAll(createDocument(), [
       {
         type: "add-object",
@@ -108,7 +108,12 @@ describe("the geometry of CanvasKit", () => {
         object: square("tab", 15, -5, 10),
       },
     ]).document;
-    const edit = booleanEdit(document, ["ring", "tab"], "union", geometry);
+    const edit = await booleanEdit(
+      document,
+      ["ring", "tab"],
+      "union",
+      geometry,
+    );
     const added = edit?.operations.at(-1) as { object: { d: string } };
     assert.equal(filled(added.object.d, 10, 10), false);
     assert.equal(filled(added.object.d, 20, 0), true);

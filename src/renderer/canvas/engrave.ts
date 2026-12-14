@@ -659,10 +659,14 @@ export const TRACE_PER_MM = 5;
 
 /**
  * The outline of what a picture shows, on the artboard, as path data: traced from its
- * pixels at 5 per mm, at most 4 million of them; null where it shows nothing or
- * CanvasKit can't read it.
+ * pixels at 5 per mm, at most 4 million of them, its outer outline alone, or with its
+ * holes where asked; null where it shows nothing or CanvasKit can't read it.
  */
-export function pictureOutline(kit: Kit, picture: Picture): string | null {
+export function pictureOutline(
+  kit: Kit,
+  picture: Picture,
+  holes = false,
+): string | null {
   let width = Math.max(1, Math.round(picture.width * TRACE_PER_MM));
   let height = Math.max(1, Math.round(picture.height * TRACE_PER_MM));
   const shrink = Math.min(1, Math.sqrt(4_000_000 / (width * height)));
@@ -677,6 +681,7 @@ export function pictureOutline(kit: Kit, picture: Picture): string | null {
         picture.width,
         picture.height,
         picture.transform,
+        holes,
       )
     : null;
 }

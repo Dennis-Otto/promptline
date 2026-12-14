@@ -274,7 +274,9 @@ export function faceSvg(document: Document, face: FaceArea): string | null {
 
 /**
  * The marks that lie on no part: on no face that the laser worked on, and on no back
- * that a placed part takes from another plate. Each with its plate, counted from 0.
+ * that a placed part takes from another plate. Each with its plate, counted from 0. A
+ * print that lies on no part is a print of its own, as the O1 prints a sheet or the C1
+ * cuts round a sticker, not a mark gone astray.
  */
 export function looseMarks(
   document: Document,
@@ -296,6 +298,10 @@ export function looseMarks(
   return Array.from({ length: platesOf(document) }, (_, plate) => ({
     plate,
     ids: plateMarks(document, plate)
+      .filter(
+        ({ object, process }) =>
+          (object.process ?? process) !== "print-and-cut",
+      )
       .map(({ object }) => object.id)
       .filter((id) => !taken.has(id)),
   })).filter((each) => each.ids.length > 0);

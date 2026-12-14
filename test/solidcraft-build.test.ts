@@ -193,19 +193,28 @@ describe("a build in SolidCraft", () => {
     ]);
     assert.deepEqual(progress, ["1/3 Bottom", "2/3 Lid", "3/3 Front"]);
     assert.deepEqual(built.joints, []);
-    assert.deepEqual(built.views, [
-      { body: "Bottom", canvases: [] },
-      { body: "Lid", canvases: [] },
-      {
-        body: "Front",
-        canvases: [
-          "Front marks 1",
-          "Front marks 2",
-          "Front marks 3",
-          "Front marks 4",
-        ],
-      },
-    ]);
+    // The parts that SolidCraft built go apart their own ways; the one that it
+    // refused has none, as it has no placement there.
+    assert.deepEqual(
+      built.views.map((view) => view.apart !== undefined),
+      [true, false, true],
+    );
+    assert.deepEqual(
+      built.views.map(({ apart: _apart, ...view }) => view),
+      [
+        { body: "Bottom", canvases: [] },
+        { body: "Lid", canvases: [] },
+        {
+          body: "Front",
+          canvases: [
+            "Front marks 1",
+            "Front marks 2",
+            "Front marks 3",
+            "Front marks 4",
+          ],
+        },
+      ],
+    );
     // The outline of each part, and each picture that SolidCraft takes, as a file.
     assert.deepEqual(
       [...kept.written.keys()].map((file) => path.relative(FOLDER, file)),
@@ -362,6 +371,10 @@ describe("a build in SolidCraft", () => {
       built.views.map((view) => view.body),
       ["Bottom", "Front", "Lid"],
     );
+    // Each part goes apart in the view apart, the bottom in the middle too.
+    for (const view of built.views) {
+      assert.ok(Math.hypot(...(view.apart ?? [0, 0, 0])) > 0, view.body);
+    }
     // The parts that stay grounded, those that move free, then a joint each.
     const ground = fake.asked.find(
       (each) =>

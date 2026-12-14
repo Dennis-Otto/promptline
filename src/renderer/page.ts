@@ -466,6 +466,8 @@ export interface AppApi {
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
   answerGeometry(id: number, answer: GeometryAnswer): void;
+  /** Says that the page is still at work on a request of geometry, so that the main process waits on. */
+  geometryProgress(id: number): void;
   /** Calls the listener with each ask of the agent of the view of the window. */
   onAgentView(
     listener: (asked: WindowAsk & { readonly id: number }) => void,
@@ -476,6 +478,16 @@ export interface AppApi {
   onPicture(listener: (asked: AskedPicture) => void): void;
   /** Answers with the picture as PNG, or with why the page couldn't draw it. */
   answerPicture(id: number, answer: Uint8Array | string): void;
+  /** Calls the listener with each WebP that came in, which the page writes again as `type`, a PNG or a JPEG. */
+  onWebp(
+    listener: (asked: {
+      readonly id: number;
+      readonly bytes: Uint8Array;
+      readonly type: string;
+    }) => void,
+  ): void;
+  /** Answers with the picture written again, or with why the page couldn't read the WebP. */
+  answerWebp(id: number, answer: Uint8Array | string): void;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
     listener: (asked: {
@@ -1196,6 +1208,12 @@ export function nestLookText(
     return {
       title: text("nest.look.series"),
       detail: text("nest.look.names", { made: look.made, of: look.of }),
+    };
+  }
+  if (look.kind === "combining") {
+    return {
+      title: text("combine.look.title"),
+      detail: text("combine.look.pairs", { done: look.done, of: look.of }),
     };
   }
   const size = formatNumber(locale, look.size);

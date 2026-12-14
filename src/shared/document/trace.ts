@@ -3,8 +3,9 @@
  * (or, in a picture without clear pixels, that aren't white) as a mask, the edges
  * between them and the rest chained into closed loops, the steps of the pixels made
  * straight by Douglas and Peucker, and only the outer loops kept, as a sticker is cut
- * around its holes; an outline that is a circle becomes a true one. Plain functions
- * on pixels in RGBA, so that the tests run them without a page.
+ * around its holes, or its holes too where asked; an outline that is a circle becomes
+ * a true one. Plain functions on pixels in RGBA, so that the tests run them without a
+ * page.
  */
 
 import { circleSegments, roundOf } from "./arcs.ts";
@@ -266,9 +267,75 @@ export function pathOfLoops(
     .join(" ");
 }
 
+/** The least area in mm² on the artboard of a hole or a shape of an outline with holes; a smaller one is a speck and goes. */
+export const MIN_HOLE_AREA = 1;
+
 /**
- * The outer outlines of what a picture of pixels shows, as path data in mm for a
- * picture of a width and a height in mm; null where it shows nothing.
+ * The holes of what a picture shows: the pixels that are clear or white, where the
+ * edge of the picture can't reach them through more such pixels, side by side, such
+ * as the inside of an "a" that is clear, or that stayed white as the background was
+ * made clear from the edges inwards.
+ */
+export function holeMask(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const open = (at: number) =>
+    (rgba[at * 4 + 3] as number) < 128 ||
+    (rgba[at * 4] as number) +
+      (rgba[at * 4 + 1] as number) +
+      (rgba[at * 4 + 2] as number) >=
+      3 * 240;
+  // From each open pixel of the edge on to its open neighbours: what they reach is outside.
+  const outside = new Uint8Array(width * height);
+  const queue = new Int32Array(width * height);
+  let queued = 0;
+  const reach = (at: number) => {
+    if (outside[at] === 0 && open(at)) {
+      outside[at] = 1;
+      queue[queued] = at;
+      queued += 1;
+    }
+  };
+  for (let x = 0; x < width; x += 1) {
+    reach(x);
+    reach((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y += 1) {
+    reach(y * width);
+    reach(y * width + width - 1);
+  }
+  for (let next = 0; next < queued; next += 1) {
+    const at = queue[next] as number;
+    const x = at % width;
+    if (x > 0) {
+      reach(at - 1);
+    }
+    if (x < width - 1) {
+      reach(at + 1);
+    }
+    if (at >= width) {
+      reach(at - width);
+    }
+    if (at < (height - 1) * width) {
+      reach(at + width);
+    }
+  }
+  const holes = new Uint8Array(width * height);
+  for (let at = 0; at < width * height; at += 1) {
+    holes[at] = outside[at] === 0 && open(at) ? 1 : 0;
+  }
+  return holes;
+}
+
+/**
+ * The outlines of what a picture of pixels shows, as path data in mm for a picture of
+ * a width and a height in mm; null where it shows nothing. The outer ones alone, as a
+ * sticker is cut around its holes; with holes, its holes too, as holeMask finds them,
+ * each turning the other way. Specks of less than MIN_HOLE_AREA are left out, holes
+ * and shapes alike, where a larger outline stays: a cut around one would only burn a
+ * dot, and the smoothed edge of a picture can leave such specks beside it.
  */
 export function traceOutline(
   rgba: Uint8Array,
@@ -277,10 +344,26 @@ export function traceOutline(
   widthMm: number,
   heightMm: number,
   transform: Matrix = [1, 0, 0, 1, 0, 0],
+  holes = false,
 ): string | null {
-  const loops = loopsOf(maskOf(rgba, width, height), width, height).filter(
-    (loop) => turning(loop) > 0,
+  const shows = maskOf(rgba, width, height);
+  if (holes) {
+    const inside = holeMask(rgba, width, height);
+    for (let at = 0; at < width * height; at += 1) {
+      shows[at] = inside[at] === 1 ? 0 : (shows[at] as number);
+    }
+  }
+  const traced = loopsOf(shows, width, height).filter(
+    (loop) => holes || turning(loop) > 0,
   );
+  // The area of a pixel on the artboard, in mm²; turning counts twice the area.
+  const [a, b, c, d] = transform;
+  const pixel =
+    (widthMm / width) * (heightMm / height) * Math.abs(a * d - b * c);
+  const large = traced.filter(
+    (loop) => (Math.abs(turning(loop)) / 2) * pixel >= MIN_HOLE_AREA,
+  );
+  const loops = large.length > 0 ? large : traced;
   return loops.length === 0
     ? null
     : pathOfLoops(loops, width, height, widthMm, heightMm, transform);

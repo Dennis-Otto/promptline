@@ -14,10 +14,10 @@ export const LIVE_GRID = { columns: 32, rows: 16 } as const;
 
 /**
  * The place of a camera's live picture: its frame on the bed, a size in mm whose corner
- * lies at a point from the laser's origin, at a depth z in the camera's frame. The
- * overview camera's frame is its calibration's; the close camera's sensor lies on its
- * side, so its frame runs across the bed, its x along the bed's y backwards, as its
- * photo is turned a quarter to the bed.
+ * lies at a point from the laser's origin, at a depth z in the camera's frame, as its
+ * calibration lays it. The close camera's sensor lies on its side, and its calibration
+ * describes its picture turned a quarter to the left (cameraOf, turned): a pixel of the
+ * turned picture lies on the video turned back.
  */
 export function livePlace(
   camera: Camera,
@@ -33,13 +33,16 @@ export function livePlace(
     for (let column = 0; column <= grid.columns; column += 1) {
       const x = (column / grid.columns) * size.width;
       const y = (row / grid.rows) * size.height;
-      // In the camera's frame: the same point, or turned back a quarter.
-      const [fx, fy] = kind === "far" ? [x, y] : [size.height - y, x];
-      const [u, v] = pixelOf(camera, fx, fy, z);
+      const [u, v] = pixelOf(camera, x, y, z);
+      const { width, height } = camera.photo;
       points.push(round(x), round(y));
       uv.push(
-        round((u + 0.5) / camera.photo.width, 5),
-        round((v + 0.5) / camera.photo.height, 5),
+        ...(kind === "far"
+          ? [round((u + 0.5) / width, 5), round((v + 0.5) / height, 5)]
+          : [
+              round((height - 0.5 - v) / height, 5),
+              round((u + 0.5) / width, 5),
+            ]),
       );
     }
   }

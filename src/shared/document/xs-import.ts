@@ -2,8 +2,9 @@
  * A project of xTool Studio, a file .xs, read into a document of Promptline: the
  * objects of its canvas in mm, each where xTool Studio draws it, the paths, lines,
  * rectangles, circles, pictures and the outlines of its texts; a layer for each process
- * with the power, the speed and the passes that the project gives it; its groups; and
- * the working area of its machine. What it can't read, it names. The reverse of
+ * with the power, the speed and the passes that the project gives it; its groups, and
+ * each component as a group of its parts; and the working area of its machine. What
+ * it can't read, it names, such as the models of a canvas in 3D. The reverse of
  * documentXs, as far as xTool Studio writes what Promptline knows. Plain functions,
  * for the main process and the tests.
  */
@@ -36,6 +37,7 @@ import {
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { transformedPath } from "./path-data.ts";
+import { multiply } from "./transform.ts";
 import { evenOdd } from "./winding.ts";
 import { type XsMachine, xsMachineFrom } from "./xs.ts";
 
@@ -88,7 +90,10 @@ export const MAX_XS = 100 * 1024 * 1024;
 /** A project of xTool Studio as a document of Promptline. */
 export interface XsRead {
   readonly document: Document;
-  /** What it left out, each kind of object once, such as "2 × STAR". */
+  /**
+   * What it left out, each kind of object once, such as "2 × STAR" or "MODEL_3D", a
+   * text by its first line and a component by its name.
+   */
   readonly skipped: readonly string[];
 }
 
@@ -134,20 +139,58 @@ function unzipped(bytes: Uint8Array): Record<string, Uint8Array> {
   }
 }
 
-/** A file of JSON of the project; null where it has none, a DocumentError where it is broken. */
-function read(files: Record<string, Uint8Array>, name: string): Json | null {
+/** What a file of JSON of the project holds; undefined where it has none, a DocumentError where it is broken. */
+function parsed(files: Record<string, Uint8Array>, name: string): unknown {
   const data = files[name];
   if (!data) {
-    return null;
+    return undefined;
   }
   try {
-    return record(JSON.parse(strFromU8(data)));
+    return JSON.parse(strFromU8(data));
   } catch {
     throw new DocumentError(
       `The project of xTool Studio has a broken file ${name}.`,
     );
   }
 }
+
+/** A file of JSON of the project as an object; null where it has none, a DocumentError where it is broken. */
+function read(files: Record<string, Uint8Array>, name: string): Json | null {
+  const value = parsed(files, name);
+  return value === undefined ? null : record(value);
+}
+
+/** The bytes of a picture of a data URL in base64; null for anything else. */
+export function pictureBytes(url: unknown): Uint8Array | null {
+  const data = /^data:image\/[^;,]+;base64,(.*)$/s.exec(String(url))?.[1];
+  if (data === undefined) {
+    return null;
+  }
+  try {
+    return Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The displays that make up a component of xTool Studio, from one of its fields, such
+ * as childrenJSON: its own, or those in the file that the field …Ref names, where
+ * xTool Studio keeps a long list apart.
+ */
+function partsOf(
+  files: Record<string, Uint8Array>,
+  component: Json,
+  field: "childrenJSON" | "flattenDisplayJSON",
+): readonly unknown[] {
+  const own = list(component[field]);
+  return own.length > 0
+    ? own
+    : list(parsed(files, String(component[`${field}Ref`])));
+}
+
+/** A display of a canvas in 3D, such as a model, which a drawing in the plane can't hold. */
+const IN_3D = /_3D$/;
 
 /**
  * Where a display of xTool Studio lies: its transform, or the one that its place, its
@@ -347,8 +390,24 @@ interface Read {
   readonly laser: Laser | undefined;
   /** The module of the X1 that runs it where the project names another than the CO2. */
   readonly module: LaserModule | undefined;
-  /** The group of xTool Studio that it belongs to, by its tag. */
+  /** The group of xTool Studio, or the component, that it belongs to, by its key. */
   readonly tag: string | undefined;
+}
+
+/**
+ * What the parts of a component of xTool Studio take over from it: where they lie,
+ * relative to it, its group, the settings of its id and the layer of the outermost
+ * component, which xTool Studio processes them on.
+ */
+interface Holder {
+  /** The matrix that places the parts on the canvas; none at the top of the canvas. */
+  readonly frame?: Matrix | undefined;
+  /** The key of the group that the parts go into. */
+  readonly group?: string;
+  /** The ids of the components around a part, the innermost first. */
+  readonly ids: readonly string[];
+  /** The outermost component. */
+  readonly over?: Json;
 }
 
 /**
@@ -453,34 +512,110 @@ export function readXsFiles(
   const { settings, ignored } = settingsOf(files, device, canvasId);
   // xTool Studio's canvas of the X1 begins where its overview camera's frame does.
   const [ox, oy] = machine?.machine === "x1" ? X1_ORIGIN : [0, 0];
-  const placed = (display: Json): Matrix => {
-    const [a, b, c, d, e, f] = xsMatrix(display);
+  // Where a display lies on the canvas of xTool Studio, a part of a component by its frame.
+  const onCanvas = (display: Json, frame: Matrix | undefined): Matrix =>
+    frame ? multiply(frame, xsMatrix(display)) : xsMatrix(display);
+  const placed = (display: Json, frame: Matrix | undefined): Matrix => {
+    const [a, b, c, d, e, f] = onCanvas(display, frame);
     return [a, b, c, d, e - ox, f - oy];
   };
-  const groups = new Set(Object.keys(record(canvas.groupData)));
+  // The groups of xTool Studio by their tags, and the components, each with its name.
+  const groupNames = new Map(
+    Object.entries(record(canvas.groupData)).map(([tag, data]) => [
+      tag,
+      text(record(data).groupName),
+    ]),
+  );
+  const groups = new Set(groupNames.keys());
   const reads: Read[] = [];
   const skipped: string[] = [];
-  const take = (display: Json) => {
+  const take = (display: Json, holder: Holder) => {
     const kind = String(display.type);
-    const made = objectOf(display, placed(display), files, placed);
+    // The outermost group, as its tags go from the inside out; a part that of its component.
+    const tag =
+      holder.group ??
+      [
+        ...list(display.groupTags).map(String).reverse(),
+        String(display.groupTag),
+      ].find((each) => groups.has(each));
+    if (kind === "COMPONENT") {
+      // Its parts, relative to it, or as they lie where it is relative to the same.
+      const own = partsOf(files, display, "childrenJSON");
+      const parts =
+        own.length > 0 ? own : partsOf(files, display, "flattenDisplayJSON");
+      if (parts.length > 0) {
+        const group = tag ?? `COMPONENT ${groupNames.size + 1}`;
+        if (!tag) {
+          groupNames.set(group, text(display.name));
+        }
+        const inner: Holder = {
+          frame:
+            own.length > 0 ? onCanvas(display, holder.frame) : holder.frame,
+          group,
+          ids: [String(display.id), ...holder.ids],
+          over: holder.over ?? display,
+        };
+        for (const part of parts) {
+          take(whole(record(part)), inner);
+        }
+        return;
+      }
+    }
+    if (IN_3D.test(kind)) {
+      skipped.push(kind);
+      return;
+    }
+    const matrix = placed(display, holder.frame);
+    const over = holder.over;
+    let shown = display;
+    if (over) {
+      // xTool Studio gives the size of a part in the scale of its component, which
+      // processes it on its layer, its data on top of the part's own.
+      const [a, b, c, d] = matrix;
+      const [oa, ob, oc, od] = xsMatrix(display);
+      shown = {
+        processingType: over.processingType,
+        ...display,
+        width: (number(display.width) * Math.hypot(a, b)) / Math.hypot(oa, ob),
+        height:
+          (number(display.height) * Math.hypot(c, d)) / Math.hypot(oc, od),
+        layerColor: over.layerColor ?? display.layerColor,
+        customData: {
+          ...record(display.customData),
+          ...record(over.customData),
+        },
+      };
+    }
+    const made = objectOf(shown, matrix, files, (each) =>
+      placed(each, holder.frame),
+    );
     if (made === "children") {
       for (const child of list(display.children)) {
-        take(record(child));
+        take(record(child), holder);
       }
       return;
     }
     if (!(made && valid(made))) {
-      const words = kind === "TEXT" ? text(display.text) : undefined;
-      skipped.push(words ? `TEXT "${words.split("\n")[0]}"` : kind);
+      const words =
+        kind === "TEXT"
+          ? text(display.text)
+          : kind === "COMPONENT"
+            ? text(display.name)
+            : undefined;
+      skipped.push(words ? `${kind} "${words.split("\n")[0]}"` : kind);
       return;
     }
     const id = String(display.id);
-    const setting = settings.get(id);
+    // The settings of a part, or else those of the components around it.
+    const ids = [id, ...holder.ids];
+    const setting = ids
+      .map((each) => settings.get(each))
+      .find((each) => each !== undefined);
     const type =
-      text(record(display.customData).processingType) ??
+      text(record(shown.customData).processingType) ??
       setting?.type ??
-      text(display.processingType);
-    let process: Process = ignored.has(id)
+      text(shown.processingType);
+    let process: Process = ids.some((each) => ignored.has(each))
       ? "none"
       : (XS_PROCESSES[type ?? ""] ?? "none");
     // A picture is engraved in raster wherever it is engraved.
@@ -499,18 +634,14 @@ export function readXsFiles(
           : laserOf(setting?.values ?? {}, process, module),
       module:
         process !== "none" && module !== DEFAULT_MODULE ? module : undefined,
-      // The outermost group, as its tags go from the inside out.
-      tag: [
-        ...list(display.groupTags).map(String).reverse(),
-        String(display.groupTag),
-      ].find((tag) => groups.has(tag)),
+      tag,
     });
   };
   for (const display of displays) {
-    take(display);
+    take(display, { ids: [] });
   }
   return {
-    document: documentOf(reads, canvas, machine, names, data),
+    document: documentOf(reads, groupNames, machine, names, data),
     skipped: [...new Set(skipped)].map((kind) => {
       const count = skipped.filter((each) => each === kind).length;
       return count > 1 ? `${count} × ${kind}` : kind;
@@ -520,8 +651,9 @@ export function readXsFiles(
 
 /**
  * The object of Promptline that a display becomes, without its id: a path, a
- * rectangle, an ellipse or a picture, at `matrix`; "children" for a display that only
- * holds others, null for one that it can't read.
+ * rectangle, an ellipse or a picture, at `matrix`, the letters of a text each where
+ * `placed` puts it; "children" for a display that only holds others, null for one that
+ * it can't read.
  */
 function objectOf(
   display: Json,
@@ -567,7 +699,9 @@ function objectOf(
       : null;
   }
   if (kind === "BITMAP") {
-    const bytes = files[String(display.resourcePath)];
+    // From its file, or from its data, as the parts of a component keep it.
+    const bytes =
+      files[String(display.resourcePath)] ?? pictureBytes(display.base64);
     const size = bytes ? pictureSize(bytes) : null;
     const [a, b, c, d, e, f] = matrix;
     const [kx, ky] = [Math.hypot(a, b), Math.hypot(c, d)];
@@ -654,7 +788,8 @@ function objectOf(
  */
 function documentOf(
   reads: readonly Read[],
-  canvas: Json,
+  // The name of each group by its key, where it has one.
+  groupNames: ReadonlyMap<string, string | undefined>,
   machine: XsMachine | undefined,
   names: XsNames,
   // The data of the mode of the canvas, with the frame round a cup.
@@ -670,7 +805,6 @@ function documentOf(
   }[] = [];
   const groupIds = new Map<string, Id>();
   const groups: Record<Id, Group> = {};
-  const groupData = record(canvas.groupData);
   const counts = new Map<string, number>();
   const next = (prefix: string) => {
     const count = (counts.get(prefix) ?? 0) + 1;
@@ -699,9 +833,7 @@ function documentOf(
         groupIds.set(tag, group);
         groups[group] = {
           id: group,
-          name:
-            text(record(groupData[tag]).groupName) ??
-            `${names.group} ${groupIds.size}`,
+          name: groupNames.get(tag) ?? `${names.group} ${groupIds.size}`,
         };
       }
     }

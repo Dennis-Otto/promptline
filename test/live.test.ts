@@ -183,19 +183,23 @@ describe("where the live picture lies on the bed", () => {
     assert.ok(Math.abs((place.uv.at(-1) as number) - (v + 0.5) / 360) < 1e-5);
   });
 
-  it("lays the close camera's picture across the bed, turned a quarter", () => {
-    const size = { width: 150, height: 130 };
-    const place = livePlace(CAMERA, "near", [40, 50], size, 0, {
+  it("lays the close camera's picture as its calibration lays it, on the video turned back a quarter", () => {
+    // The camera describes the picture turned a quarter to the left, 640 × 360: the
+    // video itself is 360 wide and 640 tall.
+    const size = { width: 130, height: 150 };
+    const place = livePlace(CAMERA, "near", [40, 50], size, 7, {
       columns: 2,
       rows: 1,
     });
     assert.deepEqual(
       place.points,
-      [0, 0, 75, 0, 150, 0, 0, 130, 75, 130, 150, 130],
+      [0, 0, 65, 0, 130, 0, 0, 150, 65, 150, 130, 150],
     );
-    // The bed's top left is the camera frame's top right: x along the bed's y, backwards.
-    const [u, v] = pixelOf(CAMERA, 130, 0, 0);
-    assert.ok(Math.abs((place.uv[0] as number) - (u + 0.5) / 640) < 1e-5);
-    assert.ok(Math.abs((place.uv[1] as number) - (v + 0.5) / 360) < 1e-5);
+    // The turned picture's top is the video's right edge, its left the video's top.
+    const [u, v] = pixelOf(CAMERA, 130, 150, 7);
+    assert.ok(
+      Math.abs((place.uv.at(-2) as number) - (360 - 0.5 - v) / 360) < 1e-5,
+    );
+    assert.ok(Math.abs((place.uv.at(-1) as number) - (u + 0.5) / 640) < 1e-5);
   });
 });
