@@ -31,6 +31,7 @@ const REVIEWED: readonly FindingKind[] = [
   "pin-tight",
   "pin-loose",
   "tiny",
+  "off-blank",
 ];
 
 /** The most places of a kind that the message names; the rest it counts. */
@@ -99,6 +100,8 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     `are a hole and the part through it, which fills only ${problem.size} % of the hole: it turns loose or doesn't grip`,
   tiny: () =>
     "is a part smaller than 0.5 mm, which the laser doesn't cut cleanly",
+  "off-blank": () =>
+    "lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over",
 };
 
 /** The message that gives the agent the problems of its turn back. */

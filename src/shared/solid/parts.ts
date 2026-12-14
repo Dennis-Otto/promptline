@@ -26,7 +26,7 @@ import {
   toPathData,
   transformedPath,
 } from "../document/path-data.ts";
-import { plateObjects } from "../document/plate-of.ts";
+import { plateObjects } from "../document/plate-objects.ts";
 import {
   type Bounds,
   boundsOf,

@@ -5719,6 +5719,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await laserModulesSteps(page);
+  await plateMachinesSteps(page);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
@@ -8820,6 +8821,232 @@ async function laserModulesSteps(page) {
     after === before.json,
     "Undo didn't bring the drawing back from the laser modules.",
   );
+}
+
+/**
+ * A plate on a machine of its own, and a plate on both sides, as the user makes them
+ * in the inspector and as the agent makes them with its tools. The second plate goes
+ * to the O1 and back to the X1 of the artboard; the first is engraved on both sides,
+ * its back's plate shown, turned upside down, found by a frame, and one side again.
+ * The agent does the same, and set_laser_modules names a layer whose module xTool
+ * Studio recommends nothing for. The drawing is as it was after.
+ */
+async function plateMachinesSteps(page) {
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const id = shown.layers[0].id;
+    const refused = await window.app.edit("Two plates", [
+      ...Object.keys(shown.objects).map((each) => ({
+        type: "remove-object",
+        id: each,
+      })),
+      ...(shown.bed ? [{ type: "set-bed", bed: null }] : []),
+      {
+        type: "set-artboard",
+        artboard: { width: 615, height: 320, machine: "x1" },
+      },
+      { type: "update-layer", id, patch: { process: "cut", visible: true } },
+      {
+        type: "set-material",
+        material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+      },
+      {
+        type: "add-object",
+        layer: id,
+        index: 0,
+        object: {
+          id: "two-sided",
+          kind: "rect",
+          name: "Two sided",
+          transform: [1, 0, 0, 1, 40, 30],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 60,
+          height: 40,
+          cornerRadius: 0,
+        },
+      },
+      { type: "set-plates", plates: 2 },
+    ]);
+    return { refused, steps: (await window.app.history()).done.length };
+  });
+  expect(!before.refused, `The two plates were refused: ${before.refused}.`);
+  const documentOf = () => page.evaluate(() => window.app.document());
+  const waitFor = (test, what) =>
+    page.waitForFunction(test, null, { timeout: 10_000 }).catch(async () => {
+      throw new Error(
+        `${what}: ${JSON.stringify(await documentOf()).slice(0, 600)}`,
+      );
+    });
+  // The second plate shown, with nothing selected, the inspector offers its machines.
+  await page.click('#plate-bar [data-plate="1"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="1"][aria-pressed="true"]',
+  );
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="plate-machine:x1"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.click('#panel-inspector [data-act="plate-machine:o1"]');
+  await waitFor(
+    async () =>
+      (await window.app.document()).plateMachines?.[1] === "o1" &&
+      /O1/.test(
+        document.querySelector('#plate-bar [data-plate="1"] span')
+          ?.textContent ?? "",
+      ),
+    "The second plate didn't go to the O1",
+  );
+  const onO1 = await page.evaluate(() => ({
+    head: document.querySelector("#panel-inspector .inspect-head span")
+      ?.textContent,
+    back: document.querySelector('#panel-inspector [data-act="plate-back"]'),
+  }));
+  expect(
+    /330 × 420 mm · xTool O1/.test(onO1.head ?? "") && onO1.back === null,
+    `The O1's plate shows ${JSON.stringify(onO1)} in the inspector.`,
+  );
+  // Like Plate 1 again: the artboard's machine.
+  await page.click('#panel-inspector [data-act="plate-machine:"]');
+  await waitFor(
+    async () =>
+      ((await window.app.document()).plateMachines ?? []).every(
+        (machine) => machine === "",
+      ),
+    "The second plate didn't go back to the artboard's machine",
+  );
+  // The first plate on both sides: its back's plate comes after it and shows.
+  await page.click('#plate-bar [data-plate="0"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="0"][aria-pressed="true"]',
+  );
+  await page.click('#panel-inspector [data-act="plate-back"]');
+  await waitFor(async () => {
+    const shown = await window.app.document();
+    return (
+      shown.plates === 3 &&
+      shown.plateBacks?.[0]?.plate === 0 &&
+      (await window.app.plate()) === 1
+    );
+  }, "Both sides of the first plate didn't come");
+  const sides = await page.evaluate(() => ({
+    bar: [...document.querySelectorAll("#plate-bar .plate span")].map(
+      (each) => each.textContent,
+    ),
+    tags: [...document.querySelectorAll("#plate-tags .plate-tag")].map(
+      (each) => each.textContent,
+    ),
+    head: document.querySelector("#panel-inspector .inspect-head span")
+      ?.textContent,
+  }));
+  expect(
+    /front|Vorderseite/.test(sides.bar[0] ?? "") &&
+      /back|Rückseite/.test(sides.bar[1] ?? "") &&
+      /front|Vorderseite/.test(sides.tags[0] ?? "") &&
+      /back of plate 1|Rückseite von Platte 1/.test(sides.head ?? ""),
+    `The two sides show as ${JSON.stringify(sides)}.`,
+  );
+  await page.click('#panel-inspector [data-act="plate-flip:upside-down"]');
+  await waitFor(
+    async () =>
+      (await window.app.document()).plateBacks?.[0]?.flip === "upside-down",
+    "The blank didn't turn upside down",
+  );
+  await page.waitForSelector('#panel-inspector [data-act="plate-align:frame"]');
+  await page.click('#panel-inspector [data-act="plate-align:frame"]');
+  await waitFor(
+    async () =>
+      (await window.app.document()).plateBacks?.[0]?.align === "frame",
+    "The blank isn't found by a frame",
+  );
+  // The front makes the frame last, the back cuts the part turned over: the check
+  // finds no engraving off the blank.
+  await page.click('#panel-inspector [data-act="plate-one-side"]');
+  await waitFor(async () => {
+    const shown = await window.app.document();
+    return shown.plates === 2 && shown.plateBacks === undefined;
+  }, "One side only kept the back");
+  // The agent does the same with its tools, and is refused where the window offers no
+  // button.
+  const client = await mcpClient(page, "e2e-plate-machines");
+  if (!client) {
+    console.log(
+      "The agent's plates of their own machines go untested here: another Promptline holds the port.",
+    );
+  } else {
+    const machine = await callTool(client, "set_plate_machine", {
+      plate: 2,
+      machine: "o1",
+    });
+    const listed = await callTool(client, "list_plates");
+    expect(
+      machine.changed === true &&
+        listed.plates[1].machine === "o1" &&
+        listed.plates[1].own === true &&
+        listed.plates[1].width === 330,
+      `set_plate_machine made ${JSON.stringify({ machine, listed })}.`,
+    );
+    const refused = await client.callTool({
+      name: "set_plate_back",
+      arguments: { plate: 2 },
+    });
+    expect(
+      refused.isError === true,
+      "set_plate_back turned over a plate on the O1.",
+    );
+    await callTool(client, "set_plate_machine", { plate: 2, machine: "" });
+    const back = await callTool(client, "set_plate_back", {
+      plate: 1,
+      flip: "sideways",
+      align: "jig",
+    });
+    expect(
+      back.front === 1 &&
+        back.back === 2 &&
+        back.blank !== null &&
+        back.turnedParts.length === 1,
+      `set_plate_back made ${JSON.stringify(back)}.`,
+    );
+    await page.waitForFunction(
+      () =>
+        /back|Rückseite/.test(
+          document.querySelector('#plate-bar [data-plate="1"] span')
+            ?.textContent ?? "",
+        ),
+      null,
+      { timeout: 5_000 },
+    );
+    const sided = await callTool(client, "list_plates");
+    expect(
+      sided.plates[0].side === "front" && sided.plates[1].side === "back",
+      `list_plates lists ${JSON.stringify(sided.plates)}.`,
+    );
+    await callTool(client, "set_plate_back", { plate: 1, remove: true });
+    // The fiber on plywood: xTool Studio recommends nothing for it.
+    const modules = await callTool(client, "set_laser_modules", {
+      cut: "30@red",
+    });
+    expect(
+      modules.unsuited.length >= 1,
+      `set_laser_modules named ${JSON.stringify(modules)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.evaluate(() => window.app.setSettings({ cutModule: "55@co2" }));
+    await client.close();
+  }
+  // Back to the drawing before the plates.
+  const back = await page.evaluate(async (steps) => {
+    for (
+      let left = (await window.app.history()).done.length - (steps - 1);
+      left > 0;
+      left -= 1
+    ) {
+      await window.app.undo();
+    }
+    return (await window.app.document()).plates ?? 1;
+  }, before.steps);
+  expect(back === 1, `Undo left ${back} plates.`);
 }
 
 /**
@@ -14300,6 +14527,40 @@ async function sizesSteps(page, app) {
     `The cards of the guides read ${JSON.stringify(dated)}.`,
   );
   await guideEditSteps(page, call, guide);
+  // Engraved on both sides, the bauble's guide starts with the step that turns its
+  // blank over, with a picture of its own; one side again, the drawing is as it was.
+  const plain = await page.evaluate(async () =>
+    JSON.stringify(await window.app.document()),
+  );
+  const turning = await call("set_plate_back", { plate: 1 });
+  expect(
+    turning.back === 2 && turning.blank !== null,
+    `set_plate_back on the bauble made ${JSON.stringify(turning)}.`,
+  );
+  const turned = await call("make_assembly_guide", {
+    title: "Kugel beidseitig",
+    language: "de",
+    steps: [
+      {
+        text: "Häng die Kugel auf.",
+        pictures: [path.join(path.dirname(sent), "Kugel-Haken.png")],
+      },
+    ],
+  });
+  expect(
+    turned.turns === 1 && turned.steps === 2,
+    `The guide of the bauble on both sides made ${JSON.stringify(turned)}.`,
+  );
+  await call("set_plate_back", { plate: 1, remove: true });
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  const plainAgain = await page.evaluate(async () =>
+    JSON.stringify(await window.app.document()),
+  );
+  expect(
+    plainAgain === plain,
+    "Undo didn't bring the bauble back from both sides.",
+  );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>

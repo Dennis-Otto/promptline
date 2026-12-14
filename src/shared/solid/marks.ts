@@ -17,11 +17,11 @@ import {
   type Id,
   type Picture,
   type Process,
-  plateCorner,
+  plateCornerOf,
   platesOf,
 } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
-import { plateObjects } from "../document/plate-of.ts";
+import { plateObjects } from "../document/plate-objects.ts";
 import type { Bounds } from "../document/region.ts";
 import { elementOf, gradientElement, svgNumber } from "../document/svg.ts";
 import type { SolidPart } from "./parts.ts";
@@ -106,7 +106,7 @@ export function backArea(
   part: SolidPart,
   back: BackSide,
 ): FaceArea {
-  const [left, top] = plateCorner(document.artboard, back.plate).map(
+  const [left, top] = plateCornerOf(document, back.plate).map(
     (edge, axis) => edge + (back.at[axis] as number),
   ) as [number, number];
   return {

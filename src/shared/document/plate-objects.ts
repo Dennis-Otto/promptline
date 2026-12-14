@@ -1,7 +1,7 @@
 /**
- * Which plate an object lies on, and the objects of a plate: by the middle of the box of
- * each, as plateCorner lays the plates out. Apart from the rest of the plates, so that
- * the check and the parts in 3D count them without the edits of the plates.
+ * Where the objects of a drawing lie among its plates, as plain functions that need
+ * only the model and the boxes of the objects, so that the plates, their sides and the
+ * check take them without importing each other.
  */
 import { boxOf } from "./check.ts";
 import { type Document, type Id, plateAt } from "./model.ts";

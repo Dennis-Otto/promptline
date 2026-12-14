@@ -1,0 +1,3 @@
+### Features
+
+- **The X1 and the O1 in one project.** Each plate can be made on a machine of its own: the X1, the C1, or the O1 on its large or small board. Show a plate and choose its machine in the inspector, or in the sheet *xTool devices*, or ask the chat (`set_plate_machine`). The plate takes the working area of its machine, and its check, processes, nesting and file for xTool Studio go by it, so a box of wood on the X1 and its printed lid on the O1 check cleanly in one project. The bar of the plates names each plate's machine where they differ. Projects of before keep one machine for every plate.
