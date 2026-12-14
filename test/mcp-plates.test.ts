@@ -429,7 +429,7 @@ describe("plates from the chat", () => {
       openInXtool: async (plate, ids) => {
         opened.push(plate);
         parts.push(ids);
-        return true;
+        return { tab: `Plate ${plate + 1}` };
       },
       saveXtool: async () => 2,
     });
@@ -442,11 +442,13 @@ describe("plates from the chat", () => {
       opened: true,
       plate: 1,
       plates: 2,
+      tab: "Plate 1",
     });
     assert.deepEqual(await call("open_in_xtool", { plate: 2 }), {
       opened: true,
       plate: 2,
       plates: 2,
+      tab: "Plate 2",
     });
     assert.deepEqual(opened, [0, 1]);
     await assert.rejects(
@@ -459,10 +461,11 @@ describe("plates from the chat", () => {
       plate: 2,
       plates: 2,
       objects: 1,
+      tab: "Plate 2",
     });
     assert.deepEqual(
       await call("open_in_xtool", { ids: ["s0", "s1"], plate: 1 }),
-      { opened: true, plate: 1, plates: 2, objects: 2 },
+      { opened: true, plate: 1, plates: 2, objects: 2, tab: "Plate 1" },
     );
     assert.deepEqual(parts.slice(2), [["s4"], ["s0", "s1"]]);
     await assert.rejects(
@@ -665,7 +668,11 @@ describe("the plate that the window shows, from the chat", () => {
     const { call, shows } = threePlates({
       openInXtool: async (plate) => {
         opened.push(plate);
-        return true;
+        return opened.length === 1
+          ? { tab: "Box" }
+          : opened.length === 2
+            ? { tab: "Box (2)", earlier: "Box" }
+            : null;
       },
     });
     await call("show_plate", { plate: "Oak" });
@@ -673,14 +680,24 @@ describe("the plate that the window shows, from the chat", () => {
       opened: true,
       plate: 2,
       plates: 3,
+      tab: "Box",
     });
+    // A new state in a new tab of xTool Studio, which the agent tells the user once.
     assert.deepEqual(await call("open_in_xtool", { plate: 3 }), {
       opened: true,
       plate: 3,
       plates: 3,
+      tab: "Box (2)",
+      note: 'xTool Studio only brings the tab of a file that it has open to the front, as it was, so this state went into a new file, which opened in a new tab, "Box (2)". Tell the user once that the new state is in the tab "Box (2)", and that they may close the tab "Box" with the state before, where it is still open.',
     });
-    assert.deepEqual(opened, [1, 2]);
-    assert.deepEqual(shows, [1, 1, 2]);
+    // Nothing opened, such as where the user cancelled the save.
+    assert.deepEqual(await call("open_in_xtool"), {
+      opened: false,
+      plate: 3,
+      plates: 3,
+    });
+    assert.deepEqual(opened, [1, 2, 2]);
+    assert.deepEqual(shows, [1, 1, 2, 2]);
   });
 
   it("looks at the plate shown where render_preview names no place", async () => {

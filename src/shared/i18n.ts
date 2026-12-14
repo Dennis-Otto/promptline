@@ -2469,6 +2469,8 @@ const EN = {
   "laser.problemFailed": "Promptline couldn't finish this: {message}",
   "laser.problemTransfer": "The picture didn't arrive whole. Try again.",
   "xtool.notOpened": "The drawing couldn't be opened in xTool Studio.",
+  "xtool.newTab":
+    "xTool Studio shows the new state in a new tab, “{tab}”. You may close the tab “{earlier}” with the state before, if it is still open.",
   "xtool.left": "xTool Studio got all but {count} object(s).",
   "xtool.leftWhy":
     "Pictures don't go to xTool Studio yet: {names}. Export them as PNG and import them there.",
@@ -5533,6 +5535,8 @@ const DE: Record<MessageKey, string> = {
     "Das Bild kam nicht vollständig an. Versuch es noch einmal.",
   "xtool.notOpened":
     "Die Zeichnung konnte nicht in xTool Studio geöffnet werden.",
+  "xtool.newTab":
+    "xTool Studio zeigt den neuen Stand in einem neuen Tab, „{tab}“. Den Tab „{earlier}“ mit dem alten Stand kannst du schließen, falls er noch offen ist.",
   "xtool.left": "xTool Studio hat alles bis auf {count} Objekt(e) bekommen.",
   "xtool.leftWhy":
     "Bilder gehen noch nicht an xTool Studio: {names}. Exportiere sie als PNG und importiere sie dort.",

@@ -740,11 +740,15 @@ export interface Workspace {
     | undefined;
   /**
    * Opens a plate of the drawing, counted from 0, in xTool Studio, as the menu File
-   * does, or those objects of it alone; whether it opened. Without it, the client
-   * opens nothing.
+   * does, or those objects of it alone: the tab of xTool Studio that shows it, and the
+   * tab of the state before where this state went into a new tab; null where nothing
+   * opened. Without it, the client opens nothing.
    */
   readonly openInXtool?:
-    | ((plate: number, ids?: readonly string[]) => Promise<boolean>)
+    | ((
+        plate: number,
+        ids?: readonly string[],
+      ) => Promise<{ readonly tab: string; readonly earlier?: string } | null>)
     | undefined;
   /**
    * The plate, counted from 0, that the window shows, which a new photo of the bed lies
@@ -6839,7 +6843,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      "Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time; a changed design takes the place of the file that Promptline wrote last, unless xTool Studio or the user changed that file, which stays, and the new one takes a number after its name. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, and which plate.",
+      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that the new state is in the new tab and that they may close the tab of the state before: note says which. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, and a note where it is a new tab beside the one of the state before.',
     input: {
       plate: z
         .number()
@@ -6899,11 +6903,18 @@ export const TOOLS: readonly Tool[] = [
       }
       await noPartsOnHolders(workspace);
       showPlateIn(workspace, at);
+      const went = await open(at, ids);
       return {
-        opened: await open(at, ids),
+        opened: went !== null,
         plate: at + 1,
         plates,
         ...(ids ? { objects: ids.length } : {}),
+        ...(went ? { tab: went.tab } : {}),
+        ...(went?.earlier
+          ? {
+              note: `xTool Studio only brings the tab of a file that it has open to the front, as it was, so this state went into a new file, which opened in a new tab, "${went.tab}". Tell the user once that the new state is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before, where it is still open.`,
+            }
+          : {}),
       };
     },
   }),

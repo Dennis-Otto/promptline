@@ -6335,7 +6335,7 @@ describe("the files of an order", () => {
     assert.equal(readdirSync(folder).length, 4);
     assert.equal(await call("plate", 1), 0);
     assert.equal(await call("plate", "one"), 0);
-    assert.equal(typeof (await fake.served[0]?.openInXtool?.(0)), "boolean");
+    assert.equal(await fake.served[0]?.openInXtool?.(0), null);
     assert.equal(fake.served[0]?.shownPlate?.(), 0);
     // Saved first where the user chooses, the file for xTool Studio lies beside the
     // project; xTool Studio isn't installed in this environment, so nothing opens.
@@ -6344,7 +6344,7 @@ describe("the files of an order", () => {
         canceled: false,
         filePath: path.join(folder, "Box.promptline"),
       });
-    assert.equal(await fake.served[0]?.openInXtool?.(0), false);
+    assert.equal(await fake.served[0]?.openInXtool?.(0), null);
     assert.ok(readdirSync(folder).includes("Box.promptline"));
     assert.ok(
       readdirSync(folder).some(
@@ -6425,6 +6425,74 @@ describe("the files of an order", () => {
     ).map((item) => item.label);
     assert.ok(!plain.includes("Report a Problem…"));
     assert.ok(!plain.includes("Prepare an Order…"));
+  });
+});
+
+describe("Open in xTool Studio", () => {
+  it("opens a new state in a new tab of xTool Studio, which the chat of the window says once", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-again-"));
+    const standIn = path.join(folder, "opened.txt");
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Box.promptline"),
+      });
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(welcomeDocument()),
+      fake.mcp,
+      { PROMPTLINE_XTOOL_STAND_IN: standIn },
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const notes = () =>
+      fake.sent.filter(
+        ([channel, event]) =>
+          channel === "chat-event" &&
+          (event as { type: string }).type === "note",
+      );
+    const opened = () => readFileSync(standIn, "utf8").split("\n");
+    // Saved first, then the same design twice: its file and its tab, and no word.
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    assert.equal(await call("project", "open-in-xtool"), "Box");
+    assert.deepEqual(opened(), [
+      path.join(folder, "Box.xs"),
+      path.join(folder, "Box.xs"),
+      "",
+    ]);
+    assert.deepEqual(notes(), []);
+    // A change: a new file in a new tab, which the chat says, and keeps.
+    call("edit", {
+      label: "Rename",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { name: "Engraved" } },
+      ],
+    });
+    await call("project", "open-in-xtool");
+    assert.equal(opened().at(-2), path.join(folder, "Box (2).xs"));
+    const note = {
+      type: "note",
+      text: "xTool Studio shows the new state in a new tab, “Box (2)”. You may close the tab “Box” with the state before, if it is still open.",
+    };
+    assert.deepEqual(notes(), [["chat-event", note]]);
+    const log = call("chat-log") as ChatLog;
+    assert.deepEqual(log.entries.at(-1), note);
+    // The agent gets it in its answer, which says it: the chat of the window doesn't.
+    call("edit", {
+      label: "Rename",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { name: "Again" } },
+      ],
+    });
+    assert.deepEqual(await fake.served[0]?.openInXtool?.(0), {
+      tab: "Box (3)",
+      earlier: "Box (2)",
+    });
+    assert.equal(notes().length, 1);
   });
 });
 
