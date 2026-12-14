@@ -8251,11 +8251,11 @@ async function o1PrintSteps(page) {
     const shown = await window.app.document();
     const template = shown.layers[0];
     const style = { fill: null, stroke: "#000000", strokeWidth: 0.1 };
-    const rect = (id, x) => ({
+    const rect = (id, x, y) => ({
       id,
       name: id,
       kind: "rect",
-      transform: [1, 0, 0, 1, x, 40],
+      transform: [1, 0, 0, 1, x, y],
       style,
       process: null,
       width: 40,
@@ -8284,13 +8284,13 @@ async function o1PrintSteps(page) {
         type: "add-object",
         layer: "probe-print",
         index: 0,
-        object: rect("print-a", 20),
+        object: rect("print-a", 20, 40),
       },
       {
         type: "add-object",
         layer: "probe-print",
         index: 1,
-        object: rect("print-b", 40),
+        object: rect("print-b", 40, 50),
       },
       {
         type: "add-object",
