@@ -380,6 +380,49 @@ describe("a text that the chat puts into free space", () => {
     );
   });
 
+  it("places it in a frame to engrave, which isn't a part, on the frame's plate", () => {
+    const { call, history, left } = lid();
+    history.commit({
+      label: "Frame",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-layer",
+          layer: {
+            id: "engrave",
+            name: "Engrave",
+            visible: true,
+            locked: false,
+            process: "engrave-vector",
+            objects: [],
+          },
+          index: 1,
+        },
+        {
+          type: "add-object",
+          layer: "engrave",
+          index: 0,
+          object: {
+            id: "frame",
+            name: "Rahmen",
+            kind: "rect",
+            transform: [1, 0, 0, 1, left + 150, 100],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 100,
+            height: 50,
+            cornerRadius: 0,
+          } as DrawObject,
+        },
+      ],
+    });
+    const framed = call("add_text", { text: "Hallo", in: "Rahmen" });
+    assert.equal(framed.placed?.in, "Rahmen");
+    assert.equal(framed.placed?.plate, 2);
+    near(framed.box.x + framed.box.width / 2, left + 200, 0.3);
+    near(framed.box.y + framed.box.height / 2, 125, 0.3);
+  });
+
   it("says so where nothing of a plate is free", () => {
     const { call, history } = lid();
     history.commit({

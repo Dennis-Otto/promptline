@@ -14,7 +14,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { plateOf } from "../src/shared/document/plates.ts";
-import type { Point } from "../src/shared/document/region.ts";
+import type { Bounds, Point } from "../src/shared/document/region.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
 
 /** A rectangle at a place. */
@@ -221,6 +221,21 @@ describe("the free space of an area", () => {
     // Nothing goes where the hole is.
     const middle = grid.place(20, 20, "centre", 0) as { y: number };
     assert.ok(middle.y + 20 <= 30 || middle.y >= 70);
+  });
+
+  it("takes the rows that an outline smaller than the grid doesn't reach", () => {
+    const grid = new FreeGrid({ x: 0, y: 0, width: 100, height: 100 }, 100);
+    grid.keepInside([
+      [
+        [20, 40],
+        [80, 40],
+        [80, 60],
+        [20, 60],
+      ],
+    ]);
+    const free = grid.largest() as Bounds;
+    assert.ok(free.y >= 40 && free.y + free.height <= 60, JSON.stringify(free));
+    assert.ok(free.x >= 20 && free.x + free.width <= 80, JSON.stringify(free));
   });
 });
 

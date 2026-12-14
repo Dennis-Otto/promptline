@@ -66,25 +66,6 @@ function shares(anchor: Anchor): [number, number] {
   return [across, down];
 }
 
-/** Where closed loops cross a line across at a height, from the left. */
-function crossingsAt(
-  loops: readonly (readonly Point[])[],
-  y: number,
-): number[] {
-  const crossings: number[] = [];
-  for (const loop of loops) {
-    loop.forEach((from, at) => {
-      const to = loop[(at + 1) % loop.length] as Point;
-      if (from[1] <= y !== to[1] <= y) {
-        crossings.push(
-          from[0] + ((y - from[1]) * (to[0] - from[0])) / (to[1] - from[1]),
-        );
-      }
-    });
-  }
-  return crossings.sort((one, two) => one - two);
-}
-
 /**
  * The cells of an area, each free or taken: by what is drawn there, by lying off the
  * area, as outside a part's outline, in one of its holes or off the material.
@@ -140,41 +121,58 @@ export class FreeGrid {
   }
 
   /**
-   * Takes, row by row through the middles of the cells, those within each set of
-   * closed loops by the rule of even and odd, or those outside all of them.
+   * Where closed loops cross the middle of each row of cells, from the left, by the
+   * rows that each edge spans, so that a loop of many points costs once, not once
+   * for each row.
    */
-  #fill(
-    sets: readonly (readonly (readonly Point[])[])[],
-    within: boolean,
-  ): void {
-    const inside = new Uint8Array(this.columns);
-    for (let row = 0; row < this.rows; row += 1) {
-      const y = this.box.y + (row + 0.5) * this.cell;
-      inside.fill(0);
-      for (const set of sets) {
-        const crossings = crossingsAt(set, y);
-        for (let at = 0; at + 1 < crossings.length; at += 2) {
-          const start = Math.max(
-            0,
-            Math.ceil(
-              ((crossings[at] as number) - this.box.x) / this.cell - 0.5,
-            ),
-          );
-          const end = Math.min(
-            this.columns - 1,
-            Math.floor(
-              ((crossings[at + 1] as number) - this.box.x) / this.cell - 0.5,
-            ),
-          );
-          for (let column = start; column <= end; column += 1) {
-            inside[column] = 1;
+  #crossings(loops: readonly (readonly Point[])[]): Map<number, number[]> {
+    const rows = new Map<number, number[]>();
+    for (const loop of loops) {
+      loop.forEach((from, at) => {
+        const to = loop[(at + 1) % loop.length] as Point;
+        const low = Math.min(from[1], to[1]);
+        const high = Math.max(from[1], to[1]);
+        const first = Math.max(
+          0,
+          Math.floor((low - this.box.y) / this.cell - 0.5),
+        );
+        const last = Math.min(
+          this.rows - 1,
+          Math.ceil((high - this.box.y) / this.cell - 0.5),
+        );
+        for (let row = first; row <= last; row += 1) {
+          const y = this.box.y + (row + 0.5) * this.cell;
+          if (from[1] <= y !== to[1] <= y) {
+            const list = rows.get(row) ?? [];
+            rows.set(row, list);
+            list.push(
+              from[0] + ((y - from[1]) * (to[0] - from[0])) / (to[1] - from[1]),
+            );
           }
         }
-      }
-      for (let column = 0; column < this.columns; column += 1) {
-        if ((inside[column] === 1) === within) {
-          this.taken[row * this.columns + column] = 1;
-        }
+      });
+    }
+    for (const list of rows.values()) {
+      list.sort((one, two) => one - two);
+    }
+    return rows;
+  }
+
+  /** The columns of a row between each two crossings, by the middles of the cells. */
+  #between(crossings: readonly number[], each: (column: number) => void): void {
+    for (let at = 0; at + 1 < crossings.length; at += 2) {
+      const start = Math.max(
+        0,
+        Math.ceil(((crossings[at] as number) - this.box.x) / this.cell - 0.5),
+      );
+      const end = Math.min(
+        this.columns - 1,
+        Math.floor(
+          ((crossings[at + 1] as number) - this.box.x) / this.cell - 0.5,
+        ),
+      );
+      for (let column = start; column <= end; column += 1) {
+        each(column);
       }
     }
   }
@@ -182,10 +180,13 @@ export class FreeGrid {
   /** Takes what an object draws: the cells along its lines and all that its closed outlines hold. */
   markOutlines(outlines: Outlines): void {
     this.markLines(outlines);
-    this.#fill(
-      outlines.loops.map((loop) => [loop]),
-      true,
-    );
+    for (const loop of outlines.loops) {
+      for (const [row, crossings] of this.#crossings([loop])) {
+        this.#between(crossings, (column) => {
+          this.taken[row * this.columns + column] = 1;
+        });
+      }
+    }
   }
 
   /**
@@ -195,7 +196,19 @@ export class FreeGrid {
    */
   keepInside(loops: readonly (readonly Point[])[]): void {
     this.markLines({ loops, lines: [] });
-    this.#fill([loops], false);
+    const crossings = this.#crossings(loops);
+    const inside = new Uint8Array(this.columns);
+    for (let row = 0; row < this.rows; row += 1) {
+      inside.fill(0);
+      this.#between(crossings.get(row) ?? [], (column) => {
+        inside[column] = 1;
+      });
+      for (let column = 0; column < this.columns; column += 1) {
+        if (inside[column] === 0) {
+          this.taken[row * this.columns + column] = 1;
+        }
+      }
+    }
   }
 
   /** Keeps only the cells whose middles a test lets, such as those on the material. */

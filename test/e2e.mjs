@@ -9686,7 +9686,9 @@ async function agentGapsSteps(page, app) {
       summary: true,
     });
     const cut =
-      layers.find((layer) => layer.process === "cut" && !layer.locked)?.id ??
+      layers.find(
+        (layer) => layer.process === "cut" && !layer.locked && layer.visible,
+      )?.id ??
       (await callTool(client, "add_layer", { name: "E2E Cut", process: "cut" }))
         .id;
     const lid = {
@@ -9764,10 +9766,13 @@ async function agentGapsSteps(page, app) {
         icon.box.y < 14,
       `add_icon on plate 1 answered ${JSON.stringify(icon)}.`,
     );
-    // The canvas draws them.
+    // The window has them.
     await page.waitForFunction(
-      (n) => Number(document.querySelector("#canvas").dataset.objects) >= n,
-      before + 5,
+      (ids) =>
+        window.app
+          .document()
+          .then((shown) => ids.every((id) => Boolean(shown.objects[id]))),
+      [centred.id, corner.id, icon.id],
       { timeout: 10_000 },
     );
     // Every property of every object, in pages that stay short.
@@ -15296,17 +15301,14 @@ async function chatPictureSteps(page, app) {
         chosen.sent,
       `After the choice the slideshow is ${JSON.stringify(chosen)}.`,
     );
-    // Chosen, the agent places it, on a layer there is, and it goes again for the
-    // steps after.
-    const firstLayer = await page.evaluate(
-      async () => (await window.app.document()).layers[0].id,
-    );
+    // Chosen, the agent places it, and it goes again for the steps after, with the
+    // layer that it came on, which an agent's tools leave empty.
     const placedChosen = await callTool(client, "add_picture", {
       file: files[1],
       x: 0,
       y: 0,
       width: 20,
-      layer: firstLayer,
+      name: "E2E chosen draft",
     });
     await callTool(client, "remove_objects", { ids: [placedChosen.id] });
     // Show All brings the others back.
