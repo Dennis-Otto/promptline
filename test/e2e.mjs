@@ -380,7 +380,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -3786,6 +3786,16 @@ async function steps(page, app) {
       answered.answer.operations.length === 3,
     `The page answered the geometry with ${JSON.stringify(answered).slice(0, 200)}.`,
   );
+  // Many detailed shapes combine in workers off the page, while the window shows how
+  // far they are and keeps drawing.
+  const combiner = await mcpClient(page, "e2e-combine");
+  if (combiner) {
+    try {
+      await combineProgressSteps(page, combiner);
+    } finally {
+      await combiner.close();
+    }
+  }
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
@@ -5755,6 +5765,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await laserModulesSteps(page);
+  await o1PrintSteps(page);
   await plateMachinesSteps(page);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
@@ -5766,6 +5777,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await printCutSteps(page, app);
   await standByPlaceSteps(page);
   await previewSteps(page);
+  await previewPhotoSteps(page);
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
@@ -8088,6 +8100,139 @@ async function previewSteps(page) {
 }
 
 /**
+ * The drawing over a large photo of the bed, as the agent looks at it: the photo of the
+ * overview camera, 782 × 360 mm at 4 pixels per mm with a blue square of 10 mm at 100,
+ * 100 mm, lies in render_preview of the mode material where it lies on the canvas, as
+ * the main process cuts out the part that each picture shows: up close at 10 pixels per
+ * mm, the square's edges within half a mm, and at 1 pixel per mm, made smaller.
+ */
+async function previewPhotoSteps(page) {
+  const layers = await probeLayers(page);
+  const bed = await page.evaluate(
+    async (operation) => {
+      const shown = await window.app.document();
+      const canvas = document.createElement("canvas");
+      canvas.width = 3128;
+      canvas.height = 1440;
+      const context = canvas.getContext("2d");
+      // Wood with noise, so that the photo is as large as one of the camera.
+      const wood = context.createImageData(canvas.width, canvas.height);
+      for (let at = 0; at < wood.data.length; at += 4) {
+        const noise = (Math.imul(at, 2654435761) >>> 24) / 16 - 8;
+        wood.data.set([180 + noise, 140 + noise, 100 + noise, 255], at);
+      }
+      context.putImageData(wood, 0, 0);
+      context.fillStyle = "#0000ff";
+      context.fillRect((92 + 100) * 4, (13 + 100) * 4, 40, 40);
+      const refused = await window.app.edit("Probe photo", [
+        operation,
+        {
+          type: "set-bed",
+          bed: {
+            shown: true,
+            kept: false,
+            photo: {
+              src: canvas.toDataURL("image/jpeg", 0.85),
+              x: -92,
+              y: -13,
+              width: 782,
+              height: 360,
+              taken: new Date().toISOString(),
+              camera: "far",
+              thickness: 3,
+            },
+          },
+        },
+      ]);
+      return { before: shown.bed ?? null, refused };
+    },
+    probeRect("probe-photo", "Probe photo", layers.cut, 300, 150, 10, 10),
+  );
+  expect(!bed.refused, `The photo wasn't laid: ${bed.refused}.`);
+  const client = await mcpClient(page, "Photo preview walk");
+  if (client) {
+    const looks = [];
+    for (const [region, pixels] of [
+      [{ x: 90, y: 90, width: 30, height: 30 }, 300],
+      [{ x: 0, y: 0, width: 400, height: 200 }, 400],
+    ]) {
+      const preview = await client.callTool({
+        name: "render_preview",
+        arguments: { ids: ["probe-photo"], region, pixels, mode: "material" },
+      });
+      looks.push({
+        words: preview.content.find((each) => each.type === "text")?.text,
+        png: preview.content.find((each) => each.type === "image")?.data,
+      });
+    }
+    await client.close();
+    // Whether the pixels at places of each picture are the blue of the square.
+    const blue = await page.evaluate(
+      async ({ looks, places }) => {
+        const blueAt = async (png, spots) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${png}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return spots.map(([x, y]) => {
+            const [red, green, blue] = context.getImageData(x, y, 1, 1).data;
+            return blue > 150 && red < 100 && green < 100;
+          });
+        };
+        return [
+          await blueAt(looks[0].png, places[0]),
+          await blueAt(looks[1].png, places[1]),
+        ];
+      },
+      {
+        looks,
+        // Inside the square and half a mm beside each edge, up close; then at its
+        // middle and beside it.
+        places: [
+          [
+            [150, 150],
+            [104, 150],
+            [96, 150],
+            [196, 150],
+            [204, 150],
+            [150, 104],
+            [150, 96],
+            [150, 196],
+            [150, 204],
+          ],
+          [
+            [105, 105],
+            [97, 105],
+            [113, 105],
+            [105, 97],
+            [105, 113],
+          ],
+        ],
+      },
+    );
+    expect(
+      looks[0].words ===
+        "The region from 90, 90 mm of 30 × 30 mm at 254 dpi, 10 pixels per mm, only probe-photo, as material." &&
+        blue[0].join() === "true,true,false,true,false,true,false,true,false" &&
+        blue[1].join() === "true,false,false,false,false",
+      `render_preview over the photo of the bed: ${JSON.stringify({ words: looks.map((each) => each.words), blue })}.`,
+    );
+  }
+  await page.evaluate(
+    (before) =>
+      window.app.edit("Take the probe photo away", [
+        { type: "set-bed", bed: before },
+      ]),
+    bed.before,
+  );
+  await clearProbes(page, layers);
+}
+
+/**
  * A turn that hangs, as a user goes: a stand-in for Claude Code that says nothing for
  * two seconds brings the word that it says nothing, with Try again and Stop; tried
  * again, the agent starts anew and says nothing again, and Stop ends the turn.
@@ -8743,6 +8888,123 @@ async function thinWebSteps(page) {
   expect(
     after === before.json,
     "Undo didn't bring the drawing back from the webs.",
+  );
+}
+
+/**
+ * What the O1 prints is a picture, never a part or a cut: on a layer of print and cut,
+ * an open line and two shapes printed over each other are no cut gone wrong on the O1,
+ * and list_parts finds no part in them; on the C1, which cuts round its prints, the
+ * check names them. Everything is put back as it was.
+ */
+async function o1PrintSteps(page) {
+  const client = await mcpClient(page, "e2e-o1-print");
+  if (!client) {
+    console.log(
+      "What the O1 prints goes unchecked here: another Promptline holds the port.",
+    );
+    return;
+  }
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const template = shown.layers[0];
+    const style = { fill: null, stroke: "#000000", strokeWidth: 0.1 };
+    const rect = (id, x, y) => ({
+      id,
+      name: id,
+      kind: "rect",
+      transform: [1, 0, 0, 1, x, y],
+      style,
+      process: null,
+      width: 40,
+      height: 30,
+      cornerRadius: 0,
+    });
+    await window.app.edit("Prints on the O1", [
+      {
+        type: "set-artboard",
+        artboard: { ...shown.artboard, machine: "o1", width: 330, height: 420 },
+      },
+      {
+        type: "add-layer",
+        layer: {
+          ...template,
+          id: "probe-print",
+          name: "Probe print",
+          process: "print-and-cut",
+          objects: [],
+          visible: true,
+          locked: false,
+        },
+        index: 0,
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 0,
+        object: rect("print-a", 20, 40),
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 1,
+        object: rect("print-b", 40, 50),
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 2,
+        object: {
+          id: "print-line",
+          name: "print-line",
+          kind: "path",
+          d: "M 20 120 L 80 120",
+          transform: [1, 0, 0, 1, 0, 0],
+          style,
+          process: null,
+        },
+      },
+    ]);
+    return shown.artboard;
+  });
+  // The findings of the probe's prints, by their kinds.
+  const printed = async () => {
+    const checked = await callTool(client, "check_document");
+    return [
+      ...new Set(
+        checked.findings
+          .filter((each) =>
+            each.places.some((place) => place.key.includes("print-")),
+          )
+          .map((each) => each.kind),
+      ),
+    ].sort();
+  };
+  const onO1 = await printed();
+  const parts = await callTool(client, "list_parts");
+  const printParts = parts.parts.filter((part) => part.id.startsWith("print-"));
+  // On the C1, which cuts round what it prints, the open line and the crossing count.
+  await page.evaluate(
+    (artboard) =>
+      window.app.edit("Prints on the C1", [
+        {
+          type: "set-artboard",
+          artboard: { ...artboard, machine: "c1", width: 330, height: 420 },
+        },
+      ]),
+    before,
+  );
+  const onC1 = await printed();
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await client.close();
+  expect(
+    !onO1.includes("open-cut") &&
+      !onO1.includes("crossing") &&
+      printParts.length === 0 &&
+      onC1.includes("open-cut") &&
+      onC1.includes("crossing"),
+    `The prints found ${JSON.stringify({ onO1, onC1, printParts })}.`,
   );
 }
 
@@ -10512,6 +10774,119 @@ async function bedSteps(page, app) {
   console.log(
     `Bed: found 3 pieces and 2 holders in ${took} ms; the walk took ${Date.now() - started} ms.`,
   );
+}
+
+/**
+ * Unites eight detailed stars through the MCP server, as an agent does: the workers
+ * combine them off the page, the bar above the canvas counts the pairs combined while
+ * the window keeps drawing frames, and the step makes the bottom star one path in the
+ * place of them all, which undo takes back.
+ */
+async function combineProgressSteps(page, client) {
+  const count = 8;
+  const spikes = 500;
+  const star = (cx, cy, phase) =>
+    `${Array.from({ length: 2 * spikes }, (_, i) => {
+      const angle = (Math.PI * i) / spikes + phase;
+      const r = i % 2 === 0 ? 14 : 11;
+      return `${i === 0 ? "M" : "L"}${(cx + r * Math.cos(angle)).toFixed(3)} ${(cy + r * Math.sin(angle)).toFixed(3)}`;
+    }).join(" ")} Z`;
+  const before = await page.evaluate(() => window.app.document());
+  const layer = before.layers.find((each) => !each.locked && each.visible);
+  const ids = Array.from({ length: count }, (_, i) => `e2e-star-${i}`);
+  const refused = await page.evaluate(
+    (operations) => window.app.edit("Stars", operations),
+    ids.map((id, i) => ({
+      type: "add-object",
+      layer: layer.id,
+      index: layer.objects.length + i,
+      object: {
+        id,
+        kind: "path",
+        name: `Star ${i}`,
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: null, stroke: "#ff0000", strokeWidth: 0.1 },
+        process: null,
+        // A grid of three columns, each star over its neighbours.
+        d: star(40 + (i % 3) * 18, 40 + Math.floor(i / 3) * 18, i * 0.37),
+      },
+    })),
+  );
+  expect(refused === null, `The stars weren't added: ${refused}`);
+  // What the window shows while the workers combine: the bar, and its frames.
+  await page.evaluate(() => {
+    const watch = { bars: [], frames: 0, gap: 0, done: false };
+    window.combineWatch = watch;
+    let last = performance.now();
+    const frame = () => {
+      const now = performance.now();
+      watch.gap = Math.max(watch.gap, now - last);
+      last = now;
+      watch.frames += 1;
+      if (!watch.done) {
+        requestAnimationFrame(frame);
+      }
+    };
+    requestAnimationFrame(frame);
+    watch.observer = new MutationObserver(() => {
+      const bar = document.querySelector("#nest-look");
+      if (bar && !bar.hidden && bar.textContent) {
+        watch.bars.push(bar.textContent);
+      }
+    });
+    watch.observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
+  });
+  const started = Date.now();
+  const made = await callTool(client, "combine_shapes", { ids, op: "union" });
+  const took = Date.now() - started;
+  const watched = await page.evaluate(() => {
+    const watch = window.combineWatch;
+    watch.done = true;
+    watch.observer.disconnect();
+    return {
+      bars: [...new Set(watch.bars)],
+      frames: watch.frames,
+      gap: watch.gap,
+      shown: document.querySelector("#nest-look")?.hidden === false,
+    };
+  });
+  expect(
+    watched.bars.some((bar) => bar.includes(`of ${count - 1} pairs`)) &&
+      !watched.shown,
+    `The bar of the combination showed ${JSON.stringify(watched)}.`,
+  );
+  expect(
+    watched.frames >= 3 && watched.gap < took / 2,
+    `The window drew ${watched.frames} frames in ${took} ms, the longest gap ${Math.round(watched.gap)} ms.`,
+  );
+  const after = await page.evaluate(() => window.app.document());
+  const [path] = made.added ?? [];
+  expect(
+    made.added?.length === 1 &&
+      path === ids[0] &&
+      after.objects[path]?.kind === "path" &&
+      after.objects[path]?.name === "Star 0" &&
+      ids.slice(1).every((id) => !after.objects[id]) &&
+      Math.abs(made.box.x - 26) < 0.5 &&
+      Math.abs(made.box.y - 26) < 0.5 &&
+      Math.abs(made.box.width - 64) < 0.5 &&
+      Math.abs(made.box.height - 64) < 0.5,
+    `combine_shapes made ${JSON.stringify(made)}.`,
+  );
+  // One undo brings the stars back, a second takes them away.
+  await page.evaluate(() => window.app.undo());
+  const undone = await page.evaluate(() => window.app.document());
+  expect(
+    ids.every((id) => undone.objects[id]) &&
+      undone.objects[path]?.d !== after.objects[path]?.d,
+    "Undo didn't bring the stars back.",
+  );
+  await page.evaluate(() => window.app.undo());
 }
 
 /**
@@ -12681,7 +13056,8 @@ async function model3dSteps(page, app) {
       { selector: sheet, yaw: first.yaw, distance: first.distance },
       { timeout: 5_000 },
     );
-    // The slider takes the model apart: the lid goes up and back, its engraving on it.
+    // The slider takes the model apart, every part of each box the way it comes off: the
+    // lid goes up, its engraving on it.
     const slide = (target, selector, value) =>
       target.evaluate(
         ({ selector, value }) => {
@@ -12693,15 +13069,20 @@ async function model3dSteps(page, app) {
         { selector, value },
       );
     await slide(page, "#model-sheet [data-apart]", 100);
-    const middle = [(5 * (W + GAP) - GAP) / 2, D / 2, H / 2];
-    const lidMiddle = [W / 2, D / 2, H - 1.5];
-    const apartMark = mark.map(
-      (value, axis) => value + (lidMiddle[axis] - middle[axis]) * 1.2,
-    );
+    const apartMark = [
+      mark[0],
+      mark[1],
+      mark[2] + (Math.max(W, D, H) / 2) * 1.2,
+    ];
     const [apartOn] = await sample(page, sheet, [apartMark]);
+    const apartState = await state(page, sheet);
     expect(
-      (await state(page, sheet)).apart === 1 && dark(apartOn),
+      apartState.apart === 1 && dark(apartOn),
       `Taken apart, the lid shows ${apartOn} where its engraving went.`,
+    );
+    expect(
+      apartState.drawn === 30 && apartState.moved === apartState.drawn,
+      `Taken apart, ${apartState.moved} of the ${apartState.drawn} parts moved.`,
     );
     await slide(page, "#model-sheet [data-apart]", 0);
     // The lid opens by its joint: from the front, its back shows, without the engraving;

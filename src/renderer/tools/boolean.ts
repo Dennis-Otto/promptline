@@ -13,7 +13,11 @@ import {
   newId,
   stacked,
 } from "../../shared/document/model.ts";
-import { apply, type Operation } from "../../shared/document/operations.ts";
+import {
+  apply,
+  applyAll,
+  type Operation,
+} from "../../shared/document/operations.ts";
 import { emptiedGroups } from "../../shared/document/refs.ts";
 import { withoutHoles, withoutSpecks } from "../../shared/document/subpaths.ts";
 import { MIN_HOLE_AREA } from "../../shared/document/trace.ts";
@@ -99,35 +103,136 @@ export function combined(
 }
 
 /**
- * The step that combines the selection into one path: the bottom object takes the
- * others in, or loses what they cover with subtract, and gives the path its layer,
- * its place in it, its name, its style and its process. Null for fewer than two
- * shapes, or where nothing is left.
+ * The geometry that a combination needs, which may answer later, as the workers off
+ * the page do (src/renderer/combiner.ts), or at once, as Geometry does.
  */
-export function booleanEdit(
-  document: Document,
-  ids: readonly Id[],
+export interface Combining {
+  outline(object: DrawObject): string | null | Promise<string | null>;
+  combine(
+    a: string,
+    b: string,
+    op: BooleanOp,
+  ): string | null | Promise<string | null>;
+}
+
+/**
+ * How far a combination has come: the pairs combined of all that it combines, and
+ * the shapes that it has so far, from the bottom up, each of the outlines that it took
+ * in, or of several where they are combined already.
+ */
+export interface Combined {
+  readonly done: number;
+  readonly total: number;
+  readonly shapes: readonly string[];
+}
+
+/**
+ * Outlines combined as combined() combines them, in the same pairs and so to the same
+ * path, but with geometry that may answer later: each pair starts as soon as both of
+ * its shapes are there, so that the workers combine the pairs of a level side by side,
+ * and the pairs of the next level while the last of the level before still run. Tells
+ * how far it has come at the start and after each pair.
+ */
+export async function combinedLive(
+  outlines: readonly string[],
   op: BooleanOp,
-  geometry: Geometry,
-): Edit | null {
-  const order = stacked(document, ids).filter(
-    (id) => geometry.outline(document.objects[id] as DrawObject) !== null,
+  geometry: Combining,
+  progress: (made: Combined) => void = () => {},
+): Promise<string | null> {
+  // The shapes so far, by the first outline that each took in: the map keeps the
+  // order in which the outlines came, as each shape keeps the key of its first.
+  const shapes = new Map<number, string | null>(
+    outlines.map((outline, at) => [at, outline]),
   );
-  if (order.length < 2) {
-    return null;
+  const total = Math.max(0, outlines.length - 1);
+  let done = 0;
+  const report = () =>
+    progress({
+      done,
+      total,
+      shapes: [...shapes.values()].filter((shape) => shape !== null),
+    });
+  /** A pair combined; where nothing is left of one of the two, as combined() goes on. */
+  const pair = async (
+    a: string | null,
+    b: string | null,
+    how: BooleanOp,
+  ): Promise<string | null> =>
+    a === null || b === null
+      ? how === "intersect"
+        ? null
+        : (a ?? b)
+      : geometry.combine(a, b, how);
+  /** The outlines from the first given on, combined level by level, as combined() pairs them. */
+  const reduce = (
+    first: number,
+    items: readonly string[],
+    how: BooleanOp,
+  ): Promise<string | null> => {
+    type Node = { readonly at: number; readonly shape: Promise<string | null> };
+    let level: Node[] = items.map((item, index) => ({
+      at: first + index,
+      shape: Promise.resolve(item),
+    }));
+    while (level.length > 1) {
+      const next: Node[] = [];
+      for (let index = 0; index < level.length; index += 2) {
+        const left = level[index] as Node;
+        const right = level[index + 1];
+        next.push(
+          right
+            ? {
+                at: left.at,
+                shape: Promise.all([left.shape, right.shape]).then(
+                  async ([a, b]) => {
+                    const made = await pair(a, b, how);
+                    done += 1;
+                    shapes.set(left.at, made);
+                    shapes.delete(right.at);
+                    report();
+                    return made;
+                  },
+                ),
+              }
+            : left,
+        );
+      }
+      level = next;
+    }
+    return level[0]?.shape ?? Promise.resolve(null);
+  };
+  // The outlines as they come, before the first pair.
+  report();
+  if (op !== "subtract") {
+    return reduce(0, outlines, op);
   }
+  // Subtract takes the others, united, from the bottom one.
+  const [bottom = null, ...rest] = outlines;
+  const cut = await reduce(1, rest, "union");
+  if (bottom === null || cut === null) {
+    return bottom;
+  }
+  const made = await geometry.combine(bottom, cut, "subtract");
+  done += 1;
+  shapes.clear();
+  shapes.set(0, made);
+  report();
+  return made;
+}
+
+/**
+ * The step that puts the path of a combination in the place of the shapes that it
+ * took in, from the bottom one up: the bottom object gives the path its layer, its
+ * place in it, its name, its style and its process.
+ */
+export function combineStep(
+  document: Document,
+  order: readonly Id[],
+  op: BooleanOp,
+  d: string,
+): Edit {
   const bottomId = order[0] as Id;
   const bottom = document.objects[bottomId] as DrawObject;
-  const result = combined(
-    order.map(
-      (id) => geometry.outline(document.objects[id] as DrawObject) as string,
-    ),
-    op,
-    geometry,
-  );
-  if (result === null) {
-    return null;
-  }
   const layer = document.layers.find((each) =>
     each.objects.includes(bottomId),
   ) as Document["layers"][number];
@@ -156,11 +261,123 @@ export function booleanEdit(
           style: bottom.style,
           process: bottom.process,
           ...(group ? { group } : {}),
-          d: result,
+          d,
         },
       },
     ],
   };
+}
+
+/** How far a combination of the selection has come, with the shapes that it takes in. */
+export interface CombineProgress extends Combined {
+  readonly order: readonly Id[];
+}
+
+/**
+ * The step that combines the selection into one path: the bottom object takes the
+ * others in, or loses what they cover with subtract, and gives the path its layer,
+ * its place in it, its name, its style and its process. Null for fewer than two
+ * shapes, or where nothing is left. Tells how far it has come at the start and after
+ * each pair.
+ */
+export async function booleanEdit(
+  document: Document,
+  ids: readonly Id[],
+  op: BooleanOp,
+  geometry: Combining,
+  progress: (made: CombineProgress) => void = () => {},
+): Promise<Edit | null> {
+  // Each outline once, all asked at once, so that the workers outline side by side.
+  const outlined = await Promise.all(
+    stacked(document, ids).map(async (id) => ({
+      id,
+      d: await geometry.outline(document.objects[id] as DrawObject),
+    })),
+  );
+  const taken = outlined.filter((each) => each.d !== null);
+  if (taken.length < 2) {
+    return null;
+  }
+  const order = taken.map((each) => each.id);
+  const result = await combinedLive(
+    taken.map((each) => each.d as string),
+    op,
+    geometry,
+    (made) => progress({ ...made, order }),
+  );
+  return result === null ? null : combineStep(document, order, op, result);
+}
+
+/**
+ * The step of a combination made again on the drawing as it is now, which changed
+ * while the combination ran, such as by a move of another object: where each shape
+ * that it took in is still the same, its path goes where the bottom one lies now;
+ * null where one of them changed or is gone, as its path no longer fits them.
+ */
+export function rebasedCombine(
+  edit: Edit,
+  op: BooleanOp,
+  before: Document,
+  now: Document,
+): Edit | null {
+  if (now === before) {
+    return edit;
+  }
+  // The step as combineStep makes it: the shapes removed, then the path added.
+  const order = edit.operations.flatMap((operation) =>
+    operation.type === "remove-object" ? [operation.id] : [],
+  );
+  const added = edit.operations.at(-1) as Extract<
+    Operation,
+    { type: "add-object" }
+  >;
+  const path = added.object as Extract<DrawObject, { kind: "path" }>;
+  return order.every(
+    (id) =>
+      now.objects[id] !== undefined && now.objects[id] === before.objects[id],
+  )
+    ? combineStep(now, order, op, path.d)
+    : null;
+}
+
+/**
+ * The drawing as a combination has it so far, which the canvas shows while it runs:
+ * the shapes that it took in replaced by the shapes that it has so far, in the place
+ * and the style of the bottom one.
+ */
+export function combineLook(
+  document: Document,
+  order: readonly Id[],
+  shapes: readonly string[],
+): Document {
+  const bottomId = order[0] as Id;
+  const bottom = document.objects[bottomId] as DrawObject;
+  const layer = document.layers.find((each) =>
+    each.objects.includes(bottomId),
+  ) as Document["layers"][number];
+  // Nothing that the combination takes in lies below the bottom one, so the shapes
+  // go where it lay.
+  const index = layer.objects.indexOf(bottomId);
+  const prefix = newId(document, "combining");
+  return applyAll(document, [
+    ...order.map((id): Operation => ({ type: "remove-object", id })),
+    ...shapes.map(
+      (d, at): Operation => ({
+        type: "add-object",
+        layer: layer.id,
+        index: index + at,
+        object: {
+          id: `${prefix}-${at}`,
+          kind: "path",
+          name: bottom.name,
+          transform: IDENTITY,
+          style: bottom.style,
+          process: bottom.process,
+          d,
+        },
+      }),
+    ),
+  ]).document;
 }
 
 /**

@@ -319,6 +319,9 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerGeometry: (id: number, answer: unknown): void =>
         ipcRenderer.send("geometry-answer", id, answer),
+    // That the page is still at work on it, so that the main process waits on.
+    geometryProgress: (id: number): void =>
+        ipcRenderer.send("geometry-progress", id),
     // The view of the window that the agent reads and sets, as the user's clicks do.
     onAgentView: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("agent-view", (_event, asked) => listener(asked));

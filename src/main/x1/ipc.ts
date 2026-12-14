@@ -437,6 +437,7 @@ export function laserHandlers(
   // moment.
   ipcMain.handle("laser-capture-mosaic", (event, thickness, area) =>
     answered(async (): Promise<MosaicShot> => {
+      // Its photos lie at the heights measured for the document, as a photo's.
       const made = await laser.captureMosaic(
         areaIn(area),
         thicknessIn(thickness),
@@ -447,6 +448,7 @@ export function laserHandlers(
             seconds: plan.seconds,
           }),
         (done, of) => event.sender.send("laser-mosaic-progress", done, of),
+        heightOf(measuredHeights()),
       );
       return made.result === "taken"
         ? {

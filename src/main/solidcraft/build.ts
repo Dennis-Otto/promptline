@@ -15,8 +15,10 @@
  */
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { worldBox } from "../../shared/document/assembly.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
 import type { Text } from "../../shared/i18n.ts";
+import { apartMoves } from "../../shared/solid/apart.ts";
 import {
   buildParts,
   type PartBuild,
@@ -54,8 +56,12 @@ import type { Solidcraft, SolidcraftReply } from "./link.ts";
 import {
   type CapturedView,
   captureView,
+  madeView,
+  takeView,
   type ViewCodec,
+  type ViewMemo,
   type ViewPart,
+  viewMemo,
 } from "./views.ts";
 
 /** What a build takes besides the design. */
@@ -616,12 +622,28 @@ async function built(
     }
   }
   const order = Object.keys(document.assembly?.parts ?? {});
+  // The way that each part that SolidCraft built comes off, for the view apart.
+  const lost = new Set(refused.map((each) => each.part));
+  const ways = apartMoves(
+    new Map(
+      planned
+        .filter((each) => !lost.has(each.name))
+        .map((each) => [
+          each.name,
+          worldBox(each.placement, each.part.box, thickness),
+        ]),
+    ),
+  );
   const views = [...planned]
     .sort((a, b) => order.indexOf(a.part.id) - order.indexOf(b.part.id))
-    .map((each) => ({
-      body: each.name,
-      canvases: each.decals.map((decal) => decal.name),
-    }));
+    .map((each) => {
+      const apart = ways.get(each.name);
+      return {
+        body: each.name,
+        canvases: each.decals.map((decal) => decal.name),
+        ...(apart ? { apart } : {}),
+      };
+    });
   const picture = options.codec
     ? await captureView(link, options.codec, STILL, views)
         .then((view) => view.still)
@@ -813,6 +835,11 @@ interface LastBuild {
   /** The id of SolidCraft's tab of the build; null where SolidCraft names none. */
   readonly id: string | null;
   readonly record: BuildRecord;
+  /**
+   * What the views of this build share, such as the camera that fits the model: made
+   * anew where the user changed the design in SolidCraft since.
+   */
+  memo: ViewMemo;
 }
 
 /**
@@ -820,7 +847,10 @@ interface LastBuild {
  * reading back at a time, in the order asked, as each moves the joints and the camera
  * of the one window, shows and hides its parts and takes its pictures. Views that the
  * chat asks for all at once, as the steps of a guide, would else take each other's
- * parts, poses and cameras.
+ * parts, poses and cameras. A view holds the window only while it takes its pictures:
+ * it makes them into its JPEG or GIF while the next one takes its own; and the views of
+ * one build share what it doesn't change, such as the camera that fits the model,
+ * until the user changes the design in SolidCraft.
  */
 export function solidcraftHost(
   link: Pick<Solidcraft, "status" | "call" | "command">,
@@ -849,20 +879,21 @@ export function solidcraftHost(
       result,
       id: await builtDesign(link, result.file),
       record,
+      memo: viewMemo(),
     };
     return result;
   };
   return {
     status: () => link.status(),
     build: (document, project) => inTurn(() => build(document, project)),
-    view: (document, project, ask) =>
-      inTurn(async () => {
-        const codec = files.codec;
-        if (!codec) {
-          throw new DocumentError(
-            "This takes the window of Promptline, which draws the views.",
-          );
-        }
+    view: async (document, project, ask) => {
+      const codec = files.codec;
+      if (!codec) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which draws the views.",
+        );
+      }
+      const { taken, built } = await inTurn(async () => {
         const { pose, moves } = viewPoses(document, ask);
         const kept = last as LastBuild | null;
         const open =
@@ -877,6 +908,11 @@ export function solidcraftHost(
         const saved = (last as LastBuild).record.saved;
         const known =
           saved !== null && fileHash(files.read, result.file) === saved;
+        // What the user changed in SolidCraft since, the views measure anew.
+        if (open?.dirty && kept) {
+          kept.memo = viewMemo();
+        }
+        const memo = (last as LastBuild).memo;
         const request = { ...ask, pose, moves };
         // A view that takes more frames than a few hundred would take minutes.
         if (viewFrames(request, result.views.length).length > MAX_FRAMES) {
@@ -886,7 +922,7 @@ export function solidcraftHost(
         }
         try {
           return {
-            view: await captureView(link, codec, request, result.views),
+            taken: await takeView(link, request, result.views, memo),
             built,
           };
         } finally {
@@ -909,7 +945,9 @@ export function solidcraftHost(
             );
           }
         }
-      }),
+      });
+      return { view: madeView(codec, taken), built };
+    },
     readBack: (document, project) =>
       inTurn(async () => {
         const kept = last as LastBuild | null;

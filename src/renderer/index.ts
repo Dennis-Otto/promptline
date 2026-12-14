@@ -475,6 +475,13 @@ import {
 import { type CheckWorker, checker } from "./checker.ts";
 import type { CodeValues } from "./code-sheet.ts";
 import {
+  COMBINE_OFF_PAGE,
+  type CombineWorker,
+  combiners,
+  combineWeight,
+  combineWorkers,
+} from "./combiner.ts";
+import {
   type CommandId,
   type FileCommand,
   type Offered,
@@ -757,8 +764,10 @@ import {
 import {
   type BooleanOp,
   booleanEdit,
+  combineLook,
   type Geometry,
   offsetEdit,
+  rebasedCombine,
   strokeEdit,
 } from "./tools/boolean.ts";
 import {
@@ -12191,22 +12200,103 @@ const tracing: Geometry = {
       ? pictureOutline(kit, object, holes)
       : geometry.outline(object),
 };
-/** Combines the selection into one path, which becomes the selection. */
+// The shapes of a large combination, outlined and combined by workers off the page,
+// each with CanvasKit of its own, so that the window stays to be used meanwhile.
+const combining = combiners(
+  () => new Worker("combine.js") as unknown as CombineWorker,
+  combineWorkers(navigator.hardwareConcurrency),
+  geometry,
+  (why) => console.warn("A worker that combines shapes failed:", why),
+);
+/**
+ * How often the canvas draws the shapes that a combination has so far, at most, in ms;
+ * shapes that take long to draw wait four times as long as they took, so that the
+ * window spends most of its time on the user.
+ */
+const COMBINE_FRAME = 250;
+/** How often the page tells the main process that a combination is still at work, in ms. */
+const COMBINE_BEAT = 5_000;
+/**
+ * The step that combines shapes into one path: a few small ones at once on the page,
+ * as before; many detailed ones by the workers, while the bar above the canvas, and
+ * for the chat the row of its tool, count the pairs combined, and the canvas shows the
+ * shapes that it has so far. `alive` hears that it is still at work: after each pair,
+ * and every few seconds while a long pair runs. Where nothing comes of it, the canvas
+ * shows the drawing as it was; otherwise the last shapes stay until the step comes.
+ */
+async function combineShown(
+  asked: Document,
+  ids: readonly string[],
+  op: BooleanOp,
+  chat: boolean,
+  alive: () => void = () => {},
+): Promise<Edit | null> {
+  if (combineWeight(asked, ids) < COMBINE_OFF_PAGE) {
+    return booleanEdit(asked, ids, op, geometry);
+  }
+  let next = Number.NEGATIVE_INFINITY;
+  let edit: Edit | null = null;
+  const beat = window.setInterval(alive, COMBINE_BEAT);
+  try {
+    edit = await booleanEdit(asked, ids, op, combining, (made) => {
+      alive();
+      showNestLook(
+        { kind: "combining", document: asked, done: made.done, of: made.total },
+        chat,
+      );
+      const now = performance.now();
+      if (made.done < made.total && now < next) {
+        return;
+      }
+      looking = combineLook(asked, made.order, made.shapes);
+      // The canvas alone: the inspector keeps showing the selection as it is.
+      draw(looking, "sharp");
+      const end = performance.now();
+      next = end + Math.max(COMBINE_FRAME, 4 * (end - now));
+    });
+  } finally {
+    clearInterval(beat);
+    looking = null;
+    showNestLook(null, chat);
+    if (!edit) {
+      repaint();
+    }
+  }
+  return edit;
+}
+/** Whether the window combines shapes now, which a second Combine then leaves be. */
+let combiningShapes = false;
+/**
+ * Combines the selection into one path, which becomes the selection; where the drawing
+ * changed meanwhile, the path goes where the shapes lie now, unless one of them changed.
+ */
 async function combine(op: BooleanOp) {
-  if (!current) {
+  if (!current || combiningShapes) {
     return;
   }
-  const edit = booleanEdit(
-    current,
-    stillThere(current, selection),
-    op,
-    geometry,
-  );
-  const added = edit?.operations.at(-1);
-  if (added?.type === "add-object") {
-    selection = [added.object.id];
+  combiningShapes = true;
+  const start = current;
+  try {
+    const made = await combineShown(
+      start,
+      stillThere(start, selection),
+      op,
+      false,
+    );
+    const edit = made
+      ? rebasedCombine(made, op, start, current ?? start)
+      : null;
+    const added = edit?.operations.at(-1);
+    if (added?.type === "add-object") {
+      selection = [added.object.id];
+    }
+    if (made && !edit) {
+      repaint();
+    }
+    await commit(edit);
+  } finally {
+    combiningShapes = false;
   }
-  await commit(edit);
 }
 
 // The check for the machine, in the status bar: its button counts what to fix, in the
@@ -13086,8 +13176,8 @@ function layeredStep(asked: Document, id: string, options: LayeredOptions) {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  void answerOf(asked, request).then((answer) =>
-    window.app.answerGeometry(id, answer),
+  void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
+    (answer) => window.app.answerGeometry(id, answer),
   );
 });
 /**
@@ -13224,11 +13314,18 @@ async function ppiStep(
   return ppiEdit(asked, id, src, engraved, made.method === "model");
 }
 
-/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
-async function answerOf(asked: Document, request: GeometryRequest) {
+/**
+ * The step that the chat asked for, computed with CanvasKit, as the inspector does it;
+ * `alive` hears that a long one is still at work.
+ */
+async function answerOf(
+  asked: Document,
+  request: GeometryRequest,
+  alive: () => void = () => {},
+) {
   let edit: Edit | null;
   if (request.kind === "combine") {
-    edit = booleanEdit(asked, request.ids, request.op, geometry);
+    edit = await combineShown(asked, request.ids, request.op, true, alive);
   } else if (request.kind === "contour") {
     edit = offsetEdit(
       asked,

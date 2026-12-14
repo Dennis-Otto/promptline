@@ -49,4 +49,14 @@ export type NestLook =
       readonly made: number;
       readonly of: number;
       readonly window?: boolean;
+    }
+  /**
+   * The shapes that a combination has so far, which the page shows itself while its
+   * workers combine them: the pairs combined, of how many.
+   */
+  | {
+      readonly kind: "combining";
+      readonly document: Document;
+      readonly done: number;
+      readonly of: number;
     };
