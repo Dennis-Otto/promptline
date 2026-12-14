@@ -15731,13 +15731,17 @@ async function sizesSteps(page, app) {
     null,
     { timeout: 10_000 },
   );
+  // The cards of the guides, not that of a file exported earlier in the chat.
   const dated = await page.evaluate(() =>
-    [...document.querySelectorAll("#messages > .message.download")].map(
-      (card) => ({
+    [...document.querySelectorAll("#messages > .message.download")]
+      .filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      )
+      .map((card) => ({
         made: Number(card.dataset.made),
         size: card.querySelector(".download-size")?.textContent,
-      }),
-    ),
+      })),
   );
   expect(
     dated.length >= 2 &&
