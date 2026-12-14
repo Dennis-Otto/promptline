@@ -23,6 +23,7 @@ import {
   asCut,
   assembleParts,
   featuresOf,
+  groupThickness,
   placementFrom,
   withAssembled,
 } from "../src/shared/solid/assemble.ts";
@@ -499,7 +500,7 @@ describe("assembling the parts", () => {
       done.groups.map((group) => group.parts),
       [["base", "wall 1", "wall 2"]],
     );
-    assert.deepEqual(done.loose.sort(), ["blade", "slanted", "wall 3"]);
+    assert.deepEqual([...done.loose].sort(), ["blade", "slanted", "wall 3"]);
     // Upright on the base, the second wall would cross the first: it hangs below it.
     const box = (name: string) => {
       const part = parts.find((each) => each.name === name) as SolidPart;
@@ -544,5 +545,15 @@ describe("the assembly with the parts assembled", () => {
       { parts: done.parts, thickness: 4, joints, left: { c: "a spare" } },
     );
     assert.equal(withAssembled(undefined, done, 3).thickness, 3);
+  });
+});
+
+describe("the thickness of the boxes and kits", () => {
+  it("is that of the first box or kit, or none", () => {
+    const sheet = drawing();
+    assert.equal(groupThickness(sheet.document), undefined);
+    sheet.run([{ type: "add-group", group: { id: "g", name: "Plain" } }]);
+    sheet.kit({ ...MECHANISM_DEFAULTS.latch, thickness: 4 }, 0);
+    assert.equal(groupThickness(sheet.document), 4);
   });
 });

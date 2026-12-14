@@ -205,6 +205,7 @@ import {
 } from "../../shared/document/inlay.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit, worldParts } from "../../shared/document/join.ts";
+import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
 import {
   kerfTestEdit,
   materialKerfTest,
@@ -230,6 +231,10 @@ import {
   topperProblem,
   topperText,
 } from "../../shared/document/letters.ts";
+import {
+  BEND_LINES,
+  livingHingeEdit,
+} from "../../shared/document/living-hinge.ts";
 import {
   allMachines,
   MACHINE_RANGES,
@@ -276,6 +281,19 @@ import {
   boxReport,
   measureReport,
 } from "../../shared/document/measure.ts";
+import {
+  CLEARANCE,
+  keptMechanism,
+  MECHANISM_DEFAULTS,
+  MECHANISM_KINDS,
+  type Mechanism,
+  mechanismDefaults,
+  mechanismEdit,
+  mechanismFits,
+  mechanismProblem,
+  mechanismRebuild,
+  minWeb,
+} from "../../shared/document/mechanism.ts";
 import {
   bedPlate,
   CUT_MODES,
@@ -443,6 +461,7 @@ import {
   stickerOf,
   stickerSheetEdit,
 } from "../../shared/document/sticker-sheet.ts";
+import { stretchEdit } from "../../shared/document/stretch.ts";
 import {
   fillHolesEdit,
   missedParts,
@@ -605,6 +624,11 @@ import {
   narrower,
 } from "../../shared/document/cup.ts";
 import type { GeometryRequest } from "../../shared/geometry-request.ts";
+import {
+  assembleParts,
+  groupThickness,
+  withAssembled,
+} from "../../shared/solid/assemble.ts";
 import { buildParts } from "../../shared/solid/build.ts";
 import {
   type BuildProblem,
@@ -612,7 +636,11 @@ import {
   problemText,
   unplacedParts,
 } from "../../shared/solid/check.ts";
-import { modelReport, solidModel } from "../../shared/solid/model.ts";
+import {
+  modelReport,
+  SHOWN_THICKNESS,
+  solidModel,
+} from "../../shared/solid/model.ts";
 import { moveProblems } from "../../shared/solid/moves.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
@@ -2596,6 +2624,160 @@ function sourceStep(
   );
 }
 
+/** The numbers of a hinge, a latch or a number lock that add_mechanism and update_mechanism take besides its kind and thickness. */
+const mechanismInput = {
+  kerf: mm(
+    "The width of the cut of the laser, which the outlines make up for; leave it out where the layer to cut has a kerf, which the export makes up for",
+  )
+    .nonnegative()
+    .max(1)
+    .optional(),
+  clearance: mm(`The play of what turns or slides; ${CLEARANCE} unless given`)
+    .nonnegative()
+    .max(0.5)
+    .optional(),
+  knuckles: z
+    .number()
+    .int()
+    .min(2)
+    .max(15)
+    .optional()
+    .describe("A pin hinge: how many knuckles, the 1st, 3rd, … on the lid"),
+  radius: mm(
+    "A pin hinge: the radius of the round end of a knuckle; the least that keeps the web round the pin unless given",
+  )
+    .positive()
+    .optional(),
+  pin: mm(
+    "A pin hinge: the diameter of a round pin that is bought, as a dowel; a square pin cut from the sheet unless given",
+  )
+    .positive()
+    .optional(),
+  opening: z
+    .number()
+    .positive()
+    .max(180)
+    .optional()
+    .describe("A pin hinge: how far the lid opens, in degrees"),
+  width: mm("A latch: the width of the bolt").positive().optional(),
+  length: mm("A latch: the length of the bolt").positive().optional(),
+  travel: mm("A latch: how far the bolt slides into the keeper")
+    .positive()
+    .optional(),
+  code: z
+    .string()
+    .regex(/^\d{1,6}$/)
+    .optional()
+    .describe("A number lock: its code, 1 to 6 digits, one disc each"),
+  diameter: mm("A number lock: the diameter of the discs")
+    .positive()
+    .optional(),
+};
+
+/** Numbers that make a mechanism that moves, or a refusal with the least value that works. */
+function checkedMechanism(m: Mechanism): Mechanism {
+  const problem = mechanismProblem(m);
+  if (problem) {
+    throw new DocumentError(problem);
+  }
+  const tight = mechanismFits(m).filter((fit) => fit.verdict === "tight");
+  if (tight.length > 0) {
+    throw new DocumentError(
+      `${tight.map((fit) => `${fit.between}: ${fit.says}`).join(" ")} Give more clearance.`,
+    );
+  }
+  return keptMechanism(m);
+}
+
+/** What add_mechanism and update_mechanism answer: the parts, the marks, how each fits, and the least web. */
+function mechanismAnswer(document: Document, group: string, m: Mechanism) {
+  const members = document.layers.flatMap((layer) =>
+    layer.objects.filter((id) => document.objects[id]?.group === group),
+  );
+  const marked = (id: string) =>
+    (document.objects[id] as DrawObject).process === "score";
+  return {
+    group,
+    parts: members.filter((id) => !marked(id)),
+    marks: members.filter(marked),
+    fits: mechanismFits(m),
+    web: minWeb(m.thickness),
+  };
+}
+
+/** The numbers of a scale that keeps the slots, as scale_keeping_slots and transform_objects take them. */
+const keepSlotsInput = {
+  scale: z
+    .number()
+    .positive()
+    .optional()
+    .describe("The factor of the size, such as 0.5 for half as large"),
+  width: mm("The width of the box of what they draw after it")
+    .positive()
+    .optional(),
+  height: mm("The height of the box of what they draw after it")
+    .positive()
+    .optional(),
+  thickness: mm(
+    "The thickness of the material that the slots take; that of the drawing's material unless given",
+  )
+    .positive()
+    .optional(),
+  fit: mm(
+    "How much wider than the material every slot becomes; each slot keeps its own width unless given",
+  ).optional(),
+  about: z
+    .enum(ANCHORS)
+    .optional()
+    .describe(
+      "The point of the box that stays where it is, centre unless given",
+    ),
+  each: z
+    .boolean()
+    .optional()
+    .describe(
+      "Whether each object or group changes on its own, about its own box; false unless given",
+    ),
+};
+
+/** The step of a scale that keeps the slots, and its answer. */
+function keepSlotsStep(
+  workspace: Workspace,
+  ids: readonly string[],
+  wanted: KeepSlotsWanted,
+) {
+  const document = workspace.history.document;
+  const { thickness, ...reshape } = wanted;
+  const t = thickness ?? buildThickness(document, libraryOf(workspace));
+  if (t === null) {
+    throw new DocumentError(
+      "The drawing has no material that says the thickness that the slots take: give the thickness.",
+    );
+  }
+  const done = keepSlotsEdit(document, idsOf(document, ids), {
+    ...reshape,
+    thickness: t,
+  });
+  return {
+    ...reshapeReport(step(workspace, done.label, [...done.operations]), done),
+    thickness: t,
+    slots: done.slots,
+    tabs: done.tabs,
+  };
+}
+
+/** What a scale that keeps the slots takes, besides the objects. */
+interface KeepSlotsWanted {
+  readonly scale?: number | undefined;
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+  readonly diameter?: number | undefined;
+  readonly thickness?: number | undefined;
+  readonly fit?: number | undefined;
+  readonly about?: (typeof ANCHORS)[number] | undefined;
+  readonly each?: boolean | undefined;
+}
+
 /** The top layer that isn't locked, where a new object goes unless a call names one. */
 function targetLayer(document: Document, id: string | undefined): string {
   if (id) {
@@ -3837,10 +4019,39 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Whether each object or group changes on its own, about its own box; false unless given",
         ),
+      keep_slots: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the slots and tabs keep the thickness of the material as the rest scales, as scale_keeping_slots does; with a scale, a width or a height alone",
+        ),
+      thickness: mm(
+        "With keep_slots: the thickness of the material that the slots take; that of the drawing's material unless given",
+      )
+        .positive()
+        .optional(),
+      fit: mm(
+        "With keep_slots: how much wider than the material every slot becomes",
+      ).optional(),
     },
     readOnly: false,
-    run: (workspace, { ids, point, ...reshape }) => {
+    run: (
+      workspace,
+      { ids, point, keep_slots, thickness, fit, ...reshape },
+    ) => {
       const document = workspace.history.document;
+      if (keep_slots) {
+        if (
+          point !== undefined ||
+          reshape.mirror !== undefined ||
+          reshape.rotate !== undefined
+        ) {
+          throw new DocumentError(
+            "keep_slots goes with a size alone: mirror, turn or move about a point in a step of its own.",
+          );
+        }
+        return keepSlotsStep(workspace, ids, { ...reshape, thickness, fit });
+      }
       const done = reshapeEdit(document, idsOf(document, ids), {
         ...reshape,
         point: point && [point.x, point.y],
@@ -3850,6 +4061,24 @@ export const TOOLS: readonly Tool[] = [
         done,
       );
     },
+  }),
+  tool({
+    name: "scale_keeping_slots",
+    title: "Scale keeping the slots as wide as the material",
+    description:
+      "Scales objects, as a plane of slotted plates to half its size, while the slots and tabs of their paths keep the thickness of the material: a slot stays as wide as the material and a tab stands out as far, about its middle line or its base, while everything else scales. With fit, every slot becomes the thickness and the fit wide and every tab stands out by the thickness, as for a new material. The size: a factor (scale), or a width or a height of the box of what they draw, which keep the proportions; one way only, as slots don't keep both ways. A slot is a pair of straight edges facing each other across about the thickness, the notch of an outline or a hole; a tab a protrusion whose two sides are about as long as the material is thick. A slot drawn as an object of its own just scales. transform_objects with keep_slots does the same. One step that undo takes back. Returns the box of each after it, its factors, and how many slots and tabs kept their width.",
+    input: {
+      ids: z
+        .array(z.string())
+        .min(1)
+        .describe(
+          "Ids or names of objects, of groups or of layers, which stand for all their objects",
+        ),
+      ...keepSlotsInput,
+    },
+    readOnly: false,
+    run: (workspace, { ids, ...wanted }) =>
+      keepSlotsStep(workspace, ids, wanted),
   }),
   tool({
     name: "remove_objects",
@@ -6948,6 +7177,135 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "assemble_parts",
+    title: "Assemble the parts in 3D",
+    description:
+      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, and the model as offer_3d_view returns it.",
+    input: {
+      on: z
+        .array(
+          z.object({
+            kit: z
+              .string()
+              .describe(
+                "The id or the unique name of a group of add_mechanism",
+              ),
+            box: z
+              .string()
+              .nullable()
+              .describe(
+                "The id or the unique name of a box of add_finger_box, or null for none: the kit on its own",
+              ),
+          }),
+        )
+        .optional()
+        .describe(
+          "Which box each kit goes on; unless given, a hinge goes on the first box whose lid is hinged, a latch or a lock on the first box with a lid",
+        ),
+      title: z
+        .string()
+        .min(1)
+        .max(MAX_VIEW_TITLE)
+        .optional()
+        .describe(
+          "What the model shows, in the user's language, for the 3D view",
+        ),
+      solidcraft: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to build it in SolidCraft as well; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { on = [], title, solidcraft }) => {
+      const document = workspace.history.document;
+      const group = (wanted: string, what: "box" | "mechanism") => {
+        const named = Object.values(document.groups ?? {}).filter(
+          (each) => each.name === wanted,
+        );
+        const found =
+          document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
+        if (!found?.[what]) {
+          throw new DocumentError(
+            what === "box"
+              ? `The document has no box ${wanted}; add_finger_box makes one.`
+              : `The document has no hinge, latch or lock ${wanted}; add_mechanism makes one.`,
+          );
+        }
+        return found.id;
+      };
+      const mounts = Object.fromEntries(
+        on.map((each) => [
+          group(each.kit, "mechanism"),
+          each.box === null ? null : group(each.box, "box"),
+        ]),
+      );
+      const parts = solidParts(document);
+      if (parts.length === 0) {
+        throw new DocumentError(
+          "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
+        );
+      }
+      const said = buildThickness(document, libraryOf(workspace));
+      const thickness = said ?? groupThickness(document) ?? SHOWN_THICKNESS;
+      const done = assembleParts(document, parts, thickness, { on: mounts });
+      const after = step(workspace, "Assemble the parts in 3D", [
+        {
+          type: "set-assembly",
+          assembly: withAssembled(
+            document.assembly,
+            done,
+            said === null ? thickness : undefined,
+          ),
+        },
+      ]);
+      const chosen = buildParts(parts, after.assembly, thickness);
+      const moves = moveProblems(
+        chosen,
+        thickness,
+        after.assembly?.joints ?? {},
+      );
+      const model = solidModel(after, libraryOf(workspace));
+      workspace.offerModel?.(title ?? "The parts assembled");
+      const answer = {
+        thickness,
+        groups: done.groups,
+        loose: done.loose,
+        tests: done.tests,
+        wrong: done.wrong,
+        joints: Object.keys(after.assembly?.joints ?? {}),
+        moves: moves.map((problem) => problemText(problem, textOf("en"))),
+        model: modelReport(model),
+      };
+      if (!solidcraft) {
+        return answer;
+      }
+      if (!workspace.solidcraft) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which starts SolidCraft.",
+        );
+      }
+      noLayersHiddenForViews(workspace);
+      const built = await workspace.solidcraft.build(after);
+      lastChecks.set(workspace.solidcraft, {
+        document: after,
+        problems: built.problems,
+      });
+      return {
+        ...answer,
+        solidcraft: {
+          parts: built.parts,
+          file: built.file,
+          refused: built.refused,
+          problems: built.problems.map((problem) =>
+            problemText(problem, textOf("en")),
+          ),
+        },
+      };
+    },
+  }),
+  tool({
     name: "read_from_solidcraft",
     title: "Read the changes back from SolidCraft",
     description:
@@ -7452,6 +7810,56 @@ export const TOOLS: readonly Tool[] = [
           group: group.id,
         }),
       );
+    },
+  }),
+  tool({
+    name: "stretch_path",
+    title: "Stretch or shorten a path at a cut",
+    description:
+      "Makes a path longer or shorter at a cut, as the rods of a cake topper: everything beyond the cut moves by the length, and only the straight lines that cross the cut grow or shrink, so letters, points and curves keep their shape. Use it instead of drawing a path anew to change its length: for any path, a topper of add_cake_topper as well as an imported one. The cut runs across the path at a place on the artboard (at, in mm: down for a stretch down, across for one across); left out, it lies in the middle of the longest band that only straight lines cross, as the stakes of a topper are. Refuses a cut that a curve crosses, a shortening by as much as the band is long, and a locked path. A topper of add_cake_topper keeps its numbers, its stakes longer or shorter, where the cut lies in its stakes; elsewhere it becomes a plain path. A parametric shape becomes a plain path. One step that undo takes back. Returns the cut, the band and the length before and after.",
+    input: {
+      id: z
+        .string()
+        .describe(
+          "The id or the name of the path, or of a group of one path such as a cake topper",
+        ),
+      by: mm("How much longer: more than 0 lengthens, less than 0 shortens"),
+      direction: z
+        .enum(["down", "across"])
+        .optional()
+        .describe("Which way it stretches: down unless across"),
+      at: mm(
+        "Where the cut lies on the artboard: down for a stretch down, across for one across",
+      ).optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id: wanted, by, direction, at }) => {
+      const document = workspace.history.document;
+      const found = idsOf(document, [wanted]);
+      if (found.length !== 1) {
+        throw new DocumentError(
+          `${wanted} names ${found.length} objects: stretch_path takes one path.`,
+        );
+      }
+      const done = stretchEdit(document, found[0] as string, {
+        axis: direction === "across" ? "x" : "y",
+        by,
+        ...(at === undefined ? {} : { at }),
+      });
+      const after = step(workspace, done.label, done.operations);
+      const object = after.objects[found[0] as string] as DrawObject;
+      const topper = object.group
+        ? after.groups?.[object.group]?.topper
+        : undefined;
+      return {
+        id: found[0],
+        at: done.at,
+        band: done.band,
+        length: done.size,
+        ...(object.group && document.groups?.[object.group]?.topper
+          ? { topper: topper ? { stakeLength: topper.stakeLength } : null }
+          : {}),
+      };
     },
   }),
   tool({
@@ -11571,7 +11979,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_finger_box",
     title: "Add a box with finger joints",
     description:
-      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given; the outlines grow by half the kerf so that the joints sit tight; leave kerf out where the layer to cut has a kerf, as set_material sets it, which the export makes up for then. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
+      "Adds the panels of a box with finger joints for the laser, as closed outlines to cut in a row from x, y: the bottom, the front, the back, the left and the right wall, and a lid where wanted: glued on by its fingers, or with hinged a plain lid that lies on the walls, flat along their top, for a hinge of add_mechanism. Sizes are inside unless outer is true; the fingers are about three times the thickness wide unless given; the outlines grow by half the kerf so that the joints sit tight; leave kerf out where the layer to cut has a kerf, as set_material sets it, which the export makes up for then. The panels come as a group under the name, on the top open layer, with the process cut. Returns the ids.",
     input: {
       width: mm("The width"),
       depth: mm("The depth"),
@@ -11580,6 +11988,12 @@ export const TOOLS: readonly Tool[] = [
       finger: mm("About how wide a finger is").positive().optional(),
       kerf: mm("The width of the cut of the laser").nonnegative().optional(),
       lid: z.boolean().optional(),
+      hinged: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the lid lies on top without fingers, for a hinge; a lid with it",
+        ),
       outer: z.boolean().optional().describe("Whether the sizes are outside"),
       x: mm("The left edge of the row of panels").optional(),
       y: mm("The top edge of the row of panels").optional(),
@@ -11587,11 +12001,13 @@ export const TOOLS: readonly Tool[] = [
       layer: z.string().optional().describe("The id or the name of the layer"),
     },
     readOnly: false,
-    run: (workspace, { x, y, name, layer: chosen, ...size }) => {
+    run: (workspace, { x, y, name, layer: chosen, ...given }) => {
       const document = workspace.history.document;
       if (name !== undefined) {
         checkFreeName(document, name, "");
       }
+      // A hinged lid is a lid.
+      const size = given.hinged ? { ...given, lid: true } : given;
       let made: ReturnType<typeof boxEdit>;
       try {
         made = boxEdit(document, size, {
@@ -11621,6 +12037,12 @@ export const TOOLS: readonly Tool[] = [
       finger: mm("About how wide a finger is").positive().optional(),
       kerf: mm("The width of the cut of the laser").nonnegative().optional(),
       lid: z.boolean().optional(),
+      hinged: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the lid lies on top without fingers, for a hinge; a lid with it",
+        ),
       outer: z.boolean().optional().describe("Whether the sizes are outside"),
     },
     readOnly: false,
@@ -11640,7 +12062,12 @@ export const TOOLS: readonly Tool[] = [
       );
       let made: ReturnType<typeof boxRebuild>;
       try {
-        made = boxRebuild(document, group.id, { ...group.box, ...given });
+        made = boxRebuild(document, group.id, {
+          ...group.box,
+          ...given,
+          ...(given.hinged === true ? { lid: true } : {}),
+          ...(given.lid === false ? { hinged: false } : {}),
+        });
       } catch (error) {
         throw new DocumentError((error as Error).message);
       }
@@ -11651,6 +12078,138 @@ export const TOOLS: readonly Tool[] = [
         panels: after.layers.flatMap((layer) =>
           layer.objects.filter((id) => after.objects[id]?.group === group.id),
         ),
+      };
+    },
+  }),
+  tool({
+    name: "add_mechanism",
+    title: "Add a hinge, a latch or a number lock",
+    description: `Adds a kit of parts to cut that moves, drawn from a few numbers and sized by the thickness of the material, with play for what turns or slides and a kerf where given: a pin-hinge for a lid (knuckles on the lid and on the back of a box in turn, all one shape, and a square pin cut from the sheet, or the hole for a round pin that is bought), a latch (a bolt in a track on the front of a box that slides up into a keeper on its lid, with a knob and a grip), or a number-lock (a disc with the digits 0 to 9 scored on it for each digit of its code on a square axle between two side plates, washers between them, and a bar that drops into their notches when the code is set). Use it instead of drawing hinges, latches or locks from shapes: every part keeps at least the web that its material keeps round a hole and beside a slot, and numbers that leave less are refused with the least value that works; a fit that would not move is refused too. The parts come in rows as a group that keeps the numbers, the digits as a score path, on the top open layer unless a layer is given; update_mechanism changes the numbers, assemble_parts puts the kit on its box in 3D with its joints. A pin hinge goes on a box whose lid lies on top (add_finger_box with hinged). Numbers left out take those of the kind for the thickness: ${MECHANISM_DEFAULTS["pin-hinge"].knuckles} knuckles opening ${MECHANISM_DEFAULTS["pin-hinge"].opening}°; a bolt ${MECHANISM_DEFAULTS.latch.width} × ${MECHANISM_DEFAULTS.latch.length} mm sliding ${MECHANISM_DEFAULTS.latch.travel} mm; the code ${MECHANISM_DEFAULTS["number-lock"].code} on discs of ${MECHANISM_DEFAULTS["number-lock"].diameter} mm; a play of ${CLEARANCE} mm. One step that undo takes back. Returns the ids, how each pin, axle, bolt and bar fits in its hole, and the least web of the material.`,
+    input: {
+      kind: z.enum(MECHANISM_KINDS),
+      thickness: mm("The thickness of the material").positive().max(20),
+      ...mechanismInput,
+      x: mm("The left edge of the rows of parts").optional(),
+      y: mm("The top edge of the rows of parts").optional(),
+      name: z.string().optional(),
+      layer: z.string().optional().describe("The id or the name of the layer"),
+    },
+    readOnly: false,
+    run: (workspace, { kind, thickness, x, y, name, layer, ...given }) => {
+      const document = workspace.history.document;
+      if (name !== undefined) {
+        checkFreeName(document, name, "");
+      }
+      const m = checkedMechanism({
+        ...mechanismDefaults(kind, thickness),
+        ...definedOf(given),
+      } as Mechanism);
+      let made: ReturnType<typeof mechanismEdit>;
+      try {
+        made = mechanismEdit(document, m, {
+          x: x ?? 10,
+          y: y ?? 10,
+          layer: targetLayer(document, layer),
+          ...(name === undefined ? {} : { name }),
+        });
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      step(workspace, made.label, made.operations);
+      return mechanismAnswer(workspace.history.document, made.group, m);
+    },
+  }),
+  tool({
+    name: "update_mechanism",
+    title: "Change a hinge, a latch or a number lock",
+    description:
+      "Changes the numbers of a hinge, a latch or a number lock that add_mechanism made: those given, while the others stay; its kind stays. Its parts are drawn again from them in rows from where the first one is, parts added or taken away. Refuses numbers that leave a web thinner than the material keeps, or a fit that would not move, with the least value that works. One step that undo takes back. Returns the ids, the fits and the least web.",
+    input: {
+      group: z.string().describe("The id or the unique name of the group"),
+      thickness: mm("The thickness of the material").positive().optional(),
+      ...mechanismInput,
+    },
+    readOnly: false,
+    run: (workspace, { group: wanted, ...changes }) => {
+      const document = workspace.history.document;
+      const named = Object.values(document.groups ?? {}).filter(
+        (each) => each.name === wanted,
+      );
+      const group =
+        document.groups?.[wanted] ?? (named.length === 1 ? named[0] : null);
+      if (!group?.mechanism) {
+        throw new DocumentError(
+          `The document has no hinge, latch or lock ${wanted}; add_mechanism makes one.`,
+        );
+      }
+      const m = checkedMechanism({
+        ...group.mechanism,
+        ...definedOf(changes),
+      } as Mechanism);
+      let made: ReturnType<typeof mechanismRebuild>;
+      try {
+        made = mechanismRebuild(document, group.id, m);
+      } catch (error) {
+        throw new DocumentError((error as Error).message);
+      }
+      step(workspace, made.label, made.operations);
+      return mechanismAnswer(workspace.history.document, group.id, m);
+    },
+  }),
+  tool({
+    name: "add_living_hinge",
+    title: "Cut a living hinge into a part by its bend",
+    description:
+      "Cuts the slits of a living hinge into a part where it bends, from how it bends: the inside radius of the bend and its angle, for the thickness of the material. The slits reach as far along the part as the middle of the material runs round the bend, (radius + thickness / 2) × angle, across the whole part but a margin at each edge, in columns at least as far apart and with bridges at least as long as the material keeps whole. The line of the bend runs down the part (the part bends side to side) unless across; it lies in the middle of the part unless at gives where, in mm on the artboard. Refuses a bend tighter than the material bends, slits that run over the edge of the part, and webs thinner than the material keeps, with the least value that works. The slits come as a path of the hinge generator on the layer of the part, in its group, after it; update_shape changes their numbers. One step that undo takes back. Returns the id and the numbers of the slits.",
+    input: {
+      id: z.string().describe("The id or the name of the part"),
+      radius: mm("The inside radius of the bend").positive(),
+      angle: z
+        .number()
+        .positive()
+        .max(360)
+        .describe("How far it bends, in degrees"),
+      thickness: mm(
+        "The thickness of the material; that of the drawing's material unless given",
+      )
+        .positive()
+        .optional(),
+      line: z
+        .enum(BEND_LINES)
+        .optional()
+        .describe(
+          "Which way the line of the bend runs on the part: down unless across",
+        ),
+      at: mm(
+        "Where the middle of the bend lies on the artboard: across for a line down, down for a line across",
+      ).optional(),
+      spacing: mm("How far apart the columns of slits lie")
+        .positive()
+        .optional(),
+      bridge: mm("How long the bridges between two slits are")
+        .positive()
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { id: wanted, thickness, ...bend }) => {
+      const document = workspace.history.document;
+      const [id] = idsOf(document, [wanted]);
+      const t = thickness ?? buildThickness(document, libraryOf(workspace));
+      if (t === null) {
+        throw new DocumentError(
+          "The drawing has no material that says its thickness: give the thickness.",
+        );
+      }
+      const made = livingHingeEdit(document, id as string, {
+        thickness: t,
+        ...bend,
+      });
+      step(workspace, made.label, made.operations);
+      return {
+        id: made.id,
+        slits: made.hinge.generator,
+        length: made.hinge.flex,
+        margin: made.hinge.margin,
       };
     },
   }),

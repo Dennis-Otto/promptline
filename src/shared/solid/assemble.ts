@@ -1066,3 +1066,14 @@ export function withAssembled(
     ...(Object.keys(left).length > 0 ? { left } : {}),
   };
 }
+
+/** The thickness of the material of the first box or kit of a document, for an assembly whose material says none. */
+export function groupThickness(document: Document): number | undefined {
+  for (const group of Object.values(document.groups ?? {})) {
+    const thickness = group.box?.thickness ?? group.mechanism?.thickness;
+    if (thickness !== undefined) {
+      return thickness;
+    }
+  }
+  return undefined;
+}
