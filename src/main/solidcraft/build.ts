@@ -47,8 +47,12 @@ import type { Solidcraft } from "./link.ts";
 import {
   type CapturedView,
   captureView,
+  madeView,
+  takeView,
   type ViewCodec,
+  type ViewMemo,
   type ViewPart,
+  viewMemo,
 } from "./views.ts";
 
 /** What a build takes besides the design. */
@@ -510,7 +514,10 @@ export interface SolidcraftHost {
  * reading back at a time, in the order asked, as each moves the joints and the camera
  * of the one window, shows and hides its parts and takes its pictures. Views that the
  * chat asks for all at once, as the steps of a guide, would else take each other's
- * parts, poses and cameras.
+ * parts, poses and cameras. A view holds the window only while it takes its pictures:
+ * it makes them into its JPEG or GIF while the next one takes its own; and the views of
+ * one build share what it doesn't change, such as the camera that fits the model,
+ * until the user changes the design in SolidCraft.
  */
 export function solidcraftHost(
   link: Pick<Solidcraft, "status" | "call" | "command">,
@@ -527,6 +534,7 @@ export function solidcraftHost(
     document: Document;
     result: BuildResult;
     id: string | null;
+    memo: ViewMemo;
   } | null = null;
   const build: SolidcraftHost["build"] = async (document, project) => {
     const result = await buildInSolidcraft(link, document, {
@@ -534,32 +542,38 @@ export function solidcraftHost(
       folder,
       ...files,
     });
-    last = { document, result, id: await builtDesign(link, result.file) };
+    last = {
+      document,
+      result,
+      id: await builtDesign(link, result.file),
+      memo: viewMemo(),
+    };
     return result;
   };
   return {
     status: () => link.status(),
     build: (document, project) => inTurn(() => build(document, project)),
-    view: (document, project, ask) =>
-      inTurn(async () => {
-        const codec = files.codec;
-        if (!codec) {
-          throw new DocumentError(
-            "This takes the window of Promptline, which draws the views.",
-          );
-        }
+    view: async (document, project, ask) => {
+      const codec = files.codec;
+      if (!codec) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which draws the views.",
+        );
+      }
+      const { taken, built } = await inTurn(async () => {
         const { pose, moves } = viewPoses(document, ask);
-        const kept = last as {
-          document: Document;
-          result: BuildResult;
-          id: string | null;
-        } | null;
+        const kept = last;
         const open =
           kept !== null && kept.document === document
             ? await shownDesign(link, kept.result.file, kept.id)
             : null;
         const built = open ? null : await build(document, project);
         const result = (built ?? kept?.result) as BuildResult;
+        // What the user changed in SolidCraft since, the views measure anew.
+        if (open?.dirty && kept) {
+          kept.memo = viewMemo();
+        }
+        const memo = (last as { memo: ViewMemo }).memo;
         const request = { ...ask, pose, moves };
         // A view that takes more frames than a few hundred would take minutes.
         if (viewFrames(request, result.views.length).length > MAX_FRAMES) {
@@ -569,7 +583,7 @@ export function solidcraftHost(
         }
         try {
           return {
-            view: await captureView(link, codec, request, result.views),
+            taken: await takeView(link, request, result.views, memo),
             built,
           };
         } finally {
@@ -581,7 +595,9 @@ export function solidcraftHost(
               .catch(() => undefined);
           }
         }
-      }),
+      });
+      return { view: madeView(codec, taken), built };
+    },
     readBack: (document, project) =>
       inTurn(async () => {
         const kept = last as { result: BuildResult; id: string | null } | null;

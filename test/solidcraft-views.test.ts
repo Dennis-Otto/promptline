@@ -10,9 +10,12 @@ import {
   captureView,
   gifOf,
   keptView,
+  madeView,
   ORBIT_PIXELS,
   PICTURE_PIXELS,
+  takeView,
   type ViewPart,
+  viewMemo,
 } from "../src/main/solidcraft/views.ts";
 import {
   aimAt,
@@ -75,6 +78,8 @@ function solidWindow(
     measured?: Readonly<Record<string, WorldBox>>;
     /** Whether a screenshot shows each body of the parts that shows as a slice of the model. */
     parted?: boolean;
+    /** Whether it shows or hides only one body at a time. */
+    alone?: boolean;
   } = {},
 ) {
   const state = {
@@ -90,6 +95,8 @@ function solidWindow(
     pose: {} as Record<string, number>,
     yaw: 0,
     shots: 0,
+    /** What each screenshot hid: the bodies and the pictures hidden, by their names. */
+    seen: [] as string[][],
   };
   const fails = new Set(options.fails ?? []);
   const fail = (step: string) => {
@@ -116,6 +123,12 @@ function solidWindow(
     "view.grid": toggle("grid", "view.grid"),
     "browser.visibility": (args) => {
       fail("browser.visibility");
+      if (
+        options.alone &&
+        ((args.items as string[] | undefined)?.length ?? 0) > 1
+      ) {
+        throw new Error("One body at a time.");
+      }
       const names = [
         ...((args.items as string[] | undefined) ?? []),
         ...(typeof args.folder === "string" ? [args.folder] : []),
@@ -170,12 +183,25 @@ function solidWindow(
       return null;
     },
     batch: (args) => {
-      for (const { command, params } of args.commands as {
+      const commands = args.commands as {
         command: string;
-        params: { joint: string; value: number };
-      }[]) {
-        assert.equal(command, "joint.drive");
-        state.pose[params.joint] = params.value;
+        params: Record<string, unknown>;
+      }[];
+      // All or nothing, as SolidCraft's batch.
+      for (const { command } of commands) {
+        fail(command);
+      }
+      for (const { command, params } of commands) {
+        if (command === "canvas.edit") {
+          if (params.visible) {
+            state.pictures.delete(params.canvas as string);
+          } else {
+            state.pictures.add(params.canvas as string);
+          }
+        } else {
+          assert.equal(command, "joint.drive");
+          state.pose[params.joint as string] = params.value as number;
+        }
       }
       return null;
     },
@@ -197,6 +223,11 @@ function solidWindow(
     },
     screenshot: () => {
       state.shots += 1;
+      state.seen.push(
+        [...state.hidden, ...state.pictures]
+          .filter((name) => name !== "joints" && name !== "origin")
+          .sort(),
+      );
       if (state.shots === options.blank) {
         return { pictures: [] };
       }
@@ -692,13 +723,6 @@ describe("a view of the model in SolidCraft's window", () => {
   });
 
   it("leaves the engravings out where the user asked, then shows them again", async () => {
-    const pictures = (asked: readonly { tool: string; args: unknown }[]) =>
-      asked
-        .filter((each) => each.tool === "canvas.edit")
-        .map(
-          (each) =>
-            `${(each.args as { canvas: string }).canvas} ${(each.args as { visible: boolean }).visible}`,
-        );
     const window = solidWindow();
     await captureView(
       window.link,
@@ -706,15 +730,19 @@ describe("a view of the model in SolidCraft's window", () => {
       { ...STILL, pictures: false },
       PARTS,
     );
-    assert.deepEqual(pictures(window.asked), [
-      "Front marks 1 false",
-      "Front marks 2 false",
-      // Before the window without the model, and once more as it was.
-      "Front marks 1 true",
-      "Front marks 2 true",
-      "Front marks 1 true",
-      "Front marks 2 true",
+    assert.deepEqual(window.state.seen, [
+      ["Front marks 1", "Front marks 2"],
+      // The window without the model, the pictures shown again before it.
+      ["bodies"],
     ]);
+    assert.deepEqual([...window.state.pictures], []);
+    // The pictures hidden in one batch and shown in another, none one by one.
+    assert.deepEqual(
+      window.asked
+        .filter((each) => each.tool === "batch" || each.tool === "canvas.edit")
+        .map((each) => each.tool),
+      ["batch", "batch"],
+    );
     // A guide's steps without them too.
     const steps = solidWindow();
     await captureView(
@@ -724,10 +752,15 @@ describe("a view of the model in SolidCraft's window", () => {
       PARTS,
     );
     assert.ok(
-      pictures(steps.asked)
-        .slice(0, -4)
-        .every((each) => each.endsWith("false")),
+      steps.state.seen
+        .slice(0, -1)
+        .every(
+          (hidden) =>
+            hidden.includes("Front marks 1") &&
+            hidden.includes("Front marks 2"),
+        ),
     );
+    assert.deepEqual([...steps.state.pictures], []);
   });
 
   it("brings the parts one after another, with their pictures, as a guide", async () => {
@@ -739,39 +772,62 @@ describe("a view of the model in SolidCraft's window", () => {
       PARTS,
     );
     assert.equal(view.frames, 3);
-    const shown = window.asked
+    // One part, two, three; then the window without the model. The pictures, which
+    // SolidCraft refuses here, stay as they were.
+    assert.deepEqual(window.state.seen, [
+      ["Front", "Lid"],
+      ["Lid"],
+      [],
+      ["bodies"],
+    ]);
+    // The bodies that change, shown in one step and hidden in another; the pictures in
+    // a batch, then one by one where the batch fails.
+    const visibility = window.asked
       .filter(
         (each) =>
-          each.tool === "canvas.edit" ||
-          (each.tool === "browser.visibility" &&
-            (each.args as { items?: string[] }).items),
+          each.tool === "browser.visibility" &&
+          (each.args as { items?: string[] }).items,
       )
-      .map((each) =>
-        each.tool === "canvas.edit"
-          ? `${(each.args as { canvas: string }).canvas} ${(each.args as { visible: boolean }).visible}`
-          : `${(each.args as { items: string[] }).items[0]} ${(each.args as { visible: boolean }).visible}`,
+      .map(
+        (each) =>
+          `${(each.args as { items: string[] }).items.join(" + ")} ${(each.args as { visible: boolean }).visible}`,
       );
-    const step = (count: number) =>
-      [
-        `Bottom ${count >= 1}`,
-        `Front ${count >= 2}`,
-        `Front marks 1 ${count >= 2}`,
-        `Front marks 2 ${count >= 2}`,
-        `Lid ${count >= 3}`,
-      ] as const;
-    // One part, two, three; all shown for the empty window; all shown at the end.
-    assert.deepEqual(shown, [
-      ...step(1),
-      ...step(2),
-      ...step(3),
-      ...step(3),
-      ...step(3),
+    assert.deepEqual(visibility, [
+      "Bottom true",
+      "Front + Lid false",
+      "Front true",
+      "Lid true",
     ]);
+    assert.deepEqual(
+      window.asked
+        .filter((each) => each.tool === "batch" || each.tool === "canvas.edit")
+        .map((each) => each.tool),
+      [
+        "batch",
+        "canvas.edit",
+        "canvas.edit",
+        "batch",
+        "canvas.edit",
+        "canvas.edit",
+      ],
+    );
     const gif = readGif(view.bytes);
     assert.deepEqual(
       gif.frames.map((frame) => frame.delay),
       [120, 120, 150],
     );
+  });
+
+  it("shows and hides the bodies one by one where SolidCraft takes one at a time", async () => {
+    const window = solidWindow({ alone: true });
+    await captureView(window.link, fakeCodec, { ...STILL, steps: true }, PARTS);
+    assert.deepEqual(window.state.seen, [
+      ["Front", "Front marks 1", "Front marks 2", "Lid"],
+      ["Lid"],
+      [],
+      ["bodies"],
+    ]);
+    assert.deepEqual([...window.state.hidden], []);
   });
 
   it("shows the first parts alone, as a step of an assembly guide, and all of them again after", async () => {
@@ -796,16 +852,11 @@ describe("a view of the model in SolidCraft's window", () => {
     assert.deepEqual(parts, [
       // The first two for the picture, the third hidden.
       "Bottom true",
-      "Front true",
       "Lid false",
-      // All for the window without the model, and all at the end.
-      "Bottom true",
-      "Front true",
-      "Lid true",
-      "Bottom true",
-      "Front true",
+      // All for the window without the model, which they stay at the end.
       "Lid true",
     ]);
+    assert.deepEqual(window.state.seen, [["Lid"], ["bodies"]]);
     assert.deepEqual([...window.state.hidden], []);
   });
 
@@ -842,6 +893,16 @@ describe("a view of the model in SolidCraft's window", () => {
       tool: "browser.visibility",
       args: { visible: true, items },
     });
+    const pictures = {
+      tool: "batch",
+      args: {
+        commands: ["Front marks 1", "Front marks 2"].map((canvas) => ({
+          command: "canvas.edit",
+          params: { canvas, visible: true },
+        })),
+        verbose: false,
+      },
+    };
     assert.deepEqual(after, [
       // Assembled, the joints where the model was built, each part shown.
       { tool: "explode.show", args: {} },
@@ -857,11 +918,8 @@ describe("a view of the model in SolidCraft's window", () => {
           verbose: false,
         },
       },
-      shown(["Bottom"]),
-      shown(["Front"]),
-      { tool: "canvas.edit", args: { canvas: "Front marks 1", visible: true } },
-      { tool: "canvas.edit", args: { canvas: "Front marks 2", visible: true } },
-      shown(["Lid"]),
+      shown(["Front", "Lid"]),
+      pictures,
       { tool: "browser.visibility", args: { visible: true, folder: "joints" } },
       { tool: "browser.visibility", args: { visible: true, folder: "origin" } },
       // The toggles that failed have nothing to set back; the pointer stays hidden.
@@ -905,6 +963,46 @@ describe("a step of a guide, aimed at its new parts", () => {
   };
   const all = Object.values(MEASURED);
 
+  it("measures the bodies and fits the camera once for the views of a build", async () => {
+    const window = solidWindow({ measured: MEASURED, parted: true });
+    const memo = viewMemo();
+    const steps = [1, 2, 1].map((step) => ({
+      ...STILL,
+      look: null,
+      upTo: 3,
+      focus: [step],
+      pose: { Lid: 30 },
+    }));
+    const views: CapturedView[] = [];
+    for (const step of steps) {
+      views.push(
+        madeView(fakeCodec, await takeView(window.link, step, PARTS, memo)),
+      );
+    }
+    assert.equal(views.length, 3);
+    assert.equal(stepsOf(window.asked, "inspect.measure").length, 1);
+    assert.equal(
+      stepsOf(window.asked, "view.apply").filter(
+        (args) => (args as { view?: string }).view !== undefined,
+      ).length,
+      1,
+    );
+    // A pose that the views didn't take yet is measured on its own.
+    await takeView(
+      window.link,
+      { ...steps[0], pose: {} } as ViewRequest,
+      PARTS,
+      memo,
+    );
+    assert.equal(stepsOf(window.asked, "inspect.measure").length, 2);
+    // Where SolidCraft measures nothing, the next view asks again.
+    const empty = solidWindow();
+    const nothing = viewMemo();
+    await takeView(empty.link, steps[0] as ViewRequest, PARTS, nothing);
+    await takeView(empty.link, steps[0] as ViewRequest, PARTS, nothing);
+    assert.equal(stepsOf(empty.asked, "inspect.measure").length, 2);
+  });
+
   it("looks at them through the parts that hide them, outlines them, and puts all back", async () => {
     const window = solidWindow({ measured: MEASURED, parted: true });
     const view = await captureView(
@@ -943,17 +1041,16 @@ describe("a step of a guide, aimed at its new parts", () => {
       { percent: 100, bodies: ["Front"] },
     ]);
     assert.deepEqual(window.state.opacity, { Front: 100 });
-    assert.ok(
-      stepsOf(window.asked, "canvas.edit").some(
-        (args) =>
-          (args as { canvas: string; visible: boolean }).canvas ===
-            "Front marks 1" && !(args as { visible: boolean }).visible,
-      ),
-    );
     assert.deepEqual([...window.state.pictures], []);
     assert.deepEqual([...window.state.hidden], []);
-    // The frame, the bottom alone, nothing, and the window without the model.
-    assert.equal(window.state.shots, 4);
+    // The frame, its pictures hidden on the part seen through; the bottom alone;
+    // nothing; and the window without the model.
+    assert.deepEqual(window.state.seen, [
+      ["Front marks 1", "Front marks 2"],
+      ["Front", "Front marks 1", "Front marks 2", "Lid"],
+      ["Bottom", "Front", "Front marks 1", "Front marks 2", "Lid"],
+      ["bodies"],
+    ]);
     assert.equal(view.kind, "picture");
     assert.equal(jpegOf(view.still).made[0], "outlined");
   });
