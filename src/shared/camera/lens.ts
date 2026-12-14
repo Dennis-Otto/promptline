@@ -36,7 +36,7 @@ export interface Camera {
   readonly photo: { readonly width: number; readonly height: number };
   /**
    * How far the pixels of the calibration's board lie from where the model puts them,
-   * on average: none for the overview camera, a crop of the photo for the close one.
+   * on average: less than a pixel for both cameras of the X1, the close one's turned.
    */
   readonly shift: Point;
   /** The frame that the camera covers, in mm, as xTool Studio makes its photo straight. */
@@ -123,11 +123,17 @@ export function pixelOf(
 
 /**
  * The camera that the two files of the laser describe, the lens and the calibration as
- * JSON or as read, or why they describe none.
+ * JSON or as read, or why they describe none. Where the sensor lies on its side, as the
+ * close camera's of the X1 does, the calibration measured the board on the photo turned
+ * a quarter to the left, `turned`: the lens turns with the photo, its axes swapped and
+ * its middle turned, and the camera describes the turned photo, which is as tall as the
+ * photo is wide. Its board's pixels then lie where the model puts them, as xTool Studio
+ * makes the photo straight.
  */
 export function cameraOf(
   lensFile: unknown,
   calibrationFile: unknown,
+  turned = false,
 ): Camera | string {
   const parse = (file: unknown) => {
     if (typeof file !== "string") {
@@ -207,8 +213,24 @@ export function cameraOf(
     return "the calibration of the camera lacks its turn, its shift, its board or its sizes";
   }
   const boardZ = calibration.z as number;
+  const [width, height] = [
+    calibration.img_w as number,
+    calibration.img_h as number,
+  ];
+  // Turned a quarter to the left, the photo's right edge is its top: a pixel's x
+  // becomes its y counted from the bottom, and its y its x.
   const placed = {
-    lens,
+    lens: turned
+      ? {
+          ...lens,
+          fx: lens.fy,
+          fy: lens.fx,
+          cx: lens.cy,
+          cy: width - 1 - lens.cx,
+          p1: -lens.p2,
+          p2: lens.p1,
+        }
+      : lens,
     rotation: rotationOf(turn),
     translation: shift as unknown as readonly [number, number, number],
   };
@@ -227,10 +249,7 @@ export function cameraOf(
   }
   return {
     ...placed,
-    photo: {
-      width: calibration.img_w as number,
-      height: calibration.img_h as number,
-    },
+    photo: turned ? { width: height, height: width } : { width, height },
     shift: [sumX / count, sumY / count],
     frame: {
       width: calibration.work_w as number,

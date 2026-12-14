@@ -258,6 +258,35 @@ describe("the check for the machine", () => {
       checkDocument(printed).map(({ kind, process }) => [kind, process]),
       [["not-offered", "cut"]],
     );
+    // On the O1 a layer of print and cut only prints: an open line, two shapes printed
+    // over each other and a thin stroke are no cut gone wrong, as they are on the C1.
+    const prints = [
+      rect("lower", 40, 40),
+      { ...rect("upper", 40, 40), transform: [1, 0, 0, 1, 30, 30] },
+      {
+        ...rect("line", 1, 1),
+        kind: "path",
+        d: "M100 100 L150 120",
+        transform: [1, 0, 0, 1, 0, 0],
+      },
+      { ...rect("thin", 30, 0.05), transform: [1, 0, 0, 1, 10, 200] },
+    ] as DrawObject[];
+    const board = { width: 330, height: 420 };
+    assert.deepEqual(
+      checkDocument(
+        on(plate("print-and-cut", prints), { ...board, machine: "o1" }),
+      ),
+      [],
+    );
+    assert.deepEqual(
+      kinds(on(plate("print-and-cut", prints), { ...board, machine: "c1" })),
+      [
+        ["open-cut", ["line"]],
+        ["crossing", ["lower", "upper"]],
+        ["too-fine", ["thin"]],
+        ["tiny", ["thin"]],
+      ],
+    );
     // A machine of the user's own, with its finest detail; a layer's kerf goes first.
     const own = [
       {
