@@ -5722,6 +5722,8 @@ The folder holds: ${JSON.stringify(saved)}`,
   await pictureOnPartSteps(page, app);
   await reviewSteps(page);
   await thinWebSteps(page);
+  await printCutSteps(page, app);
+  await standByPlaceSteps(page);
   await previewSteps(page);
   await stallSteps(page, app);
   await phoneSteps(page, app);
@@ -8076,6 +8078,403 @@ async function stallSteps(page, app) {
     delete process.env.PROMPTLINE_STALL_MS;
   });
   await done();
+}
+
+/**
+ * Cut around print where the material lies, the way the user and the chat go: on a
+ * photo of the X1's bed, whose red print is the material's own, so a part over it lies
+ * on the material, cut_scan draws a line around each printed shape, and the button of
+ * the X1's sheet does the same; on the O1's board that xTool Studio scanned, the
+ * button of the O1's sheet fetches the scan and cuts in one step, and cut_scan from o1
+ * too. The O1 and the X1 answer by stand-ins: the folder of xTool Studio's scans and
+ * the X1's status. Undo takes all of it back.
+ */
+async function printCutSteps(page, app) {
+  const client = await mcpClient(page, "e2e-print-cut");
+  if (!client) {
+    return;
+  }
+  const call = (name, input = {}) => callTool(client, name, input);
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const { groups, ...rest } = shown;
+    const json = JSON.stringify(
+      Object.keys(groups ?? {}).length > 0 ? { ...rest, groups } : rest,
+    );
+    const steps = (await window.app.history()).done.length;
+    await window.app.edit(
+      "Empty for the print cut",
+      Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+    );
+    return { json, steps };
+  });
+  const german =
+    (await page.evaluate(() => document.documentElement.lang)) === "de";
+  const status = () =>
+    page.evaluate(
+      () =>
+        document.querySelector('#laser-sheet [role="status"]')?.textContent ??
+        "",
+    );
+  const groups = async () =>
+    Object.values(
+      (await page.evaluate(() => window.app.document())).groups ?? {},
+    )
+      .map((group) => group.name)
+      .sort();
+  const unpaired = await page.evaluate(() => window.app.laser.status());
+  const laserStatus = (status) =>
+    app.evaluate(({ ipcMain }, status) => {
+      ipcMain.removeHandler("laser-status");
+      ipcMain.handle("laser-status", () => status);
+    }, status);
+  const studio = mkdtempSync(path.join(tmpdir(), "promptline-print-cut-"));
+  try {
+    // A photo of the overview camera, 200 × 150 mm at 4 pixels per mm: the honeycomb,
+    // dark cells of 5 mm in light walls of 1 mm, and on it a board of poplar from 20,
+    // 20, 160 × 110 mm, printed with a black square of 20 mm at 50, 50 and a red bar
+    // of 30 × 10 mm at 100, 50.
+    const photoSrc = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 800;
+      canvas.height = 600;
+      const context = canvas.getContext("2d");
+      const fill = (colour, x, y, width, height) => {
+        context.fillStyle = colour;
+        context.fillRect(x * 4, y * 4, width * 4, height * 4);
+      };
+      fill("rgb(225,225,225)", 0, 0, 200, 150);
+      for (let x = 1; x < 200; x += 6) {
+        for (let y = 1; y < 150; y += 6) {
+          fill("rgb(35,35,35)", x, y, 5, 5);
+        }
+      }
+      fill("rgb(200,172,128)", 20, 20, 160, 110);
+      fill("rgb(25,22,20)", 50, 50, 20, 20);
+      fill("rgb(200,40,40)", 100, 50, 30, 10);
+      return canvas.toDataURL("image/png");
+    });
+    await page.evaluate(
+      (src) =>
+        window.app.edit("Probe photo", [
+          {
+            type: "set-bed",
+            bed: {
+              shown: true,
+              kept: false,
+              photo: {
+                src,
+                x: 0,
+                y: 0,
+                width: 200,
+                height: 150,
+                taken: "2026-12-14T08:00:00.000Z",
+                camera: "far",
+                thickness: 3,
+              },
+            },
+          },
+        ]),
+      photoSrc,
+    );
+    // The material found again on the photo: the red print is the board's, so a
+    // part over it lies on the material, and the check says nothing of it.
+    await call("set_material_zone", { find: true });
+    const layer = await call("add_layer", {
+      name: "Print cut",
+      process: "cut",
+    });
+    await call("add_shape", {
+      kind: "rect",
+      x: 98,
+      y: 48,
+      width: 34,
+      height: 14,
+      name: "Over the print",
+      layer: layer.id,
+    });
+    const off = (await call("check_document")).findings.filter(
+      (finding) => finding.kind === "off-material",
+    );
+    expect(
+      off.length === 0,
+      `A part over the red print lies off the material: ${JSON.stringify(off)}.`,
+    );
+    // The chat: cut_scan takes the X1's photo under the drawing unless told.
+    const cut = await call("cut_scan");
+    expect(
+      cut.lines?.length === 2 && (await groups()).includes("Photo cut 1"),
+      `cut_scan on the X1's photo drew ${JSON.stringify(cut)}.`,
+    );
+    await call("undo");
+    // The window: with an X1 paired, its sheet cuts on the photo under the drawing.
+    await laserStatus({
+      paired: true,
+      ip: "192.0.2.10",
+      name: "xTool X1",
+      serial: null,
+      busy: false,
+    });
+    await page.click('[data-command="laser"]');
+    await page.waitForSelector(
+      '#laser-sheet[open] [data-laser="use:x1"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    await page.click('#laser-sheet [data-laser="use:x1"]');
+    await page.waitForSelector(
+      '#laser-sheet [data-laser="cut-print"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    await page.click('#laser-sheet [data-laser="cut-print"]');
+    const drawn = german
+      ? "2 Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett"
+      : "2 cut line(s) around the print, on the layer that cuts. Leave the material on the bed";
+    await page
+      .waitForFunction(
+        (drawn) =>
+          document
+            .querySelector('#laser-sheet [role="status"]')
+            ?.textContent.includes(drawn),
+        drawn,
+        { timeout: 30_000 },
+      )
+      .catch(() => {});
+    const said = await status();
+    expect(
+      said.includes(drawn) &&
+        (await groups()).includes(german ? "Foto-Schnitt 1" : "Photo cut 1"),
+      `The X1's button to cut around the print said "${said}".`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.click('#laser-sheet [data-laser="close"]');
+    await laserStatus(unpaired);
+
+    // The O1: xTool Studio's last scan of the small board, at 2 pixels per mm and 5 mm
+    // beyond its edges, a white sheet from 50, 20 to 200, 100 on it, printed with a
+    // black square at 70, 40 and a blue bar at 120, 40.
+    const board = path.join(
+      studio,
+      "DT002/diagnostic/O1/backup/board-background/small-board/UV_PRINT/02_UV_PRINT_getACBSImage/output",
+    );
+    mkdirSync(board, { recursive: true });
+    const boardJpeg = await app.evaluate(({ nativeImage }) => {
+      const [width, height] = [680, 264];
+      const bitmap = Buffer.alloc(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const [u, v] = [x / 2 - 5, y / 2 - 5];
+          const within = (left, top, right, bottom) =>
+            u >= left && v >= top && u < right && v < bottom;
+          const [red, green, blue] = within(70, 40, 90, 60)
+            ? [20, 20, 20]
+            : within(120, 40, 150, 55)
+              ? [40, 60, 200]
+              : within(50, 20, 200, 100)
+                ? [235, 235, 232]
+                : within(0, 0, 330, 122)
+                  ? [84, 84, 84]
+                  : [20, 20, 20];
+          bitmap.writeUInt32LE(
+            ((255 << 24) | (red << 16) | (green << 8) | blue) >>> 0,
+            (y * width + x) * 4,
+          );
+        }
+      }
+      return nativeImage
+        .createFromBitmap(bitmap, { width, height })
+        .toJPEG(95)
+        .toString("base64");
+    });
+    writeFileSync(path.join(board, "1.jpeg"), Buffer.from(boardJpeg, "base64"));
+    await app.evaluate((_, folder) => {
+      process.env.PROMPTLINE_STUDIO_STAND_IN = folder;
+    }, studio);
+    await page.click('[data-command="laser"]');
+    await page.waitForSelector(
+      '#laser-sheet[open] [data-laser="use:o1"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    await page.click('#laser-sheet [data-laser="use:o1"]');
+    await page.waitForSelector(
+      '#laser-sheet [data-laser="board-cut"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    await page.click('#laser-sheet [data-laser="board-cut"]');
+    const onBoard = german
+      ? "2 Schnittlinie(n) um den Druck, auf der Ebene, die schneidet, dort, wo der Scan"
+      : "2 cut line(s) around the print, on the layer that cuts, where the scan shows it on the board";
+    await page
+      .waitForFunction(
+        (onBoard) =>
+          document
+            .querySelector('#laser-sheet [role="status"]')
+            ?.textContent.includes(onBoard),
+        onBoard,
+        { timeout: 30_000 },
+      )
+      .catch(() => {});
+    const boardSaid = await status();
+    const scanned = await page.evaluate(() => window.app.document());
+    expect(
+      boardSaid.includes(onBoard) &&
+        scanned.artboard.machine === "o1-small" &&
+        scanned.bed?.photo?.camera === "board" &&
+        (await groups()).includes(german ? "Scan-Schnitt 1" : "Scan cut 1"),
+      `The O1's button to cut around the print said "${boardSaid}" on ${JSON.stringify(scanned.artboard)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.click('#laser-sheet [data-laser="close"]');
+    // The chat: cut_scan from o1 fetches the same scan and cuts, and says that the O1
+    // cuts nothing itself.
+    const fromO1 = await call("cut_scan", { from: "o1" });
+    expect(
+      fromO1.lines?.length === 2 && /The O1 cuts nothing/.test(fromO1.note),
+      `cut_scan from o1 drew ${JSON.stringify(fromO1)}.`,
+    );
+  } finally {
+    await app.evaluate(() => {
+      delete process.env.PROMPTLINE_STUDIO_STAND_IN;
+    });
+    rmSync(studio, { recursive: true, force: true });
+    await laserStatus(unpaired);
+    // Undo, step by step, to before the drawing was emptied.
+    const done = async () =>
+      (await page.evaluate(() => window.app.history())).done.length;
+    for (let left = 30; left > 0 && (await done()) > before.steps; left -= 1) {
+      await page.evaluate(() => window.app.undo());
+    }
+    await client.close();
+  }
+  // The group of the cut lines, undone, may leave an empty list of groups.
+  const after = await page.evaluate(async () => {
+    const { groups, ...rest } = await window.app.document();
+    return JSON.stringify(
+      Object.keys(groups ?? {}).length > 0 ? { ...rest, groups } : rest,
+    );
+  });
+  expect(
+    after === before.json,
+    "Undo didn't bring the drawing back from the print cut.",
+  );
+}
+
+/**
+ * A finding let stand stays so where the part is drawn anew, the way the user and the
+ * agent go: the user leaves a part beyond the artboard as it is in the list of the
+ * check, the agent draws the part again in the same place, and the check still says
+ * nothing; a part moved farther shows the finding again, which acknowledge_findings
+ * lets stand by its place too, and restore shows again. Undo takes it all back.
+ */
+async function standByPlaceSteps(page) {
+  const client = await mcpClient(page, "e2e-stand-by-place");
+  if (!client) {
+    return;
+  }
+  const call = (name, input = {}) => callTool(client, name, input);
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const json = JSON.stringify(shown);
+    const steps = (await window.app.history()).done.length;
+    await window.app.edit(
+      "Empty to let stand",
+      Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+    );
+    return { json, steps };
+  });
+  const outside = async () =>
+    (await call("check_document")).findings.filter(
+      (finding) => finding.kind === "outside",
+    );
+  try {
+    const { width } = (await page.evaluate(() => window.app.document()))
+      .artboard;
+    const layer = await call("add_layer", {
+      name: "Stand cut",
+      process: "cut",
+    });
+    const beyond = (x) =>
+      call("add_shape", {
+        kind: "rect",
+        x,
+        y: 20,
+        width: 20,
+        height: 20,
+        name: "Beyond",
+        layer: layer.id,
+      });
+    const first = await beyond(width - 10);
+    expect(
+      (await outside()).length === 1,
+      "check_document doesn't name the part beyond the artboard.",
+    );
+    // The user leaves it as it is in the list of the check.
+    await page.click("#check");
+    await page.waitForSelector("#check-list:not([hidden])");
+    await page
+      .locator("#check-list li", {
+        hasText: /beyond the artboard|über die Arbeitsfläche hinaus/,
+      })
+      .locator(".accept")
+      .click();
+    await page.waitForSelector("#check-list .accepted");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#check-list", { state: "hidden" });
+    const marks = (await page.evaluate(() => window.app.document())).check;
+    expect(
+      marks?.accepted?.join() === `outside:${first.id}` &&
+        marks.places?.length === 1 &&
+        marks.places[0].kind === "outside",
+      `Leave as it is kept ${JSON.stringify(marks)}.`,
+    );
+    // The agent draws the part anew, in the same place, and removes the old one: the
+    // finding still stands.
+    const second = await beyond(width - 10);
+    await call("remove_objects", { ids: [first.id] });
+    const listed = await call("check_document", { accepted: true });
+    expect(
+      (await outside()).length === 0 &&
+        listed.accepted.some((finding) => finding.kind === "outside"),
+      `The part drawn anew shows again: ${JSON.stringify(listed)}.`,
+    );
+    await page.waitForFunction(
+      () => document.querySelector("#check")?.className === "ok",
+      null,
+      { timeout: 15_000 },
+    );
+    // Moved farther than the tolerance, it shows; the agent lets it stand there too.
+    await call("update_object", { id: second.id, x: width - 4 });
+    expect(
+      (await outside()).length === 1,
+      "The part moved farther still stands.",
+    );
+    await call("acknowledge_findings", { kind: "outside" });
+    const both = (await page.evaluate(() => window.app.document())).check;
+    expect(
+      (await outside()).length === 0 && both?.places?.length === 2,
+      `acknowledge_findings kept ${JSON.stringify(both)}.`,
+    );
+    // All shown again: no key and no place stands.
+    await call("acknowledge_findings", { restore: true });
+    expect(
+      (await outside()).length === 1 &&
+        (await page.evaluate(() => window.app.document())).check === undefined,
+      "Show again left a finding standing.",
+    );
+  } finally {
+    const done = async () =>
+      (await page.evaluate(() => window.app.history())).done.length;
+    for (let left = 30; left > 0 && (await done()) > before.steps; left -= 1) {
+      await page.evaluate(() => window.app.undo());
+    }
+    await client.close();
+  }
+  const after = await page.evaluate(async () =>
+    JSON.stringify(await window.app.document()),
+  );
+  expect(
+    after === before.json,
+    "Undo didn't bring the drawing back from the findings let stand.",
+  );
 }
 
 /**
