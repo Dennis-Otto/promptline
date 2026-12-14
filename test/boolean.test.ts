@@ -6,6 +6,7 @@ import {
   combined,
   type Geometry,
   offsetEdit,
+  SLIVER_AREA,
   stacked,
   strokeEdit,
 } from "../src/renderer/tools/boolean.ts";
@@ -288,11 +289,11 @@ describe("the holes of contours", () => {
     ]);
   });
 
-  it("leave out the specks of holes a little wider than twice the distance", () => {
-    // As CanvasKit gives it: the square grown by 1 mm, a hole of 10 mm less 2 mm, and
-    // what is left of one of 2.1 mm, 0.1 mm wide.
+  it("leave out the slivers of notches, and with holes the specks of holes a little wider than twice the distance", () => {
+    // As CanvasKit gives it: the square grown by 1 mm, a hole of 10 mm less 2 mm,
+    // what is left of one of 2.2 mm, 0.2 mm wide, and a sliver of a notch.
     const grown =
-      "M-1 -1 L31 -1 L31 31 L-1 31 Z M11 11 L11 19 L19 19 L19 11 Z M24 24 L24 24.1 L24.1 24.1 L24.1 24 Z";
+      "M-1 -1 L31 -1 L31 31 L-1 31 Z M11 11 L11 19 L19 19 L19 11 Z M24 24 L24 24.2 L24.2 24.2 L24.2 24 Z M5 5 L5 5.01 L5.01 5.01 L5.01 5 Z";
     const geometry: Geometry = {
       ...fakeGeometry().geometry,
       offset: () => grown,
@@ -304,9 +305,12 @@ describe("the holes of contours", () => {
     };
     const cut = contourOf(true);
     assert.equal((cut.match(/M/gi) ?? []).length, 2, cut);
-    assert.ok(!cut.includes("24.1"), cut);
-    // Unless the holes are asked for, the contour stays as the geometry gives it.
-    assert.equal(contourOf(), grown);
+    assert.ok(!cut.includes("24.2") && !cut.includes("5.01"), cut);
+    // Unless the holes are asked for, only the sliver goes.
+    const kept = contourOf();
+    assert.equal((kept.match(/M/gi) ?? []).length, 3, kept);
+    assert.ok(kept.includes("24.2") && !kept.includes("5.01"), kept);
+    assert.ok(SLIVER_AREA < 0.2 * 0.2);
     // Where all of it would go, it stays.
     const speck = "M0 0 L0.1 0 L0.1 0.1 L0 0.1 Z";
     const small = offsetEdit(

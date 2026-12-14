@@ -140,6 +140,18 @@ describe("the outline of what a picture shows", () => {
     );
     const empty = pixels(["..", ".."]);
     assert.equal(traceOutline(empty.rgba, 2, 2, 2, 2), null);
+    // A speck beside it, as the smoothed edge of a picture leaves one, goes: a pixel of
+    // 0.5 mm here. Alone, it is what the picture shows, and stays.
+    const specked = pixels(["###..", "###..", "###.#"]);
+    assert.equal(
+      traceOutline(specked.rgba, 5, 3, 2.5, 1.5),
+      "M0 0 L1.5 0 L1.5 1.5 L0 1.5 Z",
+    );
+    const speck = pixels(["...", ".#.", "..."]);
+    assert.equal(
+      traceOutline(speck.rgba, 3, 3, 1.5, 1.5),
+      "M0.5 0.5 L1 0.5 L1 1 L0.5 1 Z",
+    );
   });
 
   it("finds the holes: what is clear or white inside, where the edge can't reach it", () => {

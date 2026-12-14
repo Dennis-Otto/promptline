@@ -333,8 +333,9 @@ export function holeMask(
  * The outlines of what a picture of pixels shows, as path data in mm for a picture of
  * a width and a height in mm; null where it shows nothing. The outer ones alone, as a
  * sticker is cut around its holes; with holes, its holes too, as holeMask finds them,
- * each turning the other way, and specks of less than MIN_HOLE_AREA left out, holes
- * and shapes alike.
+ * each turning the other way. Specks of less than MIN_HOLE_AREA are left out, holes
+ * and shapes alike, where a larger outline stays: a cut around one would only burn a
+ * dot, and the smoothed edge of a picture can leave such specks beside it.
  */
 export function traceOutline(
   rgba: Uint8Array,
@@ -346,22 +347,23 @@ export function traceOutline(
   holes = false,
 ): string | null {
   const shows = maskOf(rgba, width, height);
-  let loops: Point[][];
   if (holes) {
     const inside = holeMask(rgba, width, height);
     for (let at = 0; at < width * height; at += 1) {
       shows[at] = inside[at] === 1 ? 0 : (shows[at] as number);
     }
-    // The area of a pixel on the artboard, in mm²; turning counts twice the area.
-    const [a, b, c, d] = transform;
-    const pixel =
-      (widthMm / width) * (heightMm / height) * Math.abs(a * d - b * c);
-    loops = loopsOf(shows, width, height).filter(
-      (loop) => (Math.abs(turning(loop)) / 2) * pixel >= MIN_HOLE_AREA,
-    );
-  } else {
-    loops = loopsOf(shows, width, height).filter((loop) => turning(loop) > 0);
   }
+  const traced = loopsOf(shows, width, height).filter(
+    (loop) => holes || turning(loop) > 0,
+  );
+  // The area of a pixel on the artboard, in mm²; turning counts twice the area.
+  const [a, b, c, d] = transform;
+  const pixel =
+    (widthMm / width) * (heightMm / height) * Math.abs(a * d - b * c);
+  const large = traced.filter(
+    (loop) => (Math.abs(turning(loop)) / 2) * pixel >= MIN_HOLE_AREA,
+  );
+  const loops = large.length > 0 ? large : traced;
   return loops.length === 0
     ? null
     : pathOfLoops(loops, width, height, widthMm, heightMm, transform);

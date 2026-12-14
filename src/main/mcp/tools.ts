@@ -2424,7 +2424,7 @@ const GROUPED =
   "Ids or names of objects, or of groups or layers, which stand for all their objects";
 
 /** What a contour does with the holes of a shape or a picture, as its tools say it. */
-const HOLES = `Holes, such as the inside of an "a": with holes true, the contour goes around them too, inside each at the distance, for a picture around what is clear or white inside what it shows, specks under ${MIN_HOLE_AREA} mm² left out; with holes false, it follows the outer outline alone, a shape's holes filled first; unless given, a picture's goes around it alone and a shape's keeps its holes. Outside, a hole narrower than twice the distance closes.`;
+const HOLES = `Holes, such as the inside of an "a": with holes true, the contour goes around them too, inside each at the distance, for a picture around what is clear or white inside what it shows; with holes false, it follows the outer outline alone, a shape's holes filled first; unless given, a picture's goes around it alone and a shape's keeps its holes. Outside, a hole narrower than twice the distance closes. Specks of a picture under ${MIN_HOLE_AREA} mm², shapes and holes, are left out where more of it is larger, and so are those that a hole with holes true leaves after the distance.`;
 
 /** The input of the tools of contours that says what becomes of the holes. */
 const holesInput = z

@@ -164,6 +164,12 @@ export function booleanEdit(
 }
 
 /**
+ * The area in mm² under which a closed part of a contour is a sliver that the
+ * operations of paths leave, a tenth of a mm square, not a shape or a hole to cut.
+ */
+export const SLIVER_AREA = 0.01;
+
+/**
  * The step that adds the contour at a distance around each selected shape, right
  * above it on its layer: an outline without a fill, in the colour of its stroke.
  * Null where no shape has one. Its holes, such as the inside of an "a": with holes
@@ -214,9 +220,13 @@ export function offsetEdit(
       type: "add-object",
       layer: layer.id,
       index: layer.objects.indexOf(id) + 1,
-      // A hole a little wider than twice the distance leaves a speck, which a laser
-      // would only burn a dot of: it goes, as the trace of a picture leaves specks out.
-      object: holes === true ? withoutSpecks(contour, MIN_HOLE_AREA) : contour,
+      // What a laser would only burn a dot of goes: the slivers that the union leaves
+      // where the outline has a notch, and with holes, as the trace of a picture
+      // leaves specks out, what a hole a little wider than twice the distance leaves.
+      object: withoutSpecks(
+        contour,
+        holes === true ? MIN_HOLE_AREA : SLIVER_AREA,
+      ),
     };
     running = apply(running, operation).document;
     operations.push(operation);
