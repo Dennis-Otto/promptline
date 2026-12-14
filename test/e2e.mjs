@@ -10429,6 +10429,7 @@ async function backgroundSteps(page, app) {
       `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
     );
   }
+  await contourHolesSteps(page, app);
   const clearRefused = await page.evaluate(async () => {
     const shown = await window.app.document();
     return window.app.edit("Clear the sticker", [
@@ -10439,6 +10440,96 @@ async function backgroundSteps(page, app) {
     ]);
   });
   expect(!clearRefused, `Clearing the sticker was refused: ${clearRefused}.`);
+}
+
+/**
+ * The inside of the ring cut out too, as a user asks "the inside of the a should come
+ * out as well" of a sticker whose background went and whose inside stayed white: the
+ * chat's add_contour goes around the ring alone, and with holes true around its inside
+ * too, one contour of two loops that says it has one hole; in the window, the box
+ * Inside too beside the contour of the picture does the same. Undo takes each back.
+ */
+async function contourHolesSteps(page, app) {
+  const loops = (shown, id) =>
+    (shown.objects[id]?.d?.match(/M/gi) ?? []).length;
+  const client = await mcpClient(page, "e2e-contour-holes");
+  if (client) {
+    const outer = await callTool(client, "add_contour", {
+      ids: ["Muster"],
+      distance: 1,
+    });
+    const cut = await callTool(client, "add_contour", {
+      ids: ["Muster"],
+      distance: 1,
+      holes: true,
+    });
+    await client.close();
+    const shown = await page.evaluate(() => window.app.document());
+    const [around] = outer.added;
+    const [inside] = cut.added;
+    expect(
+      loops(shown, around) === 1 &&
+        cut.holes === 1 &&
+        loops(shown, inside) === 2,
+      `add_contour gave ${loops(shown, around)} loop(s) around the ring, and with holes ${loops(shown, inside)} loop(s) and ${cut.holes} hole(s).`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async (ids) => {
+        const objects = (await window.app.document()).objects;
+        return ids.every((id) => objects[id] === undefined);
+      },
+      [around, inside],
+      { timeout: 5_000 },
+    );
+  }
+  // The window: the picture selected, its box Inside too ticked, then Outside.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.selected === "sticker",
+  );
+  await page.click('[data-panel="inspector"]');
+  const box = '#panel-inspector input[data-act="contour:holes"]';
+  if (!(await page.isVisible(box))) {
+    await page.click("#panel-inspector [data-more]");
+  }
+  await page.fill('input[name="offset"]', "1");
+  await page.press('input[name="offset"]', "Tab");
+  await page.check(box);
+  const before = Object.keys(
+    (await page.evaluate(() => window.app.document())).objects,
+  );
+  await page.click('#panel-inspector [data-act="contour:out"]');
+  await page.waitForFunction(
+    async (count) =>
+      Object.keys((await window.app.document()).objects).length > count,
+    before.length,
+    { timeout: 10_000 },
+  );
+  const shown = await page.evaluate(() => window.app.document());
+  const added = Object.keys(shown.objects).filter((id) => !before.includes(id));
+  // The box stays ticked while the inspector draws anew, as the next contour reads it.
+  const ticked = await page.evaluate(
+    (box) => document.querySelector(box)?.checked === true,
+    box,
+  );
+  expect(
+    added.length === 1 && loops(shown, added[0]) === 2 && ticked,
+    `Inside too gave ${added.length} contour(s) of ${loops(shown, added[0])} loop(s), its box ${ticked ? "ticked" : "cleared"}.`,
+  );
+  await page.uncheck(box);
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async (id) => (await window.app.document()).objects[id] === undefined,
+    added[0],
+    { timeout: 5_000 },
+  );
 }
 
 /**

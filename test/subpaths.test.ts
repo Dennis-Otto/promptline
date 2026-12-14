@@ -20,6 +20,7 @@ import {
   pickable,
   removeSubpathsEdit,
   subpathsOf,
+  withoutHoles,
 } from "../src/shared/document/subpaths.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
@@ -166,6 +167,30 @@ describe("the subpaths of a path", () => {
     ]);
     assert.equal(fillHolesEdit(document, ["plain", "box"]), null);
     assert.equal(hasHoles(document, ["plain", "box", "gone"]), false);
+  });
+
+  it("give a shape with its holes filled, for the contour of its outer outline", () => {
+    const document = drawing([
+      { id: "stars", d: `${STARS} ${square(8, 8, 4)}` },
+      { id: "plain", d: square(0, 0, 10) },
+      {
+        id: "box",
+        kind: "rect",
+        width: 10,
+        height: 10,
+        cornerRadius: 0,
+      } as Partial<DrawObject>,
+    ]);
+    const stars = document.objects.stars as Path;
+    const filled = withoutHoles(stars) as Path;
+    // The holes and the island in one of them go; the object is otherwise the same.
+    assert.equal(filled.d.split("M").length - 1, 2);
+    assert.deepEqual({ ...filled, d: stars.d }, stars);
+    assert.equal(stars.d.split("M").length - 1, 5);
+    for (const id of ["plain", "box"]) {
+      const object = document.objects[id] as DrawObject;
+      assert.equal(withoutHoles(object), object);
+    }
   });
 
   it("make a text with holes a path of its outline, filled, in its place and group", () => {

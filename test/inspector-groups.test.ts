@@ -193,7 +193,7 @@ describe("the inspector: the buttons in sight and More …", () => {
     assert.deepEqual(more(html), {
       make: "Herstellen: dimension sticker weeding menu:stamp",
       arrange: "Anordnen: repeat:grid repeat:circle follow:pick centre:pick",
-      shape: "Form: contour:out contour:in",
+      shape: "Form: contour:out contour:in contour:holes",
       picture: "Bild: trace trace:colors layered depth",
       laser: "Laser: helper reserved",
     });
@@ -259,7 +259,12 @@ describe("the inspector: the buttons in sight and More …", () => {
       [document, ["frame", "star", "title"]],
     ];
     // The boxes that qualify a button aren't commands of their own.
-    const qualifiers = ["nest:turn", "letters:bar", "fit-text:lines"];
+    const qualifiers = [
+      "nest:turn",
+      "letters:bar",
+      "fit-text:lines",
+      "contour:holes",
+    ];
     for (const [shown, ids] of selections) {
       const html = inspectorHtml(inspect(shown, ids, bounds, "de"), "de");
       for (const [, act] of html.matchAll(/data-act="([^"]+)"/g)) {

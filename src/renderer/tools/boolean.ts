@@ -14,6 +14,7 @@ import {
   stacked,
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
+import { withoutHoles } from "../../shared/document/subpaths.ts";
 import type { Edit } from "./shapes.ts";
 
 export const BOOLEAN_OPS = [
@@ -26,8 +27,11 @@ export type BooleanOp = (typeof BOOLEAN_OPS)[number];
 
 /** The geometry that CanvasKit does, as path data in mm on the artboard. */
 export interface Geometry {
-  /** The outline of an object on the artboard; null for one without, such as text. */
-  outline(object: DrawObject): string | null;
+  /**
+   * The outline of an object on the artboard; null for one without, such as text. A
+   * picture's is what it shows, its outer outline alone, or with its holes where asked.
+   */
+  outline(object: DrawObject, holes?: boolean): string | null;
   /** Two outlines combined; null where nothing is left. */
   combine(a: string, b: string, op: BooleanOp): string | null;
   /** The outline at a distance: outside where positive, inside where negative; null where nothing is left. */
@@ -151,7 +155,10 @@ export function booleanEdit(
 /**
  * The step that adds the contour at a distance around each selected shape, right
  * above it on its layer: an outline without a fill, in the colour of its stroke.
- * Null where no shape has one.
+ * Null where no shape has one. Its holes, such as the inside of an "a": with holes
+ * true, those of a picture too, which go otherwise; with holes false, a shape's
+ * are filled first, which it keeps otherwise, where they are wider than twice the
+ * distance.
  */
 export function offsetEdit(
   document: Document,
@@ -159,6 +166,7 @@ export function offsetEdit(
   distance: number,
   geometry: Geometry,
   name: (original: string) => string,
+  holes?: boolean,
 ): Edit | null {
   if (distance === 0) {
     return null;
@@ -167,7 +175,10 @@ export function offsetEdit(
   const operations: Operation[] = [];
   for (const id of stacked(document, ids)) {
     const object = document.objects[id] as DrawObject;
-    const outline = geometry.outline(object);
+    const outline = geometry.outline(
+      holes === false ? withoutHoles(object) : object,
+      holes === true,
+    );
     const d = outline === null ? null : geometry.offset(outline, distance);
     if (d === null) {
       continue;

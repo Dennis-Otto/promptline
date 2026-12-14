@@ -477,6 +477,7 @@ import {
 } from "../../shared/document/text.ts";
 import {
   MAX_TRACE_COLORS,
+  MIN_HOLE_AREA,
   MIN_TRACE_COLORS,
   simplified,
 } from "../../shared/document/trace.ts";
@@ -2166,6 +2167,17 @@ function groupNamed(document: Document, ref: string) {
 /** How a list of ids describes itself, for the tools that take groups. */
 const GROUPED =
   "Ids or names of objects, or of groups or layers, which stand for all their objects";
+
+/** What a contour does with the holes of a shape or a picture, as its tools say it. */
+const HOLES = `Holes, such as the inside of an "a": with holes true, the contour goes around them too, inside each at the distance, for a picture around what is clear or white inside what it shows, specks under ${MIN_HOLE_AREA} mm² left out; with holes false, it follows the outer outline alone, a shape's holes filled first; unless given, a picture's goes around it alone and a shape's keeps its holes. Outside, a hole narrower than twice the distance closes.`;
+
+/** The input of the tools of contours that says what becomes of the holes. */
+const holesInput = z
+  .boolean()
+  .optional()
+  .describe(
+    "Whether the contour goes around the holes too, such as the inside of an \"a\", of pictures and shapes alike; false for the outer outline alone. Unless given, a picture's contour goes around it alone and a shape's keeps its holes",
+  );
 
 /** Whether a key names a kind of finding and objects or groups of the document. */
 function knownKey(document: Document, key: string): boolean {
@@ -4727,16 +4739,16 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "make_sticker",
     title: "Make stickers",
-    description:
-      "Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.",
+    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
         .positive()
         .optional(),
+      holes: holesInput,
     },
     readOnly: false,
-    run: async (workspace, { ids, distance }) => {
+    run: async (workspace, { ids, distance, holes }) => {
       const document = workspace.history.document;
       const own = idsOf(document, ids);
       if (!workspace.geometry) {
@@ -4745,7 +4757,12 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const answer = await workspace.geometry(
-        { kind: "contour", ids: own, distance: distance ?? 2 },
+        {
+          kind: "contour",
+          ids: own,
+          distance: distance ?? 2,
+          ...(holes === undefined ? {} : { holes }),
+        },
         document,
       );
       if (answer && "unavailable" in answer) {
@@ -9389,8 +9406,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "add_contour",
     title: "Add a contour at a distance",
-    description:
-      "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours and the box of them all in mm.",
+    description: `Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. A picture's contour follows what it shows. ${HOLES} Returns the ids of the contours and the box of them all in mm, and with holes true how many holes the contours have.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: z
@@ -9398,10 +9414,24 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The distance in mm: outside where positive, inside where negative",
         ),
+      holes: holesInput,
     },
     readOnly: false,
-    run: (workspace, { ids, distance }) =>
-      geometryStep(workspace, { kind: "contour", ids, distance }),
+    run: async (workspace, { ids, distance, holes }) => {
+      const made = await geometryStep(workspace, {
+        kind: "contour",
+        ids,
+        distance,
+        ...(holes === undefined ? {} : { holes }),
+      });
+      return holes === true
+        ? {
+            ...made,
+            holes: partAreas(workspace.history.document, made.added, true)
+              .length,
+          }
+        : made;
+    },
   }),
   tool({
     name: "trace_picture",
@@ -10532,7 +10562,7 @@ export const TOOLS: readonly Tool[] = [
     name: "sticker_from_picture",
     title: "Make a sticker of a picture",
     description:
-      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut, and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
+      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
     input: {
       id: z.string().describe("The id or the name of the picture"),
       style: z
@@ -10546,9 +10576,10 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe("Whether registration marks are added, true unless given"),
+      holes: holesInput,
     },
     readOnly: false,
-    run: async (workspace, { id, style, distance, marks }) => {
+    run: async (workspace, { id, style, distance, marks, holes }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -10581,6 +10612,7 @@ export const TOOLS: readonly Tool[] = [
       const cut = (await toolOf("make_sticker").run(workspace, {
         ids: [picture.id],
         ...(distance === undefined ? {} : { distance }),
+        ...(holes === undefined ? {} : { holes }),
       } as never)) as { contours: string[] };
       // Registration marks, where there are none yet.
       const marked = workspace.history.document.layers.some(

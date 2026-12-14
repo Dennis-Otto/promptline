@@ -275,6 +275,59 @@ describe("the tools of geometry", () => {
     });
   });
 
+  it("cut the holes of a contour where asked, and say how many the contours keep", async () => {
+    const asked: GeometryRequest[] = [];
+    // The window's contour of a ring: an outline with a hole, as a picture's with holes is.
+    const { call } = workspace(async (request) => {
+      asked.push(request);
+      return {
+        label: "Offset 1 object(s) by 2 mm",
+        operations: [
+          {
+            type: "add-object",
+            layer: "engrave",
+            index: 1,
+            object: {
+              id: `ring-${asked.length}`,
+              kind: "path",
+              name: "Star contour",
+              transform: [1, 0, 0, 1, 0, 0],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              d: "M0 0 L30 0 L30 30 L0 30 Z M10 10 L10 20 L20 20 L20 10 Z",
+            },
+          },
+        ],
+      };
+    });
+    const made = (await call("add_contour", {
+      ids: ["star"],
+      distance: 2,
+      holes: true,
+    })) as { added: string[]; holes: number };
+    assert.deepEqual(made.added, ["ring-1"]);
+    assert.equal(made.holes, 1);
+    assert.deepEqual(asked.at(-1), {
+      kind: "contour",
+      ids: ["star"],
+      distance: 2,
+      holes: true,
+    });
+    // Without holes: the outer outline alone, and no count.
+    const outer = (await call("add_contour", {
+      ids: ["star"],
+      distance: 2,
+      holes: false,
+    })) as Record<string, unknown>;
+    assert.equal("holes" in outer, false);
+    assert.deepEqual(asked.at(-1), {
+      kind: "contour",
+      ids: ["star"],
+      distance: 2,
+      holes: false,
+    });
+  });
+
   it("say why where the window can't, nothing changes, or there is no window", async () => {
     const nothing = workspace(async () => null);
     await assert.rejects(

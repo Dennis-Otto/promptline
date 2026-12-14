@@ -9773,8 +9773,13 @@ inspector.addEventListener("click", (event) => {
         stickerEdit(
           current,
           ids,
-          offsetEdit(current, ids, typed, tracing, (name) =>
-            text("inspector.contourOf", { name }),
+          offsetEdit(
+            current,
+            ids,
+            typed,
+            tracing,
+            (name) => text("inspector.contourOf", { name }),
+            contourHoles(),
           ),
           text("sticker.layer"),
         ),
@@ -9795,6 +9800,7 @@ inspector.addEventListener("click", (event) => {
           what === "contour:in" ? -typed : typed,
           tracing,
           (name) => text("inspector.contourOf", { name }),
+          contourHoles(),
         ),
       );
     } else if (what === "save-machine" || what === "remove-machine") {
@@ -11997,6 +12003,13 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** Whether the contour of a picture cuts its holes too, as the box beside its buttons says; else as a contour goes by default. */
+function contourHoles(): true | undefined {
+  return (
+    inspector.querySelector<HTMLInputElement>('input[data-act="contour:holes"]')
+      ?.checked || undefined
+  );
+}
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
 let spreadCount = "3";
@@ -12130,12 +12143,12 @@ const iconGeometry: IconGeometry = {
   unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
-/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+/** The geometry in which a picture's outline is what it shows, traced from its pixels, with its holes where asked. */
 const tracing: Geometry = {
   ...geometry,
-  outline: (object) =>
+  outline: (object, holes) =>
     object.kind === "image"
-      ? pictureOutline(kit, object)
+      ? pictureOutline(kit, object, holes)
       : geometry.outline(object),
 };
 /** Combines the selection into one path, which becomes the selection. */
@@ -13118,8 +13131,13 @@ async function answerOf(asked: Document, request: GeometryRequest) {
   if (request.kind === "combine") {
     edit = booleanEdit(asked, request.ids, request.op, geometry);
   } else if (request.kind === "contour") {
-    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
-      text("inspector.contourOf", { name }),
+    edit = offsetEdit(
+      asked,
+      request.ids,
+      request.distance,
+      tracing,
+      (name) => text("inspector.contourOf", { name }),
+      request.holes,
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
