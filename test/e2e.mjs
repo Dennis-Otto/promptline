@@ -17185,7 +17185,12 @@ async function chatPictureSteps(page, app) {
     }
     try {
       // The phone shows them small and numbered; a tap shows one whole, the
-      // others a step away.
+      // others a step away. The answer of the stand-in agent below them repeats the
+      // chat so far, as long as that is: the user scrolls up to them, which loads them.
+      await phone
+        .locator("#messages .slides")
+        .last()
+        .scrollIntoViewIfNeeded({ timeout: 10_000 });
       await phone.waitForFunction(
         () => {
           const shows = document.querySelectorAll("#messages .slides");
