@@ -25,6 +25,7 @@ import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   CUT_MARGIN,
   MAX_CUT_MARGIN,
+  PHOTO_CUT_NAMES,
   SCAN_CUT_NAMES,
   scanCutEdit,
   scanLoops,
@@ -242,6 +243,7 @@ import {
 } from "../../shared/document/letters.ts";
 import {
   allMachines,
+  isO1,
   MACHINE_RANGES,
   MACHINES,
   MAX_OWN_MACHINES,
@@ -664,12 +666,14 @@ import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
-import { boardScanOperations } from "../o1/ipc.ts";
+import { boardCutEdit, boardScanOperations } from "../o1/ipc.ts";
 import type { BoardScan } from "../o1/printer.ts";
 import { LATE } from "../page.ts";
+import { isX1Photo } from "../photo-cut.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import {
   type BuildResult,
+  buildSummary,
   buildThickness,
   type JointAt,
   type ViewAsk,
@@ -992,6 +996,19 @@ export type MaterialLibrary = Pick<
   | "sampleFromBed"
   | "sampleFromFile"
 >;
+
+/**
+ * What cut_scan cuts on unless told: the photo of the X1 under the drawing where there
+ * is one, the O1's scan where the drawing is the O1's board or a scan of it lies under
+ * it, else the C1's last scan, as before there were others.
+ */
+function cutSource(document: Document): "c1" | "o1" | "photo" {
+  const camera = document.bed?.photo?.camera;
+  if (isX1Photo(camera)) {
+    return "photo";
+  }
+  return camera === "board" || isO1(document.artboard.machine) ? "o1" : "c1";
+}
 
 /** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
 function shownPlate(workspace: Workspace): number {
@@ -3257,7 +3274,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out), each with the hole and the part through it, at the middle of the hole, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -3352,6 +3369,7 @@ export const TOOLS: readonly Tool[] = [
           keys === undefined && kind === undefined && ids === undefined
             ? undefined
             : chosen,
+          report.accepted,
         );
         if (edit) {
           step(workspace, edit.label, edit.operations);
@@ -3363,7 +3381,7 @@ export const TOOLS: readonly Tool[] = [
           "No finding of the check has these keys, this kind or these objects; check_document lists them.",
         );
       }
-      const edit = acknowledgeEdit(document, chosen);
+      const edit = acknowledgeEdit(document, chosen, report.findings);
       if (edit) {
         step(workspace, edit.label, edit.operations);
       }
@@ -7376,7 +7394,7 @@ export const TOOLS: readonly Tool[] = [
     name: "build_in_solidcraft",
     title: "Build the design in SolidCraft",
     description:
-      "Builds the design in 3D in SolidCraft, the open CAD app, in its window as the user watches, part by part: each part that place_parts placed, where it lies, or while none is placed every part flat as on its plates. Each part is as thick as the material, its outline exactly as the laser cuts it, coloured as wood, with what is engraved, scored or printed on its faces as pictures, exactly as the plates show them, turned with the part: on its laser side, and on its back where place_parts gave one. Each build is a design in a tab of its own, which replaces the tab of the last build where the user didn't change it, saved beside the project as a file .sc, or in a folder of Promptline's own while the project has no file. Hidden layers stay out of the model as out of the laser's job: never hide layers for the model or its views, which show the engravings and pictures as the laser makes them. Then Promptline checks the model against the plates by what SolidCraft made: each part that the laser cuts in the model, unless its plate or its name says a test, a sample, a spare or a jig, or place_parts left it out; no hidden layer with objects on the plates; each part there, as large and where it was placed, not mirrored; each picture there, on its face, where it lies on the plate, not turned or stretched; no engraving that lies on no part, as the back of a part that place_parts didn't give, where the check names the part whose back the plate's name says and where that back lies; no engraved side facing in where its plate is named outside, or out where named inside, nor the other way than those of the other parts; texts and pictures on the walls upright, not on their heads or sides; fingers in their slots, no part below the floor or touching none; no two parts running into each other; each joint of set_joints made, and moving as far as it should before its part runs into another. Mend each problem with place_parts and build again until there are none, before you show the model to the user; say any that you can't mend. Starts SolidCraft where it doesn't run; where it isn't installed, say so to the user. Returns how many parts it built, the file, the parts that SolidCraft refused with its words, the problems of the check, and a picture of SolidCraft's window.",
+      "Builds the design in 3D in SolidCraft, the open CAD app, in its window as the user watches, part by part: each part that place_parts placed, where it lies, or while none is placed every part flat as on its plates. Each part is as thick as the material, its outline exactly as the laser cuts it, coloured as wood, with what is engraved, scored or printed on its faces as pictures, exactly as the plates show them, turned with the part: on its laser side, and on its back where place_parts gave one. Each build is a design in a tab of its own, which replaces the tab of the last build where the user didn't change it, saved beside the project as a file .sc, or in a folder of Promptline's own while the project has no file. A build again of the same design, while SolidCraft still has the tab of the last build open as that build left it and the material is as thick, builds again only the parts that changed since (their outline, where they lie or what is on their faces), the parts that went taken away and the others kept as built, then makes the joints and the check of the whole again; wherever it isn't sure of the tab, it builds all of it anew in a new tab. Hidden layers stay out of the model as out of the laser's job: never hide layers for the model or its views, which show the engravings and pictures as the laser makes them. Then Promptline checks the model against the plates by what SolidCraft made: each part that the laser cuts in the model, unless its plate or its name says a test, a sample, a spare or a jig, or place_parts left it out; no hidden layer with objects on the plates; each part there, as large and where it was placed, not mirrored; each picture there, on its face, where it lies on the plate, not turned or stretched; no engraving that lies on no part, as the back of a part that place_parts didn't give, where the check names the part whose back the plate's name says and where that back lies; no engraved side facing in where its plate is named outside, or out where named inside, nor the other way than those of the other parts; texts and pictures on the walls upright, not on their heads or sides; fingers in their slots, no part below the floor or touching none; no two parts running into each other; each joint of set_joints made, and moving as far as it should before its part runs into another. Mend each problem with place_parts and build again until there are none, before you show the model to the user; say any that you can't mend. Starts SolidCraft where it doesn't run; where it isn't installed, say so to the user. Returns how many parts it built, how many of them anew (rebuilt) and how many it kept as the last build made them (kept), whether it changed the last build in place (incremental), that in words (summary), the file, the parts that SolidCraft refused with its words, the problems of the check, and a picture of SolidCraft's window.",
     input: {},
     readOnly: true,
     run: async (workspace) => {
@@ -7394,6 +7412,10 @@ export const TOOLS: readonly Tool[] = [
       });
       const text = JSON.stringify({
         parts: built.parts,
+        rebuilt: built.rebuilt,
+        kept: built.kept,
+        incremental: built.incremental,
+        summary: buildSummary(built, textOf("en")),
         thickness: built.thickness,
         assembled: built.assembled,
         file: built.file,
@@ -7562,7 +7584,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "show_3d",
     title: "Show the model in 3D in the chat",
-    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one.`,
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For an assembly guide with 3D pictures, as easy to follow as a guide to assembling furniture, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one, with how many parts it built anew and how many it kept as the last build made them.`,
     input: {
       title: z
         .string()
@@ -7714,6 +7736,8 @@ export const TOOLS: readonly Tool[] = [
             ? {
                 built: {
                   parts: shown.built.parts,
+                  rebuilt: shown.built.rebuilt,
+                  kept: shown.built.kept,
                   refused: shown.built.refused,
                   problems: shown.built.problems.map((problem) =>
                     problemText(problem, textOf("en")),
@@ -8546,9 +8570,9 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "cut_scan",
-    title: "Cut around the print on the scan",
+    title: "Cut around the print on a scan or photo",
     description:
-      "Cuts out shapes printed on paper in one step: fetches the last scan of the user's xTool C1, puts it under the drawing, finds what is printed on the sheet, clearly darker or more colourful than the paper, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut. The scan lies in mm on the mat, so the lines lie on the print while the sheet stays on the mat. With fetch false, it uses the scan already under the drawing. Starts no new scan: the user scans at the C1 first. Returns the group and the ids of the lines.",
+      "Cuts out what is printed in one step: finds what is printed on the material, clearly darker or more colourful than it, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. from says on what: c1 fetches the last scan of the user's xTool C1 and puts it under the drawing; o1 fetches the last scan of the O1's board that xTool Studio keeps and puts it under the drawing, the artboard that board, as fetch_o1_scan does; photo takes the photo or scan already under the drawing, such as the photo of the X1's bed by capture_bed or a detail photo by capture_detail_photo, which the camera's calibration lays in mm on the bed. Unless given: photo where a photo of the X1 lies under the drawing, o1 where the drawing is the O1's board or a scan of it lies under it, else c1. fetch false is from photo. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut; on a photo of the X1, a hole or a holder that shows something lighter than the material is no print. The scan or photo lies in mm where it was taken, so the lines lie on the print while the material stays there. Starts no new scan or photo: the user scans at the C1 or in xTool Studio first, and the agent takes the photo of the X1 first. The O1 cuts nothing: a laser or the C1 cuts the lines. Returns the group and the ids of the lines.",
     input: {
       margin: z
         .number()
@@ -8558,75 +8582,113 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The margin in mm between the print and its cut line, 1.5 unless given",
         ),
+      from: z
+        .enum(["c1", "o1", "photo"])
+        .optional()
+        .describe(
+          "c1 or o1 fetch that device's last scan; photo takes the photo or scan under the drawing",
+        ),
       fetch: z
         .boolean()
         .optional()
         .describe(
-          "false uses the scan under the drawing instead of fetching the last one",
+          "false uses the photo or scan under the drawing instead of fetching the last scan, as from photo",
         ),
     },
     readOnly: false,
-    run: async (workspace, { margin, fetch }) => {
+    run: async (workspace, { margin, from, fetch }) => {
       const cutter = workspace.cutter;
       if (!cutter) {
         throw new DocumentError(
-          "This takes the window of Promptline, which links to the C1.",
+          "This takes the window of Promptline, which reads the scans and photos.",
         );
       }
       const document = workspace.history.document;
+      const under = document.bed?.photo;
+      const source = fetch === false ? "photo" : (from ?? cutSource(document));
+      const space = margin ?? CUT_MARGIN;
+      const pixels = (src: string) => cutter.picture(src);
       let photo: BedPhoto;
-      const before: Operation[] = [];
-      if (fetch === false) {
-        const under = document.bed?.photo;
-        if (under?.camera !== "scan") {
+      let edit: ReturnType<typeof scanCutEdit>;
+      if (source === "o1") {
+        const printer = workspace.printer;
+        if (!printer) {
           throw new DocumentError(
-            "The drawing has no scan of the C1 under it: leave fetch out to fetch the last one.",
+            "This takes the window of Promptline, which reads xTool Studio's scans of the O1.",
           );
         }
-        photo = under;
-      } else {
-        if (!cutter.status().paired) {
-          throw new DocumentError(
-            "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
-          );
-        }
-        const scan = await cutter.lastScan();
+        const scan = printer.lastScan();
         photo = scan.photo;
-        before.push({
-          type: "set-bed",
-          bed: photographedBed(
-            document.bed,
-            scan.photo,
-            scan.zone,
-            undefined,
-            scan.outlines,
-            shownPlate(workspace),
+        edit = boardCutEdit(
+          document,
+          scan,
+          shownPlate(workspace),
+          pixels,
+          space,
+          SCAN_CUT_NAMES,
+        );
+      } else {
+        const before: Operation[] = [];
+        if (source === "photo") {
+          if (!under) {
+            throw new DocumentError(
+              "The drawing has no photo or scan under it: capture_bed or capture_detail_photo takes a photo of the X1's bed; from c1 or o1 fetches the last scan of that device.",
+            );
+          }
+          photo = under;
+        } else {
+          if (!cutter.status().paired) {
+            throw new DocumentError(
+              "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar. On a photo of the X1, give from photo; on the O1's scan, from o1.",
+            );
+          }
+          const scan = await cutter.lastScan();
+          photo = scan.photo;
+          before.push({
+            type: "set-bed",
+            bed: photographedBed(
+              document.bed,
+              scan.photo,
+              scan.zone,
+              undefined,
+              scan.outlines,
+              shownPlate(workspace),
+            ),
+          });
+        }
+        // The lines lie on the print where the scan or photo lies: under the plate of
+        // the one under the drawing, or that shown for one fetched now.
+        const plate =
+          source === "photo" ? bedPlate(document) : shownPlate(workspace);
+        edit = scanCutEdit(
+          document,
+          movedLoops(
+            scanLoops(photo, pixels, space),
+            plateLeft(document, plate),
+            plateTop(document, plate),
           ),
-        });
+          isX1Photo(photo.camera) ? PHOTO_CUT_NAMES : SCAN_CUT_NAMES,
+          before,
+        );
       }
-      // The lines lie on the print where the scan lies: under the plate of the scan
-      // under the drawing, or that shown for one fetched now.
-      const plate =
-        fetch === false ? bedPlate(document) : shownPlate(workspace);
-      const edit = scanCutEdit(
-        document,
-        movedLoops(
-          scanLoops(photo, (src) => cutter.picture(src), margin ?? CUT_MARGIN),
-          plateLeft(document, plate),
-          plateTop(document, plate),
-        ),
-        SCAN_CUT_NAMES,
-        before,
-      );
       if (edit.operations.length > 0) {
         step(workspace, edit.label, edit.operations);
       }
+      const kind = isX1Photo(photo.camera) ? "photo" : "scan";
+      const o1 =
+        source === "o1"
+          ? " The O1 cuts nothing: a laser or the C1 cuts the lines, the material laid there as it lay on the board."
+          : "";
       return edit.group
-        ? { group: edit.group, lines: edit.ids }
+        ? {
+            group: edit.group,
+            lines: edit.ids,
+            ...(o1 ? { note: o1.trim() } : {}),
+          }
         : {
             group: null,
             lines: [],
-            note: "Nothing on the scan is printed clearly darker or more colourful than its paper, in shapes of 4 mm² or more. The scan lies under the drawing: look at it with read_bed.",
+            note: `Nothing on the ${kind} is printed clearly darker or more colourful than its material, in shapes of 4 mm² or more. The ${kind} lies under the drawing: look at it with read_bed.`,
           };
     },
   }),
@@ -13072,7 +13134,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless from is photo or fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

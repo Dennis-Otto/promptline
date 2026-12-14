@@ -2176,6 +2176,10 @@ describe("mount", () => {
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
+      rebuilt: 0,
+      kept: 0,
+      incremental: false,
+      summary: "Built 0 parts in SolidCraft.",
       assembled: false,
       file: "Untitled.sc",
       refused: [],
@@ -2259,6 +2263,11 @@ describe("mount", () => {
         message: "",
       }),
       cancelMosaic: async () => {},
+      cutPrint: async () => ({
+        ok: false as const,
+        problem: "input" as const,
+        message: "",
+      }),
     },
     onLaserButton: () => {},
     onMosaicProgress: () => {},
@@ -2331,6 +2340,11 @@ describe("mount", () => {
         message: "",
       }),
       scan: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+      cut: async () => ({
         ok: false as const,
         problem: "no-scan" as const,
         message: "",

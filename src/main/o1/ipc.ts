@@ -2,14 +2,32 @@
  * The calls of the window to the user's O1: its status, the O1s in the network, the
  * pairing by its button, the board that lies in it, and the last scan of a board that
  * xTool Studio keeps, which becomes the photo of the bed under the drawing as one step
- * of the history, the artboard that board, with the zone of the material found on it.
- * Each call that can fail answers why, as the calls of the X1 do.
+ * of the history, the artboard that board, with the zone of the material found on it,
+ * or with cut lines around what is printed on it. Each call that can fail answers why,
+ * as the calls of the X1 do.
  */
 import { BOARD_HEIGHTS, BOARD_WIDTH } from "../../shared/camera/board.ts";
-import { photographedBed, zoneArea } from "../../shared/document/bed.ts";
+import type { Rgba } from "../../shared/camera/lens.ts";
+import {
+  CUT_MARGIN,
+  type ScanCutNames,
+  scanCutEdit,
+  scanLoops,
+} from "../../shared/camera/scan-cut.ts";
+import {
+  movedLoops,
+  photographedBed,
+  zoneArea,
+} from "../../shared/document/bed.ts";
 import type { History } from "../../shared/document/history.ts";
-import type { Document } from "../../shared/document/model.ts";
-import type { Operation } from "../../shared/document/operations.ts";
+import {
+  type Document,
+  plateLeft,
+  plateTop,
+} from "../../shared/document/model.ts";
+import { applyAll, type Operation } from "../../shared/document/operations.ts";
+import { type Text, textOf } from "../../shared/i18n.ts";
+import type { ScanCut } from "../c1/ipc.ts";
 import type { FoundLaser } from "../x1/discovery.ts";
 import {
   addressesOf,
@@ -39,6 +57,38 @@ export interface PrinterCalls {
   forget(): Promise<LaserStatus>;
   board(): Promise<LaserAnswer<BoardScan["board"] | null>>;
   scan(): Promise<LaserAnswer<BoardScanned>>;
+  cut(): Promise<LaserAnswer<ScanCut>>;
+}
+
+/**
+ * The step that fetches a scan of the O1's board and cuts around its print: the scan
+ * under the drawing and the board its artboard, as boardScanOperations puts it, then a
+ * cut line around each printed shape, a margin away, where the scan shows it, on the
+ * first layer that cuts, as a group. The O1 cuts nothing itself: a laser or the C1
+ * does, the material laid there as it lay on the board.
+ */
+export function boardCutEdit(
+  document: Document,
+  scan: BoardScan,
+  plate: number,
+  pixels: (src: string) => Rgba | null,
+  margin: number,
+  names: ScanCutNames,
+): ReturnType<typeof scanCutEdit> {
+  const before = boardScanOperations(document, scan, plate);
+  // The artboard may become the board: the plate lies where it lies on that.
+  const board = applyAll(document, before).document;
+  return scanCutEdit(
+    document,
+    movedLoops(
+      scanLoops(scan.photo, pixels, margin),
+      plateLeft(board, plate),
+      plateTop(board, plate),
+    ),
+    names,
+    before,
+    "Fetch the scan of the O1's board",
+  );
 }
 
 /**
@@ -86,12 +136,13 @@ export function printerHandlers(
   ipcMain: LaserIpc,
   printer: Pick<
     Printer,
-    "status" | "discover" | "pair" | "forget" | "board" | "lastScan"
+    "status" | "discover" | "pair" | "forget" | "board" | "lastScan" | "picture"
   >,
   history: History,
   changed: (document: Document) => void,
   // The plate that the window shows, which a new scan lies under.
   shown: () => number = () => 0,
+  text: Text = textOf("en"),
 ): void {
   ipcMain.handle("printer-status", () => printer.status());
   ipcMain.handle("printer-discover", (_event, addresses) =>
@@ -129,6 +180,39 @@ export function printerHandlers(
         loops: zone.length,
         area: Math.round(zoneArea(zone)),
         board,
+      };
+    }),
+  );
+  // Print on the O1, scan the board in xTool Studio, and one step puts the last scan
+  // under the drawing with a cut line around each printed shape, where it lies.
+  ipcMain.handle("printer-cut", () =>
+    answered((): ScanCut => {
+      const scan = printer.lastScan();
+      const edit = boardCutEdit(
+        history.document,
+        scan,
+        shown(),
+        (src) => printer.picture(src),
+        CUT_MARGIN,
+        {
+          title: text("scanCut.title"),
+          line: text("scanCut.line"),
+          cutLayer: text("sticker.layer"),
+        },
+      );
+      changed(
+        history.commit({
+          label: edit.label,
+          author: { kind: "user" },
+          operations: edit.operations,
+        }),
+      );
+      const { photo } = scan;
+      return {
+        width: photo.width,
+        height: photo.height,
+        taken: photo.taken,
+        shapes: edit.ids.length,
       };
     }),
   );

@@ -227,6 +227,7 @@ import { homeAssistantOf, pushNote } from "./phone/notify.ts";
 import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
 import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
+import { photoCutHandlers } from "./photo-cut.ts";
 import { PictureJobs } from "./picture-jobs.ts";
 import {
   type PhotoCodec,
@@ -2800,11 +2801,27 @@ export function startApp(
         text,
         () => opened.plate,
       );
+      // The cut around the print on the X1's photo under the drawing: the codec of the
+      // C1's link reads the photo, as for the chat.
+      photoCutHandlers(
+        ipcMain,
+        cutter.picture.bind(cutter),
+        history,
+        changed,
+        text,
+      );
     }
     // The user's O1: found, paired by its button, the board in it, and the last scan
     // of its board that xTool Studio keeps.
     if (printer) {
-      printerHandlers(ipcMain, printer, history, changed, () => opened.plate);
+      printerHandlers(
+        ipcMain,
+        printer,
+        history,
+        changed,
+        () => opened.plate,
+        text,
+      );
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {

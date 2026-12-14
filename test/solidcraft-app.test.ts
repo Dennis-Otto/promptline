@@ -234,6 +234,9 @@ const paths = {
 /** What a build of the box gave, with a problem of its check. */
 const BUILT: BuildResult = {
   parts: 3,
+  rebuilt: 3,
+  kept: 0,
+  incremental: false,
   thickness: 3,
   assembled: false,
   file: "/builds/Untitled.sc",
@@ -460,6 +463,10 @@ describe("SolidCraft in the app", () => {
     assert.deepEqual(built, {
       ok: true,
       parts: 3,
+      rebuilt: 3,
+      kept: 0,
+      incremental: false,
+      summary: "Built 3 parts in SolidCraft.",
       assembled: false,
       file: "/builds/Untitled.sc",
       refused: [],

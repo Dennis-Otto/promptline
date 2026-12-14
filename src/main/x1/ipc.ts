@@ -27,6 +27,7 @@ import { documentMaterial } from "../../shared/document/look.ts";
 import { MATERIALS, type Material } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { LiveStatus } from "../../shared/live.ts";
+import type { ScanCut } from "../c1/ipc.ts";
 import type { FoundLaser } from "./discovery.ts";
 import type {
   Alignment,
@@ -123,6 +124,11 @@ export interface LaserCalls {
   cancelMosaic(): Promise<void>;
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
   /**
+   * A cut line around each shape printed on the material that the photo of the bed
+   * under the drawing shows, by the overview camera or a detail photo, as one step.
+   */
+  cutPrint(): Promise<LaserAnswer<ScanCut>>;
+  /**
    * The heights of the material at points of the bed, in mm from the laser's origin,
    * as one step of the history, after the user lets the head move there; null where
    * they don't.
@@ -164,7 +170,8 @@ export interface LaserIpc {
 /** The most addresses that one search asks besides the multicast. */
 export const MAX_ADDRESSES = 8;
 
-class InputError extends Error {}
+/** A wrong input of the window, whose message says what is wrong in its language. */
+export class InputError extends Error {}
 
 /** The value of a call, or the problem that stopped it. */
 export async function answered<T>(
