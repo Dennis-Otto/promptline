@@ -12407,6 +12407,17 @@ async function largePathSteps(page) {
     { timeout: 10_000 },
   );
   await page.keyboard.press("Escape");
+  // The check of the machine, in its worker, ends its round of the large path before
+  // the next steps count on its answers.
+  const settling = Date.now();
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.dataset.checking === undefined,
+    null,
+    { timeout: 120_000 },
+  );
+  console.log(
+    `The check of the machine answered ${Date.now() - settling} ms after the large path went.`,
+  );
 }
 
 /**
@@ -12964,16 +12975,22 @@ async function phoneSteps(page, app) {
       null,
       { timeout: 10_000 },
     );
-    // The photo shows in the chat of the phone, small, and whole on a tap.
+    // The photo shows in the chat of the phone, small, and whole on a tap; a picture
+    // chosen earlier in the chat comes with its message too, before this one.
     await phone.waitForFunction(
       () => {
-        const small = document.querySelector("#messages .sent-pictures img");
+        const small = [
+          ...document.querySelectorAll("#messages .sent-pictures img"),
+        ].at(-1);
         return small?.complete && small.naturalWidth > 0;
       },
       null,
       { timeout: 10_000 },
     );
-    await phone.click("#messages .sent-pictures [data-picture]");
+    await phone
+      .locator("#messages .message.user", { hasText: "From the sofa" })
+      .locator(".sent-pictures [data-picture]")
+      .click();
     await phone.waitForFunction(
       () => {
         const whole = document.querySelector("#viewer[open] .viewer-picture");
