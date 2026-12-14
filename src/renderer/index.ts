@@ -15900,9 +15900,34 @@ function peelNames(): PeelNames {
   };
 }
 
+/** How long the page shows what a build in SolidCraft did, in ms. */
+const BUILT_SHOWN = 8_000;
+let builtShown: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Shows above the canvas for a while what a build in SolidCraft did, such as "Rebuilt 1
+ * part, kept 3 as built.", which a screen reader says too.
+ */
+function showBuilt(words: string) {
+  let bar = document.querySelector<HTMLElement>("#solid-built");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "solid-built";
+    bar.setAttribute("role", "status");
+    canvas.parentElement?.append(bar);
+  }
+  const shown = bar;
+  shown.textContent = words;
+  shown.hidden = false;
+  clearTimeout(builtShown);
+  builtShown = setTimeout(() => {
+    shown.hidden = true;
+  }, BUILT_SHOWN);
+}
+
 /**
  * The design built in 3D in SolidCraft's window, which the user watches there; the page
- * says only what went wrong: SolidCraft missing, refusing the design, or parts of it.
+ * says what it built, how many parts anew and how many kept as the last build made them,
+ * and what went wrong: SolidCraft missing, refusing the design, or parts of it.
  */
 async function buildInSolidcraft() {
   const built = await window.app.solidcraft();
@@ -15917,7 +15942,10 @@ async function buildInSolidcraft() {
         ? text("solidcraft.missingDetail")
         : built.detail,
     );
-  } else if (built.refused.length > 0 || built.problems.length > 0) {
+    return;
+  }
+  showBuilt(built.summary);
+  if (built.refused.length > 0 || built.problems.length > 0) {
     tell(
       text(
         built.refused.length > 0 ? "solidcraft.failed" : "solidcraft.checked",

@@ -6,9 +6,17 @@
  * against the plates, as decision 0000 says, and gives the view of the whole from the
  * front corner as a picture for the chat. A part that SolidCraft refuses stays out and is
  * named, and the others are still built.
+ *
+ * A build again of the same design changes the last build in its tab where it surely can:
+ * it takes away the parts that changed or went and builds those that changed or came,
+ * keeps the others as they are, and makes the joints and the checks again. Wherever it
+ * isn't sure of what the tab holds, it builds all of it anew in a new tab, as the first
+ * build does.
  */
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
+import type { Text } from "../../shared/i18n.ts";
 import {
   buildParts,
   type PartBuild,
@@ -37,11 +45,12 @@ import {
 import {
   materialThickness,
   partSvg,
+  type SolidPart,
   solidParts,
 } from "../../shared/solid/parts.ts";
 import { type Look, type Pose, viewFrames } from "../../shared/solid/views.ts";
 import { type ReadBack, readBack } from "./back.ts";
-import type { Solidcraft } from "./link.ts";
+import type { Solidcraft, SolidcraftReply } from "./link.ts";
 import {
   type CapturedView,
   captureView,
@@ -72,12 +81,60 @@ export interface BuildOptions {
   readonly progress?:
     | ((done: number, total: number, part: string) => void)
     | undefined;
+  /**
+   * The last build of a design in this session, with the tab that SolidCraft has it in,
+   * which the build changes in place where that is surely the same design; none for a
+   * build anew in a new tab.
+   */
+  readonly earlier?: EarlierBuild | null | undefined;
+}
+
+/**
+ * What a build leaves for the next build of the same design, which then builds again
+ * only the parts that changed since: what went into each part that SolidCraft built, its
+ * pictures there and the joints that it made, which the next build takes away first.
+ */
+export interface BuildRecord {
+  /** The design file that the build saved. */
+  readonly file: string;
+  /** The thickness of the material that it was built of, in mm. */
+  readonly thickness: number;
+  /**
+   * Each part that SolidCraft built, by its name there, with the hash of all that goes
+   * into its steps: its outline, where it lies and its pictures. A part that SolidCraft
+   * refused isn't here, so that the next build tries it again.
+   */
+  readonly parts: ReadonlyMap<string, string>;
+  /** The pictures that SolidCraft has on each part built, by the name of the part. */
+  readonly canvases: ReadonlyMap<string, readonly string[]>;
+  /** The joints, and those that hold parts glued on others, that SolidCraft made, by their names. */
+  readonly joints: readonly string[];
+  /** The hash of the design file as the build left it saved; null where it couldn't be read. */
+  readonly saved: string | null;
+}
+
+/** The last build of a design, which the next build of it changes in place where it can. */
+export interface EarlierBuild {
+  /** The id of SolidCraft's tab that holds it. */
+  readonly tab: string;
+  readonly record: BuildRecord;
+}
+
+/** A build, with what the next build of the same design takes from it. */
+export interface RecordedBuild extends BuildResult {
+  readonly record: BuildRecord;
 }
 
 /** What a build made. */
 export interface BuildResult {
   /** How many parts SolidCraft built. */
   readonly parts: number;
+  /** How many of them SolidCraft built anew: all of them, or those that changed since the last build. */
+  readonly rebuilt: number;
+  /** How many of them stayed as the last build made them, as they didn't change; 0 for a build anew. */
+  readonly kept: number;
+  /** Whether the build changed the last build in its tab, rather than building all of it in a new one. */
+  readonly incremental: boolean;
   /** The thickness of the material, in mm. */
   readonly thickness: number;
   /** Whether the parts lie as the assembly places them, or flat as on their plates. */
@@ -102,6 +159,31 @@ export function buildThickness(
   library: BuildOptions["library"],
 ): number | null {
   return document.assembly?.thickness ?? materialThickness(document, library);
+}
+
+/**
+ * What a build did, in words for the user: how many parts it built, or, where it
+ * changed the last build in place, how many it built anew and how many it kept.
+ */
+export function buildSummary(
+  built: Pick<BuildResult, "parts" | "rebuilt" | "kept" | "incremental">,
+  text: Text,
+): string {
+  if (!built.incremental) {
+    return built.parts === 1
+      ? text("solidcraft.builtOne")
+      : text("solidcraft.built", { count: built.parts });
+  }
+  return text("solidcraft.incremental", {
+    rebuilt:
+      built.rebuilt === 1
+        ? text("solidcraft.rebuiltOne")
+        : text("solidcraft.rebuilt", { count: built.rebuilt }),
+    kept:
+      built.kept === 1
+        ? text("solidcraft.keptOne")
+        : text("solidcraft.kept", { count: built.kept }),
+  });
 }
 
 /** A name as a file takes it, without the characters that Windows refuses. */
@@ -171,12 +253,49 @@ const STILL = {
   pictures: true,
 } as const;
 
-/** Builds the parts of a design in SolidCraft and checks them against the plates. */
-export async function buildInSolidcraft(
-  link: Pick<Solidcraft, "call" | "command">,
-  document: Document,
-  options: BuildOptions,
-): Promise<BuildResult> {
+/** What a build makes of the design before anything goes to SolidCraft. */
+interface BuildPlan {
+  readonly thickness: number;
+  /** The parts that the laser cuts out, which the check takes. */
+  readonly parts: readonly SolidPart[];
+  /** The parts that the build takes, each where it lies, with its pictures. */
+  readonly planned: readonly PlannedPart[];
+  /** The hash of all that goes into the steps of each part, in the order of planned. */
+  readonly signatures: readonly string[];
+  /** Where the design is saved. */
+  readonly design: string;
+}
+
+/**
+ * The hash of all that goes into the steps of a part in SolidCraft: its name, its
+ * outline, where it lies and its pictures with what they show. A part whose hash is the
+ * same as at the last build is as that build made it; the pictures' data go into the
+ * hash alone, and the build keeps none of them.
+ */
+function partSignature(planned: PlannedPart): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        name: planned.name,
+        outline: partSvg(planned.part),
+        placement: planned.placement,
+        decals: planned.decals,
+      }),
+    )
+    .digest("hex");
+}
+
+/** The hash of a design file as it lies on the disk; null where it can't be read. */
+function fileHash(read: BuildOptions["read"], file: string): string | null {
+  try {
+    return createHash("sha256").update(read(file)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+/** The parts of a design that a build takes, and where it goes; why it builds nothing. */
+function planOf(document: Document, options: BuildOptions): BuildPlan {
   const thickness = buildThickness(document, options.library);
   if (thickness === null) {
     throw new DocumentError(
@@ -190,18 +309,172 @@ export async function buildInSolidcraft(
       "Nothing is cut out: a part to build is a closed outline on a shown layer that cuts.",
     );
   }
-  const design =
-    options.file ?? path.join(options.folder, `${fileName(options.name)}.sc`);
-  await closeEarlier(link, design);
+  const planned = chosen.map((each) => ({
+    ...each,
+    decals: partDecals(document, each, thickness),
+  }));
+  return {
+    thickness,
+    parts,
+    planned,
+    signatures: planned.map(partSignature),
+    design:
+      options.file ?? path.join(options.folder, `${fileName(options.name)}.sc`),
+  };
+}
+
+/**
+ * Whether the tab of the last build can be changed in place: a build of the same design
+ * file, of the same thickness, whose tab SolidCraft still has open as the build left it,
+ * neither changed since nor saved with changes of the user's.
+ */
+async function keptTab(
+  link: Pick<Solidcraft, "command">,
+  plan: BuildPlan,
+  earlier: EarlierBuild,
+  read: BuildOptions["read"],
+): Promise<boolean> {
+  const { record } = earlier;
+  if (
+    !sameFile(record.file, plan.design) ||
+    record.thickness !== plan.thickness ||
+    record.saved === null
+  ) {
+    return false;
+  }
+  const open = (await openDesigns(link, plan.design)).find(
+    (each) => each.id === earlier.tab,
+  );
+  return (
+    open !== undefined &&
+    !open.dirty &&
+    fileHash(read, plan.design) === record.saved
+  );
+}
+
+/** A deletion that SolidCraft says it couldn't make in full fails: the tab isn't as the build thinks. */
+function deleted(reply: SolidcraftReply): void {
+  const failed = (reply.data as { would_fail?: unknown } | null)?.would_fail;
+  if (Array.isArray(failed) && failed.length > 0) {
+    throw new Error(`SolidCraft couldn't delete ${JSON.stringify(failed)}.`);
+  }
+}
+
+/**
+ * Takes away from the tab of the last build what the build makes again: its joints,
+ * which hold parts that may change, and each part that changed or went, its pictures
+ * first, which may not go with their component, then its component with its body.
+ */
+async function takeAway(
+  link: Pick<Solidcraft, "command">,
+  record: BuildRecord,
+  kept: ReadonlySet<string>,
+): Promise<void> {
+  const gone = [...record.parts.keys()].filter((name) => !kept.has(name));
+  // Each part built has its pictures in the record, none where it has none.
+  const canvases = gone.flatMap(
+    (name) => record.canvases.get(name) as readonly string[],
+  );
+  if (record.joints.length > 0 || canvases.length > 0) {
+    deleted(
+      await link.command("selection.delete", {
+        ...(record.joints.length > 0 ? { joints: record.joints } : {}),
+        ...(canvases.length > 0 ? { canvases } : {}),
+      }),
+    );
+  }
+  if (gone.length > 0) {
+    deleted(await link.command("selection.delete", { components: gone }));
+  }
+}
+
+/**
+ * Fails where SolidCraft has more of a kind than the build made, as a body or a picture
+ * of a part that it took away, or two of one name: the tab wasn't as the build thought.
+ */
+function onlyBuilt(
+  found: readonly { readonly name: string }[],
+  wanted: ReadonlySet<string>,
+  kind: string,
+): void {
+  const names = found.map((each) => each.name);
+  const stray = names.filter(
+    (name, at) => !wanted.has(name) || names.indexOf(name) !== at,
+  );
+  if (stray.length > 0) {
+    throw new Error(
+      `SolidCraft has ${kind} that the build didn't make: ${stray.join(", ")}.`,
+    );
+  }
+}
+
+/**
+ * Builds the parts of a design in SolidCraft and checks them against the plates. Where
+ * the last build of the same design is still in its tab as it left it, only the parts
+ * that changed since are built again, in that tab; otherwise, and wherever that fails,
+ * all of them in a new tab.
+ */
+export async function buildInSolidcraft(
+  link: Pick<Solidcraft, "call" | "command">,
+  document: Document,
+  options: BuildOptions,
+): Promise<RecordedBuild> {
+  const plan = planOf(document, options);
+  const earlier = options.earlier ?? null;
+  if (earlier && (await keptTab(link, plan, earlier, options.read))) {
+    let shown = false;
+    try {
+      await link.command("document.activate", { document_id: earlier.tab });
+      shown = true;
+      return await built(link, document, plan, options, earlier.record);
+    } catch {
+      // Not sure of what the tab holds now: saved, so that the build anew closes it as
+      // one that the user didn't change, and all of it built again in a new tab.
+      if (shown) {
+        await link
+          .command("file.save", { path: plan.design })
+          .catch(() => undefined);
+      }
+    }
+  }
+  await closeEarlier(link, plan.design);
   await link.command("file.new", { name: options.name, new_tab: true });
+  return built(link, document, plan, options, null);
+}
+
+/**
+ * The build in the tab that shows: of all the parts in a new tab, or, given the record of
+ * the last build in it, of those that changed since, the others kept; then the pictures,
+ * the joints and the check of all of them.
+ */
+async function built(
+  link: Pick<Solidcraft, "call" | "command">,
+  document: Document,
+  plan: BuildPlan,
+  options: BuildOptions,
+  earlier: BuildRecord | null,
+): Promise<RecordedBuild> {
+  const { thickness, parts, planned, signatures, design } = plan;
+  // The parts that stay as the last build made them, as nothing that goes into their
+  // steps changed; the others go, and those still wanted come again.
+  const kept = new Set(
+    earlier
+      ? planned.flatMap((each, at) =>
+          earlier.parts.get(each.name) === signatures[at] ? [each.name] : [],
+        )
+      : [],
+  );
+  if (earlier) {
+    await takeAway(link, earlier, kept);
+  }
+  const building = planned.flatMap((each, at) =>
+    kept.has(each.name) ? [] : [{ each, at }],
+  );
   const refused: { part: string; why: string }[] = [];
-  const planned: PlannedPart[] = [];
-  for (const [at, each] of chosen.entries()) {
+  for (const [done, { each, at }] of building.entries()) {
     const outline = path.join(options.folder, `part-${at + 1}.svg`);
     options.write(outline, partSvg(each.part));
-    const decals = partDecals(document, each, thickness);
-    planned.push({ ...each, decals });
-    const files = decals.flatMap((decal, index) => {
+    const files = each.decals.flatMap((decal, index) => {
       const { source } = decal;
       if (source.kind === "picture" && source.type === null) {
         return [];
@@ -225,12 +498,21 @@ export async function buildInSolidcraft(
     } catch (error) {
       refused.push({ part: each.name, why: (error as Error).message });
     }
-    options.progress?.(at + 1, chosen.length, each.name);
+    options.progress?.(done + 1, building.length, each.name);
   }
+  const refusedNames = new Set(refused.map((each) => each.part));
+  const made = planned.filter((each) => !refusedNames.has(each.name));
   // Read back what SolidCraft made: each picture's middle goes where the plate has it,
   // then the bodies and the pictures are checked against the plates.
   await link.command("file.save", { path: design });
   let canvases = designCanvases(options.read(design));
+  if (earlier) {
+    onlyBuilt(
+      canvases,
+      new Set(made.flatMap((each) => each.decals.map((decal) => decal.name))),
+      "pictures",
+    );
+  }
   const moves = centreMoves(planned, canvases);
   if (moves.length > 0) {
     await link.call("batch", { commands: moves, verbose: false });
@@ -241,35 +523,41 @@ export async function buildInSolidcraft(
   // and each joint holding its part as built.
   const assembled = Object.keys(document.assembly?.parts ?? {}).length > 0;
   const glued = assembled
-    ? buildGlues(chosen)
+    ? buildGlues(planned)
     : { built: [], left: [] as { name: string }[] };
   const { built: joints, left } = assembled
-    ? buildJoints(document.assembly?.joints ?? {}, chosen, glued.built)
+    ? buildJoints(document.assembly?.joints ?? {}, planned, glued.built)
     : { built: [], left: [] };
   const jointProblems: BuildProblem[] = [...glued.left, ...left].map(
     ({ name }) => ({ kind: "joint-left", joint: name }),
   );
-  const made: typeof joints = [];
+  const glues: string[] = [];
+  const moving: typeof joints = [];
   if (joints.length > 0 || glued.built.length > 0) {
     await link.call("batch", {
-      commands: groundSteps(chosen, joints, glued.built),
+      commands: groundSteps(planned, joints, glued.built),
       verbose: false,
     });
     for (const glue of glued.built) {
       const step = glueStep(glue);
-      await link.command(step.command, step.params).catch((error: Error) => {
-        jointProblems.push({
-          kind: "joint-failed",
-          joint: glue.name,
-          why: error.message,
-        });
-      });
+      await link.command(step.command, step.params).then(
+        () => {
+          glues.push(glue.name);
+        },
+        (error: Error) => {
+          jointProblems.push({
+            kind: "joint-failed",
+            joint: glue.name,
+            why: error.message,
+          });
+        },
+      );
     }
     for (const joint of joints) {
       const step = jointStep(joint);
       try {
         await link.command(step.command, step.params);
-        made.push(joint);
+        moving.push(joint);
       } catch (error) {
         jointProblems.push({
           kind: "joint-failed",
@@ -281,11 +569,16 @@ export async function buildInSolidcraft(
     await link.command("file.save", { path: design });
   }
   const measured = await link.command("inspect.measure");
+  const bodies =
+    (measured.data as { bodies?: MeasuredBody[] } | null)?.bodies ?? [];
+  if (earlier) {
+    onlyBuilt(bodies, new Set(made.map((each) => each.name)), "bodies");
+  }
   const crossed = await link
     .command("inspect.interference", { budget_s: 60 })
     .catch(() => null);
   const problems = checkBuild(document, parts, planned, thickness, assembled, {
-    bodies: (measured.data as { bodies?: MeasuredBody[] } | null)?.bodies ?? [],
+    bodies,
     canvases,
     overlaps:
       (crossed?.data as { interferences?: Overlap[] } | null)?.interferences ??
@@ -293,7 +586,7 @@ export async function buildInSolidcraft(
   });
   // The mechanism: how far each joint moves each way before its part runs into another.
   const names = planned.map((each) => each.name);
-  for (const joint of made) {
+  for (const joint of moving) {
     for (const { side, step } of sweepSteps(joint, names)) {
       const swept = await link
         .command(step.command, step.params)
@@ -336,11 +629,16 @@ export async function buildInSolidcraft(
     : null;
   if (options.codec) {
     // The picture moved the camera and hid parts, which marks the design changed though
-    // it is as built: saved again, the next build closes its tab as one the user didn't change.
+    // it is as built: saved again, the next build closes its tab as one the user didn't
+    // change, or changes it in place.
     await link.command("file.save", { path: design });
   }
+  const shown = new Set(canvases.map((each) => each.name));
   return {
-    parts: chosen.length - refused.length,
+    parts: made.length,
+    rebuilt: building.length - refused.length,
+    kept: kept.size,
+    incremental: earlier !== null,
     thickness,
     assembled,
     file: design,
@@ -348,7 +646,28 @@ export async function buildInSolidcraft(
     problems: [...problems, ...jointProblems],
     picture,
     views,
-    joints: made.map((joint) => joint.name),
+    joints: moving.map((joint) => joint.name),
+    record: {
+      file: design,
+      thickness,
+      parts: new Map(
+        planned.flatMap((each, at) =>
+          refusedNames.has(each.name)
+            ? []
+            : [[each.name, signatures[at] as string] as const],
+        ),
+      ),
+      canvases: new Map(
+        made.map((each) => [
+          each.name,
+          each.decals.flatMap((decal) =>
+            shown.has(decal.name) ? [decal.name] : [],
+          ),
+        ]),
+      ),
+      joints: [...glues, ...moving.map((joint) => joint.name)],
+      saved: fileHash(options.read, design),
+    },
   };
 }
 
@@ -487,6 +806,15 @@ export interface SolidcraftHost {
   ): Promise<ReadBack>;
 }
 
+/** The last build of a design in a session, as SolidCraft as the app uses it keeps it. */
+interface LastBuild {
+  readonly document: Document;
+  readonly result: BuildResult;
+  /** The id of SolidCraft's tab of the build; null where SolidCraft names none. */
+  readonly id: string | null;
+  readonly record: BuildRecord;
+}
+
 /**
  * SolidCraft as the app uses it, its files in a folder of their own: one build, view or
  * reading back at a time, in the order asked, as each moves the joints and the camera
@@ -505,18 +833,23 @@ export function solidcraftHost(
     queue = done.catch(() => undefined);
     return done;
   };
-  let last: {
-    document: Document;
-    result: BuildResult;
-    id: string | null;
-  } | null = null;
+  // The last build of this session: its design, what it made, its tab, and what the
+  // next build takes from it to build again only the parts that changed.
+  let last: LastBuild | null = null;
   const build: SolidcraftHost["build"] = async (document, project) => {
-    const result = await buildInSolidcraft(link, document, {
+    const kept = last as LastBuild | null;
+    const { record, ...result } = await buildInSolidcraft(link, document, {
       ...project,
       folder,
       ...files,
+      earlier: kept?.id ? { tab: kept.id, record: kept.record } : null,
     });
-    last = { document, result, id: await builtDesign(link, result.file) };
+    last = {
+      document,
+      result,
+      id: await builtDesign(link, result.file),
+      record,
+    };
     return result;
   };
   return {
@@ -531,17 +864,19 @@ export function solidcraftHost(
           );
         }
         const { pose, moves } = viewPoses(document, ask);
-        const kept = last as {
-          document: Document;
-          result: BuildResult;
-          id: string | null;
-        } | null;
+        const kept = last as LastBuild | null;
         const open =
           kept !== null && kept.document === document
             ? await shownDesign(link, kept.result.file, kept.id)
             : null;
         const built = open ? null : await build(document, project);
         const result = (built ?? kept?.result) as BuildResult;
+        // Whether the design file is still as the last build left it, not saved since
+        // with changes of the user's: only then does the save after the view keep it
+        // known to the next build, which may change it in place.
+        const saved = (last as LastBuild).record.saved;
+        const known =
+          saved !== null && fileHash(files.read, result.file) === saved;
         const request = { ...ask, pose, moves };
         // A view that takes more frames than a few hundred would take minutes.
         if (viewFrames(request, result.views.length).length > MAX_FRAMES) {
@@ -556,17 +891,28 @@ export function solidcraftHost(
           };
         } finally {
           // The view puts all back as built, yet marks the design changed: one that was
-          // saved before is saved again, so that the next build closes its tab.
+          // saved before is saved again, so that the next build closes its tab, or
+          // changes it in place as the file that it knows.
           if (built !== null || open?.dirty === false) {
-            await link
-              .command("file.save", { path: result.file })
-              .catch(() => undefined);
+            await link.command("file.save", { path: result.file }).then(
+              () => {
+                const now = last as LastBuild;
+                last = {
+                  ...now,
+                  record: {
+                    ...now.record,
+                    saved: known ? fileHash(files.read, result.file) : null,
+                  },
+                };
+              },
+              () => undefined,
+            );
           }
         }
       }),
     readBack: (document, project) =>
       inTurn(async () => {
-        const kept = last as { result: BuildResult; id: string | null } | null;
+        const kept = last as LastBuild | null;
         const saved = project.file ?? null;
         const shown =
           (kept !== null &&

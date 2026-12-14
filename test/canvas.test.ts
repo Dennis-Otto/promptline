@@ -1823,6 +1823,10 @@ describe("mount", () => {
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
+      rebuilt: 0,
+      kept: 0,
+      incremental: false,
+      summary: "Built 0 parts in SolidCraft.",
       assembled: false,
       file: "Untitled.sc",
       refused: [],

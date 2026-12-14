@@ -4,15 +4,18 @@ import { describe, it } from "node:test";
 import {
   type BuildOptions,
   buildInSolidcraft,
+  buildSummary,
   buildThickness,
   designFile,
   MAX_FRAMES,
+  type RecordedBuild,
   solidcraftHost,
   type ViewAsk,
   viewPoses,
 } from "../src/main/solidcraft/build.ts";
 import type { Assembly } from "../src/shared/document/assembly.ts";
-import type { Document } from "../src/shared/document/model.ts";
+import type { Document, DrawObject } from "../src/shared/document/model.ts";
+import { textOf } from "../src/shared/i18n.ts";
 import type { BuildProblem } from "../src/shared/solid/check.ts";
 import {
   type Answer,
@@ -20,9 +23,11 @@ import {
   BOX_PARTS,
   boxDocument,
   designZip,
+  type FakeTab,
   fakeCodec,
   fakeLink,
   LID_JOINT,
+  tabbedLink,
   windowShot,
 } from "./solidcraft-fakes.ts";
 
@@ -97,6 +102,17 @@ function options(
     write: kept.write,
     read: kept.readFile,
     ...more,
+  };
+}
+
+/** The box with a lid 10 mm deeper, its holes where they were. */
+function deeperLid(document: Document): Document {
+  return {
+    ...document,
+    objects: {
+      ...document.objects,
+      lid: { ...document.objects.lid, height: 70 } as DrawObject,
+    },
   };
 }
 
@@ -256,7 +272,13 @@ describe("a build in SolidCraft", () => {
       [{ path: design }, { path: design }, { path: design }],
     );
     assert.equal(fake.names().at(-1), "file.save");
-    assert.deepEqual(kept.read, [design, design]);
+    // Read after the parts, after the pictures moved, and once more as saved last, for
+    // the next build to know it.
+    assert.deepEqual(kept.read, [design, design, design]);
+    // A build anew: each part built, none kept.
+    assert.equal(built.rebuilt, 2);
+    assert.equal(built.kept, 0);
+    assert.equal(built.incremental, false);
     // The check: Lid was refused, a picture of a kind SolidCraft doesn't take, one
     // missing, the parts running into each other.
     assert.deepEqual(kinds(built.problems, "body-missing"), [
@@ -574,6 +596,449 @@ describe("a build in SolidCraft", () => {
   });
 });
 
+describe("a build again of the same design", () => {
+  /** The pictures on the front as SolidCraft keeps them, each where its plate has it. */
+  const FRONT_MARKS = designZip([
+    canvas("Front marks 1", [60, -120], 100, [1000, 400]),
+    canvas("Front marks 2", [45, -115], 10, [100, 100]),
+  ]);
+
+  /** The steps asked of SolidCraft since a count of them. */
+  function since(fake: ReturnType<typeof tabbedLink>, from: number) {
+    return fake.asked.slice(from);
+  }
+
+  /**
+   * A first build of a design in a SolidCraft with tabs, and what a build again takes:
+   * the tab of the first build and its record, with the files as the first left them.
+   */
+  async function first(
+    document: Document,
+    answers: Readonly<Record<string, Answer>> = {},
+    reads: readonly Uint8Array[] = [FRONT_MARKS],
+  ) {
+    const fake = tabbedLink(answers);
+    const kept = files(reads);
+    const { record, ...result } = await buildInSolidcraft(
+      fake.link,
+      document,
+      options(kept),
+    );
+    return {
+      fake,
+      kept,
+      result,
+      record,
+      again: (changed: Document, more: Partial<BuildOptions> = {}) =>
+        buildInSolidcraft(
+          fake.link,
+          changed,
+          options(kept, { earlier: { tab: "tab-1", record }, ...more }),
+        ),
+    };
+  }
+
+  it("builds only the parts that changed, came or went, in the tab of the last build, and keeps the others", async () => {
+    const box = boxDocument();
+    const { fake, kept, record, again } = await first(box);
+    // What went into each part, as hashes; the front's pictures as SolidCraft has them.
+    assert.deepEqual([...record.parts.keys()], ["Bottom", "Lid", "Front"]);
+    assert.ok(
+      [...record.parts.values()].every((hash) => /^[0-9a-f]{64}$/.test(hash)),
+    );
+    assert.deepEqual(record.canvases.get("Front"), [
+      "Front marks 1",
+      "Front marks 2",
+    ]);
+    assert.deepEqual(record.canvases.get("Lid"), []);
+    assert.deepEqual(record.joints, []);
+    assert.equal(record.file, path.join(FOLDER, "Box.sc"));
+    assert.equal(record.thickness, 3);
+    assert.match(record.saved as string, /^[0-9a-f]{64}$/);
+    // The lid grows: only the lid goes and comes again, in the same tab.
+    const before = fake.asked.length;
+    kept.written.clear();
+    const progress: string[] = [];
+    const deeper = deeperLid(box);
+    const built = await again(deeper, {
+      progress: (done, total, part) =>
+        progress.push(`${done}/${total} ${part}`),
+    });
+    assert.equal(built.incremental, true);
+    assert.equal(built.rebuilt, 1);
+    assert.equal(built.kept, 2);
+    assert.equal(built.parts, 3);
+    assert.deepEqual(progress, ["1/1 Lid"]);
+    const steps = since(fake, before);
+    assert.deepEqual(
+      steps.slice(0, 6).map((each) => each.tool),
+      [
+        "document.list",
+        "document.activate",
+        "selection.delete",
+        "batch",
+        "file.save",
+        "inspect.measure",
+      ],
+    );
+    assert.deepEqual(steps[1]?.args, { document_id: "tab-1" });
+    assert.deepEqual(steps[2]?.args, { components: ["Lid"] });
+    assert.deepEqual(steps[4]?.args, { path: record.file });
+    const batches = since(fake, before).filter((each) => each.tool === "batch");
+    assert.equal(batches.length, 1);
+    const [create] = (batches[0]?.args.commands ?? []) as {
+      params: { name?: string };
+    }[];
+    assert.equal(create?.params.name, "Lid");
+    assert.deepEqual(
+      [...kept.written.keys()].map((file) => path.relative(FOLDER, file)),
+      ["part-2.svg"],
+    );
+    assert.equal(fake.names().filter((step) => step === "file.new").length, 1);
+    assert.deepEqual(
+      fake.tabs.map((tab) => tab.document_id),
+      ["tab-1"],
+    );
+    // The front's mark moves and the bottom goes: its pictures go first, then the
+    // parts that changed or went; the lid stays as built.
+    const moved: Document = {
+      ...deeper,
+      layers: deeper.layers.map((layer) => ({
+        ...layer,
+        objects: layer.objects.filter((id) => id !== "bottom"),
+      })),
+      objects: {
+        ...deeper.objects,
+        mark: {
+          ...deeper.objects.mark,
+          transform: [1, 0, 0, 1, 22, 110],
+        } as DrawObject,
+      },
+    };
+    const { bottom: _bottom, ...withoutBottom } = moved.objects;
+    const third = await buildInSolidcraft(
+      fake.link,
+      { ...moved, objects: withoutBottom },
+      options(kept, { earlier: { tab: "tab-1", record: built.record } }),
+    );
+    assert.equal(third.incremental, true);
+    assert.equal(third.rebuilt, 1);
+    assert.equal(third.kept, 1);
+    assert.equal(third.parts, 2);
+    assert.deepEqual(
+      fake.asked
+        .filter((each) => each.tool === "selection.delete")
+        .slice(1)
+        .map((each) => each.args),
+      [
+        { canvases: ["Front marks 1", "Front marks 2"] },
+        { components: ["Bottom", "Front"] },
+      ],
+    );
+    assert.deepEqual([...third.record.parts.keys()], ["Lid", "Front"]);
+  });
+
+  it("makes the joints again, after taking away those that the last build made", async () => {
+    let lidRefused = true;
+    const glued: Document = {
+      ...assembledBox(LID_JOINT),
+      assembly: {
+        parts: { ...BOX_PARTS, front: { ...BOX_PARTS.front, on: "lid" } },
+        joints: LID_JOINT,
+      } as Assembly,
+    };
+    // A design file without pictures, so that none moves.
+    const { fake, record, again } = await first(
+      glued,
+      {
+        "joint.as_built": (args) => {
+          if (args.name === "Lid" && lidRefused) {
+            throw new Error("The hinge has no axis.");
+          }
+          return null;
+        },
+        "joint.sweep": () => ({ stopped_at: null }),
+      },
+      [designZip()],
+    );
+    // The glue that SolidCraft made; the joint that it refused isn't there to take away.
+    assert.deepEqual(record.joints, ["Glued Front"]);
+    lidRefused = false;
+    const before = fake.asked.length;
+    const built = await again(glued);
+    assert.equal(built.incremental, true);
+    assert.equal(built.rebuilt, 0);
+    assert.equal(built.kept, 3);
+    assert.deepEqual(built.joints, ["Lid"]);
+    const steps = since(fake, before);
+    assert.deepEqual(
+      steps
+        .filter((each) => each.tool === "selection.delete")
+        .map((each) => each.args),
+      [{ joints: ["Glued Front"] }],
+    );
+    // No part built again; the parts grounded and held as before.
+    const batches = steps.filter((each) => each.tool === "batch");
+    assert.deepEqual(
+      batches.map(
+        (each) => (each.args.commands as { command: string }[])[0]?.command,
+      ),
+      ["occurrence.ground"],
+    );
+    assert.deepEqual(
+      steps
+        .filter((each) => each.tool === "joint.as_built")
+        .map((each) => each.args.name),
+      ["Glued Front", "Lid"],
+    );
+    assert.deepEqual(built.record.joints, ["Glued Front", "Lid"]);
+  });
+
+  it("builds a part that SolidCraft refused last time again, with nothing to take away", async () => {
+    let refusing = true;
+    const { fake, record, again } = await first(boxDocument(), {
+      batch: (args) => {
+        const [step] = args.commands as { params: { name?: string } }[];
+        if (refusing && step?.params.name === "Lid") {
+          throw new Error("The sketch of Lid doesn't close.");
+        }
+        return null;
+      },
+    });
+    assert.deepEqual([...record.parts.keys()], ["Bottom", "Front"]);
+    assert.equal(record.canvases.has("Lid"), false);
+    refusing = false;
+    const before = fake.asked.length;
+    const built = await again(boxDocument());
+    assert.equal(built.incremental, true);
+    assert.equal(built.rebuilt, 1);
+    assert.equal(built.kept, 2);
+    assert.deepEqual(built.refused, []);
+    assert.equal(
+      since(fake, before).some((each) => each.tool === "selection.delete"),
+      false,
+    );
+  });
+
+  it("builds all of it anew in a new tab where it isn't sure of the tab of the last build", async () => {
+    const box = boxDocument();
+    const cases: [
+      string,
+      (setup: Awaited<ReturnType<typeof first>>) => Promise<unknown>,
+    ][] = [
+      [
+        "another file",
+        ({ again }) => again(box, { file: path.resolve("projects", "Box.sc") }),
+      ],
+      [
+        "another thickness",
+        ({ again }) =>
+          again(box, { library: [{ id: "plywood-3", thickness: 4 }] }),
+      ],
+      [
+        "a file that it couldn't read",
+        ({ fake, kept, record }) =>
+          buildInSolidcraft(
+            fake.link,
+            box,
+            options(kept, {
+              earlier: { tab: "tab-1", record: { ...record, saved: null } },
+            }),
+          ),
+      ],
+      [
+        "its tab closed",
+        ({ fake, again }) => {
+          fake.tabs.splice(0);
+          return again(box);
+        },
+      ],
+      [
+        "its tab changed by the user",
+        ({ fake, again }) => {
+          (fake.tabs[0] as FakeTab).dirty = true;
+          return again(box);
+        },
+      ],
+      [
+        "its file saved with the user's changes",
+        ({ again }) =>
+          again(box, { read: () => designZip([{ name: "The user's" }]) }),
+      ],
+      [
+        "its file gone",
+        ({ again }) =>
+          again(box, {
+            read: () => {
+              throw new Error("ENOENT");
+            },
+          }).catch(() => "unread"),
+      ],
+    ];
+    for (const [why, build] of cases) {
+      const setup = await first(box);
+      const before = setup.fake.asked.length;
+      const built = (await build(setup)) as RecordedBuild | "unread";
+      const steps = since(setup.fake, before).map((each) => each.tool);
+      assert.equal(steps.includes("file.new"), true, why);
+      assert.equal(steps.includes("selection.delete"), false, why);
+      if (built !== "unread") {
+        assert.equal(built.incremental, false, why);
+        assert.equal(built.rebuilt, 3, why);
+        assert.equal(built.kept, 0, why);
+      }
+    }
+  });
+
+  it("builds all of it anew in a new tab where a step in the tab of the last build fails", async () => {
+    const box = boxDocument();
+    const cases: [
+      string,
+      Readonly<Record<string, Answer>>,
+      boolean,
+      (readonly Uint8Array[])?,
+    ][] = [
+      [
+        "the tab doesn't come to the front",
+        {
+          "document.activate": () => {
+            if (activations++ === 0) {
+              throw new Error("gone");
+            }
+            return null;
+          },
+        },
+        false,
+      ],
+      [
+        "SolidCraft can't delete all",
+        {
+          "selection.delete": () => ({ would_fail: ["Lid"], skipped: [] }),
+        },
+        true,
+      ],
+      [
+        "SolidCraft refuses to delete",
+        {
+          "selection.delete": () => {
+            throw new Error("Lid is in use.");
+          },
+        },
+        true,
+      ],
+      [
+        "a picture of a part taken away stays",
+        { "selection.delete": () => ({ would_fail: [], skipped: [] }) },
+        true,
+        [
+          FRONT_MARKS,
+          FRONT_MARKS,
+          FRONT_MARKS,
+          designZip([
+            canvas("Front marks 1", [60, -120], 100, [1000, 400]),
+            canvas("Front marks 1", [60, -120], 100, [1000, 400]),
+          ]),
+        ],
+      ],
+      [
+        "a body of a part taken away stays",
+        {
+          "inspect.measure": () => ({
+            bodies: [
+              { name: "Lid", bbox: { min: [0, 0, 0], max: [1, 1, 1] } },
+              { name: "Lid (2)", bbox: { min: [0, 0, 0], max: [1, 1, 1] } },
+            ],
+          }),
+        },
+        true,
+      ],
+    ];
+    let activations = 0;
+    for (const [why, answers, saved, reads] of cases) {
+      activations = 0;
+      const { fake, again } = await first(box, answers, reads);
+      const before = fake.asked.length;
+      const built = await again(deeperLid(box));
+      assert.equal(built.incremental, false, why);
+      assert.equal(built.rebuilt, 3, why);
+      const steps = since(fake, before).map((each) => each.tool);
+      // The build anew closes the tab that it gave up, then opens a new one.
+      const fresh = steps.indexOf("file.new");
+      assert.deepEqual(
+        steps.slice(fresh - 3, fresh),
+        ["document.list", "document.activate", "document.close"],
+        why,
+      );
+      // Saved first where the tab came to the front, so that the build anew closes it
+      // as one that the user didn't change.
+      assert.equal(steps[fresh - 4] === "file.save", saved, why);
+      assert.deepEqual(
+        fake.tabs.map((tab) => tab.document_id),
+        ["tab-2"],
+        why,
+      );
+    }
+  });
+
+  it("goes on to the build anew where saving the tab that it gives up fails", async () => {
+    let failing = false;
+    let tabs: FakeTab[] = [];
+    const { fake, again } = await first(boxDocument(), {
+      "selection.delete": () => {
+        failing = true;
+        throw new Error("Lid is in use.");
+      },
+      "file.save": () => {
+        if (failing) {
+          failing = false;
+          // The tab stays changed, as SolidCraft keeps what it couldn't save.
+          for (const tab of tabs) {
+            tab.dirty = tab.active;
+          }
+          throw new Error("The disk is full.");
+        }
+        return {};
+      },
+    });
+    tabs = fake.tabs;
+    const built = await again(deeperLid(boxDocument()));
+    assert.equal(built.incremental, false);
+    // The tab that it gave up stays, changed, beside the new one.
+    assert.deepEqual(
+      fake.tabs.map((tab) => tab.document_id),
+      ["tab-1", "tab-2"],
+    );
+  });
+});
+
+describe("the words of a build", () => {
+  it("say how many parts it built, or built anew and kept", () => {
+    const en = textOf("en");
+    const de = textOf("de");
+    const anew = { rebuilt: 0, kept: 0, incremental: false };
+    assert.equal(
+      buildSummary({ ...anew, parts: 1 }, en),
+      "Built 1 part in SolidCraft.",
+    );
+    assert.equal(
+      buildSummary({ ...anew, parts: 3 }, de),
+      "3 Teile in SolidCraft gebaut.",
+    );
+    assert.equal(
+      buildSummary({ parts: 4, rebuilt: 1, kept: 3, incremental: true }, en),
+      "Rebuilt 1 part, kept 3 as built.",
+    );
+    assert.equal(
+      buildSummary({ parts: 4, rebuilt: 3, kept: 1, incremental: true }, en),
+      "Rebuilt 3 parts, kept 1 as built.",
+    );
+    assert.equal(
+      buildSummary({ parts: 4, rebuilt: 1, kept: 3, incremental: true }, de),
+      "1 Teil neu gebaut, 3 unverändert übernommen.",
+    );
+  });
+});
+
 describe("the poses of a view", () => {
   const ask = (more: Partial<ViewAsk> = {}): ViewAsk => ({
     look: "front-right",
@@ -704,10 +1169,14 @@ describe("SolidCraft as the app uses it", () => {
       fake.asked.findLast((each) => each.tool === "document.activate")?.args,
       { document_id: "d1" },
     );
-    // A changed design builds again.
+    // A changed design builds again, in the tab of its last build, which SolidCraft has
+    // as the build left it: only what changed, here nothing.
     const changed = await solid.view(boxDocument(), project, still);
     assert.ok(changed.built);
-    assert.equal(builds(), 2);
+    assert.equal(changed.built.incremental, true);
+    assert.equal(changed.built.kept, 3);
+    assert.equal(changed.built.rebuilt, 0);
+    assert.equal(builds(), 1);
   });
 
   it("shows the tab of its build, not an earlier one of the file that the user changed, and keeps it saved", async () => {
@@ -797,6 +1266,46 @@ describe("SolidCraft as the app uses it", () => {
       fake.asked.findLast((each) => each.tool === "document.activate")?.args,
       { document_id: "b" },
     );
+  });
+
+  it("builds again in place after a view, which saved the design as it left it", async () => {
+    // Each save writes the design file anew, as SolidCraft keeps its camera in it.
+    let saves = 0;
+    let disk = designZip();
+    const fake = tabbedLink({
+      ...WINDOW,
+      "file.save": () => {
+        saves += 1;
+        disk = designZip([{ name: `camera ${saves}` }]);
+        return {};
+      },
+    });
+    const solid = solidcraftHost(fake.link, FOLDER, {
+      write: () => {},
+      read: () => disk,
+      codec: fakeCodec,
+    });
+    const document = boxDocument();
+    const shown = await solid.view(document, project, still);
+    assert.equal(shown.built?.incremental, false);
+    const deeper = deeperLid(document);
+    const built = await solid.build(deeper, project);
+    assert.equal(built.incremental, true);
+    assert.equal(built.rebuilt, 1);
+    assert.equal(built.kept, 2);
+    // What the next build takes stays with the host.
+    assert.equal("record" in built, false);
+    const builds = () =>
+      fake.names().filter((step) => step === "file.new").length;
+    assert.equal(builds(), 1);
+    // The user changes the model in SolidCraft and saves it; a view of it, saved after,
+    // doesn't make it the host's again: the next build is anew.
+    disk = designZip([{ name: "The user's" }]);
+    const again = await solid.view(deeper, project, still);
+    assert.equal(again.built, null);
+    const anew = await solid.build(document, project);
+    assert.equal(anew.incremental, false);
+    assert.equal(builds(), 2);
   });
 
   it("takes views asked for all at once one after another, as the steps of a guide", async () => {

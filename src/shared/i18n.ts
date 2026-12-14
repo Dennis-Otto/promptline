@@ -1898,6 +1898,13 @@ const EN = {
   "solidcraft.refused":
     "SolidCraft built {parts} parts, but not these: {names}.",
   "solidcraft.checked": "The 3D model differs from the plates",
+  "solidcraft.built": "Built {count} parts in SolidCraft.",
+  "solidcraft.builtOne": "Built 1 part in SolidCraft.",
+  "solidcraft.incremental": "{rebuilt}, {kept}.",
+  "solidcraft.rebuilt": "Rebuilt {count} parts",
+  "solidcraft.rebuiltOne": "Rebuilt 1 part",
+  "solidcraft.kept": "kept {count} as built",
+  "solidcraft.keptOne": "kept 1 as built",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft didn't build this part.",
   "solidcraft.problem.body-volume":
@@ -4715,6 +4722,13 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.refused":
     "SolidCraft hat {parts} Teile gebaut, diese aber nicht: {names}.",
   "solidcraft.checked": "Das 3D-Modell weicht von den Platten ab",
+  "solidcraft.built": "{count} Teile in SolidCraft gebaut.",
+  "solidcraft.builtOne": "1 Teil in SolidCraft gebaut.",
+  "solidcraft.incremental": "{rebuilt}, {kept}.",
+  "solidcraft.rebuilt": "{count} Teile neu gebaut",
+  "solidcraft.rebuiltOne": "1 Teil neu gebaut",
+  "solidcraft.kept": "{count} unverändert übernommen",
+  "solidcraft.keptOne": "1 unverändert übernommen",
   "solidcraft.problem.body-missing":
     "{part}: SolidCraft hat dieses Teil nicht gebaut.",
   "solidcraft.problem.body-volume":

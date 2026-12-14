@@ -5739,6 +5739,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await chatPictureSteps(page, app);
   await gifTempoSteps(page, app);
   await model3dSteps(page, app);
+  await incrementalSolidcraftSteps(page, app);
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await upscaleSteps(page, app);
@@ -11604,6 +11605,196 @@ async function model3dSteps(page, app) {
       await call("remove_layer", { id, objects: "delete" }).catch(() => {});
     }
     await client.close();
+  }
+}
+
+/**
+ * A build in SolidCraft again, of only what changed, as the chat and the window go, with
+ * a stand-in for SolidCraft that serves its tools as SolidCraft's command line does and
+ * notes each call: the chat builds a design of three parts in a project of its own, makes
+ * one part wider and builds again, which builds that part alone in the tab of the last
+ * build and keeps the two others as built; then the window builds from its menu after
+ * another part grew, and says above the canvas what it built anew and what it kept. No
+ * SolidCraft starts, and its port is never asked.
+ */
+async function incrementalSolidcraftSteps(page, app) {
+  const client = await mcpClient(page, "e2e-solidcraft");
+  if (!client) {
+    console.log(
+      "The build in SolidCraft goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const call = (name, input) => callTool(client, name, input);
+  const folder = mkdtempSync(
+    path.join(tmpdir(), "promptline-fake-solidcraft-"),
+  );
+  const log = path.join(folder, "calls.jsonl");
+  const script = fileURLToPath(
+    new URL("./fixtures/fake-solidcraft.mjs", import.meta.url),
+  );
+  // SolidCraft's MCP server gets none of the app's variables but a few, such as PATH:
+  // the stand-in learns where its log goes from its own command.
+  const standIn = path.join(
+    folder,
+    process.platform === "win32" ? "fake-solidcraft.cmd" : "fake-solidcraft",
+  );
+  writeFileSync(
+    standIn,
+    process.platform === "win32"
+      ? `@set "PROMPTLINE_FAKE_SOLIDCRAFT_LOG=${log}"\r\n@node "${script}" %*\r\n`
+      : `#!/bin/sh\nexport PROMPTLINE_FAKE_SOLIDCRAFT_LOG="${log}"\nexec node "${script}" "$@"\n`,
+  );
+  chmodSync(standIn, 0o755);
+  /** The parts that the builds sent to SolidCraft, by their names, in order. */
+  const partsSent = () =>
+    existsSync(log)
+      ? readFileSync(log, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+          .filter(
+            (each) =>
+              each.tool === "batch" && each.commands[0] === "component.create",
+          )
+          .map((each) => each.first?.name)
+      : [];
+  // The project of its own, saved where the test says, as the model goes beside it.
+  await page.evaluate(() => window.app.project("new-tab"));
+  const { active: tab } = await page.evaluate(() => window.app.tabs());
+  const before = await app.evaluate(
+    ({ dialog }, { program, project }) => {
+      globalThis.solidcraftSaveKept = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: project,
+      });
+      const was = process.env.PROMPTLINE_SOLIDCRAFT_STAND_IN ?? null;
+      process.env.PROMPTLINE_SOLIDCRAFT_STAND_IN = program;
+      return was;
+    },
+    { program: standIn, project: path.join(folder, "Incremental.promptline") },
+  );
+  try {
+    const cut = await call("add_layer", {
+      name: "SolidCraft cut",
+      process: "cut",
+    });
+    await call("set_material", { material: "plywood-3" });
+    for (const [at, name] of ["Side A", "Side B", "Side C"].entries()) {
+      await call("add_shape", {
+        kind: "rect",
+        x: 10 + at * 60,
+        y: 10,
+        width: 50,
+        height: 40,
+        name,
+        layer: cut.id,
+      });
+    }
+    const first = await call("build_in_solidcraft", {});
+    expect(
+      first.parts === 3 &&
+        first.rebuilt === 3 &&
+        first.kept === 0 &&
+        first.incremental === false &&
+        first.problems?.length === 0 &&
+        first.file?.endsWith("Incremental.sc"),
+      `The first build in SolidCraft answered ${JSON.stringify(first).slice(0, 600)}.`,
+    );
+    expect(
+      partsSent().length === 3,
+      `The first build sent the parts ${JSON.stringify(partsSent())} to SolidCraft.`,
+    );
+    // One part wider: the build again builds it alone, in the tab of the last build.
+    await call("update_object", { id: "Side B", width: 54 });
+    const second = await call("build_in_solidcraft", {});
+    expect(
+      second.parts === 3 &&
+        second.rebuilt === 1 &&
+        second.kept === 2 &&
+        second.incremental === true &&
+        second.summary === "Rebuilt 1 part, kept 2 as built." &&
+        second.problems?.length === 0,
+      `The build again in SolidCraft answered ${JSON.stringify(second).slice(0, 600)}.`,
+    );
+    expect(
+      JSON.stringify(partsSent()) ===
+        JSON.stringify(["Side A", "Side B", "Side C", "Side B"]),
+      `The build again sent the parts ${JSON.stringify(partsSent())} to SolidCraft, not Side B alone.`,
+    );
+    // The window, from its menu, after another part grew: it says what it did.
+    await call("update_object", { id: "Side C", height: 44 });
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        "menu-command",
+        "solidcraft",
+      ),
+    );
+    await page
+      .waitForFunction(
+        () => {
+          const bar = document.querySelector("#solid-built");
+          return (
+            bar !== null &&
+            !bar.hidden &&
+            bar.textContent === "Rebuilt 1 part, kept 2 as built."
+          );
+        },
+        null,
+        { timeout: 15_000 },
+      )
+      .catch(async () => {
+        const said = await page.evaluate(() => ({
+          built: document.querySelector("#solid-built")?.textContent ?? null,
+          alert: document.querySelector("#alert[open]")?.textContent ?? null,
+        }));
+        throw new Error(
+          `After its build in SolidCraft the window says ${JSON.stringify(said)}.`,
+        );
+      });
+    expect(
+      JSON.stringify(partsSent().slice(4)) === JSON.stringify(["Side C"]),
+      `The build of the window sent the parts ${JSON.stringify(partsSent())} to SolidCraft, not Side C alone.`,
+    );
+    expect(
+      !(await page.evaluate(() => document.querySelector("#alert")?.open)),
+      "The build of the window found the model different from the plates.",
+    );
+  } finally {
+    await app.evaluate(({ dialog }, was) => {
+      dialog.showSaveDialog = globalThis.solidcraftSaveKept;
+      if (was === null) {
+        delete process.env.PROMPTLINE_SOLIDCRAFT_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_SOLIDCRAFT_STAND_IN = was;
+      }
+    }, before);
+    await client.close();
+    // The tab goes again, its changes since the build with it.
+    await page.evaluate((id) => {
+      void window.app.closeTab(id);
+    }, tab);
+    await page.waitForFunction(
+      (id) =>
+        !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
+        document.querySelector("#alert")?.open,
+      tab,
+      { timeout: 15_000 },
+    );
+    if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
+      await page.click('#alert button[data-answer="1"]');
+    }
+    await page.waitForFunction(
+      (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+      tab,
+      { timeout: 15_000 },
+    );
+    try {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // The stand-in runs on until the app ends, and its command may hold the folder.
+    }
   }
 }
 
