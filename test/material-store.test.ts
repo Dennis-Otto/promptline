@@ -239,7 +239,7 @@ describe("the store of the library", () => {
             src: "data:image/jpeg;base64,AA==",
           },
         }),
-      /no PNG or JPEG/,
+      /no PNG, JPEG or WebP/,
     );
     assert.throws(
       () => new MaterialStore(null).sampleFromBed("slate", bed()),
@@ -267,7 +267,17 @@ describe("the store of the library", () => {
     );
     assert.throws(
       () => store.sampleFromFile("slate", new Uint8Array([0])),
-      /no PNG or JPEG/,
+      /^DocumentError: The picture is no PNG, JPEG or WebP that Promptline reads\.$/,
+    );
+    // A WebP that the window couldn't make a PNG or a JPEG as it came.
+    const sticker = new Uint8Array(Buffer.from("RIFF\0\0\0\0WEBPVP8L"));
+    assert.throws(
+      () =>
+        new MaterialStore(null, {
+          ...CODEC,
+          decode: () => null,
+        }).sampleFromFile("slate", sticker),
+      /^DocumentError: The picture is a WebP that the window of Promptline couldn't make a PNG or a JPEG/,
     );
     assert.throws(
       () => store.sampleFromFile("slate", new Uint8Array(MAX_SAMPLE_FILE + 1)),

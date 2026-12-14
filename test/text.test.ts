@@ -22,6 +22,7 @@ import {
   createDocument,
   DocumentError,
   type DrawObject,
+  plateLeft,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import {
@@ -239,6 +240,205 @@ describe("the tools of text for the chat", () => {
     assert.throws(
       () => call("update_object", { id: "frame", text: "x" }),
       DocumentError,
+    );
+  });
+});
+
+describe("a text that the chat puts into free space", () => {
+  /** Two plates of 300 × 200 mm: a lid to cut on the second, a slot in it and a logo on it. */
+  function lid(shown = 0) {
+    const rect = (
+      id: string,
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+    ): DrawObject =>
+      ({
+        id,
+        name: id === "lid" ? "Deckel" : id,
+        kind: "rect",
+        transform: [1, 0, 0, 1, x, y],
+        style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+        process: null,
+        width,
+        height,
+        cornerRadius: 0,
+      }) as DrawObject;
+    const document = createDocument({ width: 300, height: 200 });
+    const left = plateLeft({ ...document, plates: 2 }, 1);
+    const history = new History(
+      applyAll(document, [
+        { type: "set-plates", plates: 2 },
+        { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: rect("lid", left + 10, 10, 120, 60),
+        },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 1,
+          object: rect("slot", left + 20, 20, 10, 40),
+        },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 2,
+          object: rect("logo", 0, 0, 280, 190),
+        },
+      ]).document,
+    );
+    const space: Workspace = {
+      history,
+      client: "Test agent",
+      changed: () => {},
+      shownPlate: () => shown,
+    };
+    const call = (name: string, args: Record<string, unknown>) => {
+      const tool = TOOLS.find((each) => each.name === name);
+      assert.ok(tool, name);
+      return tool.run(space, args as never) as Record<string, unknown> & {
+        box: { x: number; y: number; width: number; height: number };
+        placed?: { in: string; plate: number; free: unknown };
+      };
+    };
+    return { history, call, left };
+  }
+
+  const near = (value: number, wanted: number, within = 0.01) =>
+    assert.ok(
+      Math.abs(value - wanted) <= within,
+      `${value} is not within ${within} of ${wanted}`,
+    );
+
+  it("centres it in the free space of a part, beside its slot", () => {
+    const { call, left } = lid();
+    const text = call("add_text", { text: "Deckel", in: "deckel" });
+    assert.equal(text.placed?.in, "Deckel");
+    assert.equal(text.placed?.plate, 2);
+    // Between the slot and the right edge, the margin of 2 mm kept.
+    assert.ok(text.box.x >= left + 30 + 2, `x ${text.box.x}`);
+    assert.ok(text.box.x + text.box.width <= left + 130 - 2);
+    near(text.box.y + text.box.height / 2, 40, 0.3);
+  });
+
+  it("puts it at a corner with a margin, or on a plate by x and y from its corner", () => {
+    const { call, left, history } = lid();
+    const corner = call("add_text", {
+      text: "A",
+      in: "lid",
+      anchor: "top-right",
+      margin: 5,
+    });
+    // To a cell, 120 mm / 400 here, and the cells along the edge are taken.
+    near(corner.box.x + corner.box.width, left + 130 - 5, 0.31);
+    near(corner.box.y, 10 + 5, 0.31);
+    const there = call("add_text", { text: "B", plate: 2, x: 15, y: 25 });
+    near(
+      (history.document.objects[there.id as string] as DrawObject).transform[4],
+      left + 15,
+      1e-9,
+    );
+    assert.equal(there.placed, undefined);
+  });
+
+  it("finds the free space of a plate, the shown one unless named", () => {
+    const { call, left } = lid(1);
+    const shown = call("add_text", { text: "Frei", anchor: "bottom-left" });
+    assert.equal(shown.placed?.in, "plate 2");
+    // Below the lid, at the left edge of the plate.
+    near(shown.box.x, left + 2, 0.76);
+    near(shown.box.y + shown.box.height, 200 - 2, 0.76);
+    // The first plate is full but a strip on the right and one at the bottom.
+    const first = call("add_text", { text: "x", plate: 1, fontSize: 4 });
+    assert.equal(first.placed?.in, "plate 1");
+    assert.ok(first.box.x >= 280 || first.box.y >= 190);
+  });
+
+  it("says why where it fits nowhere, or the place is given twice or not at all", () => {
+    const { call } = lid();
+    assert.throws(
+      () =>
+        call("add_text", { text: "Ein langer Name", in: "lid", fontSize: 30 }),
+      /fits nowhere free in Deckel, whose largest free area is/,
+    );
+    assert.throws(
+      () => call("add_text", { text: "x", x: 1, y: 2, in: "lid" }),
+      /not both/,
+    );
+    assert.throws(() => call("add_text", { text: "x", x: 1 }), /Give x and y/);
+    assert.throws(
+      () => call("add_text", { text: "x", in: "lid", plate: 1 }),
+      /Deckel lies on plate 2: leave plate out/,
+    );
+    assert.throws(
+      () => call("add_text", { text: "x", plate: 9 }),
+      /There is no plate 9/,
+    );
+  });
+
+  it("places it in a frame to engrave, which isn't a part, on the frame's plate", () => {
+    const { call, history, left } = lid();
+    history.commit({
+      label: "Frame",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-layer",
+          layer: {
+            id: "engrave",
+            name: "Engrave",
+            visible: true,
+            locked: false,
+            process: "engrave-vector",
+            objects: [],
+          },
+          index: 1,
+        },
+        {
+          type: "add-object",
+          layer: "engrave",
+          index: 0,
+          object: {
+            id: "frame",
+            name: "Rahmen",
+            kind: "rect",
+            transform: [1, 0, 0, 1, left + 150, 100],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 100,
+            height: 50,
+            cornerRadius: 0,
+          } as DrawObject,
+        },
+      ],
+    });
+    const framed = call("add_text", { text: "Hallo", in: "Rahmen" });
+    assert.equal(framed.placed?.in, "Rahmen");
+    assert.equal(framed.placed?.plate, 2);
+    near(framed.box.x + framed.box.width / 2, left + 200, 0.3);
+    near(framed.box.y + framed.box.height / 2, 125, 0.3);
+  });
+
+  it("says so where nothing of a plate is free", () => {
+    const { call, history } = lid();
+    history.commit({
+      label: "Fill",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "logo",
+          patch: { width: 300, height: 200 },
+        },
+      ],
+    });
+    assert.throws(
+      () => call("add_text", { text: "x", plate: 1 }),
+      /fits nowhere free in plate 1, where nothing is free/,
     );
   });
 });

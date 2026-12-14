@@ -81,3 +81,26 @@ export function withChoice(
       : "the new picture of the slideshow";
   return `${prompt}\n\nThe user chose ${which} in the chat: ${file}\nGo on with it at once, with what the user asked these pictures for: as a rule, place it with add_picture, or, where a picture of this job already took the place of a placeholder or of a picture of the drawing, put this one there with replace_picture; then go on as planned, such as vectorizing or engraving it. show_pictures shows it to you. Don't ask which picture again, and make no new pictures unless the user asks.`;
 }
+
+/**
+ * Whether the user chose a picture of the chat with "Use This One": true where a
+ * slideshow shows it chosen, false where slideshows show it but the user chose another
+ * or none yet, null where no slideshow shows it, such as a picture that the user sent.
+ */
+export function chosenInChat(
+  log: ChatLog,
+  isFile: (path: string) => boolean,
+): boolean | null {
+  let shown = false;
+  for (const entry of log.entries) {
+    if (entry.type !== "pictures") {
+      continue;
+    }
+    const at = entry.pictures.findIndex((picture) => isFile(picture.path));
+    if (at >= 0 && entry.chosen === at) {
+      return true;
+    }
+    shown ||= at >= 0;
+  }
+  return shown ? false : null;
+}

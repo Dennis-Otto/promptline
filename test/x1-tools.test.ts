@@ -1065,8 +1065,29 @@ describe("the tools of the X1's bed", () => {
     assert.equal(space.history.steps.at(-1)?.label, "Change the bed photo");
     await call("set_bed_photo", { found: true });
     assert.deepEqual(view, { photo: true, found: true });
-    // Nothing given reads the bed as it is.
-    assert.equal((await call("set_bed_photo", {})).kept, true);
+    // Nothing given reads the bed as it is, in short: read_bed gives the outlines.
+    const brief = await call("set_bed_photo", {});
+    const read = (await call("read_bed")) as {
+      zone: { area: number };
+      pieces: unknown[];
+      holders: unknown[];
+    };
+    assert.equal(brief.kept, true);
+    assert.deepEqual(
+      {
+        zone: brief.zone,
+        pieces: brief.pieces,
+        holders: brief.holders,
+        keptFree: brief.keptFree,
+      },
+      {
+        zone: { area: read.zone.area, outlines: ZONE.length },
+        pieces: read.pieces.length,
+        holders: read.holders.length,
+        keptFree: 0,
+      },
+    );
+    assert.ok(JSON.stringify(brief).length < 1_000);
     // Remove alone takes the photo and all that was found on it, as one step.
     for (const more of [
       { shown: true },
@@ -1082,7 +1103,7 @@ describe("the tools of the X1's bed", () => {
     const removed = await call("set_bed_photo", { remove: true });
     assert.equal(removed.photo, null);
     assert.equal(removed.zone, null);
-    assert.deepEqual(removed.pieces, []);
+    assert.equal(removed.pieces, 0);
     assert.equal(space.history.document.bed === undefined, true);
     assert.equal(space.history.steps.at(-1)?.label, "Remove the bed photo");
     // Undo brings it back, with what was found on it.

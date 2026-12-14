@@ -401,32 +401,57 @@ describe("the check of a large design", () => {
       const radius = at % 2 === 0 ? 20 : 19;
       return `${at === 0 ? "M" : "L"}${(radius * Math.cos(angle)).toFixed(3)} ${(radius * Math.sin(angle)).toFixed(3)}`;
     }).join(" ");
-    const gears = Array.from({ length: 400 }, (_, at) =>
-      path(`gear${at}`, `${gear} Z`, {
-        transform: [
-          1,
-          0,
-          0,
-          1,
-          25 + (at % 20) * 30,
-          25 + Math.floor(at / 20) * 30,
+    const gearsOf = (count: number) =>
+      applyAll(
+        plate(
+          "cut",
+          Array.from({ length: count }, (_, at) =>
+            path(`gear${at}`, `${gear} Z`, {
+              transform: [
+                1,
+                0,
+                0,
+                1,
+                25 + (at % 20) * 30,
+                25 + Math.floor(at / 20) * 30,
+              ],
+            }),
+          ),
+        ),
+        [
+          {
+            type: "set-artboard",
+            artboard: { width: 650, height: 650 },
+          } as Operation,
         ],
-      }),
-    );
-    const document = applyAll(plate("cut", gears), [
-      {
-        type: "set-artboard",
-        artboard: { width: 650, height: 650 },
-      } as Operation,
-    ]).document;
-    const started = performance.now();
-    const findings = checkDocument(document);
-    const took = performance.now() - started;
+      ).document;
+    // The quickest of two runs, as a busy computer slows one now and then.
+    let findings: readonly { kind: string }[] = [];
+    const timeOf = (document: ReturnType<typeof gearsOf>) =>
+      Math.min(
+        ...[0, 1].map(() => {
+          const started = performance.now();
+          findings = checkDocument(document);
+          return performance.now() - started;
+        }),
+      );
+    const many = gearsOf(400);
+    // Four times the gears take about three times as long, as the work of a check
+    // grows with them, not sixteen: measured against a quarter of them on the same
+    // computer at the same time, so that a load that slows both doesn't fail it, as
+    // a fixed limit of time did.
+    const quarter = timeOf(gearsOf(100));
+    const all = timeOf(many);
     assert.ok(
       findings.some((finding) => finding.kind === "crossing"),
       "The gears overlap, so their outlines cross.",
     );
-    assert.ok(took < 5_000, `The check took ${Math.round(took)} ms.`);
+    assert.ok(
+      all < quarter * 8 + 50,
+      `The check took ${Math.round(all)} ms for 400 gears and ${Math.round(quarter)} ms for 100.`,
+    );
+    // And never seconds, as the sets of pairs took.
+    assert.ok(all < 20_000, `The check took ${Math.round(all)} ms.`);
   });
 });
 
@@ -537,5 +562,14 @@ describe("a picture too coarse for its size", () => {
     // Without an original, the size of the picture itself.
     const plain = leanDocument(engraved(photo(pngUrl(20, 20), 50)));
     assert.deepEqual(coarse(plain), [["warning", ["photo"], 10]]);
+    // A picture that keeps 500 PPI keeps its picture as it came by its size alone.
+    const kept = leanDocument(
+      engraved({
+        ...photo(pngUrl(200, 200), 50),
+        unscaled: pngUrl(60, 60),
+      } as DrawObject),
+    ).objects.photo as Extract<DrawObject, { kind: "image" }>;
+    assert.equal(kept.unscaled, sizeOnly(pngUrl(60, 60)));
+    assert.equal("unscaled" in (plain.objects.photo as DrawObject), false);
   });
 });

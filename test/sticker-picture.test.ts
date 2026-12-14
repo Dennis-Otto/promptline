@@ -129,8 +129,14 @@ describe("a sticker of a picture in one step", () => {
     assert.equal(picture.height, 20);
     assert.equal(picture.process, "print-and-cut");
     assert.equal(document.layers[0]?.name, "Registration marks");
-    // A second sticker adds no second set of marks.
-    await tool.run(space, { id: "photo", marks: true } as never);
+    // A second sticker adds no second set of marks; its contour cuts the holes where asked.
+    await tool.run(space, { id: "photo", marks: true, holes: true } as never);
+    assert.deepEqual(asked.at(-1), {
+      kind: "contour",
+      ids: ["photo"],
+      distance: 2,
+      holes: true,
+    });
     assert.equal(space.history.document.layers[0]?.objects.length, 3);
   });
 

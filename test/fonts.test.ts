@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import {
+  closeSync,
   copyFileSync,
+  fstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -12,13 +17,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+  FONT_CACHE_VERSION,
   faceName,
+  fontCacheJson,
   fontFolders,
   fontLibrary,
   fontNames,
+  type KnownFont,
+  knownFonts,
   loadedFont,
   MAX_FONT,
   namesOf,
+  scanFonts,
   systemFonts,
 } from "../src/main/fonts.ts";
 import {
@@ -36,6 +46,8 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 const resolve = createRequire(import.meta.url).resolve;
 const REGULAR = resolve("@fontsource/inter/files/inter-latin-400-normal.woff");
 const BOLD = resolve("@fontsource/inter/files/inter-latin-700-normal.woff");
+const LIGHT = resolve("@fontsource/inter/files/inter-latin-300-normal.woff");
+const MEDIUM = resolve("@fontsource/inter/files/inter-latin-500-normal.woff");
 const noPause = async () => {};
 
 describe("the fonts of the system", () => {
@@ -108,13 +120,14 @@ describe("the fonts of the system", () => {
       faceName({ family: "Arial", style: "Bold Italic" }),
       "Arial Bold Italic",
     );
-    // Read once; the bytes only of a family that it found.
-    let reads = 0;
+    // The bytes only of a family that it found.
+    let looks = 0;
     const library = fontLibrary(
       () => [folder],
-      async (folders) => {
-        reads += 1;
-        return systemFonts(folders, noPause);
+      null,
+      async (folders, known) => {
+        looks += 1;
+        return scanFonts(folders, known, noPause);
       },
     );
     assert.deepEqual(await library.families(), [
@@ -125,15 +138,195 @@ describe("the fonts of the system", () => {
       (await library.bytes("Inter"))?.length,
       readFileSync(REGULAR).length,
     );
+    assert.equal(looks, 1);
+    // A family that it doesn't know is looked for once more, as it may be new.
     assert.equal(await library.bytes("../secret"), null);
+    assert.equal(looks, 2);
     rmSync(path.join(folder, "c-again.woff"));
     assert.equal(await library.bytes("Inter"), null);
-    assert.equal(reads, 1);
     // Without their own pause and reader, a file at a time as the app does it.
     const one = mkdtempSync(path.join(tmpdir(), "promptline-fonts-"));
     copyFileSync(REGULAR, path.join(one, "inter.woff"));
     assert.equal((await systemFonts([one])).length, 1);
     assert.equal((await fontLibrary(() => [one]).families()).length, 1);
+  });
+
+  it("keep their names between the starts, and read only the files that came or changed", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-fonts-"));
+    const cache = path.join(
+      mkdtempSync(path.join(tmpdir(), "promptline-cache-")),
+      "font-cache.json",
+    );
+    copyFileSync(REGULAR, path.join(folder, "regular.woff"));
+    copyFileSync(BOLD, path.join(folder, "bold.woff"));
+    writeFileSync(path.join(folder, "broken.ttf"), "no font");
+    writeFileSync(path.join(folder, "huge.otf"), new Uint8Array(MAX_FONT + 1));
+    const read: string[] = [];
+    // A start of the app: a library of its own on the same cache file.
+    const start = () =>
+      fontLibrary(
+        () => [folder],
+        cache,
+        (folders, known) =>
+          scanFonts(folders, known, noPause, async (file) => {
+            read.push(path.basename(file));
+            return new Uint8Array(readFileSync(file));
+          }),
+      );
+    const names = async (library: ReturnType<typeof start>) =>
+      (await library.families()).map((each) => each.family);
+    const first = start();
+    assert.deepEqual(await names(first), ["Inter", "Inter Bold"]);
+    // Each file read once, the one larger than MAX_FONT not at all.
+    assert.deepEqual(read.sort(), ["bold.woff", "broken.ttf", "regular.woff"]);
+    const kept = JSON.parse(readFileSync(cache, "utf8"));
+    assert.equal(kept.version, FONT_CACHE_VERSION);
+    assert.deepEqual(kept.files[path.join(folder, "huge.otf")], {
+      size: MAX_FONT + 1,
+      mtime: statSync(path.join(folder, "huge.otf")).mtimeMs,
+      family: null,
+      style: null,
+    });
+    assert.equal(kept.files[path.join(folder, "broken.ttf")].family, null);
+    // Asked again, and after a new start: nothing read, the cache as it was.
+    read.length = 0;
+    // When the cache was written last, read through the open file, as a look at its
+    // name and then a read of it could find two files.
+    const writtenAt = () => {
+      const opened = openSync(cache, "r");
+      try {
+        return fstatSync(opened).mtimeMs;
+      } finally {
+        closeSync(opened);
+      }
+    };
+    const written = writtenAt();
+    assert.deepEqual(await names(first), ["Inter", "Inter Bold"]);
+    const again = start();
+    assert.deepEqual(await names(again), ["Inter", "Inter Bold"]);
+    assert.deepEqual(read, []);
+    assert.equal(writtenAt(), written);
+    // A font that came: only it is read, and the cache keeps it.
+    copyFileSync(LIGHT, path.join(folder, "light.woff"));
+    assert.deepEqual(await names(again), [
+      "Inter",
+      "Inter Bold",
+      "Inter Light",
+    ]);
+    assert.deepEqual(read, ["light.woff"]);
+    // A file that changed is read again; one that went goes from the list and the cache.
+    read.length = 0;
+    writeFileSync(path.join(folder, "broken.ttf"), "still no font");
+    rmSync(path.join(folder, "bold.woff"));
+    assert.deepEqual(await names(again), ["Inter", "Inter Light"]);
+    assert.deepEqual(read, ["broken.ttf"]);
+    const files = Object.keys(JSON.parse(readFileSync(cache, "utf8")).files);
+    assert.equal(files.length, 4);
+    assert.equal(files.includes(path.join(folder, "bold.woff")), false);
+    // A family new since the last look gives its bytes, looked for anew.
+    copyFileSync(BOLD, path.join(folder, "bold-again.woff"));
+    assert.equal(
+      (await again.bytes("Inter Bold"))?.length,
+      readFileSync(BOLD).length,
+    );
+    // Asks at the same time share one look.
+    read.length = 0;
+    copyFileSync(MEDIUM, path.join(folder, "medium.woff"));
+    const [one, two] = await Promise.all([names(again), names(again)]);
+    assert.deepEqual(one, two);
+    assert.deepEqual(read, ["medium.woff"]);
+    // A cache that can't be written, or read, leaves the fonts as they are.
+    const lost = fontLibrary(
+      () => [folder],
+      path.join(folder, "missing", "font-cache.json"),
+    );
+    assert.equal((await lost.families()).length, 4);
+    writeFileSync(cache, "{ no json");
+    assert.equal((await start().families()).length, 4);
+  });
+
+  it("look at each file once, read again what changed or couldn't be read, and leave out what went", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-fonts-"));
+    copyFileSync(REGULAR, path.join(folder, "regular.woff"));
+    const file = path.join(folder, "regular.woff");
+    const { size, mtimeMs } = statSync(file);
+    const named = { family: "Old", style: "Regular" };
+    const read = async () => new Uint8Array(readFileSync(file));
+    // Known with the same size and time: its names as they were, nothing read.
+    const kept = await scanFonts(
+      [folder],
+      new Map([[file, { size, mtime: mtimeMs, names: named }]]),
+      noPause,
+      async () => assert.fail("read"),
+    );
+    assert.deepEqual(kept.fonts, [{ family: "Old", style: "Regular", file }]);
+    // The same size at another time, or another size: read again.
+    for (const known of [
+      { size, mtime: mtimeMs - 1000, names: named },
+      { size: size + 1, mtime: mtimeMs, names: named },
+    ]) {
+      const scanned = await scanFonts(
+        [folder],
+        new Map([[file, known]]),
+        noPause,
+        read,
+      );
+      assert.equal(scanned.fonts[0]?.family, "Inter");
+    }
+    // A file that can't be read now isn't kept, so that the next look reads it.
+    const unread = await scanFonts(
+      [folder],
+      new Map(),
+      noPause,
+      async () => null,
+    );
+    assert.deepEqual(unread, { fonts: [], known: new Map() });
+    // A file that goes between the listing and its look is left out.
+    for (const name of ["b.woff", "c.woff", "d.woff"]) {
+      copyFileSync(REGULAR, path.join(folder, name));
+    }
+    const gone = await scanFonts(
+      [folder],
+      new Map(),
+      async () => {
+        for (const name of readdirSync(folder)) {
+          rmSync(path.join(folder, name), { force: true });
+        }
+      },
+      read,
+    );
+    assert.equal(gone.known.size, 1);
+  });
+
+  it("read a cache of its version alone, and of it the entries that are ones", () => {
+    const known = new Map<string, KnownFont>([
+      ["/a.ttf", { size: 1, mtime: 2, names: { family: "A", style: "Bold" } }],
+      ["/b.ttf", { size: 3, mtime: 4, names: null }],
+    ]);
+    assert.deepEqual(knownFonts(JSON.parse(fontCacheJson(known))), known);
+    assert.equal(knownFonts(null).size, 0);
+    assert.equal(knownFonts({ version: 0, files: {} }).size, 0);
+    assert.equal(knownFonts({ version: FONT_CACHE_VERSION }).size, 0);
+    assert.equal(
+      knownFonts({ version: FONT_CACHE_VERSION, files: null }).size,
+      0,
+    );
+    assert.deepEqual(
+      [
+        ...knownFonts({
+          version: FONT_CACHE_VERSION,
+          files: {
+            "/none": null,
+            "/size": { size: "1", mtime: 2, family: null },
+            "/time": { size: 1, family: null },
+            "/style": { size: 1, mtime: 2, family: "A" },
+            "/family": { size: 1, mtime: 2, style: "Bold" },
+            "/ok": { size: 1, mtime: 2, family: "A", style: "Bold" },
+          },
+        }).keys(),
+      ],
+      ["/ok"],
+    );
   });
 
   it("take a file that the user loads, as a data URL, or say why not", () => {
