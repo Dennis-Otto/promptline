@@ -92,7 +92,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
  * them, where only some arguments wait for the user or a machine; null where it takes
  * it. vectorize_picture waits where the picture model prepares the picture or the user
  * saves the drawing, export_svg where the user saves it, make_depth_map where the picture model draws the depth map, which
- * comes after the call, and cut_scan unless it takes the scan already under the drawing.
+ * comes after the call, and cut_scan unless it takes the photo or scan already under the drawing.
  */
 export function refusedWith(
   name: string,
@@ -112,8 +112,8 @@ export function refusedWith(
   if (name === "make_depth_map" && args.method === "picture-model") {
     return "with the picture model, the depth map comes after the call, as a job of pictures: call it on its own, or with method local";
   }
-  if (name === "cut_scan" && args.fetch !== false) {
-    return "it fetches the scan of the user's C1: call it on its own, or with fetch false for the scan under the drawing";
+  if (name === "cut_scan" && args.fetch !== false && args.from !== "photo") {
+    return "it may fetch the last scan of the user's C1 or O1: call it on its own, or with from photo for the photo or scan under the drawing";
   }
   return null;
 }

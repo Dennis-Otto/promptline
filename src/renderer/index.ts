@@ -15196,6 +15196,24 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (action === "cut-print") {
+    // The cut lines around the print on the photo of the X1's bed under the drawing.
+    void laserCall(
+      "laser.cuttingPrint",
+      () => window.app.laser.cutPrint(),
+      (cut) => cutText(cut, locale, "x1"),
+    );
+  } else if (action === "board-cut") {
+    // The scan of the O1's board with its cut lines: the view shows all of the board.
+    void laserCall(
+      "laser.cutting",
+      () => window.app.printer.cut(),
+      (cut) => cutText(cut, locale, "o1"),
+    ).then((cut) => {
+      if (cut) {
+        fitArtboard();
+      }
+    });
   } else if (action === "board-scan") {
     // The scan of the O1's board from xTool Studio: the view shows all of the board.
     void laserCall(

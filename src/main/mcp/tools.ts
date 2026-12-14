@@ -25,6 +25,7 @@ import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   CUT_MARGIN,
   MAX_CUT_MARGIN,
+  PHOTO_CUT_NAMES,
   SCAN_CUT_NAMES,
   scanCutEdit,
   scanLoops,
@@ -232,6 +233,7 @@ import {
 } from "../../shared/document/letters.ts";
 import {
   allMachines,
+  isO1,
   MACHINE_RANGES,
   MACHINES,
   MAX_OWN_MACHINES,
@@ -628,9 +630,10 @@ import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
-import { boardScanOperations } from "../o1/ipc.ts";
+import { boardCutEdit, boardScanOperations } from "../o1/ipc.ts";
 import type { BoardScan } from "../o1/printer.ts";
 import { LATE } from "../page.ts";
+import { isX1Photo } from "../photo-cut.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import {
   type BuildResult,
@@ -946,6 +949,19 @@ export type MaterialLibrary = Pick<
   | "sampleFromBed"
   | "sampleFromFile"
 >;
+
+/**
+ * What cut_scan cuts on unless told: the photo of the X1 under the drawing where there
+ * is one, the O1's scan where the drawing is the O1's board or a scan of it lies under
+ * it, else the C1's last scan, as before there were others.
+ */
+function cutSource(document: Document): "c1" | "o1" | "photo" {
+  const camera = document.bed?.photo?.camera;
+  if (isX1Photo(camera)) {
+    return "photo";
+  }
+  return camera === "board" || isO1(document.artboard.machine) ? "o1" : "c1";
+}
 
 /** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
 function shownPlate(workspace: Workspace): number {
@@ -2941,6 +2957,7 @@ export const TOOLS: readonly Tool[] = [
           keys === undefined && kind === undefined && ids === undefined
             ? undefined
             : chosen,
+          report.accepted,
         );
         if (edit) {
           step(workspace, edit.label, edit.operations);
@@ -2957,7 +2974,6 @@ export const TOOLS: readonly Tool[] = [
         step(workspace, edit.label, edit.operations);
       }
       return { accepted: chosen.length, keys: chosen };
-          report.accepted,
     },
   }),
   tool({
@@ -7940,9 +7956,9 @@ export const TOOLS: readonly Tool[] = [
   }),
   tool({
     name: "cut_scan",
-    title: "Cut around the print on the scan",
+    title: "Cut around the print on a scan or photo",
     description:
-      "Cuts out shapes printed on paper in one step: fetches the last scan of the user's xTool C1, puts it under the drawing, finds what is printed on the sheet, clearly darker or more colourful than the paper, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut. The scan lies in mm on the mat, so the lines lie on the print while the sheet stays on the mat. With fetch false, it uses the scan already under the drawing. Starts no new scan: the user scans at the C1 first. Returns the group and the ids of the lines.",
+      "Cuts out what is printed in one step: finds what is printed on the material, clearly darker or more colourful than it, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. from says on what: c1 fetches the last scan of the user's xTool C1 and puts it under the drawing; o1 fetches the last scan of the O1's board that xTool Studio keeps and puts it under the drawing, the artboard that board, as fetch_o1_scan does; photo takes the photo or scan already under the drawing, such as the photo of the X1's bed by capture_bed or a detail photo by capture_detail_photo, which the camera's calibration lays in mm on the bed. Unless given: photo where a photo of the X1 lies under the drawing, o1 where the drawing is the O1's board or a scan of it lies under it, else c1. fetch false is from photo. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut; on a photo of the X1, a hole or a holder that shows something lighter than the material is no print. The scan or photo lies in mm where it was taken, so the lines lie on the print while the material stays there. Starts no new scan or photo: the user scans at the C1 or in xTool Studio first, and the agent takes the photo of the X1 first. The O1 cuts nothing: a laser or the C1 cuts the lines. Returns the group and the ids of the lines.",
     input: {
       margin: z
         .number()
@@ -7952,75 +7968,113 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The margin in mm between the print and its cut line, 1.5 unless given",
         ),
+      from: z
+        .enum(["c1", "o1", "photo"])
+        .optional()
+        .describe(
+          "c1 or o1 fetch that device's last scan; photo takes the photo or scan under the drawing",
+        ),
       fetch: z
         .boolean()
         .optional()
         .describe(
-          "false uses the scan under the drawing instead of fetching the last one",
+          "false uses the photo or scan under the drawing instead of fetching the last scan, as from photo",
         ),
     },
     readOnly: false,
-    run: async (workspace, { margin, fetch }) => {
+    run: async (workspace, { margin, from, fetch }) => {
       const cutter = workspace.cutter;
       if (!cutter) {
         throw new DocumentError(
-          "This takes the window of Promptline, which links to the C1.",
+          "This takes the window of Promptline, which reads the scans and photos.",
         );
       }
       const document = workspace.history.document;
+      const under = document.bed?.photo;
+      const source = fetch === false ? "photo" : (from ?? cutSource(document));
+      const space = margin ?? CUT_MARGIN;
+      const pixels = (src: string) => cutter.picture(src);
       let photo: BedPhoto;
-      const before: Operation[] = [];
-      if (fetch === false) {
-        const under = document.bed?.photo;
-        if (under?.camera !== "scan") {
+      let edit: ReturnType<typeof scanCutEdit>;
+      if (source === "o1") {
+        const printer = workspace.printer;
+        if (!printer) {
           throw new DocumentError(
-            "The drawing has no scan of the C1 under it: leave fetch out to fetch the last one.",
+            "This takes the window of Promptline, which reads xTool Studio's scans of the O1.",
           );
         }
-        photo = under;
-      } else {
-        if (!cutter.status().paired) {
-          throw new DocumentError(
-            "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
-          );
-        }
-        const scan = await cutter.lastScan();
+        const scan = printer.lastScan();
         photo = scan.photo;
-        before.push({
-          type: "set-bed",
-          bed: photographedBed(
-            document.bed,
-            scan.photo,
-            scan.zone,
-            undefined,
-            scan.outlines,
-            shownPlate(workspace),
+        edit = boardCutEdit(
+          document,
+          scan,
+          shownPlate(workspace),
+          pixels,
+          space,
+          SCAN_CUT_NAMES,
+        );
+      } else {
+        const before: Operation[] = [];
+        if (source === "photo") {
+          if (!under) {
+            throw new DocumentError(
+              "The drawing has no photo or scan under it: capture_bed or capture_detail_photo takes a photo of the X1's bed; from c1 or o1 fetches the last scan of that device.",
+            );
+          }
+          photo = under;
+        } else {
+          if (!cutter.status().paired) {
+            throw new DocumentError(
+              "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar. On a photo of the X1, give from photo; on the O1's scan, from o1.",
+            );
+          }
+          const scan = await cutter.lastScan();
+          photo = scan.photo;
+          before.push({
+            type: "set-bed",
+            bed: photographedBed(
+              document.bed,
+              scan.photo,
+              scan.zone,
+              undefined,
+              scan.outlines,
+              shownPlate(workspace),
+            ),
+          });
+        }
+        // The lines lie on the print where the scan or photo lies: under the plate of
+        // the one under the drawing, or that shown for one fetched now.
+        const plate =
+          source === "photo" ? bedPlate(document) : shownPlate(workspace);
+        edit = scanCutEdit(
+          document,
+          movedLoops(
+            scanLoops(photo, pixels, space),
+            plateLeft(document, plate),
+            plateTop(document, plate),
           ),
-        });
+          isX1Photo(photo.camera) ? PHOTO_CUT_NAMES : SCAN_CUT_NAMES,
+          before,
+        );
       }
-      // The lines lie on the print where the scan lies: under the plate of the scan
-      // under the drawing, or that shown for one fetched now.
-      const plate =
-        fetch === false ? bedPlate(document) : shownPlate(workspace);
-      const edit = scanCutEdit(
-        document,
-        movedLoops(
-          scanLoops(photo, (src) => cutter.picture(src), margin ?? CUT_MARGIN),
-          plateLeft(document, plate),
-          plateTop(document, plate),
-        ),
-        SCAN_CUT_NAMES,
-        before,
-      );
       if (edit.operations.length > 0) {
         step(workspace, edit.label, edit.operations);
       }
+      const kind = isX1Photo(photo.camera) ? "photo" : "scan";
+      const o1 =
+        source === "o1"
+          ? " The O1 cuts nothing: a laser or the C1 cuts the lines, the material laid there as it lay on the board."
+          : "";
       return edit.group
-        ? { group: edit.group, lines: edit.ids }
+        ? {
+            group: edit.group,
+            lines: edit.ids,
+            ...(o1 ? { note: o1.trim() } : {}),
+          }
         : {
             group: null,
             lines: [],
-            note: "Nothing on the scan is printed clearly darker or more colourful than its paper, in shapes of 4 mm² or more. The scan lies under the drawing: look at it with read_bed.",
+            note: `Nothing on the ${kind} is printed clearly darker or more colourful than its material, in shapes of 4 mm² or more. The ${kind} lies under the drawing: look at it with read_bed.`,
           };
     },
   }),
@@ -12365,7 +12419,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless from is photo or fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

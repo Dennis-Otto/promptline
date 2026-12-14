@@ -1907,6 +1907,11 @@ describe("mount", () => {
         message: "",
       }),
       cancelMosaic: async () => {},
+      cutPrint: async () => ({
+        ok: false as const,
+        problem: "input" as const,
+        message: "",
+      }),
     },
     onLaserButton: () => {},
     onMosaicProgress: () => {},
@@ -1979,6 +1984,11 @@ describe("mount", () => {
         message: "",
       }),
       scan: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+      cut: async () => ({
         ok: false as const,
         problem: "no-scan" as const,
         message: "",
