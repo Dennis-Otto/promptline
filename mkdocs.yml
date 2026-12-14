@@ -49,6 +49,7 @@ nav:
   - The check and the chat: check-and-chat.md
   - On your phone: phone.md
   - Releases and installers: releases.md
+  - Roadmap: roadmap.md
   - Security design: security.md
   - automation.md
   - Decisions: decisions/README.md

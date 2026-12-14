@@ -193,6 +193,7 @@ The [website](https://dennis-otto.github.io/promptline/) has every guide:
 - [The check and the chat](docs/check-and-chat.md): the findings of the check with their places, areas kept free, and how the chat checks the work of the agent
 - [On your phone](docs/phone.md): Promptline Lite, the chat, the canvas and the live video in the browser of your phone
 - [Releases and installers](docs/releases.md) and the [security design](docs/security.md)
+- [Roadmap](docs/roadmap.md): what each version brought, what comes next, and what Promptline will not do
 
 ## Development
 

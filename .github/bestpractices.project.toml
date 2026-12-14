@@ -151,8 +151,8 @@ status = "Met"
 justification = "The tests and the end-to-end run have found no exploitable vulnerability of medium or higher severity so far; a failing test blocks the merge of the pull request as a required check."
 
 [documentation_roadmap]
-status = "Unmet"
-justification = "Promptline has no roadmap for the coming year yet: docs/concept.md lists the milestones of the first release, all of them done, and the README what the latest releases brought; what comes next is decided issue by issue."
+status = "Met"
+justification = "The roadmap says what each version brought, what the next release brings, what may come later until December 2027, with what is only an idea marked so, and what Promptline will not do, such as drive the machine or bring an AI of its own: https://dennis-otto.github.io/promptline/roadmap.html"
 
 [documentation_architecture]
 status = "Met"
