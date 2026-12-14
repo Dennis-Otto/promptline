@@ -12196,7 +12196,8 @@ async function combineShown(
         return;
       }
       looking = combineLook(asked, made.order, made.shapes);
-      draw(looking);
+      // The canvas alone: the inspector keeps showing the selection as it is.
+      draw(looking, "sharp");
       const end = performance.now();
       next = end + Math.max(COMBINE_FRAME, 4 * (end - now));
     });
