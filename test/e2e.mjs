@@ -755,7 +755,7 @@ async function steps(page, app) {
   );
   expect(
     laserCalls ===
-      "align,cancelMosaic,capture,captureMeasured,captureMosaic,discover,forget,live,measure,pair,status",
+      "align,cancelMosaic,capture,captureMeasured,captureMosaic,cutPrint,discover,forget,live,measure,pair,status",
     `The page reaches more of the X1 than its calls: ${laserCalls}`,
   );
 
@@ -819,7 +819,7 @@ async function steps(page, app) {
     Object.keys(globalThis.app.printer).sort().join(),
   );
   expect(
-    printerCalls === "board,discover,forget,pair,scan,status",
+    printerCalls === "board,cut,discover,forget,pair,scan,status",
     `The page reaches more of the O1 than its calls: ${printerCalls}`,
   );
   await page.click('#laser-sheet [data-laser="use:o1"]');
