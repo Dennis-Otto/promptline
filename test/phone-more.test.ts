@@ -478,10 +478,35 @@ describe("the steps of the last turn on the phone", () => {
     ]) {
       assert.equal(actionOf({ ...run, ...wrong }), null);
     }
-    assert.deepEqual(actionOf({ type: "discard", more: 1 }), {
-      type: "discard",
-    });
-    for (const wrong of [null, {}, { type: "nap" }, "keep"]) {
+    assert.deepEqual(
+      actionOf({ type: "undo-answer", turn: "turn-a", more: 1 }),
+      {
+        type: "undo-answer",
+        turn: "turn-a",
+        all: false,
+      },
+    );
+    assert.deepEqual(
+      actionOf({ type: "undo-answer", turn: "turn-a", all: true }),
+      { type: "undo-answer", turn: "turn-a", all: true },
+    );
+    assert.deepEqual(
+      actionOf({ type: "redo-answer", turn: "turn-a", all: true }),
+      {
+        type: "redo-answer",
+        turn: "turn-a",
+      },
+    );
+    for (const wrong of [
+      null,
+      {},
+      { type: "nap" },
+      "keep",
+      { type: "discard" },
+      { type: "undo-answer" },
+      { type: "redo-answer", turn: "a b" },
+      { type: "undo-answer", turn: "x".repeat(101) },
+    ]) {
       assert.equal(actionOf(wrong), null);
     }
   });
@@ -496,10 +521,10 @@ describe("the steps of the last turn on the phone", () => {
         (page.parts[0] as { extras: unknown }).extras,
         NO_EXTRAS,
       );
-      set.extras({ ...NO_EXTRAS, turn: { count: 2 } });
+      set.extras({ ...NO_EXTRAS, turn: { turn: "turn-a", count: 2 } });
       await page.next(2);
       assert.deepEqual(page.parts[1], {
-        extras: { ...NO_EXTRAS, turn: { count: 2 } },
+        extras: { ...NO_EXTRAS, turn: { turn: "turn-a", count: 2 } },
       });
       const act = (body: string) =>
         call(running.port, "POST", "/api/act", { headers: { cookie }, body });

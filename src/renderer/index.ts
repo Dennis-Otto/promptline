@@ -156,7 +156,7 @@ import { type Fits, fitSteps } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
-import type { HistoryList } from "../shared/document/history.ts";
+import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import {
   type Icon,
   type IconGeometry,
@@ -447,6 +447,7 @@ import {
   pictureModelOptions,
   workingText,
 } from "./chat-models.ts";
+import { ChatRows } from "./chat-rows.ts";
 import {
   type CheckListState,
   checkListHtml,
@@ -657,7 +658,6 @@ import {
   type ChosenSlide,
   canvasColors,
   chatEventHtml,
-  chatLogHtml,
   fileForKey,
   historyForKey,
   jobTime,
@@ -675,6 +675,7 @@ import {
   thoughtHtml,
   toolForKey,
   toolRowHtml,
+  turnStateHtml,
   typesText,
   userMessageHtml,
   writingHtml,
@@ -4982,9 +4983,90 @@ const findInput = chatTools.querySelector(
   ".chat-find-input",
 ) as HTMLInputElement;
 const findCount = chatTools.querySelector(".chat-find-count") as HTMLElement;
+/**
+ * A place that the search of the chat found: its range in a row drawn, or, in a part
+ * of the chat not drawn yet, the place of its entry in the log, whose part the search
+ * draws as it goes there.
+ */
+interface ChatHit {
+  readonly range: Range | null;
+  readonly entry: number;
+}
 /** The places that the search of the chat found, in their order, and the one shown. */
-let found: Range[] = [];
+let found: ChatHit[] = [];
 let foundAt = -1;
+/**
+ * The rows of the chat as the window draws them from its log: the newest first, the
+ * older ones a block at a time as the user scrolls up (chat-rows.ts), from the place of
+ * the first entry drawn.
+ */
+let chatRows: ChatRows | null = null;
+let drawnFrom = 0;
+/**
+ * The rows that aren't drawn yet, read once the search or the sheet of the pictures
+ * asks for them, in a template, where nothing of them loads or lays out.
+ */
+let undrawn: { rows: ChatRows; list: DocumentFragment } | null = null;
+/** The rows of the chat that aren't drawn yet, the oldest first, each with data-entry. */
+function undrawnRows(): HTMLElement[] {
+  if (!chatRows || drawnFrom === 0) {
+    return [];
+  }
+  if (undrawn?.rows !== chatRows) {
+    const template = document.createElement("template");
+    template.innerHTML = chatRows.html(0, drawnFrom, text);
+    undrawn = { rows: chatRows, list: template.content };
+  }
+  return [...undrawn.list.children].filter(
+    (row): row is HTMLElement =>
+      row instanceof HTMLElement && Number(row.dataset.entry) < drawnFrom,
+  );
+}
+/** Draws the block of the chat before the rows drawn, the row in view staying where it is. */
+function drawOlder() {
+  if (!chatRows || drawnFrom === 0) {
+    return;
+  }
+  const from = chatRows.blockStart(drawnFrom);
+  const anchor = messages.firstElementChild;
+  const top = anchor?.getBoundingClientRect().top ?? 0;
+  messages.insertAdjacentHTML(
+    "afterbegin",
+    chatRows.html(from, drawnFrom, text),
+  );
+  drawnFrom = from;
+  if (anchor) {
+    messages.scrollTop += anchor.getBoundingClientRect().top - top;
+  }
+}
+/** What follows rows drawn: the views whole, the steps of each answer, and the search. */
+function drawn() {
+  showWholeViews();
+  markTurns();
+  if (findInput.value.trim()) {
+    findChat(false, false);
+  }
+}
+/** Draws older blocks while less than a screen of the chat lies above what it shows. */
+function fillChat() {
+  const before = drawnFrom;
+  while (drawnFrom > 0 && messages.scrollTop < messages.clientHeight) {
+    drawOlder();
+  }
+  if (drawnFrom !== before) {
+    drawn();
+  }
+}
+/** The row of the entry at a place of the log, its part of the chat drawn first. */
+function rowOfEntry(at: number): HTMLElement | null {
+  if (drawnFrom > at) {
+    while (drawnFrom > at) {
+      drawOlder();
+    }
+    drawn();
+  }
+  return messages.querySelector<HTMLElement>(`:scope > [data-entry="${at}"]`);
+}
 /**
  * The pieces of text of a row of the chat that its search reads: not those of its
  * buttons, its icons, what it hides, the tempo under an animation, or a thought that
@@ -4992,11 +5074,11 @@ let foundAt = -1;
  */
 function findableText(row: Element): globalThis.Text[] {
   const pieces: globalThis.Text[] = [];
-  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+  const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
       const parent = node.parentElement;
       const left = parent?.closest(
-        "button, svg, select, textarea, [hidden], .slide-files, .gif-tempo, details:not([open]) > :not(summary)",
+        "button, svg, select, textarea, [hidden], .slide-files, .gif-tempo, .turn-state, details:not([open]) > :not(summary)",
       );
       return left && row.contains(left)
         ? NodeFilter.FILTER_REJECT
@@ -5012,10 +5094,16 @@ function findableText(row: Element): globalThis.Text[] {
  * Finds the words of the field in the chat anew, as the chat may have changed: from
  * the newest place, or near the one shown before.
  */
-function findChat(fromNewest: boolean) {
+function findChat(fromNewest: boolean, scroll = true) {
   const query = findInput.value;
-  const ranges: Range[] = [];
+  const hits: ChatHit[] = [];
   if (query.trim()) {
+    // The part of the chat not drawn yet, from its log, then the rows drawn.
+    for (const row of undrawnRows()) {
+      const pieces = findableText(row).map((piece) => piece.data);
+      const entry = Number(row.dataset.entry);
+      hits.push(...findIn(pieces, query).map(() => ({ range: null, entry })));
+    }
     for (const row of messages.children) {
       const pieces = findableText(row);
       for (const place of findIn(
@@ -5031,28 +5119,43 @@ function findChat(fromNewest: boolean) {
           pieces[place.end.part] as globalThis.Text,
           place.end.offset,
         );
-        ranges.push(range);
+        hits.push({ range, entry: -1 });
       }
     }
   }
-  found = ranges;
+  found = hits;
   foundAt =
-    ranges.length === 0
+    hits.length === 0
       ? -1
       : fromNewest
-        ? ranges.length - 1
-        : Math.min(Math.max(foundAt, 0), ranges.length - 1);
-  CSS.highlights.set("chat-find", new Highlight(...ranges));
-  showFound();
+        ? hits.length - 1
+        : Math.min(Math.max(foundAt, 0), hits.length - 1);
+  CSS.highlights.set(
+    "chat-find",
+    new Highlight(...hits.flatMap((hit) => (hit.range ? [hit.range] : []))),
+  );
+  showFound(scroll);
 }
-/** Marks the place shown now and scrolls the chat to it, and says which it is. */
-function showFound() {
+/**
+ * Marks the place shown now and scrolls the chat to it, and says which it is: a place
+ * in a part of the chat not drawn yet draws it first.
+ */
+function showFound(scroll = true) {
   const now = found[foundAt];
-  if (now) {
-    CSS.highlights.set("chat-find-now", new Highlight(now));
-    const box = now.getBoundingClientRect();
-    const frame = messages.getBoundingClientRect();
-    messages.scrollTop += box.top - frame.top - messages.clientHeight / 2;
+  if (now && !now.range && scroll) {
+    const at = foundAt;
+    rowOfEntry(now.entry);
+    foundAt = at;
+    findChat(false);
+    return;
+  }
+  if (now?.range) {
+    CSS.highlights.set("chat-find-now", new Highlight(now.range));
+    if (scroll) {
+      const box = now.range.getBoundingClientRect();
+      const frame = messages.getBoundingClientRect();
+      messages.scrollTop += box.top - frame.top - messages.clientHeight / 2;
+    }
   } else {
     CSS.highlights.delete("chat-find-now");
   }
@@ -5127,9 +5230,15 @@ interface ChatMediaRow {
 let media: ChatMediaRow[] = [];
 /** The picture that the sheet shows large, by its place among the pictures; null for all. */
 let mediaShown: number | null = null;
-/** The pictures and files of the chat, the newest row first, its pictures in their order. */
+/**
+ * The pictures and files of the whole chat, the newest row first, its pictures in their
+ * order: those of the part not drawn yet from its log, whose row is drawn as one is
+ * shown in the chat.
+ */
 function chatMedia(): ChatMediaRow[] {
+  const kinds = ".slideshow, .message.download, .message.views";
   const rows = [
+    ...undrawnRows().filter((row) => row.matches(kinds)),
     ...messages.querySelectorAll<HTMLElement>(
       ":scope > .slideshow, :scope > .message.download, :scope > .message.views",
     ),
@@ -5375,7 +5484,14 @@ function downloadMedia(button: HTMLButtonElement, item: ChatMedia) {
 function findMedia(entry: ChatMediaRow) {
   mediaSheet.close();
   showPanel("chat");
-  const { row, slide } = entry;
+  const { slide } = entry;
+  // A row of a part of the chat not drawn yet: that part drawn, and its row there.
+  const row = entry.row.isConnected
+    ? entry.row
+    : rowOfEntry(Number(entry.row.dataset.entry));
+  if (!row) {
+    return;
+  }
   // A slideshow folded to the picture chosen keeps it; one open shows this one.
   if (
     row.classList.contains("slideshow") &&
@@ -5988,16 +6104,32 @@ chatEnd.addEventListener("click", () => {
 // Where the list stood at its last scroll: only a scroll up leaves the end, never a
 // list that got shorter before the event of a scroll to its end came.
 let scrolledTo = 0;
+// Near the top of what is drawn, the older block of the chat comes, once a frame.
+let olderAsked = false;
+function askOlder() {
+  if (olderAsked || drawnFrom === 0) {
+    return;
+  }
+  olderAsked = true;
+  requestAnimationFrame(() => {
+    olderAsked = false;
+    fillChat();
+  });
+}
 messages.addEventListener("scroll", () => {
   pinned = followsEnd(messages, scrolledTo, pinned);
   scrolledTo = messages.scrollTop;
   showToEnd();
+  if (messages.scrollTop < messages.clientHeight) {
+    askOlder();
+  }
 });
 new ResizeObserver(() => {
   if (pinned) {
     messages.scrollTop = messages.scrollHeight;
   }
   showToEnd();
+  askOlder();
 }).observe(messages);
 // The slideshow of new pictures: the arrows, the thumbnails, the arrow keys and the
 // digits show another; Use This One sends it to the agent as the user's choice, and the
@@ -6057,18 +6189,21 @@ function choiceChip(choice: ChosenSlide): ChatChip {
     thumb: choice.thumb,
   };
 }
-/** The newest slideshow that shows the file. */
+/**
+ * The newest slideshow that shows the file: of the rows drawn, else of the part of the
+ * chat not drawn yet, which is drawn then, as a phone may choose from it.
+ */
 function slideshowOf(file: string): HTMLElement | null {
   const shows = [...messages.querySelectorAll<HTMLElement>(".slideshow")];
-  return (
-    shows
-      .reverse()
-      .find((show) =>
-        [
-          ...show.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
-        ].some((each) => each.dataset.path === file),
-      ) ?? null
-  );
+  const shown = shows
+    .reverse()
+    .find((show) =>
+      [...show.querySelectorAll<HTMLElement>(".slide-files [data-path]")].some(
+        (each) => each.dataset.path === file,
+      ),
+    );
+  const older = chatRows?.slideshowWith(file, drawnFrom) ?? -1;
+  return shown ?? (older >= 0 ? rowOfEntry(older) : null);
 }
 /**
  * The user's choice of a picture of a slideshow: the slideshow folds to it, and the
@@ -6631,6 +6766,9 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   if (html) {
     show(html);
   }
+  if (entry.type === "changes") {
+    markTurns();
+  }
 }
 /**
  * The chat of a project, from its start: that of the tab chosen or the file opened, or
@@ -6650,10 +6788,16 @@ function showPendingChat() {
     return;
   }
   pendingChat = null;
-  messages.innerHTML = chatLogHtml(log.entries, text);
+  // The newest block first, the older ones as the chat is read further up.
+  chatRows = new ChatRows(log.entries);
+  undrawn = null;
+  drawnFrom = chatRows.blockStart(chatRows.count);
+  messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
   showWholeViews();
+  markTurns();
   messages.scrollTop = messages.scrollHeight;
   pinned = true;
+  fillChat();
   // The search goes on in the chat shown now, as the media of its sheet.
   if (findInput.value.trim()) {
     findChat(true);
@@ -6686,27 +6830,45 @@ window.app.onChatEvent((event) => {
     );
   }
 });
-// The steps of the turn kept or taken back on a phone: the row of the chat as if it
-// was clicked here.
-window.app.onTurnClosed(({ undone }) => {
-  showPendingChat();
-  const rows = messages.querySelectorAll<HTMLElement>(".turn-row:not(.done)");
-  const row = rows[rows.length - 1];
-  if (!row) {
-    return;
+// The row under each answer that changed the drawing follows the history: what it
+// offers as its steps are done, taken back, or gone, here or on a phone.
+let turnStates: Readonly<Record<string, TurnState>> = {};
+function markTurns() {
+  for (const row of messages.querySelectorAll<HTMLElement>(
+    ":scope > .turn-row[data-turn]",
+  )) {
+    const state = turnStates[row.dataset.turn as string];
+    const shown = JSON.stringify(state ?? null);
+    const place = row.querySelector(".turn-state");
+    if (place && row.dataset.state !== shown) {
+      row.dataset.state = shown;
+      place.innerHTML = turnStateHtml(state, text);
+    }
   }
-  if (undone === null) {
-    row.remove();
-    return;
-  }
-  row.replaceChildren(
-    Object.assign(document.createElement("span"), {
-      textContent: text("chat.discarded", { count: undone }),
-    }),
-  );
-  row.classList.add("done");
+}
+window.app.onTurnsChanged((turns) => {
+  turnStates = turns;
+  markTurns();
 });
-// While Before is held, the canvas shows the drawing as it was before the turn.
+/**
+ * Takes back the steps of an answer as one step: where steps came after it, once the
+ * user said that they go too.
+ */
+async function undoAnswer(turn: string) {
+  const { undone, later } = await window.app.undoTurn(turn, false);
+  if (
+    undone === 0 &&
+    later > 0 &&
+    (await askPage(
+      text("chat.undoLaterTitle"),
+      text("chat.undoLater", { count: later }),
+      text("chat.undoLaterButton"),
+    ))
+  ) {
+    await window.app.undoTurn(turn, true);
+  }
+}
+// While Before is held, the canvas shows the drawing as taking the answer back would.
 let showingBefore = false;
 messages.addEventListener("pointerdown", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(".before");
@@ -6717,7 +6879,7 @@ messages.addEventListener("pointerdown", (event) => {
   showingBefore = true;
   button.setPointerCapture(event.pointerId);
   button.setAttribute("aria-pressed", "true");
-  void window.app.turnBefore(Number(row.dataset.count)).then((before) => {
+  void window.app.turnBefore(row.dataset.turn ?? "").then((before) => {
     if (showingBefore) {
       draw(before);
     }
@@ -6749,22 +6911,14 @@ messages.addEventListener("click", (event) => {
     });
     return;
   }
-  // The steps of a turn of the agent: kept as they are, or taken back at once.
-  const turnRow = target.closest<HTMLElement>(".turn-row");
-  if (turnRow && target.closest(".keep")) {
-    turnRow.remove();
-    void window.app.turnKeep();
+  // The steps of an answer of the agent taken back as one, or brought back.
+  const turn = target.closest<HTMLElement>(".turn-row")?.dataset.turn;
+  if (turn && target.closest(".undo-answer")) {
+    void undoAnswer(turn);
     return;
   }
-  if (turnRow && target.closest(".discard")) {
-    void window.app.undoTurn(Number(turnRow.dataset.count)).then((undone) => {
-      turnRow.replaceChildren(
-        Object.assign(document.createElement("span"), {
-          textContent: text("chat.discarded", { count: undone }),
-        }),
-      );
-      turnRow.classList.add("done");
-    });
+  if (turn && target.closest(".redo-answer")) {
+    void window.app.redoTurn(turn);
     return;
   }
   // A turn that hangs goes again, or stops.

@@ -226,7 +226,12 @@ export function packProject(
     "manifest.json": strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
     "document.json": strToU8(`${JSON.stringify(saved, null, 2)}\n`),
     ...(chat.entries.length > 0 || chat.session
-      ? { "chat.json": strToU8(`${JSON.stringify(chat)}\n`) }
+      ? {
+          // How many entries went off its start belongs to the chat while it is open.
+          "chat.json": strToU8(
+            `${JSON.stringify({ ...chat, dropped: undefined })}\n`,
+          ),
+        }
       : {}),
   });
 }

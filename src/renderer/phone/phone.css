@@ -474,6 +474,38 @@ body[data-shown="chat"] .turn-bar .before {
 .message.agent {
   background: var(--agent);
 }
+/* The row under an answer that changed the drawing: how many steps it made, and the
+   button that takes them back as one, or brings them back. */
+.messages .turn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.turn-row .turn-state {
+  display: contents;
+}
+.turn-row .turn-undone {
+  font-style: italic;
+}
+.turn-row .undo-answer,
+.turn-row .redo-answer,
+.older-row .older {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--agent);
+  color: var(--accent);
+  font: inherit;
+  font-size: 15px;
+}
+/* The button over the start of what the phone holds, which loads older entries. */
+.messages .older-row {
+  display: flex;
+  justify-content: center;
+}
 /* A message written while the agent works, dashed until it reads it at its next step. */
 .steer {
   display: flex;
