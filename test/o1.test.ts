@@ -487,6 +487,7 @@ describe("the calls of the window to the O1", () => {
         board: async () => board,
         lastScan: () => scan,
         picture: () => null,
+        scanBoard: async () => null,
       },
       history,
       (document) => changes.push(document),
@@ -549,6 +550,7 @@ describe("the calls of the window to the O1", () => {
         pair: async () => UNPAIRED_STATUS,
         forget: () => undefined,
         board: async () => null,
+        scanBoard: async () => null,
         lastScan: () => {
           throw Object.assign(new Error("none"), { problem: "no-scan" });
         },

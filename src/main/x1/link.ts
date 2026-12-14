@@ -40,8 +40,16 @@ export type LaserProblem =
   | "no-scan"
   /** The red dot of the X1 doesn't reach the point to measure. */
   | "out-of-reach"
-  /** The lid of the X1 is open, so that it doesn't measure. */
+  /** The lid of the X1 or the O1 is open, so that it doesn't measure or scan. */
   | "lid-open"
+  /** The device does something else, such as a job, and doesn't start a scan. */
+  | "busy"
+  /** No board lies in the O1 that it scans, such as the board for textiles. */
+  | "wrong-board"
+  /** No mat is loaded in the C1, so that it has nothing to scan. */
+  | "no-material"
+  /** The device started a scan that failed, such as where it found no board. */
+  | "scan-failed"
   /** Promptline itself failed, not the device: an error of its own. */
   | "failed";
 

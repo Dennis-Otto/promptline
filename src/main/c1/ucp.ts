@@ -1,9 +1,11 @@
 /**
  * The Connect services of the C1, as xTool Studio calls them and as a C1 answered them:
  * calls in JSON over HTTPS on port 23333, paired once by the button of the C1, then
- * asked only for its last scan and the calibration of its scanner, which move nothing.
- * A new scan pulls the mat through the C1, and Promptline starts none. The transport,
- * with the check of the certificate, is in index.ts; the tests fake it.
+ * asked for its status, its last scan and the calibration of its scanner, which move
+ * nothing. A new scan pulls the loaded mat through the C1: Promptline starts one only
+ * where the user asked for it and agreed, as Studio's button of the scan does, and
+ * waits until the C1 keeps a scan of another id. The transport, with the check of the
+ * certificate, is in index.ts; the tests fake it.
  */
 import { LaserError } from "../x1/link.ts";
 
@@ -15,6 +17,16 @@ export const CLIENT = "Promptline";
 export const LAST_SCAN = {
   capability: "/dev/scanner/cis/slot_1@1",
   operation: "GetLastResult",
+} as const;
+/** The call that starts a new scan of the loaded mat, as xTool Studio's button of the scan sends it. */
+export const START_SCAN = {
+  capability: "/core/vision/cis_scan@1",
+  operation: "Scan",
+} as const;
+/** The call of the C1's status: its mode, what it does in it, and whether a mat is loaded. */
+export const DEVICE_STATUS = {
+  capability: "/sys/device/status/main@1",
+  operation: "Get",
 } as const;
 /** Where the C1 keeps the calibration of its scanner, as xTool Studio reads it. */
 export const CALIBRATION = {
@@ -83,6 +95,21 @@ export interface C1Scan {
   readonly width: number | null;
   readonly height: number | null;
   readonly dpi: number | null;
+}
+
+/** What the C1 says it does: its mode, what it does in it, and whether a mat is loaded. */
+export interface C1Status {
+  readonly mode: string;
+  readonly subMode: string;
+  /** Whether a mat is loaded; null where the C1 doesn't say. */
+  readonly loaded: boolean | null;
+}
+
+/** The last result of the C1's scanner: the id of its scan, whether it failed, and all it said. */
+export interface C1Result {
+  readonly ref: string | null;
+  readonly failed: boolean;
+  readonly answer: Record<string, unknown>;
 }
 
 /** The state of a pairing that waits for the button of the C1. */
@@ -380,20 +407,73 @@ export class UcpClient {
     return body;
   }
 
-  /** The last scan of the C1 of an id, as it keeps it: no new scan, and nothing moves. */
-  async lastScan(session: UcpSession, device: string): Promise<C1Scan> {
+  /** What the C1 of an id does now, as its status says. */
+  async status(session: UcpSession, device: string): Promise<C1Status> {
+    const answer = await this.invoke(
+      session,
+      device,
+      DEVICE_STATUS.capability,
+      DEVICE_STATUS.operation,
+    );
+    // The status nests its fields, as { result: { mode, sub_mode, material_loaded } }.
+    const said = nested(answer, (json) =>
+      typeof json.mode === "string" ? json : undefined,
+    );
+    return {
+      mode: String(said?.mode ?? ""),
+      subMode: typeof said?.sub_mode === "string" ? said.sub_mode : "",
+      loaded:
+        typeof said?.material_loaded === "boolean"
+          ? said.material_loaded
+          : null,
+    };
+  }
+
+  /** The last result of the scanner of the C1 of an id, which moves nothing. */
+  async result(session: UcpSession, device: string): Promise<C1Result> {
     const answer = await this.invoke(
       session,
       device,
       LAST_SCAN.capability,
       LAST_SCAN.operation,
     );
-    const artifact = nested(answer, ARTIFACT);
-    if (!artifact) {
+    return {
+      ref: nested(answer, ARTIFACT) ?? null,
+      failed:
+        nested(answer, (json) =>
+          json.ok === false || json.cancelled === true ? true : undefined,
+        ) ?? false,
+      answer,
+    };
+  }
+
+  /** Starts a new scan of the loaded mat of the C1 of an id, which the C1 then runs by itself. */
+  async startScan(session: UcpSession, device: string): Promise<void> {
+    await this.invoke(
+      session,
+      device,
+      START_SCAN.capability,
+      START_SCAN.operation,
+    );
+  }
+
+  /** The last scan of the C1 of an id, as it keeps it: no new scan, and nothing moves. */
+  async lastScan(session: UcpSession, device: string): Promise<C1Scan> {
+    const { ref, answer } = await this.result(session, device);
+    if (!ref) {
       throw new LaserError("no-scan", "The C1 has no scan yet.");
     }
+    return this.scan(session, ref, answer);
+  }
+
+  /** The scan of an id, with the size and resolution that the result of the scanner says. */
+  async scan(
+    session: UcpSession,
+    ref: string,
+    answer: Record<string, unknown>,
+  ): Promise<C1Scan> {
     const file = await this.#transport.get(
-      `${UCP_PATHS.artifact}${encodeURIComponent(artifact)}`,
+      `${UCP_PATHS.artifact}${encodeURIComponent(ref)}`,
       { authorization: `Bearer ${session.sessionToken}` },
     );
     if (file.status !== 200 || file.bytes.length === 0) {

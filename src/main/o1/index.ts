@@ -2,21 +2,41 @@
  * The user's O1, its record in the folder of the app's data, its token sealed as the
  * X1's, reached by the X1's link and found by its discovery. Its scans come from xTool
  * Studio's folder, or from the folder that the end-to-end test names in
- * PROMPTLINE_STUDIO_STAND_IN.
+ * PROMPTLINE_STUDIO_STAND_IN, and from its own scans. While the test names its words
+ * in PROMPTLINE_O1_STAND_IN, a stand-in that is paired already answers in its place,
+ * so that a scan runs without an O1 (stand-in.ts).
  */
 import { homedir } from "node:os";
 import path from "node:path";
 import { clock, link, store, udp } from "../x1/index.ts";
 import type { Codec } from "../x1/laser.ts";
 import { Printer, type PrinterRecord } from "./printer.ts";
+import { STAND_IN_RECORD, StandInO1, standInOptions } from "./stand-in.ts";
 import { studioRoot, studioScan } from "./studio.ts";
 
 export function o1Printer(userData: string, codec: Codec): Printer {
+  const kept = store<PrinterRecord>(path.join(userData, "o1.json"));
+  const standIn = () => process.env.PROMPTLINE_O1_STAND_IN;
   return new Printer({
-    link,
+    link: (ip, pinned) => {
+      const words = standIn();
+      return words
+        ? {
+            link: new StandInO1(clock, codec, standInOptions(words)),
+            fingerprint: () => null,
+          }
+        : link(ip, pinned);
+    },
     udp,
     clock,
-    store: store<PrinterRecord>(path.join(userData, "o1.json")),
+    store: {
+      read: () => (standIn() ? STAND_IN_RECORD : kept.read()),
+      write: (record) => {
+        if (!standIn()) {
+          kept.write(record);
+        }
+      },
+    },
     codec,
     studioScan: (serial) =>
       studioScan(

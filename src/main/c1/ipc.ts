@@ -1,13 +1,15 @@
 /**
  * The calls of the window to the user's C1: its status, the C1s in the network, the
- * pairing by its button, and its last scan, which becomes the photo of the bed under
- * the drawing as one step of the history, with the zone of the material found on it,
- * or with cut lines around what is printed on it. Each call that can fail answers
- * why, as the calls of the X1 do.
+ * pairing by its button, a new scan of its mat, which the user agrees to first and
+ * whose steps the window hears, and its last scan. A scan becomes the photo of the bed
+ * under the drawing as one step of the history, with the zone of the material found
+ * on it, or with cut lines around what is printed on it. Each call that can fail
+ * answers why, as the calls of the X1 do.
  */
 import { scanFreeZone } from "../../shared/camera/free.ts";
 import { MATERIAL_MARGIN } from "../../shared/camera/material.ts";
 import { scanCutEdit, scanLoops } from "../../shared/camera/scan-cut.ts";
+import type { ScanProgress } from "../../shared/device-scan.ts";
 import {
   movedLoops,
   photographedBed,
@@ -27,9 +29,9 @@ import {
   type LaserIpc,
   type Shot,
 } from "../x1/ipc.ts";
-import type { LaserStatus } from "../x1/laser.ts";
+import type { HeadMove, LaserStatus } from "../x1/laser.ts";
 import { LaserError } from "../x1/link.ts";
-import type { Cutter } from "./cutter.ts";
+import type { Cutter, MatScan } from "./cutter.ts";
 
 /** What the last scan put under the drawing and the material found on it, as the window says it. */
 export interface Scanned extends Shot {
@@ -61,6 +63,8 @@ export interface CutterCalls {
   discover(addresses: readonly string[]): Promise<LaserAnswer<FoundLaser[]>>;
   pair(c1: FoundLaser): Promise<LaserAnswer<LaserStatus>>;
   forget(): Promise<LaserStatus>;
+  /** A new scan of the mat, or null where the user didn't agree; its steps come by onScanProgress. */
+  startScan(): Promise<LaserAnswer<Scanned | null>>;
   scan(): Promise<LaserAnswer<Scanned>>;
   free(): Promise<LaserAnswer<Freed>>;
   cut(): Promise<LaserAnswer<ScanCut>>;
@@ -71,14 +75,47 @@ export function cutterHandlers(
   ipcMain: LaserIpc,
   cutter: Pick<
     Cutter,
-    "status" | "discover" | "pair" | "forget" | "lastScan" | "picture"
+    "status" | "discover" | "pair" | "forget" | "lastScan" | "picture" | "scan"
   >,
   history: History,
   changed: (document: Document) => void,
   text: Text = textOf("en"),
   // The plate that the window shows, which a new scan lies under.
   shown: () => number = () => 0,
+  // Asks the user whether the C1 may scan, in a window of the app's own (0231).
+  confirm: (move: HeadMove) => Promise<boolean> = async () => false,
 ): void {
+  // The scan under the drawing, as one step, and what the window says of it.
+  const put = (scan: MatScan, label: string): Scanned => {
+    const { photo, zone, pieces, outlines } = scan;
+    changed(
+      history.commit({
+        label,
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "set-bed",
+            bed: photographedBed(
+              history.document.bed,
+              photo,
+              zone,
+              undefined,
+              outlines,
+              shown(),
+            ),
+          },
+        ],
+      }),
+    );
+    return {
+      width: photo.width,
+      height: photo.height,
+      taken: photo.taken,
+      pieces,
+      loops: zone.length,
+      area: Math.round(zoneArea(zone)),
+    };
+  };
   ipcMain.handle("cutter-status", () => cutter.status());
   ipcMain.handle("cutter-discover", (_event, addresses) =>
     answered(() => cutter.discover(addressesOf(addresses))),
@@ -96,35 +133,19 @@ export function cutterHandlers(
     return cutter.status();
   });
   ipcMain.handle("cutter-scan", () =>
-    answered(async (): Promise<Scanned> => {
-      const { photo, zone, pieces, outlines } = await cutter.lastScan();
-      changed(
-        history.commit({
-          label: "Fetch the scan of the C1",
-          author: { kind: "user" },
-          operations: [
-            {
-              type: "set-bed",
-              bed: photographedBed(
-                history.document.bed,
-                photo,
-                zone,
-                undefined,
-                outlines,
-                shown(),
-              ),
-            },
-          ],
-        }),
-      );
-      return {
-        width: photo.width,
-        height: photo.height,
-        taken: photo.taken,
-        pieces,
-        loops: zone.length,
-        area: Math.round(zoneArea(zone)),
-      };
+    answered(async () =>
+      put(await cutter.lastScan(), "Fetch the scan of the C1"),
+    ),
+  );
+  // The C1 scans its mat once the user agreed; the window hears each step.
+  ipcMain.handle("cutter-start-scan", (event) =>
+    answered(async (): Promise<Scanned | null> => {
+      const say = (progress: ScanProgress | null) =>
+        event.sender.send("scan-progress", "c1", progress);
+      const scan = await cutter
+        .scan(() => confirm({ kind: "c1-scan" }), say)
+        .finally(() => say(null));
+      return scan ? put(scan, "Scan the mat of the C1") : null;
     }),
   );
   // Print on paper, scan it at the C1, and one step puts the last scan under the
