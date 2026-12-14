@@ -2276,6 +2276,7 @@ describe("mount", () => {
     onLiveFrames: () => {},
     onWindowShown: () => {},
     cutter: {
+      startScan: async () => ({ ok: true as const, value: null }),
       status: async () => ({
         paired: false,
         ip: null,
@@ -2314,6 +2315,7 @@ describe("mount", () => {
     },
     onCutterButton: () => {},
     printer: {
+      startScan: async () => ({ ok: true as const, value: null }),
       status: async () => ({
         paired: false,
         ip: null,
@@ -2351,6 +2353,7 @@ describe("mount", () => {
       }),
     },
     onPrinterButton: () => {},
+    onScanProgress: () => {},
     phone: {
       status: async () => ({
         on: false,

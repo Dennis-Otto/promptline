@@ -41,6 +41,7 @@ import type {
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
+import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
 import type {
   CompareAnswer,
   CompareRequest,
@@ -507,14 +508,18 @@ export interface AppApi {
   onLiveFrames(listener: (on: boolean) => void): void;
   /** Calls the listener when the window is minimised or hidden, and shown again. */
   onWindowShown(listener: (shown: boolean) => void): void;
-  /** The user's C1: found, paired by its button, and its last scan of the mat. */
+  /** The user's C1: found, paired by its button, a new scan of its mat, and its last scan. */
   readonly cutter: CutterCalls;
   /** Calls the listener when the C1 waits for its button to be pressed. */
   onCutterButton(listener: () => void): void;
-  /** The user's O1: found, paired by its button, the board in it, and xTool Studio's last scan of its board. */
+  /** The user's O1: found, paired by its button, the board in it, a new scan of its board, and its last scan. */
   readonly printer: PrinterCalls;
   /** Calls the listener when the O1 waits for its button to be pressed. */
   onPrinterButton(listener: () => void): void;
+  /** Calls the listener at each step of a scan that the O1 or the C1 runs, for the window or the chat. */
+  onScanProgress(
+    listener: (device: ScanDevice, progress: ScanProgress | null) => void,
+  ): void;
   /** The phone in the home network: whether it may reach the app, its QR code, and the phones paired. */
   readonly phone: PhoneCalls;
 }

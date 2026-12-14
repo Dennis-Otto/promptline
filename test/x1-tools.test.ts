@@ -1198,7 +1198,7 @@ describe("the tools of the X1's bed", () => {
 
 /** A fake C1, paired or not, whose last scan covers its mat, with a card on it or bare. */
 function fakeCutter(paired = true, bare = false): BedCutter {
-  return {
+  const cutter: BedCutter = {
     status: () => ({
       paired,
       ip: paired ? "192.168.1.30" : null,
@@ -1227,7 +1227,13 @@ function fakeCutter(paired = true, bare = false): BedCutter {
           ],
     }),
     picture: () => null,
+    // A new scan says its first step, then gives the last scan once the user agreed.
+    scan: async (confirm, progress) => {
+      progress({ step: "check", done: 0, of: 3 });
+      return (await confirm()) ? cutter.lastScan() : null;
+    },
   };
+  return cutter;
 }
 
 describe("the tool of the C1's scan", () => {
@@ -1285,6 +1291,36 @@ describe("the tool of the C1's scan", () => {
       false,
     );
   });
+
+  it("scans the mat anew where asked, once the user agreed, and shows its steps", async () => {
+    const { space, changes, call } = workspace(
+      undefined,
+      createDocument({ width: 304.8, height: 304.8 }),
+      fakeCutter(),
+    );
+    assert.deepEqual(await call("fetch_c1_scan", { start: true }), {
+      scanned: false,
+      why: "The user didn't let the C1 scan: the scan under the drawing stays as it was.",
+    });
+    assert.equal(changes.length, 0);
+    const shown: unknown[] = [];
+    const agreed = {
+      ...space,
+      confirmMove: async () => true,
+      scanProgress: (device: string, progress: unknown) => {
+        shown.push([device, progress]);
+      },
+    };
+    const tool = TOOLS.find((each) => each.name === "fetch_c1_scan");
+    const image = await tool?.run(agreed, { start: true } as never);
+    assert.ok(isToolImage(image));
+    assert.match(image.text, /scanned just now/);
+    assert.deepEqual(shown, [
+      ["c1", { step: "check", done: 0, of: 3 }],
+      ["c1", null],
+    ]);
+    assert.equal(space.history.steps.at(-1)?.label, "Scan the mat of the C1");
+  });
 });
 
 /** A fake O1, paired or not, whose last scan in xTool Studio is of a board, with a card on it or bare. */
@@ -1293,7 +1329,7 @@ function fakePrinter(
   paired = true,
   bare = false,
 ): BedPrinter {
-  return {
+  const printer: BedPrinter = {
     status: () => ({
       paired,
       ip: paired ? "192.168.1.40" : null,
@@ -1322,7 +1358,13 @@ function fakePrinter(
           ],
       board,
     }),
+    // A new scan asks for its board, says a step, and gives the scan once the user agreed.
+    scanBoard: async (confirm, progress) => {
+      progress({ step: "home", done: 0, of: 5 });
+      return (await confirm(board)) ? printer.lastScan() : null;
+    },
   };
+  return printer;
 }
 
 describe("the tool of the O1's scan", () => {
@@ -1337,7 +1379,7 @@ describe("the tool of the O1's scan", () => {
     assert.ok(isToolImage(image));
     assert.match(
       image.text,
-      /^The small board of the O1 \(machine o1-small\), 330 × 122 mm from 0, 0, scanned in xTool Studio/,
+      /^The small board of the O1 \(machine o1-small\), 330 × 122 mm from 0, 0, scanned at/,
     );
     assert.match(
       image.text,
@@ -1370,6 +1412,50 @@ describe("the tool of the O1's scan", () => {
       /reads xTool Studio's scans of the O1/,
     );
     assert.equal((await workspace().call("read_bed")).o1Paired, false);
+  });
+
+  it("scans the board anew where asked, once the user agreed, and shows its steps", async () => {
+    const { space, changes, call } = workspace(
+      undefined,
+      undefined,
+      undefined,
+      fakePrinter("o1"),
+    );
+    // No window to ask in: the O1 doesn't move.
+    assert.deepEqual(await call("fetch_o1_scan", { start: true }), {
+      scanned: false,
+      why: "The user didn't let the O1 scan its board: the scan under the drawing stays as it was.",
+    });
+    assert.equal(changes.length, 0);
+    const asked: unknown[] = [];
+    const shown: unknown[] = [];
+    const agreed = {
+      ...space,
+      confirmMove: async (move: unknown) => {
+        asked.push(move);
+        return true;
+      },
+      scanProgress: (device: string, progress: unknown) => {
+        shown.push([device, progress]);
+      },
+    };
+    const tool = TOOLS.find((each) => each.name === "fetch_o1_scan");
+    const image = await tool?.run(agreed, { start: true } as never);
+    assert.ok(isToolImage(image));
+    assert.match(image.text, /^The large board of the O1 \(machine o1\)/);
+    assert.deepEqual(asked, [{ kind: "o1-scan", board: "o1" }]);
+    assert.deepEqual(shown, [
+      ["o1", { step: "home", done: 0, of: 5 }],
+      ["o1", null],
+    ]);
+    assert.equal(space.history.steps.at(-1)?.label, "Scan the O1's board");
+    await assert.rejects(
+      workspace(undefined, undefined, undefined, fakePrinter("o1", false)).call(
+        "fetch_o1_scan",
+        { start: true },
+      ),
+      /No O1 is paired yet/,
+    );
   });
 });
 

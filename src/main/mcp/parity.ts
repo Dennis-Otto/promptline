@@ -826,6 +826,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:align": ["align_camera"],
   "laser:board": ["fetch_o1_scan", "set_artboard"],
   "laser:board-scan": ["fetch_o1_scan"],
+  "laser:board-start-scan": ["fetch_o1_scan"],
   ...same(["laser:capture", "laser:capture-measured"], ["capture_bed"]),
   "laser:capture-mosaic": ["capture_detail_photo"],
   "laser:cross": ["add_test_cross"],
@@ -836,6 +837,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:live": ["live_view"],
   "laser:on-material": ["capture_bed", "place_on_material", "open_in_xtool"],
   "laser:scan": ["fetch_c1_scan"],
+  "laser:start-scan": ["fetch_c1_scan"],
 };
 
 /**

@@ -31,6 +31,7 @@ import {
   presetThickness,
   readThickness,
   scannedText,
+  scanProgressText,
   sheetFields,
   shotText,
   suggestionText,
@@ -462,9 +463,14 @@ describe("the O1 in the list of the xTool devices", () => {
       "o1-small",
     );
     assert.match(unpairedHtml, /Kopple deinen O1 über seine Taste/);
+    // The scan starts first, untried on a real O1; the last scan comes from Studio or Promptline.
     assert.match(
       unpairedHtml,
-      /data-laser="board-scan" class="laser-action-button" title="Den letzten Scan der Platte aus xTool Studio holen">[\s\S]*?Scan aus xTool Studio holen</,
+      /data-laser="board-start-scan" class="laser-action-button" title="Die Platte im O1 jetzt scannen">[\s\S]*?Scan starten<\/span><span class="experimental" title="Noch nicht an einem echten O1 oder C1 getestet/,
+    );
+    assert.match(
+      unpairedHtml,
+      /data-laser="board-scan" class="laser-action-button" title="Den letzten Scan der Platte holen, aus xTool Studio oder von Promptline">[\s\S]*?Letzten Scan holen</,
     );
     assert.doesNotMatch(unpairedHtml, /data-laser="board"/);
     assert.match(unpairedHtml, /data-laser="add">Koppeln</);
@@ -524,7 +530,7 @@ describe("the O1 in the list of the xTool devices", () => {
     };
     assert.match(
       laserProblemText(none, "en", "o1"),
-      /^xTool Studio keeps no scan of the O1's board yet/,
+      /^There is no scan of the O1's board yet: start one with Start scan/,
     );
     assert.match(laserProblemText(none, "en", "c1"), /^The C1 has no scan yet/);
   });
@@ -1297,7 +1303,7 @@ describe("the sheet of the C1", () => {
       laserSheetState(X1_ONLY, "plywood-3", "c1"),
       undefined,
     );
-    assert.match(html, /Pair your C1 to fetch its last scan/);
+    assert.match(html, /Pair your C1 to scan its mat or fetch its last scan/);
     assert.doesNotMatch(html, /Pair your X1/);
     assert.match(html, /data-laser="add" class="primary">Pair</);
   });
@@ -1316,19 +1322,31 @@ describe("the sheet of the C1", () => {
       [
         ...html.matchAll(/data-laser="([^"]*)" class="laser-action-button"/g),
       ].map((match) => match[1]),
-      ["scan", "cut-scan"],
+      ["start-scan", "scan", "cut-scan"],
+    );
+    // Starting a scan comes first; fetching the last one stays beside it.
+    assert.match(
+      html,
+      /<li class="laser-row laser-action main"><button type="button" data-laser="start-scan" class="laser-action-button" title="Scan the mat loaded in the C1 now">[\s\S]*?Start scan<\/span><span class="experimental" title="Not yet tested on a real O1 or C1/,
     );
     assert.match(
       html,
-      /<li class="laser-row laser-action main"><button type="button" data-laser="scan" class="laser-action-button" title="Fetch the last scan of the mat from the C1">/,
+      /<button type="button" data-laser="scan" class="laser-action-button" title="Fetch the last scan of the mat from the C1">/,
     );
-    assert.doesNotMatch(html, /starts none, as a scan pulls the mat through/);
+    assert.doesNotMatch(html, /as a scan pulls the mat through/);
     assert.match(
       laserSheetHtml(
         { ...laserSheetState(BOTH, null, "c1"), help: "scan" },
         BED,
       ),
-      /<p class="laser-help-text">Promptline fetches the last scan that the C1 keeps and starts none, as a scan pulls the mat through/,
+      /<p class="laser-help-text">Promptline fetches the last scan that the C1 keeps, whether Start scan, the C1 itself or xTool Studio made it/,
+    );
+    assert.match(
+      laserSheetHtml(
+        { ...laserSheetState(BOTH, null, "c1"), help: "start-scan" },
+        BED,
+      ),
+      /<p class="laser-help-text">The C1 pulls the loaded mat through its scanner[^<]*A window asks first/,
     );
     assert.match(html, /name="shown" checked/);
     assert.match(html, /<p class="hint" role="status">Fetching the scan/);
@@ -1447,5 +1465,50 @@ describe("the sheet of the laser with the user's library", () => {
       type: "set-material",
       material: { id: "own-felt", name: "Felt" },
     });
+  });
+});
+
+describe("the steps of a scan of the O1 or the C1", () => {
+  it("say what the device does, and how far it is", () => {
+    assert.equal(
+      scanProgressText({ step: "home", done: 0, of: 5 }),
+      "The O1 goes home … (1 of 5)",
+    );
+    assert.equal(
+      scanProgressText({ step: "measure", done: 1, of: 8 }, "de"),
+      "Der O1 misst, wie hoch die Platte steht … (2 von 8)",
+    );
+    assert.equal(
+      scanProgressText({ step: "scan", done: 1, of: 3 }, "en", "c1"),
+      "The C1 scans … (2 of 3)",
+    );
+    assert.equal(
+      scanProgressText({ step: "check", done: 0, of: 3 }, "de", "c1"),
+      "Prüfe den C1 …",
+    );
+  });
+
+  it("word the problems of a scan for each device", () => {
+    const problem = (
+      problem:
+        | "busy"
+        | "wrong-board"
+        | "no-material"
+        | "scan-failed"
+        | "lid-open",
+      device: "o1" | "c1",
+      locale: "en" | "de" = "en",
+    ) => laserProblemText({ ok: false, problem, message: "" }, locale, device);
+    assert.match(problem("busy", "c1"), /^The C1 is busy with something else/);
+    assert.match(
+      problem("wrong-board", "o1"),
+      /large or the small print board/,
+    );
+    assert.match(problem("no-material", "c1", "de"), /keine Matte eingelegt/);
+    assert.match(problem("scan-failed", "o1"), /^The O1 couldn't scan/);
+    assert.match(
+      problem("lid-open", "o1", "de"),
+      /^Der Deckel des O1 ist offen/,
+    );
   });
 });

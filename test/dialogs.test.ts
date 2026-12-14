@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Electron from "electron";
-import { electronDialogs, pageAlerts } from "../src/main/dialogs.ts";
+import {
+  electronDialogs,
+  moveQuestion,
+  pageAlerts,
+} from "../src/main/dialogs.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
 /** A fake of Electron's dialog, which answers as the test says and records the calls. */
@@ -467,5 +471,27 @@ describe("the folder of the files of an order", () => {
       ).folder(),
       null,
     );
+  });
+});
+
+describe("the question before a device scans", () => {
+  it("says which board the O1 scans and for how long, and what the C1 does", () => {
+    const de = textOf("de");
+    assert.deepEqual(moveQuestion({ kind: "o1-scan", board: "o1" }, de), {
+      message: "Die Platte im O1 scannen?",
+      detail:
+        "Der O1 fährt in die Ausgangsposition, misst, wie hoch die große Platte steht, und fährt mit dem Scanner darüber, etwa 2 Min. Gedruckt wird nichts. Halte die Hände von der Platte fern.",
+      buttons: ["Scannen", "Abbrechen"],
+    });
+    assert.match(
+      moveQuestion({ kind: "o1-scan", board: "o1-small" }, textOf("en")).detail,
+      /how high the small board stands .* about 1 min\. Nothing is printed/,
+    );
+    assert.deepEqual(moveQuestion({ kind: "c1-scan" }, textOf("en")), {
+      message: "Scan the mat in the C1?",
+      detail:
+        "The C1 pulls the loaded mat through its scanner, about a minute. Nothing is cut. Keep your hands off the mat.",
+      buttons: ["Scan", "Cancel"],
+    });
   });
 });

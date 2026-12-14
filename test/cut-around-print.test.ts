@@ -466,6 +466,7 @@ describe("the calls of the window that cut around the print", () => {
       board: async () => null,
       lastScan: () => O1_SCAN,
       picture: pixels,
+      scanBoard: async () => null,
     };
     printerHandlers(
       ipc,
@@ -527,8 +528,13 @@ describe("cut_scan on the X1's photo and the O1's scan", () => {
         throw new Error("no C1 here");
       },
       picture: pixels,
+      scan: async () => null,
     },
-    printer: { status: () => status(false), lastScan: () => O1_SCAN },
+    printer: {
+      status: () => status(false),
+      lastScan: () => O1_SCAN,
+      scanBoard: async () => null,
+    },
     ...more,
   });
   const run = (workspace: Workspace, args: Record<string, unknown> = {}) =>
@@ -612,6 +618,12 @@ describe("cut_scan on the X1's photo and the O1's scan", () => {
       /C1 or O1: call it on its own, or with from photo/,
     );
     assert.match(refusedWith("cut_scan", { from: "o1" }) ?? "", /O1/);
+    // The O1's scan runs inside it, unless it scans anew.
+    assert.equal(refusedWith("fetch_o1_scan", {}), null);
+    assert.match(
+      refusedWith("fetch_o1_scan", { start: true }) ?? "",
+      /with start, it scans the board in the user's O1/,
+    );
   });
 });
 
@@ -667,7 +679,7 @@ describe("the buttons that cut around the print", () => {
     );
     assert.match(
       html,
-      /data-laser="board-cut" class="laser-action-button" title="Fetch the scan from xTool Studio and draw a cut line around each printed shape">/,
+      /data-laser="board-cut" class="laser-action-button" title="Fetch the last scan of the board and draw a cut line around each printed shape">/,
     );
   });
 

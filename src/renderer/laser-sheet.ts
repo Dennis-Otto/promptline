@@ -43,6 +43,7 @@ import type { Alignment, LaserStatus } from "../main/x1/laser.ts";
 import type { LaserProblem } from "../main/x1/link.ts";
 import { type Area, mosaicArea } from "../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../shared/camera/recognise.ts";
+import type { ScanProgress } from "../shared/device-scan.ts";
 import {
   BED_CAMERAS,
   BED_SHOWN,
@@ -383,8 +384,25 @@ const PROBLEM_KEYS: Record<LaserProblem, MessageKey> = {
   "no-scan": "laser.problemNoScan",
   "out-of-reach": "laser.problemOutOfReach",
   "lid-open": "laser.problemLidOpen",
+  busy: "laser.problemBusy",
+  "wrong-board": "laser.problemWrongBoard",
+  "no-material": "laser.problemNoMaterial",
+  "scan-failed": "laser.problemScanFailed",
   failed: "laser.problemFailed",
 };
+
+/** What a scan that the device runs does now, in the language of the window. */
+export function scanProgressText(
+  progress: ScanProgress,
+  locale: Locale = "en",
+  device: SheetDevice = "o1",
+): string {
+  return textOf(locale)(`laser.scanStep.${progress.step}`, {
+    device: DEVICE_NAMES[device],
+    done: progress.done + 1,
+    of: progress.of,
+  });
+}
 
 /** What went wrong with a call of a device, in the language of the window. */
 export function laserProblemText(
@@ -592,8 +610,11 @@ interface LaserAction {
   readonly tip: MessageKey;
   /** The explanation that the "?" opens. */
   readonly hint: MessageKey;
-  /** Whether it moves the head of the X1 and never ran on a real one, until the user tried it. */
-  readonly untried?: boolean;
+  /**
+   * Whether it moves the device and never ran on a real one, until the user tried it:
+   * true for the X1's head, else the explanation that says which device.
+   */
+  readonly untried?: true | MessageKey;
   /** A smaller button beside it, which does the same another way or prepares it. */
   readonly more?: { readonly action: string; readonly label: MessageKey };
 }
@@ -668,8 +689,19 @@ const X1_ACTIONS: readonly LaserAction[] = [
   },
 ];
 
-/** What the C1 does: its last scan, the cut around a print, and the free area of a scan under the drawing. */
+/**
+ * What the C1 does: a new scan of its mat, its last scan, the cut around a print, and
+ * the free area of a scan under the drawing.
+ */
 const C1_ACTIONS: readonly LaserAction[] = [
+  {
+    action: "start-scan",
+    label: "laser.startScan",
+    icon: ScanLine,
+    tip: "laser.tipStartC1",
+    hint: "laser.startC1Hint",
+    untried: "laser.experimentalScanHint",
+  },
   {
     action: "scan",
     label: "laser.scan",
@@ -694,11 +726,20 @@ const C1_ACTIONS: readonly LaserAction[] = [
 ];
 
 /**
- * What the O1 does, nothing of it moving: the last scan of its board that xTool Studio
- * keeps, alone or with a cut line around each printed shape on it, which need no
- * pairing, and the board that lies in it, which the O1 says.
+ * What the O1 does: a new scan of its board, the only thing that moves it; the last
+ * scan of its board, Promptline's own or the one that xTool Studio keeps, alone or with
+ * a cut line around each printed shape on it, which need no pairing; and the board
+ * that lies in it, which the O1 says.
  */
 const O1_ACTIONS: readonly LaserAction[] = [
+  {
+    action: "board-start-scan",
+    label: "laser.startScan",
+    icon: ScanLine,
+    tip: "laser.tipStartO1",
+    hint: "laser.startO1Hint",
+    untried: "laser.experimentalScanHint",
+  },
   {
     action: "board-scan",
     label: "laser.o1Scan",
@@ -738,8 +779,9 @@ function actionsHtml(
   const rows = actions.map((each, index) => {
     const label = say(each.label);
     const open = state.help === each.action;
+    // An action untried on a real device says which: the X1's by default.
     const tag = each.untried
-      ? `<span class="experimental" title="${say("laser.experimentalHint")}">${say("laser.experimental")}</span>`
+      ? `<span class="experimental" title="${say(each.untried === true ? "laser.experimentalHint" : each.untried)}">${say("laser.experimental")}</span>`
       : "";
     const more = each.more
       ? `<button type="button" data-laser="${each.more.action}" class="laser-action-more"${busy}>${say(each.more.label)}</button>`

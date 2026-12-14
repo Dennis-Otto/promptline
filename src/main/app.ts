@@ -837,7 +837,7 @@ export function startApp(
   // The user's C1, for the scans of its mat.
   cutter?: Pick<
     Cutter,
-    "status" | "discover" | "pair" | "forget" | "lastScan" | "picture"
+    "status" | "discover" | "pair" | "forget" | "lastScan" | "picture" | "scan"
   >,
   // The errors of the app, kept on this computer for a report the user reads first.
   problems: Problems = new Problems(null),
@@ -855,7 +855,14 @@ export function startApp(
   // The user's O1, for the board in it and xTool Studio's scans of its board.
   printer?: Pick<
     Printer,
-    "status" | "discover" | "pair" | "forget" | "board" | "lastScan" | "picture"
+    | "status"
+    | "discover"
+    | "pair"
+    | "forget"
+    | "board"
+    | "lastScan"
+    | "picture"
+    | "scanBoard"
   >,
   // SolidCraft, which builds the design in 3D in its window; none in most tests.
   solid?: SolidcraftHost,
@@ -1894,6 +1901,12 @@ export function startApp(
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
+      // A scan that the agent started shows its steps in each window, as the window's.
+      scanProgress: (device, progress) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("scan-progress", device, progress);
+        }
+      },
       // The chat's live view, on the phones too where it asks: each page of a phone
       // that is open hears it and shows the live view, or stops it.
       liveView: liveView
@@ -2800,6 +2813,7 @@ export function startApp(
         changed,
         text,
         () => opened.plate,
+        (move) => dialogs.measure(move),
       );
       // The cut around the print on the X1's photo under the drawing: the codec of the
       // C1's link reads the photo, as for the chat.
@@ -2821,6 +2835,7 @@ export function startApp(
         changed,
         () => opened.plate,
         text,
+        (move) => dialogs.measure(move),
       );
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.

@@ -381,7 +381,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -795,7 +795,7 @@ async function steps(page, app) {
     Object.keys(globalThis.app.cutter).sort().join(),
   );
   expect(
-    cutterCalls === "cut,discover,forget,free,pair,scan,status",
+    cutterCalls === "cut,discover,forget,free,pair,scan,startScan,status",
     `The page reaches more of the C1 than its calls: ${cutterCalls}`,
   );
 
@@ -851,7 +851,7 @@ async function steps(page, app) {
     Object.keys(globalThis.app.printer).sort().join(),
   );
   expect(
-    printerCalls === "board,cut,discover,forget,pair,scan,status",
+    printerCalls === "board,cut,discover,forget,pair,scan,startScan,status",
     `The page reaches more of the O1 than its calls: ${printerCalls}`,
   );
   await page.click('#laser-sheet [data-laser="use:o1"]');
@@ -5778,6 +5778,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await reviewSteps(page);
   await thinWebSteps(page);
   await printCutSteps(page, app);
+  await startScanSteps(page, app);
   await standByPlaceSteps(page);
   await previewSteps(page);
   await previewPhotoSteps(page);
@@ -8573,6 +8574,318 @@ async function printCutSteps(page, app) {
   expect(
     after === before.json,
     "Undo didn't bring the drawing back from the print cut.",
+  );
+}
+
+/**
+ * Promptline starts a scan of the O1's board and of the C1's mat itself, on stand-ins
+ * that answer as the devices answered xTool Studio in its logs (PROMPTLINE_O1_STAND_IN
+ * and PROMPTLINE_C1_STAND_IN): from the window, by Start scan in each device's sheet,
+ * and from the chat, by fetch_o1_scan and fetch_c1_scan with start. A window of the
+ * app's own asks first, the canvas shows each step, and the scan lies under the drawing
+ * with the card found, one step that undo takes back. An open lid, a board for
+ * textiles, a busy device and no mat say why, and nothing starts. No device is reached.
+ */
+async function startScanSteps(page, app) {
+  const client = await mcpClient(page, "e2e-start-scans");
+  if (!client) {
+    return;
+  }
+  const done = async () =>
+    (await page.evaluate(() => window.app.history())).done.length;
+  const before = await done();
+  const beforeJson = JSON.stringify(
+    await page.evaluate(() => window.app.document()),
+  );
+  const standIns = (o1, c1) =>
+    app.evaluate(
+      (_, [o1, c1]) => {
+        process.env.PROMPTLINE_O1_STAND_IN = o1;
+        process.env.PROMPTLINE_C1_STAND_IN = c1;
+      },
+      [o1, c1],
+    );
+  const status = () =>
+    page.evaluate(
+      () =>
+        document.querySelector('#laser-sheet [role="status"]')?.textContent ??
+        "",
+    );
+  const said = (pattern) =>
+    page
+      .waitForFunction(
+        (source) =>
+          new RegExp(source).test(
+            document.querySelector('#laser-sheet [role="status"]')
+              ?.textContent ?? "",
+          ),
+        pattern.source,
+        { timeout: 90_000 },
+      )
+      .catch(() => {});
+  // Each step that the canvas shows of a scan, as it shows it.
+  await page.evaluate(() => {
+    window.scanStepsShown = [];
+    new MutationObserver(() => {
+      const shown = document.querySelector(
+        "#scan-look:not([hidden]) .title",
+      )?.textContent;
+      if (shown && window.scanStepsShown.at(-1) !== shown) {
+        window.scanStepsShown.push(shown);
+      }
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+  });
+  const stepsShown = () =>
+    page.evaluate(() => window.scanStepsShown.splice(0).join(" | "));
+  const scanLookHidden = () =>
+    page.evaluate(() => document.querySelector("#scan-look")?.hidden ?? true);
+  // The question in the app's own window, answered by its default button or Escape.
+  const answered = async (start, yes) => {
+    const opened = app.waitForEvent("window", { timeout: 30_000 });
+    const started = start();
+    const question = await opened;
+    await question.waitForFunction(
+      () => document.activeElement?.matches("#confirm button.default"),
+      null,
+      { timeout: 15_000 },
+    );
+    const asked = await question.evaluate(() => document.body.textContent);
+    await (yes
+      ? question.click("#confirm button.default")
+      : question.keyboard.press("Escape")
+    ).catch((error) => {
+      if (!question.isClosed()) {
+        throw error;
+      }
+    });
+    return { asked, result: await started };
+  };
+  const textOf = (answer) =>
+    answer.content?.find((each) => each.type === "text")?.text ?? "";
+  const scanned = () =>
+    page.evaluate(async () => {
+      const { artboard, bed } = await window.app.document();
+      const { done } = await window.app.history();
+      return {
+        machine: artboard.machine,
+        camera: bed?.photo?.camera,
+        pieces: bed?.pieces?.length,
+        label: done.at(-1)?.label,
+      };
+    });
+  try {
+    // The window, the O1: its sheet's Start scan asks with the small board that lies in
+    // it, and the canvas shows the steps of the scan as they come.
+    await standIns("small,slow", "ready");
+    await page.click('[data-command="laser"]');
+    await page.waitForSelector(
+      '#laser-sheet[open] [data-laser="use:o1"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    await page.click('#laser-sheet [data-laser="use:o1"]');
+    await page.waitForSelector(
+      '#laser-sheet [data-laser="board-start-scan"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    const o1Window = await answered(
+      () => page.click('#laser-sheet [data-laser="board-start-scan"]'),
+      true,
+    );
+    await said(/small board lies under|kleinen Platte liegt unter/);
+    const o1Scanned = await scanned();
+    const o1Steps = await stepsShown();
+    expect(
+      /Scan the board in the O1\?|Die Platte im O1 scannen\?/.test(
+        o1Window.asked,
+      ) &&
+        /small board|kleine Platte/.test(o1Window.asked) &&
+        o1Scanned.machine === "o1-small" &&
+        o1Scanned.camera === "board" &&
+        o1Scanned.pieces === 1 &&
+        o1Scanned.label === "Scan the O1's board" &&
+        /goes home|Ausgangsposition/.test(o1Steps) &&
+        /measures how high|misst, wie hoch/.test(o1Steps) &&
+        /O1 scans|O1 scannt/.test(o1Steps) &&
+        (await scanLookHidden()),
+      `Start scan of the O1 asked "${o1Window.asked}", showed "${o1Steps}" and gave ${JSON.stringify(o1Scanned)}; the sheet said "${await status()}".`,
+    );
+    await page.evaluate(() => window.app.undo());
+    expect(
+      (await scanned()).machine === "o1",
+      "Undo didn't take back the O1's scan.",
+    );
+    // An open lid says so before anything is asked or moves.
+    await standIns("small,lid-open", "ready");
+    await page.click(
+      '#laser-sheet [data-laser="board-start-scan"]:not([disabled])',
+    );
+    await said(/lid of the O1 is open|Deckel des O1 ist offen/);
+    expect(
+      /lid of the O1 is open|Deckel des O1 ist offen/.test(await status()),
+      `Start scan with the O1's lid open said "${await status()}".`,
+    );
+    await page.click('#laser-sheet [data-laser="close"]');
+
+    // The chat, the O1: fetch_o1_scan with start asks in the same window, here with
+    // the large board, whose two strips it stitches; the canvas shows its steps too.
+    await standIns("large,slow", "ready");
+    const o1Agent = await answered(
+      () =>
+        client.callTool({
+          name: "fetch_o1_scan",
+          arguments: { start: true },
+        }),
+      true,
+    );
+    const o1AgentText = textOf(o1Agent.result);
+    const o1AgentScanned = await scanned();
+    const o1AgentSteps = await stepsShown();
+    expect(
+      !o1Agent.result.isError &&
+        /large board|große Platte/.test(o1Agent.asked) &&
+        /^The large board of the O1 \(machine o1\), 330 × 420 mm from 0, 0, scanned at/.test(
+          o1AgentText,
+        ) &&
+        /Material found/.test(o1AgentText) &&
+        o1AgentScanned.machine === "o1" &&
+        o1AgentScanned.camera === "board" &&
+        o1AgentScanned.label === "Scan the O1's board" &&
+        /goes home|Ausgangsposition/.test(o1AgentSteps) &&
+        (await scanLookHidden()),
+      `fetch_o1_scan with start asked "${o1Agent.asked}", showed "${o1AgentSteps}" and answered "${o1AgentText.slice(0, 300)}" on ${JSON.stringify(o1AgentScanned)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    // Declined, nothing changes; refused, it says why and asks nothing.
+    const steps = await done();
+    const o1Declined = await answered(
+      () =>
+        client.callTool({
+          name: "fetch_o1_scan",
+          arguments: { start: true },
+        }),
+      false,
+    );
+    expect(
+      JSON.parse(textOf(o1Declined.result)).scanned === false &&
+        (await done()) === steps,
+      `fetch_o1_scan declined answered ${textOf(o1Declined.result)}.`,
+    );
+    for (const [words, why] of [
+      ["textile", /No board lies in the O1/],
+      ["busy", /The O1 is busy/],
+      ["lid-open", /lid of the O1 is open/],
+    ]) {
+      await standIns(words, "ready");
+      const refused = await client.callTool({
+        name: "fetch_o1_scan",
+        arguments: { start: true },
+      });
+      expect(
+        refused.isError && why.test(textOf(refused)),
+        `fetch_o1_scan with start on an O1 "${words}" answered ${textOf(refused)}.`,
+      );
+    }
+    // Without start, the last scan stays the O1's own, newer than Studio's none.
+    await standIns("small", "ready");
+    const last = await client.callTool({ name: "fetch_o1_scan" });
+    expect(
+      !last.isError &&
+        /^The large board of the O1 \(machine o1\)/.test(textOf(last)),
+      `fetch_o1_scan after the scan answered ${textOf(last).slice(0, 200)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+
+    // The window, the C1: its sheet's Start scan asks, the C1 pulls the mat through,
+    // and Promptline waits for the new scan.
+    await page.click('[data-command="laser"]');
+    await page.waitForSelector(
+      '#laser-sheet[open] [data-laser="use:c1"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    await page.click('#laser-sheet [data-laser="use:c1"]');
+    await page.waitForSelector(
+      '#laser-sheet [data-laser="start-scan"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    const c1Window = await answered(
+      () => page.click('#laser-sheet [data-laser="start-scan"]'),
+      true,
+    );
+    await said(/mat lies under the drawing|Matte liegt unter der Zeichnung/);
+    const c1Scanned = await scanned();
+    const c1Steps = await stepsShown();
+    expect(
+      /Scan the mat in the C1\?|Die Matte im C1 scannen\?/.test(
+        c1Window.asked,
+      ) &&
+        c1Scanned.camera === "scan" &&
+        c1Scanned.pieces === 1 &&
+        c1Scanned.label === "Scan the mat of the C1" &&
+        /C1 scans|C1 scannt/.test(c1Steps) &&
+        (await scanLookHidden()),
+      `Start scan of the C1 asked "${c1Window.asked}", showed "${c1Steps}" and gave ${JSON.stringify(c1Scanned)}; the sheet said "${await status()}".`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.click('#laser-sheet [data-laser="close"]');
+
+    // The chat, the C1: no mat and a busy C1 say why; then fetch_c1_scan with start
+    // asks in the same window and lays the new scan under the drawing.
+    for (const [words, why] of [
+      ["unloaded", /No mat is loaded in the C1/],
+      ["busy", /The C1 is busy/],
+    ]) {
+      await standIns("small", words);
+      const refused = await client.callTool({
+        name: "fetch_c1_scan",
+        arguments: { start: true },
+      });
+      expect(
+        refused.isError && why.test(textOf(refused)),
+        `fetch_c1_scan with start on a C1 "${words}" answered ${textOf(refused)}.`,
+      );
+    }
+    await standIns("small", "ready");
+    const c1Agent = await answered(
+      () =>
+        client.callTool({
+          name: "fetch_c1_scan",
+          arguments: { start: true },
+        }),
+      true,
+    );
+    const c1AgentText = textOf(c1Agent.result);
+    expect(
+      !c1Agent.result.isError &&
+        /^The mat of the C1, 304\.8 × [\d.]+ mm from 0, 0, scanned just now/.test(
+          c1AgentText,
+        ) &&
+        (await scanned()).label === "Scan the mat of the C1",
+      `fetch_c1_scan with start answered "${c1AgentText.slice(0, 300)}".`,
+    );
+  } finally {
+    await app.evaluate(() => {
+      delete process.env.PROMPTLINE_O1_STAND_IN;
+      delete process.env.PROMPTLINE_C1_STAND_IN;
+    });
+    if (
+      await page.evaluate(() => document.querySelector("#laser-sheet").open)
+    ) {
+      await page.click('#laser-sheet [data-laser="close"]');
+    }
+    for (let left = 20; left > 0 && (await done()) > before; left -= 1) {
+      await page.evaluate(() => window.app.undo());
+    }
+    await client.close();
+  }
+  expect(
+    JSON.stringify(await page.evaluate(() => window.app.document())) ===
+      beforeJson,
+    "Undo didn't bring the drawing back from the scans.",
   );
 }
 

@@ -2148,13 +2148,17 @@ const EN = {
     "Every device found is paired already. Is the other one on, in the same network? Or enter its IP address.",
   "laser.back": "Back",
   "laser.c1Unpaired":
-    "Pair your C1 to fetch its last scan of the mat: the chat then places your parts on the material that lies on it.",
+    "Pair your C1 to scan its mat or fetch its last scan: the chat then places your parts on the material that lies on it.",
   "laser.o1Unpaired":
-    "Pair your O1 by its button, and Promptline reads which board lies in it. The last scan of its board comes from xTool Studio, paired or not.",
-  "laser.o1Scan": "Fetch scan from xTool Studio",
-  "laser.tipO1Scan": "Fetch the last scan of the board from xTool Studio",
+    "Pair your O1 by its button, and Promptline reads which board lies in it and scans it with Start scan. Fetch last scan takes the newest scan of its board, from xTool Studio or Promptline, paired or not.",
+  "laser.o1Scan": "Fetch last scan",
+  "laser.tipO1Scan":
+    "Fetch the last scan of the board, from xTool Studio or from Promptline",
   "laser.o1ScanHint":
-    "Promptline takes the last scan of the board that xTool Studio keeps and starts none: scan the board in xTool Studio first. The artboard becomes that board, and the chat places your prints on the material that lies on it. You print in xTool Studio.",
+    "Promptline takes the last scan of the board, the one that xTool Studio keeps or its own, whichever is newer. The artboard becomes that board, and the chat places your prints on the material that lies on it. You print in xTool Studio.",
+  "laser.tipStartO1": "Scan the board in the O1 now",
+  "laser.startO1Hint":
+    "The O1 scans the board that lies in it, as xTool Studio does: it goes home, measures how high the board stands and runs its scanner over it, about 1 minute for the small board and 2 for the large one. A window asks first. The scan lies under the drawing, the artboard becomes the board, and the chat places your prints on the material on it. Nothing is printed.",
   "laser.o1Board": "Take the board in the O1",
   "laser.tipO1Board":
     "Read which board lies in the O1 and make the artboard that board",
@@ -2174,9 +2178,12 @@ const EN = {
   "laser.boardScannedNone":
     "The scan of the {board} lies under the drawing, {width} × {height} mm. No material found: tell the chat where it lies.",
   "laser.problemNoBoardScan":
-    "xTool Studio keeps no scan of the O1's board yet: scan the board in xTool Studio, then fetch it.",
+    "There is no scan of the O1's board yet: start one with Start scan, or scan the board in xTool Studio.",
   "laser.scanHint":
-    "Promptline fetches the last scan that the C1 keeps and starts none, as a scan pulls the mat through: scan at the C1 or in xTool Studio first.",
+    "Promptline fetches the last scan that the C1 keeps, whether Start scan, the C1 itself or xTool Studio made it.",
+  "laser.tipStartC1": "Scan the mat loaded in the C1 now",
+  "laser.startC1Hint":
+    "The C1 pulls the loaded mat through its scanner, as the scan button of xTool Studio does. A window asks first. The scan lies under the drawing, and the chat places parts on the material on it. Nothing is cut.",
   "laser.scan": "Fetch last scan",
   "laser.scanning": "Fetching the scan …",
   "laser.scanned":
@@ -2210,9 +2217,9 @@ const EN = {
   "laser.printBurns": "Leave burns",
   "laser.o1Cut": "Cut around print",
   "laser.tipO1Cut":
-    "Fetch the scan from xTool Studio and draw a cut line around each printed shape",
+    "Fetch the last scan of the board and draw a cut line around each printed shape",
   "laser.o1CutHint":
-    "What the O1 printed: scan the board in xTool Studio, then this fetches the scan and draws a cut line around each printed shape, 1.5 mm away, in one step. The O1 cuts nothing: a laser or the C1 cuts the lines.",
+    "What the O1 printed: scan the board with Start scan or in xTool Studio, then this fetches the last scan and draws a cut line around each printed shape, 1.5 mm away, in one step. The O1 cuts nothing: a laser or the C1 cuts the lines.",
   "laser.o1CutDone":
     "{count} cut line(s) around the print, on the layer that cuts, where the scan shows it on the board.",
   "laser.cutting": "Fetching the scan and finding the print …",
@@ -2221,10 +2228,19 @@ const EN = {
   "laser.cutNone":
     "The scan lies under the drawing, but nothing on it is printed clearly darker or more colourful than the paper.",
   "laser.problemNoScan":
-    "The C1 has no scan yet: scan the mat at the C1 or in xTool Studio, then fetch it.",
+    "The C1 has no scan yet: start one with Start scan, at the C1 or in xTool Studio.",
   "laser.problemOutOfReach":
     "The red dot doesn't reach that point: click further inside the bed.",
-  "laser.problemLidOpen": "The lid of the X1 is open: close it and try again.",
+  "laser.problemLidOpen":
+    "The lid of the {device} is open: close it and try again.",
+  "laser.problemBusy":
+    "The {device} is busy with something else: wait until it is done, then try again.",
+  "laser.problemWrongBoard":
+    "No board lies in the O1 that it can scan: put in the large or the small print board.",
+  "laser.problemNoMaterial":
+    "No mat is loaded in the C1: load the mat with the material, then try again.",
+  "laser.problemScanFailed":
+    "The {device} couldn't scan: take away what stands out, check that the scanner's window is clean, then try again.",
   "laser.unpaired":
     "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
   "laser.search": "Search",
@@ -2342,6 +2358,8 @@ const EN = {
   "laser.experimental": "Experimental",
   "laser.experimentalHint":
     "Not yet tested on a real X1: the head moves. Try it with room above the material, and tell whether it works.",
+  "laser.experimentalScanHint":
+    "Not yet tested on a real O1 or C1: the device moves to scan. Watch the first scan, and tell whether it works.",
   "laser.actions": "What the device does",
   "laser.help": "What “{action}” does",
   "laser.captureHint":
@@ -2404,6 +2422,23 @@ const EN = {
   "laser.mosaicDetail":
     "The X1 moves its laser head over {stops} places of the bed and takes a photo at each, about {minutes} min in all, then the head goes home. Close the lid and keep your hands out.",
   "laser.mosaicGo": "Take Photos",
+  "laser.startScan": "Start scan",
+  "laser.startScanGo": "Scan",
+  "laser.startScanning": "Asking the {device} …",
+  "laser.scanDeclined": "Not scanned: the scan wasn't confirmed.",
+  "laser.o1StartAsk": "Scan the board in the O1?",
+  "laser.o1StartDetail":
+    "The O1 goes home, measures how high the {board} stands and runs its scanner over it, about {minutes} min. Nothing is printed. Keep your hands off the board.",
+  "laser.c1StartAsk": "Scan the mat in the C1?",
+  "laser.c1StartDetail":
+    "The C1 pulls the loaded mat through its scanner, about a minute. Nothing is cut. Keep your hands off the mat.",
+  "laser.scanStep.check": "Checking the {device} …",
+  "laser.scanStep.home": "The {device} goes home … ({done} of {of})",
+  "laser.scanStep.measure":
+    "The {device} measures how high the board stands … ({done} of {of})",
+  "laser.scanStep.scan": "The {device} scans … ({done} of {of})",
+  "laser.scanStep.fetch": "Fetching the scan … ({done} of {of})",
+  "laser.scanStep.stitch": "Joining the strips … ({done} of {of})",
   "laser.mosaicStarting": "Planning the detail photo …",
   "laser.mosaicProgress": "Detail photo: {done} of {of} photos …",
   "laser.mosaicTaken": "Joined from {stops} photos of the close camera.",
@@ -5168,13 +5203,17 @@ const DE: Record<MessageKey, string> = {
     "Alle gefundenen Geräte sind schon gekoppelt. Ist das andere an und im selben Netzwerk? Oder gib seine IP-Adresse ein.",
   "laser.back": "Zurück",
   "laser.c1Unpaired":
-    "Kopple deinen C1, um seinen letzten Scan der Matte zu holen: Der Chat platziert deine Teile dann auf dem Material darauf.",
+    "Kopple deinen C1, um seine Matte zu scannen oder seinen letzten Scan zu holen: Der Chat platziert deine Teile dann auf dem Material darauf.",
   "laser.o1Unpaired":
-    "Kopple deinen O1 über seine Taste, dann liest Promptline, welche Platte darin liegt. Den letzten Scan seiner Platte holt Promptline aus xTool Studio, gekoppelt oder nicht.",
-  "laser.o1Scan": "Scan aus xTool Studio holen",
-  "laser.tipO1Scan": "Den letzten Scan der Platte aus xTool Studio holen",
+    "Kopple deinen O1 über seine Taste, dann liest Promptline, welche Platte darin liegt, und scannt sie mit „Scan starten“. „Letzten Scan holen“ nimmt den neuesten Scan seiner Platte, aus xTool Studio oder Promptline, gekoppelt oder nicht.",
+  "laser.o1Scan": "Letzten Scan holen",
+  "laser.tipO1Scan":
+    "Den letzten Scan der Platte holen, aus xTool Studio oder von Promptline",
   "laser.o1ScanHint":
-    "Promptline nimmt den letzten Scan der Platte, den xTool Studio hat, und startet selbst keinen: Scanne die Platte zuerst in xTool Studio. Die Zeichenfläche wird zu dieser Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird in xTool Studio.",
+    "Promptline nimmt den letzten Scan der Platte, den von xTool Studio oder den eigenen, je nachdem, welcher neuer ist. Die Zeichenfläche wird zu dieser Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird in xTool Studio.",
+  "laser.tipStartO1": "Die Platte im O1 jetzt scannen",
+  "laser.startO1Hint":
+    "Der O1 scannt die eingelegte Platte wie in xTool Studio: Er fährt in die Ausgangsposition, misst, wie hoch die Platte steht, und fährt mit dem Scanner darüber, etwa 1 Minute bei der kleinen und 2 bei der großen Platte. Vorher fragt ein Fenster nach. Der Scan liegt dann unter der Zeichnung, die Zeichenfläche wird zur Platte, und der Chat platziert deine Drucke auf dem Material darauf. Gedruckt wird nichts.",
   "laser.o1Board": "Eingelegte Platte übernehmen",
   "laser.tipO1Board":
     "Lesen, welche Platte im O1 liegt, und die Zeichenfläche zu dieser Platte machen",
@@ -5194,9 +5233,12 @@ const DE: Record<MessageKey, string> = {
   "laser.boardScannedNone":
     "Der Scan der {board} liegt unter der Zeichnung, {width} × {height} mm. Kein Material gefunden: Sag dem Chat, wo es liegt.",
   "laser.problemNoBoardScan":
-    "xTool Studio hat noch keinen Scan der Platte des O1: Scanne die Platte in xTool Studio, dann hol ihn.",
+    "Es gibt noch keinen Scan der Platte des O1: Starte einen mit „Scan starten“ oder scanne die Platte in xTool Studio.",
   "laser.scanHint":
-    "Promptline holt den letzten Scan, den der C1 hat, und startet selbst keinen, weil ein Scan die Matte durchzieht: Scanne zuerst am C1 oder in xTool Studio.",
+    "Promptline holt den letzten Scan, den der C1 hat, egal ob „Scan starten“, der C1 selbst oder xTool Studio ihn gemacht hat.",
+  "laser.tipStartC1": "Die eingelegte Matte im C1 jetzt scannen",
+  "laser.startC1Hint":
+    "Der C1 zieht die eingelegte Matte durch seinen Scanner, wie die Scan-Taste in xTool Studio. Vorher fragt ein Fenster nach. Der Scan liegt dann unter der Zeichnung, und der Chat platziert Teile auf dem Material darauf. Geschnitten wird nichts.",
   "laser.scan": "Letzten Scan holen",
   "laser.scanning": "Hole den Scan …",
   "laser.scanned":
@@ -5230,9 +5272,9 @@ const DE: Record<MessageKey, string> = {
   "laser.printBurns": "Brandspuren auslassen",
   "laser.o1Cut": "Druck ausschneiden",
   "laser.tipO1Cut":
-    "Den Scan aus xTool Studio holen und um jede gedruckte Form eine Schnittlinie ziehen",
+    "Den letzten Scan der Platte holen und um jede gedruckte Form eine Schnittlinie ziehen",
   "laser.o1CutHint":
-    "Was der O1 gedruckt hat: Scanne die Platte in xTool Studio, dann holt dies den Scan und zieht um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt. Der O1 schneidet nichts: Ein Laser oder der C1 schneidet die Linien.",
+    "Was der O1 gedruckt hat: Scanne die Platte mit „Scan starten“ oder in xTool Studio, dann holt dies den letzten Scan und zieht um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt. Der O1 schneidet nichts: Ein Laser oder der C1 schneidet die Linien.",
   "laser.o1CutDone":
     "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet, dort, wo der Scan ihn auf der Platte zeigt.",
   "laser.cutting": "Hole den Scan und suche den Druck …",
@@ -5241,11 +5283,19 @@ const DE: Record<MessageKey, string> = {
   "laser.cutNone":
     "Der Scan liegt unter der Zeichnung, aber nichts darauf ist deutlich dunkler oder bunter als das Papier gedruckt.",
   "laser.problemNoScan":
-    "Der C1 hat noch keinen Scan: Scanne die Matte am C1 oder in xTool Studio, dann hol ihn.",
+    "Der C1 hat noch keinen Scan: Starte einen mit „Scan starten“, am C1 oder in xTool Studio.",
   "laser.problemOutOfReach":
     "Dort kommt der rote Punkt nicht hin: Klicke weiter innen auf das Bett.",
   "laser.problemLidOpen":
-    "Der Deckel des X1 ist offen: Schließe ihn und versuche es noch einmal.",
+    "Der Deckel des {device} ist offen: Schließe ihn und versuche es noch einmal.",
+  "laser.problemBusy":
+    "Der {device} ist gerade mit etwas anderem beschäftigt: Warte, bis er fertig ist, und versuche es dann noch einmal.",
+  "laser.problemWrongBoard":
+    "Im O1 liegt keine Platte, die er scannen kann: Lege die große oder die kleine Druckplatte ein.",
+  "laser.problemNoMaterial":
+    "Im C1 ist keine Matte eingelegt: Lege die Matte mit dem Material ein und versuche es noch einmal.",
+  "laser.problemScanFailed":
+    "Der {device} konnte nicht scannen: Nimm weg, was hervorsteht, prüfe, ob das Fenster des Scanners sauber ist, und versuche es noch einmal.",
   "laser.unpaired":
     "Kopple deinen X1, um sein Bett zu fotografieren: Promptline findet das Material darauf, und der Chat platziert deine Teile darauf.",
   "laser.search": "Suchen",
@@ -5362,6 +5412,8 @@ const DE: Record<MessageKey, string> = {
   "laser.experimental": "Experimentell",
   "laser.experimentalHint":
     "Noch nicht an einem echten X1 getestet: Der Kopf fährt dabei. Probier es mit Abstand zum Material und sag Bescheid, ob es klappt.",
+  "laser.experimentalScanHint":
+    "Noch nicht an einem echten O1 oder C1 getestet: Das Gerät fährt zum Scannen. Schau beim ersten Scan zu und sag Bescheid, ob es klappt.",
   "laser.actions": "Was das Gerät macht",
   "laser.help": "Was „{action}“ macht",
   "laser.captureHint":
@@ -5426,6 +5478,24 @@ const DE: Record<MessageKey, string> = {
   "laser.mosaicDetail":
     "Der X1 fährt seinen Laserkopf über {stops} Stellen des Betts und nimmt an jeder ein Foto auf, insgesamt etwa {minutes} Min., danach fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
   "laser.mosaicGo": "Fotos aufnehmen",
+  "laser.startScan": "Scan starten",
+  "laser.startScanGo": "Scannen",
+  "laser.startScanning": "Frage den {device} …",
+  "laser.scanDeclined": "Nicht gescannt: Der Scan wurde nicht bestätigt.",
+  "laser.o1StartAsk": "Die Platte im O1 scannen?",
+  "laser.o1StartDetail":
+    "Der O1 fährt in die Ausgangsposition, misst, wie hoch die {board} steht, und fährt mit dem Scanner darüber, etwa {minutes} Min. Gedruckt wird nichts. Halte die Hände von der Platte fern.",
+  "laser.c1StartAsk": "Die Matte im C1 scannen?",
+  "laser.c1StartDetail":
+    "Der C1 zieht die eingelegte Matte durch seinen Scanner, etwa eine Minute. Geschnitten wird nichts. Halte die Hände von der Matte fern.",
+  "laser.scanStep.check": "Prüfe den {device} …",
+  "laser.scanStep.home":
+    "Der {device} fährt in die Ausgangsposition … ({done} von {of})",
+  "laser.scanStep.measure":
+    "Der {device} misst, wie hoch die Platte steht … ({done} von {of})",
+  "laser.scanStep.scan": "Der {device} scannt … ({done} von {of})",
+  "laser.scanStep.fetch": "Hole den Scan … ({done} von {of})",
+  "laser.scanStep.stitch": "Setze die Streifen zusammen … ({done} von {of})",
   "laser.mosaicStarting": "Plane das Detailfoto …",
   "laser.mosaicProgress": "Detailfoto: {done} von {of} Fotos …",
   "laser.mosaicTaken": "Aus {stops} Fotos der Nahkamera zusammengesetzt.",
