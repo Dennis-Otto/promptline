@@ -17,7 +17,7 @@ import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 import type { InlayPart } from "./inlay-part.ts";
 import type { Topper } from "./letters.ts";
-import { machineIdProblem } from "./machines.ts";
+import { MACHINES, machineIdProblem } from "./machines.ts";
 import type { MaterialTest } from "./material-test.ts";
 import {
   isModule,
@@ -552,6 +552,21 @@ export interface Document {
    * one. None where no plate has a name, as a document of an older Promptline.
    */
   readonly plateNames?: readonly string[];
+  /**
+   * The machine of each plate that is made on another machine than the artboard's, as
+   * a project for the O1 and the X1 at once, by the plate counted from 0: the id of the
+   * machine, one of PLATE_MACHINES, or "" for a plate made on the artboard's machine,
+   * as the first always is; none after the last that has one. None where every plate
+   * is made on the artboard's machine, as a document of an older Promptline.
+   * docs/decisions/0000-each-plate-is-made-on-a-machine-of-its-own.md
+   */
+  readonly plateMachines?: readonly string[];
+  /**
+   * The plates that hold the back of the plate before them, engraved after the
+   * material is turned over; none where no plate has a back.
+   * docs/decisions/0000-a-plate-turns-over-for-its-back-in-two-jobs.md
+   */
+  readonly plateBacks?: readonly PlateBack[];
   /** What the check of the design keeps with it; a document of an older Promptline has none. */
   readonly check?: CheckMarks;
   /**
@@ -761,14 +776,210 @@ export function platesOf(document: Document): number {
   return document.plates ?? 1;
 }
 
+/**
+ * The machines that a plate other than the first can be made on, each with its
+ * working area: the X1, the C1 and the O1 on its large and its small board. The first
+ * plate is the artboard, which any machine takes, the O1's rotary attachment too.
+ */
+export const PLATE_MACHINES = ["x1", "c1", "o1", "o1-small"] as const;
+
+/** Why the machines of the plates are wrong, or null for those that are right. */
+export function plateMachinesProblem(machines: unknown): string | null {
+  return Array.isArray(machines) &&
+    machines.length <= MAX_PLATES &&
+    machines.every(
+      (machine, at) =>
+        machine === "" ||
+        (at > 0 && (PLATE_MACHINES as readonly unknown[]).includes(machine)),
+    )
+    ? null
+    : `they are a list of at most ${MAX_PLATES} machines, ${PLATE_MACHINES.join(", ")} or "" for the artboard's, the first always ""`;
+}
+
+/**
+ * How the material turns over between the job of a plate's front and that of its back:
+ * sideways, about the line from its top to its bottom through its middle, so that its
+ * left and right swap; or upside-down, about the line across its middle, so that its
+ * top and bottom swap.
+ */
+export const SIDE_FLIPS = ["sideways", "upside-down"] as const;
+export type SideFlip = (typeof SIDE_FLIPS)[number];
+
+/**
+ * How the job of the back finds the material again: "jig", the job of the front cuts
+ * the blank out of the sheet last, and the sheet, which stays where it lies, holds the
+ * blank turned over in its hole; "frame", the job of the front scores a frame of four
+ * corners round the blank onto what it lies on, such as cardboard, into which the
+ * blank goes back turned over.
+ */
+export const SIDE_ALIGNS = ["jig", "frame"] as const;
+export type SideAlign = (typeof SIDE_ALIGNS)[number];
+
+/** The widest margin round what the front of a plate makes, in mm. */
+export const MAX_BLANK_MARGIN = 50;
+
+/**
+ * A plate that holds the back of the plate before it: the front's job engraves and
+ * scores the front and cuts the blank out or marks its frame, the material turns over
+ * about the middle of the blank, and the back's job engraves the back as the plate of
+ * the back shows it and cuts the front's parts, turned over too.
+ */
+export interface PlateBack {
+  /** The plate of the back, counted from 0; its front is the plate before it. */
+  readonly plate: number;
+  readonly flip: SideFlip;
+  readonly align: SideAlign;
+  /**
+   * The blank, in mm from the corner of the front's plate, where the user or the agent
+   * gave it, as a piece of the material that lies there already; else the box of what
+   * the front makes, with the margin round it.
+   */
+  readonly blank?: Blank | undefined;
+  /** The margin round what the front makes, in mm, where no blank is given; 5 where none. */
+  readonly margin?: number | undefined;
+}
+
+/** The blank of a plate of two sides, in mm: its top left corner and its size. */
+export interface Blank {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Why the backs of the plates are wrong, or null for those that are right. */
+export function plateBacksProblem(backs: unknown): string | null {
+  if (!Array.isArray(backs) || backs.length > MAX_PLATES) {
+    return `they are a list of at most ${MAX_PLATES} backs`;
+  }
+  const plates = new Set<number>();
+  for (const raw of backs) {
+    const back = (raw ?? {}) as Record<string, unknown>;
+    const blank = (back.blank ?? {}) as Record<string, unknown>;
+    const length = (value: unknown, positive: boolean) =>
+      typeof value === "number" &&
+      Number.isFinite(value) &&
+      (positive ? value > 0 : true);
+    if (
+      !Number.isInteger(back.plate) ||
+      (back.plate as number) < 1 ||
+      (back.plate as number) >= MAX_PLATES ||
+      plates.has(back.plate as number) ||
+      plates.has((back.plate as number) - 1) ||
+      plates.has((back.plate as number) + 1)
+    ) {
+      return "each is the plate of a back, counted from 0 and after its front, which is no back itself";
+    }
+    plates.add(back.plate as number);
+    if (
+      !(SIDE_FLIPS as readonly unknown[]).includes(back.flip) ||
+      !(SIDE_ALIGNS as readonly unknown[]).includes(back.align)
+    ) {
+      return `each turns ${SIDE_FLIPS.join(" or ")} and finds the blank by a ${SIDE_ALIGNS.join(" or a ")}`;
+    }
+    if (
+      back.blank !== undefined &&
+      !(
+        length(blank.x, false) &&
+        length(blank.y, false) &&
+        length(blank.width, true) &&
+        length(blank.height, true)
+      )
+    ) {
+      return "a blank is x, y, width and height in mm";
+    }
+    if (
+      back.margin !== undefined &&
+      !(
+        typeof back.margin === "number" &&
+        back.margin >= 0 &&
+        back.margin <= MAX_BLANK_MARGIN
+      )
+    ) {
+      return `a margin is 0 to ${MAX_BLANK_MARGIN} mm`;
+    }
+  }
+  return null;
+}
+
+/** The back that a plate holds, counted from 0; undefined for a plate that is no back. */
+export function backAt(document: Document, at: number): PlateBack | undefined {
+  return document.plateBacks?.find((back) => back.plate === at);
+}
+
+/**
+ * The plate, counted from 0, whose machine a plate is made on: a back is made on its
+ * front's, as the material stays in the same machine.
+ */
+function machinePlate(document: Document, at: number): number {
+  return backAt(document, at) ? at - 1 : at;
+}
+
+/**
+ * The machine of xTool that a plate is made on by a choice of its own, by its id; ""
+ * for one made on the artboard's, as the first plate always is.
+ */
+export function ownPlateMachine(document: Document, at: number): string {
+  const from = machinePlate(document, at);
+  return from === 0 ? "" : (document.plateMachines?.[from] ?? "");
+}
+
+/**
+ * The artboard of a plate, counted from 0: the working area of its own machine, as the
+ * job of the plate takes it, or the artboard where it is made on the artboard's.
+ */
+export function plateArtboard(document: Document, at: number): Artboard {
+  const own = ownPlateMachine(document, at);
+  const machine = own ? MACHINES.find((each) => each.id === own) : undefined;
+  return machine
+    ? { width: machine.width, height: machine.height, machine: machine.id }
+    : document.artboard;
+}
+
+/** The size of the place of each plate, by the documents that it was worked out for. */
+const slots = new WeakMap<Document, PlateSize>();
+
+/**
+ * The size of the place that each plate takes on the canvas: the artboard's, or where
+ * a plate is made on a machine of another working area, the widest and the highest of
+ * them all, so that each plate lies in a place of the same size and the plates keep
+ * their rows.
+ */
+export function plateSlot(document: Document): PlateSize {
+  if (!document.plateMachines) {
+    return document.artboard;
+  }
+  const known = slots.get(document);
+  if (known) {
+    return known;
+  }
+  const sizes = Array.from({ length: platesOf(document) }, (_, at) =>
+    plateArtboard(document, at),
+  );
+  const slot = {
+    width: Math.max(...sizes.map((size) => size.width)),
+    height: Math.max(...sizes.map((size) => size.height)),
+  };
+  slots.set(document, slot);
+  return slot;
+}
+
+/** The left and top edge of a plate on the canvas, counted from 0, in mm (plateCorner). */
+export function plateCornerOf(
+  document: Document,
+  at: number,
+): readonly [number, number] {
+  return plateCorner(plateSlot(document), at);
+}
+
 /** The left edge of a plate on the canvas, counted from 0, in mm. */
 export function plateLeft(document: Document, at: number): number {
-  return plateCorner(document.artboard, at)[0];
+  return plateCornerOf(document, at)[0];
 }
 
 /** The top edge of a plate on the canvas, counted from 0, in mm: 0 in the first row. */
 export function plateTop(document: Document, at: number): number {
-  return plateCorner(document.artboard, at)[1];
+  return plateCornerOf(document, at)[1];
 }
 
 /**
@@ -789,9 +1000,7 @@ const canvasBeds = new WeakMap<Bed, { by: number; down: number; bed: Bed }>();
  */
 export function canvasBed(document: Document): Bed | undefined {
   const { bed } = document;
-  const [by, down] = bed
-    ? plateCorner(document.artboard, bedPlate(document))
-    : [0, 0];
+  const [by, down] = bed ? plateCornerOf(document, bedPlate(document)) : [0, 0];
   if (!bed || (by === 0 && down === 0)) {
     return bed;
   }
@@ -811,7 +1020,7 @@ export function canvasZone(document: Document): Bed["zone"] {
 
 /** The plate, counted from 0, that a place on the canvas lies on (plateUnder). */
 export function plateAt(document: Document, x: number, y: number): number {
-  return plateUnder(document.artboard, platesOf(document), x, y);
+  return plateUnder(plateSlot(document), platesOf(document), x, y);
 }
 
 /** A guide across the artboard: "x" for a vertical line at x = at, "y" for a horizontal one, in mm. */

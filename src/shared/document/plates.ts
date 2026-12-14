@@ -12,56 +12,33 @@ import type { Box } from "./align.ts";
 import { bedOnPlate } from "./bed.ts";
 import { boxOf } from "./check.ts";
 import { jobTime } from "./job.ts";
+import { isO1, MACHINES } from "./machines.ts";
 import {
+  backAt,
   bedPlate,
   type Document,
+  DocumentError,
   type DrawObject,
   type Id,
   MAX_PLATES,
+  ownPlateMachine,
+  PLATE_MACHINES,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateNameOf,
+  plateSlot,
   platesOf,
   plateTop,
   tidyPlateName,
   withOnly,
 } from "./model.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
+import { plateObjects, plateOf } from "./plate-objects.ts";
+import { isTwoSided, sideJob } from "./sides.ts";
 import { variantsOf } from "./variants.ts";
 
-export { plateAt, plateLeft, platesOf, plateTop };
-
-/**
- * The plate, counted from 0, that an object lies on, by the middle of its box; by its
- * origin where it has no box yet, as a text before its letters are drawn.
- */
-export function plateOf(document: Document, id: Id): number {
-  const object = document.objects[id];
-  if (!object) {
-    return 0;
-  }
-  const box = boxOf(object);
-  return box
-    ? plateAt(document, box.x + box.width / 2, box.y + box.height / 2)
-    : plateAt(
-        document,
-        object.transform[4] as number,
-        object.transform[5] as number,
-      );
-}
-
-/**
- * The objects that lie on a plate, from the bottom layer to the top. The drafts B and C
- * of variants beside the artboard lie on none: they are choices, not parts to make.
- */
-export function plateObjects(document: Document, at: number): Id[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => {
-      const variant = document.objects[id]?.variant;
-      return (!variant || variant === "A") && plateOf(document, id) === at;
-    }),
-  );
-}
+export { plateAt, plateLeft, plateObjects, plateOf, platesOf, plateTop };
 
 /**
  * The middle of what the laser makes on a plate, in mm on the plate as the laser takes
@@ -165,7 +142,19 @@ export function plateDocument(document: Document, at: number): Document {
     only,
     movedBy(only, ids, -plateLeft(document, at), -plateTop(document, at)),
   ).document;
-  const { plates: _plates, plateNames: _names, bed, ...alone } = moved;
+  const {
+    plates: _plates,
+    plateNames: _names,
+    plateMachines: _machines,
+    plateBacks: _backs,
+    bed,
+    ...rest
+  } = moved;
+  // The plate on its own machine, and on two sides the job of its side.
+  const alone = sideJob(document, at, {
+    ...rest,
+    artboard: plateArtboard(document, at),
+  });
   if (!bed || at !== bedPlate(document)) {
     return alone;
   }
@@ -183,6 +172,10 @@ export interface PlateSummary {
   readonly seconds: number;
   /** The name that the user or the agent gave it; "" for none. */
   readonly name: string;
+  /** The machine that it is made on, by its id; undefined for paper or a size of the user's. */
+  readonly machine?: string | undefined;
+  /** Whether it is the front of a back, or the back of a front; undefined for one of one side. */
+  readonly side?: "front" | "back" | undefined;
 }
 
 const summaries = new WeakMap<Document, PlateSummary[]>();
@@ -195,11 +188,20 @@ export function plateSummaries(document: Document): PlateSummary[] {
   }
   const all = Array.from({ length: platesOf(document) }, (_, at) => {
     const plate = plateDocument(document, at);
+    const side: PlateSummary["side"] = backAt(document, at + 1)
+      ? "front"
+      : backAt(document, at)
+        ? "back"
+        : undefined;
     return {
       at,
-      objects: Object.keys(plate.objects).length,
+      objects: plateObjects(document, at).length,
       seconds: jobTime(plate).seconds,
       name: plateNameOf(document, at),
+      ...(plate.artboard.machine === undefined
+        ? {}
+        : { machine: plate.artboard.machine }),
+      ...(side ? { side } : {}),
     };
   });
   summaries.set(document, all);
@@ -246,9 +248,16 @@ export function removePlateEdit(
     return null;
   }
   const after = Array.from({ length: plates - at - 1 }, (_, k) => at + 1 + k);
-  // The names of the plates after it move along with them, and the photo of the bed
-  // with the plate that it lies under.
+  // The names and the machines of the plates after it move along with them, the photo
+  // of the bed with the plate that it lies under, and the backs with their plates: a
+  // back whose front or whose own plate goes, goes too.
   const names = document.plateNames;
+  const machines = document.plateMachines?.filter((_, each) => each !== at);
+  const backs = document.plateBacks
+    ?.filter((back) => back.plate !== at && back.plate !== at + 1)
+    .map((back) =>
+      back.plate > at ? { ...back, plate: back.plate - 1 } : back,
+    );
   const bed = document.bed;
   const under = bedPlate(document);
   return {
@@ -265,13 +274,13 @@ export function removePlateEdit(
       ...(bed && under > at
         ? [{ type: "set-bed", bed: bedOnPlate(bed, under - 1) } as const]
         : []),
-      names
-        ? {
-            type: "set-plates",
-            plates: plates - 1,
-            names: names.filter((_, each) => each !== at),
-          }
-        : { type: "set-plates", plates: plates - 1 },
+      {
+        type: "set-plates",
+        plates: plates - 1,
+        ...(names ? { names: names.filter((_, each) => each !== at) } : {}),
+        ...(machines ? { machines } : {}),
+        ...(backs ? { backs } : {}),
+      },
     ],
   };
 }
@@ -461,6 +470,10 @@ export function* plateNestSteps<T extends Nested = Nested>(
   let used = 0;
   let last: Nested | null = null;
   for (let at = from; remaining.length > 0 && at < most; at += 1) {
+    // A plate of two sides keeps its parts where they are, as its back is drawn onto them.
+    if (isTwoSided(working, at)) {
+      continue;
+    }
     const corner = [plateLeft(document, at), plateTop(document, at)] as const;
     // The plate as an artboard of its own: what lies on it and isn't nested, and the
     // parts still to lay, all of them moved by as much as the plate lies away.
@@ -471,10 +484,13 @@ export function* plateNestSteps<T extends Nested = Nested>(
           )
         : [];
     const ids = remaining.flat();
-    const view = applyAll(
+    const laid = applyAll(
       withOnly(working, [...staying, ...ids]),
       movedBy(working, staying, -corner[0], -corner[1]),
     ).document;
+    // Each plate as large as the working area of the machine that it is made on.
+    const artboard = plateArtboard(working, at);
+    const view = artboard === laid.artboard ? laid : { ...laid, artboard };
     const steps = nest(view, ids, at, staying, at + 1 < most);
     let next = steps.next();
     while (!next.done) {
@@ -573,4 +589,99 @@ export function plateNestEdit(
   );
   // A nesting at once tries no ways, so the nesting onto the plates shows none either.
   return (steps.next() as IteratorReturnResult<PlatesNest | null>).value;
+}
+
+/** The device whose photo of the bed a machine takes: the C1 its scan, the O1 its board, the X1 its camera's. */
+function bedDevice(machine: string | undefined): string {
+  return machine === "c1" ? "c1" : isO1(machine) ? "o1" : "x1";
+}
+
+/**
+ * The step that makes a plate after the first, counted from 0, on a machine of its
+ * own, X1, C1, O1 or O1 on its small board, or on the artboard's again with "" or the
+ * artboard's machine, as each plate is a job of its own: the plate takes the working
+ * area of the machine, and where that makes the place of the plates larger or smaller,
+ * every plate moves with what lies on it, so that each keeps its parts; the photo of
+ * the bed under it goes where it came from another device. A back is made on its
+ * front's machine, which it follows. A DocumentError where it can't, and null where
+ * the plate is made on that machine already.
+ */
+export function plateMachineEdit(
+  document: Document,
+  at: number,
+  machine: string,
+): PlatesEdit | null {
+  const plates = platesOf(document);
+  if (!Number.isInteger(at) || at < 0 || at >= plates) {
+    throw new DocumentError(
+      `There is no plate ${at + 1}: the drawing takes ${plates}.`,
+    );
+  }
+  if (
+    machine !== "" &&
+    !(PLATE_MACHINES as readonly string[]).includes(machine)
+  ) {
+    throw new DocumentError(
+      `A plate is made on ${PLATE_MACHINES.join(", ")}, or "" for the artboard's machine; ${machine} is none of them.`,
+    );
+  }
+  if (at === 0) {
+    throw new DocumentError(
+      "The first plate is the artboard: set_artboard chooses its machine, which every plate without one of its own follows.",
+    );
+  }
+  if (backAt(document, at)) {
+    throw new DocumentError(
+      `Plate ${at + 1} is the back of plate ${at}, which it is made on the machine of: choose the machine of plate ${at}.`,
+    );
+  }
+  const own = machine === document.artboard.machine ? "" : machine;
+  if (own === ownPlateMachine(document, at)) {
+    return null;
+  }
+  if (backAt(document, at + 1) && isO1(machine || document.artboard.machine)) {
+    throw new DocumentError(
+      `Plate ${at + 1} is engraved on both sides, which the O1 doesn't do: make it one of one side first.`,
+    );
+  }
+  const machines = Array.from({ length: plates }, (_, each) =>
+    each === at ? own : (document.plateMachines?.[each] ?? ""),
+  );
+  const after = applyAll(document, [
+    { type: "set-plates", plates, machines },
+  ]).document;
+  // Every plate moves from its place to its place in the new size of the places.
+  const was = plateSlot(document);
+  const now = plateSlot(after);
+  const moved = was.width !== now.width || was.height !== now.height;
+  const moves = Array.from(
+    { length: moved ? plates : 0 },
+    (_, each) => each,
+  ).flatMap((each) =>
+    movedBy(
+      document,
+      plateObjects(document, each),
+      plateLeft(after, each) - plateLeft(document, each),
+      plateTop(after, each) - plateTop(document, each),
+    ),
+  );
+  const photo = document.bed?.photo;
+  const strange =
+    photo !== undefined &&
+    bedPlate(document) === at &&
+    bedDevice(plateArtboard(after, at).machine) !==
+      (photo.camera === "scan" ? "c1" : photo.camera === "board" ? "o1" : "x1");
+  const name = MACHINES.find(
+    (each) => each.id === (own || document.artboard.machine),
+  )?.name;
+  return {
+    label: name
+      ? `Make plate ${at + 1} on the ${name}`
+      : `Make plate ${at + 1} on the artboard's machine`,
+    operations: [
+      ...moves,
+      ...(strange ? [{ type: "set-bed" as const, bed: null }] : []),
+      { type: "set-plates", plates, machines },
+    ],
+  };
 }
