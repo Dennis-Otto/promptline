@@ -323,6 +323,49 @@
         <button type="button" class="viewer-choose" hidden>Use This One</button>
       </div>
     </dialog>
+    <!-- An assembly guide step by step: a step a screen, its pictures to zoom with two
+         fingers, Back and Next or a swipe, a tick per step, and what you need one tap
+         away. The screen stays on while it shows. docs/phone.md -->
+    <dialog id="guide" class="guide-sheet" aria-labelledby="guide-title">
+      <div class="guide-bar">
+        <button type="button" class="guide-close" aria-label="Close">
+          <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+        <h2 id="guide-title" class="guide-title">Assembly guide</h2>
+        <button type="button" class="guide-need-open">What you need</button>
+      </div>
+      <div class="guide-progress" role="status"></div>
+      <div class="guide-body">
+        <div class="guide-stage">
+          <img class="guide-picture" alt="" />
+        </div>
+        <div class="guide-thumbs"></div>
+        <div class="guide-step"></div>
+      </div>
+      <div class="guide-nav">
+        <button type="button" class="guide-back">
+          <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>
+          <span>Back</span>
+        </button>
+        <button type="button" class="guide-tick" aria-pressed="false">
+          <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+          <span>Done</span>
+        </button>
+        <button type="button" class="guide-next">
+          <span>Next</span>
+          <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+        </button>
+      </div>
+      <div class="guide-need" hidden>
+        <div class="guide-need-bar">
+          <h3 class="guide-need-title">What you need</h3>
+          <button type="button" class="guide-need-close" aria-label="Close">
+            <svg class="guide-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+          </button>
+        </div>
+        <div class="guide-need-list"></div>
+      </div>
+    </dialog>
     <dialog id="library" class="library-sheet">
       <form class="library-form">
         <h2 class="library-title">Recipes and templates</h2>

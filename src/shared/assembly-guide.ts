@@ -8,6 +8,7 @@
  */
 import { boxOfIds } from "./document/measure.ts";
 import type { Document, DrawObject } from "./document/model.ts";
+import { DocumentError } from "./document/model.ts";
 import { memberIds } from "./document/refs.ts";
 import { elementOf, svgNumber } from "./document/svg.ts";
 import type { Text } from "./i18n.ts";
@@ -301,4 +302,439 @@ export function guideFileName(title: string): string {
     .trim()
     .slice(0, 100);
   return `${name || "Guide"}.pdf`;
+}
+
+/**
+ * The longest texts and the most items of a guide, as make_assembly_guide takes them,
+ * which an edit keeps to as well.
+ */
+export const GUIDE_LIMITS = {
+  title: 120,
+  subtitle: 200,
+  intro: 2000,
+  time: 40,
+  tool: 120,
+  tools: 30,
+  parts: 52,
+  steps: 60,
+  text: 1500,
+  stepParts: 26,
+  pictures: 4,
+  note: 500,
+  finish: 1000,
+} as const;
+
+/**
+ * The name of a picture of a kept guide, its file in the folder of the guide: a key of
+ * its bytes and the ending of its kind, so that the same picture is the same name.
+ */
+const PICTURE_NAME = /^[0-9a-f]{24}\.(?:png|jpg)$/;
+
+/** Whether a value names a picture of a kept guide. */
+export function isGuidePicture(value: unknown): value is string {
+  return typeof value === "string" && PICTURE_NAME.test(value);
+}
+
+/** A step of a kept guide: its pictures by their names in the folder of the guide. */
+export interface GuideStepSource {
+  readonly text: string;
+  readonly parts: readonly string[];
+  readonly pictures: readonly string[];
+  readonly tip?: string | undefined;
+  readonly warning?: string | undefined;
+}
+
+/**
+ * A guide as Promptline keeps it beside its PDF, which the phone shows step by step
+ * and an edit makes anew: its texts, its parts as they were made, its pictures by
+ * their names, and the whole design for a cover without a picture.
+ */
+export interface GuideSource {
+  readonly title: string;
+  readonly subtitle?: string | undefined;
+  readonly intro?: string | undefined;
+  readonly language: "en" | "de";
+  readonly time?: string | undefined;
+  readonly difficulty?: Difficulty | undefined;
+  readonly tools: readonly string[];
+  /** The picture of the cover by its name; null for the whole design. */
+  readonly cover: string | null;
+  /** The whole design as SVG, as the guide was first made; null for an empty one. */
+  readonly design: string | null;
+  readonly parts: readonly GuidePart[];
+  readonly steps: readonly GuideStepSource[];
+  readonly finish?: string | undefined;
+}
+
+/** A text of at most `most` characters; `empty` allows none. */
+function textUpTo(
+  value: unknown,
+  most: number,
+  empty = false,
+): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= most &&
+    (empty || value.length > 0)
+  );
+}
+
+/** An optional text of at most `most` characters, as a kept guide holds it. */
+function optional(value: unknown, most: number): string | undefined | null {
+  if (value === undefined) {
+    return undefined;
+  }
+  return textUpTo(value, most) ? value : null;
+}
+
+/** A list of the items that `each` takes, at most `most` and at least `least`; null else. */
+function listOf<T>(
+  value: unknown,
+  each: (item: unknown) => T | null,
+  most: number,
+  least = 0,
+): T[] | null {
+  if (!Array.isArray(value) || value.length > most || value.length < least) {
+    return null;
+  }
+  const items = value.map(each);
+  return items.includes(null) ? null : (items as T[]);
+}
+
+function partFrom(raw: unknown): GuidePart | null {
+  const part = (raw ?? {}) as Record<string, unknown>;
+  return textUpTo(part.letter, 2) &&
+    textUpTo(part.name, 80) &&
+    Number.isSafeInteger(part.count) &&
+    (part.count as number) >= 1 &&
+    typeof part.picture === "string" &&
+    Number.isFinite(part.width) &&
+    Number.isFinite(part.height)
+    ? {
+        letter: part.letter,
+        name: part.name,
+        count: part.count as number,
+        picture: part.picture,
+        width: part.width as number,
+        height: part.height as number,
+      }
+    : null;
+}
+
+function stepFrom(raw: unknown): GuideStepSource | null {
+  const step = (raw ?? {}) as Record<string, unknown>;
+  const parts = listOf(
+    step.parts,
+    (letter) => (textUpTo(letter, 2) ? letter : null),
+    GUIDE_LIMITS.stepParts,
+  );
+  const pictures = listOf(
+    step.pictures,
+    (name) => (isGuidePicture(name) ? name : null),
+    GUIDE_LIMITS.pictures,
+  );
+  const tip = optional(step.tip, GUIDE_LIMITS.note);
+  const warning = optional(step.warning, GUIDE_LIMITS.note);
+  return textUpTo(step.text, GUIDE_LIMITS.text) &&
+    parts &&
+    pictures &&
+    tip !== null &&
+    warning !== null
+    ? {
+        text: step.text,
+        parts,
+        pictures,
+        ...(tip === undefined ? {} : { tip }),
+        ...(warning === undefined ? {} : { warning }),
+      }
+    : null;
+}
+
+/** A kept guide as its file holds it; null where it holds none, or a wrong one. */
+export function guideSourceFrom(raw: unknown): GuideSource | null {
+  const guide = (raw ?? {}) as Record<string, unknown>;
+  const texts = {
+    subtitle: optional(guide.subtitle, GUIDE_LIMITS.subtitle),
+    intro: optional(guide.intro, GUIDE_LIMITS.intro),
+    time: optional(guide.time, GUIDE_LIMITS.time),
+    finish: optional(guide.finish, GUIDE_LIMITS.finish),
+  };
+  const tools = listOf(
+    guide.tools,
+    (tool) => (textUpTo(tool, GUIDE_LIMITS.tool) ? tool : null),
+    GUIDE_LIMITS.tools,
+  );
+  const parts = listOf(guide.parts, partFrom, GUIDE_LIMITS.parts);
+  const steps = listOf(guide.steps, stepFrom, GUIDE_LIMITS.steps, 1);
+  const difficulty = guide.difficulty;
+  if (
+    !(
+      textUpTo(guide.title, GUIDE_LIMITS.title) &&
+      (guide.language === "en" || guide.language === "de") &&
+      Object.values(texts).every((value) => value !== null) &&
+      (difficulty === undefined ||
+        difficulty === "easy" ||
+        difficulty === "medium" ||
+        difficulty === "hard") &&
+      (guide.cover === null || isGuidePicture(guide.cover)) &&
+      (guide.design === null || typeof guide.design === "string") &&
+      tools &&
+      parts &&
+      steps
+    )
+  ) {
+    return null;
+  }
+  const kept = Object.fromEntries(
+    Object.entries({ ...texts, difficulty }).filter(
+      ([, value]) => value !== undefined,
+    ),
+  );
+  return {
+    title: guide.title as string,
+    language: guide.language,
+    tools,
+    cover: guide.cover as string | null,
+    design: guide.design as string | null,
+    parts,
+    steps,
+    ...kept,
+  };
+}
+
+/** A kept guide as its page shows it, each picture by the address that `url` gives its name. */
+export function guideOf(
+  source: GuideSource,
+  url: (name: string) => string,
+): Guide {
+  return {
+    title: source.title,
+    subtitle: source.subtitle,
+    intro: source.intro,
+    time: source.time,
+    difficulty: source.difficulty,
+    tools: source.tools,
+    cover:
+      source.cover !== null
+        ? { url: url(source.cover) }
+        : source.design === null
+          ? null
+          : { svg: source.design },
+    parts: source.parts,
+    steps: source.steps.map((step) => ({
+      text: step.text,
+      parts: step.parts,
+      pictures: step.pictures.map(url),
+      tip: step.tip,
+      warning: step.warning,
+    })),
+    finish: source.finish,
+  };
+}
+
+/** Why a guide can't be made: its steps counted from 1. */
+export type GuideRefusal =
+  /** Steps without a picture, as the user wants one or more in each. */
+  | { readonly kind: "bare"; readonly steps: readonly number[] }
+  /** Steps that show only pictures of other steps, as the user wants one of each step itself. */
+  | { readonly kind: "borrowed"; readonly steps: readonly number[] }
+  /** Letters of parts that the guide hasn't. */
+  | {
+      readonly kind: "letters";
+      readonly letters: readonly string[];
+      readonly known: readonly string[];
+    };
+
+/**
+ * Why the steps of a guide can't be made, as make_assembly_guide refuses them and an
+ * edit does, in this order: letters of parts that it hasn't, steps without a picture,
+ * and steps that show only pictures that other steps show too. A picture is by what
+ * it shows, such as its name in a kept guide, so the same one under two names counts
+ * once; empty where none.
+ */
+export function guideRefusals(
+  steps: readonly {
+    readonly parts: readonly string[];
+    readonly pictures: readonly string[];
+  }[],
+  letters: readonly string[],
+): GuideRefusal[] {
+  const known = new Set(letters);
+  const unknown = [
+    ...new Set(
+      steps.flatMap((step) => step.parts).filter((one) => !known.has(one)),
+    ),
+  ];
+  const bare = steps.flatMap((step, at) =>
+    step.pictures.length === 0 ? [at + 1] : [],
+  );
+  const shown = new Map<string, number>();
+  for (const picture of steps.flatMap((step) => [...new Set(step.pictures)])) {
+    shown.set(picture, (shown.get(picture) ?? 0) + 1);
+  }
+  const borrowed = steps.flatMap((step, at) =>
+    step.pictures.length === 0 ||
+    step.pictures.some((picture) => shown.get(picture) === 1)
+      ? []
+      : [at + 1],
+  );
+  return [
+    ...(unknown.length > 0
+      ? [{ kind: "letters" as const, letters: unknown, known: letters }]
+      : []),
+    ...(bare.length > 0 ? [{ kind: "bare" as const, steps: bare }] : []),
+    ...(borrowed.length > 0
+      ? [{ kind: "borrowed" as const, steps: borrowed }]
+      : []),
+  ];
+}
+
+/**
+ * A change of the steps of a guide, as edit_assembly_guide takes it: a step's words,
+ * parts, pictures, tip or caution changed (an empty tip or caution goes), a step moved
+ * to another place, one added after a step (0 for the first), or one removed. The
+ * steps count from 1, as the guide stands when the change comes.
+ */
+export interface GuideStepEdit {
+  readonly op: "change" | "move" | "add" | "remove";
+  readonly step?: number | undefined;
+  readonly to?: number | undefined;
+  readonly after?: number | undefined;
+  readonly text?: string | undefined;
+  readonly parts?: readonly string[] | undefined;
+  /** The names of the pictures of the step, all of them. */
+  readonly pictures?: readonly string[] | undefined;
+  readonly tip?: string | undefined;
+  readonly warning?: string | undefined;
+}
+
+/** A step with the tip or caution given, which an empty text takes away. */
+function noted(
+  step: GuideStepSource,
+  key: "tip" | "warning",
+  value: string | undefined,
+): GuideStepSource {
+  if (value === undefined) {
+    return step;
+  }
+  const { [key]: _gone, ...rest } = step;
+  return value === "" ? rest : { ...rest, [key]: value };
+}
+
+/** A step changed as `edit` says, its words, parts and pictures where given. */
+function changedStep(
+  step: GuideStepSource,
+  edit: GuideStepEdit,
+): GuideStepSource {
+  return noted(
+    noted(
+      {
+        ...step,
+        ...(edit.text === undefined ? {} : { text: edit.text }),
+        ...(edit.parts === undefined ? {} : { parts: edit.parts }),
+        ...(edit.pictures === undefined ? {} : { pictures: edit.pictures }),
+      },
+      "tip",
+      edit.tip,
+    ),
+    "warning",
+    edit.warning,
+  );
+}
+
+/**
+ * The steps of a guide after the changes, one after another; a DocumentError names
+ * the first change that can't be made, such as a step that isn't there.
+ */
+export function editedSteps(
+  steps: readonly GuideStepSource[],
+  edits: readonly GuideStepEdit[],
+): GuideStepSource[] {
+  return edits.reduce<GuideStepSource[]>(
+    (now, edit, at) => {
+      const which = `Change ${at + 1} (${edit.op})`;
+      const place = (value: number | undefined, name: string, least = 1) => {
+        if (
+          value === undefined ||
+          !Number.isInteger(value) ||
+          value < least ||
+          value > now.length
+        ) {
+          throw new DocumentError(
+            `${which} needs ${name} from ${least} to ${now.length}, the steps of the guide at that point; it got ${value ?? "none"}.`,
+          );
+        }
+        return value;
+      };
+      if (edit.op === "add") {
+        const after = place(edit.after, "after", 0);
+        if (!edit.text) {
+          throw new DocumentError(`${which} needs the text of the new step.`);
+        }
+        const added = changedStep(
+          { text: edit.text, parts: [], pictures: [] },
+          edit,
+        );
+        return [...now.slice(0, after), added, ...now.slice(after)];
+      }
+      const step = place(edit.step, "step") - 1;
+      if (edit.op === "remove") {
+        return now.filter((_, each) => each !== step);
+      }
+      if (edit.op === "move") {
+        const to = place(edit.to, "to") - 1;
+        const rest = now.filter((_, each) => each !== step);
+        return [
+          ...rest.slice(0, to),
+          now[step] as GuideStepSource,
+          ...rest.slice(to),
+        ];
+      }
+      if (edit.text === "") {
+        throw new DocumentError(
+          `${which} can't leave step ${step + 1} without words.`,
+        );
+      }
+      return now.map((each, index) =>
+        index === step ? changedStep(each, edit) : each,
+      );
+    },
+    [...steps],
+  );
+}
+
+/** Why an edit of a guide in the window can't be saved: as a guide is refused, or more. */
+export type GuideEditRefusal =
+  | GuideRefusal
+  /** A guide without a title. */
+  | { readonly kind: "title" }
+  /** Steps without words. */
+  | { readonly kind: "text"; readonly steps: readonly number[] }
+  /** The files of the guide or of a picture are gone, as after Promptline started again. */
+  | { readonly kind: "gone" };
+
+/**
+ * Why a guide as the editor of the window has it can't be saved, as the main process
+ * refuses it too: no title, steps without words, then as guideRefusals says. A picture
+ * is by what it shows, as there; empty where none.
+ */
+export function editRefusals(
+  title: string,
+  steps: readonly {
+    readonly text: string;
+    readonly parts: readonly string[];
+    readonly pictures: readonly string[];
+  }[],
+  letters: readonly string[],
+): GuideEditRefusal[] {
+  const wordless = steps.flatMap((step, at) =>
+    step.text.trim() ? [] : [at + 1],
+  );
+  return [
+    ...(title.trim() ? [] : [{ kind: "title" as const }]),
+    ...(wordless.length > 0
+      ? [{ kind: "text" as const, steps: wordless }]
+      : []),
+    ...guideRefusals(steps, letters),
+  ];
 }

@@ -4,10 +4,13 @@
 // the canvas. What decides is in view.ts.
 import { type Locale, plateTitle, textOf } from "../../shared/i18n.ts";
 import {
+  guideAddress,
+  guidePictureAddress,
   type PhoneActed,
   type PhoneCanvas,
   type PhoneChat,
   type PhoneExtras,
+  type PhoneGuide,
   type PhoneMedia,
   type PhoneShortcut,
   type PhoneState,
@@ -26,6 +29,17 @@ import { parseGif } from "../gif-player.ts";
 import { gifTempo, shownStill } from "../gif-tempo/index.ts";
 import { openPad, type PadGround, type SketchPad } from "../sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "../sketch-sheet.ts";
+import {
+  type GuideProgress,
+  needHtml,
+  progressFrom,
+  progressHtml,
+  progressKey,
+  stepHtml,
+  steppedTo,
+  thumbsHtml,
+  tickedHere,
+} from "./guide.ts";
 import { phoneLiveView } from "./live/index.ts";
 import { handoverCodeOf } from "./live/safari.ts";
 import {
@@ -66,7 +80,7 @@ import {
   viewBoxOf,
   zoomView,
 } from "./view.ts";
-import { type Point, type Size, ZoomGesture } from "./zoom.ts";
+import { type Point, type Size, swipeDirection, ZoomGesture } from "./zoom.ts";
 
 const $ = <T extends Element>(selector: string) =>
   document.querySelector(selector) as T;
@@ -165,6 +179,8 @@ function localize() {
     [".media-close", "phone.close"],
     ['.viewer-step[data-step="-1"]', "chat.slidePrevious"],
     ['.viewer-step[data-step="1"]', "chat.slideNext"],
+    [".guide-close", "phone.close"],
+    [".guide-need-close", "phone.close"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
@@ -179,10 +195,15 @@ function localize() {
     [".viewer-find", "chat.showInChat"],
     [".viewer-draw", "chat.drawOn"],
     [".viewer-save span", "chat.download"],
+    [".guide-need-open", "guide.need"],
+    [".guide-need-title", "guide.need"],
+    [".guide-back span", "guide.back"],
+    [".guide-tick span", "guide.ticked"],
   ] as const) {
     $<HTMLElement>(selector).textContent = text(key);
   }
   showMedia(true);
+  showGuide();
   $<HTMLElement>(".turn-bar .before").title = text("chat.beforeHint");
   showTurn();
   input.placeholder = text("phone.prompt");
@@ -1145,6 +1166,266 @@ mediaList.addEventListener("click", (event) => {
   };
   showViewed();
   viewer.showModal();
+});
+
+// An assembly guide step by step, from the button of its card in the chat or in
+// Pictures and PDFs: a step a screen, which Back and Next or a swipe go through, its
+// pictures large to zoom with two fingers, as the viewer does, a tick per step, and
+// what you need one tap away. Where the user is and the ticks stay on the phone for
+// each version of a guide, which opens there again; the screen stays on meanwhile,
+// where the browser can keep it on. docs/phone.md
+const guideSheet = $<HTMLDialogElement>("#guide");
+const guideStage = $<HTMLElement>(".guide-stage");
+const guidePicture = $<HTMLImageElement>(".guide-picture");
+const guideNeed = $<HTMLElement>(".guide-need");
+/** The guide shown, the key of its PDF, where the user is, and which picture of the step shows large. */
+let guide: {
+  readonly key: string;
+  readonly shown: PhoneGuide;
+  progress: GuideProgress;
+  picture: number;
+} | null = null;
+/** The lock that keeps the screen on while a guide shows, where the browser gave one. */
+let awake: WakeLockSentinel | null = null;
+async function keepAwake() {
+  if (
+    !(guideSheet.open && "wakeLock" in navigator) ||
+    document.visibilityState !== "visible" ||
+    (awake && !awake.released)
+  ) {
+    return;
+  }
+  try {
+    awake = await navigator.wakeLock.request("screen");
+  } catch {
+    // The browser keeps the screen on for no page now, such as with the battery low.
+    awake = null;
+  }
+}
+function letSleep() {
+  void awake?.release().catch(() => {});
+  awake = null;
+}
+document.addEventListener("visibilitychange", () => void keepAwake());
+function showGuide() {
+  if (!guide) {
+    return;
+  }
+  const { key, shown, progress } = guide;
+  const steps = shown.steps.length;
+  const step = shown.steps[progress.at];
+  const pictures = step?.pictures ?? [];
+  guide.picture = Math.min(guide.picture, Math.max(0, pictures.length - 1));
+  const name = pictures[guide.picture];
+  $<HTMLElement>(".guide-title").textContent = shown.title;
+  $<HTMLElement>(".guide-progress").innerHTML = progressHtml(
+    progress,
+    steps,
+    text,
+  );
+  if (name && guidePicture.dataset.name !== `${key}/${name}`) {
+    zoomGuide.reset();
+    guidePicture.src = guidePictureAddress(key, name);
+    guidePicture.dataset.name = `${key}/${name}`;
+  }
+  guidePicture.alt = text("guide.picture", {
+    number: guide.picture + 1,
+    count: pictures.length,
+  });
+  $<HTMLElement>(".guide-thumbs").innerHTML = thumbsHtml(
+    shown,
+    key,
+    progress.at,
+    guide.picture,
+    text,
+  );
+  $<HTMLElement>(".guide-step").innerHTML = stepHtml(
+    shown,
+    key,
+    progress.at,
+    text,
+  );
+  guideSheet.dataset.step = String(progress.at + 1);
+  const ticked = progress.ticks.includes(progress.at);
+  const tick = $<HTMLButtonElement>(".guide-tick");
+  tick.setAttribute("aria-pressed", String(ticked));
+  $<HTMLButtonElement>(".guide-back").disabled = progress.at === 0;
+  const last = progress.at === steps - 1;
+  $<HTMLElement>(".guide-next span").textContent = text(
+    last ? "guide.finish" : "guide.next",
+  );
+  $<HTMLElement>(".guide-need-list").innerHTML = needHtml(shown, key, text);
+}
+/** The progress of the guide shown, kept on the phone and shown. */
+function guideMoved(progress: GuideProgress) {
+  if (!guide) {
+    return;
+  }
+  if (progress.at !== guide.progress.at) {
+    guide.picture = 0;
+    $<HTMLElement>(".guide-body").scrollTop = 0;
+  }
+  guide.progress = progress;
+  try {
+    localStorage.setItem(progressKey(guide.key), JSON.stringify(progress));
+  } catch {
+    // A phone that keeps nothing, such as in private browsing, still shows the guide.
+  }
+  showGuide();
+}
+function guideStep(direction: 1 | -1) {
+  if (!guide) {
+    return;
+  }
+  if (direction === 1 && guide.progress.at === guide.shown.steps.length - 1) {
+    guideSheet.close();
+    return;
+  }
+  guideMoved(steppedTo(guide.progress, direction, guide.shown.steps.length));
+}
+async function openGuide(key: string) {
+  let shown: PhoneGuide;
+  try {
+    const answer = await fetch(guideAddress(key));
+    if (!answer.ok) {
+      throw new Error(`${answer.status}`);
+    }
+    shown = (await answer.json()) as PhoneGuide;
+  } catch {
+    toast(text("guide.gone"));
+    return;
+  }
+  let kept: string | null = null;
+  try {
+    kept = localStorage.getItem(progressKey(key));
+  } catch {
+    // Without a store of its own, the guide starts at its first step.
+  }
+  guide = {
+    key,
+    shown,
+    progress: progressFrom(kept, shown.steps.length),
+    picture: 0,
+  };
+  guidePicture.removeAttribute("data-name");
+  guideNeed.hidden = true;
+  showGuide();
+  guideSheet.showModal();
+  void keepAwake();
+}
+for (const list of [messages, mediaList]) {
+  list.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLElement>(
+      ".download-steps",
+    );
+    if (button?.dataset.guide) {
+      void openGuide(button.dataset.guide);
+    }
+  });
+}
+$<HTMLButtonElement>(".guide-close").addEventListener("click", () =>
+  guideSheet.close(),
+);
+guideSheet.addEventListener("close", () => {
+  letSleep();
+  zoomGuide.reset();
+});
+$<HTMLButtonElement>(".guide-back").addEventListener("click", () =>
+  guideStep(-1),
+);
+$<HTMLButtonElement>(".guide-next").addEventListener("click", () =>
+  guideStep(1),
+);
+$<HTMLButtonElement>(".guide-tick").addEventListener("click", () => {
+  if (guide) {
+    guideMoved(tickedHere(guide.progress));
+  }
+});
+$<HTMLElement>(".guide-thumbs").addEventListener("click", (event) => {
+  const thumb = (event.target as Element).closest<HTMLElement>(
+    "[data-picture]",
+  );
+  if (guide && thumb) {
+    guide.picture = Number(thumb.dataset.picture);
+    showGuide();
+  }
+});
+$<HTMLButtonElement>(".guide-need-open").addEventListener("click", () => {
+  guideNeed.hidden = false;
+});
+$<HTMLButtonElement>(".guide-need-close").addEventListener("click", () => {
+  guideNeed.hidden = true;
+});
+// The picture of the step zooms as the viewer's does; unzoomed, a swipe on it goes
+// to the next step or back, as one on the words under it does.
+const zoomGuide = new ZoomGesture({
+  stage: () => ({
+    width: guideStage.clientWidth,
+    height: guideStage.clientHeight,
+  }),
+  picture: () => ({
+    width: guidePicture.naturalWidth,
+    height: guidePicture.naturalHeight,
+  }),
+  show: (zoom) => {
+    guideStage.style.setProperty("--zoom", String(zoom.scale));
+    guideStage.style.setProperty("--zoom-x", `${zoom.x}px`);
+    guideStage.style.setProperty("--zoom-y", `${zoom.y}px`);
+    guideStage.classList.toggle("zoomed", zoom.scale > 1);
+  },
+  step: guideStep,
+  now: () => performance.now(),
+});
+function onGuideStage(event: PointerEvent | WheelEvent): Point {
+  const box = guideStage.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+guideStage.addEventListener("pointerdown", (event) =>
+  zoomGuide.down(event.pointerId, onGuideStage(event)),
+);
+window.addEventListener("pointermove", (event) => {
+  if (zoomGuide.active) {
+    zoomGuide.move(event.pointerId, onGuideStage(event));
+  }
+});
+window.addEventListener("pointerup", (event) =>
+  zoomGuide.up(event.pointerId, onGuideStage(event)),
+);
+window.addEventListener("pointercancel", (event) =>
+  zoomGuide.cancel(event.pointerId),
+);
+guideStage.addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    zoomGuide.wheel(
+      event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1),
+      onGuideStage(event),
+    );
+  },
+  { passive: false },
+);
+guideStage.addEventListener("dragstart", (event) => event.preventDefault());
+guideSheet.addEventListener("gesturestart", (event) => event.preventDefault());
+window.addEventListener("resize", () => zoomGuide.fit());
+// A swipe across the words of a step goes to the next one or back, as on its picture.
+const guideWords = $<HTMLElement>(".guide-step");
+let swipeFrom: Point | null = null;
+guideWords.addEventListener("pointerdown", (event) => {
+  swipeFrom = { x: event.clientX, y: event.clientY };
+});
+guideWords.addEventListener("pointerup", (event) => {
+  const from = swipeFrom;
+  swipeFrom = null;
+  const direction = from
+    ? swipeDirection(from, { x: event.clientX, y: event.clientY })
+    : 0;
+  if (direction !== 0) {
+    guideStep(direction);
+  }
+});
+guideWords.addEventListener("pointercancel", () => {
+  swipeFrom = null;
 });
 
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.

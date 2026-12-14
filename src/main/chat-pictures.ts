@@ -110,6 +110,11 @@ export class ChatPictures {
     this.#files.set(key, file);
   }
 
+  /** The file of a picture sent with a message by its key, while the app has it. */
+  file(key: string): string | undefined {
+    return this.#files.get(key);
+  }
+
   /**
    * A picture of the chat by its key, whole or small; null for a key that the chat
    * doesn't show. A picture of a slideshow whose file is gone comes as its preview.

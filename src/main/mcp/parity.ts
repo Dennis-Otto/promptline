@@ -469,6 +469,9 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:order-sheet": ORDER,
   "sheet:series-sheet": ["make_series"],
   "sheet:box-sheet": ["add_finger_box", "update_box"],
+  // The editor of a guide, and the swap of a picture of one of its steps.
+  "sheet:guide-editor": ["edit_assembly_guide"],
+  "click:data-swap": ["edit_assembly_guide"],
   "sheet:topper-sheet": ["add_cake_topper", "update_cake_topper"],
 
   // The fields of the inspector.

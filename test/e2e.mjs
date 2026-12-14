@@ -374,7 +374,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -10963,6 +10963,7 @@ async function phoneGuideSteps(page, app) {
         got.forged === 404,
       `The guide came to the phone as ${JSON.stringify(got)}.`,
     );
+    await guideOnPhoneSteps(phone, card);
   } finally {
     await phone.close();
   }
@@ -10974,6 +10975,279 @@ async function phoneGuideSteps(page, app) {
   );
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * The guide step by step on the phone, from the button of its card: a step a screen
+ * with its picture, its parts and its tip or caution; Next, Back and a swipe on the
+ * picture; a tick; what you need one tap away; closed and opened again, it resumes
+ * where the user was, with the tick; Next on the last step closes it.
+ */
+async function guideOnPhoneSteps(phone, card) {
+  const steps = card.locator(".download-steps");
+  await steps.click();
+  await phone.waitForSelector('#guide[open][data-step="1"]', {
+    timeout: 10_000,
+  });
+  await phone.waitForFunction(
+    () => {
+      const picture = document.querySelector("#guide .guide-picture");
+      return picture?.complete && picture.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const shownStep = () =>
+    phone.evaluate(() => {
+      const sheet = document.querySelector("#guide");
+      return {
+        step: sheet.dataset.step,
+        count: sheet.querySelector(".guide-count")?.textContent,
+        marks: [...sheet.querySelectorAll(".guide-mark")].map((mark) =>
+          [...mark.classList].filter((name) => name !== "guide-mark").join(" "),
+        ),
+        parts: [...sheet.querySelectorAll(".guide-uses .guide-letter")].map(
+          (letter) => letter.textContent,
+        ),
+        tip: sheet.querySelector(".guide-note.tip span")?.textContent,
+        warning: sheet.querySelector(".guide-note.warning span")?.textContent,
+        back: sheet.querySelector(".guide-back").disabled,
+        tick: sheet.querySelector(".guide-tick").getAttribute("aria-pressed"),
+        title: sheet.querySelector(".guide-title")?.textContent,
+      };
+    });
+  const first = await shownStep();
+  expect(
+    first.title === "Kugel" &&
+      /1\D+2/.test(first.count ?? "") &&
+      first.marks.join("|") === "here|" &&
+      first.parts.join() === "A" &&
+      first.tip === "Glatte Seite oben." &&
+      first.back &&
+      first.tick === "false",
+    `The phone shows the first step as ${JSON.stringify(first)}.`,
+  );
+  await phone.click("#guide .guide-next");
+  await phone.waitForSelector('#guide[data-step="2"]');
+  const second = await shownStep();
+  expect(
+    second.warning === "Nicht zu fest ziehen." && !second.back,
+    `The phone shows the second step as ${JSON.stringify(second)}.`,
+  );
+  await phone.click("#guide .guide-back");
+  await phone.waitForSelector('#guide[data-step="1"]');
+  await phone.click("#guide .guide-tick");
+  await phone.waitForSelector('#guide .guide-tick[aria-pressed="true"]');
+  // A swipe to the left on the picture goes on, as a finger does.
+  const stage = await phone.locator("#guide .guide-stage").boundingBox();
+  const middle = {
+    x: stage.x + stage.width / 2,
+    y: stage.y + stage.height / 2,
+  };
+  await phone.mouse.move(middle.x + 90, middle.y);
+  await phone.mouse.down();
+  await phone.mouse.move(middle.x - 90, middle.y, { steps: 6 });
+  await phone.mouse.up();
+  await phone.waitForSelector('#guide[data-step="2"]', { timeout: 5_000 });
+  // What you need, one tap away: the parts with their outlines.
+  await phone.click("#guide .guide-need-open");
+  await phone.waitForSelector(
+    "#guide .guide-need:not([hidden]) .guide-need-part",
+  );
+  await phone.waitForFunction(
+    () => {
+      const outline = document.querySelector("#guide .guide-need-outline");
+      return outline?.complete && outline.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const need = await phone.evaluate(() => ({
+    parts: document.querySelectorAll("#guide .guide-need-part").length,
+    tools: [...document.querySelectorAll("#guide .guide-tools li")].map(
+      (tool) => tool.textContent,
+    ),
+  }));
+  expect(
+    need.parts >= 1 && need.tools.join() === "Faden",
+    `What you need on the phone shows ${JSON.stringify(need)}.`,
+  );
+  await phone.click("#guide .guide-need-close");
+  await phone.click("#guide .guide-close");
+  await phone.waitForSelector("#guide:not([open])", { state: "attached" });
+  // Opened again, it resumes at the step where the user was, the tick kept.
+  await steps.click();
+  await phone.waitForSelector('#guide[open][data-step="2"]', {
+    timeout: 10_000,
+  });
+  const resumed = await shownStep();
+  expect(
+    resumed.marks.join("|") === "ticked|here" && /2\D+2/.test(resumed.count),
+    `The guide opened again at ${JSON.stringify(resumed)}.`,
+  );
+  await phone.click("#guide .guide-next");
+  await phone.waitForSelector("#guide:not([open])", { state: "attached" });
+}
+
+/**
+ * The user edits a guide by hand in the window: a step without a picture of its own
+ * is refused with why, and the sheet stays; then the words of a step, a picture of the
+ * chat added to it and the steps dragged into another order, saved as a new version.
+ * The agent edits one too, with edit_assembly_guide.
+ */
+async function guideEditSteps(page, call, guide) {
+  const versions = () =>
+    page.evaluate(
+      () =>
+        [...document.querySelectorAll("#messages > .message.download")].filter(
+          (card) =>
+            card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+        ).length,
+    );
+  const before = await versions();
+  const edited = await call("edit_assembly_guide", {
+    guide: guide.file,
+    steps: [
+      { op: "change", step: 2, tip: "Langsam ziehen." },
+      { op: "move", step: 2, to: 1 },
+    ],
+  });
+  expect(
+    edited.from === guide.file &&
+      edited.steps === 2 &&
+      edited.file.endsWith("Kugel.pdf") &&
+      edited.file !== guide.file,
+    `edit_assembly_guide made ${JSON.stringify(edited)}.`,
+  );
+  await page.waitForFunction(
+    (count) =>
+      [...document.querySelectorAll("#messages > .message.download")].filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      ).length > count,
+    before,
+    { timeout: 10_000 },
+  );
+  const byAgent = await page.evaluate(
+    (file) => window.app.guideRead(file),
+    edited.file,
+  );
+  expect(
+    byAgent?.source.steps[0]?.text === "Fädle den Faden ein." &&
+      byAgent.source.steps[0].tip === "Langsam ziehen." &&
+      byAgent.source.steps[1]?.text === "Leg Teil A vor dich.",
+    `The guide that the agent edited holds ${JSON.stringify(byAgent?.source.steps)}.`,
+  );
+  const openEditor = async (file) => {
+    await page.evaluate((file) => {
+      for (const button of document.querySelectorAll(
+        "#messages .download-edit",
+      )) {
+        button.toggleAttribute("data-e2e-edit", button.dataset.file === file);
+      }
+    }, file);
+    await page.click("#messages .download-edit[data-e2e-edit]");
+    await page.waitForSelector('#guide-editor[open][data-steps="2"]', {
+      timeout: 10_000,
+    });
+  };
+  const step = (n) => `#guide-editor .guide-edit-step:nth-child(${n})`;
+  // The second step with the photo of the first in place of its own is refused.
+  await openEditor(guide.file);
+  await page.click(`${step(2)} .guide-edit-swap`);
+  const choices = await page.evaluate(() => window.app.guidePictures());
+  const at = (name) =>
+    choices.findIndex((choice) => choice.file.endsWith(name));
+  expect(
+    at("Kugel-Foto.png") >= 0 && at("Kugel-Haken.png") >= 0,
+    `The editor offers ${JSON.stringify(choices.map((choice) => choice.file))}.`,
+  );
+  await page.click(
+    `#guide-editor .guide-picker:not([hidden]) .guide-pick[data-pick="${at("Kugel-Foto.png")}"]`,
+  );
+  await page.waitForSelector("#guide-editor .guide-picker[hidden]", {
+    state: "attached",
+  });
+  await page.click("#guide-editor .guide-edit-save");
+  await page.waitForSelector("#guide-editor .guide-edit-refused:not([hidden])");
+  const refusal = {
+    said: await page.textContent("#guide-editor .guide-edit-refused"),
+    open: await page.evaluate(
+      () => document.querySelector("#guide-editor").open,
+    ),
+    versions: await versions(),
+  };
+  expect(
+    /\b1, 2\b/.test(refusal.said ?? "") &&
+      refusal.open &&
+      refusal.versions === before + 1,
+    `A step without a picture of its own was answered with ${JSON.stringify(refusal)}.`,
+  );
+  await page.click("#guide-editor .guide-edit-cancel");
+  await page.waitForSelector("#guide-editor", { state: "hidden" });
+  // The words, a new picture of the chat, the order; saved as a new version.
+  await openEditor(guide.file);
+  await page.fill(
+    `${step(1)} textarea[name="text"]`,
+    "Leg Teil A flach vor dich.",
+  );
+  await page.click(`${step(1)} .guide-edit-add-picture`);
+  await page.click(
+    `#guide-editor .guide-picker:not([hidden]) .guide-pick[data-pick="${at("Kugel-Haken.png")}"]`,
+  );
+  await page.waitForSelector(`${step(1)} .guide-edit-picture:nth-child(2)`);
+  const handle = await page
+    .locator(`${step(2)} .guide-edit-handle`)
+    .boundingBox();
+  const top = await page.locator(step(1)).boundingBox();
+  await page.mouse.move(
+    handle.x + handle.width / 2,
+    handle.y + handle.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, top.y + 4, { steps: 8 });
+  await page.mouse.up();
+  const order = await page.$$eval(
+    '#guide-editor textarea[name="text"]',
+    (fields) => fields.map((field) => field.value),
+  );
+  expect(
+    order.join("|") === "Fädle den Faden ein.|Leg Teil A flach vor dich.",
+    `Dragged, the steps of the editor read ${JSON.stringify(order)}.`,
+  );
+  await page.click("#guide-editor .guide-edit-save");
+  await page.waitForSelector("#guide-editor", {
+    state: "hidden",
+    timeout: 10_000,
+  });
+  await page.waitForFunction(
+    (count) =>
+      [...document.querySelectorAll("#messages > .message.download")].filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      ).length > count,
+    before + 1,
+    { timeout: 10_000 },
+  );
+  const newest = await page.evaluate(
+    () =>
+      [...document.querySelectorAll("#messages .download-edit")].at(-1)?.dataset
+        .file,
+  );
+  const saved = await page.evaluate(
+    (file) => window.app.guideRead(file),
+    newest,
+  );
+  expect(
+    newest !== guide.file &&
+      newest !== edited.file &&
+      saved?.source.title === "Kugel" &&
+      saved.source.steps.map((each) => each.text).join("|") ===
+        "Fädle den Faden ein.|Leg Teil A flach vor dich." &&
+      saved.source.steps[1]?.pictures.length === 2 &&
+      saved.source.steps[1]?.tip === "Glatte Seite oben.",
+    `The guide edited by hand holds ${JSON.stringify(saved?.source.steps)}.`,
+  );
 }
 
 /** A PNG of noise, which packs as badly as a photo does, from a seed. */
@@ -12310,6 +12584,11 @@ async function sizesSteps(page, app) {
       mimeType: "image/png",
       buffer: noisePng(64, 48, 8),
     },
+    {
+      name: "Kugel-Haken.png",
+      mimeType: "image/png",
+      buffer: noisePng(64, 48, 9),
+    },
   ]);
   await page.click('[data-panel="chat"]');
   const sentBefore = await page.$$eval(
@@ -12549,6 +12828,7 @@ async function sizesSteps(page, app) {
       dated.at(-1).made >= dated.at(-2).made,
     `The cards of the guides read ${JSON.stringify(dated)}.`,
   );
+  await guideEditSteps(page, call, guide);
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>
