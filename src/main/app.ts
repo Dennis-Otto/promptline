@@ -1093,7 +1093,6 @@ export function startApp(
       if (nesting.drawing && nesting.drawing !== document) {
         nesting.cancel();
       }
-      showTurns();
       // A photo or a scan new to the drawing shows itself, where the toggle hid the
       // last: one that a step took, or that undo brought back; another tab and a
       // project opened, which has no steps yet, only look.
@@ -1119,6 +1118,9 @@ export function startApp(
           window.setRepresentedFilename(project.file ?? "");
         }
       }
+      // The rows of the answers after the drawing, which the page waits for first: a
+      // message before it would hold it back behind the answer to the page's step.
+      showTurns();
       // A project opened or saved goes to the top of Open Recent.
       if (project?.file && project.file !== recent[0]) {
         remember(withRecent(recent, project.file, platform));
