@@ -138,11 +138,6 @@ export interface AppApi {
   depthModel(): Promise<Uint8Array | null>;
   /** The bytes of the model that makes pictures sharp, for the worker; null where it isn't there. */
   upscaleModel(): Promise<Uint8Array | null>;
-  /** Makes a picture larger and sharp, as one step; what came, or null where nothing. */
-  upscalePicture(
-    id: string,
-    factor?: number,
-  ): Promise<{ id: string; factor: number; method: string } | null>;
   /** Keeps a picture at 500 pixels per inch of its size from now on, as one step; whether it did. */
   picturePpi(id: string): Promise<boolean>;
   /**

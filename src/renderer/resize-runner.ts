@@ -2,12 +2,16 @@
  * Pictures made another size and encoded off the page: a worker of its own makes the
  * pixels of a picture at 500 pixels per inch by Lanczos and encodes them, a JPEG where
  * every pixel is opaque and a PNG where not, so that the window keeps answering for
- * the seconds that a large picture takes. The worker gives its memory back a while
- * after the last picture.
+ * the seconds that a large picture takes. The same worker decodes a large picture for
+ * the canvas, whole and as a small copy, which took the page more than half a second
+ * for one of 300 × 300 mm at 500 PPI. The worker gives its memory back a while after
+ * the last picture.
  */
+
 import type { Resize } from "../shared/document/ppi.ts";
 import { lanczosResized, unsharp } from "../shared/document/sharp-upscale.ts";
 import type { Pixels } from "../shared/png.ts";
+import type { LargePixels } from "./canvas/picture-cache.ts";
 
 /** A message to the worker: pixels to make another size, or to encode. */
 export type ResizeMessage =
@@ -19,7 +23,15 @@ export type ResizeMessage =
       readonly height: number;
       readonly sharpen: boolean;
     }
-  | { readonly type: "encode"; readonly id: number; readonly pixels: Pixels };
+  | { readonly type: "encode"; readonly id: number; readonly pixels: Pixels }
+  | {
+      readonly type: "decode";
+      readonly id: number;
+      /** The picture as a data URL. */
+      readonly src: string;
+      /** The longer side of its small copy, in pixels. */
+      readonly small: number;
+    };
 
 /** A picture encoded: its bytes and their type. */
 export interface Encoded {
@@ -27,23 +39,73 @@ export interface Encoded {
   readonly type: "image/jpeg" | "image/png";
 }
 
-/** The worker's answer: the pixels, the picture encoded, or why there is none. */
+/** The worker's answer: the pixels, the picture encoded or decoded, or why there is none. */
 export type ResizeReply =
   | { readonly id: number; readonly pixels: Pixels }
   | { readonly id: number; readonly encoded: Encoded }
+  | { readonly id: number; readonly decoded: LargePixels }
   | { readonly id: number; readonly error: string };
 
 /** How the worker encodes pixels, by the canvas of the worker. */
 export type Encode = (pixels: Pixels) => Promise<Encoded>;
 
+/**
+ * How the worker decodes a picture, by the browser: its bytes of a type into its
+ * pixels, whole and as a copy whose longer side is `side` pixels at most (smallSize).
+ */
+export type Decode = (
+  bytes: Uint8Array,
+  type: string,
+  side: number,
+) => Promise<LargePixels>;
+
+/** The size of the small copy of a picture, its longer side at most `side` pixels. */
+export function smallSize(
+  width: number,
+  height: number,
+  side: number,
+): { width: number; height: number } {
+  const scale = Math.min(1, side / Math.max(width, height));
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+/** The type and the bytes of a picture as a data URL in base64. */
+function bytesOfSrc(src: string): { type: string; bytes: Uint8Array } {
+  const comma = src.indexOf(",");
+  const type = /^data:([^;,]+)/.exec(src)?.[1];
+  if (comma < 0 || !type) {
+    throw new Error("The picture is no data URL");
+  }
+  return {
+    type,
+    bytes: Uint8Array.from(atob(src.slice(comma + 1)), (character) =>
+      character.charCodeAt(0),
+    ),
+  };
+}
+
 /** The worker's answer to a message: Lanczos, a little sharper where asked, or the encoding. */
 export async function answerResize(
   message: ResizeMessage,
   encode: Encode,
+  decode?: Decode,
 ): Promise<ResizeReply> {
   try {
     if (message.type === "encode") {
       return { id: message.id, encoded: await encode(message.pixels) };
+    }
+    if (message.type === "decode") {
+      if (!decode) {
+        throw new Error("This worker decodes no pictures");
+      }
+      const { type, bytes } = bytesOfSrc(message.src);
+      return {
+        id: message.id,
+        decoded: await decode(bytes, type, message.small),
+      };
     }
     const made = lanczosResized(message.pixels, message.width, message.height);
     return { id: message.id, pixels: message.sharpen ? unsharp(made) : made };
@@ -71,6 +133,11 @@ export interface Resizer {
   readonly resize: Resize;
   /** The pixels encoded, or null where the worker failed. */
   encode(pixels: Pixels): Promise<Encoded | null>;
+  /**
+   * The pixels of a picture of a data URL, whole and as a copy whose longer side is
+   * `side` pixels at most, or null where the worker failed.
+   */
+  decode(src: string, side: number): Promise<LargePixels | null>;
 }
 
 /**
@@ -139,9 +206,10 @@ export function resizeRunner(
     return new Promise((resolve) => {
       waiting.set(id, resolve);
       // The pixels move to the worker, not copied.
-      running.postMessage({ ...message, id } as ResizeMessage, [
-        message.pixels.rgba.buffer as ArrayBuffer,
-      ]);
+      running.postMessage(
+        { ...message, id } as ResizeMessage,
+        "pixels" in message ? [message.pixels.rgba.buffer as ArrayBuffer] : [],
+      );
     });
   };
   return {
@@ -161,6 +229,10 @@ export function resizeRunner(
     async encode(pixels) {
       const reply = await ask({ type: "encode", pixels });
       return reply && "encoded" in reply ? reply.encoded : null;
+    },
+    async decode(src, side) {
+      const reply = await ask({ type: "decode", src, small: side });
+      return reply && "decoded" in reply ? reply.decoded : null;
     },
   };
 }
