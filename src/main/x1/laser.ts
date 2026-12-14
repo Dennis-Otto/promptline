@@ -384,7 +384,7 @@ export type Measured =
     }
   /** No piece of material was found that the red dot reaches. */
   | { readonly result: "no-piece" }
-  /** The user didn't let the head move. */
+  /** The head didn't move: the user didn't let it, or the height given still holds. */
   | { readonly result: "declined"; readonly at: Point }
   | {
       readonly result: "failed";
@@ -1186,13 +1186,15 @@ export class Laser {
    * dot at the point `aim` where it lies well on a piece, else at the middle of the
    * largest piece, else at the point deepest inside it (measurePoint), once `ask` lets
    * the head move, and the same photo made straight again at the height that the dot
-   * found, without a second shot. Where no piece is found, the head may not move,
-   * or the dot fails, the photo stays straight at the height given, else for the
-   * thickness, and the answer says why. The head goes home as after any measurement.
+   * found, without a second shot. `ask` sees the photo first, straight at the height
+   * given, so that it can keep the head still where that height still holds. Where no
+   * piece is found, the head may not move, or the dot fails, the photo stays straight
+   * at the height given, else for the thickness, and the answer says why. The head goes
+   * home as after any measurement.
    */
   captureMeasured(
     thickness: number,
-    ask: () => Promise<boolean>,
+    ask: (first: Capture) => Promise<boolean>,
     height?: number,
     aim: Point | null = null,
   ): Promise<MeasuredCapture> {
@@ -1204,7 +1206,7 @@ export class Laser {
         if (!at) {
           return { ...first.capture, measured: { result: "no-piece" } };
         }
-        if (!(await ask())) {
+        if (!(await ask(first.capture))) {
           return { ...first.capture, measured: { result: "declined", at } };
         }
         let measured: number;

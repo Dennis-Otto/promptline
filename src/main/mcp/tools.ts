@@ -51,11 +51,13 @@ import {
 import {
   BED_CAMERAS,
   BED_SHOWN,
+  type Bed,
   type BedCamera,
   type BedPhoto,
   type Point as BedPoint,
   type BedShape,
   type BedView,
+  bedChange,
   bedFound,
   bedOnPlate,
   MAX_HEIGHTS,
@@ -65,6 +67,7 @@ import {
   PHOTO_MEASURE_LABEL,
   photographedBed,
   photoRemoval,
+  SAME_BED_MM,
   zoneArea,
 } from "../../shared/document/bed.ts";
 import {
@@ -1370,6 +1373,35 @@ function measuredText(measured: MeasuredCapture["measured"]): string {
   }
 }
 
+/**
+ * Why the heights that the red dot measured for a bed may not hold for a new photo of
+ * the overview camera, in words for the agent; null where they still hold: measured
+ * with a photo of the same material, by the document's material and the thickness
+ * asked for, a thickness asked for now only where one is, and on the same bed, its
+ * pieces as many and each where it lay (bedChange).
+ */
+function heightsChange(
+  bed: Bed | undefined,
+  material: string | null,
+  thickness: number | null,
+  pieces: Capture["pieces"],
+): string | null {
+  const on = bed?.measuredOn;
+  if (!on || on.height !== meanHeight(bed?.heights)) {
+    return "nothing says which material and bed it was measured on";
+  }
+  if (on.material !== material) {
+    return `the document's material is ${material ?? "none"} now, ${on.material ?? "none"} when it was measured`;
+  }
+  if (thickness !== null && thickness !== on.thickness) {
+    return `the thickness given is ${thickness} mm now, ${on.thickness === null ? "none" : `${on.thickness} mm`} when it was measured`;
+  }
+  return bedChange(
+    on.pieces,
+    pieces.map(({ box }) => box),
+  );
+}
+
 /** The thickness given, or that of a material of the library; a DocumentError without either. */
 function thicknessOf(
   thickness: number | undefined,
@@ -1840,10 +1872,11 @@ export interface BedLaser {
   /**
    * A photo with the height of its material, measured once `ask` lets the head move:
    * at the point aimed at, in mm on the plate, where it lies well on the material.
+   * `ask` sees the photo first, straight at the height given.
    */
   captureMeasured(
     thickness: number,
-    ask: () => Promise<boolean>,
+    ask: (first: Capture) => Promise<boolean>,
     height?: number,
     aim?: BedPoint | null,
   ): Promise<MeasuredCapture>;
@@ -7463,7 +7496,7 @@ export const TOOLS: readonly Tool[] = [
     name: "capture_bed",
     title: "Photograph the bed of the X1",
     description:
-      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece, so a new photo that the user asks for always lies at the true height. All under the plate that the window shows (show_plate chooses it), whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
+      "Takes a photo of the bed of the user's xTool X1, by its overview camera (far) or by the close camera beside the laser head (near), its fill light on for the moment; makes it straight onto the artboard in mm at the heights that the red dot measured for the document (measure_height), else for material of the thickness given; finds the material on it piece by piece, two coasters as two, never the frame of the bed, and the zone where objects belong, 3 mm clear of its edges, holes and burns; finds the holders apart, such as clamps, weights or magnets at the edge of a piece or on it, which are no material; and puts all under the drawing as one step, which nest_objects then fills. With the overview camera it also measures the height of the material with the red dot, unless measure is false: at the middle of the design on the plate shown where that lies on the material, else at the middle of the largest piece, so a new photo that the user asks for always lies at the true height. A height that it measured before still holds, and nothing is measured, nobody asked and no head moved, while the material is the same, the document's and the thickness asked for, and the bed too: the photo, taken first at that height, shows as many pieces as the photo that it was measured with, each where it lay within 2 mm; measure true measures all the same. The answer says which, and why. All under the plate that the window shows (show_plate chooses it), whose material it is, where the drawing has several (set_bed_photo lays it under another). Returns the photo, the pieces of material found in the order that a reader goes (box in mm, area in mm², grey from 0 dark to 255 light, holes), the holders the same way, the zone, and what the largest piece looks like it is made of: a material preset with its certainty from 0 to 1, guessed from its colour and texture. That is a suggestion only: look at the photo yourself, and ask the user before set_material takes it. Clear or see-through acrylic shows the honeycomb through it and isn't found: then ask the user where it lies and set it with set_material_zone. The user pairs the X1 in the window first.",
     input: {
       camera: z
         .enum(BED_CAMERAS)
@@ -7475,7 +7508,7 @@ export const TOOLS: readonly Tool[] = [
         .max(60)
         .optional()
         .describe(
-          "The thickness of the material on the honeycomb, in mm: 3 for 3 mm plywood. It counts where the red dot measured no height for the document",
+          "The thickness of the material on the honeycomb, in mm: 3 for 3 mm plywood. It counts where the red dot measured no height for the document; one other than that asked for when the height was measured has the red dot measure again",
         ),
       material: z
         .string()
@@ -7487,7 +7520,7 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe(
-          "With the overview camera, unless false: also measures the height with the red dot at the middle of the design on the plate shown where it lies on the material, else at the middle of the largest piece, else at the point deepest inside it, once the user lets the head move in a window of Promptline, and makes the same photo straight at it, without a second shot; the height stays with the document as measure_height keeps it. The height measured before, else the thickness given, else 3 mm, counts where nothing is measured",
+          "With the overview camera: true measures the height with the red dot at the middle of the design on the plate shown where it lies on the material, else at the middle of the largest piece, else at the point deepest inside it, once the user lets the head move in a window of Promptline, and makes the same photo straight at it, without a second shot; the height stays with the document as measure_height keeps it. Unless given, the same, but a height that the red dot measured with a photo before still holds while the material and the bed are the same, and then nothing is measured. false measures nothing. The height measured before, else the thickness given, else 3 mm, counts where nothing is measured",
         ),
     },
     readOnly: false,
@@ -7499,26 +7532,49 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       // The heights measured for the document, which the photos lie at.
-      const before = workspace.history.document.bed?.heights;
+      const document = workspace.history.document;
+      const before = document.bed?.heights;
       const height = meanHeight(before) ?? undefined;
       const given =
         thickness ??
         (material
           ? materialOf(material, libraryOf(workspace))?.thickness
           : undefined);
+      const materialId = document.material?.id ?? null;
+      // Whether the height measured before still holds for the photo, taken first at
+      // it, and else why it is measured again, which the answer says.
+      const seen: { held: boolean; change: string | null } = {
+        held: false,
+        change: null,
+      };
       // The overview photo measures the height unless told not to, at the middle of
-      // the design on the plate shown, where the laser works. With the height
-      // measured, the one measured before, else the thickness given, else 3 mm, counts
-      // only where nothing is measured.
+      // the design on the plate shown, where the laser works; unless asked to, not
+      // where the height measured before holds for the same material on the same bed.
+      // With the height measured, the one measured before, else the thickness given,
+      // else 3 mm, counts only where nothing is measured.
       const measured =
         (measure ?? camera !== "near")
           ? await laser.captureMeasured(
               given ?? 3,
-              () =>
-                workspace.confirmMove?.({ kind: "measure" }) ??
-                Promise.resolve(false),
+              (first) => {
+                if (height !== undefined) {
+                  seen.change = measure
+                    ? "measure is true"
+                    : heightsChange(
+                        document.bed,
+                        materialId,
+                        given ?? null,
+                        first.pieces,
+                      );
+                  seen.held = seen.change === null;
+                }
+                return seen.held
+                  ? Promise.resolve(false)
+                  : (workspace.confirmMove?.({ kind: "measure" }) ??
+                      Promise.resolve(false));
+              },
               height,
-              plateMiddle(workspace.history.document, shownPlate(workspace)),
+              plateMiddle(document, shownPlate(workspace)),
             )
           : null;
       const capture =
@@ -7536,31 +7592,51 @@ export const TOOLS: readonly Tool[] = [
       const heights = now
         ? [{ x: now.at[0], y: now.at[1], height: now.height }]
         : before;
+      const bed = photographedBed(
+        document.bed,
+        capture.photo,
+        capture.zone,
+        heights,
+        capture.outlines,
+        shownPlate(workspace),
+      );
+      const lies = meanHeight(heights);
       step(workspace, now ? PHOTO_MEASURE_LABEL : "Photograph the bed", [
         {
           type: "set-bed",
-          bed: photographedBed(
-            workspace.history.document.bed,
-            capture.photo,
-            capture.zone,
-            heights,
-            capture.outlines,
-            shownPlate(workspace),
-          ),
+          // A height measured with the photo keeps what it was measured on, so that
+          // the next photo of the same material on the same bed lies at it as it is.
+          bed: now
+            ? {
+                ...bed,
+                measuredOn: {
+                  height: lies as number,
+                  material: materialId,
+                  thickness: given ?? null,
+                  pieces: capture.pieces.map(({ box }) => box),
+                },
+              }
+            : bed,
         },
       ]);
       const { photo } = capture;
-      const lies = meanHeight(heights);
       const straight =
         lies !== null
           ? `lying at the height of ${lies} mm that the red dot measured`
           : `made straight for material of ${photo.thickness} mm`;
+      const said = !measured
+        ? ""
+        : seen.held
+          ? ` The red dot measured nothing: the height of ${height} mm that it measured before still holds, as the material and the thickness asked for are those that it was measured with, and the ${capture.pieces.length} piece(s) on the photo lie where they lay then, within ${SAME_BED_MM} mm; measure true measures anew.`
+          : `${
+              seen.change
+                ? ` The red dot was to measure again, not keeping the height of ${height} mm measured before, as ${seen.change}.`
+                : ""
+            } ${measuredText(measured.measured)}`;
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, ${straight}. ${foundText(capture)}${
-          measured ? ` ${measuredText(measured.measured)}` : ""
-        }`,
+        text: `The bed by the ${photo.camera} camera, ${photo.width} × ${photo.height} mm from ${photo.x}, ${photo.y}, ${straight}. ${foundText(capture)}${said}`,
       } satisfies ToolImage;
     },
   }),

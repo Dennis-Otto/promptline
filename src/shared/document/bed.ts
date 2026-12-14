@@ -78,6 +78,13 @@ export interface Bed {
    */
   readonly heights?: readonly BedHeight[] | undefined;
   /**
+   * What the heights were measured on, where the red dot measured them with a photo of
+   * the overview camera, so that a later photo of the same material on the same bed
+   * lies at them without measuring again. None in a file of an older Promptline, and
+   * where the heights came otherwise.
+   */
+  readonly measuredOn?: MeasuredOn | undefined;
+  /**
    * The pieces of material that the photo showed, each by its outline, in the order
    * that a reader goes: rows from the top, each from the left. None where the photo
    * found none.
@@ -107,6 +114,55 @@ export interface BedHeight {
   readonly x: number;
   readonly y: number;
   readonly height: number;
+}
+
+/**
+ * The material and the bed that the red dot measured the heights on with a photo: the
+ * mean of the heights, which ties this to them, as other heights make it count no
+ * more; the id of the document's material and the thickness of the material in mm that
+ * was asked for then, null for none; and the boxes of the pieces of material on that
+ * photo, made straight at that height, in mm on the artboard in the order that a
+ * reader goes.
+ */
+export interface MeasuredOn {
+  readonly height: number;
+  readonly material: string | null;
+  readonly thickness: number | null;
+  readonly pieces: readonly Box[];
+}
+
+/**
+ * How far in mm an edge of a piece of material may lie from where it lay, as two
+ * photos of the overview camera find it, and the bed still count as the same.
+ */
+export const SAME_BED_MM = 2;
+
+/**
+ * How the pieces of material on a photo differ from those that the heights were
+ * measured on, in words for the agent; null where they are as many and each lies where
+ * it lay, every edge of its box within SAME_BED_MM.
+ */
+export function bedChange(
+  then: readonly Box[],
+  now: readonly Box[],
+): string | null {
+  if (then.length !== now.length) {
+    return `the photo shows ${now.length} piece(s) of material, the one that it was measured with ${then.length}`;
+  }
+  let off = 0;
+  then.forEach((was, at) => {
+    const is = now[at] as Box;
+    off = Math.max(
+      off,
+      Math.abs(is.x - was.x),
+      Math.abs(is.y - was.y),
+      Math.abs(is.x + is.width - was.x - was.width),
+      Math.abs(is.y + is.height - was.y - was.height),
+    );
+  });
+  return off > SAME_BED_MM
+    ? `a piece of material lies up to ${Math.round(off * 10) / 10} mm from where it lay`
+    : null;
 }
 
 /** The most points that the red dot measures at a time. */
@@ -193,6 +249,29 @@ function shapesProblem(shapes: unknown, what: string): string | null {
     : null;
 }
 
+/** Whether what the heights of a bed were measured on is right, as MeasuredOn says it. */
+function measuredOnRight(on: unknown): boolean {
+  const raw = (on ?? {}) as Record<string, unknown>;
+  return (
+    finite(raw.height) &&
+    (raw.material === null || typeof raw.material === "string") &&
+    (raw.thickness === null || finite(raw.thickness)) &&
+    Array.isArray(raw.pieces) &&
+    raw.pieces.length <= MAX_BED_SHAPES &&
+    raw.pieces.every(
+      (box: unknown) =>
+        !!box &&
+        typeof box === "object" &&
+        [
+          (box as Box).x,
+          (box as Box).y,
+          (box as Box).width,
+          (box as Box).height,
+        ].every(finite),
+    )
+  );
+}
+
 /** Why a bed is wrong, or null for one that is right. */
 export function bedProblem(bed: unknown): string | null {
   if (!bed || typeof bed !== "object") {
@@ -244,6 +323,9 @@ export function bedProblem(bed: unknown): string | null {
     ) {
       return `the heights of the bed are 1 to ${MAX_HEIGHTS} points, each with x, y and its height in mm`;
     }
+  }
+  if (raw.measuredOn !== undefined && !measuredOnRight(raw.measuredOn)) {
+    return `what the heights of the bed were measured on is their mean height, the id of a material or null, a thickness in mm or null, and the boxes of at most ${MAX_BED_SHAPES} pieces`;
   }
   for (const what of ["pieces", "holders"] as const) {
     const problem =
@@ -411,8 +493,9 @@ export function zoneCells(
 /**
  * The bed with a new photo and the zone found on it: shown, kept as before, and
  * without the zone of an older photo where the new one found none; with the heights
- * that the photo lies at, where the red dot measured them, and the pieces and holders
- * that the photo found, if any, never those of an older one.
+ * that the photo lies at, where the red dot measured them, and what they were measured
+ * on while they are those of before; and the pieces and holders that the photo found,
+ * if any, never those of an older one.
  */
 export function photographedBed(
   before: Bed | undefined,
@@ -423,6 +506,7 @@ export function photographedBed(
   // The plate shown, which a new photo lies under; a photo made straight again stays.
   plate = before?.plate ?? 0,
 ): Bed {
+  const on = before?.measuredOn;
   return {
     shown: true,
     kept: before?.kept ?? false,
@@ -430,6 +514,7 @@ export function photographedBed(
     photo,
     ...(zone.length > 0 ? { zone } : {}),
     ...(heights?.length ? { heights } : {}),
+    ...(on && on.height === meanHeight(heights) ? { measuredOn: on } : {}),
     ...(outlines?.pieces.length ? { pieces: outlines.pieces } : {}),
     ...(outlines?.holders.length ? { holders: outlines.holders } : {}),
   };
@@ -535,8 +620,9 @@ export function bedOnPlate(bed: Bed, plate: number): Bed {
 }
 
 /**
- * The bed moved across and down by distances in mm, its photo, zone, pieces, holders
- * and heights together: as it lies on the canvas under a plate after the first.
+ * The bed moved across and down by distances in mm, its photo, zone, pieces, holders,
+ * heights and the pieces that they were measured on together: as it lies on the
+ * canvas under a plate after the first.
  */
 export function movedBed(bed: Bed, by: number, down: number): Bed {
   return {
@@ -558,6 +644,18 @@ export function movedBed(bed: Bed, by: number, down: number): Bed {
             x: at.x + by,
             y: at.y + down,
           })),
+        }
+      : {}),
+    ...(bed.measuredOn
+      ? {
+          measuredOn: {
+            ...bed.measuredOn,
+            pieces: bed.measuredOn.pieces.map((box) => ({
+              ...box,
+              x: box.x + by,
+              y: box.y + down,
+            })),
+          },
         }
       : {}),
   };

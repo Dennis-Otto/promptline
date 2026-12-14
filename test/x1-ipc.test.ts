@@ -14,9 +14,13 @@ import {
   pointsIn,
   thicknessIn,
 } from "../src/main/x1/ipc.ts";
-import type { Laser, LaserStatus } from "../src/main/x1/laser.ts";
+import type { Capture, Laser, LaserStatus } from "../src/main/x1/laser.ts";
 import { LaserError } from "../src/main/x1/link.ts";
-import { type BedHeight, MAX_HEIGHTS } from "../src/shared/document/bed.ts";
+import {
+  type BedCamera,
+  type BedHeight,
+  MAX_HEIGHTS,
+} from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
 import { MATERIALS } from "../src/shared/document/materials.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
@@ -71,6 +75,35 @@ function fakeLaser() {
   const calls: unknown[][] = [];
   /** Whether the X1 still has the overview camera's last photo to make straight again. */
   const last = { kept: true };
+  /** The photo that the fake X1 takes, made straight for a thickness. */
+  const photoOf = (camera: BedCamera, thickness: number): Capture => ({
+    photo: {
+      src: "data:image/jpeg;base64,AAAA",
+      x: 0,
+      y: 0,
+      width: 615,
+      height: 320,
+      taken: TAKEN,
+      camera,
+      thickness,
+    },
+    zone: [
+      [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [0, 10],
+      ],
+    ],
+    pieces: [
+      {
+        box: { x: 0, y: 0, width: 10, height: 10 },
+        area: 100,
+        grey: 200,
+        holes: 0,
+      },
+    ],
+  });
   const laser: Pick<
     Laser,
     | "status"
@@ -111,34 +144,7 @@ function fakeLaser() {
       if (thickness === 9) {
         throw new LaserError("transfer", "short");
       }
-      return {
-        photo: {
-          src: "data:image/jpeg;base64,AAAA",
-          x: 0,
-          y: 0,
-          width: 615,
-          height: 320,
-          taken: TAKEN,
-          camera,
-          thickness,
-        },
-        zone: [
-          [
-            [0, 0],
-            [10, 0],
-            [10, 10],
-            [0, 10],
-          ],
-        ],
-        pieces: [
-          {
-            box: { x: 0, y: 0, width: 10, height: 10 },
-            area: 100,
-            grey: 200,
-            holes: 0,
-          },
-        ],
-      };
+      return photoOf(camera, thickness);
     },
     alignCamera: async (thickness) => {
       calls.push(["align", thickness]);
@@ -228,7 +234,7 @@ function fakeLaser() {
         ...given(height),
         ...(aim ? [aim] : []),
       ]);
-      const allowed = await ask();
+      const allowed = await ask(photoOf("far", thickness));
       const capture = await laser.capture(
         "far",
         thickness,

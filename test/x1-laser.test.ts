@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
+import {
+  TOOLS,
+  type ToolImage,
+  type Workspace,
+} from "../src/main/mcp/tools.ts";
 import type { Udp } from "../src/main/x1/discovery.ts";
 import {
   ALIGNMENT,
@@ -59,7 +64,9 @@ import { exposure } from "../src/shared/camera/light.ts";
 import type { Piece } from "../src/shared/camera/material.ts";
 import type { Surface } from "../src/shared/camera/recognise.ts";
 import { MAX_HEIGHTS, type Point } from "../src/shared/document/bed.ts";
+import { History } from "../src/shared/document/history.ts";
 import { MATERIALS, type Material } from "../src/shared/document/materials.ts";
+import { createDocument } from "../src/shared/document/model.ts";
 import type { LiveUnit } from "../src/shared/live.ts";
 import {
   FakeClock,
@@ -1540,6 +1547,62 @@ describe("a measurement of the height by the red dot", () => {
       /^Error: odd$/,
     );
     assert.equal(odd.laser.status().busy, false);
+  });
+
+  it("lets capture_bed take a second photo of the same material on the same bed at the height measured with the first, asking nothing and moving no head", async () => {
+    // Material of 3 mm wherever the dot points, which the photo shows as one sheet.
+    const { x1, clock, laser, moves, encoded } = bench({ on: () => true });
+    const asked: unknown[] = [];
+    const space: Workspace = {
+      history: new History(createDocument({ width: 615, height: 320 })),
+      client: "Test agent",
+      changed: () => {},
+      laser,
+      confirmMove: async (move) => {
+        asked.push(move);
+        return true;
+      },
+    };
+    const tool = TOOLS.find((each) => each.name === "capture_bed");
+    assert.ok(tool);
+    /** What a photo of capture_bed cost: questions, head moves, requests to the X1 and time. */
+    const cost = async (args: Record<string, unknown>) => {
+      const before = [asked.length, moves.length, x1.requests.length];
+      const [time, photos] = [clock.time, encoded.length];
+      const { text } = (await tool.run(space, args as never)) as ToolImage;
+      return {
+        text,
+        asked: asked.length - (before[0] as number),
+        moves: moves.length - (before[1] as number),
+        requests: x1.requests.length - (before[2] as number),
+        ms: clock.time - time,
+        photos: encoded.slice(photos),
+      };
+    };
+    const first = await cost({ thickness: 3 });
+    assert.match(first.text, /The red dot measured a height of 59 mm/);
+    const second = await cost({ thickness: 3 });
+    assert.match(
+      second.text,
+      /The red dot measured nothing: the height of 59 mm that it measured before still holds/,
+    );
+    // Asked to measure, the second photo costs what each cost before.
+    const anew = await cost({ thickness: 3, measure: true });
+    assert.match(anew.text, /The red dot measured a height of 59 mm/);
+    // The photo kept at the height lies at it: one straight photo, at 59 mm.
+    assert.deepEqual(second.photos, [straightAt(DOT_ZERO_Z - 59)]);
+    const { text: _second, photos: _photos, ...kept } = second;
+    const { text: _anew, photos: _anewPhotos, ...measured } = anew;
+    assert.deepEqual(kept, { asked: 0, moves: 0, requests: 10, ms: 2000 });
+    assert.deepEqual(measured, {
+      asked: 1,
+      moves: 7,
+      requests: 27,
+      ms: 2000,
+    });
+    // The fake X1 moves and measures at once, so its clock sees only the photo's
+    // wait for the light: what the user's answer, the head and the bed take on an
+    // X1, two minutes and more in a chat, it doesn't see.
   });
 
   it("waits for the X1 only so long", async () => {

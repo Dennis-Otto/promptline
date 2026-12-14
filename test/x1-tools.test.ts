@@ -16,6 +16,7 @@ import {
 import type { Capture, Measured } from "../src/main/x1/laser.ts";
 import { CROSSES } from "../src/shared/camera/cross.ts";
 import type {
+  BedCamera,
   BedHeight,
   BedPhoto,
   BedView,
@@ -83,6 +84,20 @@ function fakeLaser(
   const calls: unknown[][] = [];
   // Where each measured photo aimed the red dot, in mm on the plate.
   const aims: unknown[] = [];
+  /** The photo that the fake X1 takes, made straight for a thickness. */
+  const photoOf = (camera: BedCamera, thickness: number): Capture => ({
+    photo: { ...PHOTO, camera, thickness },
+    zone: ZONE,
+    pieces: [
+      {
+        box: { x: 47, y: 0, width: 56, height: 60 },
+        area: 3000,
+        grey: 180,
+        holes: 0,
+      },
+    ],
+    ...capture,
+  });
   const laser: BedLaser = {
     status: () => ({
       paired,
@@ -97,23 +112,12 @@ function fakeLaser(
           ? ["capture", camera, thickness]
           : ["capture", camera, thickness, height],
       );
-      return {
-        photo: { ...PHOTO, camera, thickness },
-        zone: ZONE,
-        pieces: [
-          {
-            box: { x: 47, y: 0, width: 56, height: 60 },
-            area: 3000,
-            grey: 180,
-            holes: 0,
-          },
-        ],
-        ...capture,
-      };
+      return photoOf(camera, thickness);
     },
+    // The question sees the photo first, straight at the height given.
     captureMeasured: async (thickness, ask, height, aim) => {
       aims.push(aim);
-      const allowed = await ask();
+      const allowed = await ask(photoOf("far", thickness));
       calls.push(
         height === undefined
           ? ["captureMeasured", thickness, allowed]
@@ -401,6 +405,187 @@ describe("the tools of the X1's bed", () => {
       ["captureMeasured", 3, false, 49.5],
       ["capture", "far", 3, 49.5],
     ]);
+  });
+
+  it("keep the height measured with a photo while the material and the bed stay the same, asking nothing and moving no head", async () => {
+    const found: { pieces?: Capture["pieces"] } = {};
+    const { laser, calls } = fakeLaser(true, found, {
+      result: "measured",
+      at: [75, 30],
+      height: 49.3,
+    });
+    const { space, call } = workspace(laser);
+    const moves: unknown[] = [];
+    (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove = async (
+      move,
+    ) => {
+      moves.push(move);
+      return true;
+    };
+    // The first photo measures, and the bed keeps what it measured on.
+    await call("capture_bed", { thickness: 3 });
+    const on = {
+      height: 49.3,
+      material: null,
+      thickness: 3,
+      pieces: [{ x: 47, y: 0, width: 56, height: 60 }],
+    };
+    assert.deepEqual(space.history.document.bed?.measuredOn, on);
+    // The same material on the same bed: the photo lies at that height, and nobody is
+    // asked.
+    const kept = (await call("capture_bed", {
+      thickness: 3,
+    })) as unknown as ToolImage;
+    assert.match(
+      kept.text,
+      /, lying at the height of 49\.3 mm that the red dot measured\. /,
+    );
+    assert.match(
+      kept.text,
+      /\. The red dot measured nothing: the height of 49\.3 mm that it measured before still holds, as the material and the thickness asked for are those that it was measured with, and the 1 piece\(s\) on the photo lie where they lay then, within 2 mm; measure true measures anew\.$/,
+    );
+    assert.equal(space.history.steps.at(-1)?.label, "Photograph the bed");
+    assert.deepEqual(space.history.document.bed?.heights, [
+      { x: 75, y: 30, height: 49.3 },
+    ]);
+    assert.deepEqual(space.history.document.bed?.measuredOn, on);
+    // Without a thickness, the one asked for then counts; a piece found a millimetre
+    // off lies where it lay.
+    found.pieces = [
+      {
+        box: { x: 48, y: 1, width: 55, height: 60 },
+        area: 3000,
+        grey: 180,
+        holes: 0,
+      },
+    ];
+    await call("capture_bed");
+    assert.equal(moves.length, 1);
+    // Asked to, the red dot measures all the same.
+    const asked = (await call("capture_bed", {
+      thickness: 3,
+      measure: true,
+    })) as unknown as ToolImage;
+    assert.match(
+      asked.text,
+      /\. The red dot was to measure again, not keeping the height of 49\.3 mm measured before, as measure is true\. The red dot measured a height of 49\.3 mm at 75, 30 mm/,
+    );
+    assert.deepEqual(moves, [{ kind: "measure" }, { kind: "measure" }]);
+    assert.deepEqual(calls, [
+      ["captureMeasured", 3, true],
+      ["capture", "far", 3, 49.3],
+      ["captureMeasured", 3, false, 49.3],
+      ["capture", "far", 3, 49.3],
+      ["captureMeasured", 3, false, 49.3],
+      ["capture", "far", 3, 49.3],
+      ["captureMeasured", 3, true, 49.3],
+      ["capture", "far", 3, 49.3],
+    ]);
+    assert.deepEqual(space.history.document.bed?.measuredOn?.pieces, [
+      { x: 48, y: 1, width: 55, height: 60 },
+    ]);
+  });
+
+  it("measure the height again where the material or the bed changed, and say why", async () => {
+    const found: { pieces?: Capture["pieces"] } = {};
+    const { laser, calls } = fakeLaser(true, found, {
+      result: "measured",
+      at: [75, 30],
+      height: 49.3,
+    });
+    const { space, call } = workspace(laser);
+    (space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
+      async () => true;
+    const why = async (args: Record<string, unknown> = {}) => {
+      const { text } = (await call(
+        "capture_bed",
+        args,
+      )) as unknown as ToolImage;
+      return /not keeping the height of 49\.3 mm measured before, as ([^.]+)\./.exec(
+        text,
+      )?.[1];
+    };
+    const material = (id: string | null) =>
+      space.history.commit({
+        label: "Material",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "set-material",
+            material: id === null ? null : { id, name: "Plywood" },
+          },
+        ],
+      });
+    // Nothing measured before: nothing to keep.
+    assert.equal(await why(), undefined);
+    assert.equal(space.history.document.bed?.measuredOn?.thickness, null);
+    assert.equal(
+      await why({ thickness: 3 }),
+      "the thickness given is 3 mm now, none when it was measured",
+    );
+    assert.equal(
+      await why({ thickness: 4 }),
+      "the thickness given is 4 mm now, 3 mm when it was measured",
+    );
+    material("plywood-4");
+    assert.equal(
+      await why({ thickness: 4 }),
+      "the document's material is plywood-4 now, none when it was measured",
+    );
+    material(null);
+    assert.equal(
+      await why({ thickness: 4 }),
+      "the document's material is none now, plywood-4 when it was measured",
+    );
+    // A piece moved 3 mm, and another put beside it.
+    const piece = (x: number) => ({
+      box: { x, y: 0, width: 56, height: 60 },
+      area: 3000,
+      grey: 180,
+      holes: 0,
+    });
+    found.pieces = [piece(50)];
+    assert.equal(
+      await why({ thickness: 4 }),
+      "a piece of material lies up to 3 mm from where it lay",
+    );
+    found.pieces = [piece(50), piece(200)];
+    assert.equal(
+      await why({ thickness: 4 }),
+      "the photo shows 2 piece(s) of material, the one that it was measured with 1",
+    );
+    // Each of them measured.
+    assert.equal(
+      calls.filter((each) => each[0] === "captureMeasured" && each[2]).length,
+      7,
+    );
+    // Heights that say nothing of what they were measured on, as those of a file of
+    // an older Promptline or of measure_height, are measured again.
+    const old = workspace(laser, measuredDocument());
+    (old.space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
+      async () => true;
+    const { text } = (await old.call("capture_bed", {
+      thickness: 3,
+    })) as unknown as ToolImage;
+    assert.match(
+      text,
+      /not keeping the height of 49\.5 mm measured before, as nothing says which material and bed it was measured on\./,
+    );
+    const other = workspace(laser, {
+      ...measuredDocument(),
+      bed: {
+        shown: true,
+        kept: false,
+        heights: HEIGHTS,
+        measuredOn: { height: 40, material: null, thickness: 3, pieces: [] },
+      },
+    });
+    (other.space as { confirmMove?: Workspace["confirmMove"] }).confirmMove =
+      async () => true;
+    const again = (await other.call("capture_bed", {
+      thickness: 3,
+    })) as unknown as ToolImage;
+    assert.match(again.text, /as nothing says which material and bed/);
   });
 
   it("take a detail photo of an area, of the largest piece, or of the whole bed, once the user lets the head move", async () => {
@@ -1243,7 +1428,7 @@ describe("the bed under any plate, from the chat", () => {
     );
   });
 
-  it("measures with each photo of the overview camera, aimed at the middle of the design on the plate shown", async () => {
+  it("measures with a photo of the overview camera, aimed at the middle of the design on the plate shown", async () => {
     const { laser, calls, aims } = fakeLaser(
       true,
       {},
@@ -1263,7 +1448,8 @@ describe("the bed under any plate, from the chat", () => {
       width: 40,
       height: 40,
     });
-    await call("capture_bed", { thickness: 3 });
+    // The same material on the same bed measures again only where asked to.
+    await call("capture_bed", { thickness: 3, measure: true });
     assert.deepEqual(aims, [null, [100, 40]]);
     assert.deepEqual(
       calls.filter((each) => each[0] === "captureMeasured"),
