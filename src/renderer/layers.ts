@@ -51,6 +51,7 @@ import {
   moduleKind,
   moduleOf,
   type ProcessModules,
+  unsuitedModule,
 } from "../shared/document/materials.ts";
 import {
   CUT_MODES,
@@ -313,7 +314,8 @@ export function layerRows(
               ? `<select class="module" data-act="module" aria-label="${escapeHtml(text("layers.moduleOf", { name: layer.name }))}" title="${escapeHtml(text("layers.moduleHint"))}">` +
                 LASER_MODULES.map(
                   (module) =>
-                    `<option value="${module}"${module === moduleOf(layer, modules) ? " selected" : ""}>${escapeHtml(MODULE_NAMES[module])}</option>`,
+                    // A module that xTool Studio recommends nothing for on the material says so.
+                    `<option value="${module}"${module === moduleOf(layer, modules) ? " selected" : ""}>${escapeHtml(material && unsuitedModule(material, module) ? text("layers.unsuitedModule", { module: MODULE_NAMES[module] }) : MODULE_NAMES[module])}</option>`,
                 ).join("") +
                 "</select>"
               : "") +

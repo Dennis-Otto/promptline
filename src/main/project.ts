@@ -29,7 +29,6 @@ import {
   type DrawObject,
   MAX_PLATES,
   newId,
-  plateNameOf,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
@@ -46,6 +45,7 @@ import {
   plateObjects,
   platesOf,
 } from "../shared/document/plates.ts";
+import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
@@ -647,6 +647,15 @@ export class Project {
    * The name of a plate of the drawing: the project's alone where it takes one, and
    * the name that the user or the agent gave the plate after its number.
    */
+  /** The names of the plates, with the side of each plate of two sides in words. */
+  #sidedNames(document: Document): string[] | undefined {
+    return sidedNames(
+      document,
+      this.#text("plates.front"),
+      this.#text("plates.back"),
+    );
+  }
+
   #plateName(at: number, of: number, alias = ""): string {
     const base = safeName(this.name);
     const named =
@@ -699,7 +708,11 @@ export class Project {
     if (!document) {
       return false;
     }
-    const plateName = this.#plateName(shown, plates, plateNameOf(whole, shown));
+    const plateName = this.#plateName(
+      shown,
+      plates,
+      this.#sidedNames(whole)?.[shown] ?? "",
+    );
     // The objects alone under the name of the first, and how many more.
     const name = only
       ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
@@ -830,14 +843,18 @@ export class Project {
    */
   saveXtool(): Promise<string[] | null> {
     const document = this.#history.document;
+    // The back of a plate of two sides cuts the front's parts, though it may engrave nothing.
     const full = Array.from(
       { length: platesOf(document) },
       (_, at) => at,
-    ).filter((at) => plateObjects(document, at).length > 0);
+    ).filter(
+      (at) => plateObjects(document, at).length > 0 || isTwoSided(document, at),
+    );
+    const names = this.#sidedNames(document);
     return full.length > 0
       ? this.savePlates(
           full.map((at) => plateDocument(document, at)),
-          full.map((at) => plateNameOf(document, at)),
+          full.map((at) => names?.[at] ?? ""),
         )
       : this.savePlates([document]);
   }
