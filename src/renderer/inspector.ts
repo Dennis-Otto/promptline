@@ -317,6 +317,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   swap: "hint.swap",
   nest: "hint.nest",
   "nest:turn": "hint.nestTurn",
+  "contour:holes": "hint.contourHoles",
   "fit-text": "hint.fitText",
   "fit-text:lines": "hint.fitTextLines",
   "letters:stencil": "hint.lettersStencil",
@@ -413,6 +414,8 @@ export interface Inspection {
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** Whether the selection has a picture, whose contour can cut its holes too, as the box beside its buttons says. */
+  readonly contourHoles?: boolean;
   /** The width of the bridges and connectors of the letters of one text or path, and whether they have islands to hold. */
   readonly letters?: { readonly width: string; readonly islands: boolean };
   /** The radius that the corners of the selected paths are rounded by, as typed. */
@@ -1103,14 +1106,20 @@ export function inspect(
     inspection.contour !== undefined && hasInlayShape(document, ids)
       ? { ...cutting, inlay: true }
       : cutting;
+  // A picture's contour goes around it alone, or cuts the holes of what it shows too.
+  const holed =
+    inspection.contour !== undefined &&
+    ids.some((id) => document.objects[id]?.kind === "image")
+      ? { ...inlaid, contourHoles: true }
+      : inlaid;
   const sized =
     ids.length > 0 && boxAround(document, ids)
       ? {
-          ...inlaid,
+          ...holed,
           dimension: true,
           dimensioned: dimensionsOf(document, ids).length > 0,
         }
-      : inlaid;
+      : holed;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
@@ -2042,6 +2051,13 @@ export function inspectorHtml(
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         button("contour:out", "inspector.outside", "hint.contourOut") +
         button("contour:in", "inspector.inside", "hint.contourIn") +
+        (inspection.contourHoles
+          ? actionHtml({
+              act: "contour:holes",
+              label: text("inspector.contourHoles"),
+              check: true,
+            })
+          : "") +
         "</div>",
     );
     // A sticker: printed, its contour at the distance cut.

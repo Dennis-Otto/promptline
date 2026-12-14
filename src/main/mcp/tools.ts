@@ -169,6 +169,12 @@ import {
 } from "../../shared/document/folding.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
+  areaGrid,
+  type FreeGrid,
+  placeArea,
+  plateGrid,
+} from "../../shared/document/free-place.ts";
+import {
   type Generator,
   generatorPath,
   generatorProblem,
@@ -188,6 +194,7 @@ import {
   searchIcons,
 } from "../../shared/document/icons.ts";
 import {
+  isWebp,
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -405,13 +412,16 @@ import {
 } from "../../shared/document/refs.ts";
 import {
   type Bounds,
+  boundsOf,
   leastBox,
   outlinesOf,
+  outlinesOfData,
 } from "../../shared/document/region.ts";
 import { type Repeat, repeatEdit } from "../../shared/document/repeat.ts";
 import { roundEdit } from "../../shared/document/round.ts";
 import {
   ANCHORS,
+  type Anchor,
   placeEdit,
   reshapeEdit,
   reshapeReport,
@@ -495,6 +505,7 @@ import {
 } from "../../shared/document/text.ts";
 import {
   MAX_TRACE_COLORS,
+  MIN_HOLE_AREA,
   MIN_TRACE_COLORS,
   simplified,
 } from "../../shared/document/trace.ts";
@@ -561,6 +572,7 @@ import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
 import {
+  ANSWER_CHARS,
   DETAIL_PAGE,
   LONGEST_DATA,
   MAX_PAGE,
@@ -849,6 +861,12 @@ export interface Workspace {
   readonly said?: ((words: string) => boolean) | undefined;
   /** What a picture of the chat was generated from; undefined for one that the user sent. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
+  /**
+   * Whether the user chose a picture of the chat with "Use This One": false for one
+   * that a slideshow shows and the user didn't choose, null for one that none shows.
+   * Without it, every picture counts as chosen, as for the app's own placing.
+   */
+  readonly chosen?: ((file: string) => boolean | null) | undefined;
   /**
    * Keeps a picture that a tool shows the agent, such as one of render_preview, as a
    * file of the chat, whose path the tools of pictures then take: its path. Without it,
@@ -1611,6 +1629,29 @@ function bedSummary(workspace: Workspace) {
 }
 
 /**
+ * The bed in short, as set_bed_photo answers: the photo, what the canvas shows, whether
+ * the project keeps it and its plate, and how much was found, without the outlines,
+ * which read_bed gives; with them, the answer of a toggle took 55 kB.
+ */
+function bedBrief(workspace: Workspace) {
+  const { photo, shown, found, kept, plate, zone, pieces, holders } =
+    bedSummary(workspace);
+  return {
+    photo,
+    shown,
+    found,
+    kept,
+    plate,
+    zone: zone ? { area: zone.area, outlines: zone.outlines.length } : null,
+    pieces: pieces.length,
+    holders: holders.length,
+    keptFree: holders.filter((holder) => holder.keptFree).length,
+    outlines:
+      "read_bed gives the outlines of the zone, the pieces and the holders",
+  };
+}
+
+/**
  * Refuses a job for xTool Studio while a holder that the photo of the bed found, such as
  * a clamp, is not kept free, or a part lies on an area kept free or nearer to it than the
  * gap: the user had to point at parts on the clamps and at the edge of the board time and
@@ -1782,6 +1823,96 @@ function noLackingViews(pictures: readonly (string | undefined)[]): void {
   }
 }
 
+/**
+ * Why a WebP of the chat is no picture to work with: the window makes each one that
+ * comes in a PNG or a JPEG, and this one it couldn't read.
+ */
+const UNREAD_WEBP =
+  "This WebP stayed a WebP: the window of Promptline makes each WebP that comes in a PNG or a JPEG, but couldn't read this one, as it was closed or busy, or the WebP is broken or has more than 40 megapixels. Ask the user to send it again, or as a PNG or a JPEG.";
+
+/**
+ * Puts a picture of the chat in place of a picture of the drawing, as replace_picture
+ * does, for the tools that make the new one themselves, such as sticker_from_picture.
+ */
+async function replacePicture(
+  workspace: Workspace,
+  id: string,
+  file: string,
+): Promise<{ id: string; width: number; height: number; engraved?: string }> {
+  const document = workspace.history.document;
+  const picture = document.objects[objectId(document, id)] as DrawObject;
+  if (picture.kind !== "image") {
+    throw new DocumentError(
+      `${picture.name} is no picture; only a picture is replaced.`,
+    );
+  }
+  if (picture.clip) {
+    throw new DocumentError(
+      `${picture.name} is cut to the outline of ${picture.clip}: put the new picture on with put_picture_on_part, part ${picture.clip}, which lays it over the part and cuts it to the outline again.`,
+    );
+  }
+  const next = chatPicture(workspace, file);
+  const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
+  const height = (picture.width * natural.height) / natural.width;
+  // The new picture as it came: the engraving of the old one would stay otherwise.
+  const replace: Extract<Operation, { type: "update-object" }> = {
+    type: "update-object",
+    id: picture.id,
+    patch: {
+      src: next.url,
+      height,
+      original: undefined,
+      raster: undefined,
+    },
+  };
+  const engraving = picture.raster
+    ? await engravedAnew(workspace, document, replace, picture.raster)
+    : [];
+  step(workspace, `Replace the picture of ${picture.name}`, [
+    replace,
+    ...engraving,
+  ]);
+  return {
+    id: picture.id,
+    width: picture.width,
+    height,
+    ...(picture.raster ? { engraved: picture.raster.mode } : {}),
+  };
+}
+
+/** The input of a tool of pictures for the user's words that name a picture not chosen. */
+const saidPicture = z
+  .string()
+  .min(4)
+  .max(300)
+  .optional()
+  .describe(
+    'Only where the user named this picture in the chat without choosing it with Use This One, or told you to choose, such as "take the second one" or "nimm das beste": the words of that ask, as the user wrote them. Never on your own',
+  );
+
+/**
+ * Refuses a picture that a slideshow of the chat shows and the user didn't choose with
+ * "Use This One", unless the user named it, in words that the chat has: the user
+ * chooses of new pictures, not the agent (K4).
+ */
+function noUnchosenPicture(
+  workspace: Workspace,
+  file: string,
+  said: string | undefined,
+): void {
+  if (workspace.chosen?.(file) !== false) {
+    return;
+  }
+  if (said !== undefined && workspace.said?.(said)) {
+    return;
+  }
+  throw new DocumentError(
+    said === undefined
+      ? "The user hasn't chosen this picture: the slideshow of the chat shows the new pictures, and the user takes one with Use This One, which comes to you as the next message with its file. End the turn and wait for that choice. Only where the user named this picture or told you to choose, give those words of the chat as said."
+      : `The user didn't write "${said}" in the chat. Give the user's own words that name this picture, or end the turn and wait for the choice with Use This One.`,
+  );
+}
+
 function chatPicture(
   workspace: Workspace,
   file: string,
@@ -1805,8 +1936,10 @@ function chatPicture(
   if (!size) {
     throw new DocumentError(
       isPdf(bytes)
-        ? "Only a PNG or a JPEG can be placed as a picture: place a PDF as vectors with import_pdf."
-        : "Only a PNG or a JPEG can be placed.",
+        ? "Only a PNG, a JPEG or a WebP can be placed as a picture: place a PDF as vectors with import_pdf."
+        : isWebp(bytes)
+          ? UNREAD_WEBP
+          : "Only a PNG, a JPEG or a WebP can be placed.",
     );
   }
   return {
@@ -2141,6 +2274,83 @@ const topperInput = {
 };
 
 /** The height of the capitals of a text, which sets its size of font in its font. */
+/** A plate that a call names: by its number, counted from 1, or by its name. */
+const plateInput = z.union([
+  z.number().int().min(1),
+  z
+    .string()
+    .min(1)
+    .max(MAX_PLATE_NAME * 2),
+]);
+
+/** The margin that a text placed in free space keeps unless the call gives one, in mm. */
+export const PLACE_MARGIN = 2;
+
+/**
+ * Where a thing of a box, as drawn from its origin, goes in free space: into a part, a
+ * closed shape or a group (in), else into a plate, the one given or the one shown, at
+ * the anchor and with the margin. Its origin and what it went into, or a DocumentError
+ * that says how large the free space is where it fits nowhere.
+ */
+function freePlace(
+  workspace: Workspace,
+  box: Bounds,
+  where: {
+    readonly in?: string | undefined;
+    readonly plate?: number | string | undefined;
+    readonly anchor?: Anchor | undefined;
+    readonly margin?: number | undefined;
+  },
+): { x: number; y: number; into: string; plate: number; free: Bounds } {
+  const document = workspace.history.document;
+  let grid: FreeGrid;
+  let into: string;
+  let plate: number;
+  if (where.in !== undefined) {
+    const area = placeArea(document, where.in, solidParts(document), (id) =>
+      plateOf(document, id),
+    );
+    if (
+      where.plate !== undefined &&
+      plateNamed(document, where.plate) !== area.plate
+    ) {
+      throw new DocumentError(
+        `${area.name} lies on plate ${area.plate + 1}: leave plate out, as in names the plate.`,
+      );
+    }
+    grid = areaGrid(document, area);
+    into = area.name;
+    plate = area.plate;
+  } else {
+    plate =
+      where.plate === undefined
+        ? shownPlate(workspace)
+        : plateNamed(document, where.plate);
+    grid = plateGrid(document, plate);
+    into = `plate ${plate + 1}`;
+  }
+  const anchor = where.anchor ?? "centre";
+  const margin = where.margin ?? PLACE_MARGIN;
+  const free = grid.largest();
+  const spot = free && grid.place(box.width, box.height, anchor, margin);
+  if (!spot) {
+    throw new DocumentError(
+      `It is ${tenth(box.width)} × ${tenth(box.height)} mm and keeps a margin of ${margin} mm, so it fits nowhere free in ${into}${
+        free
+          ? `, whose largest free area is ${tenth(free.width)} × ${tenth(free.height)} mm at ${tenth(free.x)}, ${tenth(free.y)}`
+          : ", where nothing is free"
+      }. Make it smaller, give a smaller margin, or another place.`,
+    );
+  }
+  return {
+    x: spot.x - box.x,
+    y: spot.y - box.y,
+    into,
+    plate,
+    free: boxReport(free as Bounds),
+  };
+}
+
 const capHeight = mm(
   "How high the capitals of a text are, as letters 12 mm high on a sign mean: sets the size of the font that gives it in the font, in place of fontSize",
 )
@@ -2282,6 +2492,17 @@ function groupNamed(document: Document, ref: string) {
 /** How a list of ids describes itself, for the tools that take groups. */
 const GROUPED =
   "Ids or names of objects, or of groups or layers, which stand for all their objects";
+
+/** What a contour does with the holes of a shape or a picture, as its tools say it. */
+const HOLES = `Holes, such as the inside of an "a": with holes true, the contour goes around them too, inside each at the distance, for a picture around what is clear or white inside what it shows; with holes false, it follows the outer outline alone, a shape's holes filled first; unless given, a picture's goes around it alone and a shape's keeps its holes. Outside, a hole narrower than twice the distance closes. Specks of a picture under ${MIN_HOLE_AREA} mm², shapes and holes, are left out where more of it is larger, and so are those that a hole with holes true leaves after the distance.`;
+
+/** The input of the tools of contours that says what becomes of the holes. */
+const holesInput = z
+  .boolean()
+  .optional()
+  .describe(
+    "Whether the contour goes around the holes too, such as the inside of an \"a\", of pictures and shapes alike; false for the outer outline alone. Unless given, a picture's contour goes around it alone and a shape's keeps its holes",
+  );
 
 /** Whether a key names a kind of finding and objects or groups of the document. */
 function knownKey(document: Document, key: string): boolean {
@@ -2894,17 +3115,19 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
+    description: `The open document, kept short: no answer is longer than about ${ANSWER_CHARS} characters unless one object alone is. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides. From ${SUMMARY_OBJECTS} objects, where that would be longer, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects, name a layer, a group or ids, or ask for detail: get_document lists them a page at a time (offset, limit; next says where the next page starts, and a page stops early where it would be longer, which cut says), each with its layer, group and box, with detail every property in mm, with fields only those named, such as transform or style of many objects at once. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. summary false gives the whole document at once, with detail every property of every object, however long. Read only what the next step needs.`,
     input: {
       detail: z
         .boolean()
         .optional()
-        .describe("Also every property of the objects given"),
+        .describe(
+          "Every property of the objects listed, all of them unless layer, group or ids name some, a page at a time",
+        ),
       summary: z
         .boolean()
         .optional()
         .describe(
-          `true for the summary of the layers and groups, the default from ${SUMMARY_OBJECTS} objects; false for every object at once, however many`,
+          `true for the summary of the layers and groups, the default from ${SUMMARY_OBJECTS} objects or where the document is long; false for every object at once, however many and however long`,
         ),
       layer: z
         .string()
@@ -4290,7 +4513,7 @@ export const TOOLS: readonly Tool[] = [
       file: z
         .string()
         .optional()
-        .describe("The path of a PNG or JPEG sent with the chat"),
+        .describe("The path of a PNG, JPEG or WebP sent with the chat"),
       x: mm("The left edge of the part of the bed photo").optional(),
       y: mm("The top edge").optional(),
       width: mm("The width").positive().optional(),
@@ -4832,16 +5055,16 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "make_sticker",
     title: "Make stickers",
-    description:
-      "Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.",
+    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
         .positive()
         .optional(),
+      holes: holesInput,
     },
     readOnly: false,
-    run: async (workspace, { ids, distance }) => {
+    run: async (workspace, { ids, distance, holes }) => {
       const document = workspace.history.document;
       const own = idsOf(document, ids);
       if (!workspace.geometry) {
@@ -4850,7 +5073,12 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const answer = await workspace.geometry(
-        { kind: "contour", ids: own, distance: distance ?? 2 },
+        {
+          kind: "contour",
+          ids: own,
+          distance: distance ?? 2,
+          ...(holes === undefined ? {} : { holes }),
+        },
         document,
       );
       if (answer && "unavailable" in answer) {
@@ -8273,7 +8501,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_bed_photo",
     title: "Show, hide, keep or remove the photo or scan",
     description:
-      "The photo of the bed by the X1's camera, or the scan of the C1 or the O1, under the drawing. shown and found show or hide the photo or scan and the material detection (the material found on it, where to laser or print, and its holders), as the user's toggles Photo/Scan and Material detection of the status bar do: for every drawing and the phone, as no step. Hidden is only not drawn: the check, nesting into the zone, the files for xTool Studio and a job stay as they are, and a new photo or scan shows itself again. kept says whether the project keeps the photo when it is saved; plate lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. remove takes the photo or scan off its plate with all that was found on it, the zone, the pieces and the holders, as one step that undo brings back, the heights that the red dot measured kept; give remove alone. Returns the bed, with shown and found as the canvas shows them now.",
+      "The photo of the bed by the X1's camera, or the scan of the C1 or the O1, under the drawing. shown and found show or hide the photo or scan and the material detection (the material found on it, where to laser or print, and its holders), as the user's toggles Photo/Scan and Material detection of the status bar do: for every drawing and the phone, as no step. Hidden is only not drawn: the check, nesting into the zone, the files for xTool Studio and a job stay as they are, and a new photo or scan shows itself again. kept says whether the project keeps the photo when it is saved; plate lays it, with the zone, pieces, holders and heights that go with it, under another plate, whose material it is: the check of what lies off the material, nesting into the zone and the file for xTool Studio then go by that plate. remove takes the photo or scan off its plate with all that was found on it, the zone, the pieces and the holders, as one step that undo brings back, the heights that the red dot measured kept; give remove alone. Returns the bed in short: the photo, shown and found as the canvas shows them now, kept, the plate, the area of the zone, and how many pieces and holders were found and how many of these are kept free; read_bed gives their outlines.",
     input: {
       shown: z
         .boolean()
@@ -8321,7 +8549,7 @@ export const TOOLS: readonly Tool[] = [
           );
         }
         step(workspace, removal.label, [{ type: "set-bed", bed: removal.bed }]);
-        return bedSummary(workspace);
+        return bedBrief(workspace);
       }
       // The toggles of the status bar, which show only what the drawing has.
       if (shown !== undefined && !bed?.photo) {
@@ -8365,7 +8593,7 @@ export const TOOLS: readonly Tool[] = [
           ...(found === undefined ? {} : { found }),
         });
       }
-      return bedSummary(workspace);
+      return bedBrief(workspace);
     },
   }),
   tool({
@@ -9630,7 +9858,7 @@ export const TOOLS: readonly Tool[] = [
     name: "combine_shapes",
     title: "Combine shapes",
     description:
-      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path takes the place, layer, name, style and process of the bottom shape. Returns its id and its box in mm.",
+      "Combines two shapes or more, named by ids or names, into one path: union, subtract (the shapes above from the bottom one), intersect or exclude. The path is the bottom shape changed: it keeps its id, name, group, place, layer, style and process, so that what named it before still finds it; a group that only the other shapes were in goes with them. Returns its id and its box in mm.",
     input: {
       ids: z.array(z.string()).min(2).describe(GROUPED),
       op: z.enum(["union", "subtract", "intersect", "exclude"]),
@@ -9642,8 +9870,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "add_contour",
     title: "Add a contour at a distance",
-    description:
-      "Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. Returns the ids of the contours and the box of them all in mm.",
+    description: `Adds the contour at a distance around each shape, named by ids or names, right above it, without a fill, with round corners: outside for a positive distance, such as the cut line around a sticker, inside for a negative one. A picture's contour follows what it shows. ${HOLES} Returns the ids of the contours and the box of them all in mm, and with holes true how many holes the contours have.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: z
@@ -9651,10 +9878,24 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The distance in mm: outside where positive, inside where negative",
         ),
+      holes: holesInput,
     },
     readOnly: false,
-    run: (workspace, { ids, distance }) =>
-      geometryStep(workspace, { kind: "contour", ids, distance }),
+    run: async (workspace, { ids, distance, holes }) => {
+      const made = await geometryStep(workspace, {
+        kind: "contour",
+        ids,
+        distance,
+        ...(holes === undefined ? {} : { holes }),
+      });
+      return holes === true
+        ? {
+            ...made,
+            holes: partAreas(workspace.history.document, made.added, true)
+              .length,
+          }
+        : made;
+    },
   }),
   tool({
     name: "trace_picture",
@@ -10484,7 +10725,7 @@ export const TOOLS: readonly Tool[] = [
         );
         if (!reference) {
           throw new DocumentError(
-            "Only a PNG or a JPEG can be the style reference.",
+            "Only a PNG, a JPEG or a WebP can be the style reference.",
           );
         }
       }
@@ -10538,7 +10779,9 @@ export const TOOLS: readonly Tool[] = [
       const shown = previewed(workspace, files, { files });
       if (!isToolImage(shown) || (shown.more?.length ?? 0) + 1 < files.length) {
         throw new DocumentError(
-          "Only a PNG, a JPEG, a GIF or a WebP can be shown.",
+          files.some((file) => isWebp(attachment(file)))
+            ? UNREAD_WEBP
+            : "Only a PNG, a JPEG or a WebP can be shown.",
         );
       }
       return shown;
@@ -10708,11 +10951,7 @@ export const TOOLS: readonly Tool[] = [
             `Codex prepared no picture: ${"why" in made ? made.why : "none came"}`,
           );
         }
-        await (
-          TOOLS.find(
-            (each) => each.name === "replace_picture",
-          ) as (typeof TOOLS)[number]
-        ).run(workspace, { id: picture.id, file: made.files[0] } as never);
+        await replacePicture(workspace, picture.id, made.files[0]);
       }
       const { added } = await geometryStep(
         workspace,
@@ -10759,62 +10998,26 @@ export const TOOLS: readonly Tool[] = [
     name: "replace_picture",
     title: "Replace a picture",
     description:
-      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Returns the size in mm, and engraved with the mode where it is engraved.",
+      "Puts a picture of the chat, such as one that generate_pictures made, in place of a picture of the drawing, by its id or name: as wide as it was and as high as the new one's proportions ask, at the same place; where the old one was engraved in raster, the new one is engraved anew in the same mode and with the same adjustments, never with the dots of the old picture. The step shows before and after in the chat like any other. Of the new pictures of a slideshow, only the one that the user chose with Use This One goes in, unless the user named one in the chat, whose words said then gives; else the call is refused. Returns the size in mm, and engraved with the mode where it is engraved.",
     input: {
       id: z.string().describe("The id or the name of the picture to replace"),
       file: z
         .string()
         .min(1)
         .describe("The path of the new picture, as the chat names it"),
+      said: saidPicture,
     },
     readOnly: false,
-    run: async (workspace, { id, file }) => {
-      const document = workspace.history.document;
-      const picture = document.objects[objectId(document, id)] as DrawObject;
-      if (picture.kind !== "image") {
-        throw new DocumentError(
-          `${picture.name} is no picture; only a picture is replaced.`,
-        );
-      }
-      if (picture.clip) {
-        throw new DocumentError(
-          `${picture.name} is cut to the outline of ${picture.clip}: put the new picture on with put_picture_on_part, part ${picture.clip}, which lays it over the part and cuts it to the outline again.`,
-        );
-      }
-      const next = chatPicture(workspace, file);
-      const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
-      const height = (picture.width * natural.height) / natural.width;
-      // The new picture as it came: the engraving of the old one would stay otherwise.
-      const replace: Extract<Operation, { type: "update-object" }> = {
-        type: "update-object",
-        id: picture.id,
-        patch: {
-          src: next.url,
-          height,
-          original: undefined,
-          raster: undefined,
-        },
-      };
-      const engraving = picture.raster
-        ? await engravedAnew(workspace, document, replace, picture.raster)
-        : [];
-      step(workspace, `Replace the picture of ${picture.name}`, [
-        replace,
-        ...engraving,
-      ]);
-      return {
-        id: picture.id,
-        width: picture.width,
-        height,
-        ...(picture.raster ? { engraved: picture.raster.mode } : {}),
-      };
+    run: async (workspace, { id, file, said }) => {
+      noUnchosenPicture(workspace, file, said);
+      return replacePicture(workspace, id, file);
     },
   }),
   tool({
     name: "sticker_from_picture",
     title: "Make a sticker of a picture",
     description:
-      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut, and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
+      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
     input: {
       id: z.string().describe("The id or the name of the picture"),
       style: z
@@ -10828,9 +11031,10 @@ export const TOOLS: readonly Tool[] = [
         .boolean()
         .optional()
         .describe("Whether registration marks are added, true unless given"),
+      holes: holesInput,
     },
     readOnly: false,
-    run: async (workspace, { id, style, distance, marks }) => {
+    run: async (workspace, { id, style, distance, marks, holes }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -10851,10 +11055,7 @@ export const TOOLS: readonly Tool[] = [
           [picture.src],
         );
         if ("files" in made && made.files[0]) {
-          await toolOf("replace_picture").run(workspace, {
-            id: picture.id,
-            file: made.files[0],
-          } as never);
+          await replacePicture(workspace, picture.id, made.files[0]);
           freed = true;
         } else if ("why" in made) {
           freed = made.why;
@@ -10863,6 +11064,7 @@ export const TOOLS: readonly Tool[] = [
       const cut = (await toolOf("make_sticker").run(workspace, {
         ids: [picture.id],
         ...(distance === undefined ? {} : { distance }),
+        ...(holes === undefined ? {} : { holes }),
       } as never)) as { contours: string[] };
       // Registration marks, where there are none yet.
       const marked = workspace.history.document.layers.some(
@@ -11031,7 +11233,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_picture",
     title: "Place a picture",
     description:
-      "Places a picture (PNG or JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
+      "Places a picture (PNG, JPEG or WebP, which comes as a PNG or a JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed, and of the new pictures of a slideshow only the one that the user chose with Use This One, unless the user named one in the chat, whose words said then gives; else the call is refused. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
     input: {
       file: z
         .string()
@@ -11045,6 +11247,7 @@ export const TOOLS: readonly Tool[] = [
       height: mm("The height").positive().optional(),
       name: z.string().optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
+      said: saidPicture,
     },
     readOnly: false,
     run: (workspace, args) => {
@@ -11062,9 +11265,10 @@ export const TOOLS: readonly Tool[] = [
           `This picture was drawn from a picture of the part ${generated.frame.part}, to lie on it: put it on with put_picture_on_part, which lays it exactly over the part and cuts it to its outline, so that nothing of it reaches the parts beside it.`,
         );
       }
+      noUnchosenPicture(workspace, args.file, args.said);
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
-        /\.(png|jpe?g)$/i,
+        /\.(png|jpe?g|webp)$/i,
         "",
       );
       const name = args.name ?? own;
@@ -11391,7 +11595,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_xs",
     title: "Import an xTool Studio project",
     description:
-      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, which you tell the user.",
+      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups, each component of xTool Studio as a group of its parts. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, a component whose parts the file doesn't hold, or a model of a canvas in 3D (a type that ends in _3D), which you tell the user.",
     input: {
       file: z
         .string()
@@ -11629,7 +11833,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_icon",
     title: "Add an icon",
     description:
-      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), its top left corner at x, y (in the middle of the plate that the window shows unless given, the artboard of a drawing of one plate), on the layer given or the top one that isn't locked, named name, else as the icon. Returns its id, the name of the icon and its box in mm.",
+      "Puts an icon of the library into the drawing, icon by its name from search_icons or by a word, such as heart or Herz, which takes the icon that fits best: as the area that its lines cover, a filled black path to cut or engrave, size mm wide and high (30 unless given), on a plate, the one that the window shows unless plate names another by its number or name: its top left corner at x, y from the top left corner of that plate, as list_parts gives the boxes of parts, else in the middle of the plate; on the layer given or the top one that isn't locked, named name, else as the icon. Returns its id, the name of the icon, its plate and its box in mm on the canvas, as get_document gives boxes.",
     input: {
       icon: z
         .string()
@@ -11643,8 +11847,13 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The name of the new object, such as Herz innen; without icon, the icon to take",
         ),
-      x: mm("The horizontal position").optional(),
-      y: mm("The vertical position").optional(),
+      x: mm("How far right of the plate's left edge").optional(),
+      y: mm("How far below the plate's top edge").optional(),
+      plate: plateInput
+        .optional()
+        .describe(
+          "The plate, by its number counted from 1 or its name; the one that the window shows unless given",
+        ),
       size: mm("The width and the height").positive().max(1000).optional(),
       layer: z.string().optional().describe("The id or the name of the layer"),
     },
@@ -11673,32 +11882,35 @@ export const TOOLS: readonly Tool[] = [
         throw noSuchLayer(document, layer);
       }
       const size = args.size ?? ICON_SIZE;
+      // Its place on the plate, as the parts of list_parts have theirs.
+      const plate =
+        args.plate === undefined
+          ? shownPlate(workspace)
+          : plateNamed(document, args.plate);
       const { added, ...box } = await geometryStep(workspace, {
         kind: "icon",
         ids: [],
         icon: { name: icon.name, nodes: icon.nodes },
         place: {
           x:
-            args.x ??
-            plateLeft(document, shownPlate(workspace)) +
-              (document.artboard.width - size) / 2,
+            plateLeft(document, plate) +
+            (args.x ?? (document.artboard.width - size) / 2),
           y:
-            args.y ??
-            plateTop(document, shownPlate(workspace)) +
-              (document.artboard.height - size) / 2,
+            plateTop(document, plate) +
+            (args.y ?? (document.artboard.height - size) / 2),
           size,
           layer,
           ...(args.icon && args.name ? { name: args.name } : {}),
         },
       });
-      return { id: added[0], icon: icon.name, ...box };
+      return { id: added[0], icon: icon.name, plate: plate + 1, ...box };
     },
   }),
   tool({
     name: "list_fonts",
     title: "List the fonts",
     description:
-      'Names the fonts that a text can take: Inter, which Promptline brings, its single-line fonts, whose letters are single strokes that the laser engraves as lines on a layer that scores (fast, and fine on metal, glass or small letters), those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold".',
+      'Names the fonts that a text can take: Inter, which Promptline brings, its single-line fonts, whose letters are single strokes that the laser engraves as lines on a layer that scores (fast, and fine on metal, glass or small letters), those that the document keeps, which go with its file, and those of this computer, each style by its name, such as "Arial" and "Arial Bold". It answers at once: the names of the fonts of this computer are kept between the starts of Promptline, and each call reads only the font files that came or changed since, so a font installed a moment ago is listed too.',
     input: {},
     readOnly: true,
     run: async (workspace) => ({
@@ -11714,11 +11926,39 @@ export const TOOLS: readonly Tool[] = [
     name: "add_text",
     title: "Write a text",
     description:
-      "Writes a text from its top left corner at x, y, in a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id, its layer and the box of its letters: x, y, width and height in mm.",
+      'Writes a text from its top left corner at x, y (on the canvas, or from the top left corner of plate where plate is given), or into free space: in names a part of list_parts, a closed shape or a group by its id or name, such as the lid, else the plate given or the one shown, and the text goes into the free space there, clear of the edge, of holes and of what lies there by margin (2 mm unless given): with anchor centre (the default) in the middle of the largest free area, as "centred in the free space of the lid" asks, or as near to a side or a corner as the free space lets, such as top-left for "top left with a margin of 5 mm"; where it fits nowhere, the call is refused with the size of the largest free area. In a font (Inter unless given; list_fonts names the others) and a size of font in mm (10 unless given), or as high as its capitals are to be: for letters 12 mm high give capHeight 12, which sets the size of the font that gives that in the font; filled black unless a fill is given. In a single-line font (list_fonts names them), as to engrave letters as lines, the text is a black stroke of 0.2 mm without fill, on a layer that scores unless a layer is given, a new one where there is none. The text goes out as its outline, as a path, which xTool Studio takes. Returns its id, its layer and the box of its letters: x, y, width and height in mm on the canvas; placed in free space, also what it went into, its plate and the largest free area there.',
     input: {
       text: z.string().min(1).describe("The words; a new line starts a line"),
-      x: mm("The horizontal position"),
-      y: mm("The vertical position"),
+      x: mm(
+        "The horizontal position: on the canvas, or from the left edge of plate",
+      ).optional(),
+      y: mm(
+        "The vertical position: on the canvas, or from the top edge of plate",
+      ).optional(),
+      plate: plateInput
+        .optional()
+        .describe(
+          "The plate, by its number counted from 1 or its name: x and y count from its top left corner; without x and y, the text goes into its free space",
+        ),
+      in: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "A part of list_parts, a closed shape or a group, by its id or name, such as the lid: the text goes into its free space",
+        ),
+      anchor: z
+        .enum(ANCHORS)
+        .optional()
+        .describe(
+          "Where in the free space: centre (the default), in the middle of its largest free area, or a side or a corner, as near to it as the free space lets",
+        ),
+      margin: mm(
+        "How far the text keeps from the edge, from holes and from what lies there, 2 unless given",
+      )
+        .nonnegative()
+        .max(100)
+        .optional(),
       fontSize: mm("The size of the font").positive().optional(),
       capHeight,
       fontFamily,
@@ -11744,11 +11984,52 @@ export const TOOLS: readonly Tool[] = [
           if (args.name !== undefined) {
             checkFreeName(document, args.name, id);
           }
+          const given = args.x !== undefined || args.y !== undefined;
+          const free =
+            args.in !== undefined ||
+            args.anchor !== undefined ||
+            args.margin !== undefined ||
+            (args.plate !== undefined && !given);
+          if (free && given) {
+            throw new DocumentError(
+              "Give x and y, or a place in free space with in, plate, anchor or margin, not both.",
+            );
+          }
+          if (!free && (args.x === undefined || args.y === undefined)) {
+            throw new DocumentError(
+              "Give x and y, or in, plate or anchor, which put the text into free space.",
+            );
+          }
+          const d = outlineOf(font, args.text, fontSize, layout);
+          // Where it goes: at x, y, from the plate's corner where one is named, or into
+          // free space by the box of its letters.
+          let at: [number, number];
+          let placed: Omit<ReturnType<typeof freePlace>, "x" | "y"> | null =
+            null;
+          if (free) {
+            // Some letter draws, or outlineOf refused the text.
+            const { loops, lines } = outlinesOfData(d);
+            const letters = boundsOf([...loops, ...lines]) as Bounds;
+            const { x, y, ...where } = freePlace(workspace, letters, args);
+            at = [x, y];
+            placed = where;
+          } else {
+            const plate =
+              args.plate === undefined
+                ? null
+                : plateNamed(document, args.plate);
+            at = [
+              (args.x as number) +
+                (plate === null ? 0 : plateLeft(document, plate)),
+              (args.y as number) +
+                (plate === null ? 0 : plateTop(document, plate)),
+            ];
+          }
           const object: DrawObject = {
             id,
             kind: "text",
             name: args.name ?? id,
-            transform: [1, 0, 0, 1, args.x, args.y],
+            transform: [1, 0, 0, 1, at[0], at[1]],
             style: single
               ? {
                   fill: null,
@@ -11768,7 +12049,7 @@ export const TOOLS: readonly Tool[] = [
             fontFamily: family,
             fontSize,
             ...layout,
-            d: outlineOf(font, args.text, fontSize, layout),
+            d,
           };
           // A text of single strokes goes on a layer that scores, a new one where
           // there is none open.
@@ -11810,6 +12091,15 @@ export const TOOLS: readonly Tool[] = [
             layer,
             ...(args.capHeight === undefined ? {} : { fontSize }),
             ...boxAfter(after, [id]),
+            ...(placed
+              ? {
+                  placed: {
+                    in: placed.into,
+                    plate: placed.plate + 1,
+                    free: placed.free,
+                  },
+                }
+              : {}),
           };
         },
       );

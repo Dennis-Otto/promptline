@@ -14,6 +14,9 @@ import {
   stacked,
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
+import { emptiedGroups } from "../../shared/document/refs.ts";
+import { withoutHoles, withoutSpecks } from "../../shared/document/subpaths.ts";
+import { MIN_HOLE_AREA } from "../../shared/document/trace.ts";
 import type { Edit } from "./shapes.ts";
 
 export const BOOLEAN_OPS = [
@@ -26,8 +29,11 @@ export type BooleanOp = (typeof BOOLEAN_OPS)[number];
 
 /** The geometry that CanvasKit does, as path data in mm on the artboard. */
 export interface Geometry {
-  /** The outline of an object on the artboard; null for one without, such as text. */
-  outline(object: DrawObject): string | null;
+  /**
+   * The outline of an object on the artboard; null for one without, such as text. A
+   * picture's is what it shows, its outer outline alone, or with its holes where asked.
+   */
+  outline(object: DrawObject, holes?: boolean): string | null;
   /** Two outlines combined; null where nothing is left. */
   combine(a: string, b: string, op: BooleanOp): string | null;
   /** The outline at a distance: outside where positive, inside where negative; null where nothing is left. */
@@ -125,22 +131,31 @@ export function booleanEdit(
   const layer = document.layers.find((each) =>
     each.objects.includes(bottomId),
   ) as Document["layers"][number];
-  const id = newId(document, "path");
+  // The path is the bottom shape changed: its id, name and group stay, so that what
+  // names it, the chat and a group that moves as one, still finds it. A group that
+  // only the other shapes were in goes with them.
+  const group =
+    bottom.group && document.groups?.[bottom.group] ? bottom.group : null;
   return {
     label: `${LABELS[op]} ${order.length} objects`,
     operations: [
       ...order.map((each): Operation => ({ type: "remove-object", id: each })),
+      ...emptiedGroups(document, order)
+        .filter((each) => each !== group)
+        .map((each): Operation => ({ type: "remove-group", id: each })),
+      // Last, as the window and the chat take the path from the end of the step.
       {
         type: "add-object",
         layer: layer.id,
         index: layer.objects.indexOf(bottomId),
         object: {
-          id,
+          id: bottomId,
           kind: "path",
           name: bottom.name,
           transform: IDENTITY,
           style: bottom.style,
           process: bottom.process,
+          ...(group ? { group } : {}),
           d: result,
         },
       },
@@ -149,9 +164,18 @@ export function booleanEdit(
 }
 
 /**
+ * The area in mm² under which a closed part of a contour is a sliver that the
+ * operations of paths leave, a tenth of a mm square, not a shape or a hole to cut.
+ */
+export const SLIVER_AREA = 0.01;
+
+/**
  * The step that adds the contour at a distance around each selected shape, right
  * above it on its layer: an outline without a fill, in the colour of its stroke.
- * Null where no shape has one.
+ * Null where no shape has one. Its holes, such as the inside of an "a": with holes
+ * true, those of a picture too, which go otherwise; with holes false, a shape's
+ * are filled first, which it keeps otherwise, where they are wider than twice the
+ * distance.
  */
 export function offsetEdit(
   document: Document,
@@ -159,6 +183,7 @@ export function offsetEdit(
   distance: number,
   geometry: Geometry,
   name: (original: string) => string,
+  holes?: boolean,
 ): Edit | null {
   if (distance === 0) {
     return null;
@@ -167,7 +192,10 @@ export function offsetEdit(
   const operations: Operation[] = [];
   for (const id of stacked(document, ids)) {
     const object = document.objects[id] as DrawObject;
-    const outline = geometry.outline(object);
+    const outline = geometry.outline(
+      holes === false ? withoutHoles(object) : object,
+      holes === true,
+    );
     const d = outline === null ? null : geometry.offset(outline, distance);
     if (d === null) {
       continue;
@@ -175,23 +203,30 @@ export function offsetEdit(
     const layer = running.layers.find((each) =>
       each.objects.includes(id),
     ) as Document["layers"][number];
+    const contour: DrawObject = {
+      id: newId(running, "path"),
+      kind: "path",
+      name: name(object.name),
+      transform: IDENTITY,
+      style: {
+        fill: null,
+        stroke: object.style.stroke ?? "#000000",
+        strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
+      },
+      process: object.process,
+      d,
+    };
     const operation: Operation = {
       type: "add-object",
       layer: layer.id,
       index: layer.objects.indexOf(id) + 1,
-      object: {
-        id: newId(running, "path"),
-        kind: "path",
-        name: name(object.name),
-        transform: IDENTITY,
-        style: {
-          fill: null,
-          stroke: object.style.stroke ?? "#000000",
-          strokeWidth: object.style.stroke ? object.style.strokeWidth : 0.1,
-        },
-        process: object.process,
-        d,
-      },
+      // What a laser would only burn a dot of goes: the slivers that the union leaves
+      // where the outline has a notch, and with holes, as the trace of a picture
+      // leaves specks out, what a hole a little wider than twice the distance leaves.
+      object: withoutSpecks(
+        contour,
+        holes === true ? MIN_HOLE_AREA : SLIVER_AREA,
+      ),
     };
     running = apply(running, operation).document;
     operations.push(operation);

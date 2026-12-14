@@ -1933,6 +1933,8 @@ describe("mount", () => {
     answerAgentView: () => {},
     onPicture: () => {},
     answerPicture: () => {},
+    onWebp: () => {},
+    answerWebp: () => {},
     onCompare: () => {},
     answerCompare: () => {},
     laser: {

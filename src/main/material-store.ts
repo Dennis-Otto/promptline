@@ -17,6 +17,7 @@ import {
   sampleOf,
 } from "../shared/camera/samples.ts";
 import type { Bed } from "../shared/document/bed.ts";
+import { isWebp } from "../shared/document/image.ts";
 import {
   EMPTY_LIBRARY,
   freeName,
@@ -213,7 +214,10 @@ export class MaterialStore {
     );
   }
 
-  /** Adds an example photo to a material from the middle of a picture file of PNG or JPEG. */
+  /**
+   * Adds an example photo to a material from the middle of a picture file of PNG or
+   * JPEG, which a WebP becomes as it comes in.
+   */
   sampleFromFile(id: string, bytes: Uint8Array): Material {
     if (bytes.length > MAX_SAMPLE_FILE) {
       throw new DocumentError("The picture is larger than 25 MB.");
@@ -227,9 +231,11 @@ export class MaterialStore {
     const picture = this.#codec?.decode(bytes) ?? null;
     if (!picture) {
       throw new DocumentError(
-        this.#codec
-          ? "The picture is no PNG or JPEG that Promptline reads."
-          : "This takes the window of Promptline, which reads pictures.",
+        !this.#codec
+          ? "This takes the window of Promptline, which reads pictures."
+          : isWebp(bytes)
+            ? "The picture is a WebP that the window of Promptline couldn't make a PNG or a JPEG: send it again, or as a PNG or a JPEG."
+            : "The picture is no PNG, JPEG or WebP that Promptline reads.",
       );
     }
     return picture;

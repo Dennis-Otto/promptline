@@ -11,6 +11,8 @@ import type {
   Id,
   Matrix,
 } from "../../shared/document/model.ts";
+import type { Operation } from "../../shared/document/operations.ts";
+import { emptiedGroups } from "../../shared/document/refs.ts";
 import { materialTestOf } from "../../shared/document/test-grid.ts";
 import type { Box, Edit } from "./shapes.ts";
 
@@ -242,7 +244,11 @@ export function moveEdit(
   };
 }
 
-/** The step that removes the objects; null without any. */
+/**
+ * The step that removes the objects, and each group that holds nothing then, as
+ * remove_objects of the chat does: a group left empty would keep its name, and the
+ * next import of that name would come as "… 2". Null without any.
+ */
 export function removeEdit(
   document: Document,
   ids: readonly Id[],
@@ -251,7 +257,12 @@ export function removeEdit(
     ? null
     : {
         label: `Delete ${named(document, ids)}`,
-        operations: ids.map((id) => ({ type: "remove-object", id })),
+        operations: [
+          ...ids.map((id): Operation => ({ type: "remove-object", id })),
+          ...emptiedGroups(document, ids).map(
+            (id): Operation => ({ type: "remove-group", id }),
+          ),
+        ],
       };
 }
 
