@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
+import { guideFileName } from "../shared/assembly-guide.ts";
 import {
   type Attachment,
   attachmentsOf,
@@ -146,6 +147,7 @@ import {
   type PictureCodec,
   SLIDE_PIXELS,
   shrinker,
+  THUMB_PIXELS,
 } from "./chat-pictures.ts";
 import {
   clipboardPdf,
@@ -173,7 +175,19 @@ import {
   pagePicture,
 } from "./geometry.ts";
 import { GivenFiles, projectArgs } from "./given-files.ts";
-import { keptGuide } from "./guide-pdf.ts";
+import {
+  chatGuidePictures,
+  guideDraftFrom,
+  guidePictureFile,
+  savedGuide,
+} from "./guide-edit.ts";
+import {
+  guidePage,
+  guidePictureUrl,
+  type KeptGuide,
+  keptGuide,
+  readKeptGuide,
+} from "./guide-pdf.ts";
 import { iconLibrary } from "./icons.ts";
 import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
@@ -1232,13 +1246,21 @@ export function startApp(
     const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles();
+    // A guide of the chat with what it is made of beside its PDF: its guide.json and the
+    // pictures that it names by their keys. Only a guide that the chat offered is read,
+    // and from its files on disk, so a chat that comes back, as after a start of the
+    // app, has its guides to edit and to show step by step while their folder is there.
+    const keptGuideOf = (file: string) =>
+      readKeptGuide(file, (beside) => new Uint8Array(readFileSync(beside)));
     /**
      * A file that the chat offers the user on a card with Download, which only the
-     * card may read: logged with the chat, and shown in each window; its file.
+     * card may read: logged with the chat, and shown in each window; its file. A guide
+     * that keeps what it is made of beside it is marked so.
      */
     const offered = (
       kept: { readonly file: string; readonly size: number },
       name: string,
+      guide = false,
     ) => {
       attached.add(kept.file);
       const event = {
@@ -1247,6 +1269,7 @@ export function startApp(
         name,
         size: kept.size,
         made: Date.now(),
+        ...(guide ? { guide: true as const } : {}),
       } as const;
       chatLog = logged(chatLog, event);
       for (const window of BrowserWindow.getAllWindows()) {
@@ -1608,9 +1631,12 @@ export function startApp(
         }
         return files ? files.length : null;
       },
-      // An assembly guide as a PDF in the chat, which the user downloads or opens from its card.
-      offerGuide: async (html, name) =>
-        offered(await keptGuide(electron, html, name), name),
+      offerGuide: guideInChat,
+      // The guides of the chat for edit_assembly_guide, read as the chat's files are.
+      guides: {
+        list: chatGuides,
+        read: (file) => keptGuideOf(file),
+      },
       // A file that the agent exported, on a card of the chat as the guide is.
       offerFile: async (bytes, name) =>
         offered(keptDownload(bytes, name), name),
@@ -1818,6 +1844,95 @@ export function startApp(
       } catch {
         return null;
       }
+    });
+    // An assembly guide as a PDF in the chat, which the user downloads or opens from
+    // its card, with what it is made of beside it where `kept` gives it, which the
+    // phone shows step by step and the window edits.
+    async function guideInChat(
+      html: string,
+      name: string,
+      kept?: KeptGuide,
+    ): Promise<string> {
+      const made = await keptGuide(electron, html, name, undefined, kept);
+      for (const file of made.files) {
+        attached.add(file);
+      }
+      return offered(made, name, kept !== undefined);
+    }
+    /** The guides of the chat that keep what they are made of, the oldest first. */
+    function chatGuides(): { file: string; name: string }[] {
+      return chatLog.entries.flatMap((entry) =>
+        entry.type === "download" && entry.guide
+          ? [{ file: entry.file, name: entry.name }]
+          : [],
+      );
+    }
+    /** A guide of the chat by its file, as the files of the chat are read; null for another. */
+    function chatGuide(file: unknown) {
+      return typeof file === "string" &&
+        chatGuides().some((guide) => guide.file === file)
+        ? keptGuideOf(file)
+        : null;
+    }
+    // A guide of the chat for its editor: what it is made of, each picture as a data
+    // URL by its name; null where it is gone.
+    ipcMain.handle("guide-read", (_event, file: unknown) => {
+      const read = chatGuide(file);
+      if (!read) {
+        return null;
+      }
+      const names = [
+        ...(read.source.cover === null ? [] : [read.source.cover]),
+        ...read.source.steps.flatMap((step) => step.pictures),
+      ];
+      return {
+        source: read.source,
+        pictures: Object.fromEntries(
+          names.flatMap((name) => {
+            const bytes = read.picture(name);
+            return bytes ? [[name, guidePictureUrl(name, bytes)]] : [];
+          }),
+        ),
+      };
+    });
+    // The pictures of the chat that the editor of a guide offers, each small.
+    ipcMain.handle("guide-pictures", () =>
+      chatGuidePictures(
+        chatLog,
+        (key) => shownPictures.file(key),
+        (file) => {
+          const picture = guidePictureFile(file, attached.read);
+          const small = picture && shrink(picture.bytes, THUMB_PIXELS);
+          return small
+            ? `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`
+            : null;
+        },
+      ),
+    );
+    // A guide edited in the window, saved as a new version of it in the chat by the
+    // rules of make_assembly_guide; its file, or why it can't be.
+    ipcMain.handle("guide-save", async (_event, raw: unknown) => {
+      const draft = guideDraftFrom(raw);
+      if (!draft) {
+        return { refused: [] };
+      }
+      const read = chatGuide(draft.from);
+      if (!read) {
+        return { refused: [{ kind: "gone" }] };
+      }
+      const saved = savedGuide(read, draft, (file) =>
+        guidePictureFile(file, attached.read),
+      );
+      if ("refused" in saved) {
+        return saved;
+      }
+      return {
+        file: await guideInChat(
+          guidePage(saved.kept),
+          guideFileName(saved.kept.source.title),
+          saved.kept,
+        ),
+      };
     });
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
@@ -2658,6 +2773,8 @@ export function startApp(
             return null;
           }
         },
+        // An assembly guide of the chat, which the phone shows step by step.
+        guide: (file) => keptGuideOf(file),
         prompt: (prompt, files, objects) =>
           drawingWindow()?.webContents.send("phone-prompt", {
             prompt,

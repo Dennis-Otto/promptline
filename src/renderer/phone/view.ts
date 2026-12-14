@@ -3,7 +3,7 @@
  * it, and the canvas, which one finger moves and two zoom. What decides is here, as
  * plain functions; index.ts wires them to the page.
  */
-import { Download, FileText } from "lucide";
+import { Download, FileText, ListChecks } from "lucide";
 import type { LoggedChip } from "../../shared/chat-log.ts";
 import type { TurnState } from "../../shared/document/history.ts";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../../shared/document/model.ts";
 import { plateTitle, type Text } from "../../shared/i18n.ts";
 import {
+  linkKey,
   type PhoneCanvas,
   type PhoneChat,
   type PhoneDownload,
@@ -160,7 +161,11 @@ function downloadCard(entry: PhoneDownload, text: Text): string {
   const save = entry.link
     ? `<a class="download-save" href="${escapeHtml(`${entry.link}?save=1`)}" download="${escapeHtml(entry.name)}">${iconOfSize(Download, 16)}${escapeHtml(text("chat.download"))}</a>`
     : "";
-  return `<div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(entry.name)}</b><small class="download-size">${escapeHtml(fileLine(entry, text))}</small></div><div class="download-actions">${open}${save}</div></div>`;
+  const key = entry.guide ? linkKey(entry.link) : null;
+  const steps = key
+    ? `<button type="button" class="download-steps" data-guide="${key}">${iconOfSize(ListChecks, 16)}${escapeHtml(text("chat.guideSteps"))}</button>`
+    : "";
+  return `<div class="download-card${steps ? " guide" : ""}"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(entry.name)}</b><small class="download-size">${escapeHtml(fileLine(entry, text))}</small></div><div class="download-actions">${steps}${open}${save}</div></div>`;
 }
 
 /**
