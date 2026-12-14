@@ -11,7 +11,10 @@ import type { Codec } from "../x1/laser.ts";
 import { Printer, type PrinterRecord } from "./printer.ts";
 import { studioRoot, studioScan } from "./studio.ts";
 
-export function o1Printer(userData: string, codec: Codec): Printer {
+export function o1Printer(
+  userData: string,
+  codec: Pick<Codec, "decode" | "jpeg">,
+): Printer {
   return new Printer({
     link,
     udp,

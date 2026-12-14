@@ -1211,6 +1211,16 @@ export function nestLookText(
       detail: text("combine.look.pairs", { done: look.done, of: look.of }),
     };
   }
+  if (look.kind === "mosaic") {
+    // Once the last photo is taken, they are matched and joined.
+    return {
+      title: text("mosaic.look.title"),
+      detail:
+        look.done < look.of
+          ? text("mosaic.look.photos", { done: look.done, of: look.of })
+          : text("mosaic.look.joining", { of: look.of }),
+    };
+  }
   const size = formatNumber(locale, look.size);
   return {
     title: text("nest.look.searching"),
