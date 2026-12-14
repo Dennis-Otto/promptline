@@ -6,10 +6,12 @@
  */
 import { opaque } from "../../shared/document/ppi.ts";
 import type { Pixels } from "../../shared/png.ts";
+import type { LargePixels } from "../canvas/picture-cache.ts";
 import {
   answerResize,
   type Encoded,
   type ResizeMessage,
+  smallSize,
 } from "../resize-runner.ts";
 
 const scope = globalThis as unknown as {
@@ -48,13 +50,59 @@ async function encode(pixels: Pixels): Promise<Encoded> {
   return { bytes: new Uint8Array(await blob.arrayBuffer()), type };
 }
 
+/** The pixels of a picture of the browser, unpremultiplied, by a canvas of the worker. */
+function pixelsOf(bitmap: ImageBitmap): Pixels {
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const context = canvas.getContext("2d", {
+    willReadFrequently: true,
+  }) as OffscreenCanvasRenderingContext2D;
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  return {
+    width: bitmap.width,
+    height: bitmap.height,
+    rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+  };
+}
+
+/**
+ * A picture decoded by the browser off the page, whole and as a small copy, which the
+ * browser makes smaller in high quality, so that its dots average to their greys.
+ */
+async function decode(
+  bytes: Uint8Array,
+  type: string,
+  side: number,
+): Promise<LargePixels> {
+  const whole = await createImageBitmap(
+    new Blob([bytes as Uint8Array<ArrayBuffer>], { type }),
+    { premultiplyAlpha: "none" },
+  );
+  try {
+    const size = smallSize(whole.width, whole.height, side);
+    const small = await createImageBitmap(whole, {
+      resizeWidth: size.width,
+      resizeHeight: size.height,
+      resizeQuality: "high",
+      premultiplyAlpha: "none",
+    });
+    try {
+      return { whole: pixelsOf(whole), small: pixelsOf(small) };
+    } finally {
+      small.close();
+    }
+  } finally {
+    whole.close();
+  }
+}
+
 scope.onmessage = (event) => {
   // Only the page that started the worker reaches it: through the worker's own port,
   // without an origin, or from the page's origin, which is the worker's too.
   if (event.origin !== "" && event.origin !== scope.origin) {
     return;
   }
-  void answerResize(event.data, encode).then((reply) =>
+  void answerResize(event.data, encode, decode).then((reply) =>
     // The pixels and the bytes move to the page, not copied.
     scope.postMessage(
       reply,
@@ -62,7 +110,12 @@ scope.onmessage = (event) => {
         ? [reply.pixels.rgba.buffer as ArrayBuffer]
         : "encoded" in reply
           ? [reply.encoded.bytes.buffer as ArrayBuffer]
-          : [],
+          : "decoded" in reply
+            ? [
+                reply.decoded.whole.rgba.buffer as ArrayBuffer,
+                reply.decoded.small.rgba.buffer as ArrayBuffer,
+              ]
+            : [],
     ),
   );
 };

@@ -7,7 +7,7 @@
 import type { Look } from "../../shared/document/look.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { PictureView } from "../../shared/geometry-request.ts";
-import { drawDocument, LIGHT } from "./draw.ts";
+import { drawDocument, drawnAtOnce, LIGHT } from "./draw.ts";
 import type { Canvas, Kit } from "./kit.ts";
 import type { View } from "./view.ts";
 
@@ -108,7 +108,8 @@ function snapshot(
   if (!surface) {
     return "CanvasKit has no surface of this size.";
   }
-  draw(surface.getCanvas());
+  // Every picture in it, a large one too, which the canvas decodes off the page.
+  drawnAtOnce(() => draw(surface.getCanvas()));
   const image = surface.makeImageSnapshot();
   const bytes = image.encodeToBytes();
   image.delete();

@@ -5772,6 +5772,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await roundTraceSteps(page, app);
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
+  await largePictureSteps(page);
   await reviewSteps(page);
   await previewSteps(page);
   await previewPhotoSteps(page);
@@ -11490,6 +11491,178 @@ async function contourHolesSteps(page, app) {
     added[0],
     { timeout: 5_000 },
   );
+}
+
+/**
+ * A picture of 300 × 300 mm at 500 PPI, 5906² pixels, placed on the drawing: a worker
+ * decodes it off the page, the canvas shows its box faintly meanwhile and then the
+ * picture, and the window never stands still for long. Then two dozen pictures, more
+ * than the window kept decoded before by their number: render_preview decodes each
+ * once, so the previews after the first come quickly.
+ */
+async function largePictureSteps(page) {
+  // Black on the left half, white on the right, as a JPEG, as a generated picture comes.
+  const src = await page.evaluate(async () => {
+    const side = 5906;
+    const paper = new OffscreenCanvas(side, side);
+    const pen = paper.getContext("2d");
+    pen.fillStyle = "#ffffff";
+    pen.fillRect(0, 0, side, side);
+    pen.fillStyle = "#000000";
+    pen.fillRect(0, 0, side / 2, side);
+    const blob = await paper.convertToBlob({
+      type: "image/jpeg",
+      quality: 0.92,
+    });
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+  });
+  await page.evaluate(() => {
+    globalThis.e2eLong = [];
+    globalThis.e2eLongTasks = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        globalThis.e2eLong.push(Math.round(entry.duration));
+      }
+    });
+    globalThis.e2eLongTasks.observe({ type: "longtask" });
+  });
+  const image = (id, x, y, size, source) => ({
+    id,
+    kind: "image",
+    name: id,
+    transform: [1, 0, 0, 1, x, y],
+    style: { fill: null, stroke: null, strokeWidth: 0 },
+    process: "engrave-raster",
+    width: size,
+    height: size,
+    src: source,
+  });
+  const place = (label, objects) =>
+    page.evaluate(
+      async ({ label, objects }) => {
+        const shown = await window.app.document();
+        const layer =
+          shown.layers.find((each) => each.visible && !each.locked) ??
+          shown.layers[0];
+        return window.app.edit(
+          label,
+          objects.map((object, index) => ({
+            type: "add-object",
+            layer: layer.id,
+            index,
+            object,
+          })),
+        );
+      },
+      { label, objects },
+    );
+  const refused = await place("Place a large picture", [
+    image("e2e-large", 20, 20, 100, src),
+  ]);
+  expect(!refused, `Placing the large picture was refused: ${refused}`);
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.decoding === "1",
+    null,
+    { timeout: 10_000 },
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.decoding === "0",
+    null,
+    { timeout: 30_000 },
+  );
+  const stall = await page.evaluate(() => {
+    globalThis.e2eLongTasks.disconnect();
+    return Math.max(0, ...globalThis.e2eLong);
+  });
+  // Its left half black and its right half white on the canvas now.
+  const box = await page.locator("#canvas").boundingBox();
+  const points = await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    const frame = canvas.getBoundingClientRect();
+    const [scale, offsetX, offsetY] = canvas.dataset.view
+      .split(",")
+      .map(Number);
+    return [
+      [45, 70],
+      [95, 70],
+    ].map(([x, y]) => [
+      (offsetX + x * scale) / frame.width,
+      (offsetY + y * scale) / frame.height,
+    ]);
+  });
+  const png = (await page.screenshot({ clip: box })).toString("base64");
+  const [left, right] = (await coloursAt(page, png, points)).map(
+    ([r, g, b]) => (r + g + b) / 3,
+  );
+  expect(
+    left < 60 && right > 200,
+    `The large picture shows ${left} and ${right} on the canvas, after the window stood still for ${stall} ms at most.`,
+  );
+  console.log(
+    `A picture of 5906² pixels stalled the window ${stall} ms at most.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  // Two dozen pictures of their own, more than sixteen.
+  const client = await mcpClient(page, "e2e-pictures-many");
+  if (!client) {
+    return;
+  }
+  try {
+    const sources = await page.evaluate(async () => {
+      const made = [];
+      for (let at = 0; at < 24; at += 1) {
+        const paper = new OffscreenCanvas(512, 512);
+        const pen = paper.getContext("2d");
+        pen.fillStyle = `hsl(${at * 15} 60% 50%)`;
+        pen.fillRect(0, 0, 512, 512);
+        const blob = await paper.convertToBlob({ type: "image/png" });
+        made.push(
+          await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.readAsDataURL(blob);
+          }),
+        );
+      }
+      return made;
+    });
+    const many = await place(
+      "Place two dozen pictures",
+      sources.map((source, at) =>
+        image(
+          `e2e-many-${at}`,
+          10 + (at % 6) * 30,
+          10 + Math.floor(at / 6) * 30,
+          25,
+          source,
+        ),
+      ),
+    );
+    expect(!many, `Placing two dozen pictures was refused: ${many}`);
+    const times = [];
+    for (let again = 0; again < 3; again += 1) {
+      const started = performance.now();
+      const preview = await client.callTool({
+        name: "render_preview",
+        arguments: {},
+      });
+      times.push(Math.round(performance.now() - started));
+      expect(
+        !preview.isError &&
+          preview.content.some((each) => each.type === "image"),
+        `render_preview of two dozen pictures answered ${JSON.stringify(preview).slice(0, 300)}`,
+      );
+    }
+    console.log(
+      `render_preview of two dozen pictures took ${times.join(", ")} ms.`,
+    );
+    await page.evaluate(() => window.app.undo());
+  } finally {
+    await client.close();
+  }
 }
 
 /**

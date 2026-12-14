@@ -379,6 +379,8 @@ import {
   DISTANCE_COLOR,
   type Drawn,
   type DrawPart,
+  decodeOffPage,
+  decodingPictures,
   drawDocument,
   drawFindingMark,
   drawGuides,
@@ -425,6 +427,7 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
+import { SMALL_SIDE } from "./canvas/picture-cache.ts";
 import { rasterize, rasterizeView } from "./canvas/raster.ts";
 import {
   drawScene,
@@ -1198,6 +1201,16 @@ const drawing = surfaces(kit, () => {
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 // The picture of the last drawing of a large document, which a moving view shows.
 const scenes = new Scenes();
+// Large pictures, such as one of 300 × 300 mm at 500 PPI, decoded off the page by the
+// worker of the resizes, so that the window never stands still for one; the canvas
+// draws again once each is, without the picture of its drawing before.
+decodeOffPage({
+  decode: (src) => resizer.decode(src, SMALL_SIDE),
+  decoded: () => {
+    scenes.forget();
+    liveRedraw();
+  },
+});
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 // The picture of each tab with a large drawing, taken after each drawing, which shows
@@ -2252,6 +2265,8 @@ function draw(shown: Document, frame: Frame = "whole") {
     ? lookOf(documentMaterial(shown)).material
     : "";
   canvas.dataset.outline = String(outlineView);
+  // How many large pictures are still on their way from the worker that decodes them.
+  canvas.dataset.decoding = String(decodingPictures());
   drawRulers(view);
   // The guides of the rulers, with the one being dragged where it is.
   const rulerGuides = guideDrag

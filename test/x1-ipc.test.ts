@@ -764,12 +764,13 @@ describe("the calls of the window to the X1", () => {
     // that it measures takes their place.
     const several = fakeIpc();
     const severalLaser = fakeLaser();
-    const measuredBefore = new History(
-      measuredDocument([
+    const measuredBefore = new History({
+      ...measuredDocument([
         { x: 150, y: 100, height: 49.31 },
         { x: 300, y: 120, height: 51.31 },
       ]),
-    );
+      material: { id: "poplar-3", name: "Poplar plywood 3 mm" },
+    });
     laserHandlers(
       several.ipc,
       severalLaser.laser,
@@ -786,6 +787,7 @@ describe("the calls of the window to the X1", () => {
       49.31,
     );
     assert.deepEqual(measuredBefore.document.bed?.heights, measured);
+    assert.equal(measuredBefore.document.bed?.measuredOn?.material, "poplar-3");
     assert.equal(measuredBefore.document.bed?.kept, true);
     assert.deepEqual(severalLaser.calls[0], ["captureMeasured", 3, 50.31]);
     // Without a box to ask in, the head never moves.
