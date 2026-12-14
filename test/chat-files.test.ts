@@ -13,12 +13,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
+import { keptDownload } from "../src/main/chat-download.ts";
 import {
   chatFolders,
+  EXPORT_FOLDER,
   GUIDE_FOLDER,
+  PICTURES_FOLDER,
   relocatedChat,
   TOOL_FOLDER,
+  VIEW_FOLDER,
 } from "../src/main/chat-files.ts";
+import { keptView } from "../src/main/solidcraft/views.ts";
 import type { ChatLog } from "../src/shared/chat-log.ts";
 
 /** A temporary folder as the system has one, and the app's data beside it. */
@@ -43,16 +48,23 @@ describe("the files that the chat makes for itself", () => {
     // A new start knows none of its files, yet reads the pictures of its tools.
     const again = attachedFiles(undefined, folders.toolPictures, folders);
     assert.deepEqual([...again.read(kept)], [7]);
-    assert.equal(folders.isToolPicture(kept), true);
+    assert.equal(folders.isKept(kept), true);
     // Nothing else of the app's data, nor a file beside the folders of the tools.
-    assert.equal(
-      folders.isToolPicture(path.join(root, "settings.json")),
-      false,
-    );
-    assert.equal(
-      folders.isToolPicture(path.join(root, "tool-pictures", "loose.png")),
-      false,
-    );
+    for (const other of [
+      path.join(root, "settings.json"),
+      path.join(root, "tool-pictures", "loose.png"),
+      path.join(root, "tool-pictures", "elsewhere-1", "picture-1.png"),
+      path.join(root, "views", `${TOOL_FOLDER}1`, "picture-1.png"),
+      path.join(root, "tool-pictures", `${TOOL_FOLDER}1`, "deeper", "a.png"),
+      path.join(
+        path.dirname(root),
+        "tool-pictures",
+        `${TOOL_FOLDER}1`,
+        "a.png",
+      ),
+    ]) {
+      assert.equal(folders.isKept(other), false, other);
+    }
     assert.throws(
       () => again.read(path.join(root, "settings.json")),
       /Only a file sent with a message of the chat/,
@@ -91,9 +103,70 @@ describe("the files that the chat makes for itself", () => {
     assert.deepEqual([...attached.read(picture)], [1, 2]);
   });
 
+  it("keeps the exports, the views of the 3D model and the new pictures in the app's data, each in a folder of its own", () => {
+    const { root, folders } = places();
+    const exported = keptDownload(
+      new Uint8Array([1, 2, 3]),
+      "Box.svg",
+      folders.exports(),
+    );
+    assert.equal(exported.size, 3);
+    const view = keptView(
+      {
+        kind: "animation",
+        bytes: new Uint8Array([0x47]),
+        still: new Uint8Array([0xff]),
+        frames: 2,
+      },
+      folders.views(),
+    );
+    const pictures = folders.pictures();
+    const drawn = path.join(pictures, "picture.png");
+    writeFileSync(drawn, new Uint8Array([9]));
+    for (const [file, kind, prefix] of [
+      [exported.file, "exports", EXPORT_FOLDER],
+      [view.file, "views", VIEW_FOLDER],
+      [view.still, "views", VIEW_FOLDER],
+      [drawn, "pictures", PICTURES_FOLDER],
+    ] as const) {
+      const [first, folder] = path.relative(root, file).split(path.sep);
+      assert.equal(first, kind);
+      assert.ok(folder?.startsWith(prefix), file);
+      // A start of the app reads each, though the chat names some nowhere.
+      assert.equal(folders.isKept(file), true);
+    }
+    const again = attachedFiles(undefined, folders.toolPictures, folders);
+    assert.deepEqual([...again.read(view.still)], [0xff]);
+    assert.deepEqual([...again.read(exported.file)], [1, 2, 3]);
+    // The folders are made once, and each request of pictures gets one of its own.
+    assert.equal(folders.exports(), path.dirname(path.dirname(exported.file)));
+    assert.notEqual(folders.pictures(), pictures);
+  });
+
+  it("copies an export, a view and new pictures of a temporary folder of before, read by their old paths", () => {
+    const { temp, root, folders } = places();
+    const attached = attachedFiles(undefined, folders.toolPictures, folders);
+    for (const [prefix, kind, name] of [
+      [EXPORT_FOLDER, "exports", "Box.svg"],
+      [VIEW_FOLDER, "views", "still.jpg"],
+      [PICTURES_FOLDER, "pictures", "picture-2-clear.png"],
+    ] as const) {
+      const folder = path.join(temp, `${prefix}old`);
+      mkdirSync(folder);
+      const file = path.join(folder, name);
+      writeFileSync(file, kind);
+      assert.equal(
+        folders.relocated(file),
+        path.join(root, kind, `${prefix}old`, name),
+      );
+      rmSync(folder, { recursive: true });
+      assert.equal(Buffer.from(attached.read(file)).toString(), kind);
+    }
+  });
+
   it("leaves every other file where it is", () => {
     const { temp, folders } = places();
-    const other = path.join(temp, "promptline-export-1", "Box.svg");
+    const other = path.join(temp, "promptline-solidcraft", "part-1.svg");
     assert.equal(folders.relocated(other), other);
     // A folder of a guide itself, without a file in it, isn't one of its files.
     const bare = path.join(temp, `${GUIDE_FOLDER}abc`);

@@ -360,8 +360,13 @@ describe("SolidCraft in the app", () => {
         { name: "Box", file: design, library },
         ASK,
       ]);
-      // The view as a GIF and its first frame as a JPEG, each a file of the chat.
+      // The view as a GIF and its first frame as a JPEG, each a file of the chat,
+      // kept with the files of the chat rather than in a temporary folder.
       assert.equal(path.basename(shown.file), "view.gif");
+      assert.equal(
+        path.basename(path.dirname(path.dirname(shown.file))),
+        "views",
+      );
       assert.equal(path.basename(shown.still), "still.jpg");
       assert.deepEqual([...readFileSync(shown.file)], [...animation.bytes]);
       assert.equal(shown.view, animation);

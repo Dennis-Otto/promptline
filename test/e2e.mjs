@@ -11213,6 +11213,53 @@ async function pictureOnPartSteps(page, app) {
         ),
       "add_picture placed a picture drawn for a part.",
     );
+    // Nor does the agent put it on the part before the user chose it (K4), nor with
+    // words that the user didn't write; the new picture lies with the files of the
+    // chat in the app's data, which a restart keeps.
+    const textOf = (answer) =>
+      answer.content.find((each) => each.type === "text")?.text ?? "";
+    const early = await client.callTool({
+      name: "put_picture_on_part",
+      arguments: { picture: files[0], part: "Plate" },
+    });
+    const invented = await client.callTool({
+      name: "put_picture_on_part",
+      arguments: { picture: files[0], part: "Plate", said: "take the steel" },
+    });
+    const userData = await app.evaluate(({ app }) => app.getPath("userData"));
+    const kept = path
+      .relative(path.join(userData, "chat-files", "pictures"), files[0])
+      .split(path.sep);
+    expect(
+      early.isError &&
+        /hasn't chosen this picture/.test(textOf(early)) &&
+        invented.isError &&
+        /didn't write "take the steel"/.test(textOf(invented)) &&
+        kept.length === 2 &&
+        kept[0].startsWith("promptline-pictures-"),
+      `put_picture_on_part before the choice answered ${textOf(early)} and ${textOf(invented)}, the picture lies at ${files[0]}.`,
+    );
+    // The user takes it with Use This One, which the agent hears at once.
+    const restore = await useEchoAgent(page, folder);
+    try {
+      await page.click('[data-panel="chat"]');
+      await page.waitForFunction(
+        (file) =>
+          [...document.querySelectorAll("#messages .slideshow").values()]
+            .at(-1)
+            ?.querySelector(".slide-files [data-path]")?.dataset.path === file,
+        files[0],
+        { timeout: 10_000 },
+      );
+      await page
+        .locator("#messages .slideshow")
+        .last()
+        .locator('[data-pick="choose"]')
+        .click();
+      await agentSays(page, "The user chose the new picture of the slideshow");
+    } finally {
+      await page.evaluate((was) => window.app.setSettings(was), restore);
+    }
     const put = await callTool(client, "put_picture_on_part", {
       picture: files[0],
       part: "Plate",
@@ -11307,6 +11354,27 @@ async function pictureOnPartSteps(page, app) {
       put.id,
     );
     expect(!undone, "Undo left the picture on the plate.");
+    // The plate exported as an SVG for the user: a card of the chat with Download,
+    // its file with the files of the chat in the app's data, which a restart keeps.
+    const exported = await callTool(client, "export_file", {
+      format: "svg",
+      ids: ["Plate"],
+      name: "Platte",
+    });
+    const exportedAt = path
+      .relative(path.join(userData, "chat-files", "exports"), exported.file)
+      .split(path.sep);
+    const card = page.locator("#messages .message.download").last();
+    await card.waitFor({ timeout: 10_000 });
+    const cardName = await card.locator(".download-name").textContent();
+    expect(
+      exportedAt.length === 2 &&
+        exportedAt[0].startsWith("promptline-export-") &&
+        exportedAt[1] === "Platte.svg" &&
+        readFileSync(exported.file, "utf8").includes("<svg") &&
+        cardName === "Platte.svg",
+      `export_file answered ${JSON.stringify(exported)}, and the card names ${cardName}.`,
+    );
   } finally {
     await client.close();
     await app.evaluate((_electron, was) => {

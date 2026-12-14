@@ -348,8 +348,9 @@ export interface AppPaths {
   /** The file of the names of the fonts of the system, for the next start; without it, each start reads them all. */
   fontCache?: string;
   /**
-   * The folder of the files that the chat makes for itself, the assembly guides and the
-   * pictures of the tools; without it, a temporary folder of this run.
+   * The folder of the files that the chat makes for itself, the assembly guides, the
+   * pictures of the tools, the files exported for the user, the views of the 3D model
+   * and the new pictures; without it, a temporary folder of this run.
    */
   chatFiles?: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
@@ -1280,8 +1281,9 @@ export function startApp(
     // A WebP that comes in as the PNG or the JPEG that the window makes of it, as the
     // document keeps those and nativeImage reads no WebP.
     const convertWebp = pageWebp(ipcMain, pageWindow);
-    // The guides and the pictures of the tools in the app's data, where they stay after
-    // a start; those of temporary folders of before are copied there when named.
+    // The guides, the pictures of the tools, the exports, the views and the new pictures
+    // in the app's data, where they stay after a start; those of temporary folders of
+    // before are copied there when named.
     const folders = chatFolders(
       paths.chatFiles ??
         mkdtempSync(path.join(tmpdir(), "promptline-chat-files-")),
@@ -1352,6 +1354,9 @@ export function startApp(
       },
       attached,
       convert: convertWebp,
+      // Each request in a folder of the app's data, as the user chooses of its
+      // pictures and places them later, after a start too.
+      folder: folders.pictures,
       // The new pictures go into the chat, which keeps each by its file, its key and a
       // small preview, for the slideshow of each window and of the phone.
       show: (pictures, job) => {
@@ -1827,7 +1832,7 @@ export function startApp(
                   },
                   ask,
                 );
-                const { file, still } = keptView(shown.view);
+                const { file, still } = keptView(shown.view, folders.views());
                 attached.add(file);
                 attached.add(still);
                 const small = shrink(shown.view.still, SLIDE_PIXELS);
@@ -1905,7 +1910,7 @@ export function startApp(
       },
       // A file that the agent exported, on a card of the chat as the guide is.
       offerFile: async (bytes, name) =>
-        offered(keptDownload(bytes, name), name),
+        offered(keptDownload(bytes, name, folders.exports()), name),
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),

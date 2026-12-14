@@ -4890,12 +4890,20 @@ describe("the project of the app", () => {
     );
     assert.equal(await call("chat-download", { file: moved }), "cancelled");
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
-    // The pictures of the tools go into the app's data too.
+    // The pictures of the tools go into the app's data too, and so do the files that
+    // the agent exports for the user, which a start of the app still reads.
     const kept = fake.served[0]?.keep?.(new Uint8Array([1]), "image/png");
     assert.equal(
       path.relative(chatFiles, path.dirname(path.dirname(kept as string))),
       "tool-pictures",
     );
+    const exported =
+      (await fake.served[0]?.offerFile?.(new Uint8Array([3]), "Box.svg")) ?? "";
+    assert.equal(
+      path.relative(chatFiles, path.dirname(path.dirname(exported))),
+      "exports",
+    );
+    assert.equal(await call("chat-download", { file: exported }), "cancelled");
   });
 
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
@@ -6873,6 +6881,9 @@ describe("the pictures of the chat in the app", () => {
         files: string[];
       };
       const file = made.files[0] as string;
+      // The request lies with the files of the chat, which a start of the app keeps.
+      assert.equal(path.basename(path.dirname(path.dirname(file))), "pictures");
+      assert.match(path.basename(path.dirname(file)), /^promptline-pictures-/);
       const steps = () => history.steps.map((step) => step.label);
       const style = () => history.document.styleReference;
       // Another picture of the chat makes it, as one step of the user.

@@ -17,16 +17,16 @@ function endingOf(type: string): string {
   return type === "image/jpeg" ? "jpg" : type === "image/gif" ? "gif" : "png";
 }
 
-/** Where the files of the chat lie now, and which are the tools' own pictures. */
+/** Where the files of the chat lie now, and which the app kept for the chat itself. */
 export interface ChatPlaces {
   relocated(file: string): string;
-  isToolPicture(file: string): boolean;
+  isKept(file: string): boolean;
 }
 
-/** Files where they are, and no picture of the tools but those of this run. */
+/** Files where they are, and none kept by the app but those of this run. */
 const IN_PLACE: ChatPlaces = {
   relocated: (file) => file,
-  isToolPicture: () => false,
+  isKept: () => false,
 };
 
 export function attachedFiles(
@@ -65,17 +65,14 @@ export function attachedFiles(
       return origins.get(path.resolve(file));
     },
     /**
-     * The bytes of a file of the chat, from where it lies now, and of a picture that
-     * the tools kept, after a start of the app too; a DocumentError for any other.
+     * The bytes of a file of the chat, from where it lies now, and of a file that the
+     * app kept for the chat, such as a picture of the tools or a view of the 3D model,
+     * after a start of the app too; a DocumentError for any other.
      */
     read(file: string): Uint8Array {
       const resolved = path.resolve(file);
       const now = path.resolve(places.relocated(resolved));
-      if (
-        !allowed.has(resolved) &&
-        !allowed.has(now) &&
-        !places.isToolPicture(now)
-      ) {
+      if (!allowed.has(resolved) && !allowed.has(now) && !places.isKept(now)) {
         throw new DocumentError(
           "Only a file sent with a message of the chat can be placed.",
         );
