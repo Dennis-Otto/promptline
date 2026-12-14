@@ -1,5 +1,5 @@
 /**
- * A living hinge cut into a part where it bends, by its bend, as decision 0458 says:
+ * A living hinge cut into a part where it bends, by its bend, as decision 0481 says:
  * the slits of the "hinge" generator, as long as the middle of the material round the
  * bend and across the whole part but a margin at each edge, laid over the part on its
  * layer. The numbers come from livingHinge, which refuses a bend tighter than the

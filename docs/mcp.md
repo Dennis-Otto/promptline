@@ -325,7 +325,7 @@ Promptline makes the parts that move and puts the parts together by itself.
 - **Scaling a kit.** *Scale Keeping the Slots…* of the context menu and `scale_keeping_slots` scale plates such as a plane, while their slots and tabs keep the thickness of the material.
 - **Assembling.** *Assemble in 3D* of the menu, the button of the 3D view while the parts lie flat, and `assemble_parts` put the parts together in one step, which undo takes back: the panels of each box as its generator drew them, each hinge, latch or lock on its box with the joints that move it, and plates by their slots and tabs, where each fits best without running into another. The 3D view opens and the parts come together in it; the agent's call offers the view in the chat, and with `solidcraft` builds the model in SolidCraft too. Tests, samples, spares and jigs stay out, and parts that nothing joins lie beside the others.
 
-[Decision 0458](decisions/0458-hinges-and-locks-are-kits-and-the-parts-assemble-by-their-joints.md) says why.
+[Decision 0481](decisions/0481-hinges-and-locks-are-kits-and-the-parts-assemble-by-their-joints.md) says why.
 
 ### Taking an answer back
 
