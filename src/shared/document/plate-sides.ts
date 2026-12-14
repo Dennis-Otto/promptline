@@ -1,8 +1,9 @@
 /**
- * The steps that give a plate a back and take it away again, as decision 0000 says
- * (docs/decisions/0000-a-plate-turns-over-for-its-back-in-two-jobs.md): a back is an
- * empty plate put in after its front, the plates after it moving one place on. Apart
- * from sides.ts, whose plain geometry the check takes, as these need the plates.
+ * The steps that give a plate a back and take it away again, as decision 0476 says:
+ * a back is an empty plate put in after its front, the plates after it moving one
+ * place on. Apart from sides.ts, whose plain geometry the check takes, as these need
+ * the plates.
+ * docs/decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md
  */
 import type { BackSide, Placement } from "./assembly.ts";
 import { bedOnPlate } from "./bed.ts";

@@ -1,7 +1,6 @@
 /**
- * Both sides of the material in two jobs, as decision 0000 says
- * (docs/decisions/0000-a-plate-turns-over-for-its-back-in-two-jobs.md): a plate holds
- * the front, the plate after it the back, and between the two jobs the user turns the
+ * Both sides of the material in two jobs, as decision 0476 says: a plate holds the
+ * front, the plate after it the back, and between the two jobs the user turns the
  * blank over about its middle. The plate of the back is drawn as the back reads once
  * turned over, which is also where it lies in the laser then; the parts of the front
  * show there turned over, so that the back's engravings land on them.
@@ -13,6 +12,7 @@
  * front's parts, turned over too, as they can only come out once both sides are done.
  * Plain functions, so that the window, the chat, the export and the tests take the
  * same jobs.
+ * docs/decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md
  */
 import { boxOf } from "./check.ts";
 import { polylines } from "./dxf.ts";

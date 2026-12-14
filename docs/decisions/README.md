@@ -53,5 +53,3 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0453](0453-an-answer-of-the-agent-goes-back-as-one-step-with-what-came-after-it.md) | An answer of the agent goes back as one step, with what came after it | accepted |
 | [0455](0455-a-pdf-comes-in-as-vectors-read-by-pdfjs-in-the-main-process-each-page-on-a-plate.md) | A PDF comes in as vectors, read by pdf.js in the main process, each page on a plate | accepted |
 | [0457](0457-drafts-come-side-by-side-one-spot-changes-alone-and-a-project-keeps-one-style.md) | Drafts come side by side, one spot changes alone, a project keeps one style, and a picture is cut to its part | accepted |
-| [0000](0000-each-plate-is-made-on-a-machine-of-its-own.md) | Each plate is made on a machine of its own | accepted |
-| [0000](0000-a-plate-turns-over-for-its-back-in-two-jobs.md) | A plate turns over for its back in two jobs | accepted |

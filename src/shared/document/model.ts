@@ -565,13 +565,13 @@ export interface Document {
    * machine, one of PLATE_MACHINES, or "" for a plate made on the artboard's machine,
    * as the first always is; none after the last that has one. None where every plate
    * is made on the artboard's machine, as a document of an older Promptline.
-   * docs/decisions/0000-each-plate-is-made-on-a-machine-of-its-own.md
+   * docs/decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md
    */
   readonly plateMachines?: readonly string[];
   /**
    * The plates that hold the back of the plate before them, engraved after the
    * material is turned over; none where no plate has a back.
-   * docs/decisions/0000-a-plate-turns-over-for-its-back-in-two-jobs.md
+   * docs/decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md
    */
   readonly plateBacks?: readonly PlateBack[];
   /** What the check of the design keeps with it; a document of an older Promptline has none. */
