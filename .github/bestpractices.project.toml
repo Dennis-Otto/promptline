@@ -149,3 +149,127 @@ justification = "The tests use node:assert/strict, which is always on, and the e
 [dynamic_analysis_fixed]
 status = "Met"
 justification = "The tests and the end-to-end run have found no exploitable vulnerability of medium or higher severity so far; a failing test blocks the merge of the pull request as a required check."
+
+[documentation_roadmap]
+status = "Unmet"
+justification = "Promptline has no roadmap for the coming year yet: docs/concept.md lists the milestones of the first release, all of them done, and the README what the latest releases brought; what comes next is decided issue by issue."
+
+[documentation_architecture]
+status = "Met"
+justification = "The concept describes the architecture: the parts of the app, what each is built with and why, from the Electron processes and the document model to the MCP server and the agents (https://dennis-otto.github.io/promptline/concept.html#how-it-is-built); the records of decisions in docs/decisions explain each choice, and .github/agents.project.md where each part lives in the code: https://github.com/Dennis-Otto/promptline/blob/main/.github/agents.project.md#where-things-are"
+
+[documentation_security]
+status = "Met"
+justification = "docs/security.md says what users can expect of the app's security, its trust boundaries, the threats with their countermeasures, the design principles, the common weaknesses and the risks that remain, such as unsigned installers and the plain HTTP of the phone page in the home network: https://dennis-otto.github.io/promptline/security.html"
+
+[documentation_quick_start]
+status = "Met"
+justification = "The README takes a new user from the installer of their system to the first design in xTool Studio in four steps: https://github.com/Dennis-Otto/promptline#first-steps"
+
+[documentation_achievements]
+status = "Met"
+justification = "The README, the front page of the repository, shows and links the badges of OpenSSF Best Practices and the OpenSSF Baseline, the OpenSSF Scorecard, CodeQL, REUSE and the 100 % coverage: https://github.com/Dennis-Otto/promptline#readme"
+
+[accessibility_best_practices]
+status = "Met"
+justification = "The window follows Apple's Human Interface Guidelines (docs/decisions/0028): buttons that show only an icon carry a label for screen readers, every control shows its focus, every command is one search away from the keyboard (docs/decisions/0345), and the window follows the light or dark appearance, the accent colour and the settings for reduced motion and reduced transparency of the system. Every picture of the README and the website has an alternative text, and the website is checked against WCAG 2.2 A and AA with axe-core after every change of main."
+
+[internationalization]
+status = "Met"
+justification = "The interface speaks English and German, by the language of the system or the one chosen in the settings: every text that the user sees is in src/shared/i18n.ts, with placeholders for its values, and the German dictionary has the type of the English one, so the compiler names every text that a language lacks."
+
+[maintenance_or_update]
+status = "Met"
+justification = "An installed app finds every new release itself and, once the user agrees, updates to its installer, checked by its sha512; on macOS that waits for signed installers, and until then the update sheet opens the download page. A newer Promptline opens the projects of every older format, raised step by step, as test fixtures of each format prove, and only a major version takes something away: https://dennis-otto.github.io/promptline/releases.html#versions-and-your-files"
+
+[vulnerability_report_credit]
+status = "N/A"
+justification = "No vulnerability was reported or resolved in the last 12 months; the repository has no security advisory. SECURITY.md promises credit in the advisory and the release notes to every reporter who doesn't prefer to stay anonymous: https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#what-happens-next"
+
+[build_standard_variables]
+status = "N/A"
+justification = "The project compiles no native binaries: tsc and esbuild turn TypeScript into JavaScript, and electron-builder packages it with the prebuilt binaries of Electron; npm ci --ignore-scripts builds no native module."
+
+[build_preserve_debug]
+status = "N/A"
+justification = "The project compiles no native binaries, so there is no debugging information to strip: tsc and esbuild turn TypeScript into JavaScript, which Electron runs."
+
+[build_non_recursive]
+status = "Met"
+justification = "npm run build is one run of tsc over the whole project, then esbuild for the bundles of the pages; nothing calls a build of a subdirectory: https://github.com/Dennis-Otto/promptline/blob/main/package.json"
+
+[build_repeatable]
+status = "Met"
+justification = "npm run build gives the same bytes for the same commit: built twice from a clean state, and once more in another time zone, all 473 built files of the app in dist/ were equal byte for byte, the sample project too, whose zip takes the time of SOURCE_DATE_EPOCH or of the commit, which a test checks; the installers of electron-builder are not compared: https://dennis-otto.github.io/promptline/releases.html#the-same-build-again"
+
+[installation_common]
+status = "Met"
+justification = "Each system gets its usual installer: an NSIS installer with an uninstaller for Windows, a disk image for macOS and an AppImage for Linux, and the installed app updates itself from the releases: https://dennis-otto.github.io/promptline/releases.html#what-a-release-carries"
+
+[installation_standard_variables]
+status = "N/A"
+justification = "There is no POSIX installation step such as make install: the installer of each system decides where the app goes, and the one of Windows asks the user."
+
+[interfaces_current]
+status = "Met"
+justification = "Renovate keeps Electron, TypeScript and every other dependency at their current major versions, and the code uses their current interfaces, such as protocol.handle, net.fetch and safeStorage. The one deprecated call is document.execCommand('insertText'), which types what was typed ahead into a new text field as though typed there; browsers have no current interface that does the same."
+
+[regression_tests_added50]
+status = "Met"
+justification = "Of the 32 bug fixes merged since the repository started on 2026-11-30 (pull requests with a fix title, dependency updates left out), 29 brought a regression test in test/; the other three changed only CSS or the Windows installer."
+
+[test_statement_coverage80]
+status = "Met"
+justification = "npm test runs the Node test runner with its own coverage and fails below 100 % of the lines, branches and functions of src/, with only the entry points left to the end-to-end test; the Node test runner is FLOSS: https://github.com/Dennis-Otto/promptline/blob/main/package.json"
+
+[implement_secure_design]
+status = "Met"
+justification = "docs/security.md shows how the app applies least privilege, fail-safe defaults, complete mediation, separation of privilege, economy of mechanism and open design (https://dennis-otto.github.io/promptline/security.html#design-principles), and SECURITY.md how the repository and its releases apply them: https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#secure-design-principles"
+
+[crypto_algorithm_agility]
+status = "Unmet"
+justification = "TLS, which protects every connection to a service or a device, negotiates among the cipher suites of Electron's Node and Chromium, so a broken one drops out with the next update of Electron. Promptline's own uses are fixed in the code, SHA-256 for the hashes of keys and tokens and P-256 for the certificate of the phone bridge, and a change of them takes a release, not a setting."
+
+[crypto_credential_agility]
+status = "Met"
+justification = "Credentials are kept apart from the settings and the projects and are replaced without a change of code: the keys of providers of pictures sealed by the system keychain and changed in the settings, the tokens of MCP clients and the keys of phones revoked and issued anew in the settings, the tokens of the xTool devices renewed by pairing again, and the certificate of the phone bridge made anew before it ends."
+
+[crypto_used_network]
+status = "Unmet"
+justification = "Every connection to a service or a device that offers TLS uses it: OpenAI, Hugging Face, the releases on GitHub, the X1 and the C1. The page for phones in the home network, off until the user turns it on, speaks only plain HTTP, as docs/phone.md says (its HTTPS port only sends Safari on), and the push of Home Assistant and the addresses that the user writes in a message use the scheme that the user gives."
+
+[crypto_tls12]
+status = "Met"
+justification = "Every TLS connection uses Electron's Node or Chromium, whose lowest version is TLS 1.2; Promptline lowers it nowhere, and its own HTTPS bridge keeps Node's defaults."
+
+[crypto_certificate_verification]
+status = "Met"
+justification = "Every HTTPS request goes through Electron's net.fetch or Node, which verify certificates, and Promptline turns that off nowhere. The X1 and the C1 sit at addresses of the home network that no public certificate names, so their checks are pinned instead: the X1's certificate must chain to xTool's root and keep the SHA-256 fingerprint seen at the pairing, the C1's must chain to a known root and name the serial number of the paired device: https://github.com/Dennis-Otto/promptline/blob/main/docs/decisions/0243-promptline-trusts-the-c1-by-the-name-in-its-certificate.md"
+
+[crypto_verification_private]
+status = "Met"
+justification = "Certificates are verified in the TLS handshake, before any request with a key or a token is sent: by net.fetch and Node for the services, by the check of the C1's name during the handshake, and for the X1 by its fingerprint on secureConnect, before the WebSocket that carries its token opens."
+
+[input_validation]
+status = "Met"
+justification = "Every input from outside is checked against an allowlist before it is used: the main process checks every value of every call of the page, the MCP server checks the arguments of every tool against its zod schema, the phone server takes only private addresses, its own Host and keys of a fixed form, and the answers of the xTool devices and of files are read as untrusted data: https://dennis-otto.github.io/promptline/security.html#trust-boundaries"
+
+[hardening]
+status = "Met"
+justification = "Every page runs sandboxed, with context isolation, without Node and under a Content Security Policy without inline script, and the end-to-end test fails when a page reaches Node; navigation away from app://bundle/, new windows and permissions are refused; the agents run with Promptline's tools only, without a shell; the X1 has no call that fires the laser and asks in a window of its own before it moves; the MCP server listens on 127.0.0.1 with a token for each client; and keys and tokens are compared in constant time: https://dennis-otto.github.io/promptline/security.html#threats-and-countermeasures"
+
+[assurance_case]
+status = "Met"
+justification = "SECURITY.md has the assurance case of the repository and its releases: the threat model, the trust boundaries, the secure design principles and how the OWASP Top 10 CI/CD security risks are countered, with CodeQL for the CWE Top 25 (https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#assurance-case). docs/security.md completes it for the app: what it protects, its trust boundaries, the threats with their countermeasures, the design principles, the common weaknesses of the CWE Top 25 and the risks that remain: https://dennis-otto.github.io/promptline/security.html"
+
+[test_statement_coverage90]
+status = "Met"
+justification = "npm test fails below 100 % of the lines of src/, with only the entry points left to the end-to-end test: https://github.com/Dennis-Otto/promptline/blob/main/package.json"
+
+[test_branch_coverage80]
+status = "Met"
+justification = "npm test fails below 100 % of the branches of src/, with only the entry points left to the end-to-end test: https://github.com/Dennis-Otto/promptline/blob/main/package.json"
+
+[secure_2FA]
+status = "Met"
+justification = "The only person with write access to the repository, its maintainer, signs in to GitHub with two-factor authentication (a passkey and an authenticator app), which GitHub also asks for again before sensitive settings. Everyone else changes the repository only through pull requests that he merges."
