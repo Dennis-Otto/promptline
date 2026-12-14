@@ -37,7 +37,9 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `pick_variant` | keeps the variant that the user chose, such as "take B", on the artboard, and removes the others, as one step |
 | `list_fonts` | the fonts that a text can take: Inter, the single-line fonts to engrave as lines (Hershey Sans, Hershey Script, EMS Readability, EMS Allure), those that the document keeps, and those of this computer |
 | `update_object` | the place, size, path, words and size of a text or the height of its capitals, style (fill, stroke, gradient), name, process, formulas or whether it only helps of an object; `left` and `top` place the box of what it draws, `x` and `y` the origin of its transform; `width` and `height` size that box for every kind, one alone keeping the proportions except of a rectangle; with `ids`, or the id of a group or a layer, all their objects as one step: the box of them all placed and sized as one, the style, process, lock, helper and tabs to each, the corner radius and the radii to the kinds that have them, the rest named as skipped |
-| `transform_objects` | scales objects, groups or the objects of layers by a factor, to a width or a height, or to the diameter of their round part; mirrors them and turns them by degrees; about the middle of their box, a corner or edge of it, or a point, all as one or each on its own, as one step; a locked object stays |
+| `transform_objects` | scales objects, groups or the objects of layers by a factor, to a width or a height, or to the diameter of their round part; mirrors them and turns them by degrees; about the middle of their box, a corner or edge of it, or a point, all as one or each on its own, as one step; a locked object stays; with `keep_slots`, a size alone, as `scale_keeping_slots` |
+| `scale_keeping_slots` | scales a kit of plates, such as a plane, by a factor, a width or a height while its slots stay as wide and its tabs as long as the material is thick, or become the thickness and a `fit`; the thickness of the material unless given; answers how many slots and tabs it kept ([Hinges, locks and the assembly](#hinges-locks-and-the-assembly)) |
+| `stretch_path` | a path longer or shorter at a cut across it, down or across, in the middle of its longest band of straight lines unless `at` says where, such as the stakes of a cake topper, drawn by Promptline or imported; a topper of Promptline keeps its stake length |
 | `remove_objects` | objects, or groups with all their objects, as one step |
 | `align_objects` | lines objects up on an edge or a middle, or spaces them evenly, or by an exact `gap`; a group moves as one, one alone lines up on the artboard |
 | `repeat_objects` | copies objects in a grid with a gap, or around a circle; a group is copied as a group of its own |
@@ -57,6 +59,7 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `set_joints` | the hinges and slides of placed parts, by name: the part that moves, the part it moves on, its axis and how far it may move; a joint that can't move, 0 to 0, is refused, as a part that holds fast is glued with `on` of `place_parts` |
 | `build_in_solidcraft` | the design in 3D in SolidCraft, part by part, the material as thick as it is, the engravings as pictures on the faces; then the check against the plates and of each joint |
 | `show_3d` | a picture or a GIF of the model in the chat, in the window and on the phone: from a corner or a side, with joints posed or moving, once round the model, apart, or the parts one after another; as fast as the user wants; for a step of a guide aimed at its new parts, see-through where walls hide them, and outlined; no view of a design whose last build lacks a part or the back of one, and a view whose build finds that says so, as the guide would refuse it |
+| `assemble_parts` | the parts put together in 3D by their joints in one step: the panels of each box, each hinge, latch or lock on its box (or on its own with `on`), and plates by their slots and tabs, the rest beside them; answers what went how, the parts left loose or lying wrong, the joints and what moves; the 3D view of the chat shows it, and with `solidcraft` SolidCraft builds it too ([Hinges, locks and the assembly](#hinges-locks-and-the-assembly)) |
 | `offer_3d_view` | the model in the chat to turn in Promptline itself, in the window and on the phone, without SolidCraft: each part as thick as the material with its marks on its faces, apart by a slider, each joint by a slider of its own; answers what the user sees ([3D in Promptline](#3d-in-promptline)) |
 | `read_from_solidcraft` | what the user changed in SolidCraft, against the plates: parts changed, gone and new; with `apply`, the changes in the plates in one step |
 | `count_fits` | how many more copies of a part, or of a group, fit onto the free material by their shapes, beside what lies there: the zone of the material found on the bed, else the artboard less its margin; at most 200, and with `place` placed there as one step; the window shows each copy as it is laid |
@@ -72,7 +75,10 @@ While Promptline is open, it serves its tools over [MCP](https://modelcontextpro
 | `personalize_picture` | a design made anew for other names from a picture or objects: a picture job for each name, the first alone as a sample, the rest with `all` |
 | `move_objects` | objects onto a layer by its id or its name, above its other objects |
 | `group_objects`, `ungroup` | a group of objects under a name, each on its layer still, which the canvas selects as one, and a group taken apart |
-| `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid |
+| `add_finger_box` | the panels of a box with finger joints to cut, from its sizes, the thickness, the finger, the kerf, with or without a lid; with `hinged`, a lid without fingers that opens on a pin hinge |
+| `add_mechanism` | a pin hinge for a lid, a sliding latch or a number lock with its code, as a kit of parts to cut and the digits to score, sized by the thickness, the play and the kerf; refuses a web thinner than the material keeps and a fit too tight to move; answers the parts, the fits and the least web |
+| `update_mechanism` | changes the numbers of such a kit, whose parts it draws again where they lie |
+| `add_living_hinge` | the cuts of a living hinge across a part, down or across, as long as the middle of the material round a bend of the radius and the angle given |
 | `add_puzzle` | a jigsaw puzzle to cut over an area or a picture: pieces across and down, knob size, seed and frame; with `id`, changes one |
 | `update_box` | changes the numbers of such a box, whose panels it draws again |
 | `add_folding` | a folding box with a tuck at each end, a greeting card folded once, or an envelope for a card: its outline to cut, its folds to score |
@@ -306,6 +312,19 @@ The model also turns in Promptline itself, without SolidCraft: in the window and
 - **What the agent hears.** `offer_3d_view` answers what the user sees: how many parts, assembled or flat, the size, the thickness, each face with marks and which way it faces, and the joints with how far each moves and the parts that it moves.
 
 [Decision 0449](decisions/0449-promptline-turns-the-model-in-3d-itself-with-three-js.md) says why.
+
+### Hinges, locks and the assembly
+
+Promptline makes the parts that move and puts the parts together by itself.
+
+- **Kits that move.** *Hinge, Latch or Lock…* of the + and `add_mechanism` make a pin hinge for a lid, a sliding latch or a number lock with its code, each as a kit of parts to cut, sized by the thickness of the material, the play of what moves and the kerf. The sheet asks the kind first, then only the numbers of that kind, each with a value that works, and the canvas shows the kit as the numbers change. A web thinner than the material keeps, or a fit that leaves a part less than 0.1 mm of play, is refused in the sheet and by the chat alike. The inspector of a kit opens its sheet with its numbers again, as `update_mechanism` does.
+- **A box with a hinged lid.** *Lid on a hinge* of the box sheet and the inspector, and `hinged` of `add_finger_box` and `update_box`, give a box a lid without fingers, which a pin hinge at its back opens.
+- **A living hinge for a bend.** *Living Hinge for a Bend…* of the context menu of a part and `add_living_hinge` cut a living hinge across it, as long as the middle of the material round the bend.
+- **Shorter or longer.** *Stretch…* of the context menu of a path and `stretch_path` make it longer or shorter at a cut, such as the stakes of a cake topper, also one that was imported.
+- **Scaling a kit.** *Scale Keeping the Slots…* of the context menu and `scale_keeping_slots` scale plates such as a plane, while their slots and tabs keep the thickness of the material.
+- **Assembling.** *Assemble in 3D* of the menu, the button of the 3D view while the parts lie flat, and `assemble_parts` put the parts together in one step, which undo takes back: the panels of each box as its generator drew them, each hinge, latch or lock on its box with the joints that move it, and plates by their slots and tabs, where each fits best without running into another. The 3D view opens and the parts come together in it; the agent's call offers the view in the chat, and with `solidcraft` builds the model in SolidCraft too. Tests, samples, spares and jigs stay out, and parts that nothing joins lie beside the others.
+
+[Decision 0458](decisions/0458-hinges-and-locks-are-kits-and-the-parts-assemble-by-their-joints.md) says why.
 
 ### Taking an answer back
 
