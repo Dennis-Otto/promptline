@@ -3761,6 +3761,13 @@ async function steps(page, app) {
       await combiner.close();
     }
   }
+  // Allowed no longer, so that the settings show only the clients that they allow.
+  await page.evaluate(async () => {
+    const { clients } = await window.app.mcpClients();
+    for (const each of clients.filter((one) => one.name === "e2e-combine")) {
+      await window.app.revokeMcpClient(each.id);
+    }
+  });
 
   // The "+" of the tools offers the icons of the library, which the page reads only
   // now: a search for Herz shows the heart first, and a click puts it into the
