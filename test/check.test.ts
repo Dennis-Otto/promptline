@@ -533,5 +533,14 @@ describe("a picture too coarse for its size", () => {
     // Without an original, the size of the picture itself.
     const plain = leanDocument(engraved(photo(pngUrl(20, 20), 50)));
     assert.deepEqual(coarse(plain), [["warning", ["photo"], 10]]);
+    // A picture that keeps 500 PPI keeps its picture as it came by its size alone.
+    const kept = leanDocument(
+      engraved({
+        ...photo(pngUrl(200, 200), 50),
+        unscaled: pngUrl(60, 60),
+      } as DrawObject),
+    ).objects.photo as Extract<DrawObject, { kind: "image" }>;
+    assert.equal(kept.unscaled, sizeOnly(pngUrl(60, 60)));
+    assert.equal("unscaled" in (plain.objects.photo as DrawObject), false);
   });
 });
