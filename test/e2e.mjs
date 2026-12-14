@@ -383,6 +383,19 @@ async function steps(page, app) {
       "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
+  // What the status bar hides doesn't show, such as the live video, which no X1 paired
+  // offers, though every button has a display of its own.
+  const hiddenShown = await page.evaluate(() =>
+    [...document.querySelectorAll("#statusbar [hidden]")].map((each) => [
+      each.id || each.className,
+      getComputedStyle(each).display,
+    ]),
+  );
+  expect(
+    hiddenShown.some(([id]) => id === "toggle-live") &&
+      hiddenShown.every(([, display]) => display === "none"),
+    `The status bar shows what it hides: ${JSON.stringify(hiddenShown)}.`,
+  );
   // A client allowed in the settings calls the MCP server by its token: its picture of
   // the canvas, which CanvasKit draws, matches the exported SVG, which Chromium draws,
   // pixel by pixel; taken back, the client gets 401. Another Promptline open on this
