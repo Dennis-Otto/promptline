@@ -298,6 +298,7 @@ describe("what is print on a photo of the X1", () => {
   it("tells a burn by its colour: darker than a light material, black or brown", () => {
     const poplar = [200, 172, 128];
     assert.equal(isBurn([25, 22, 20], poplar), true);
+    assert.equal(isBurn([30, 30, 30], poplar), true);
     assert.equal(isBurn([62, 42, 28], poplar), true);
     assert.equal(isBurn([200, 40, 40], poplar), false);
     assert.equal(isBurn([40, 60, 200], poplar), false);

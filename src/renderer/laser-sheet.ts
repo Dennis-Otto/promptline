@@ -943,12 +943,12 @@ export function laserSheetHtml(
       state,
       locale,
     ) +
-    // What the photo can't tell apart, for the cut around the print.
+    heightHtml(bed, locale, busy) +
+    holdersHtml(bed, state.openHolders, locale, busy) +
+    // What the photo cannot tell apart, for the cut around the print.
     (onPhoto
       ? `<div class="settings-group print-kinds">${check("printLight", "laser.printLight", state.printLight === true)}${check("printBurns", "laser.printBurns", state.printBurns === true)}</div>`
       : "") +
-    heightHtml(bed, locale, busy) +
-    holdersHtml(bed, state.openHolders, locale, busy) +
     shown +
     message +
     close
