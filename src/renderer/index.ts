@@ -260,6 +260,7 @@ import {
   platesOf,
   removePlateEdit,
 } from "../shared/document/plates.ts";
+import { encodedUrl, ppiEdit, ppiPixels } from "../shared/document/ppi.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -726,6 +727,7 @@ import {
 } from "./quick-actions.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
+import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
@@ -1159,6 +1161,11 @@ const runTile = tileRunner(
   () => new Worker("depth-worker.js") as unknown as UpscaleWorker,
   () => window.app.upscaleModel(),
   (why) => console.warn("The worker that makes pictures sharp failed:", why),
+);
+// Pictures made another size and encoded off the page, by a worker of its own, for the
+// pictures kept at 500 pixels per inch.
+const resizer = resizeRunner(
+  () => new Worker("resize-worker.js") as unknown as ResizeWorker,
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -9664,11 +9671,12 @@ inspector.addEventListener("click", (event) => {
       void makeDepth("local");
     } else if (what === "depth:picture-model") {
       void makeDepth("picture-model");
-    } else if (what.startsWith("upscale:")) {
-      // Too coarse for its size: made larger and sharp, as the bar above the canvas shows.
+    } else if (what === "ppi") {
+      // Kept at 500 pixels per inch of its size from now on, as the bar above the
+      // canvas shows while the main process makes it so.
       const id = stillThere(current, selection)[0] as string;
       act.setAttribute("disabled", "");
-      void window.app.upscalePicture(id, Number(what.slice("upscale:".length)));
+      void window.app.picturePpi(id);
     } else if (what === "background") {
       // The plain background clear, from the edges inwards; else why not.
       const id = stillThere(current, selection)[0] as string;
@@ -13112,6 +13120,65 @@ async function upscaleStep(
     : null;
   return upscaleEdit(asked, id, src, engraved);
 }
+/**
+ * What the model made four times larger of the pictures that came last, by the picture
+ * that each came as: a new size of one takes it again at once, without the minutes of
+ * the model. Two at most, as each holds many megabytes.
+ */
+const ppiLarger = new Map<string, Pixels>();
+
+/**
+ * The step that brings a picture to 500 pixels per inch of its size, from the picture
+ * that it came as: by Lanczos where the main process asks it so, or what the model made
+ * of it before; by the model tile by tile where it asks that; as the bar above the
+ * canvas shows. Made another size and encoded in a worker, and engraved again where it
+ * is engraved. Null where CanvasKit can't read the picture.
+ */
+async function ppiStep(
+  asked: Document,
+  request: Extract<GeometryRequest, { kind: "ppi" }>,
+): Promise<Edit | null> {
+  const id = request.ids[0] as string;
+  const picture = asked.objects[id];
+  if (picture?.kind !== "image" || picture.unscaled === undefined) {
+    return null;
+  }
+  const unscaled = picture.unscaled;
+  const { original: _original, ...rest } = picture;
+  const pixels = ownPixels(kit, { ...rest, src: unscaled });
+  if (!pixels) {
+    return null;
+  }
+  const look = (done: number, total: number) =>
+    showDepthLook({ kind: "ppi", name: picture.name, done, total });
+  look(0, 0);
+  const made = await ppiPixels(
+    pixels,
+    { width: request.width, height: request.height },
+    {
+      resize: resizer.resize,
+      run: request.method === "model" ? runTile : undefined,
+      larger: ppiLarger.get(unscaled),
+      progress: look,
+    },
+  );
+  if (made.larger && !ppiLarger.has(unscaled)) {
+    ppiLarger.set(unscaled, made.larger);
+    for (const old of [...ppiLarger.keys()].slice(0, -2)) {
+      ppiLarger.delete(old);
+    }
+  }
+  const encoded = await resizer.encode(made.pixels);
+  if (!encoded) {
+    return null;
+  }
+  const src = encodedUrl(encoded.bytes, encoded.type);
+  const engraved = picture.raster
+    ? engravePicture(kit, { ...rest, src }, picture.raster, machineLines(asked))
+    : null;
+  return ppiEdit(asked, id, src, engraved, made.method === "model");
+}
+
 /** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
 async function answerOf(asked: Document, request: GeometryRequest) {
   let edit: Edit | null;
@@ -13178,6 +13245,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = await depthStep(asked, request);
   } else if (request.kind === "upscale") {
     edit = await upscaleStep(asked, request);
+  } else if (request.kind === "ppi") {
+    edit = await ppiStep(asked, request);
   } else if (request.kind === "inlay") {
     await sheetsLoaded();
     const made = inlayEdit(
