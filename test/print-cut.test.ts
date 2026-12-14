@@ -200,6 +200,15 @@ describe("stickers", () => {
     assert.deepEqual(asked, [
       { kind: "contour", ids: ["circle"], distance: 2 },
     ]);
+    // Around its holes too, where asked.
+    answers.unshift(contour("circle-holes"));
+    await call({ ids: ["circle"], holes: true });
+    assert.deepEqual(asked.at(-1), {
+      kind: "contour",
+      ids: ["circle"],
+      distance: 2,
+      holes: true,
+    });
     await assert.rejects(
       call({ ids: ["circle"], distance: 3 }),
       /The geometry can't be computed: no page/,

@@ -183,6 +183,87 @@ describe("contours at a distance", () => {
   });
 });
 
+describe("the holes of contours", () => {
+  // A ring as a path: its outer square and a hole in it, and a picture beside it.
+  const ring = applyAll(welcome, [
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "ring",
+        kind: "path",
+        name: "Ring",
+        transform: [1, 0, 0, 1, 0, 0],
+        style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+        process: null,
+        d: "M0 0 L30 0 L30 30 L0 30 Z M10 10 L10 20 L20 20 L20 10 Z",
+      },
+    },
+    {
+      type: "add-object",
+      layer: "layer-1",
+      index: 0,
+      object: {
+        id: "photo",
+        kind: "image",
+        name: "Photo",
+        transform: [1, 0, 0, 1, 50, 0],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 20,
+        height: 20,
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      },
+    },
+  ]).document;
+  /** A geometry that writes down what each outline was asked for. */
+  const asking = () => {
+    const asked: string[] = [];
+    const geometry: Geometry = {
+      ...fakeGeometry().geometry,
+      outline: (object, holes) => {
+        asked.push(
+          `${object.id} ${holes} ${object.kind === "path" ? object.d : object.kind}`,
+        );
+        return `M0 0 ${object.id}`;
+      },
+    };
+    return { asked, geometry };
+  };
+
+  it("cut the holes of a picture with holes, and keep those of a shape unless told not to", () => {
+    const keep = asking();
+    offsetEdit(ring, ["ring", "photo"], 2, keep.geometry, (n) => n);
+    // Unless given: a picture around it alone, a shape with its holes.
+    assert.deepEqual(keep.asked, [
+      "photo false image",
+      "ring false M0 0 L30 0 L30 30 L0 30 Z M10 10 L10 20 L20 20 L20 10 Z",
+    ]);
+    const cut = asking();
+    offsetEdit(ring, ["ring", "photo"], 2, cut.geometry, (n) => n, true);
+    assert.deepEqual(cut.asked, [
+      "photo true image",
+      "ring true M0 0 L30 0 L30 30 L0 30 Z M10 10 L10 20 L20 20 L20 10 Z",
+    ]);
+    // Without holes: the shape's filled first, the picture's outer outline.
+    const outer = asking();
+    offsetEdit(
+      ring,
+      ["ring", "photo", "frame"],
+      -2,
+      outer.geometry,
+      (n) => n,
+      false,
+    );
+    assert.deepEqual(outer.asked, [
+      "photo false image",
+      "ring false M 0 0 L 30 0 L 30 30 L 0 30 Z",
+      "frame false rect",
+    ]);
+  });
+});
+
 describe("outline stroke", () => {
   it("puts the area of the stroke in the place of the shape, filled in its colour", () => {
     const { geometry } = fakeGeometry();

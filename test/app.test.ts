@@ -4351,6 +4351,38 @@ describe("the fonts of the app", () => {
       /couldn't be read/,
     );
   });
+  it("keeps the names of the fonts of the system in its cache for the next start", async () => {
+    const windows = mkdtempSync(path.join(tmpdir(), "promptline-windows-"));
+    mkdirSync(path.join(windows, "Fonts"));
+    writeFileSync(
+      path.join(windows, "Fonts", "inter.woff"),
+      readFileSync(
+        createRequire(import.meta.url).resolve(
+          "@fontsource/inter/files/inter-latin-400-normal.woff",
+        ),
+      ),
+    );
+    const cache = path.join(windows, "font-cache.json");
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, fontCache: cache },
+      "win32",
+      undefined,
+      fake.mcp,
+      { WINDIR: windows },
+    );
+    await fake.becomeReady();
+    assert.deepEqual(
+      await fake.handlers.get("fonts")?.(...([{ sender: {} }] as never[])),
+      [{ family: "Inter", style: "Regular" }],
+    );
+    const kept = JSON.parse(readFileSync(cache, "utf8"));
+    assert.equal(
+      kept.files[path.join(windows, "Fonts", "inter.woff")].family,
+      "Inter",
+    );
+  });
 });
 
 describe("the project of the app", () => {

@@ -267,6 +267,7 @@ startApp(
     models: path.join(app.getPath("userData"), "models"),
     recovery: path.join(app.getPath("userData"), "recovery.promptline"),
     mcpClients: path.join(app.getPath("userData"), "mcp-clients.json"),
+    fontCache: path.join(app.getPath("userData"), "font-cache.json"),
     phones: path.join(app.getPath("userData"), "phones.json"),
     phoneCertificate: path.join(
       app.getPath("userData"),

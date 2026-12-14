@@ -4021,6 +4021,7 @@ async function steps(page, app) {
   });
   await page.keyboard.press("Escape");
   await page.waitForSelector(".font-menu", { state: "detached" });
+  await fontListSteps(page, app);
   // Its lines line up in the middle, a step that undo takes back first.
   await page.click('#panel-inspector [data-act="textAlign:center"]');
   await page.waitForSelector(
@@ -9646,6 +9647,68 @@ async function mcpClient(page, name) {
 }
 
 /**
+ * The fonts of this computer, as the chat and the window list them, with a text
+ * selected: list_fonts answers a second time at once, as only the files that came or
+ * changed are read, and the same fonts as the window has; their names are kept in
+ * the cache in the user's data for the next start; and the list of the inspector,
+ * opened again, still offers them.
+ */
+async function fontListSteps(page, app) {
+  const client = await mcpClient(page, "e2e-fonts");
+  let computer = (await page.evaluate(() => window.app.fonts())).map(
+    (each) => each.family,
+  );
+  if (client) {
+    const timed = async () => {
+      const started = Date.now();
+      const listed = await callTool(client, "list_fonts");
+      return { listed, took: Date.now() - started };
+    };
+    const first = await timed();
+    const second = await timed();
+    await client.close();
+    console.log(
+      `Fonts: list_fonts named ${second.listed.computer.length} of this computer in ${first.took} ms, then in ${second.took} ms.`,
+    );
+    expect(
+      second.took < 2_000 &&
+        second.listed.computer.join() === first.listed.computer.join() &&
+        second.listed.computer.join() === computer.join(),
+      `list_fonts took ${second.took} ms the second time, and named ${second.listed.computer.length} fonts where the window has ${computer.length}.`,
+    );
+    computer = second.listed.computer;
+  }
+  // Their names kept for the next start, where this computer has fonts.
+  const cache = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "font-cache.json",
+  );
+  if (computer.length > 0) {
+    const kept = JSON.parse(readFileSync(cache, "utf8"));
+    expect(
+      kept.version === 1 && Object.keys(kept.files).length >= computer.length,
+      `The cache of the fonts keeps ${Object.keys(kept.files ?? {}).length} files for ${computer.length} fonts.`,
+    );
+  }
+  // The list of the inspector, opened again, offers them still.
+  await page.click("#panel-inspector [data-font]");
+  await page.waitForFunction(
+    (some) => {
+      const offered = new Set(
+        [...document.querySelectorAll(".font-menu [data-family]")].map(
+          (option) => option.dataset.family,
+        ),
+      );
+      return offered.has("Inter") && some.every((each) => offered.has(each));
+    },
+    computer.slice(0, 5),
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("Escape");
+  await page.waitForSelector(".font-menu", { state: "detached" });
+}
+
+/**
  * Waits out the animation of macOS into full screen, during which the window ignores
  * the page leaving full screen again; other systems have none.
  */
@@ -10434,6 +10497,7 @@ async function backgroundSteps(page, app) {
       `remove_background made the sticker ${twice.width} pixels wide, with the alphas ${twice.alphas.join(", ")}.`,
     );
   }
+  await contourHolesSteps(page, app);
   const clearRefused = await page.evaluate(async () => {
     const shown = await window.app.document();
     return window.app.edit("Clear the sticker", [
@@ -10444,6 +10508,96 @@ async function backgroundSteps(page, app) {
     ]);
   });
   expect(!clearRefused, `Clearing the sticker was refused: ${clearRefused}.`);
+}
+
+/**
+ * The inside of the ring cut out too, as a user asks "the inside of the a should come
+ * out as well" of a sticker whose background went and whose inside stayed white: the
+ * chat's add_contour goes around the ring alone, and with holes true around its inside
+ * too, one contour of two loops that says it has one hole; in the window, the box
+ * Inside too beside the contour of the picture does the same. Undo takes each back.
+ */
+async function contourHolesSteps(page, app) {
+  const loops = (shown, id) =>
+    (shown.objects[id]?.d?.match(/M/gi) ?? []).length;
+  const client = await mcpClient(page, "e2e-contour-holes");
+  if (client) {
+    const outer = await callTool(client, "add_contour", {
+      ids: ["Muster"],
+      distance: 1,
+    });
+    const cut = await callTool(client, "add_contour", {
+      ids: ["Muster"],
+      distance: 1,
+      holes: true,
+    });
+    await client.close();
+    const shown = await page.evaluate(() => window.app.document());
+    const [around] = outer.added;
+    const [inside] = cut.added;
+    expect(
+      loops(shown, around) === 1 &&
+        cut.holes === 1 &&
+        loops(shown, inside) === 2,
+      `add_contour gave ${loops(shown, around)} loop(s) around the ring, and with holes ${loops(shown, inside)} loop(s) and ${cut.holes} hole(s).`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.evaluate(() => window.app.undo());
+    await page.waitForFunction(
+      async (ids) => {
+        const objects = (await window.app.document()).objects;
+        return ids.every((id) => objects[id] === undefined);
+      },
+      [around, inside],
+      { timeout: 5_000 },
+    );
+  }
+  // The window: the picture selected, its box Inside too ticked, then Outside.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "select-all",
+    ),
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas")?.dataset.selected === "sticker",
+  );
+  await page.click('[data-panel="inspector"]');
+  const box = '#panel-inspector input[data-act="contour:holes"]';
+  if (!(await page.isVisible(box))) {
+    await page.click("#panel-inspector [data-more]");
+  }
+  await page.fill('input[name="offset"]', "1");
+  await page.press('input[name="offset"]', "Tab");
+  await page.check(box);
+  const before = Object.keys(
+    (await page.evaluate(() => window.app.document())).objects,
+  );
+  await page.click('#panel-inspector [data-act="contour:out"]');
+  await page.waitForFunction(
+    async (count) =>
+      Object.keys((await window.app.document()).objects).length > count,
+    before.length,
+    { timeout: 10_000 },
+  );
+  const shown = await page.evaluate(() => window.app.document());
+  const added = Object.keys(shown.objects).filter((id) => !before.includes(id));
+  // The box stays ticked while the inspector draws anew, as the next contour reads it.
+  const ticked = await page.evaluate(
+    (box) => document.querySelector(box)?.checked === true,
+    box,
+  );
+  expect(
+    added.length === 1 && loops(shown, added[0]) === 2 && ticked,
+    `Inside too gave ${added.length} contour(s) of ${loops(shown, added[0])} loop(s), its box ${ticked ? "ticked" : "cleared"}.`,
+  );
+  await page.uncheck(box);
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    async (id) => (await window.app.document()).objects[id] === undefined,
+    added[0],
+    { timeout: 5_000 },
+  );
 }
 
 /**
