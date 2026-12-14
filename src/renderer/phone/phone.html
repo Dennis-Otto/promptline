@@ -323,6 +323,18 @@
         <button type="button" class="viewer-choose" hidden>Use This One</button>
       </div>
     </dialog>
+    <!-- The design as a 3D model to turn: one finger turns it, two fingers zoom and
+         move it, the sliders take it apart and move its joints. -->
+    <dialog id="model3d" class="model3d-sheet" aria-labelledby="model3d-title">
+      <div class="model3d-top">
+        <h2 id="model3d-title" class="model3d-title">3D model</h2>
+        <button type="button" class="model3d-close" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+      </div>
+      <div class="model3d-stage"></div>
+      <div class="model3d-controls"></div>
+    </dialog>
     <!-- An assembly guide step by step: a step a screen, its pictures to zoom with two
          fingers, Back and Next or a swipe, a tick per step, and what you need one tap
          away. The screen stays on while it shows. docs/phone.md -->
