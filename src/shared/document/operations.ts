@@ -227,8 +227,7 @@ function checkTopper(id: Id, topper: unknown): void {
 
 /** The numbers of a hinge, a latch or a number lock make one, where a group has them. */
 function checkMechanism(id: Id, mechanism: unknown): void {
-  const problem =
-    mechanism === undefined ? null : mechanismProblem(mechanism);
+  const problem = mechanism === undefined ? null : mechanismProblem(mechanism);
   if (problem) {
     throw new DocumentError(
       `The mechanism of the group ${id} is wrong: ${problem}`,

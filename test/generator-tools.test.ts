@@ -105,19 +105,13 @@ describe("the hinges and locks for the chat", () => {
       (changed.parts as string[]).length,
       (lock.parts as string[]).length + 2,
     );
-    assert.equal(
-      (
-        space.history.document.groups?.[lock.group]?.mechanism as {
-          code: string;
-        }
-      ).code,
-      "421",
-    );
+    const kept = space.history.document.groups?.[lock.group]?.mechanism;
+    assert.equal(kept?.kind === "number-lock" && kept.code, "421");
     call("update_mechanism", { group: hinge.group, knuckles: 5 });
   });
 
   it("refuses webs too thin, a fit that won't move, a name taken and a group without a kit", () => {
-    const { space, call } = workspace();
+    const { call } = workspace();
     assert.throws(
       () =>
         call("add_mechanism", { kind: "pin-hinge", thickness: 3, radius: 2 }),

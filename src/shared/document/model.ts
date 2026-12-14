@@ -19,13 +19,13 @@ import type { InlayPart } from "./inlay-part.ts";
 import type { Topper } from "./letters.ts";
 import { machineIdProblem } from "./machines.ts";
 import type { MaterialTest } from "./material-test.ts";
-import type { Mechanism } from "./mechanism.ts";
 import {
   isModule,
   type Laser,
   type LaserModule,
   laserProblem,
 } from "./materials.ts";
+import type { Mechanism } from "./mechanism.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";

@@ -1117,11 +1117,7 @@ export function selectedMechanism(
     selection.map((id) => document.objects[id]?.group ?? null),
   );
   const [group] = [...groups];
-  if (
-    groups.size !== 1 ||
-    !group ||
-    !document.groups?.[group]?.mechanism
-  ) {
+  if (groups.size !== 1 || !group || !document.groups?.[group]?.mechanism) {
     return null;
   }
   const members = Object.values(document.objects).filter(
