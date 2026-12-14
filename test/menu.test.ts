@@ -140,6 +140,45 @@ describe("the context menu", () => {
       ),
       [["Livebild des X1", true]],
     );
+    // With a photo or a scan under the drawing and what was found on it, their toggles
+    // after the material preview, and the photo removed beside what was found on it.
+    const bed = contextMenu(
+      {
+        selected: 0,
+        canPaste: true,
+        gridShown: true,
+        snapping: true,
+        photoView: false,
+        foundView: true,
+        removable: true,
+      },
+      "de",
+    );
+    const bedLabels = bed.map((item) =>
+      "separator" in item ? "—" : item.label,
+    );
+    assert.deepEqual(bedLabels.slice(0, 5), [
+      "Einfügen",
+      "An Originalposition einfügen",
+      "Alles auswählen",
+      "—",
+      "Foto/Scan entfernen",
+    ]);
+    assert.deepEqual(
+      bed.flatMap((item) =>
+        "separator" in item || !["photo-view", "found-view"].includes(item.id)
+          ? []
+          : [[item.label, item.checked]],
+      ),
+      [
+        ["Foto/Scan einblenden", false],
+        ["Materialerkennung einblenden", true],
+      ],
+    );
+    assert.equal(
+      bedLabels.indexOf("Foto/Scan einblenden"),
+      bedLabels.indexOf("Materialvorschau") + 1,
+    );
   });
 });
 

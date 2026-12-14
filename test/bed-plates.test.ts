@@ -300,9 +300,11 @@ describe("the photo of the bed under any plate", () => {
   it("shows on the phone under its plate", () => {
     assert.equal(phoneCanvas(platesWith(1)).photo?.x, PHOTO.x + STRIDE);
     assert.equal(phoneCanvas(platesWith(0)).photo?.x, PHOTO.x);
+    // The toggle Photo/Scan of the window hides it, not what an older drawing said.
+    assert.equal(phoneCanvas(platesWith(1), false).photo, null);
     assert.equal(
-      phoneCanvas(platesWith(1, [], { ...BED, shown: false })).photo,
-      null,
+      phoneCanvas(platesWith(1, [], { ...BED, shown: false })).photo?.x,
+      PHOTO.x + STRIDE,
     );
   });
 

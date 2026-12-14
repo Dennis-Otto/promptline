@@ -33,6 +33,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
+import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
 
 /**
  * Native menus that the main process builds are recorded in globalThis.recordedMenus
@@ -374,7 +375,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -707,7 +708,7 @@ async function steps(page, app) {
     });
     const added = await iconAgent.callTool({
       name: "add_icon",
-      arguments: { name: "Herz", size: 40 },
+      arguments: { icon: "Herz", name: "Herz innen", size: 40 },
     });
     await iconAgent.close();
     const foundIcons = JSON.parse(found.content[0].text).icons;
@@ -718,6 +719,7 @@ async function steps(page, app) {
       foundIcons[0]?.name === "heart" &&
         addedIcon.icon === "heart" &&
         heart?.kind === "path" &&
+        heart.name === "Herz innen" &&
         heart.style.fill === "#000000",
       `The agent's heart didn't come in: ${JSON.stringify({ foundIcons, addedIcon })}`,
     );
@@ -888,6 +890,7 @@ async function steps(page, app) {
       scannedBoard.said.includes("Found 1 piece(s)"),
     `The scan of the O1's board gave ${JSON.stringify(scannedBoard)}.`,
   );
+  await bedLayerSteps(app, page);
   await page.evaluate(() => window.app.undo());
   await page.evaluate(() => window.app.undo());
   await deviceButton("xTool X1");
@@ -5769,6 +5772,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await materialsSteps(page, app);
   await materialPickerSteps(page, app);
   await sizesSteps(page, app);
+  await pdfSteps(page, app);
   await xcsChatSteps(page, app);
   await editSteps(page, app);
   await nestLiveSteps(page, app);
@@ -8506,6 +8510,7 @@ async function plateNamesSteps(page, app) {
     state: "attached",
   });
   const agent = await agentShowsPlateSteps(page, app, shownBefore);
+  await agentViewSteps(page);
   const phone = await pairPhone(page, app);
   if (!phone) {
     await agent?.close();
@@ -8651,6 +8656,75 @@ async function agentShowsPlateSteps(page, app, shownBefore) {
   );
   await showPlateAgain(page, app, client, shownBefore);
   return client;
+}
+
+/**
+ * The agent sees the view and changes it as the user's clicks do, so the user
+ * watches it: the grid of the status bar turns off and on again, the zoom of the
+ * status bar follows, and a selection of the agent is the window's own, which a
+ * hidden layer refuses. The view is as it was after.
+ */
+async function agentViewSteps(page) {
+  const client = await mcpClient(page, "e2e-agent-view");
+  if (!client) {
+    console.log(
+      "The agent's view goes untested here: another Promptline holds the port.",
+    );
+    return;
+  }
+  try {
+    const before = await callTool(client, "get_view");
+    expect(
+      typeof before.zoom === "number" &&
+        Array.isArray(before.selected) &&
+        before.plate >= 1 &&
+        before.visible.width > 0,
+      `get_view answered ${JSON.stringify(before)}.`,
+    );
+    const pressed = () => page.getAttribute("#toggle-grid", "aria-pressed");
+    const gridWas = await pressed();
+    const turned = await callTool(client, "set_view", {
+      grid: gridWas !== "true",
+    });
+    await page.waitForFunction(
+      (was) =>
+        document.querySelector("#toggle-grid")?.getAttribute("aria-pressed") !==
+        was,
+      gridWas,
+      { timeout: 5_000 },
+    );
+    expect(
+      turned.grid === (gridWas !== "true"),
+      `set_view of the grid answered ${JSON.stringify(turned)}.`,
+    );
+    await callTool(client, "set_view", { grid: gridWas === "true" });
+    expect(
+      (await pressed()) === gridWas,
+      "The grid didn't come back as the agent turned it on again.",
+    );
+    const zoomed = await callTool(client, "set_view", { zoom: "in" });
+    await page.waitForTimeout(600);
+    const shownZoom = await page.textContent("#zoom");
+    expect(
+      zoomed.zoom > before.zoom && shownZoom?.includes(String(zoomed.zoom)),
+      `The zoom of the agent, ${zoomed.zoom} %, isn't what the status bar shows: ${shownZoom}.`,
+    );
+    await callTool(client, "set_view", { zoom: "fit" });
+    const all = await callTool(client, "select_objects", { all: true });
+    const read = await callTool(client, "get_view");
+    expect(
+      all.selected.length > 0 &&
+        JSON.stringify(read.selected) === JSON.stringify(all.selected),
+      `The window didn't keep the agent's selection: ${JSON.stringify({ all: all.selected.length, read: read.selected.length })}.`,
+    );
+    await callTool(client, "select_objects", { none: true });
+    expect(
+      (await callTool(client, "get_view")).selected.length === 0,
+      "The agent's empty selection left objects selected.",
+    );
+  } finally {
+    await client.close();
+  }
 }
 
 /** The plate shown before shows again, by the agent, with all the plates in view. */
@@ -9652,6 +9726,253 @@ function coloursAt(page, png, points) {
     },
     { png, points },
   );
+}
+
+/**
+ * The scan of the board and the card found on it, each behind a toggle of the status
+ * bar beside the grid's: off, the scan or the outline of the card leaves the canvas,
+ * which the settings keep, and on again it comes back, the drawing as it was. The
+ * context menu of the canvas removes the scan with all found on it as one step, and
+ * its toggles with it; undo brings it back. The sheet of the devices opens again, on
+ * its list.
+ */
+async function bedLayerSteps(app, page) {
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="close"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="close"]');
+  await page.waitForSelector("#toggle-photo:not([hidden])", { timeout: 5_000 });
+  await page.waitForSelector("#toggle-found:not([hidden])", { timeout: 5_000 });
+  const drawing = async () =>
+    JSON.stringify((await page.evaluate(() => window.app.document())).objects);
+  const before = await drawing();
+  // The grey of the card against the board's, and the green of the zone's outline at
+  // the middles of its edges, as the canvas shows them now.
+  const layers = async () => {
+    const box = await page.locator("#canvas").boundingBox();
+    const { card, board, edges } = await page.evaluate(async () => {
+      const canvas = document.querySelector("#canvas");
+      const frame = canvas.getBoundingClientRect();
+      const [scale, offsetX, offsetY] = canvas.dataset.view
+        .split(",")
+        .map(Number);
+      const at = ([x, y], dx = 0, dy = 0) => [
+        (offsetX + x * scale + dx) / frame.width,
+        (offsetY + y * scale + dy) / frame.height,
+      ];
+      const grid = (left, top, right, bottom) => {
+        const points = [];
+        for (let u = 0; u < 5; u += 1) {
+          for (let v = 0; v < 5; v += 1) {
+            points.push(
+              at([
+                left + ((right - left) * (u + 0.5)) / 5,
+                top + ((bottom - top) * (v + 0.5)) / 5,
+              ]),
+            );
+          }
+        }
+        return points;
+      };
+      const loop = (await window.app.document()).bed.zone[0];
+      const edges = [];
+      for (let index = 0; index < loop.length; index += 1) {
+        const [a, b] = [loop[index], loop[(index + 1) % loop.length]];
+        const middle = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        for (let dx = -3; dx <= 3; dx += 1) {
+          for (let dy = -3; dy <= 3; dy += 1) {
+            edges.push(at(middle, dx, dy));
+          }
+        }
+      }
+      // The card lies at 132 to 182 by 26 to 96 mm, the board around it.
+      return {
+        card: grid(140, 34, 174, 88),
+        board: grid(20, 20, 110, 100),
+        edges,
+      };
+    });
+    const png = (await page.screenshot({ clip: box })).toString("base64");
+    const colours = await coloursAt(page, png, [...card, ...board, ...edges]);
+    const median = (list) => {
+      const sorted = list
+        .map(([r, g, b]) => (r + g + b) / 3)
+        .sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    const flags = await page.$eval("#canvas", (canvas) => ({
+      photo: canvas.dataset.bedPhoto,
+      found: canvas.dataset.bedFound,
+    }));
+    return {
+      ...flags,
+      contrast: Math.round(
+        median(colours.slice(0, card.length)) -
+          median(colours.slice(card.length, card.length + board.length)),
+      ),
+      green: colours
+        .slice(card.length + board.length)
+        .filter(([r, g, b]) => g - r > 50 && g - b > 20).length,
+    };
+  };
+  const shown = await layers();
+  expect(
+    shown.photo === "true" &&
+      shown.found === "true" &&
+      shown.contrast > 60 &&
+      shown.green > 0,
+    `The scan and the card found on it didn't show: ${JSON.stringify(shown)}`,
+  );
+  const pressed = (id) =>
+    page.$eval(id, (button) => button.getAttribute("aria-pressed"));
+  const kept = () => page.evaluate(() => window.app.settings());
+  // Off, each leaves the canvas alone, the other staying.
+  await page.click("#toggle-photo");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.bedPhoto === "false",
+    null,
+    { timeout: 5_000 },
+  );
+  const noPhoto = await layers();
+  expect(
+    (await pressed("#toggle-photo")) === "false" &&
+      !(await kept()).bedPhotoShown &&
+      noPhoto.found === "true" &&
+      Math.abs(noPhoto.contrast) < 15 &&
+      noPhoto.green > 0,
+    `The toggle Photo/Scan didn't hide the scan alone: ${JSON.stringify(noPhoto)}`,
+  );
+  await page.click("#toggle-found");
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.bedFound === "false",
+    null,
+    { timeout: 5_000 },
+  );
+  const nothing = await layers();
+  expect(
+    (await pressed("#toggle-found")) === "false" &&
+      !(await kept()).bedFoundShown &&
+      nothing.photo === "false" &&
+      nothing.green === 0,
+    `The toggle Material Detection didn't hide the outline: ${JSON.stringify(nothing)}`,
+  );
+  // On again, both come back.
+  await page.click("#toggle-photo");
+  await page.click("#toggle-found");
+  await page.waitForFunction(
+    () => {
+      const { bedPhoto, bedFound } = document.querySelector("#canvas").dataset;
+      return bedPhoto === "true" && bedFound === "true";
+    },
+    null,
+    { timeout: 5_000 },
+  );
+  const again = await layers();
+  const settings = await kept();
+  expect(
+    again.contrast > 60 &&
+      again.green > 0 &&
+      settings.bedPhotoShown &&
+      settings.bedFoundShown &&
+      (await drawing()) === before,
+    `The toggles didn't bring the scan and the card back: ${JSON.stringify(again)}`,
+  );
+  // The context menu of the canvas, where no object lies, removes the scan.
+  await recordMenus(app);
+  const box = await page.locator("#canvas").boundingBox();
+  let offered = false;
+  for (const [x, y] of [
+    [box.x + box.width / 2, box.y + 20],
+    [box.x + 20, box.y + box.height / 2],
+    [box.x + box.width - 20, box.y + box.height - 20],
+    [box.x + box.width / 2, box.y + box.height - 20],
+  ]) {
+    await page.mouse.click(x, y, { button: "right" });
+    for (let tries = 0; tries < 10 && !offered; tries += 1) {
+      await page.waitForTimeout(100);
+      offered = await app.evaluate(() =>
+        (globalThis.recordedMenus.at(-1) ?? []).some(
+          (each) => each.label === "Remove the Photo/Scan",
+        ),
+      );
+    }
+    if (offered) {
+      break;
+    }
+    await page.keyboard.press("Escape");
+  }
+  const offers = await app.evaluate(() =>
+    (globalThis.recordedMenus.at(-1) ?? []).map((each) => ({
+      label: each.label,
+      checked: each.checked,
+    })),
+  );
+  expect(
+    offered &&
+      offers.some(
+        (each) => each.label === "Show the Photo/Scan" && each.checked,
+      ) &&
+      offers.some(
+        (each) => each.label === "Show the Material Detection" && each.checked,
+      ),
+    `The context menu of the canvas offers ${JSON.stringify(offers)}.`,
+  );
+  await app.evaluate(() =>
+    globalThis.recordedMenus
+      .at(-1)
+      .find((each) => each.label === "Remove the Photo/Scan")
+      .click(),
+  );
+  await page.waitForSelector("#toggle-photo", {
+    state: "hidden",
+    timeout: 5_000,
+  });
+  const removed = await page.evaluate(async () => ({
+    bed: (await window.app.document()).bed ?? null,
+    found: document.querySelector("#toggle-found").hidden,
+  }));
+  expect(
+    removed.bed === null && removed.found && (await drawing()) === before,
+    `Removing the scan left ${JSON.stringify(removed)}.`,
+  );
+  // Undo brings the scan back with the card found on it, and the toggles.
+  const undone = await page.evaluate(() => window.app.undo());
+  await page.waitForSelector("#toggle-photo:not([hidden])", { timeout: 5_000 });
+  const back = await page.evaluate(async () => {
+    const { bed } = await window.app.document();
+    return {
+      camera: bed?.photo?.camera,
+      pieces: bed?.pieces?.length,
+      zone: bed?.zone?.length,
+    };
+  });
+  expect(
+    undone === "Remove the scan" &&
+      back.camera === "board" &&
+      back.pieces === 1 &&
+      back.zone > 0,
+    `Undo of "${undone}" brought back ${JSON.stringify(back)}.`,
+  );
+  const restored = await layers();
+  expect(
+    restored.contrast > 60 && restored.green > 0,
+    `After undo the scan and the card didn't show: ${JSON.stringify(restored)}`,
+  );
+  await app.evaluate(({ Menu }) => {
+    Menu.buildFromTemplate = globalThis.buildMenu;
+  });
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send(
+      "menu-command",
+      "devices",
+    ),
+  );
+  await page.waitForSelector(
+    '#laser-sheet[open] [data-laser="back"]:not([disabled])',
+    { timeout: 15_000 },
+  );
+  await page.click('#laser-sheet [data-laser="back"]');
 }
 
 /** Drops a file of the disk onto the window, as one dragged from the Explorer or the Finder. */
@@ -10838,6 +11159,7 @@ async function phoneGuideSteps(page, app) {
         got.forged === 404,
       `The guide came to the phone as ${JSON.stringify(got)}.`,
     );
+    await guideOnPhoneSteps(phone, card);
   } finally {
     await phone.close();
   }
@@ -10849,6 +11171,279 @@ async function phoneGuideSteps(page, app) {
   );
   await page.click('#phone-sheet .phone-done [type="submit"]');
   await page.waitForSelector("#phone-sheet", { state: "hidden" });
+}
+
+/**
+ * The guide step by step on the phone, from the button of its card: a step a screen
+ * with its picture, its parts and its tip or caution; Next, Back and a swipe on the
+ * picture; a tick; what you need one tap away; closed and opened again, it resumes
+ * where the user was, with the tick; Next on the last step closes it.
+ */
+async function guideOnPhoneSteps(phone, card) {
+  const steps = card.locator(".download-steps");
+  await steps.click();
+  await phone.waitForSelector('#guide[open][data-step="1"]', {
+    timeout: 10_000,
+  });
+  await phone.waitForFunction(
+    () => {
+      const picture = document.querySelector("#guide .guide-picture");
+      return picture?.complete && picture.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const shownStep = () =>
+    phone.evaluate(() => {
+      const sheet = document.querySelector("#guide");
+      return {
+        step: sheet.dataset.step,
+        count: sheet.querySelector(".guide-count")?.textContent,
+        marks: [...sheet.querySelectorAll(".guide-mark")].map((mark) =>
+          [...mark.classList].filter((name) => name !== "guide-mark").join(" "),
+        ),
+        parts: [...sheet.querySelectorAll(".guide-uses .guide-letter")].map(
+          (letter) => letter.textContent,
+        ),
+        tip: sheet.querySelector(".guide-note.tip span")?.textContent,
+        warning: sheet.querySelector(".guide-note.warning span")?.textContent,
+        back: sheet.querySelector(".guide-back").disabled,
+        tick: sheet.querySelector(".guide-tick").getAttribute("aria-pressed"),
+        title: sheet.querySelector(".guide-title")?.textContent,
+      };
+    });
+  const first = await shownStep();
+  expect(
+    first.title === "Kugel" &&
+      /1\D+2/.test(first.count ?? "") &&
+      first.marks.join("|") === "here|" &&
+      first.parts.join() === "A" &&
+      first.tip === "Glatte Seite oben." &&
+      first.back &&
+      first.tick === "false",
+    `The phone shows the first step as ${JSON.stringify(first)}.`,
+  );
+  await phone.click("#guide .guide-next");
+  await phone.waitForSelector('#guide[data-step="2"]');
+  const second = await shownStep();
+  expect(
+    second.warning === "Nicht zu fest ziehen." && !second.back,
+    `The phone shows the second step as ${JSON.stringify(second)}.`,
+  );
+  await phone.click("#guide .guide-back");
+  await phone.waitForSelector('#guide[data-step="1"]');
+  await phone.click("#guide .guide-tick");
+  await phone.waitForSelector('#guide .guide-tick[aria-pressed="true"]');
+  // A swipe to the left on the picture goes on, as a finger does.
+  const stage = await phone.locator("#guide .guide-stage").boundingBox();
+  const middle = {
+    x: stage.x + stage.width / 2,
+    y: stage.y + stage.height / 2,
+  };
+  await phone.mouse.move(middle.x + 90, middle.y);
+  await phone.mouse.down();
+  await phone.mouse.move(middle.x - 90, middle.y, { steps: 6 });
+  await phone.mouse.up();
+  await phone.waitForSelector('#guide[data-step="2"]', { timeout: 5_000 });
+  // What you need, one tap away: the parts with their outlines.
+  await phone.click("#guide .guide-need-open");
+  await phone.waitForSelector(
+    "#guide .guide-need:not([hidden]) .guide-need-part",
+  );
+  await phone.waitForFunction(
+    () => {
+      const outline = document.querySelector("#guide .guide-need-outline");
+      return outline?.complete && outline.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const need = await phone.evaluate(() => ({
+    parts: document.querySelectorAll("#guide .guide-need-part").length,
+    tools: [...document.querySelectorAll("#guide .guide-tools li")].map(
+      (tool) => tool.textContent,
+    ),
+  }));
+  expect(
+    need.parts >= 1 && need.tools.join() === "Faden",
+    `What you need on the phone shows ${JSON.stringify(need)}.`,
+  );
+  await phone.click("#guide .guide-need-close");
+  await phone.click("#guide .guide-close");
+  await phone.waitForSelector("#guide:not([open])", { state: "attached" });
+  // Opened again, it resumes at the step where the user was, the tick kept.
+  await steps.click();
+  await phone.waitForSelector('#guide[open][data-step="2"]', {
+    timeout: 10_000,
+  });
+  const resumed = await shownStep();
+  expect(
+    resumed.marks.join("|") === "ticked|here" && /2\D+2/.test(resumed.count),
+    `The guide opened again at ${JSON.stringify(resumed)}.`,
+  );
+  await phone.click("#guide .guide-next");
+  await phone.waitForSelector("#guide:not([open])", { state: "attached" });
+}
+
+/**
+ * The user edits a guide by hand in the window: a step without a picture of its own
+ * is refused with why, and the sheet stays; then the words of a step, a picture of the
+ * chat added to it and the steps dragged into another order, saved as a new version.
+ * The agent edits one too, with edit_assembly_guide.
+ */
+async function guideEditSteps(page, call, guide) {
+  const versions = () =>
+    page.evaluate(
+      () =>
+        [...document.querySelectorAll("#messages > .message.download")].filter(
+          (card) =>
+            card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+        ).length,
+    );
+  const before = await versions();
+  const edited = await call("edit_assembly_guide", {
+    guide: guide.file,
+    steps: [
+      { op: "change", step: 2, tip: "Langsam ziehen." },
+      { op: "move", step: 2, to: 1 },
+    ],
+  });
+  expect(
+    edited.from === guide.file &&
+      edited.steps === 2 &&
+      edited.file.endsWith("Kugel.pdf") &&
+      edited.file !== guide.file,
+    `edit_assembly_guide made ${JSON.stringify(edited)}.`,
+  );
+  await page.waitForFunction(
+    (count) =>
+      [...document.querySelectorAll("#messages > .message.download")].filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      ).length > count,
+    before,
+    { timeout: 10_000 },
+  );
+  const byAgent = await page.evaluate(
+    (file) => window.app.guideRead(file),
+    edited.file,
+  );
+  expect(
+    byAgent?.source.steps[0]?.text === "Fädle den Faden ein." &&
+      byAgent.source.steps[0].tip === "Langsam ziehen." &&
+      byAgent.source.steps[1]?.text === "Leg Teil A vor dich.",
+    `The guide that the agent edited holds ${JSON.stringify(byAgent?.source.steps)}.`,
+  );
+  const openEditor = async (file) => {
+    await page.evaluate((file) => {
+      for (const button of document.querySelectorAll(
+        "#messages .download-edit",
+      )) {
+        button.toggleAttribute("data-e2e-edit", button.dataset.file === file);
+      }
+    }, file);
+    await page.click("#messages .download-edit[data-e2e-edit]");
+    await page.waitForSelector('#guide-editor[open][data-steps="2"]', {
+      timeout: 10_000,
+    });
+  };
+  const step = (n) => `#guide-editor .guide-edit-step:nth-child(${n})`;
+  // The second step with the photo of the first in place of its own is refused.
+  await openEditor(guide.file);
+  await page.click(`${step(2)} .guide-edit-swap`);
+  const choices = await page.evaluate(() => window.app.guidePictures());
+  const at = (name) =>
+    choices.findIndex((choice) => choice.file.endsWith(name));
+  expect(
+    at("Kugel-Foto.png") >= 0 && at("Kugel-Haken.png") >= 0,
+    `The editor offers ${JSON.stringify(choices.map((choice) => choice.file))}.`,
+  );
+  await page.click(
+    `#guide-editor .guide-picker:not([hidden]) .guide-pick[data-pick="${at("Kugel-Foto.png")}"]`,
+  );
+  await page.waitForSelector("#guide-editor .guide-picker[hidden]", {
+    state: "attached",
+  });
+  await page.click("#guide-editor .guide-edit-save");
+  await page.waitForSelector("#guide-editor .guide-edit-refused:not([hidden])");
+  const refusal = {
+    said: await page.textContent("#guide-editor .guide-edit-refused"),
+    open: await page.evaluate(
+      () => document.querySelector("#guide-editor").open,
+    ),
+    versions: await versions(),
+  };
+  expect(
+    /\b1, 2\b/.test(refusal.said ?? "") &&
+      refusal.open &&
+      refusal.versions === before + 1,
+    `A step without a picture of its own was answered with ${JSON.stringify(refusal)}.`,
+  );
+  await page.click("#guide-editor .guide-edit-cancel");
+  await page.waitForSelector("#guide-editor", { state: "hidden" });
+  // The words, a new picture of the chat, the order; saved as a new version.
+  await openEditor(guide.file);
+  await page.fill(
+    `${step(1)} textarea[name="text"]`,
+    "Leg Teil A flach vor dich.",
+  );
+  await page.click(`${step(1)} .guide-edit-add-picture`);
+  await page.click(
+    `#guide-editor .guide-picker:not([hidden]) .guide-pick[data-pick="${at("Kugel-Haken.png")}"]`,
+  );
+  await page.waitForSelector(`${step(1)} .guide-edit-picture:nth-child(2)`);
+  const handle = await page
+    .locator(`${step(2)} .guide-edit-handle`)
+    .boundingBox();
+  const top = await page.locator(step(1)).boundingBox();
+  await page.mouse.move(
+    handle.x + handle.width / 2,
+    handle.y + handle.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, top.y + 4, { steps: 8 });
+  await page.mouse.up();
+  const order = await page.$$eval(
+    '#guide-editor textarea[name="text"]',
+    (fields) => fields.map((field) => field.value),
+  );
+  expect(
+    order.join("|") === "Fädle den Faden ein.|Leg Teil A flach vor dich.",
+    `Dragged, the steps of the editor read ${JSON.stringify(order)}.`,
+  );
+  await page.click("#guide-editor .guide-edit-save");
+  await page.waitForSelector("#guide-editor", {
+    state: "hidden",
+    timeout: 10_000,
+  });
+  await page.waitForFunction(
+    (count) =>
+      [...document.querySelectorAll("#messages > .message.download")].filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      ).length > count,
+    before + 1,
+    { timeout: 10_000 },
+  );
+  const newest = await page.evaluate(
+    () =>
+      [...document.querySelectorAll("#messages .download-edit")].at(-1)?.dataset
+        .file,
+  );
+  const saved = await page.evaluate(
+    (file) => window.app.guideRead(file),
+    newest,
+  );
+  expect(
+    newest !== guide.file &&
+      newest !== edited.file &&
+      saved?.source.title === "Kugel" &&
+      saved.source.steps.map((each) => each.text).join("|") ===
+        "Fädle den Faden ein.|Leg Teil A flach vor dich." &&
+      saved.source.steps[1]?.pictures.length === 2 &&
+      saved.source.steps[1]?.tip === "Glatte Seite oben.",
+    `The guide edited by hand holds ${JSON.stringify(saved?.source.steps)}.`,
+  );
 }
 
 /** A PNG of noise, which packs as badly as a photo does, from a seed. */
@@ -12185,6 +12780,11 @@ async function sizesSteps(page, app) {
       mimeType: "image/png",
       buffer: noisePng(64, 48, 8),
     },
+    {
+      name: "Kugel-Haken.png",
+      mimeType: "image/png",
+      buffer: noisePng(64, 48, 9),
+    },
   ]);
   await page.click('[data-panel="chat"]');
   const sentBefore = await page.$$eval(
@@ -12424,6 +13024,7 @@ async function sizesSteps(page, app) {
       dated.at(-1).made >= dated.at(-2).made,
     `The cards of the guides read ${JSON.stringify(dated)}.`,
   );
+  await guideEditSteps(page, call, guide);
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>
@@ -12542,6 +13143,166 @@ const XCS_LAYERS = [
   ["score", 20, 100, 1],
   ["engrave-raster", 30, 200, 1],
 ];
+
+/**
+ * A PDF as the user brings it: dropped onto the canvas, it comes in true to size on a
+ * layer of its colour, which one undo takes back. Sent with a message of the chat,
+ * import_pdf, as the agent calls it over MCP, places it true to size, each further
+ * page on a plate of its own, and names the text that has no outlines.
+ */
+async function pdfSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-pdf-"));
+  const sign = path.join(folder, "Schild.pdf");
+  writeFileSync(sign, sizedPdf());
+  const count = () =>
+    page.$eval("#canvas", (canvas) => Number(canvas.dataset.objects));
+  const objects = await count();
+  await dropFile(page, sign);
+  await page.waitForFunction(
+    (before) =>
+      Number(document.querySelector("#canvas").dataset.objects) > before,
+    objects,
+    { timeout: 20_000 },
+  );
+  const dropped = await page.evaluate(() =>
+    window.app.document().then((shown) => {
+      const layer = shown.layers.at(-1);
+      const rect = shown.objects[layer.objects[0]];
+      return {
+        layer: [layer.name, layer.process, layer.objects.length],
+        rect: [rect.kind, rect.width, rect.height, rect.style.stroke],
+      };
+    }),
+  );
+  // The page of 120 × 80 mm holds a red rectangle of 100 × 50 mm.
+  expect(
+    JSON.stringify(dropped) ===
+      JSON.stringify({
+        layer: ["Schild", "none", 1],
+        rect: ["rect", 100, 50, "#ff0000"],
+      }),
+    `Schild.pdf came in as ${JSON.stringify(dropped)}.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    (before) =>
+      Number(document.querySelector("#canvas").dataset.objects) === before,
+    objects,
+  );
+  const allowed = await page.evaluate(() =>
+    window.app.allowMcpClient("PDF test"),
+  );
+  const { url } = await page.evaluate(() => window.app.mcpClients());
+  if (url === null) {
+    // Another Promptline holds the port, which only the CI rules out.
+    return;
+  }
+  await page.setInputFiles('.composer input[name="files"]', [
+    {
+      name: "Vorlage.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(twoPagesPdf()),
+    },
+    {
+      name: "Text.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from(textPdf()),
+    },
+  ]);
+  await page.click('[data-panel="chat"]');
+  const sentBefore = await page.$$eval(
+    "#messages .message.user",
+    (messages) => messages.length,
+  );
+  await page.fill('.composer textarea[name="prompt"]', "Cut this template");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await page.waitForFunction(
+    (before) =>
+      !document.body.classList.contains("thinking") &&
+      document.querySelectorAll("#messages .message.user").length > before,
+    sentBefore,
+    { timeout: 20_000 },
+  );
+  await page.evaluate(() => document.activeElement?.blur());
+  const attachments = path.join(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    "agent",
+    "attachments",
+  );
+  const kept = (name) =>
+    readdirSync(attachments)
+      .map((each) => path.join(attachments, each, name))
+      .filter((file) => existsSync(file))
+      .at(-1);
+  const template = kept("Vorlage.pdf");
+  const text = kept("Text.pdf");
+  expect(template && text, `The chat kept no PDFs in ${attachments}.`);
+  const agent = new Client({ name: "e2e-pdf", version: "1.0.0" });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { authorization: `Bearer ${allowed.token}` } },
+    }),
+  );
+  const call = async (name, args) => {
+    const answer = await agent.callTool({ name, arguments: args });
+    expect(!answer.isError, `${name} failed: ${JSON.stringify(answer)}`);
+    return JSON.parse(answer.content[0].text);
+  };
+  const before = await page.evaluate(() => window.app.document());
+  const steps = (await page.evaluate(() => window.app.history())).done.length;
+  // Two pages: a red rectangle of 80 × 30 mm and a blue square of 20 mm, each on a
+  // plate, the second a new one.
+  const placed = await call("import_pdf", { file: template, own_size: true });
+  const after = await page.evaluate(() => window.app.document());
+  const sizes = placed.placed.map((each) => [
+    each.page,
+    each.scale,
+    each.box.width,
+    each.box.height,
+  ]);
+  expect(
+    placed.pages === 2 &&
+      JSON.stringify(sizes) ===
+        JSON.stringify([
+          [1, 1, 80, 30],
+          [2, 1, 20, 20],
+        ]) &&
+      placed.placed[1].plate === (before.plates ?? 1) + 1 &&
+      JSON.stringify(placed.layers.map((each) => each.color)) ===
+        JSON.stringify(["#ff0000", "#0000ff"]) &&
+      (after.plates ?? 1) === (before.plates ?? 1) + 1 &&
+      (await page.evaluate(() => window.app.history())).done.length ===
+        steps + 1,
+    `import_pdf placed Vorlage.pdf as ${JSON.stringify(placed)}.`,
+  );
+  // At a size the user asks for, its longer side 160 mm: twice as large.
+  const doubled = await call("import_pdf", {
+    file: template,
+    pages: [1],
+    size: 160,
+  });
+  expect(
+    doubled.placed[0].scale === 2 && doubled.placed[0].box.width === 160,
+    `import_pdf with a size placed ${JSON.stringify(doubled)}.`,
+  );
+  const named = await call("import_pdf", { file: text });
+  await agent.close();
+  expect(
+    named.textWithoutOutlines.map((each) => each.text).join() === "Hello" &&
+      named.paths === 1,
+    `import_pdf placed Text.pdf as ${JSON.stringify(named)}.`,
+  );
+  // Three undos take all of it back, the plate too.
+  for (let at = 0; at < 3; at++) {
+    await page.evaluate(() => window.app.undo());
+  }
+  const back = await page.evaluate(() => window.app.document());
+  expect(
+    Object.keys(back.objects).length === Object.keys(before.objects).length &&
+      (back.plates ?? 1) === (before.plates ?? 1),
+    "Three undos didn't take the PDFs of the chat back.",
+  );
+}
 
 /**
  * A project of xTool Creative Space sent with a message of the chat: the chat takes
@@ -14642,6 +15403,359 @@ async function sketchStroke(target, paper, points) {
   await target.mouse.up();
 }
 
+/** What the agent heard last in the chat of the window, as it was written. */
+function lastHeard(page) {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll("#messages .message.agent")].at(-1)?.dataset
+        .text ?? "",
+  );
+}
+
+/** How many pixels of a part of the paper of a pad hold ink, the part from 0 to 1. */
+function inkIn(target, ink, part) {
+  return target.$eval(
+    ink,
+    (canvas, [x, y, width, height]) => {
+      const { data } = canvas
+        .getContext("2d")
+        .getImageData(
+          Math.round(x * canvas.width),
+          Math.round(y * canvas.height),
+          Math.max(1, Math.round(width * canvas.width)),
+          Math.max(1, Math.round(height * canvas.height)),
+        );
+      let inked = 0;
+      for (let at = 3; at < data.length; at += 4) {
+        inked += data[at] > 0 ? 1 : 0;
+      }
+      return inked;
+    },
+    part,
+  );
+}
+
+/**
+ * A text and a dimension on the pad of the window, as a user writes them: the text
+ * tool and a click put a field where the text begins, Enter puts it on the paper and
+ * the sheet stays; the dimension's field offers its length in mm, which the user types
+ * over. The eraser takes the text away whole, and Undo brings it back.
+ */
+async function sketchMarkSteps(page, paper) {
+  const field = "#sketch-sheet .sketch-type";
+  const box = await page.locator(paper).boundingBox();
+  await page.click('#sketch-sheet [data-sketch-tool="text"]');
+  await page.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.8);
+  await page.waitForSelector(`${field}:not([hidden])`);
+  await page.keyboard.type("Lid");
+  await page.keyboard.press("Enter");
+  const typed = await page.evaluate(
+    (field) => ({
+      open: document.querySelector("#sketch-sheet").open,
+      hidden: document.querySelector(field).hidden,
+    }),
+    field,
+  );
+  expect(
+    typed.open && typed.hidden,
+    `Enter in the field of a text left ${JSON.stringify(typed)}.`,
+  );
+  const words = [0.09, 0.76, 0.12, 0.08];
+  const before = await inkIn(page, paper, words);
+  await page.click('#sketch-sheet [data-sketch-tool="dimension"]');
+  await sketchStroke(page, paper, [
+    [0.2, 0.92],
+    [0.8, 0.92],
+  ]);
+  await page.waitForSelector(`${field}:not([hidden])`);
+  const offered = await page.$eval(field, (input) => input.value);
+  expect(
+    /^\d+(\.\d)? mm$/.test(offered),
+    `The field of the dimension offered "${offered}".`,
+  );
+  await page.keyboard.type("30 mm");
+  await page.keyboard.press("Enter");
+  // The eraser over the text takes it away whole; Undo brings it back.
+  await page.click('#sketch-sheet [data-sketch-tool="eraser"]');
+  await sketchStroke(page, paper, [
+    [0.1, 0.8],
+    [0.11, 0.8],
+  ]);
+  const erased = await inkIn(page, paper, words);
+  await page.click('#sketch-sheet [data-sketch="undo"]');
+  const back = await inkIn(page, paper, words);
+  expect(
+    before > 20 && erased === 0 && back === before,
+    `The text had ${before} pixels, ${erased} after the eraser and ${back} after Undo.`,
+  );
+}
+
+/**
+ * Draw on It in the window, as a user goes: a picture of a slideshow large in the
+ * sheet of the pictures, then the pad over it, whole, the picture chosen in its list;
+ * a text and a dimension on it, in pixels, and the agent hears which picture the
+ * sketch marks up. Then an animation of the chat from the list of the pad, whose
+ * frame the agent hears.
+ */
+async function sketchOnPictureSteps(page) {
+  const paper = "#sketch-sheet .sketch-ink";
+  await page.click(".chat-media-open");
+  await page.waitForSelector("#media-sheet[open] .media-tile img");
+  const at = await page.evaluate(() => {
+    const urls = new Set(
+      [
+        ...document.querySelectorAll(
+          "#messages .slideshow .slide-files [data-path]",
+        ),
+      ].map((file) => file.dataset.url),
+    );
+    return [...document.querySelectorAll("#media-sheet .media-tile")].findIndex(
+      (tile) => urls.has(tile.querySelector("img")?.getAttribute("src")),
+    );
+  });
+  if (at < 0) {
+    console.log(
+      "Draw on It goes untested in the window: the chat has no slideshow.",
+    );
+    await page.keyboard.press("Escape");
+    return;
+  }
+  await page.locator("#media-sheet .media-tile .media-view").nth(at).click();
+  // The pad takes the shape of the picture shown large, whole.
+  const large = await page.waitForFunction(
+    () => {
+      const big = document.querySelector("#media-sheet .media-big");
+      return big?.complete && big.naturalWidth > 0
+        ? big.naturalWidth / big.naturalHeight
+        : null;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  const shape = await large.jsonValue();
+  await page.click('#media-sheet [data-media-act="draw"]');
+  await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
+  const opened = await page.evaluate(() => {
+    const ink = document.querySelector("#sketch-sheet .sketch-ink");
+    const list = document.querySelector("#sketch-sheet [data-sketch-place]");
+    return {
+      media: document.querySelector("#media-sheet").open,
+      place: list?.value,
+      ground: document.querySelector('#sketch-sheet [data-ground="drawing"]')
+        ?.textContent,
+      shape: ink.width / ink.height,
+      choices: [...(list?.options ?? [])].map((option) => option.value),
+    };
+  });
+  expect(
+    !opened.media &&
+      /^picture:\d+$/.test(opened.place ?? "") &&
+      opened.ground === "Picture" &&
+      Math.abs(opened.shape - shape) < 0.02 &&
+      opened.choices.includes("view"),
+    `Draw on It opened the pad over a picture of the shape ${shape} as ${JSON.stringify(opened)}.`,
+  );
+  const box = await page.locator(paper).boundingBox();
+  await page.click('#sketch-sheet [data-sketch-tool="text"]');
+  await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.4);
+  await page.waitForSelector("#sketch-sheet .sketch-type:not([hidden])");
+  await page.keyboard.type("thicker");
+  await page.keyboard.press("Enter");
+  await page.click('#sketch-sheet [data-sketch-tool="dimension"]');
+  await sketchStroke(page, paper, [
+    [0.2, 0.8],
+    [0.8, 0.8],
+  ]);
+  await page.waitForSelector("#sketch-sheet .sketch-type:not([hidden])");
+  // Over a picture of the chat, no length in mm to offer.
+  const offered = await page.$eval(
+    "#sketch-sheet .sketch-type",
+    (input) => input.value,
+  );
+  await page.keyboard.type("12 mm");
+  await page.keyboard.press("Enter");
+  await page.click('#sketch-sheet [data-sketch="send"]');
+  await page.waitForSelector(".pending-files .pending-file .file-thumb");
+  await page.fill('.composer textarea[name="prompt"]', "Make this thicker");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await agentSays(page, "a mark-up of");
+  const heard = await lastHeard(page);
+  expect(
+    offered === "" &&
+      /- \S+Sketch\.png: a mark-up of picture \d+ of \d+ that generate_pictures made, \S+ \(its key in the chat: [\w-]+\): drawn over that picture/.test(
+        heard,
+      ) &&
+      /in pixels of the sketch from its top left:\n {2}- text "thicker" in \w+, beginning at pixel \d+, \d+ \(\d+ % from the left, \d+ % from the top\)\n {2}- dimension "12 mm" in \w+, from pixel/.test(
+        heard,
+      ) &&
+      /A mark-up of a picture of the chat asks for a change/.test(heard),
+    `For a mark-up the agent heard ${heard.slice(0, 1600)} (offered "${offered}").`,
+  );
+  // An animation from the list of the pad: the frame that the chat shows.
+  const views = await page.evaluate(
+    () => document.querySelectorAll("#messages img.view[data-path]").length,
+  );
+  if (views === 0) {
+    console.log(
+      "The frame of an animation goes untested: the chat has no view.",
+    );
+    return;
+  }
+  await page.click(".composer .sketch");
+  await page.waitForSelector("#sketch-sheet[open] [data-sketch-place]");
+  // The list offers the pictures of the chat as the sheet of the pictures does, the
+  // newest row first; the place of the newest animation among them.
+  const gif = await page.evaluate(() => {
+    const rows = [
+      ...document.querySelectorAll(
+        "#messages > .slideshow, #messages > .message.download, #messages > .message.views",
+      ),
+    ].reverse();
+    const kinds = rows.flatMap((row) =>
+      row.classList.contains("views")
+        ? [...row.querySelectorAll("img.view")].map((view) =>
+            /\.gif$/i.test(view.dataset.path ?? "") ? "gif" : "view",
+          )
+        : row.classList.contains("slideshow")
+          ? [...row.querySelectorAll(".slide-files [data-path]")].map(
+              () => "slide",
+            )
+          : [],
+    );
+    const at = kinds.indexOf("gif");
+    return at >= 0 && at < 8 ? `picture:${at}` : null;
+  });
+  if (!gif) {
+    console.log(
+      "The frame of an animation goes untested: no animation among the newest.",
+    );
+    await page.click('#sketch-sheet [data-sketch="cancel"]');
+    return;
+  }
+  await page.selectOption("#sketch-sheet [data-sketch-place]", gif);
+  await page.waitForFunction(
+    () =>
+      document.querySelector('#sketch-sheet [data-ground="drawing"]')
+        ?.textContent === "Picture",
+    null,
+    { timeout: 10_000 },
+  );
+  await sketchStroke(page, paper, [
+    [0.3, 0.3],
+    [0.6, 0.5],
+  ]);
+  await page.click('#sketch-sheet [data-sketch="send"]');
+  await page.waitForSelector(".pending-files .pending-file");
+  await page.fill('.composer textarea[name="prompt"]', "This frame");
+  await page.press('.composer textarea[name="prompt"]', "Enter");
+  await agentSays(page, "This frame");
+  const frame = await lastHeard(page);
+  expect(
+    /: a mark-up of [^\n]*: drawn over that picture, whole and as wide and high as it, as frame \d+ of the \d+ of the animation showed\./.test(
+      frame,
+    ),
+    `For an animation the agent heard ${frame.slice(0, 1200)}.`,
+  );
+}
+
+/**
+ * Draw on It on the phone, as a user goes with a finger: a picture of the chat whole in
+ * the viewer, then the pad over it with a text; and a dimension over the plate, whose
+ * field offers its length in mm. Both go with one message, and the agent hears which
+ * picture the first marks up and where the dimension lies in mm.
+ */
+async function phoneMarkUpSteps(page, phone) {
+  await phone.click(".media-open");
+  const pictures = await phone
+    .waitForFunction(
+      () => {
+        const tile = document.querySelector("#media[open] .media-grid img");
+        return tile?.complete && tile.naturalWidth > 0;
+      },
+      null,
+      { timeout: 10_000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
+  if (!pictures) {
+    console.log(
+      "Draw on It goes untested on the phone: its chat has no picture.",
+    );
+    await phone.click(".media-close");
+    return;
+  }
+  await phone.locator("#media .media-grid .chat-picture").first().click();
+  await phone.waitForFunction(
+    () => {
+      const whole = document.querySelector("#viewer[open] .viewer-picture");
+      return whole?.complete && whole.naturalWidth > 0;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  await phone.click("#viewer .viewer-draw");
+  await phone.waitForSelector("#sketch[open] .sketch-ink");
+  const opened = await phone.evaluate(() => ({
+    viewer: document.querySelector("#viewer").open,
+    media: document.querySelector("#media").open,
+    place: document.querySelector("#sketch [data-sketch-place]")?.value,
+    ground: document.querySelector('#sketch [data-ground="drawing"]')
+      ?.textContent,
+  }));
+  expect(
+    !opened.viewer &&
+      !opened.media &&
+      /^picture:\d+$/.test(opened.place ?? "") &&
+      opened.ground === "Picture",
+    `Draw on It opened the pad of the phone as ${JSON.stringify(opened)}.`,
+  );
+  const pad = await phone.locator("#sketch .sketch-ink").boundingBox();
+  await phone.click('#sketch [data-sketch-tool="text"]');
+  await phone.mouse.click(pad.x + pad.width * 0.3, pad.y + pad.height * 0.4);
+  await phone.waitForSelector("#sketch .sketch-type:not([hidden])");
+  await phone.keyboard.type("here");
+  await phone.keyboard.press("Enter");
+  await phone.click('#sketch [data-sketch="send"]');
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#photos .photo-chip").length === 1,
+  );
+  await phone.click("#composer .sketch-open");
+  await phone.waitForSelector("#sketch[open] .sketch-ink");
+  await phone.click('#sketch [data-sketch-tool="dimension"]');
+  await sketchStroke(phone, "#sketch .sketch-ink", [
+    [0.2, 0.5],
+    [0.7, 0.5],
+  ]);
+  await phone.waitForSelector("#sketch .sketch-type:not([hidden])");
+  const offered = await phone.$eval(
+    "#sketch .sketch-type",
+    (input) => input.value,
+  );
+  await phone.keyboard.type("40 mm");
+  // Add to Chat takes the dimension still in its field, with no Enter first.
+  await phone.click('#sketch [data-sketch="send"]');
+  await phone.waitForFunction(
+    () => document.querySelectorAll("#photos .photo-chip").length === 2,
+  );
+  await phone.fill('#composer textarea[name="prompt"]', "Marked by finger");
+  await phone.click("#composer .send");
+  await agentSays(page, "Marked by finger");
+  const heard = await lastHeard(page);
+  expect(
+    /^\d+(\.\d)? mm$/.test(offered) &&
+      /: a mark-up of [^\n]*\(its key in the chat: [\w-]+\): drawn over that picture/.test(
+        heard,
+      ) &&
+      /- text "here" in black, beginning at pixel/.test(heard) &&
+      /- dimension "40 mm" in black, from x = -?[\d.]+ mm, y = -?[\d.]+ mm to x = -?[\d.]+ mm, y = -?[\d.]+ mm/.test(
+        heard,
+      ),
+    `From the phone's mark-up the agent heard ${heard.slice(0, 1600)} (offered "${offered}").`,
+  );
+}
+
 /**
  * A sketch for the chat, as a user goes: Sketch beside the paperclip opens the pad over
  * the drawing, faint; a stroke of the pen, an ellipse in red; Clear empties it, which
@@ -14707,6 +15821,7 @@ async function sketchSteps(page, app) {
       )) !== "rect",
       "A key behind the pad of the sketch chose a tool of the canvas.",
     );
+    await sketchMarkSteps(page, paper);
     await page.click('#sketch-sheet [data-sketch="send"]');
     await page.waitForSelector("#sketch-sheet:not([open])", {
       state: "attached",
@@ -14728,6 +15843,15 @@ async function sketchSteps(page, app) {
         bytes?.subarray(1, 4).toString() === "PNG",
       `The agent heard ${heard.slice(0, 600)}.`,
     );
+    // The text and the dimension as lines of their own, in mm of the drawing.
+    const written = await lastHeard(page);
+    const mm = "-?[\\d.]+ mm";
+    expect(
+      new RegExp(
+        `Written on it by the user, in mm of the drawing:\\n  - text "Lid" in red, beginning at x = ${mm}, y = ${mm}\\n  - dimension "30 mm" in red, from x = ${mm}, y = ${mm} to x = ${mm}, y = ${mm}, [\\d.]+ mm long as drawn`,
+      ).test(written) && /A text or a dimension says in words/.test(written),
+      `The agent read the text and the dimension as ${written.slice(0, 1600)}.`,
+    );
     // On blank paper: an idea, which has no place.
     await page.click(".composer .sketch");
     await page.waitForSelector("#sketch-sheet[open] .sketch-ink");
@@ -14741,6 +15865,7 @@ async function sketchSteps(page, app) {
     await page.waitForSelector(".pending-files .pending-file");
     await page.press('.composer textarea[name="prompt"]', "Enter");
     await agentSays(page, "on blank paper, so an idea alone");
+    await sketchOnPictureSteps(page);
     const phone = await pairPhone(page, app);
     if (!phone) {
       console.log(
@@ -14771,6 +15896,7 @@ async function sketchSteps(page, app) {
           /over a faint picture of the drawing/.test(fromPhone),
         `From the phone the agent heard ${fromPhone.slice(0, 600)}.`,
       );
+      await phoneMarkUpSteps(page, phone);
     } finally {
       await unpairPhone(page, phone);
     }

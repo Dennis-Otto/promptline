@@ -17,6 +17,7 @@ import {
   IDENTITY,
   type Layer,
   layerHolding,
+  noSuchLayer,
   processOf,
 } from "../src/shared/document/model.ts";
 import {
@@ -335,6 +336,20 @@ describe("the objects", () => {
 });
 
 describe("the layers", () => {
+  it("names the layers that there are where a call names one that isn't", () => {
+    const document = sample();
+    assert.equal(
+      noSuchLayer(document, "layer-9").message,
+      `The document has no layer layer-9. Its layers: ${document.layers
+        .map((each) => `${each.id} (${each.name})`)
+        .join(", ")}.`,
+    );
+    assert.equal(
+      noSuchLayer({ ...document, layers: [] }, "layer-1").message,
+      "The document has no layer layer-1. It has no layers.",
+    );
+  });
+
   it("adds, updates, moves and removes a layer, and undoes each", () => {
     const document = sample();
     const added = roundTrip(document, {

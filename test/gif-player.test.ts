@@ -531,6 +531,7 @@ describe("a GIF that plays", () => {
   it("draws each frame over those before, its clear pixels leaving them", () => {
     const player = new GifPlayer(three(1, { transparent: true, loops: 0 }), 0);
     assert.equal(player.frame, 0);
+    assert.equal(player.frames, 3);
     assert.equal(picture(player, 4), "rrrr");
     assert.equal(player.tick(99), false);
     assert.equal(player.tick(100), true);

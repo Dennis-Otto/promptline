@@ -15,6 +15,7 @@ import {
   Grid3x3,
   Hand,
   History as HistoryIcon,
+  Image as ImageIcon,
   Images,
   Layers,
   Link,
@@ -33,6 +34,7 @@ import {
   Redo2,
   Ruler,
   Scan,
+  ScanSearch,
   Search,
   Send,
   Settings as SettingsIcon,
@@ -49,6 +51,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
+import type {
+  GuidePictureChoice,
+  GuidePictureRef,
+} from "../main/guide-edit.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
@@ -78,8 +84,11 @@ import {
 import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
 import {
   type BedCamera,
+  type BedView,
+  bedFound,
   bedOnPlate,
   MAX_HEIGHTS,
+  photoRemoval,
   shownArea,
 } from "../shared/document/bed.ts";
 import {
@@ -336,8 +345,9 @@ import {
   recipePrompts,
 } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
-import type { Settings } from "../shared/settings.ts";
+import type { GridChoice, Settings } from "../shared/settings.ts";
 import {
+  bedViewOf,
   DEFAULT_SETTINGS,
   MODULE_SETTINGS,
   modulesOf,
@@ -349,6 +359,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
+import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
@@ -469,7 +480,8 @@ import { DocumentStream } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
-import { gifTempo } from "./gif-tempo/index.ts";
+import { gifDataBytes, parseGif } from "./gif-player.ts";
+import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
   barColors,
   gradientEdit,
@@ -480,6 +492,26 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
+import {
+  coverHtml,
+  draftOf,
+  type EditorGuide,
+  editorOf,
+  editorRefusals,
+  editRefusalText,
+  movedStep,
+  ordered,
+  type Picking,
+  picked,
+  pickerHtml,
+  pictureUrlOf,
+  stepDropPlace,
+  stepsHtml,
+  typed,
+  unpictured,
+  withNewStep,
+  withoutStep,
+} from "./guide-editor.ts";
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
@@ -690,8 +722,8 @@ import {
   typedMove,
   typedText,
 } from "./size-tag.ts";
-import { openPad, type SketchPad } from "./sketch/index.ts";
-import { sketchSheetHtml } from "./sketch-sheet.ts";
+import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
+import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { startPageHtml } from "./start-page.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
@@ -1030,6 +1062,7 @@ createIcons({
     X,
     Hand,
     History: HistoryIcon,
+    Image: ImageIcon,
     Flag,
     Layers,
     ListTree,
@@ -1045,6 +1078,7 @@ createIcons({
     Redo2,
     Ruler,
     Scan,
+    ScanSearch,
     Search,
     SlidersHorizontal,
     Sparkles,
@@ -1380,6 +1414,20 @@ let gridShown = true;
 let outlineView = false;
 /** Whether the canvas shows the design made of its material, for a customer to see. */
 let materialView = false;
+/**
+ * What the canvas shows of the bed, the photo or the scan and what was found on it, as
+ * the toggles of the status bar left it for every drawing; the phone follows it.
+ */
+let bedView: BedView = bedViewOf(settings);
+/** Their toggles in the status bar, which each frame of the canvas shows. */
+const photoButton = document.querySelector(
+  "#toggle-photo",
+) as HTMLButtonElement;
+const foundButton = document.querySelector(
+  "#toggle-found",
+) as HTMLButtonElement;
+/** The settings that the grid and the snapping took last; none before the first. */
+let gridTaken: Settings | null = null;
 /** The live video of the X1: how it stands, and how its pictures come. */
 let liveStatus: LiveStatus = LIVE_OFF;
 let liveStats: LiveStats = NO_STATS;
@@ -1505,7 +1553,7 @@ let plateShown = 0;
 let platesSeen: number | null = 1;
 /** The area of the whole drawing: every plate, and the photo of the bed where it shows. */
 function wholeArea(shown: Document) {
-  const area = shownArea(shown.artboard, canvasBed(shown));
+  const area = shownArea(shown.artboard, canvasBed(shown), bedView.photo);
   const plates = platesSize(shown.artboard, platesOf(shown));
   const right = Math.max(area.x + area.width, plates.width);
   const bottom = Math.max(area.y + area.height, plates.height);
@@ -2073,6 +2121,8 @@ function draw(shown: Document, frame: Frame = "whole") {
     gridSetting,
     outlineView,
     materialView,
+    bedView.photo,
+    bedView.found,
     plates,
     hole,
   ];
@@ -2094,7 +2144,7 @@ function draw(shown: Document, frame: Frame = "whole") {
         : null,
       outlineView,
       materialView ? lookOf(documentMaterial(document)) : null,
-      true,
+      bedView,
       plates,
       part,
       hole,
@@ -2244,6 +2294,7 @@ function draw(shown: Document, frame: Frame = "whole") {
   }
   if (frame === "whole") {
     markTree(selected);
+    showBedToggles(shown);
   }
   // The points being edited: how many, and where the first is in pixels of the page.
   const editing = pointsOverlay();
@@ -3389,33 +3440,119 @@ function sayTabbed(shown: Document, ids: readonly string[]) {
   });
 }
 /**
+ * The view that a zoom of the title bar, the menu View or the agent goes to from the
+ * view `from`: the whole drawing, the real size, a step nearer or farther about the
+ * middle, or the box of the selection, which is the whole drawing when nothing is
+ * selected.
+ */
+function zoomedView(shown: Document, from: View, how: Zoom): View {
+  const middle = [canvas.width / 2, canvas.height / 2] as const;
+  const fitted = (box: Box) =>
+    fitBox(box, canvas.width, canvas.height, insets());
+  switch (how) {
+    case "actual":
+      return zoom(
+        from,
+        realScale(window.devicePixelRatio) / from.scale,
+        ...middle,
+      );
+    case "in":
+      return zoom(from, 1.25, ...middle);
+    case "out":
+      return zoom(from, 0.8, ...middle);
+    case "selection": {
+      const box = frameOf(
+        stillThere(shown, selection).flatMap((id) => {
+          const each = boundsOf(shown.objects[id] as DrawObject, measure);
+          return each ? [each] : [];
+        }),
+      );
+      return fitted(box ?? wholeArea(shown));
+    }
+    case "fit":
+      return fitted(wholeArea(shown));
+  }
+}
+
+/**
  * Fits the artboard into the view, with the plates beside it, and the photo of the bed
  * where the canvas shows it.
  */
 function fitArtboard() {
-  if (current) {
+  if (current && view) {
+    glide(zoomedView(current, view, "fit"));
+  } else if (current) {
     glide(fitBox(wholeArea(current), canvas.width, canvas.height, insets()));
   }
 }
 
 /** Zooms to the box of the selection; to the artboard when nothing is selected. */
 function zoomToSelection() {
+  if (current && view) {
+    glide(zoomedView(current, view, "selection"));
+  }
+}
+
+// The view that the agent reads and sets: the page does what the clicks of the user do,
+// the selection, a zoom and the switches of the status bar, so that the user watches
+// it happen, and answers how the view stands then.
+window.app.onAgentView((asked) => {
   if (!current) {
+    window.app.answerAgentView(asked.id, "the window shows no drawing yet");
     return;
   }
   const shown = current;
-  const box = frameOf(
-    stillThere(shown, selection).flatMap((id) => {
-      const each = boundsOf(shown.objects[id] as DrawObject, measure);
-      return each ? [each] : [];
-    }),
-  );
-  if (!box) {
-    fitArtboard();
-    return;
+  if (asked.select) {
+    selection = stillThere(shown, [...asked.select]);
+    if (selection.length > 0) {
+      chooseTool("select");
+    }
   }
-  glide(fitBox(box, canvas.width, canvas.height, insets()));
-}
+  const switched = (
+    button: HTMLButtonElement,
+    now: boolean,
+    wanted: boolean | undefined,
+  ) => {
+    if (wanted !== undefined && wanted !== now) {
+      button.click();
+    }
+  };
+  switched(gridButton, gridShown, asked.grid);
+  switched(snapButton, snapping, asked.snap);
+  switched(outlineButton, outlineView, asked.outline);
+  switched(lookButton, materialView, asked.look);
+  if (asked.spacing !== undefined && spacingSelect.value !== asked.spacing) {
+    spacingSelect.value = asked.spacing;
+    spacingSelect.dispatchEvent(new Event("change"));
+  }
+  // The selection shows, and a view comes where the canvas had none yet.
+  repaint();
+  const from = view as View;
+  const target = asked.region
+    ? fitBox(asked.region, canvas.width, canvas.height, insets())
+    : asked.zoom
+      ? zoomedView(shown, from, asked.zoom)
+      : from;
+  if (target !== from) {
+    glide(target);
+  }
+  const panel = document.querySelector<HTMLElement>(
+    '[data-panel][aria-selected="true"]',
+  );
+  window.app.answerAgentView(asked.id, {
+    selection,
+    zoom: zoomPercent(target.scale, window.devicePixelRatio),
+    visible: visibleRegion(target, canvas.width, canvas.height, insets()),
+    grid: gridShown,
+    spacing: spacingSelect.value as GridChoice,
+    snap: snapping,
+    outline: outlineView,
+    look: materialView,
+    live: liveOnCanvas,
+    tool: canvas.dataset.activeTool ?? "select",
+    panel: panel?.dataset.panel ?? "",
+  });
+});
 
 // The "+" of the tools: what it adds, in groups, each with a line of what it is for,
 // beside the button; a click on an entry adds it, Escape or a click elsewhere closes.
@@ -3531,7 +3668,6 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
   );
-  const middle = [canvas.width / 2, canvas.height / 2] as const;
   switch (button?.dataset.command) {
     case "settings":
       return openSettings();
@@ -3552,9 +3688,9 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     case "phone":
       return void openPhoneSheet();
     case "zoom-in":
-      return view && glide(zoom(view, 1.25, ...middle));
+      return current && view && glide(zoomedView(current, view, "in"));
     case "zoom-out":
-      return view && glide(zoom(view, 0.8, ...middle));
+      return current && view && glide(zoomedView(current, view, "out"));
     case "zoom-fit":
       return fitArtboard();
     case "sidebar": {
@@ -4792,6 +4928,46 @@ gridButton.addEventListener("click", () => {
   gridButton.setAttribute("aria-pressed", String(gridShown));
   repaint();
 });
+// The photo or the scan of the bed, and what was found on it, shown or hidden for every
+// drawing as the grid is, and kept for the next start; the phone follows. Hidden is only
+// not drawn: the check, the files and a job stay as they are.
+function showBed(changes: Partial<BedView>) {
+  bedView = { ...bedView, ...changes };
+  repaint();
+  if (laserSheet.open) {
+    showLaser();
+  }
+  void window.app.setSettings({
+    ...(changes.photo === undefined ? {} : { bedPhotoShown: changes.photo }),
+    ...(changes.found === undefined ? {} : { bedFoundShown: changes.found }),
+  });
+}
+photoButton.addEventListener("click", () => showBed({ photo: !bedView.photo }));
+foundButton.addEventListener("click", () => showBed({ found: !bedView.found }));
+/**
+ * The toggles of the photo of the bed and of what was found on it, each where the
+ * drawing has it, and for the tests what the canvas draws of them.
+ */
+function showBedToggles(shown: Document) {
+  const photo = shown.bed?.photo !== undefined;
+  const found = bedFound(shown.bed);
+  photoButton.hidden = !photo;
+  foundButton.hidden = !found;
+  photoButton.setAttribute("aria-pressed", String(bedView.photo));
+  foundButton.setAttribute("aria-pressed", String(bedView.found));
+  canvas.dataset.bedPhoto = String(photo && bedView.photo && !materialView);
+  canvas.dataset.bedFound = String(found && bedView.found && !materialView);
+}
+/** Removes the photo or the scan of the bed with all that was found on it, as one step that undo brings back. */
+async function removePhoto(): Promise<void> {
+  const removal = current ? photoRemoval(current.bed) : null;
+  if (removal) {
+    await commit({
+      label: removal.label,
+      operations: [{ type: "set-bed", bed: removal.bed }],
+    });
+  }
+}
 snapButton.addEventListener("click", () => {
   snapping = !snapping;
   snapButton.setAttribute("aria-pressed", String(snapping));
@@ -5217,6 +5393,16 @@ mediaBody.addEventListener("click", (event) => {
     void downloadMedia(act, shown.item);
   } else if (act?.dataset.mediaAct === "find" && shown) {
     findMedia(shown);
+  } else if (
+    act?.dataset.mediaAct === "draw" &&
+    shown?.item.kind === "picture"
+  ) {
+    // Draw on It: the pad over this picture, of an animation the frame shown now.
+    const { file } = shown.item;
+    void stillOf(file).then((still) => {
+      mediaSheet.close();
+      void openSketch({ file, still });
+    });
   }
 });
 // The keys of the sheet stay in it: the arrows show the picture before or after, and
@@ -5425,65 +5611,222 @@ function sketchSize(frame: { width: number; height: number }) {
     height: Math.max(180, Math.min(620, innerHeight - 230)),
   });
 }
-async function openSketch() {
-  const frame = sketchFrameNow();
+/** A picture of the chat that the pad may show behind the strokes: its file, and its address as the chat shows it. */
+interface SketchShown {
+  readonly file: string;
+  readonly src: string;
+}
+/** The pictures of the chat that the list of the pad offers, by their place in it. */
+let sketchPictures: SketchShown[] = [];
+/** The most pictures of the chat that the list of the pad offers, the newest. */
+const SKETCH_PICTURES = 8;
+/** The frame of an animation as it showed when the pad was opened on it, with its number. */
+interface SketchStill {
+  readonly file: string;
+  readonly bitmap: ImageBitmap;
+  readonly at: number;
+  readonly of: number;
+}
+let sketchStill: SketchStill | null = null;
+/** A picture by its address, loaded; null where the page can't read it. */
+async function sketchImage(src: string): Promise<HTMLImageElement | null> {
+  const image = new Image();
+  image.src = src;
+  try {
+    await image.decode();
+    return image;
+  } catch {
+    return null;
+  }
+}
+/**
+ * The frame that an animation of the chat shows now, copied with its number: large in
+ * the sheet of the pictures, else in the chat; null where none plays.
+ */
+async function stillOf(file: string): Promise<SketchStill | null> {
+  const big =
+    mediaSheet.open && mediaShownFile() === file
+      ? mediaBody.querySelector<HTMLImageElement>("img.media-big")
+      : null;
+  const inChat = [
+    ...messages.querySelectorAll<HTMLImageElement>("img.view[data-path]"),
+  ]
+    .filter((view) => view.dataset.path === file)
+    .at(-1);
+  for (const picture of [big, inChat]) {
+    const still = picture ? shownStill(picture) : null;
+    if (still) {
+      try {
+        const bitmap = await createImageBitmap(still.canvas);
+        return { file, bitmap, at: still.at, of: still.of };
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+/** The file of the picture that the sheet of the pictures shows large; "" for none. */
+function mediaShownFile(): string {
+  const shown =
+    mediaShown === null ? undefined : mediaPictures()[mediaShown]?.item;
+  return shown?.kind === "picture" ? shown.file : "";
+}
+/**
+ * What the pad shows behind the strokes for a choice of its list, as large as the
+ * window leaves room for: what the canvas shows, a plate, the photo of the bed, or a
+ * picture of the chat, whole, of an animation the frame that it showed; null where it
+ * can't be shown.
+ */
+async function sketchGround(value: string): Promise<PadGround | null> {
+  if (value.startsWith("picture:")) {
+    const shown = sketchPictures[Number(value.slice("picture:".length))];
+    if (!shown) {
+      return null;
+    }
+    const still =
+      sketchStill?.file === shown.file
+        ? sketchStill
+        : await stillOf(shown.file);
+    let background: CanvasImageSource | null = still?.bitmap ?? null;
+    let frames = still ? { at: still.at, of: still.of } : null;
+    let size = still
+      ? { width: still.bitmap.width, height: still.bitmap.height }
+      : null;
+    if (!background) {
+      const whole =
+        (shown.file ? await window.app.chatPicture(shown.file) : null) ??
+        shown.src;
+      const image = await sketchImage(whole);
+      const bytes = image ? gifDataBytes(whole) : null;
+      const count = bytes ? (parseGif(bytes)?.frames.length ?? 0) : 0;
+      background = image;
+      frames = count > 1 ? { at: 1, of: count } : null;
+      size = image
+        ? { width: image.naturalWidth, height: image.naturalHeight }
+        : null;
+    }
+    return background && size
+      ? {
+          ...sketchSize(size),
+          background,
+          frame: null,
+          picture: {
+            path: shown.file,
+            ...(frames ? { still: frames } : {}),
+          },
+          label: text("sketch.picture"),
+        }
+      : null;
+  }
+  if (value === "bed") {
+    const photo = current ? canvasBed(current)?.photo : undefined;
+    const image = photo ? await sketchImage(photo.src) : null;
+    if (!(current && photo && image)) {
+      return null;
+    }
+    const frame = {
+      x: photo.x,
+      y: photo.y,
+      width: photo.width,
+      height: photo.height,
+    };
+    return {
+      ...sketchSize(frame),
+      background: image,
+      frame,
+      picture: { bed: true },
+      ...(platesOf(current) > 1 ? { plate: bedPlate(current) } : {}),
+      label: text("sketch.bed"),
+    };
+  }
+  const plate = value === "view" ? undefined : Number(value);
+  const frame =
+    plate === undefined
+      ? sketchFrameNow()
+      : current
+        ? plateBox(current, plate)
+        : null;
   const size = sketchSize(frame ?? { width: 4, height: 3 });
   const background = frame ? await sketchBackground(frame, size) : null;
-  // Of a drawing of several plates, what the canvas shows or a plate, all of it.
+  return {
+    ...size,
+    background,
+    frame: background ? frame : null,
+    ...(plate === undefined ? {} : { plate }),
+    label: text("sketch.drawing"),
+  };
+}
+/**
+ * Opens the pad: over what the canvas shows, faint, or over a picture of the chat that
+ * Draw on It chose, with the frame of an animation as it showed. Its list offers what
+ * the canvas shows, each plate of several, the photo of the bed, and the newest
+ * pictures of the chat.
+ */
+async function openSketch(start?: { file: string; still: SketchStill | null }) {
+  sketchStill = start?.still ?? null;
+  const all = chatMedia().flatMap(({ item }) =>
+    item.kind === "picture" ? [{ file: item.file, src: item.src }] : [],
+  );
+  sketchPictures = all.slice(0, SKETCH_PICTURES);
+  const opened = start
+    ? all.find((picture) => picture.file === start.file)
+    : undefined;
+  if (opened && !sketchPictures.includes(opened)) {
+    sketchPictures.push(opened);
+  }
+  const place = opened ? `picture:${sketchPictures.indexOf(opened)}` : "view";
+  const ground =
+    (await sketchGround(place)) ?? ((await sketchGround("view")) as PadGround);
   const plates = current ? platesOf(current) : 1;
+  const places: SketchPlace[] = [
+    { value: "view", label: text("sketch.view") },
+    ...(plates > 1
+      ? Array.from({ length: plates }, (_, at) => ({
+          value: String(at),
+          label: plateTitle(text, at, current?.plateNames?.[at]),
+        }))
+      : []),
+    ...(current && canvasBed(current)?.photo
+      ? [{ value: "bed", label: text("sketch.bed") }]
+      : []),
+    ...sketchPictures.map((_, at) => ({
+      value: `picture:${at}`,
+      label: text("sketch.pictureNumber", { number: at + 1 }),
+      group: text("sketch.pictures"),
+    })),
+  ];
   sketchForm.innerHTML = sketchSheetHtml(text, {
-    drawing: background !== null,
-    places:
-      plates > 1
-        ? [
-            { value: "view", label: text("sketch.view") },
-            ...Array.from({ length: plates }, (_, at) => ({
-              value: String(at),
-              label: plateTitle(text, at, current?.plateNames?.[at]),
-            })),
-          ]
-        : [],
-    place: "view",
+    drawing: ground.background !== null,
+    places,
+    place: ground.picture && "path" in ground.picture ? place : "view",
+    ...(ground.label ? { ground: ground.label } : {}),
   });
   const add = sketchForm.querySelector(
     '[data-sketch="send"]',
   ) as HTMLButtonElement;
   sketchPad?.close();
   sketchPad = openPad(sketchForm, {
-    ...size,
-    background,
-    frame: background ? frame : null,
+    ...ground,
     changed: (empty) => {
       add.disabled = empty;
     },
   });
   sketchSheet.showModal();
 }
-// Another part of the drawing behind the sketch: its strokes stay where they are on
-// the paper, which takes the shape of the part.
+// Another part of the drawing or another picture behind the sketch: its strokes stay
+// where they are on the paper, which takes the shape of the part.
 sketchForm.addEventListener("change", async (event) => {
   const select = (event.target as Element).closest<HTMLSelectElement>(
     "[data-sketch-place]",
   );
-  if (!(select && current && sketchPad)) {
+  if (!(select && sketchPad)) {
     return;
   }
   const pad = sketchPad;
-  const plate = select.value === "view" ? undefined : Number(select.value);
-  const frame =
-    plate === undefined ? sketchFrameNow() : plateBox(current, plate);
-  if (!frame) {
-    return;
-  }
-  const size = sketchSize(frame);
-  const background = await sketchBackground(frame, size);
-  if (pad === sketchPad) {
-    pad.setGround({
-      ...size,
-      background,
-      frame: background ? frame : null,
-      ...(plate === undefined ? {} : { plate }),
-    });
+  const ground = await sketchGround(select.value);
+  if (ground && pad === sketchPad) {
+    pad.setGround(ground);
   }
 });
 (composer.querySelector(".sketch") as HTMLElement).addEventListener(
@@ -5794,6 +6137,11 @@ messages.addEventListener("click", (event) => {
     void window.app.openFile(open.dataset.file ?? "");
     return;
   }
+  const edit = target.closest<HTMLButtonElement>(".download-edit");
+  if (edit) {
+    void editGuide(edit.dataset.file ?? "", edit);
+    return;
+  }
   const picture = target.closest<HTMLButtonElement>(".picture-download");
   if (picture) {
     void downloadFrom(picture, {
@@ -5801,6 +6149,262 @@ messages.addEventListener("click", (event) => {
       name: text("chat.pictureFile"),
     });
   }
+});
+
+// An assembly guide edited by hand, from Edit on its card: the title, the cover, and
+// each step's words, notes and pictures, which come from the pictures of the chat;
+// the steps dragged by their handles, or moved by the arrow keys on them, added and
+// deleted. Save makes a new version of the PDF by the rules of make_assembly_guide:
+// the sheet says why it can't, as the main process does. docs/mcp.md
+const guideEditor = document.querySelector(
+  "#guide-editor",
+) as HTMLDialogElement;
+const guideForm = guideEditor.querySelector(
+  ".guide-edit-form",
+) as HTMLFormElement;
+const guideTitle = guideForm.querySelector(
+  'input[name="title"]',
+) as HTMLInputElement;
+const guideList = guideEditor.querySelector(".guide-edit-list") as HTMLElement;
+const guideCover = guideEditor.querySelector(
+  ".guide-edit-cover-slot",
+) as HTMLElement;
+const guidePicker = guideEditor.querySelector(".guide-picker") as HTMLElement;
+const guideRefused = guideEditor.querySelector(
+  ".guide-edit-refused",
+) as HTMLElement;
+const guideSave = guideEditor.querySelector(
+  ".guide-edit-save",
+) as HTMLButtonElement;
+let guideEdited: EditorGuide | null = null;
+/** The pictures of the guide edited by their names, and those of the chat to choose from. */
+let guideUrls: Readonly<Record<string, string>> = {};
+let guideChoices: readonly GuidePictureChoice[] = [];
+let guidePicking: Picking | null = null;
+const guideUrl = (picture: GuidePictureRef) =>
+  pictureUrlOf(picture, guideUrls, guideChoices);
+function showGuideEditor() {
+  if (!guideEdited) {
+    return;
+  }
+  guideCover.innerHTML = coverHtml(guideEdited, guideUrl, text);
+  guideList.innerHTML = stepsHtml(guideEdited, guideUrl, text);
+  guideEditor.dataset.steps = String(guideEdited.steps.length);
+}
+function guideSaid(message: string | null) {
+  guideRefused.hidden = message === null;
+  guideRefused.textContent = message ?? "";
+}
+async function editGuide(file: string, button: HTMLButtonElement) {
+  button.disabled = true;
+  try {
+    const [read, choices] = await Promise.all([
+      window.app.guideRead(file),
+      window.app.guidePictures(),
+    ]);
+    if (!read) {
+      button.title = text("guide.gone");
+      button.dataset.done = "gone";
+      return;
+    }
+    guideEdited = editorOf(file, read.source);
+    guideUrls = read.pictures;
+    guideChoices = choices;
+    guidePicking = null;
+    guideTitle.value = guideEdited.title;
+    guidePicker.hidden = true;
+    guideSaid(null);
+    showGuideEditor();
+    guideEditor.showModal();
+  } finally {
+    button.disabled = false;
+  }
+}
+/** The place of the step of an element of the list, from 0; -1 for none. */
+function guideStepOf(element: Element): number {
+  const row = element.closest<HTMLElement>(".guide-edit-step");
+  return row
+    ? [...guideList.querySelectorAll(".guide-edit-step")].indexOf(row)
+    : -1;
+}
+function openGuidePicker(picking: Picking) {
+  guidePicking = picking;
+  guidePicker.innerHTML = pickerHtml(
+    guideChoices,
+    picking,
+    guideEdited?.design ?? null,
+    text,
+  );
+  guidePicker.hidden = false;
+  guidePicker.querySelector<HTMLButtonElement>(".guide-pick")?.focus();
+}
+guideTitle.addEventListener("input", () => {
+  if (guideEdited) {
+    guideEdited = { ...guideEdited, title: guideTitle.value };
+  }
+});
+guideList.addEventListener("input", (event) => {
+  const field = event.target as HTMLInputElement | HTMLTextAreaElement;
+  const step = guideStepOf(field);
+  if (
+    guideEdited &&
+    step >= 0 &&
+    (field.name === "text" || field.name === "tip" || field.name === "warning")
+  ) {
+    guideEdited = typed(guideEdited, step, field.name, field.value);
+  }
+});
+guideList.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const step = guideStepOf(target);
+  if (!guideEdited) {
+    return;
+  }
+  const swap = target.closest<HTMLElement>("[data-swap]");
+  const remove = target.closest<HTMLElement>("[data-remove]");
+  if (swap) {
+    openGuidePicker({ kind: "swap", step, at: Number(swap.dataset.swap) });
+  } else if (target.closest(".guide-edit-add-picture")) {
+    openGuidePicker({ kind: "add", step });
+  } else if (remove) {
+    guideEdited = unpictured(guideEdited, step, Number(remove.dataset.remove));
+    showGuideEditor();
+  } else if (target.closest(".guide-edit-delete")) {
+    guideEdited = withoutStep(guideEdited, step);
+    showGuideEditor();
+  } else if (target.closest(".guide-edit-add-step")) {
+    guideEdited = withNewStep(guideEdited);
+    showGuideEditor();
+    guideList
+      .querySelector<HTMLTextAreaElement>(
+        ".guide-edit-step:last-child textarea",
+      )
+      ?.focus();
+  }
+});
+guideCover.addEventListener("click", () => openGuidePicker({ kind: "cover" }));
+guidePicker.addEventListener("click", (event) => {
+  const pick = (event.target as Element).closest<HTMLElement>(".guide-pick");
+  if (!(pick && guideEdited && guidePicking)) {
+    return;
+  }
+  const choice = guideChoices[Number(pick.dataset.pick)];
+  guideEdited = picked(
+    guideEdited,
+    guidePicking,
+    pick.dataset.design ? null : choice ? { file: choice.file } : null,
+  );
+  guidePicking = null;
+  guidePicker.hidden = true;
+  showGuideEditor();
+});
+// A step goes up or down by the arrow keys on its handle, as a drag would move it.
+guideList.addEventListener("keydown", (event) => {
+  const handle = (event.target as Element).closest(".guide-edit-handle");
+  const step = guideStepOf(event.target as Element);
+  const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+  if (!(handle && guideEdited && by)) {
+    return;
+  }
+  event.preventDefault();
+  guideEdited = movedStep(guideEdited, step, step + by);
+  showGuideEditor();
+  guideList
+    .querySelectorAll<HTMLButtonElement>(".guide-edit-handle")
+    [Math.min(Math.max(step + by, 0), guideEdited.steps.length - 1)]?.focus();
+});
+// A step dragged by its handle: it moves in the list as the pointer passes the middle
+// of another, and the order is taken when it lets go.
+let guideDragged: HTMLElement | null = null;
+guideList.addEventListener("pointerdown", (event) => {
+  const handle = (event.target as Element).closest<HTMLElement>(
+    ".guide-edit-handle",
+  );
+  const row = handle?.closest<HTMLElement>(".guide-edit-step");
+  if (!(handle && row) || event.button !== 0) {
+    return;
+  }
+  event.preventDefault();
+  handle.setPointerCapture(event.pointerId);
+  guideDragged = row;
+  row.classList.add("dragging");
+});
+guideList.addEventListener("pointermove", (event) => {
+  const row = guideDragged;
+  if (!row) {
+    return;
+  }
+  const others = [
+    ...guideList.querySelectorAll<HTMLElement>(".guide-edit-step"),
+  ].filter((each) => each !== row);
+  const place = stepDropPlace(
+    others.map((each) => {
+      const box = each.getBoundingClientRect();
+      return box.top + box.height / 2;
+    }),
+    event.clientY,
+  );
+  const before = others[place] ?? null;
+  if (row.nextElementSibling !== before) {
+    row.parentElement?.insertBefore(row, before);
+  }
+});
+function guideDropped() {
+  const row = guideDragged;
+  guideDragged = null;
+  if (!(row && guideEdited)) {
+    return;
+  }
+  row.classList.remove("dragging");
+  guideEdited = ordered(
+    guideEdited,
+    [...guideList.querySelectorAll<HTMLElement>(".guide-edit-step")].map(
+      (each) => Number(each.dataset.id),
+    ),
+  );
+  showGuideEditor();
+}
+guideList.addEventListener("pointerup", guideDropped);
+guideList.addEventListener("pointercancel", guideDropped);
+guideEditor
+  .querySelector(".guide-edit-cancel")
+  ?.addEventListener("click", () => guideEditor.close());
+guideEditor.addEventListener("cancel", (event) => {
+  // Escape closes the picker first, then the sheet.
+  if (!guidePicker.hidden) {
+    event.preventDefault();
+    guidePicker.hidden = true;
+    guidePicking = null;
+  }
+});
+guideForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!guideEdited) {
+    return;
+  }
+  const refused = editorRefusals(guideEdited);
+  if (refused.length > 0) {
+    guideSaid(editRefusalText(refused, text));
+    return;
+  }
+  guideSave.disabled = true;
+  guideSave.textContent = text("guide.saving");
+  void window.app
+    .guideSave(draftOf(guideEdited))
+    .then(
+      (saved) => {
+        if ("file" in saved) {
+          guideEditor.close();
+        } else {
+          guideSaid(editRefusalText(saved.refused, text));
+        }
+      },
+      () => guideSaid(text("guide.refusedFailed")),
+    )
+    .finally(() => {
+      guideSave.disabled = false;
+      guideSave.textContent = text("guide.save");
+    });
 });
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
@@ -7223,6 +7827,11 @@ async function run(command: MenuCommand) {
       // What another program copied since comes before what Promptline copied.
       const pasted =
         command === "paste" ? await window.app.readClipboard() : null;
+      // A PDF comes in as an import does, its paths true to size on layers by colour.
+      if (pasted?.pdf) {
+        await window.app.pastePdf();
+        return;
+      }
       const foreign =
         pasted && pasted.svg !== lastCopied
           ? pasted.svg
@@ -7568,14 +8177,7 @@ async function run(command: MenuCommand) {
     case "zoom-actual":
       // The real size, about the middle of the canvas.
       if (view) {
-        repaint(
-          zoom(
-            view,
-            realScale(window.devicePixelRatio) / view.scale,
-            canvas.width / 2,
-            canvas.height / 2,
-          ),
-        );
+        repaint(zoomedView(current, view, "actual"));
       }
       return;
     case "grid":
@@ -7595,6 +8197,15 @@ async function run(command: MenuCommand) {
       return;
     case "material-view":
       lookButton.click();
+      return;
+    case "photo-view":
+      photoButton.click();
+      return;
+    case "found-view":
+      foundButton.click();
+      return;
+    case "remove-photo":
+      await removePhoto();
       return;
     case "live-view":
       liveButton.click();
@@ -7977,9 +8588,14 @@ function canvasMenuState(
         shown.objects[selection[0] as string]?.kind ?? "",
       ),
     testCell: at !== null && testCellOf(shown, pickedCell) !== null,
-    pieceHere: at !== null && pieceAt(canvasBed(shown), at) !== null,
-    pieces: (shown.bed?.pieces?.length ?? 0) > 0,
-    holders: freeHolders(shown).length > 0,
+    // What was found on the photo, only while the canvas shows it.
+    pieceHere:
+      bedView.found && at !== null && pieceAt(canvasBed(shown), at) !== null,
+    pieces: bedView.found && (shown.bed?.pieces?.length ?? 0) > 0,
+    holders: bedView.found && freeHolders(shown).length > 0,
+    photoView: shown.bed?.photo ? bedView.photo : undefined,
+    foundView: bedFound(shown.bed) ? bedView.found : undefined,
+    removable: photoRemoval(shown.bed) !== null,
   };
 }
 
@@ -8961,12 +9577,34 @@ function applySettings(next: Settings) {
     }
   }
   showSetup();
-  gridShown = next.gridShown;
-  snapping = next.snapping;
-  gridSetting = next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
+  // The grid and the snapping take a setting only where it changed, so that their
+  // toggles stay as the user left them while another setting changes, as the toggles
+  // of the bed, which keep themselves as settings.
+  const taken = gridTaken;
+  gridTaken = next;
+  if (taken?.gridShown !== next.gridShown) {
+    gridShown = next.gridShown;
+  }
+  if (taken?.snapping !== next.snapping) {
+    snapping = next.snapping;
+  }
+  if (taken?.gridSpacing !== next.gridSpacing) {
+    gridSetting =
+      next.gridSpacing === "auto" ? "auto" : Number(next.gridSpacing);
+    spacingSelect.value = next.gridSpacing;
+  }
   gridButton.setAttribute("aria-pressed", String(gridShown));
   snapButton.setAttribute("aria-pressed", String(snapping));
-  spacingSelect.value = next.gridSpacing;
+  // The sheet of the devices shows the boxes of the bed as the toggles are now; it
+  // comes later in this page, after the first settings, which change nothing.
+  const bedBefore = bedView;
+  bedView = bedViewOf(next);
+  if (
+    (bedBefore.photo !== bedView.photo || bedBefore.found !== bedView.found) &&
+    laserSheet.open
+  ) {
+    showLaser();
+  }
   showSidebarWidth(next.sidebarWidth);
   showChatModels();
   repaint();
@@ -11484,6 +12122,7 @@ function showMarks(ratio: number) {
           measurePoints,
           locale,
           heightsAt !== null,
+          bedView.photo,
         )
       : [];
     marksLayer.replaceChildren(
@@ -13362,6 +14001,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
       : undefined,
     library.materials,
     chosen,
+    bedView,
   );
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
@@ -13926,6 +14566,15 @@ laserForm.addEventListener("change", (event) => {
     }
     return;
   }
+  // The boxes that show the photo and what was found on it are the toggles of the
+  // status bar; the one that keeps the photo is a step of the drawing.
+  if (field.name === "shown" || field.name === "found") {
+    showBed({
+      [field.name === "shown" ? "photo" : "found"]: (field as HTMLInputElement)
+        .checked,
+    });
+    return;
+  }
   const bed = bedToggled(
     current?.bed,
     field.name,
@@ -13947,6 +14596,8 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "remove-photo") {
+    void removePhoto();
   } else if (action === "live") {
     // The live picture opens under its button, or closes again.
     liveInSheet = !liveInSheet;

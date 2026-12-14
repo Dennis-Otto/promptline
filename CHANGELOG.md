@@ -7,6 +7,48 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.26.0](https://github.com/Dennis-Otto/promptline/compare/v1.25.0...v1.26.0) (2026-12-13)
+
+### Features
+
+- **The chat sees and changes the view.** The agent of the chat now reads what the window shows: the selected objects, the plate, the zoom and the part of the canvas in sight, and the switches of the status bar. It zooms, fits objects into the view, selects objects and turns the grid, snapping, the outline view and the material preview on or off, as your clicks do, so you watch it happen. What a click can't do, the agent can't either: it can't select an object on a hidden or locked layer.
+- **More of the window for the chat.** The agent now duplicates objects and puts them on another layer, brings them to the front or sends them back, copies a layer with its objects, changes the numbers of a polygon, star or living hinge, exports only some objects or saves the export where you choose, saves the project, keeps the artboard as a machine of your own, forgets the measured heights of the bed and deletes an example photo of a material.
+- **Place on the material from the chat.** The agent now lays the design, or single parts, onto the material that the photo of the bed found, as Place on Material does: onto the largest piece, or onto a piece it names, one part per piece. It learns the angle each piece lies at.
+- **Files from the chat.** Ask the agent for a PNG, an SVG or a DXF, of the whole drawing or of some objects, and the chat shows the file on a card with Download. A PNG of objects is cut to their box.
+- **One plate, or one part, at a time.** The agent now nests onto one plate and leaves the others as they are, and opens only some parts of a plate in xTool Studio. Opening the same design again opens its file again, as xTool Studio left it, instead of a new copy each time. Every tool that takes objects now also takes a layer for all of its objects.
+- **Kept so by a test.** A test now reads every action of the window, from the menus, the shortcuts, the buttons, the sheets and the inspector, and fails when one has no tool for the agent and no reason why it needs none, such as a dialog that only you answer.
+
+## [1.25.0](https://github.com/Dennis-Otto/promptline/compare/v1.24.1...v1.25.0) (2026-12-13)
+
+### Features
+
+- **PDF and Illustrator files as vectors.** A PDF, or an Illustrator file saved with *Create PDF Compatible File*, comes in as lines and curves true to size, by *Import*, dropped onto the canvas or pasted: a layer for each colour, its pictures where they lie, and each further page on a plate of its own. Text comes in as outlines where the PDF holds its font; text in a font that it only names stays out, and Promptline names it, as it names what it changed, such as dashed lines drawn solid. In the chat, the agent places a PDF that you send the same way, true to size or at the size you ask for, and the export to xTool Studio keeps the sizes and the layers.
+- **Draw on a picture of the chat.** **Draw on It** under a picture shown large, in **Pictures and PDFs** of the window or in the viewer of the phone, opens the pad of a sketch over that picture: a picture that the agent made, a view of the 3D model, a photo, of an animation the frame that showed. The list of the pad offers the newest pictures of the chat and the photo of the bed too. The agent learns which picture you marked up, by its key in the chat, and takes your marks as a change of it, such as "make this thicker here", never as a drawing to trace.
+- **Texts and dimensions in a sketch.** The pad has a text tool, a click and a few words in the colour of the pen, and a dimension tool, a line with arrowheads and its value, such as *30 mm*, which over the drawing offers the length drawn. The agent reads each text and dimension as a line of its own, over the drawing with its place in mm, so it takes the size you mean, not the size you drew. The eraser and **Undo** work on them, and both tools work on the phone.
+
+## [1.24.1](https://github.com/Dennis-Otto/promptline/compare/v1.24.0...v1.24.1) (2026-12-13)
+
+### Bug fixes
+
+- **The 3D model and its guide, mended at once.** A guide that the chat can't make yet now names every reason at once, with each 3D picture to take anew, instead of one reason per try. The agent no longer takes views of a model whose last build lacked a part or the back of one, which the guide would refuse; a view that finds it says so right away. Rounded corners of a part no longer count as empty slots, a hinge that can't move is refused with a pointer to gluing, a part that the design no longer cuts leaves the assembly without an error, and Claude Code waits up to 15 minutes for a long 3D view instead of giving up after 5.
+- **Icons keep their shape.** Many icons of the library, the snowflake among them, came apart and grew, as each of their lines started where the one before ended; they now come in as drawn, in the window and from the chat. The agent names the icon and the new object apart, and a search of several words, such as *christmas tree*, finds the icons that fit some of them.
+- **No part on a clamp.** Opening in xTool Studio from the chat waits until the clamps and other holders that the photo of the bed found are kept free and no part lies on one or nearer than the gap. Nesting turns parts a few degrees askew only for a clear gain, and a name that you want 10 cm long is made 10 cm wide.
+- **Materials and layer settings the agent knows.** Where a material of Promptline's was deleted from your library, the agent now says so, names the materials just as thick, and restores the library only with your yes. The agent also knows that a layer takes the dot duration and the dpi, and no longer sends you to xTool Studio for them.
+- **Pictures in the chat.** A picture that the agent puts in place of an engraved one is now engraved anew with the same settings; before, the engraving went on showing the old picture. The placeholder of a picture still being made is as high as the picture will be. The pictures and assembly guides of a chat stay usable after Promptline starts again. A preview that the busy window draws late now has half a minute, and the agent asks again itself instead of asking you whether the window is free.
+- **The agent's batches keep their work.** Many calls of the agent in one go no longer lose everything over a preview that came late: the run goes on and names the call that failed. A layer that the agent empties on the way stays until the end of the run, so a later call can still put things on it. Layers are found by their names too, and a wrong layer or material names those there are.
+
+## [1.24.0](https://github.com/Dennis-Otto/promptline/compare/v1.23.0...v1.24.0) (2026-12-13)
+
+### Features
+
+- **Hide or remove the photo or scan, and the material detection.** Two new toggles in the status
+  bar, beside the grid, show and hide the photo of the X1 or the scan of the O1 or the C1, and the
+  outlines of the material found on it, each by itself; the settings keep them, and nothing hidden
+  changes the export or the job. **Remove the Photo/Scan**, in the menu of a right click on the
+  canvas or in the sheet of the laser, takes the photo with all found on it out of the drawing as
+  one step that undo takes back. The chat does both with `set_bed_photo`, and the phone follows the
+  toggle of the photo.
+
 ## [1.23.0](https://github.com/Dennis-Otto/promptline/compare/v1.22.0...v1.23.0) (2026-12-13)
 
 ### Features

@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 import type { History, Transaction } from "../../shared/document/history.ts";
+import { stillEmpty } from "../../shared/document/layer-removal.ts";
 import { DocumentError } from "../../shared/document/model.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
@@ -59,6 +60,11 @@ export const REFUSED: Readonly<Record<string, string>> = {
     "it waits a minute or two for the picture model: call it on its own",
   open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",
   save_xtool_files: "the user chooses a folder for it: call it on its own",
+  export_file:
+    "it offers the user a file in the chat, which run_tools couldn't take back: call it on its own, after the changes",
+  save_project:
+    "the user may choose a file for it in a dialog: call it on its own, after the changes",
+  save_machine: LIBRARY,
   capture_bed: MACHINE,
   capture_detail_photo: MACHINE,
   measure_height: MACHINE,
@@ -82,7 +88,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
  * Why run_tools doesn't take a call of a tool with its arguments, as the tool reads
  * them, where only some arguments wait for the user or a machine; null where it takes
  * it. vectorize_picture waits where the picture model prepares the picture or the user
- * saves the drawing, make_depth_map where the picture model draws the depth map, which
+ * saves the drawing, export_svg where the user saves it, make_depth_map where the picture model draws the depth map, which
  * comes after the call, and cut_scan unless it takes the scan already under the drawing.
  */
 export function refusedWith(
@@ -96,6 +102,9 @@ export function refusedWith(
     if (args.saveSvg === true) {
       return "with saveSvg, the user chooses where to save the drawing: call it on its own, or without saveSvg";
     }
+  }
+  if (name === "export_svg" && args.save === true) {
+    return "with save, the user chooses where to save it: call it on its own, or without save";
   }
   if (name === "make_depth_map" && args.method === "picture-model") {
     return "with the picture model, the depth map comes after the call, as a job of pictures: call it on its own, or with method local";
@@ -122,6 +131,8 @@ export interface RunRequest {
 export interface Answered {
   readonly tool: string;
   readonly result: unknown;
+  /** Why a call that only reads failed, which changes nothing of the others. */
+  readonly failed?: string;
   /** How many characters the whole answer had, where it was cut. */
   readonly cut?: number;
   /** How many pictures it showed, which follow the answer of run_tools in order. */
@@ -280,7 +291,8 @@ function answersText(answers: readonly Answered[]): string {
  * Runs the calls of run_tools in order, each with the arguments that it gives, as the
  * tool would run alone; the changes of all of them are one step of the history under
  * the label, and the window gets each as it is made, with a pause after it to draw it
- * where the workspace has one. Where a call fails, the calls after it don't run, and
+ * where the workspace has one. A call that only reads and fails changed nothing: its
+ * answer says why, and the others go on. Where another call fails, the calls after it don't run, and
  * the steps of those before it are taken back, so that the drawing is as it was: the
  * DocumentError names the call, says why, and gives the answers before it. Returns the
  * answer of each call, cut where it is long, with the pictures that they showed after
@@ -296,9 +308,12 @@ export async function runTools(
   const checked = checkedCalls(calls, tools);
   const { history } = workspace;
   const made: Transaction[] = [];
+  // The layers that calls leave empty go at the end, as a later call may name them.
+  const emptied = new Set<string>();
   const space: Workspace = {
     ...workspace,
     history: recording(history, made),
+    emptied,
   };
   const answers: Answered[] = [];
   const pictures: Picture[] = [];
@@ -308,6 +323,16 @@ export async function runTools(
     try {
       result = await tool.run(space, args);
     } catch (error) {
+      // A call that only reads, such as a picture that the window drew too late, changed
+      // nothing: its failure is its answer, and the changes of the others stay.
+      if (
+        tool.readOnly &&
+        error instanceof DocumentError &&
+        made.length === before
+      ) {
+        answers.push({ tool: tool.name, result: null, failed: error.message });
+        continue;
+      }
       const dropped = history.drop(made);
       // What a step of someone else on top keeps of it, as one step all the same.
       const kept = history.merge(made, label);
@@ -341,6 +366,14 @@ export async function runTools(
     if (made.length > before && at < checked.length - 1) {
       await workspace.drawn?.();
     }
+  }
+  const gone = stillEmpty(history.document, emptied);
+  if (gone.length > 0) {
+    space.history.commit({
+      label,
+      author: { kind: "agent", client: workspace.client },
+      operations: gone.map((id) => ({ type: "remove-layer", id })),
+    });
   }
   const steps = history.merge(made, label);
   // The list of the history shows the steps as one, under the label.

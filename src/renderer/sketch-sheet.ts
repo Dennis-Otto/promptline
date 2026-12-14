@@ -1,6 +1,7 @@
 /**
  * The pad of a sketch for the chat, in the window and on the phone: a bar of its tools,
- * widths and colours, the paper with the drawing faint behind it or blank, and the
+ * widths and colours, the paper with the drawing or a picture of the chat faint behind
+ * it or blank, the field where a text or the value of a dimension is typed, and the
  * buttons that add the sketch to the message or cancel it. Plain markup, so that the
  * tests run it without a page; src/renderer/sketch/index.ts draws on it.
  */
@@ -8,14 +9,17 @@ import {
   Circle,
   Eraser,
   type IconNode,
+  MoveHorizontal,
   Pencil,
   Slash,
   Square,
   Trash,
+  Type,
   Undo2,
 } from "lucide";
 import type { Text } from "../shared/i18n.ts";
 import {
+  MAX_MARK_TEXT,
   SKETCH_COLORS,
   SKETCH_TOOLS,
   SKETCH_WIDTHS,
@@ -30,6 +34,8 @@ const TOOL_ICONS: Record<SketchTool, IconNode> = {
   line: Slash,
   rect: Square,
   ellipse: Circle,
+  text: Type,
+  dimension: MoveHorizontal,
   eraser: Eraser,
 };
 
@@ -61,16 +67,45 @@ function iconButton(
   return `<button type="button" class="sketch-button" ${data} title="${label}" aria-label="${label}"${state}>${sketchIcon(icon)}</button>`;
 }
 
-/** A part of the drawing that the pad may show behind the strokes, such as a plate. */
+/**
+ * What the pad may show behind the strokes: a part of the drawing, such as a plate, or
+ * a picture, under the heading of its group, such as the pictures of the chat.
+ */
 export interface SketchPlace {
   readonly value: string;
   readonly label: string;
+  readonly group?: string;
+}
+
+/** The options of a list of places, those of a group under its heading, in their order. */
+function placeOptions(
+  places: readonly SketchPlace[],
+  chosen: string | undefined,
+): string {
+  const option = (place: SketchPlace) =>
+    `<option value="${escapeHtml(place.value)}"${place.value === chosen ? " selected" : ""}>${escapeHtml(place.label)}</option>`;
+  const groups: string[] = [];
+  let html = "";
+  for (const place of places) {
+    if (place.group === undefined) {
+      html += option(place);
+    } else if (!groups.includes(place.group)) {
+      groups.push(place.group);
+      html += `<optgroup label="${escapeHtml(place.group)}">${places
+        .filter((each) => each.group === place.group)
+        .map(option)
+        .join("")}</optgroup>`;
+    }
+  }
+  return html;
 }
 
 /**
  * The pad as HTML: its bar, its paper of two layers, the background and the strokes,
- * and its buttons; the choice between the drawing behind and blank paper where the
- * drawing can show, and, for a drawing of several plates, which part of it shows.
+ * with the field for a text or a value, hidden until a tap asks for one, and its
+ * buttons; the choice between what lies behind and blank paper where something can
+ * show, named as `ground` says, the drawing by default, and, of more than one thing
+ * that may show, such as the plates of a drawing or the pictures of the chat, which.
  */
 export function sketchSheetHtml(
   text: Text,
@@ -78,6 +113,7 @@ export function sketchSheetHtml(
     readonly drawing: boolean;
     readonly places?: readonly SketchPlace[];
     readonly place?: string;
+    readonly ground?: string;
   },
 ): string {
   const tools = SKETCH_TOOLS.map((tool, at) =>
@@ -102,20 +138,19 @@ export function sketchSheetHtml(
     .join("");
   const ground = options.drawing
     ? `<div class="segmented sketch-ground" role="group" aria-label="${escapeHtml(text("sketch.ground"))}">` +
-      `<button type="button" class="sketch-choice" data-ground="drawing" aria-pressed="true">${escapeHtml(text("sketch.drawing"))}</button>` +
+      `<button type="button" class="sketch-choice" data-ground="drawing" aria-pressed="true">${escapeHtml(options.ground ?? text("sketch.drawing"))}</button>` +
       `<button type="button" class="sketch-choice" data-ground="blank" aria-pressed="false">${escapeHtml(text("sketch.blank"))}</button></div>`
     : "";
   const places =
     options.drawing && (options.places?.length ?? 0) > 1
-      ? `<select class="sketch-place" data-sketch-place aria-label="${escapeHtml(text("sketch.place"))}" title="${escapeHtml(text("sketch.place"))}">${(
-          options.places as readonly SketchPlace[]
-        )
-          .map(
-            (place) =>
-              `<option value="${escapeHtml(place.value)}"${place.value === options.place ? " selected" : ""}>${escapeHtml(place.label)}</option>`,
-          )
-          .join("")}</select>`
+      ? `<select class="sketch-place" data-sketch-place aria-label="${escapeHtml(text("sketch.place"))}" title="${escapeHtml(text("sketch.place"))}">${placeOptions(
+          options.places as readonly SketchPlace[],
+          options.place,
+        )}</select>`
       : "";
+  // The field of a text or of the value of a dimension, which the pad shows where it is
+  // typed, with the hint of the tool.
+  const field = `<input type="text" class="sketch-type" maxlength="${MAX_MARK_TEXT}" autocomplete="off" spellcheck="false" enterkeyhint="done" hidden data-hint-text="${escapeHtml(text("sketch.textHint"))}" data-hint-dimension="${escapeHtml(text("sketch.valueHint"))}">`;
   return (
     `<div class="sketch-bar" role="toolbar" aria-label="${escapeHtml(text("sketch.tools"))}">` +
     `<div class="sketch-group">${tools}</div>` +
@@ -123,7 +158,7 @@ export function sketchSheetHtml(
     `<div class="sketch-group">${colors}</div>` +
     `<div class="sketch-group">${iconButton('data-sketch="undo"', text("sketch.undo"), Undo2)}${iconButton('data-sketch="clear"', text("sketch.clear"), Trash)}</div>` +
     `</div>` +
-    `<div class="sketch-paper"><canvas class="sketch-back"></canvas><canvas class="sketch-ink" aria-label="${escapeHtml(text("sketch.paper"))}"></canvas></div>` +
+    `<div class="sketch-paper"><canvas class="sketch-back"></canvas><canvas class="sketch-ink" aria-label="${escapeHtml(text("sketch.paper"))}"></canvas>${field}</div>` +
     `<div class="sketch-foot">${ground}${places}` +
     `<div class="alert-buttons"><button type="button" class="sketch-action" data-sketch="cancel">${escapeHtml(text("file.cancel"))}</button>` +
     `<button type="submit" class="sketch-action default" data-sketch="send" disabled>${escapeHtml(text("sketch.send"))}</button></div></div>`

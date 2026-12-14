@@ -25,12 +25,21 @@ import {
 import {
   createDocument,
   type Document,
+  type DrawObject,
+  MAX_PLATES,
   newId,
   plateNameOf,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import {
+  notesOf,
+  type PdfImportEdit,
+  type PdfRead,
+  pageList,
+  pdfImportEdit,
+} from "../shared/document/pdf-import.ts";
 import {
   plateDocument,
   plateObjects,
@@ -47,7 +56,9 @@ import {
   xsImportEdit,
 } from "../shared/document/xs-import.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
+import type { ClipboardPdf } from "./clipboard.ts";
 import type { AskPicture } from "./geometry.ts";
+import { isPdf, PDF_FILE, PDF_LOCKED, readPdf } from "./pdf-read.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 import { digestOf, memoryWritten, type WrittenFiles } from "./written-files.ts";
 
@@ -123,6 +134,11 @@ export interface ProjectState {
   readonly saved: number;
 }
 
+/** A name that a file name can hold, its characters that no system allows as _. */
+function safeName(name: string): string {
+  return name.replace(/[\\/:*?"<>|]+/g, "_");
+}
+
 /** Where the chat of the project lives, which its file keeps and which opening it replaces. */
 export interface ChatHolder {
   get(): ChatLog;
@@ -155,6 +171,8 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects. */
   written: WrittenFiles = memoryWritten();
+  /** The design that each file for xTool Studio opened, by its digest, while Promptline runs. */
+  readonly #opened = new Map<string, string>();
 
   /**
    * @param changed called with the document after it was replaced, by opening or
@@ -331,13 +349,7 @@ export class Project {
       return false;
     }
     const name = path.basename(file);
-    const fail = async (why: string) => {
-      await this.#dialogs.failed(
-        this.#text("file.notImported", { file: name }),
-        why,
-      );
-      return false;
-    };
+    const fail = this.#failure(name);
     if (XS_FILE.test(name)) {
       const read = await this.#readXs(file, fail);
       return read !== null && this.#importXs(name, read, fail);
@@ -348,6 +360,9 @@ export class Project {
       data = await readFile(file);
       if (data.length > MAX_IMPORT) {
         return fail(`${Math.round(data.length / 1024 / 1024)} MB > 20 MB`);
+      }
+      if (PDF_FILE.test(name)) {
+        return this.importPdf(name, new Uint8Array(data), fail);
       }
       // A picture comes in as it is, at its size; anything else is read as SVG.
       const picture = pictureSize(new Uint8Array(data));
@@ -411,6 +426,110 @@ export class Project {
       await this.#dialogs.warned(
         this.#text("file.importLeft", { file: name }),
         this.#text("file.importWhy", { kinds: imported.skipped.join(", ") }),
+      );
+    }
+    return true;
+  }
+
+  /** Imports a PDF that the clipboard holds: a file copied in a file manager, or the data of one. */
+  pastePdf(pdf: ClipboardPdf): Promise<boolean> {
+    return "file" in pdf
+      ? this.import(pdf.file)
+      : this.importPdf(this.#text("file.pastedPdf"), pdf.bytes);
+  }
+
+  /** Tells the user that the file of the name couldn't be imported, and why; false. */
+  #failure(name: string): (why: string) => Promise<boolean> {
+    return async (why) => {
+      await this.#dialogs.failed(
+        this.#text("file.notImported", { file: name }),
+        why,
+      );
+      return false;
+    };
+  }
+
+  /**
+   * Imports the pages of a PDF, or of an .ai with its PDF inside, as one step that undo
+   * takes back: its paths onto a layer for each colour, its pictures onto one that
+   * engraves them, true to size; the first page onto the plate shown, each further one
+   * onto a new plate. Says what came in changed, such as text without an outline.
+   */
+  async importPdf(
+    name: string,
+    bytes: Uint8Array,
+    fail = this.#failure(name),
+  ): Promise<boolean> {
+    if (!isPdf(bytes)) {
+      return fail(
+        this.#text(/\.ai$/i.test(name) ? "file.aiNoPdf" : "file.noPdf"),
+      );
+    }
+    let read: PdfRead;
+    try {
+      read = await readPdf(bytes);
+    } catch (error) {
+      const why = (error as Error).message;
+      return fail(why === PDF_LOCKED ? this.#text("file.pdfLocked") : why);
+    }
+    const notes = notesOf(read.pages);
+    const texts = notes.loose.map((each) => each.text.trim());
+    const loose =
+      texts.length > 0
+        ? [
+            this.#text("file.pdfLoose", {
+              texts: `${texts.slice(0, 10).join(", ")}${texts.length > 10 ? ", …" : ""}`,
+            }),
+          ]
+        : [];
+    if (read.pages.every((page) => page.drawing.drawn.length === 0)) {
+      return fail([this.#text("file.importEmpty"), ...loose].join("\n\n"));
+    }
+    const document = this.#history.document;
+    let edit: PdfImportEdit;
+    try {
+      edit = pdfImportEdit(
+        document,
+        read.pages,
+        name.replace(PDF_FILE, ""),
+        this.plate,
+        { pictures: this.#text("file.pdfPictures") },
+      );
+      this.#history.commit({
+        label: edit.label,
+        author: { kind: "user" },
+        operations: withSource(document, edit.operations),
+      });
+    } catch (error) {
+      return fail((error as Error).message);
+    }
+    this.#changed(this.#history.document);
+    const left = [
+      ...edit.pagesLeft,
+      ...Array.from(
+        { length: read.count - read.pages.length },
+        (_, at) => read.pages.length + at + 1,
+      ),
+    ];
+    const lines = [
+      ...notes.leftOut.map((kind) => this.#text(`file.pdf.${kind}`)),
+      ...loose,
+      ...(notes.partly > 0
+        ? [this.#text("file.pdfPartly", { count: notes.partly })]
+        : []),
+      ...(left.length > 0
+        ? [
+            this.#text("file.pdfPagesLeft", {
+              pages: pageList(left),
+              max: MAX_PLATES,
+            }),
+          ]
+        : []),
+    ];
+    if (lines.length > 0) {
+      await this.#dialogs.warned(
+        this.#text("file.pdfChanged", { file: name }),
+        lines.join("\n"),
       );
     }
     return true;
@@ -512,13 +631,12 @@ export class Project {
    * the name that the user or the agent gave the plate after its number.
    */
   #plateName(at: number, of: number, alias = ""): string {
-    const safe = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "_");
-    const base = safe(this.name);
+    const base = safeName(this.name);
     const named =
       of === 1
         ? base
         : this.#text("order.plateFile", { name: base, at: at + 1, of });
-    return alias ? `${named} – ${safe(alias)}` : named;
+    return alias ? `${named} – ${safeName(alias)}` : named;
   }
 
   /**
@@ -539,11 +657,13 @@ export class Project {
    * objects it lacks, or why it didn't open. A project without a file is saved first,
    * where the user chooses. The file takes the place of the one that Promptline wrote
    * last, never of one that xTool Studio or the user changed since: that one stays,
-   * and the new one takes a number after its name. A drawing of several plates opens
-   * the plate that the window shows, or the one asked for, alone, as each is a job of
-   * its own.
+   * and the new one takes a number after its name. A design that it opened already, as
+   * it is still, opens its file again, as xTool Studio or the user left it, rather than
+   * a copy each time. A drawing of several plates opens the plate that the window
+   * shows, or the one asked for, alone, as each is a job of its own; `only` opens
+   * these objects of it alone, under the name of the first.
    */
-  async openInXtool(at?: number): Promise<boolean> {
+  async openInXtool(at?: number, only?: readonly string[]): Promise<boolean> {
     if (at !== undefined) {
       this.plate = at;
     }
@@ -554,38 +674,53 @@ export class Project {
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
+    const chosen = only ? withOnly(whole, only) : whole;
     const document = await this.#madeUpForKerf(
-      withoutHelpers(plates > 1 ? plateDocument(whole, shown) : whole),
+      withoutHelpers(plates > 1 ? plateDocument(chosen, shown) : chosen),
     );
     if (!document) {
       return false;
     }
     const plateName = this.#plateName(shown, plates, plateNameOf(whole, shown));
-    const made = documentXs(
-      document,
-      plates > 1 ? plateName : this.name,
-      Date.now(),
-      randomUUID,
-      this.modules(),
-    );
-    let file = "";
-    try {
-      file = await this.#besideProject(project, plateName);
-      await writeFile(file, made.bytes);
-      this.written.set(file, digestOf(made.bytes));
-    } catch (error) {
-      await this.#dialogs.failed(
-        this.#text("xtool.notOpened"),
-        (error as Error).message,
+    // The objects alone under the name of the first, and how many more.
+    const name = only
+      ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
+      : plateName;
+    // The same design as a file opened before: that file again, where it still is.
+    const design = digestOf(new TextEncoder().encode(JSON.stringify(document)));
+    const again = [...this.#opened].find(
+      ([opened, sent]) =>
+        sent === design && path.dirname(opened) === path.dirname(project),
+    )?.[0];
+    let file = again && (await readFile(again).catch(() => null)) ? again : "";
+    let made: ReturnType<typeof documentXs> | null = null;
+    if (!file) {
+      made = documentXs(
+        document,
+        plates > 1 || only ? name : this.name,
+        Date.now(),
+        randomUUID,
+        this.modules(),
       );
-      return false;
+      try {
+        file = await this.#besideProject(project, name);
+        await writeFile(file, made.bytes);
+        this.written.set(file, digestOf(made.bytes));
+        this.#opened.set(file, design);
+      } catch (error) {
+        await this.#dialogs.failed(
+          this.#text("xtool.notOpened"),
+          (error as Error).message,
+        );
+        return false;
+      }
     }
     const refused = this.#xtool(file);
     if (refused) {
       await this.#dialogs.failed(this.#text("xtool.notOpened"), refused);
       return false;
     }
-    if (made.skipped.length > 0) {
+    if (made && made.skipped.length > 0) {
       await this.#dialogs.warned(
         this.#text("xtool.left", { count: made.skipped.length }),
         this.#text("xtool.leftWhy", { names: made.skipped.join(", ") }),

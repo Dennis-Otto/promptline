@@ -34,6 +34,7 @@ import {
   windowChrome,
 } from "../src/main/app.ts";
 import { fileKey, type PictureCodec } from "../src/main/chat-pictures.ts";
+import { guidePictureName } from "../src/main/guide-pdf.ts";
 import { languageNote } from "../src/main/language.ts";
 import { MaterialStore } from "../src/main/material-store.ts";
 import type { McpOptions } from "../src/main/mcp/server.ts";
@@ -45,6 +46,7 @@ import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
+import { newOwnMachine } from "../src/shared/document/machines.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
@@ -52,6 +54,7 @@ import type { LiveStatus } from "../src/shared/live.ts";
 import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { sizedPdf } from "./pdf-fixtures.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -545,10 +548,30 @@ describe("startApp", () => {
     await fake.becomeReady();
     assert.deepEqual(fake.handlers.get("printer-status")?.(), status);
     assert.equal(fake.served[0]?.printer, printer);
+    // A scan new to the drawing shows itself, where the toggle Photo/Scan hid the last.
+    const photoShown = () =>
+      (
+        fake.handlers.get("settings")?.() as
+          | { bedPhotoShown: boolean }
+          | undefined
+      )?.bedPhotoShown;
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { bedPhotoShown: false }] as never[]),
+    );
     const boardScanned = (await fake.handlers.get("printer-scan")?.(
       ...([{}] as never[]),
     )) as { ok: boolean };
     assert.equal(boardScanned.ok, true);
+    assert.equal(photoShown(), true);
+    // The chat switches the toggles of the status bar, which the settings keep.
+    const view = fake.served[0]?.bedView;
+    assert.deepEqual(view?.get(), { photo: true, found: true });
+    assert.deepEqual(view?.set({ photo: false, found: false }), {
+      photo: false,
+      found: false,
+    });
+    assert.equal(photoShown(), false);
+    assert.deepEqual(view?.set({ found: true }), { photo: false, found: true });
     assert.deepEqual(fake.handlers.get("laser-status")?.(), status);
     assert.equal(fake.served[0]?.laser, laser);
     // The C1 too, for the window and the agent.
@@ -559,6 +582,7 @@ describe("startApp", () => {
       ...([{}] as never[]),
     )) as { ok: boolean };
     assert.equal(scanned.ok, true);
+    assert.equal(photoShown(), true);
     // The chat chooses the modules of the X1, which the settings keep.
     assert.equal(fake.served[0]?.modules?.get().engrave, "55@co2");
     assert.deepEqual(fake.served[0]?.modules?.set({ engrave: "20@blue" }), {
@@ -2398,6 +2422,18 @@ describe("the chat of the app", () => {
     assert.ok(fake.calls.includes(`open path ${guide}`));
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
     assert.equal(await call("chat-download", { file: "/elsewhere" }), "gone");
+    // A file that the agent exported, on a card of its own, which the card reads.
+    const png =
+      (await options?.offerFile?.(new Uint8Array([1, 2]), "Sign.png")) ?? "";
+    assert.equal(path.basename(png), "Sign.png");
+    assert.deepEqual(readFileSync(png), Buffer.from([1, 2]));
+    const exported = fake.sent.at(-1) as [
+      string,
+      { name: string; size: number },
+    ];
+    assert.equal(exported[1].name, "Sign.png");
+    assert.equal(exported[1].size, 2);
+    assert.equal(await call("chat-download", { file: png }), "cancelled");
     // A picture of the chat whole for the sheet of its pictures; none of elsewhere.
     assert.match(
       String(await call("chat-picture", picture)),
@@ -2510,6 +2546,177 @@ describe("the chat of the app", () => {
     }
   });
 
+  it("keeps a guide beside its PDF, which the window edits with the pictures of the chat and a paired phone shows step by step", async () => {
+    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const run = path.join(home, "generated_images", "t-8");
+    mkdirSync(run, { recursive: true });
+    const picture = path.join(run, "a.png");
+    // A PNG of 20 × 10 pixels.
+    const u32 = (value: number) => [0, 0, (value >>> 8) & 255, value & 255];
+    const chunk = (type: string, data: number[]) => [
+      ...u32(data.length),
+      ...[...type].map((character) => character.charCodeAt(0)),
+      ...data,
+      0,
+      0,
+      0,
+      0,
+    ];
+    const bytes = new Uint8Array([
+      0x89,
+      0x50,
+      0x4e,
+      0x47,
+      0x0d,
+      0x0a,
+      0x1a,
+      0x0a,
+      ...chunk("IHDR", [...u32(20), ...u32(10), 8, 6, 0, 0, 0]),
+      ...chunk("IEND", []),
+    ]);
+    writeFileSync(picture, bytes);
+    const fake = fakeElectron(false);
+    // A codec that makes pictures small while it may.
+    let readable = false;
+    (fake.electron as { nativeImage?: PictureCodec }).nativeImage = {
+      createFromBuffer: () => ({
+        isEmpty: () => !readable,
+        getSize: () => ({ width: 20, height: 10 }),
+        resize: () => ({ toJPEG: () => Buffer.from([0xff, 0xd8, 2]) }),
+      }),
+    };
+    const { agents } = host(
+      `${JSON.stringify({ type: "thread.started", thread_id: "t-8" })}
+`,
+    );
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      agents,
+    );
+    await fake.becomeReady();
+    const options = fake.served[0];
+    // A picture of the chat without a preview, and one sent with a message.
+    await options?.generate?.("a fox", 1, []);
+    await fake.handlers.get("chat")?.(
+      ...([
+        { sender: { send: () => {} } },
+        "Like this",
+        [{ name: "fox.png", data: new Uint8Array([1]) }],
+      ] as never[]),
+    );
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    // The editor offers the pictures of the chat that it can show small.
+    assert.deepEqual(await call("guide-pictures"), []);
+    readable = true;
+    assert.deepEqual(await call("guide-pictures"), [
+      { file: picture, url: "data:image/jpeg;base64,/9gC" },
+    ]);
+    // A guide that keeps what it is made of, its card marked to edit.
+    const name = guidePictureName(bytes, "png");
+    const source = {
+      title: "Box",
+      language: "en" as const,
+      tools: [],
+      cover: null,
+      design: null,
+      parts: [],
+      steps: [{ text: "Lay it.", parts: [], pictures: [name] }],
+    };
+    const plain =
+      (await options?.offerGuide?.("<p>Plain</p>", "Plain.pdf")) ?? "";
+    const guide =
+      (await options?.offerGuide?.("<p>Box</p>", "Box.pdf", {
+        source,
+        pictures: new Map([[name, bytes]]),
+      })) ?? "";
+    assert.equal(
+      (fake.sent.at(-1) as [string, { guide?: true }])[1].guide,
+      true,
+    );
+    assert.deepEqual(options?.guides?.list(), [
+      { file: guide, name: "Box.pdf" },
+    ]);
+    assert.deepEqual(options?.guides?.read(guide)?.source, source);
+    const read = (await call("guide-read", guide)) as {
+      source: unknown;
+      pictures: Record<string, string>;
+    };
+    assert.deepEqual(read.source, source);
+    assert.deepEqual(Object.keys(read.pictures), [name]);
+    assert.match(read.pictures[name] ?? "", /^data:image\/png;base64,/);
+    // A PDF that keeps nothing, or that isn't a guide of the chat, has nothing to edit.
+    assert.equal(await call("guide-read", plain), null);
+    assert.equal(await call("guide-read", picture), null);
+    assert.equal(await call("guide-read", 3), null);
+    // Saved as a new version by the rules of make_assembly_guide.
+    const draft = {
+      from: guide,
+      title: "Box",
+      cover: { file: picture },
+      steps: [
+        {
+          text: "Lay it flat.",
+          parts: [],
+          pictures: [{ name }],
+          tip: "",
+          warning: "",
+        },
+      ],
+    };
+    assert.deepEqual(await call("guide-save", { nonsense: true }), {
+      refused: [],
+    });
+    assert.deepEqual(await call("guide-save", { ...draft, from: plain }), {
+      refused: [{ kind: "gone" }],
+    });
+    assert.deepEqual(await call("guide-save", { ...draft, title: " " }), {
+      refused: [{ kind: "title" }],
+    });
+    const saved = (await call("guide-save", draft)) as { file: string };
+    assert.equal(path.basename(saved.file), "Box.pdf");
+    assert.notEqual(saved.file, guide);
+    assert.deepEqual(
+      options?.guides?.list().map((each) => each.file),
+      [guide, saved.file],
+    );
+    assert.equal(options?.guides?.read(saved.file)?.source.cover, name);
+    // Its cover read with its pictures; a picture whose file went is left out.
+    const again = (await call("guide-read", saved.file)) as {
+      source: { cover: string | null };
+      pictures: Record<string, string>;
+    };
+    assert.equal(again.source.cover, name);
+    assert.deepEqual(Object.keys(again.pictures), [name]);
+    rmSync(path.join(path.dirname(saved.file), "pictures", name));
+    assert.deepEqual(
+      ((await call("guide-read", saved.file)) as typeof again).pictures,
+      {},
+    );
+    assert.equal(
+      options?.guides?.read(saved.file)?.source.steps[0]?.text,
+      "Lay it flat.",
+    );
+    // A paired phone shows it step by step by the key in its link.
+    const phone = await pairedPhone(fake);
+    try {
+      const key = createHash("sha256")
+        .update(saved.file)
+        .digest("hex")
+        .slice(0, 24);
+      const steps = await phone.ask("GET", `/api/guide?key=${key}`);
+      assert.equal(steps.status, 200);
+      assert.equal(((await steps.json()) as { title: string }).title, "Box");
+    } finally {
+      await phone.quit();
+    }
+  });
+
   it("loads the addresses of a message for the agent: a picture as a file, a page as its text", async () => {
     const fake = fakeElectron(false);
     const { agents, runs, saved } = host(recording);
@@ -2558,15 +2765,37 @@ describe("the chat of the app", () => {
           { name: "Sketch.png", data: png, sketch: { frame } },
           { name: "Sketch.png", data: png, sketch: { frame: null } },
           { name: "photo.png", data: png },
+          // A mark-up of a picture of the chat, with a dimension written on it.
+          {
+            name: "Mark.png",
+            data: png,
+            sketch: {
+              frame: null,
+              picture: { key: "k-1" },
+              marks: [
+                {
+                  kind: "dimension",
+                  value: "30 mm",
+                  from: { x: 0, y: 0 },
+                  to: { x: 60, y: 0 },
+                  color: "red",
+                },
+              ],
+            },
+          },
         ],
       ] as never[]),
     );
     const prompt = runs[0]?.prompt ?? "";
     assert.ok(
       prompt.startsWith(
-        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n\nThe user drew these sketches by hand",
+        "A lid like this\n\nThe user attached these files for reference; read each with the Read tool:\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/Sketch.png\n- /agent/attachments/1/photo.png\n- /agent/attachments/1/Mark.png\n\nThe user drew these sketches by hand",
       ),
       prompt,
+    );
+    assert.match(
+      prompt,
+      /Mark\.png: a mark-up of a picture of the chat \(its key in the chat: k-1\): drawn over that picture.*\n {2}Written on it by the user, in pixels of the sketch from its top left:\n {2}- dimension "30 mm" in red, from pixel 0, 0 \(0 % from the left, 0 % from the top\) to pixel 60, 0 \(10 % from the left, 0 % from the top\), 60 pixels long as drawn/,
     );
     assert.match(
       prompt,
@@ -3213,7 +3442,7 @@ describe("the chat of the app", () => {
     // After the end of the turn, it goes with the message that goes on.
     assert.match(
       written[2] ?? "",
-      /^The user wrote this while you were working; take it into account from now on:\n\nThe user attached these files:\n- \/agent\/attachments\/Round\.pdf\n- \/agent\/attachments\/Skizze\.png\nThe 2 pictures and documents among them come with this message, in this order\.\n\nThe user drew this sketch by hand/,
+      /^The user wrote this while you were working; take it into account from now on:\n\nThe user attached these files:\n- \/agent\/attachments\/Round\.pdf\n- \/agent\/attachments\/Skizze\.png\nThe 2 pictures and documents among them come with this message, in this order\.\nWhere the user wants a PDF or an Illustrator file \(\.ai\) on the canvas[^\n]*\n\nThe user drew this sketch by hand/,
     );
     assert.deepEqual(parts[2], [
       {
@@ -4004,8 +4233,31 @@ describe("the project of the app", () => {
     await fake.becomeReady();
     assert.deepEqual(
       await fake.handlers.get("read-clipboard")?.(...([{}] as never[])),
-      { svg: "<svg></svg>", picture: null },
+      { pdf: false, svg: "<svg></svg>", picture: null },
     );
+    // Without a PDF on the clipboard, or where it can't be read, a paste of one does nothing.
+    const pastePdf = () =>
+      fake.handlers.get("paste-pdf")?.(...([{}] as never[]));
+    assert.equal(await pastePdf(), false);
+    const clipboard = fake.electron.clipboard as {
+      read: () => Promise<unknown>;
+    };
+    clipboard.read = async () => {
+      throw new Error("no access");
+    };
+    assert.equal(await pastePdf(), false);
+    // A PDF copied as data comes in as an import does, on a layer of its colour.
+    clipboard.read = async () => [
+      {
+        types: ["application/pdf"],
+        getType: async () => new Blob([sizedPdf() as BlobPart]),
+      },
+    ];
+    assert.equal(await pastePdf(), true);
+    const pasted = fake.handlers.get("document")?.(
+      ...([{}] as never[]),
+    ) as Document;
+    assert.equal(pasted.layers.at(-1)?.name, "Pasted PDF");
     assert.equal(
       await fake.handlers.get("write-clipboard")?.(
         ...([{}, "<svg></svg>"] as never[]),
@@ -4304,6 +4556,92 @@ describe("the project of the app", () => {
     );
   });
 
+  it("gives back the pictures and the guides of a chat opened again, which its cards and the agent take", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-again-"));
+    const guide = path.join(folder, "Box.pdf");
+    writeFileSync(guide, "%PDF-1.4");
+    // What the guide is made of lies beside it, as make_assembly_guide kept it.
+    const picture = `${"c".repeat(24)}.png`;
+    mkdirSync(path.join(folder, "pictures"));
+    writeFileSync(
+      path.join(folder, "pictures", picture),
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    );
+    writeFileSync(
+      path.join(folder, "guide.json"),
+      JSON.stringify({
+        title: "Box",
+        language: "de",
+        tools: [],
+        cover: null,
+        design: null,
+        parts: [],
+        steps: [
+          { text: "Steck sie zusammen.", parts: [], pictures: [picture] },
+        ],
+      }),
+    );
+    writeFileSync(
+      path.join(folder, "Box.promptline"),
+      packProject(welcomeDocument(), "0.1.0", {
+        session: null,
+        entries: [
+          {
+            type: "download",
+            file: guide,
+            name: "Box.pdf",
+            size: 8,
+            guide: true,
+          },
+        ],
+      }),
+    );
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      undefined,
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      ["/opt/Promptline/promptline", "Box.promptline"],
+      folder,
+    );
+    await fake.becomeReady();
+    const window = fake.windows[0];
+    assert.ok(window);
+    // Once the page is there, the project opens.
+    (window.contentsListeners.get("did-finish-load") as () => void)();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    for (
+      let wait = 0;
+      wait < 1000 &&
+      (call("chat-log") as { entries: unknown[] }).entries.length === 0;
+      wait += 1
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // The guide of the chat of before downloads again, as after a start of the app.
+    assert.equal(await call("chat-download", { file: guide }), "cancelled");
+    // And its editor reads it with its pictures, from the files beside it.
+    const read = (await call("guide-read", guide)) as {
+      source: { title: string };
+      pictures: Record<string, string>;
+    };
+    assert.equal(read.source.title, "Box");
+    assert.deepEqual(Object.keys(read.pictures), [picture]);
+  });
+
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
     for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {
@@ -4417,6 +4755,11 @@ describe("the project of the app", () => {
     assert.equal(layers().length, before);
     assert.equal(await call(svg), true);
     assert.equal(layers().at(-1)?.name, "Probe");
+    // A PDF comes in as vectors, on a layer of its colour.
+    const pdf = path.join(folder, "Template.pdf");
+    writeFileSync(pdf, sizedPdf());
+    assert.equal(await call(pdf), true);
+    assert.equal(layers().at(-1)?.name, "Template");
     assert.equal(await call(xs), true);
     assert.equal(
       await fake.handlers.get("project")?.(...([{}] as never[])),
@@ -5682,6 +6025,39 @@ describe("the files of an order", () => {
         (name) => name.startsWith("Box") && name.endsWith(".xs"),
       ),
     );
+    // The agent saves the project as the menu File does: in its file, and anew.
+    const box = path.join(folder, "Box.promptline");
+    assert.deepEqual(await fake.served[0]?.saveProject?.(false), {
+      saved: true,
+      file: box,
+    });
+    assert.deepEqual(await fake.served[0]?.saveProject?.(true), {
+      saved: true,
+      file: box,
+    });
+    // The user's own machines, which the agent keeps in the settings.
+    const machine = newOwnMachine({ width: 200, height: 100 }, [], "Mine");
+    assert.deepEqual(fake.served[0]?.keepMachines?.([machine]), [machine]);
+    assert.deepEqual(fake.served[0]?.machines?.(), [machine]);
+    // The view of the window, which the page answers as the user's clicks change it.
+    const shown = fake.windows[0];
+    assert.ok(shown);
+    shown.loading = false;
+    const viewed = fake.served[0]?.view?.({ grid: false });
+    const asked = fake.sent
+      .filter(([channel]) => channel === "agent-view")
+      .at(-1)?.[1] as { id: number; grid: boolean };
+    assert.equal(asked.grid, false);
+    fake.ipcListeners.get("agent-view-answer")?.(
+      ...([
+        { sender: shown.webContents },
+        asked.id,
+        "the window shows no drawing yet",
+      ] as never[]),
+    );
+    assert.deepEqual(await viewed, {
+      unavailable: "the window shows no drawing yet",
+    });
     // The menu of the title bar opens the sheet in the page; so does the menu bar of macOS.
     fake.handlers.get("file-menu")?.(...([{}, 0, 0] as never[]));
     const items = fake.menus.at(-1)?.template as {

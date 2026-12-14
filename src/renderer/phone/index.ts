@@ -4,10 +4,13 @@
 // the canvas. What decides is in view.ts.
 import { type Locale, plateTitle, textOf } from "../../shared/i18n.ts";
 import {
+  guideAddress,
+  guidePictureAddress,
   type PhoneActed,
   type PhoneCanvas,
   type PhoneChat,
   type PhoneExtras,
+  type PhoneGuide,
   type PhoneMedia,
   type PhoneShortcut,
   type PhoneState,
@@ -22,9 +25,21 @@ import {
   type SketchNote,
 } from "../../shared/sketch.ts";
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
-import { gifTempo } from "../gif-tempo/index.ts";
-import { openPad, type SketchPad } from "../sketch/index.ts";
-import { sketchSheetHtml } from "../sketch-sheet.ts";
+import { parseGif } from "../gif-player.ts";
+import { gifTempo, shownStill } from "../gif-tempo/index.ts";
+import { openPad, type PadGround, type SketchPad } from "../sketch/index.ts";
+import { type SketchPlace, sketchSheetHtml } from "../sketch-sheet.ts";
+import {
+  type GuideProgress,
+  needHtml,
+  progressFrom,
+  progressHtml,
+  progressKey,
+  stepHtml,
+  steppedTo,
+  thumbsHtml,
+  tickedHere,
+} from "./guide.ts";
 import { phoneLiveView } from "./live/index.ts";
 import { handoverCodeOf } from "./live/safari.ts";
 import {
@@ -39,6 +54,7 @@ import {
   phoneChatHtml,
   phoneMediaHtml,
   phoneRepliesHtml,
+  photoPlate,
   photosHtml,
   pickAt,
   picksSvg,
@@ -64,7 +80,7 @@ import {
   viewBoxOf,
   zoomView,
 } from "./view.ts";
-import { type Point, type Size, ZoomGesture } from "./zoom.ts";
+import { type Point, type Size, swipeDirection, ZoomGesture } from "./zoom.ts";
 
 const $ = <T extends Element>(selector: string) =>
   document.querySelector(selector) as T;
@@ -163,6 +179,8 @@ function localize() {
     [".media-close", "phone.close"],
     ['.viewer-step[data-step="-1"]', "chat.slidePrevious"],
     ['.viewer-step[data-step="1"]', "chat.slideNext"],
+    [".guide-close", "phone.close"],
+    [".guide-need-close", "phone.close"],
   ] as const) {
     $<HTMLElement>(selector).setAttribute("aria-label", text(key));
   }
@@ -175,11 +193,17 @@ function localize() {
     [".library-run", "phone.run"],
     [".media-title", "chat.mediaTitle"],
     [".viewer-find", "chat.showInChat"],
+    [".viewer-draw", "chat.drawOn"],
     [".viewer-save span", "chat.download"],
+    [".guide-need-open", "guide.need"],
+    [".guide-need-title", "guide.need"],
+    [".guide-back span", "guide.back"],
+    [".guide-tick span", "guide.ticked"],
   ] as const) {
     $<HTMLElement>(selector).textContent = text(key);
   }
   showMedia(true);
+  showGuide();
   $<HTMLElement>(".turn-bar .before").title = text("chat.beforeHint");
   showTurn();
   input.placeholder = text("phone.prompt");
@@ -1144,6 +1168,266 @@ mediaList.addEventListener("click", (event) => {
   viewer.showModal();
 });
 
+// An assembly guide step by step, from the button of its card in the chat or in
+// Pictures and PDFs: a step a screen, which Back and Next or a swipe go through, its
+// pictures large to zoom with two fingers, as the viewer does, a tick per step, and
+// what you need one tap away. Where the user is and the ticks stay on the phone for
+// each version of a guide, which opens there again; the screen stays on meanwhile,
+// where the browser can keep it on. docs/phone.md
+const guideSheet = $<HTMLDialogElement>("#guide");
+const guideStage = $<HTMLElement>(".guide-stage");
+const guidePicture = $<HTMLImageElement>(".guide-picture");
+const guideNeed = $<HTMLElement>(".guide-need");
+/** The guide shown, the key of its PDF, where the user is, and which picture of the step shows large. */
+let guide: {
+  readonly key: string;
+  readonly shown: PhoneGuide;
+  progress: GuideProgress;
+  picture: number;
+} | null = null;
+/** The lock that keeps the screen on while a guide shows, where the browser gave one. */
+let awake: WakeLockSentinel | null = null;
+async function keepAwake() {
+  if (
+    !(guideSheet.open && "wakeLock" in navigator) ||
+    document.visibilityState !== "visible" ||
+    (awake && !awake.released)
+  ) {
+    return;
+  }
+  try {
+    awake = await navigator.wakeLock.request("screen");
+  } catch {
+    // The browser keeps the screen on for no page now, such as with the battery low.
+    awake = null;
+  }
+}
+function letSleep() {
+  void awake?.release().catch(() => {});
+  awake = null;
+}
+document.addEventListener("visibilitychange", () => void keepAwake());
+function showGuide() {
+  if (!guide) {
+    return;
+  }
+  const { key, shown, progress } = guide;
+  const steps = shown.steps.length;
+  const step = shown.steps[progress.at];
+  const pictures = step?.pictures ?? [];
+  guide.picture = Math.min(guide.picture, Math.max(0, pictures.length - 1));
+  const name = pictures[guide.picture];
+  $<HTMLElement>(".guide-title").textContent = shown.title;
+  $<HTMLElement>(".guide-progress").innerHTML = progressHtml(
+    progress,
+    steps,
+    text,
+  );
+  if (name && guidePicture.dataset.name !== `${key}/${name}`) {
+    zoomGuide.reset();
+    guidePicture.src = guidePictureAddress(key, name);
+    guidePicture.dataset.name = `${key}/${name}`;
+  }
+  guidePicture.alt = text("guide.picture", {
+    number: guide.picture + 1,
+    count: pictures.length,
+  });
+  $<HTMLElement>(".guide-thumbs").innerHTML = thumbsHtml(
+    shown,
+    key,
+    progress.at,
+    guide.picture,
+    text,
+  );
+  $<HTMLElement>(".guide-step").innerHTML = stepHtml(
+    shown,
+    key,
+    progress.at,
+    text,
+  );
+  guideSheet.dataset.step = String(progress.at + 1);
+  const ticked = progress.ticks.includes(progress.at);
+  const tick = $<HTMLButtonElement>(".guide-tick");
+  tick.setAttribute("aria-pressed", String(ticked));
+  $<HTMLButtonElement>(".guide-back").disabled = progress.at === 0;
+  const last = progress.at === steps - 1;
+  $<HTMLElement>(".guide-next span").textContent = text(
+    last ? "guide.finish" : "guide.next",
+  );
+  $<HTMLElement>(".guide-need-list").innerHTML = needHtml(shown, key, text);
+}
+/** The progress of the guide shown, kept on the phone and shown. */
+function guideMoved(progress: GuideProgress) {
+  if (!guide) {
+    return;
+  }
+  if (progress.at !== guide.progress.at) {
+    guide.picture = 0;
+    $<HTMLElement>(".guide-body").scrollTop = 0;
+  }
+  guide.progress = progress;
+  try {
+    localStorage.setItem(progressKey(guide.key), JSON.stringify(progress));
+  } catch {
+    // A phone that keeps nothing, such as in private browsing, still shows the guide.
+  }
+  showGuide();
+}
+function guideStep(direction: 1 | -1) {
+  if (!guide) {
+    return;
+  }
+  if (direction === 1 && guide.progress.at === guide.shown.steps.length - 1) {
+    guideSheet.close();
+    return;
+  }
+  guideMoved(steppedTo(guide.progress, direction, guide.shown.steps.length));
+}
+async function openGuide(key: string) {
+  let shown: PhoneGuide;
+  try {
+    const answer = await fetch(guideAddress(key));
+    if (!answer.ok) {
+      throw new Error(`${answer.status}`);
+    }
+    shown = (await answer.json()) as PhoneGuide;
+  } catch {
+    toast(text("guide.gone"));
+    return;
+  }
+  let kept: string | null = null;
+  try {
+    kept = localStorage.getItem(progressKey(key));
+  } catch {
+    // Without a store of its own, the guide starts at its first step.
+  }
+  guide = {
+    key,
+    shown,
+    progress: progressFrom(kept, shown.steps.length),
+    picture: 0,
+  };
+  guidePicture.removeAttribute("data-name");
+  guideNeed.hidden = true;
+  showGuide();
+  guideSheet.showModal();
+  void keepAwake();
+}
+for (const list of [messages, mediaList]) {
+  list.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLElement>(
+      ".download-steps",
+    );
+    if (button?.dataset.guide) {
+      void openGuide(button.dataset.guide);
+    }
+  });
+}
+$<HTMLButtonElement>(".guide-close").addEventListener("click", () =>
+  guideSheet.close(),
+);
+guideSheet.addEventListener("close", () => {
+  letSleep();
+  zoomGuide.reset();
+});
+$<HTMLButtonElement>(".guide-back").addEventListener("click", () =>
+  guideStep(-1),
+);
+$<HTMLButtonElement>(".guide-next").addEventListener("click", () =>
+  guideStep(1),
+);
+$<HTMLButtonElement>(".guide-tick").addEventListener("click", () => {
+  if (guide) {
+    guideMoved(tickedHere(guide.progress));
+  }
+});
+$<HTMLElement>(".guide-thumbs").addEventListener("click", (event) => {
+  const thumb = (event.target as Element).closest<HTMLElement>(
+    "[data-picture]",
+  );
+  if (guide && thumb) {
+    guide.picture = Number(thumb.dataset.picture);
+    showGuide();
+  }
+});
+$<HTMLButtonElement>(".guide-need-open").addEventListener("click", () => {
+  guideNeed.hidden = false;
+});
+$<HTMLButtonElement>(".guide-need-close").addEventListener("click", () => {
+  guideNeed.hidden = true;
+});
+// The picture of the step zooms as the viewer's does; unzoomed, a swipe on it goes
+// to the next step or back, as one on the words under it does.
+const zoomGuide = new ZoomGesture({
+  stage: () => ({
+    width: guideStage.clientWidth,
+    height: guideStage.clientHeight,
+  }),
+  picture: () => ({
+    width: guidePicture.naturalWidth,
+    height: guidePicture.naturalHeight,
+  }),
+  show: (zoom) => {
+    guideStage.style.setProperty("--zoom", String(zoom.scale));
+    guideStage.style.setProperty("--zoom-x", `${zoom.x}px`);
+    guideStage.style.setProperty("--zoom-y", `${zoom.y}px`);
+    guideStage.classList.toggle("zoomed", zoom.scale > 1);
+  },
+  step: guideStep,
+  now: () => performance.now(),
+});
+function onGuideStage(event: PointerEvent | WheelEvent): Point {
+  const box = guideStage.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+guideStage.addEventListener("pointerdown", (event) =>
+  zoomGuide.down(event.pointerId, onGuideStage(event)),
+);
+window.addEventListener("pointermove", (event) => {
+  if (zoomGuide.active) {
+    zoomGuide.move(event.pointerId, onGuideStage(event));
+  }
+});
+window.addEventListener("pointerup", (event) =>
+  zoomGuide.up(event.pointerId, onGuideStage(event)),
+);
+window.addEventListener("pointercancel", (event) =>
+  zoomGuide.cancel(event.pointerId),
+);
+guideStage.addEventListener(
+  "wheel",
+  (event) => {
+    event.preventDefault();
+    zoomGuide.wheel(
+      event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1),
+      onGuideStage(event),
+    );
+  },
+  { passive: false },
+);
+guideStage.addEventListener("dragstart", (event) => event.preventDefault());
+guideSheet.addEventListener("gesturestart", (event) => event.preventDefault());
+window.addEventListener("resize", () => zoomGuide.fit());
+// A swipe across the words of a step goes to the next one or back, as on its picture.
+const guideWords = $<HTMLElement>(".guide-step");
+let swipeFrom: Point | null = null;
+guideWords.addEventListener("pointerdown", (event) => {
+  swipeFrom = { x: event.clientX, y: event.clientY };
+});
+guideWords.addEventListener("pointerup", (event) => {
+  const from = swipeFrom;
+  swipeFrom = null;
+  const direction = from
+    ? swipeDirection(from, { x: event.clientX, y: event.clientY })
+    : 0;
+  if (direction !== 0) {
+    guideStep(direction);
+  }
+});
+guideWords.addEventListener("pointercancel", () => {
+  swipeFrom = null;
+});
+
 // A message, with the photos chosen; Enter sends it, as Shift+Enter makes a new line.
 composer.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -1249,59 +1533,229 @@ function sketchSize(frame: { width: number; height: number }) {
     height: Math.max(200, innerHeight - 200),
   });
 }
-$<HTMLButtonElement>(".sketch-open").addEventListener("click", async () => {
+/** The most pictures of the chat that the list of the pad offers, the newest. */
+const SKETCH_PICTURES = 8;
+/** The pictures of the chat that the list of the pad offers, by their keys, the newest first. */
+let sketchKeys: string[] = [];
+/** The frame of an animation as it showed when the pad was opened on it, with its number. */
+interface SketchStill {
+  readonly key: string;
+  readonly bitmap: ImageBitmap;
+  readonly at: number;
+  readonly of: number;
+}
+let sketchStill: SketchStill | null = null;
+/** A picture by its address, loaded; null where the page can't read it. */
+async function sketchImage(src: string): Promise<HTMLImageElement | null> {
+  const image = new Image();
+  image.src = src;
+  try {
+    await image.decode();
+    return image;
+  } catch {
+    return null;
+  }
+}
+/**
+ * The frame that an animation of the chat shows now, copied with its number: large in
+ * the viewer, else in the chat; null where none plays.
+ */
+async function stillOf(key: string): Promise<SketchStill | null> {
+  const big =
+    viewer.open && viewed?.keys[viewed.at] === key ? viewerPicture : null;
+  const inChat = [
+    ...messages.querySelectorAll<HTMLElement>(".chat-picture[data-picture]"),
+  ]
+    .filter((tile) => tile.dataset.picture === key)
+    .at(-1)
+    ?.querySelector("img");
+  for (const picture of [big, inChat]) {
+    const still = picture ? shownStill(picture) : null;
+    if (still) {
+      try {
+        const bitmap = await createImageBitmap(still.canvas);
+        return { key, bitmap, at: still.at, of: still.of };
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+/** How many frames a picture of the chat has, as its bytes say: 1 for any but an animation. */
+async function framesOf(address: string): Promise<number> {
+  try {
+    const bytes = new Uint8Array(await (await fetch(address)).arrayBuffer());
+    return new TextDecoder().decode(bytes.subarray(0, 3)) === "GIF"
+      ? (parseGif(bytes)?.frames.length ?? 1)
+      : 1;
+  } catch {
+    return 1;
+  }
+}
+/**
+ * What the pad shows behind the strokes for a choice of its list, as large as the
+ * phone leaves room for: a plate of the drawing as it looks lasered, the photo of the
+ * bed, or a picture of the chat, whole, of an animation the frame that it showed; null
+ * where it can't be shown.
+ */
+async function sketchGround(value: string): Promise<PadGround | null> {
+  const plates = canvas?.plates ?? 1;
+  if (value.startsWith("picture:")) {
+    const key = sketchKeys[Number(value.slice("picture:".length))];
+    if (!key) {
+      return null;
+    }
+    const still = sketchStill?.key === key ? sketchStill : await stillOf(key);
+    const address = pictureAddress(key, false);
+    const image = still ? null : await sketchImage(address);
+    const count = image ? await framesOf(address) : 1;
+    const background = still?.bitmap ?? image;
+    const frames = still
+      ? { at: still.at, of: still.of }
+      : count > 1
+        ? { at: 1, of: count }
+        : null;
+    if (!background) {
+      return null;
+    }
+    const size = still
+      ? { width: still.bitmap.width, height: still.bitmap.height }
+      : {
+          width: (image as HTMLImageElement).naturalWidth,
+          height: (image as HTMLImageElement).naturalHeight,
+        };
+    return {
+      ...sketchSize(size),
+      background,
+      frame: null,
+      picture: { key, ...(frames ? { still: frames } : {}) },
+      label: text("sketch.picture"),
+    };
+  }
+  if (value === "bed") {
+    const photo = canvas?.photo;
+    const image = photo
+      ? await sketchImage(`/api/photo?key=${encodeURIComponent(photo.key)}`)
+      : null;
+    if (!(canvas && photo && image)) {
+      return null;
+    }
+    const frame = {
+      x: photo.x,
+      y: photo.y,
+      width: photo.width,
+      height: photo.height,
+    };
+    return {
+      ...sketchSize(frame),
+      background: image,
+      frame,
+      picture: { bed: true },
+      ...(plates > 1 ? { plate: photoPlate(canvas) } : {}),
+      label: text("sketch.bed"),
+    };
+  }
+  const plate = Number(value);
+  const whole = canvas ? plateFrame(canvas, plate) : null;
+  const size = sketchSize(whole ?? { width: 3, height: 4 });
+  const background = whole ? await drawingPicture(size, whole) : null;
+  return {
+    ...size,
+    background,
+    frame: background ? whole : null,
+    ...(plates > 1 && background ? { plate } : {}),
+    label: text("sketch.drawing"),
+  };
+}
+/**
+ * Opens the pad: over the plate in the middle of the phone's canvas, or over a picture
+ * of the chat that Draw on It chose, with the frame of an animation as it showed. Its
+ * list offers each plate, the photo of the bed, and the newest pictures of the chat.
+ */
+async function openSketch(start?: { key: string; still: SketchStill | null }) {
+  sketchStill = start?.still ?? null;
   // The plate that the canvas shows in its middle, of a drawing of several, which the
   // user may change in the sheet.
   const plates = canvas?.plates ?? 1;
   const plate =
     canvas && view && shownBox ? plateInView(view, shownBox, canvas) : 0;
-  const whole = canvas ? plateFrame(canvas, plate) : null;
-  const size = sketchSize(whole ?? { width: 3, height: 4 });
-  const background = whole ? await drawingPicture(size, whole) : null;
-  const frame = background ? whole : null;
-  sketchForm.innerHTML = sketchSheetHtml(text, {
-    drawing: frame !== null,
-    places: Array.from({ length: plates }, (_, at) => ({
+  sketchKeys = [
+    ...new Set(
+      [...messages.querySelectorAll<HTMLElement>("[data-picture]")]
+        .map((tile) => tile.dataset.picture as string)
+        .reverse(),
+    ),
+  ].slice(0, SKETCH_PICTURES);
+  if (start && !sketchKeys.includes(start.key)) {
+    sketchKeys.push(start.key);
+  }
+  const place = start
+    ? `picture:${sketchKeys.indexOf(start.key)}`
+    : String(plate);
+  const ground =
+    (await sketchGround(place)) ??
+    ((await sketchGround(String(plate))) as PadGround);
+  const places: SketchPlace[] = [
+    ...Array.from({ length: plates }, (_, at) => ({
       value: String(at),
       label: plateTitle(text, at, canvas?.names?.[at]),
     })),
-    place: String(plate),
+    ...(canvas?.photo ? [{ value: "bed", label: text("sketch.bed") }] : []),
+    ...sketchKeys.map((_, at) => ({
+      value: `picture:${at}`,
+      label: text("sketch.pictureNumber", { number: at + 1 }),
+      group: text("sketch.pictures"),
+    })),
+  ];
+  sketchForm.innerHTML = sketchSheetHtml(text, {
+    drawing: ground.background !== null,
+    places,
+    place: ground.picture && "key" in ground.picture ? place : String(plate),
+    ...(ground.label ? { ground: ground.label } : {}),
   });
   const add = sketchForm.querySelector(
     '[data-sketch="send"]',
   ) as HTMLButtonElement;
   sketchPad?.close();
   sketchPad = openPad(sketchForm, {
-    ...size,
-    background,
-    frame,
-    ...(plates > 1 && frame ? { plate } : {}),
+    ...ground,
     changed: (empty) => {
       add.disabled = empty;
     },
   });
   sketchSheet.showModal();
+}
+$<HTMLButtonElement>(".sketch-open").addEventListener(
+  "click",
+  () => void openSketch(),
+);
+// Draw on It: the pad over the picture that the viewer shows, of an animation the
+// frame shown now.
+$<HTMLButtonElement>(".viewer-draw").addEventListener("click", () => {
+  const key = viewed?.keys[viewed.at];
+  if (!key) {
+    return;
+  }
+  void stillOf(key).then((still) => {
+    viewer.close();
+    mediaSheet.close();
+    void openSketch({ key, still });
+  });
 });
-// Another plate behind the sketch: its strokes stay where they are on the paper.
+// Another plate or another picture behind the sketch: its strokes stay where they are
+// on the paper.
 sketchForm.addEventListener("change", async (event) => {
   const select = (event.target as Element).closest<HTMLSelectElement>(
     "[data-sketch-place]",
   );
-  if (!(select && canvas && sketchPad)) {
+  if (!(select && sketchPad)) {
     return;
   }
   const pad = sketchPad;
-  const plate = Number(select.value);
-  const frame = plateFrame(canvas, plate);
-  const size = sketchSize(frame);
-  const background = await drawingPicture(size, frame);
-  if (pad === sketchPad) {
-    pad.setGround({
-      ...size,
-      background,
-      frame: background ? frame : null,
-      plate,
-    });
+  const ground = await sketchGround(select.value);
+  if (ground && pad === sketchPad) {
+    pad.setGround(ground);
   }
 });
 /**

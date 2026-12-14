@@ -16,6 +16,7 @@ import {
   type Group,
   type Id,
   type Layer,
+  noSuchLayer,
   platesOf,
 } from "../../shared/document/model.ts";
 import { plateOf } from "../../shared/document/plates.ts";
@@ -182,7 +183,7 @@ function layerNamed(document: Document, ref: string): Layer {
   }
   throw new DocumentError(
     found.length === 0
-      ? `The document has no layer with the id or the name ${ref}.`
+      ? noSuchLayer(document, ref).message
       : `${found.length} layers have the name ${ref}; name one by its id.`,
   );
 }

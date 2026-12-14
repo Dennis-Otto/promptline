@@ -65,8 +65,18 @@ export interface McpOptions {
   readonly machines?: Workspace["machines"];
   /** The modules of the X1 for each kind of work, which set_laser_modules chooses. */
   readonly modules?: Workspace["modules"];
-  /** Saving objects as an SVG file where the user chooses, for vectorize_picture. */
+  /** What the canvas shows of the bed, the toggles of the status bar, which set_bed_photo turns. */
+  readonly bedView?: Workspace["bedView"];
+  /** Keeping the user's own machines, for save_machine. */
+  readonly keepMachines?: Workspace["keepMachines"];
+  /** The view of the window, for get_view, set_view and select_objects. */
+  readonly view?: Workspace["view"];
+  /** Saving the project as the menu File does, for save_project. */
+  readonly saveProject?: Workspace["saveProject"];
+  /** Saving objects as an SVG file where the user chooses, for vectorize_picture and export_svg. */
   readonly saveSvg?: Workspace["saveSvg"];
+  /** A file that the agent exported, which the chat offers to download, for export_file. */
+  readonly offerFile?: Workspace["offerFile"];
   /** Opening a plate in xTool Studio, for open_in_xtool. */
   readonly openInXtool?: Workspace["openInXtool"];
   readonly shownPlate?: Workspace["shownPlate"];
@@ -76,6 +86,8 @@ export interface McpOptions {
   readonly saveXtool?: Workspace["saveXtool"];
   /** An assembly guide as a PDF that the chat offers to download, for make_assembly_guide. */
   readonly offerGuide?: Workspace["offerGuide"];
+  /** The guides of the chat, for edit_assembly_guide. */
+  readonly guides?: Workspace["guides"];
   /** The user's X1, for capture_bed and align_camera. */
   readonly laser?: Workspace["laser"];
   /** SolidCraft, which builds the design in 3D, for build_in_solidcraft and show_3d. */
@@ -129,9 +141,11 @@ export const INSTRUCTIONS = [
   "Where the parts don't fit onto one plate, nest_objects lays the rest onto further plates, in rows of three from the artboard, each a job of its own; open_in_xtool opens one plate at a time for the laser, and save_xtool_files saves a file for each.",
   "The window shows one plate at a time, which list_plates and get_document name: the user looks there, and the tools that name no plate take it. Before you work on another plate, show it with show_plate, by its number or name, so that the user watches you there.",
   "Place SVG files that the user sends with import_svg rather than writing their paths out again: with fill, it makes them all one size, as large as fits on the material, and nests them there; with own_size, each keeps the size of its file. Where you build on a file, change it or improve it, read it first with read_svg, which shows all of it, and then change the placed shapes with the tools.",
+  "Place a PDF or an Illustrator file (.ai) that the user sends with import_pdf, as vectors true to size on a layer for each colour, rather than drawing it again or placing a picture of it; tell the user of the text without outlines that it reports.",
   "Motifs of others, such as characters of games, films and comics, logos and brands: the user decides what they make for themselves. Say once, in one short sentence, that the motif belongs to someone else and suits private use only, then draw it, trace it or generate it with generate_pictures as asked; don't refuse it for that alone. Where the picture model refuses it by its own rules, say so plainly and offer to trace a picture of the motif that the user sends; don't disguise the motif to get past the picture model.",
   "Where the user asks for assembly instructions, make them with make_assembly_guide: name the parts, give each step one plain action with the letters of its parts, and add a picture of the chat to the cover, such as one that generate_pictures made of it, and one or more to every step, one at least of the step itself that no other step shows, such as a 3D picture of the parts so far from show_3d. The chat offers the PDF to download; say that it is there. The 3D pictures of a guide show the piece as the user makes it: every layer shown, with its engravings and pictures, and every part that the laser cuts placed, a part glued on another on it; never hide a layer for them. Leave the design as it is for views, pictures and guides: never hide, move or change anything for them and change it back afterwards, unless the user says so in so many words. Everything that moves in the piece moves in the 3D model, all the way, with set_joints: a lid, the wheels and discs of a lock, a slide or a bolt.",
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
+  'The length of a word, a name or a line of letters is its width, as one reads along it: "the name 10 cm long" means 100 mm wide. Where a size could mean either side, say in your first sentence which side you took.',
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
   "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, call personalize_picture.",
@@ -293,8 +307,14 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       rates: options.rates,
       machines: options.machines,
       modules: options.modules,
+      keepMachines: options.keepMachines,
+      view: options.view,
+      saveProject: options.saveProject,
+      bedView: options.bedView,
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
+      guides: options.guides,
+      offerFile: options.offerFile,
       openInXtool: options.openInXtool,
       shownPlate: options.shownPlate,
       showPlate: options.showPlate,

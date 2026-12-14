@@ -44,7 +44,7 @@
     <output id="size-tag" class="glass" hidden></output>
     <!-- The distances of a move to the objects beside it, each on its line. -->
     <div id="distance-tags" aria-hidden="true"></div>
-    <!-- The status bar: where the pointer is, the zoom, and the grid. -->
+    <!-- The status bar: where the pointer is, the zoom, the grid, and the photo of the bed. -->
     <div
       id="statusbar"
       class="glass"
@@ -112,6 +112,31 @@
         data-i18n-title="status.snap"
       >
         <i data-lucide="magnet"></i>
+      </button>
+      <!-- The photo or the scan of the bed, and the material found on it, where the drawing has them. -->
+      <button
+        type="button"
+        id="toggle-photo"
+        aria-pressed="true"
+        aria-label="Show the photo or scan"
+        title="Show the photo or scan"
+        data-i18n-label="status.showPhoto"
+        data-i18n-title="status.showPhoto"
+        hidden
+      >
+        <i data-lucide="image"></i>
+      </button>
+      <button
+        type="button"
+        id="toggle-found"
+        aria-pressed="true"
+        aria-label="Show the material detection"
+        title="Show the material detection"
+        data-i18n-label="status.showFound"
+        data-i18n-title="status.showFound"
+        hidden
+      >
+        <i data-lucide="scan-search"></i>
       </button>
       <button
         type="button"
@@ -1030,6 +1055,38 @@
         <button type="submit" class="primary" data-i18n="chat.mediaDone">
           Done
         </button>
+      </form>
+    </dialog>
+    <!-- An assembly guide edited by hand: the title, the cover, and each step's words,
+         notes and pictures of the chat; the steps dragged into another order, added and
+         deleted. Save makes a new version of the PDF. docs/mcp.md -->
+    <dialog id="guide-editor" class="glass sheet" aria-labelledby="guide-editor-title">
+      <header>
+        <h2 id="guide-editor-title" data-i18n="guide.editTitle">Edit the Guide</h2>
+        <p class="guide-edit-hint" data-i18n="guide.editHint">
+          Save makes a new version of the PDF with today's date; the older one stays under it.
+        </p>
+      </header>
+      <form class="guide-edit-form" method="dialog">
+        <div class="guide-edit-body">
+          <div class="guide-edit-head">
+            <label class="guide-edit-title">
+              <span data-i18n="guide.title">Title</span>
+              <input type="text" class="guide-edit-title-input" name="title" maxlength="120" required>
+            </label>
+            <div class="guide-edit-cover-row">
+              <span data-i18n="guide.cover">Cover picture</span>
+              <div class="guide-edit-cover-slot"></div>
+            </div>
+          </div>
+          <div class="guide-edit-list"></div>
+        </div>
+        <div class="guide-picker" hidden></div>
+        <p class="guide-edit-refused" role="alert" hidden></p>
+        <div class="sheet-buttons">
+          <button type="button" class="guide-edit-cancel" data-i18n="guide.cancel">Cancel</button>
+          <button type="submit" class="primary guide-edit-save" data-i18n="guide.save">Save</button>
+        </div>
       </form>
     </dialog>
     <dialog id="phone-sheet" class="glass sheet" aria-labelledby="phone-title">
