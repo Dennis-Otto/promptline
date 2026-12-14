@@ -5729,6 +5729,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await laserModulesSteps(page);
+  await o1PrintSteps(page);
   await plateMachinesSteps(page);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
@@ -8223,6 +8224,123 @@ async function stallSteps(page, app) {
     delete process.env.PROMPTLINE_STALL_MS;
   });
   await done();
+}
+
+/**
+ * What the O1 prints is a picture, never a part or a cut: on a layer of print and cut,
+ * an open line and two shapes printed over each other are no cut gone wrong on the O1,
+ * and list_parts finds no part in them; on the C1, which cuts round its prints, the
+ * check names them. Everything is put back as it was.
+ */
+async function o1PrintSteps(page) {
+  const client = await mcpClient(page, "e2e-o1-print");
+  if (!client) {
+    console.log(
+      "What the O1 prints goes unchecked here: another Promptline holds the port.",
+    );
+    return;
+  }
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const template = shown.layers[0];
+    const style = { fill: null, stroke: "#000000", strokeWidth: 0.1 };
+    const rect = (id, x) => ({
+      id,
+      name: id,
+      kind: "rect",
+      transform: [1, 0, 0, 1, x, 40],
+      style,
+      process: null,
+      width: 40,
+      height: 30,
+      cornerRadius: 0,
+    });
+    await window.app.edit("Prints on the O1", [
+      {
+        type: "set-artboard",
+        artboard: { ...shown.artboard, machine: "o1", width: 330, height: 420 },
+      },
+      {
+        type: "add-layer",
+        layer: {
+          ...template,
+          id: "probe-print",
+          name: "Probe print",
+          process: "print-and-cut",
+          objects: [],
+          visible: true,
+          locked: false,
+        },
+        index: 0,
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 0,
+        object: rect("print-a", 20),
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 1,
+        object: rect("print-b", 40),
+      },
+      {
+        type: "add-object",
+        layer: "probe-print",
+        index: 2,
+        object: {
+          id: "print-line",
+          name: "print-line",
+          kind: "path",
+          d: "M 20 120 L 80 120",
+          transform: [1, 0, 0, 1, 0, 0],
+          style,
+          process: null,
+        },
+      },
+    ]);
+    return shown.artboard;
+  });
+  // The findings of the probe's prints, by their kinds.
+  const printed = async () => {
+    const checked = await callTool(client, "check_document");
+    return [
+      ...new Set(
+        checked.findings
+          .filter((each) =>
+            each.places.some((place) => place.key.includes("print-")),
+          )
+          .map((each) => each.kind),
+      ),
+    ].sort();
+  };
+  const onO1 = await printed();
+  const parts = await callTool(client, "list_parts");
+  const printParts = parts.parts.filter((part) => part.id.startsWith("print-"));
+  // On the C1, which cuts round what it prints, the open line and the crossing count.
+  await page.evaluate(
+    (artboard) =>
+      window.app.edit("Prints on the C1", [
+        {
+          type: "set-artboard",
+          artboard: { ...artboard, machine: "c1", width: 330, height: 420 },
+        },
+      ]),
+    before,
+  );
+  const onC1 = await printed();
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await client.close();
+  expect(
+    !onO1.includes("open-cut") &&
+      !onO1.includes("crossing") &&
+      printParts.length === 0 &&
+      onC1.includes("open-cut") &&
+      onC1.includes("crossing"),
+    `The prints found ${JSON.stringify({ onO1, onC1, printParts })}.`,
+  );
 }
 
 /**
