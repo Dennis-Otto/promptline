@@ -7,6 +7,23 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.27.0](https://github.com/Dennis-Otto/promptline/compare/v1.26.0...v1.27.0) (2026-12-14)
+
+
+### Features
+
+* a long chat opens fast, drawn from its newest part, while search and Pictures and PDFs still cover all of it ([f00a2d4](https://github.com/Dennis-Otto/promptline/commit/f00a2d491fea2517437f233fa72014a8b9143805))
+* assembly guides step by step on the phone ([17822d2](https://github.com/Dennis-Otto/promptline/commit/17822d255556da8473d011f66cd01be1f9b74550))
+* edit an assembly guide in the window or by the chat ([17822d2](https://github.com/Dennis-Otto/promptline/commit/17822d255556da8473d011f66cd01be1f9b74550))
+* the changes of an agent answer go back as one step from the row under it, also of an older answer, and come back as one ([f00a2d4](https://github.com/Dennis-Otto/promptline/commit/f00a2d491fea2517437f233fa72014a8b9143805))
+* the phone loads older messages as it is scrolled up, and Show in Chat reaches a picture further back ([f00a2d4](https://github.com/Dennis-Otto/promptline/commit/f00a2d491fea2517437f233fa72014a8b9143805))
+* turn the model in 3D in the window and on the phone ([#449](https://github.com/Dennis-Otto/promptline/issues/449)) ([127bcdf](https://github.com/Dennis-Otto/promptline/commit/127bcdfa795c284cdd14b51433d6a4799b4950f5))
+
+
+### Bug fixes
+
+* move_objects and outline_pieces take a layer by its name ([#462](https://github.com/Dennis-Otto/promptline/issues/462)) ([390d053](https://github.com/Dennis-Otto/promptline/commit/390d053fa81fe751ab47c2415f95200a25f33988))
+
 ## [1.26.0](https://github.com/Dennis-Otto/promptline/compare/v1.25.0...v1.26.0) (2026-12-13)
 
 ### Features
