@@ -27,6 +27,7 @@ import {
   type Preset,
   type ProcessModules,
   type Sample,
+  unsuitedModule,
 } from "./materials.ts";
 import {
   type Document,
@@ -829,15 +830,21 @@ export function modulesEdit(
   operations: Operation[];
   layers: string[];
   kept: string[];
+  unsuited: string[];
 } {
   const material = chosenMaterial(document, library)?.material ?? null;
   const operations: Operation[] = [];
   const layers: string[] = [];
   const kept: string[] = [];
+  const unsuited: string[] = [];
   for (const layer of document.layers) {
     const kind = moduleKind(layer.process);
     if (!(kind && kinds.includes(kind))) {
       continue;
+    }
+    // A module that xTool Studio recommends nothing for on the material.
+    if (material && unsuitedModule(material, modules[kind])) {
+      unsuited.push(layer.id);
     }
     const values = material
       ? materialLaser(material, layer.process, modules[kind])
@@ -857,7 +864,13 @@ export function modulesEdit(
       layers.push(layer.id);
     }
   }
-  return { label: "Set the laser modules", operations, layers, kept };
+  return {
+    label: "Set the laser modules",
+    operations,
+    layers,
+    kept,
+    unsuited,
+  };
 }
 
 /**

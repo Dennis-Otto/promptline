@@ -22,16 +22,18 @@ export const TOO_LONG = "the window was still at work when its time ran out";
 
 /**
  * Asks the page of the window on a channel; the answer is read by `read`, which turns
- * whatever the page sent into what the asker takes. With a longest time, a page that
- * says on the channel of progress that it is still at work, as it does while workers
- * combine many shapes, gets the time anew each time it says so, up to the longest.
+ * whatever the page sent into what the asker takes. The time that the page has may
+ * depend on the request. With a longest time, a page that says on the channel of
+ * progress that it is still at work, as it does while workers combine many shapes,
+ * gets the time anew each time it says so, up to the longest, or the time that it has
+ * at first where that is longer.
  */
 export function askPage<Request extends object, Answer>(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
   channel: string,
   read: (answer: unknown) => Answer | Unavailable,
-  timeout: number = PAGE_TIMEOUT,
+  timeout: number | ((request: Request) => number) = PAGE_TIMEOUT,
   longest?: number,
 ): (request: Request) => Promise<Answer | Unavailable> {
   let asked = 0;
@@ -65,17 +67,21 @@ export function askPage<Request extends object, Answer>(
         }
       };
       const late = () => finish({ unavailable: LATE });
-      let timer = setTimeout(late, timeout);
+      const time = typeof timeout === "number" ? timeout : timeout(request);
+      let timer = setTimeout(late, time);
       const going = (event: Electron.IpcMainEvent, answered: unknown) => {
         if (ours(event, answered)) {
           clearTimeout(timer);
-          timer = setTimeout(late, timeout);
+          timer = setTimeout(late, time);
         }
       };
       const end =
         longest === undefined
           ? undefined
-          : setTimeout(() => finish({ unavailable: TOO_LONG }), longest);
+          : setTimeout(
+              () => finish({ unavailable: TOO_LONG }),
+              Math.max(longest, time),
+            );
       ipc.on(answers, listener);
       if (longest !== undefined) {
         ipc.on(progress, going);

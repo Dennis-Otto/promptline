@@ -24,6 +24,9 @@ import {
   type Group,
   type Layer,
   type Parameter,
+  type PlateBack,
+  plateBacksProblem,
+  plateMachinesProblem,
   plateNamesProblem,
   type RulerGuide,
   type StyleReference,
@@ -90,11 +93,23 @@ export function documentFrom(data: unknown): Document {
     raw.plateNames !== undefined && !plateNamesProblem(raw.plateNames)
       ? (raw.plateNames as string[])
       : undefined;
-  if (raw.plates !== undefined || names) {
+  // The machines of the plates and their backs, which go alike where they are wrong,
+  // so that the plates are made on the artboard's machine, each on one side.
+  const machines =
+    raw.plateMachines !== undefined && !plateMachinesProblem(raw.plateMachines)
+      ? (raw.plateMachines as string[])
+      : undefined;
+  const backs =
+    raw.plateBacks !== undefined && !plateBacksProblem(raw.plateBacks)
+      ? (raw.plateBacks as PlateBack[])
+      : undefined;
+  if (raw.plates !== undefined || names || machines || backs) {
     operations.push({
       type: "set-plates",
       plates: (raw.plates ?? 1) as number,
       ...(names ? { names } : {}),
+      ...(machines ? { machines } : {}),
+      ...(backs ? { backs } : {}),
     });
   }
   // The material that the user chose; one that is wrong only goes, as it names the

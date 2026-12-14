@@ -2,12 +2,14 @@
  * Whether a picture has enough pixels for the size that it has on the drawing: its
  * pixels per inch against what its process needs, about 254 dpi for engraving, the 10
  * lines per mm of the X1, or the lines per mm that its raster asks, and 300 dpi for a
- * print of the O1. The inspector warns of a picture that is too coarse and offers to
- * make it larger, and the check of the design lists it.
+ * print of the O1; 500 for a generated picture, which keeps them. The inspector warns
+ * of a picture that is too coarse and offers to bring it to 500 pixels per inch, and
+ * the check of the design lists it.
  */
 import { pictureSize } from "./image.ts";
 import { isO1, MACHINES } from "./machines.ts";
 import { type Document, type Picture, processOf } from "./model.ts";
+import { keptAtPpi, PICTURE_PPI, ppiSize } from "./ppi.ts";
 
 /** The pixels per inch that a print of the O1 needs for a sharp picture. */
 export const PRINT_DPI = 300;
@@ -79,7 +81,13 @@ export function pictureSharpness(
     picture.raster?.linesPerMm ??
     MACHINES.find((each) => each.id === machine)?.linesPerMm ??
     DEFAULT_LINES;
-  const needed = print ? PRINT_DPI : Math.round(lines * 25.4);
+  // A generated picture aims at the 500 pixels per inch that it keeps.
+  const needed =
+    picture.generated || keptAtPpi(picture)
+      ? PICTURE_PPI
+      : print
+        ? PRINT_DPI
+        : Math.round(lines * 25.4);
   const coarse = dpi < needed * COARSE_SHARE;
   return {
     dpi: Math.round(dpi),
@@ -92,8 +100,8 @@ export function pictureSharpness(
 
 /**
  * How sharp a picture of the drawing is, by its id: its own pixels, before an
- * engraving made them into dots, at its size and for the process of its layer; null
- * for anything else.
+ * engraving made them into dots, at its size and for the process of its layer, or for
+ * one that keeps 500 pixels per inch, the pixels that it gets; null for anything else.
  */
 export function objectSharpness(
   document: Document,
@@ -105,7 +113,20 @@ export function objectSharpness(
         document,
         picture,
         processOf(document, id),
-        srcPixels(picture.original ?? picture.src, pictureSize),
+        sharpnessPixels(picture),
       )
     : null;
+}
+
+/**
+ * The pixels that a picture is judged by: its own, before an engraving made them into
+ * dots, or for one that keeps 500 pixels per inch, those that it gets, which the main
+ * process makes after each size; null where they can't be read.
+ */
+export function sharpnessPixels(
+  picture: Picture,
+): { readonly width: number; readonly height: number } | null {
+  return keptAtPpi(picture)
+    ? ppiSize(picture)
+    : srcPixels(picture.original ?? picture.src, pictureSize);
 }

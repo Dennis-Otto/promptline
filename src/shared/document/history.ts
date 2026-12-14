@@ -30,6 +30,18 @@ export interface Transaction {
 export interface Step {
   readonly transaction: Transaction;
   readonly inverses: readonly Operation[];
+  /**
+   * What the step led to after it, which extend added, such as a picture brought to
+   * 500 pixels per inch of the size that the step gave it: undone and done with it.
+   */
+  readonly more?: readonly Operation[];
+}
+
+/** All that a step does: its own operations, then what it led to. */
+function allOf(step: Step): readonly Operation[] {
+  return step.more
+    ? [...step.transaction.operations, ...step.more]
+    : step.transaction.operations;
 }
 
 /**
@@ -118,6 +130,12 @@ export class History {
    * solver of the constraints.
    */
   relink: ((document: Document) => Operation[]) | null = null;
+  /**
+   * Hears of each step committed, by the step as the history keeps it, but of no undo,
+   * redo or reset: the main process sets it, to bring the pictures that a step made
+   * another size to 500 pixels per inch again.
+   */
+  committed: ((step: Transaction) => void) | null = null;
 
   constructor(document: Document) {
     this.#document = document;
@@ -291,32 +309,64 @@ export class History {
     const { document, inverses } = applied;
     this.#document = document;
     const newest = this.#done.at(-1);
+    let made: Transaction | null;
     if (
       transaction.joins !== undefined &&
       newest?.transaction.joins === transaction.joins &&
       this.#undone.length === 0
     ) {
       // One step with the newest: its operations then these, undone the other way round.
-      const joined = [...newest.transaction.operations, ...operations];
+      const joined = [...allOf(newest), ...operations];
       if (leavesNothing(joined)) {
         // A step that takes away all that it added, as a text written and emptied
         // again, is no step: undo never takes back what nobody sees.
         this.#done.pop();
+        made = null;
       } else {
+        made = { ...newest.transaction, operations: joined };
         this.#done[this.#done.length - 1] = {
-          transaction: { ...newest.transaction, operations: joined },
+          transaction: made,
           inverses: [...inverses, ...newest.inverses],
         };
       }
     } else {
-      this.#done.push({
-        transaction: { ...transaction, operations },
-        inverses,
-      });
+      made = { ...transaction, operations };
+      this.#done.push({ transaction: made, inverses });
     }
     this.#undone.length = 0;
     this.#revision += 1;
+    if (made) {
+      this.committed?.(made);
+    }
     return document;
+  }
+
+  /**
+   * Adds what a step led to after it, as though the step had made it too, such as a
+   * picture brought to 500 pixels per inch of the size that the step gave it: undo
+   * takes it back with the step, and redo brings it back with it. The step keeps its
+   * label, its author, its answer and its place. Only for the newest step done, while
+   * nothing is undone; whether it did. Throws the DocumentError of an operation that
+   * is refused, and changes nothing then.
+   */
+  extend(step: Transaction, operations: readonly Operation[]): boolean {
+    const newest = this.#done.at(-1);
+    if (
+      newest?.transaction !== step ||
+      this.#undone.length > 0 ||
+      operations.length === 0
+    ) {
+      return false;
+    }
+    const applied = applyAll(this.#document, operations);
+    this.#document = applied.document;
+    this.#done[this.#done.length - 1] = {
+      transaction: step,
+      inverses: [...applied.inverses, ...newest.inverses],
+      more: [...(newest.more ?? []), ...operations],
+    };
+    this.#revision += 1;
+    return true;
   }
 
   /**
@@ -339,7 +389,7 @@ export class History {
           transaction: {
             label,
             author: first.transaction.author,
-            operations: run.flatMap((step) => step.transaction.operations),
+            operations: run.flatMap(allOf),
           },
           inverses: [...run].reverse().flatMap((step) => step.inverses),
         });
@@ -425,7 +475,7 @@ export class History {
     const transaction: Transaction = {
       label: TURN_LABEL,
       author: (steps[0] as Step).transaction.author,
-      operations: steps.flatMap((step) => step.transaction.operations),
+      operations: steps.flatMap(allOf),
     };
     this.#turns.set(transaction, turn);
     // Their operations in the order they were made, undone the other way round.
@@ -497,10 +547,7 @@ export class History {
     if (!step) {
       return null;
     }
-    const { document, inverses } = applyAll(
-      this.#document,
-      step.transaction.operations,
-    );
+    const { document, inverses } = applyAll(this.#document, allOf(step));
     this.#document = document;
     this.#done.push({ transaction: step.transaction, inverses });
     this.#revision += 1;

@@ -28,13 +28,15 @@ import {
   bedPlate,
   canvasZone,
   isReserved,
+  plateArtboard,
   plateAt,
   plateLeft,
   plateTop,
   withOnly,
   withoutHelpers,
 } from "./model.ts";
-import { pictureSharpness, srcPixels } from "./sharpness.ts";
+import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
+import { offBlank } from "./sides.ts";
 
 export type Severity = "error" | "warning" | "info";
 
@@ -56,6 +58,7 @@ export const FINDINGS = [
   "no-process",
   "hidden",
   "coarse",
+  "off-blank",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -111,6 +114,7 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "no-process": "info",
   hidden: "info",
   coarse: "warning",
+  "off-blank": "warning",
 };
 
 /**
@@ -561,21 +565,36 @@ export function checkReport(
   ) => {
     items.push({ kind, key: findingKey(kind, keyed), ids, at, ...more });
   };
-  const { width, height } = document.artboard;
-  // The machine whose working area the artboard is, which lies as xTool Studio places
-  // the design on its bed, unturned.
-  const machine = machineOf(document.artboard, own);
-  const named = machine ? { machine: machine.name } : {};
-  const lines = lineProcesses(machine);
+  // The artboard of each plate, and the machine whose working area it is, which lies
+  // as xTool Studio places the design on its bed, unturned: the artboard's, or the
+  // machine of the plate's own.
+  const plateBoards = new Map<
+    number,
+    { width: number; height: number; machine: Machine | undefined }
+  >();
+  const boardOf = (plate: number) => {
+    const known = plateBoards.get(plate);
+    if (known) {
+      return known;
+    }
+    const artboard = plateArtboard(document, plate);
+    const board = {
+      width: artboard.width,
+      height: artboard.height,
+      machine: machineOf(artboard, own),
+    };
+    plateBoards.set(plate, board);
+    return board;
+  };
   // The outlines that the machine follows, and those that it cuts out, by the width of
   // the finest detail of their layer.
   const following: Line[] = [];
   const cutting = new Map<number, Line[]>();
-  // The outlines of what is made, each with its part, and the processes of the objects.
+  // The outlines of what is made, each with its part, and the objects that cut.
   const made: PartLine[] = [];
   // The outlines of parts and those to cut, for the one pass that finds where they meet.
   const meeting: MeetLine[] = [];
-  const processes = new Map<Id, Process>();
+  const cut = new Set<Id>();
   // The zone of the material on the plate that the photo of the bed lies under.
   const zonePlate = bedPlate(document);
   const zone = canvasZone(document);
@@ -629,15 +648,14 @@ export function checkReport(
         });
         continue;
       }
-      processes.set(object.id, process);
       // A picture with fewer pixels than its size and process need engraves or prints
-      // blurred: the inspector makes it sharp.
+      // blurred: the inspector brings it to 500 pixels per inch.
       if (object.kind === "image") {
         const sharp = pictureSharpness(
           document,
           object,
           process,
-          srcPixels(object.original ?? object.src, pictureSize),
+          sharpnessPixels(object),
         );
         if (sharp?.coarse) {
           later.push({
@@ -651,9 +669,26 @@ export function checkReport(
       }
       // Its outlines on the artboard, read once for every check of it.
       const placed = placedLines(object);
+      const box = boxOf(object);
+      // Each plate is an artboard of its own, as far away as it lies, made on its
+      // machine; the material that the camera found lies on the plate of its photo.
+      let plate = 0;
+      if (box) {
+        plate = plateAt(
+          document,
+          box.x + box.width / 2,
+          box.y + box.height / 2,
+        );
+      }
+      const { width, height, machine } = boardOf(plate);
+      const named = machine ? { machine: machine.name } : {};
+      const lines = lineProcesses(machine);
       // A part is a group, or an object to cut alone; an engraving or a score of no
       // group lies on whatever it lies on, as the lines of a dial do.
       const cuts = lines.cutting.includes(process);
+      if (cuts) {
+        cut.add(object.id);
+      }
       const part = object.group ?? (cuts ? object.id : null);
       // A picture takes the room of its frame as a part, which crosses nothing.
       const room = object.kind === "image" ? roomOf(object) : null;
@@ -667,16 +702,7 @@ export function checkReport(
           });
         }
       }
-      const box = boxOf(object);
-      // Each plate is an artboard of its own, as far away as it lies; the material
-      // that the camera found lies on the plate of its photo.
-      let plate = 0;
       if (box) {
-        plate = plateAt(
-          document,
-          box.x + box.width / 2,
-          box.y + box.height / 2,
-        );
         const x = box.x - plateLeft(document, plate);
         const y = box.y - plateTop(document, plate);
         if (
@@ -700,7 +726,7 @@ export function checkReport(
       if (lines.following.includes(process)) {
         following.push(...placed);
       }
-      if (lines.cutting.includes(process)) {
+      if (cuts) {
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
         cutting.set(finest, [...(cutting.get(finest) ?? []), ...placed]);
       }
@@ -709,7 +735,7 @@ export function checkReport(
       if (off) {
         add("off-material", [object.id], off);
       }
-      if (lines.cutting.includes(process)) {
+      if (cuts) {
         // A living hinge and the lines inside a puzzle are open by their nature, as
         // the lines that weed vinyl are, and a kiss cut, such as the line across the
         // base of a peel tab.
@@ -775,9 +801,11 @@ export function checkReport(
     ...met.approaches,
     ...met.crossings.map((spot) => ({ ...spot, distance: 0, crossing: true })),
   ];
-  items.push(
-    ...partItems(drawn, made, areas, near, processes, gap, lines.cutting),
-  );
+  items.push(...partItems(drawn, made, areas, near, cut, gap));
+  // What the back of a plate engraves off its blank lands on the sheet round it.
+  for (const id of offBlank(document)) {
+    add("off-blank", [id], boxed(document.objects[id] as DrawObject));
+  }
   items.push(...later);
   return report(items, drawn);
 }
@@ -792,9 +820,8 @@ function partItems(
   made: readonly PartLine[],
   areas: readonly PartLine[],
   near: readonly Approach[],
-  processes: ReadonlyMap<Id, Process>,
+  cut: ReadonlySet<Id>,
   gap: number,
-  cutting: readonly Process[],
 ): Item[] {
   const items: Item[] = [];
   const reserved = new Set(areas.map((line) => line.id));
@@ -817,7 +844,7 @@ function partItems(
       items.push(item);
     }
   };
-  const cuts = (id: Id) => cutting.includes(processes.get(id) as Process);
+  const cuts = (id: Id) => cut.has(id);
   // One lies in the material of the other, as a hole or an engraving in a sign does.
   const within = (one: string, other: string) =>
     inMaterial(
@@ -1058,6 +1085,8 @@ export function leanDocument(document: Document): Document {
       objects[id] = {
         ...picture,
         src: sizeOnly(object.original ?? object.src),
+        // Whether it keeps 500 pixels per inch, without its pixels.
+        ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
       };
     } else {
       objects[id] = object;

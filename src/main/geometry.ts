@@ -40,12 +40,26 @@ export const GEOMETRY_TIMEOUT = 60_000;
  */
 export const GEOMETRY_LONGEST = 600_000;
 
+/**
+ * How long the page has to make a picture larger and sharp, in milliseconds: the model
+ * takes a large one tile by tile in its worker, which takes minutes, as the bar above
+ * the canvas shows meanwhile.
+ */
+export const SHARPEN_TIMEOUT = 15 * 60_000;
+
 export function pageGeometry(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
   timeout: number = GEOMETRY_TIMEOUT,
   longest: number = GEOMETRY_LONGEST,
+  sharpen: number = SHARPEN_TIMEOUT,
 ): AskGeometry {
+  // A picture made larger and sharp takes the model minutes; everything else seconds.
+  const long = (request: GeometryRequest) =>
+    request.kind === "upscale" ||
+    (request.kind === "ppi" && request.method === "model");
+  const allowed = (request: GeometryRequest) =>
+    long(request) ? sharpen : timeout;
   const ask = askPage<
     { request: GeometryRequest; document: Document },
     GeometryAnswer
@@ -62,7 +76,7 @@ export function pageGeometry(
         ? { label: raw.label, operations: raw.operations }
         : null;
     },
-    timeout,
+    ({ request }) => allowed(request),
     longest,
   );
   return async (request, document) => {
@@ -71,7 +85,10 @@ export function pageGeometry(
     const why = answer && "unavailable" in answer ? answer.unavailable : null;
     return why === LATE
       ? {
-          unavailable: `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
+          unavailable:
+            request.kind === "upscale" || request.kind === "ppi"
+              ? `the window didn't make the picture within ${long(request) ? `${sharpen / 60_000} minutes` : `${timeout / 1000} s`}`
+              : `the window didn't answer within ${timeout / 1000} s, as the shapes are too detailed for one step: take fewer at once, or simpler ones`,
         }
       : why === TOO_LONG
         ? {

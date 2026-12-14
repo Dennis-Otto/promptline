@@ -59,6 +59,7 @@ import {
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
 import { nestParts, platesOf } from "../shared/document/plates.ts";
+import { keepAtPpiEdit } from "../shared/document/ppi.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -220,6 +221,7 @@ import { PairedPhones } from "./phone/phones.ts";
 import { photoOf } from "./phone/server.ts";
 import { cached, phoneShortcuts, SHORTCUTS_FRESH } from "./phone/shortcuts.ts";
 import { PictureJobs } from "./picture-jobs.ts";
+import { PPI_EXPORT_WAIT, ppiKeeper } from "./picture-ppi.ts";
 import {
   type PhotoCodec,
   photoTrimmer,
@@ -1617,6 +1619,33 @@ export function startApp(
       upscaleModel,
       showDepth,
     };
+    // Generated pictures kept at 500 pixels per inch of their size: made again from the
+    // picture that they came as after each step that changes it, in the background.
+    const ppi = ppiKeeper({
+      history,
+      geometry: askGeometry,
+      upscaleModel,
+      showDepth,
+      changed,
+    });
+    history.committed = (step) => ppi.committed(step);
+    // A picture brought to 500 pixels per inch by the button of the inspector, as one
+    // step of the user: its pixels as they are now become what it is made from.
+    ipcMain.handle("picture-ppi", (_event, id: unknown) => {
+      const edit =
+        typeof id === "string" ? keepAtPpiEdit(history.document, id) : null;
+      if (!edit) {
+        return false;
+      }
+      changed(
+        history.commit({
+          label: edit.label,
+          author: { kind: "user" },
+          operations: edit.operations,
+        }),
+      );
+      return true;
+    });
     // A picture made larger and sharp by the button of the inspector, as one step of
     // the user; null where none came, as the bar above the canvas shows.
     ipcMain.handle("upscale-picture", async (_event, request: unknown) => {
@@ -1703,6 +1732,7 @@ export function startApp(
       pictureModel: depthHost.pictureModel,
       showDepth,
       upscaleModel,
+      ppi,
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
@@ -3296,6 +3326,8 @@ export function startApp(
       work,
     );
     project.modules = () => modulesOf(settings);
+    // An export waits for the pictures that are being brought to 500 pixels per inch.
+    project.settled = () => ppi.settled(PPI_EXPORT_WAIT);
     if (paths.written) {
       project.written = writtenFiles(paths.written);
     }

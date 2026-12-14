@@ -17,7 +17,7 @@ import {
   type Id,
   type Picture,
   type Process,
-  plateCorner,
+  plateCornerOf,
   platesOf,
 } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
@@ -106,7 +106,7 @@ export function backArea(
   part: SolidPart,
   back: BackSide,
 ): FaceArea {
-  const [left, top] = plateCorner(document.artboard, back.plate).map(
+  const [left, top] = plateCornerOf(document, back.plate).map(
     (edge, axis) => edge + (back.at[axis] as number),
   ) as [number, number];
   return {

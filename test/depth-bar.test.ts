@@ -40,6 +40,42 @@ describe("the bar of a picture made sharp", () => {
     );
   });
 
+  it("shows a picture being brought to 500 PPI, by its tiles where the model makes it", () => {
+    assert.deepEqual(
+      depthLookText({ kind: "ppi", name: "Fox", done: 0, total: 0 }, "de", 0),
+      { title: "Fox wird auf 500 PPI gebracht", detail: "", busy: true },
+    );
+    assert.deepEqual(
+      depthLookText({ kind: "ppi", name: "Fox", done: 3, total: 12 }, "en", 0),
+      {
+        title: "Bringing Fox to 500 PPI",
+        detail: "3 of 12 parts",
+        share: 0.25,
+        busy: true,
+      },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "ppi-done", name: "Fox", method: "model" },
+        "de",
+        0,
+      ),
+      {
+        title: "Fox hat 500 PPI, vom Modell geschärft",
+        detail: "",
+        busy: false,
+      },
+    );
+    assert.deepEqual(
+      depthLookText(
+        { kind: "ppi-done", name: "Fox", method: "local" },
+        "en",
+        0,
+      ),
+      { title: "Fox has 500 PPI", detail: "", busy: false },
+    );
+  });
+
   it("counts the parts of the picture made larger and fills the bar by them", () => {
     assert.deepEqual(
       depthLookText({ kind: "upscaling", done: 3, total: 12 }, "en", 0),

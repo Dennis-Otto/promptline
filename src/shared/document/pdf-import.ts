@@ -15,7 +15,7 @@ import {
   type Layer,
   MAX_PLATES,
   type Matrix,
-  plateCorner,
+  plateCornerOf,
   platesOf,
   type Style,
 } from "./model.ts";
@@ -442,7 +442,7 @@ export function pdfImportEdit(
     };
   });
   const objects = fitted.map(({ page, plate }) => {
-    const [dx, dy] = plateCorner(document.artboard, plate);
+    const [dx, dy] = plateCornerOf(document, plate);
     const read = pageObjects(page);
     const moved = <T extends { transform: Matrix }>(object: T): T => {
       const [a, b, c, d, e, f] = object.transform;
@@ -550,7 +550,7 @@ export function pdfImportEdit(
         })),
     plates: fitted.map(({ page, plate, scale }) => {
       const box = drawingBox(page.drawing);
-      const [dx, dy] = plateCorner(document.artboard, plate);
+      const [dx, dy] = plateCornerOf(document, plate);
       return {
         page: page.number,
         plate,

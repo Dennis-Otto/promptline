@@ -122,6 +122,18 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+// The worker that makes pictures another size and encodes them off the page, for the
+// pictures kept at 500 pixels per inch.
+await build({
+  entryPoints: ["src/renderer/resize/index.ts"],
+  outfile: "dist/renderer/resize-worker.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  minify: true,
+  logLevel: "warning",
+});
 // The WebAssembly of ONNX Runtime Web, on one thread with SIMD, which the worker loads.
 copyFileSync(
   "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",

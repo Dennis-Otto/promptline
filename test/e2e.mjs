@@ -90,6 +90,10 @@ The page says: ${JSON.stringify(shown)}`);
     });
   // Without motion, so that each step finds the page where it ends.
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // Never the real model that makes pictures sharp: a step gives a tiny one of its own.
+  await app.evaluate((_electron, set) => {
+    Object.assign(process.env, set);
+  }, NO_UPSCALE_MODEL);
   const original = await page.evaluate(() => window.app.settings());
   try {
     await page.evaluate(() => window.app.setSettings({ language: "de" }));
@@ -376,7 +380,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5725,6 +5729,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await laserModulesSteps(page);
+  await plateMachinesSteps(page);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
@@ -8340,6 +8345,232 @@ async function laserModulesSteps(page) {
 }
 
 /**
+ * A plate on a machine of its own, and a plate on both sides, as the user makes them
+ * in the inspector and as the agent makes them with its tools. The second plate goes
+ * to the O1 and back to the X1 of the artboard; the first is engraved on both sides,
+ * its back's plate shown, turned upside down, found by a frame, and one side again.
+ * The agent does the same, and set_laser_modules names a layer whose module xTool
+ * Studio recommends nothing for. The drawing is as it was after.
+ */
+async function plateMachinesSteps(page) {
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const id = shown.layers[0].id;
+    const refused = await window.app.edit("Two plates", [
+      ...Object.keys(shown.objects).map((each) => ({
+        type: "remove-object",
+        id: each,
+      })),
+      ...(shown.bed ? [{ type: "set-bed", bed: null }] : []),
+      {
+        type: "set-artboard",
+        artboard: { width: 615, height: 320, machine: "x1" },
+      },
+      { type: "update-layer", id, patch: { process: "cut", visible: true } },
+      {
+        type: "set-material",
+        material: { id: "plywood-3", name: "Birch plywood 3 mm" },
+      },
+      {
+        type: "add-object",
+        layer: id,
+        index: 0,
+        object: {
+          id: "two-sided",
+          kind: "rect",
+          name: "Two sided",
+          transform: [1, 0, 0, 1, 40, 30],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          width: 60,
+          height: 40,
+          cornerRadius: 0,
+        },
+      },
+      { type: "set-plates", plates: 2 },
+    ]);
+    return { refused, steps: (await window.app.history()).done.length };
+  });
+  expect(!before.refused, `The two plates were refused: ${before.refused}.`);
+  const documentOf = () => page.evaluate(() => window.app.document());
+  const waitFor = (test, what) =>
+    page.waitForFunction(test, null, { timeout: 10_000 }).catch(async () => {
+      throw new Error(
+        `${what}: ${JSON.stringify(await documentOf()).slice(0, 600)}`,
+      );
+    });
+  // The second plate shown, with nothing selected, the inspector offers its machines.
+  await page.click('#plate-bar [data-plate="1"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="1"][aria-pressed="true"]',
+  );
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="plate-machine:x1"][aria-pressed="true"]',
+    { timeout: 5_000 },
+  );
+  await page.click('#panel-inspector [data-act="plate-machine:o1"]');
+  await waitFor(
+    async () =>
+      (await window.app.document()).plateMachines?.[1] === "o1" &&
+      /O1/.test(
+        document.querySelector('#plate-bar [data-plate="1"] span')
+          ?.textContent ?? "",
+      ),
+    "The second plate didn't go to the O1",
+  );
+  const onO1 = await page.evaluate(() => ({
+    head: document.querySelector("#panel-inspector .inspect-head span")
+      ?.textContent,
+    back: document.querySelector('#panel-inspector [data-act="plate-back"]'),
+  }));
+  expect(
+    /330 × 420 mm · xTool O1/.test(onO1.head ?? "") && onO1.back === null,
+    `The O1's plate shows ${JSON.stringify(onO1)} in the inspector.`,
+  );
+  // Like Plate 1 again: the artboard's machine.
+  await page.click('#panel-inspector [data-act="plate-machine:"]');
+  await waitFor(
+    async () =>
+      ((await window.app.document()).plateMachines ?? []).every(
+        (machine) => machine === "",
+      ),
+    "The second plate didn't go back to the artboard's machine",
+  );
+  // The first plate on both sides: its back's plate comes after it and shows.
+  await page.click('#plate-bar [data-plate="0"]');
+  await page.waitForSelector(
+    '#plate-bar [data-plate="0"][aria-pressed="true"]',
+  );
+  await page.click('#panel-inspector [data-act="plate-back"]');
+  await waitFor(async () => {
+    const shown = await window.app.document();
+    return (
+      shown.plates === 3 &&
+      shown.plateBacks?.[0]?.plate === 0 &&
+      (await window.app.plate()) === 1
+    );
+  }, "Both sides of the first plate didn't come");
+  const sides = await page.evaluate(() => ({
+    bar: [...document.querySelectorAll("#plate-bar .plate span")].map(
+      (each) => each.textContent,
+    ),
+    tags: [...document.querySelectorAll("#plate-tags .plate-tag")].map(
+      (each) => each.textContent,
+    ),
+    head: document.querySelector("#panel-inspector .inspect-head span")
+      ?.textContent,
+  }));
+  expect(
+    /front|Vorderseite/.test(sides.bar[0] ?? "") &&
+      /back|Rückseite/.test(sides.bar[1] ?? "") &&
+      /front|Vorderseite/.test(sides.tags[0] ?? "") &&
+      /back of plate 1|Rückseite von Platte 1/.test(sides.head ?? ""),
+    `The two sides show as ${JSON.stringify(sides)}.`,
+  );
+  await page.click('#panel-inspector [data-act="plate-flip:upside-down"]');
+  await waitFor(
+    async () =>
+      (await window.app.document()).plateBacks?.[0]?.flip === "upside-down",
+    "The blank didn't turn upside down",
+  );
+  await page.waitForSelector('#panel-inspector [data-act="plate-align:frame"]');
+  await page.click('#panel-inspector [data-act="plate-align:frame"]');
+  await waitFor(
+    async () =>
+      (await window.app.document()).plateBacks?.[0]?.align === "frame",
+    "The blank isn't found by a frame",
+  );
+  // The front makes the frame last, the back cuts the part turned over: the check
+  // finds no engraving off the blank.
+  await page.click('#panel-inspector [data-act="plate-one-side"]');
+  await waitFor(async () => {
+    const shown = await window.app.document();
+    return shown.plates === 2 && shown.plateBacks === undefined;
+  }, "One side only kept the back");
+  // The agent does the same with its tools, and is refused where the window offers no
+  // button.
+  const client = await mcpClient(page, "e2e-plate-machines");
+  if (!client) {
+    console.log(
+      "The agent's plates of their own machines go untested here: another Promptline holds the port.",
+    );
+  } else {
+    const machine = await callTool(client, "set_plate_machine", {
+      plate: 2,
+      machine: "o1",
+    });
+    const listed = await callTool(client, "list_plates");
+    expect(
+      machine.changed === true &&
+        listed.plates[1].machine === "o1" &&
+        listed.plates[1].own === true &&
+        listed.plates[1].width === 330,
+      `set_plate_machine made ${JSON.stringify({ machine, listed })}.`,
+    );
+    const refused = await client.callTool({
+      name: "set_plate_back",
+      arguments: { plate: 2 },
+    });
+    expect(
+      refused.isError === true,
+      "set_plate_back turned over a plate on the O1.",
+    );
+    await callTool(client, "set_plate_machine", { plate: 2, machine: "" });
+    const back = await callTool(client, "set_plate_back", {
+      plate: 1,
+      flip: "sideways",
+      align: "jig",
+    });
+    expect(
+      back.front === 1 &&
+        back.back === 2 &&
+        back.blank !== null &&
+        back.turnedParts.length === 1,
+      `set_plate_back made ${JSON.stringify(back)}.`,
+    );
+    await page.waitForFunction(
+      () =>
+        /back|Rückseite/.test(
+          document.querySelector('#plate-bar [data-plate="1"] span')
+            ?.textContent ?? "",
+        ),
+      null,
+      { timeout: 5_000 },
+    );
+    const sided = await callTool(client, "list_plates");
+    expect(
+      sided.plates[0].side === "front" && sided.plates[1].side === "back",
+      `list_plates lists ${JSON.stringify(sided.plates)}.`,
+    );
+    await callTool(client, "set_plate_back", { plate: 1, remove: true });
+    // The fiber on plywood: xTool Studio recommends nothing for it.
+    const modules = await callTool(client, "set_laser_modules", {
+      cut: "30@red",
+    });
+    expect(
+      modules.unsuited.length >= 1,
+      `set_laser_modules named ${JSON.stringify(modules)}.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    await page.evaluate(() => window.app.setSettings({ cutModule: "55@co2" }));
+    await client.close();
+  }
+  // Back to the drawing before the plates.
+  const back = await page.evaluate(async (steps) => {
+    for (
+      let left = (await window.app.history()).done.length - (steps - 1);
+      left > 0;
+      left -= 1
+    ) {
+      await window.app.undo();
+    }
+    return (await window.app.document()).plates ?? 1;
+  }, before.steps);
+  expect(back === 1, `Undo left ${back} plates.`);
+}
+
+/**
  * The grid on every plate, as on the first: with all plates in view, the lines of the
  * grid show on the second plate as they do on the artboard, read from the pixels of
  * the window where they lie and beside them. Once they showed only on the first
@@ -10803,6 +11034,25 @@ async function pictureOnPartSteps(page, app) {
         Math.abs(put.width - 67.2) < 0.01 &&
         put.engraved !== undefined,
       `put_picture_on_part answered ${JSON.stringify(put)}.`,
+    );
+    // Generated, it keeps 500 pixels per inch of its size, made in the background
+    // from the picture as it came: 67.2 × 44.8 mm are 1323 × 882 pixels.
+    const atPpi = async () => {
+      const shown = await page.evaluate(
+        async (id) => (await window.app.document()).objects[id],
+        put.id,
+      );
+      return rgbaAt(page, shown.original, [[0.5, 0.5]]);
+    };
+    await until(
+      async () => (await atPpi()).width === 1323,
+      60_000,
+      "the picture on the plate at 500 PPI",
+    );
+    const ppi = await atPpi();
+    expect(
+      ppi.height === 882,
+      `The picture on the plate is ${ppi.width} × ${ppi.height} pixels.`,
     );
     const picture = await page.evaluate(
       async (id) => (await window.app.document()).objects[id],
@@ -13718,6 +13968,40 @@ async function sizesSteps(page, app) {
     `The cards of the guides read ${JSON.stringify(dated)}.`,
   );
   await guideEditSteps(page, call, guide);
+  // Engraved on both sides, the bauble's guide starts with the step that turns its
+  // blank over, with a picture of its own; one side again, the drawing is as it was.
+  const plain = await page.evaluate(async () =>
+    JSON.stringify(await window.app.document()),
+  );
+  const turning = await call("set_plate_back", { plate: 1 });
+  expect(
+    turning.back === 2 && turning.blank !== null,
+    `set_plate_back on the bauble made ${JSON.stringify(turning)}.`,
+  );
+  const turned = await call("make_assembly_guide", {
+    title: "Kugel beidseitig",
+    language: "de",
+    steps: [
+      {
+        text: "Häng die Kugel auf.",
+        pictures: [path.join(path.dirname(sent), "Kugel-Haken.png")],
+      },
+    ],
+  });
+  expect(
+    turned.turns === 1 && turned.steps === 2,
+    `The guide of the bauble on both sides made ${JSON.stringify(turned)}.`,
+  );
+  await call("set_plate_back", { plate: 1, remove: true });
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  const plainAgain = await page.evaluate(async () =>
+    JSON.stringify(await window.app.document()),
+  );
+  expect(
+    plainAgain === plain,
+    "Undo didn't bring the bauble back from both sides.",
+  );
   await agent.close();
   // The inspector shows the diameter of the selected group, and takes one typed.
   await app.evaluate(({ BrowserWindow }) =>
@@ -15447,6 +15731,16 @@ function tinyUpscaleModel() {
 }
 
 /**
+ * Where the model that makes pictures sharp comes from in this test unless a step
+ * gives one: nowhere, so that a picture brought to 500 PPI is made by Lanczos alone and
+ * the test never downloads the real model.
+ */
+const NO_UPSCALE_MODEL = {
+  PROMPTLINE_UPSCALE_MODEL_URL: "http://127.0.0.1:9/no-upscale-model.onnx",
+  PROMPTLINE_UPSCALE_MODEL_SHA256: "0".repeat(64),
+};
+
+/**
  * A picture too coarse for its size, as a user finds it: placed far larger than its
  * pixels allow and engraved, check_document names it with its dpi, and the inspector
  * warns of it with how many it has and the laser needs. Make Sharp downloads the model
@@ -15594,53 +15888,73 @@ async function upscaleSteps(page, app) {
       return {
         text: warning.querySelector(".inspector-warning-text")?.textContent,
         button: warning.querySelector("button")?.textContent,
+        ppi: document.querySelector("#panel-inspector .inspector-ppi")
+          ?.textContent,
       };
     });
     expect(
-      /\b81 dpi\b/.test(warned.text ?? "") && /×4$/.test(warned.button ?? ""),
+      /\b81 dpi\b/.test(warned.text ?? "") &&
+        warned.button === "Bring to 500 PPI" &&
+        warned.ppi === "81 PPI",
       `The inspector warned ${JSON.stringify(warned)}.`,
     );
+    // Bring to 500 PPI: one step of the user, then Lanczos at once and the model after,
+    // each part of that step.
     await page.click("#panel-inspector .inspector-warning-button");
+    const sizeOf = async () => {
+      const photo = await page.evaluate(
+        async () => (await window.app.document()).objects["coarse-photo"],
+      );
+      const { width, height } = await rgbaAt(page, photo.src, [[0.5, 0.5]]);
+      return { width, height, photo };
+    };
     await until(
-      () =>
-        page.evaluate(
-          async () =>
-            (await window.app.history()).done.at(-1)?.label !== "Coarse photos",
+      async () =>
+        /made sharp by the model|vom Modell geschärft/.test(
+          (await page.evaluate(() => globalThis.upscaleLooks.at(-1)?.title)) ??
+            "",
         ),
       60_000,
-      "the step that makes the picture sharp",
+      "the picture made sharp at 500 PPI",
     );
     const made = await page.evaluate(async () => {
       const photo = (await window.app.document()).objects["coarse-photo"];
       return {
         src: photo.src,
+        unscaled: photo.unscaled,
         width: photo.width,
         height: photo.height,
-        step: (await window.app.history()).done.at(-1)?.label,
+        steps: (await window.app.history()).done.map((step) => step.label),
       };
     });
+    // 30 × 20 mm at 500 pixels per inch: 591 × 394.
     const larger = await rgbaAt(page, made.src, [
       [0.25, 0.47],
       [0.02, 0.02],
     ]);
     await page.waitForFunction(
-      () => !document.querySelector("#panel-inspector .inspector-warning"),
-    );
-    await page.waitForFunction(() =>
-      /4×/.test(globalThis.upscaleLooks.at(-1)?.title ?? ""),
+      () =>
+        !document.querySelector("#panel-inspector .inspector-warning") &&
+        /^500 PPI\b/.test(
+          document.querySelector("#panel-inspector .inspector-ppi")
+            ?.textContent ?? "",
+        ),
     );
     const looks = await page.evaluate(() => {
       globalThis.upscaleWatch.disconnect();
       return globalThis.upscaleLooks;
     });
     expect(
-      larger.width === 384 &&
-        larger.height === 256 &&
+      larger.width === 591 &&
+        larger.height === 394 &&
         larger.pixels[0][0] < 60 &&
         larger.pixels[1][0] > 200 &&
+        made.src.startsWith("data:image/jpeg;") &&
+        made.unscaled === src &&
         made.width === 30 &&
         made.height === 20 &&
-        made.step === "Make Grob sharper" &&
+        made.steps.at(-1) === "Bring Grob to 500 PPI" &&
+        made.steps.at(-2) === "Coarse photos" &&
         looks.some(
           (look) =>
             look.shown &&
@@ -15652,13 +15966,59 @@ async function upscaleSteps(page, app) {
           (look) =>
             look.shown && /^1 (of|von) 1 (parts|Teilen)$/.test(look.detail),
         ),
-      `Make Sharp made ${JSON.stringify({ ...made, src: undefined, larger, looks })}.`,
+      `Bring to 500 PPI made ${JSON.stringify({ ...made, src: made.src.slice(0, 30), unscaled: undefined, larger, looks })}.`,
+    );
+    // Twice as large: made again from the picture as it came, with what the model made
+    // of it before, at once; the export writes those pixels.
+    await page.evaluate(() =>
+      window.app.edit("Scale Grob", [
+        {
+          type: "update-object",
+          id: "coarse-photo",
+          patch: { transform: [2, 0, 0, 2, 20, 20] },
+        },
+      ]),
+    );
+    await until(
+      async () => (await sizeOf()).width === 1181,
+      60_000,
+      "the picture made again at its new size",
+    );
+    const scaled = await sizeOf();
+    const { svg } = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "export_svg",
+          arguments: { ids: ["coarse-photo"] },
+        }),
+      ),
+    );
+    const href = /href="(data:image\/jpeg;base64,[^"]+)"/.exec(svg)?.[1] ?? "";
+    const exported = href
+      ? await rgbaAt(page, href, [[0.5, 0.5]])
+      : { width: 0, height: 0 };
+    const refused = await client.callTool({
+      name: "upscale_picture",
+      arguments: { id: "Grob" },
+    });
+    expect(
+      scaled.height === 787 &&
+        scaled.photo.unscaled === src &&
+        exported.width === 1181 &&
+        exported.height === 787 &&
+        refused.isError &&
+        /keeps 500 pixels per inch/.test(textOf(refused)),
+      `Twice as large, the picture is ${scaled.width} × ${scaled.height}, exported ${exported.width} × ${exported.height}, and upscale_picture answered ${textOf(refused).slice(0, 200)}.`,
+    );
+    // Undo takes the size and its pixels back as one.
+    await page.evaluate(() => window.app.undo());
+    const undone = await sizeOf();
+    expect(
+      undone.width === 591 && undone.height === 394,
+      `Undo left the picture at ${undone.width} × ${undone.height}.`,
     );
     // Without the model, here by Lanczos, which the answer says.
-    await useModel({
-      PROMPTLINE_UPSCALE_MODEL_URL: `${address}/missing.onnx`,
-      PROMPTLINE_UPSCALE_MODEL_SHA256: "0".repeat(64),
-    });
+    await useModel(NO_UPSCALE_MODEL);
     await put([placed("coarse-other", "Klein", 70)], false);
     const local = JSON.parse(
       textOf(
@@ -15681,19 +16041,77 @@ async function upscaleSteps(page, app) {
         otherSize.height === 128,
       `upscale_picture without the model answered ${JSON.stringify(local)} and made ${otherSize.width} × ${otherSize.height}.`,
     );
+    // A photo sharp enough keeps its own pixels, its pixels per inch beside the button
+    // that keeps it at 500: smaller then, by Lanczos alone.
+    const sharp = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 720;
+      canvas.height = 480;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#e0e0e0";
+      context.fillRect(0, 0, 720, 480);
+      context.fillStyle = "#101010";
+      context.fillRect(60, 60, 300, 300);
+      return canvas.toDataURL("image/png");
+    });
+    await put([{ ...placed("sharp-photo", "Scharf", 120), src: sharp }], true);
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        "menu-command",
+        "select-all",
+      ),
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas")?.dataset.selected === "sharp-photo",
+    );
+    // 720 pixels over 30 mm: 610 PPI, sharp enough to warn of nothing.
+    const row = await page.evaluate(() => ({
+      text: document.querySelector("#panel-inspector .inspector-ppi-text")
+        ?.textContent,
+      button: document.querySelector("#panel-inspector .inspector-ppi-button")
+        ?.textContent,
+      warned: Boolean(
+        document.querySelector("#panel-inspector .inspector-warning"),
+      ),
+    }));
+    await page.click("#panel-inspector .inspector-ppi-button");
+    await until(
+      async () =>
+        (
+          await rgbaAt(
+            page,
+            await page.evaluate(
+              async () =>
+                (await window.app.document()).objects["sharp-photo"].src,
+            ),
+            [[0.5, 0.5]],
+          )
+        ).width === 591,
+      60_000,
+      "the photo brought to 500 PPI",
+    );
+    const brought = await page.evaluate(async () => ({
+      photo: (await window.app.document()).objects["sharp-photo"],
+      step: (await window.app.history()).done.at(-1)?.label,
+    }));
+    expect(
+      row.text === "610 PPI" &&
+        row.button === "Bring to 500 PPI" &&
+        !row.warned &&
+        brought.photo.unscaled === sharp &&
+        brought.step === "Bring Scharf to 500 PPI",
+      `Bring to 500 PPI on a photo showed ${JSON.stringify(row)}, the step ${brought.step}.`,
+    );
     await page.evaluate(() =>
-      window.app.edit("Without the coarse photos", [
-        { type: "remove-object", id: "coarse-photo" },
-        { type: "remove-object", id: "coarse-other" },
+      window.app.edit("Without the photo", [
+        { type: "remove-object", id: "sharp-photo" },
       ]),
     );
   } finally {
     await client.close();
     server.close();
-    await app.evaluate(() => {
-      delete process.env.PROMPTLINE_UPSCALE_MODEL_URL;
-      delete process.env.PROMPTLINE_UPSCALE_MODEL_SHA256;
-    });
+    await useModel(NO_UPSCALE_MODEL);
   }
 }
 
