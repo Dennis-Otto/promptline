@@ -3739,7 +3739,7 @@ const DE: Record<MessageKey, string> = {
   "menu.series": "Serie mit Namen …",
   "menu.peelTabs": "Abziehlasche hinzufügen",
   "menu.fingerBox": "Box mit Fingerzinken …",
-  "menu.mechanism": "Scharnier, Riegel oder Schloss …",
+  "menu.mechanism": "Scharnier oder Schloss …",
   "menu.livingHinge": "Biegescharnier für eine Biegung …",
   "menu.stretch": "Strecken …",
   "menu.keepSlots": "Skalieren, Schlitze behalten …",

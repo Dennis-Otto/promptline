@@ -692,6 +692,32 @@ describe("a mechanism on the canvas", () => {
       },
     } as Document;
     assert.throws(() => mechanismRebuild(empty, "group-1", HINGE), RangeError);
+    // A group keeps only numbers that make a kit, added or changed.
+    assert.throws(
+      () =>
+        applyAll(sheet(), [
+          {
+            type: "add-group",
+            group: {
+              id: "group-1",
+              name: "Hinge 1",
+              mechanism: { ...HINGE, knuckles: 0 },
+            },
+          },
+        ]),
+      /The mechanism of the group group-1 is wrong/,
+    );
+    assert.throws(
+      () =>
+        applyAll(plain, [
+          {
+            type: "update-group",
+            id: "group-1",
+            patch: { mechanism: { ...LATCH, width: -1 } },
+          },
+        ]),
+      /The mechanism of the group group-1 is wrong/,
+    );
   });
 
   it("finds the mechanism whose every part, and nothing else, is selected", () => {

@@ -138,6 +138,10 @@ describe("the hinges and locks for the chat", () => {
       () => call("update_mechanism", { group: "Nothing" }),
       /no hinge, latch or lock Nothing/,
     );
+    assert.throws(
+      () => workspace().call("update_mechanism", { group: "Nothing" }),
+      /no hinge, latch or lock Nothing/,
+    );
     // A kit whose parts are all gone draws nothing again.
     const bare = workspace(
       applyAll(createDocument(), [
@@ -423,6 +427,12 @@ describe("assembling for the chat", () => {
     await assert.rejects(
       async () => workspace().call("assemble_parts", {}),
       /cuts no part/,
+    );
+    // A drawing without any group has no kit either.
+    await assert.rejects(
+      async () =>
+        workspace().call("assemble_parts", { on: [{ kit: "Hinge 1" }] }),
+      /no hinge, latch or lock Hinge 1/,
     );
     // Without a box or a kit and without a material: the thickness that the 3D view shows.
     const plain = workspace(

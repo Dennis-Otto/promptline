@@ -1639,6 +1639,11 @@ const lastChecks = new WeakMap<
   { readonly document: Document; readonly problems: readonly BuildProblem[] }
 >();
 
+/** The problems of a check as texts in English, which the agent reads. */
+function englishProblems(problems: readonly BuildProblem[]): string[] {
+  return problems.map((problem) => problemText(problem, textOf("en")));
+}
+
 /** The problems of a check that mean the model lacks what the user makes, as texts. */
 function lackingTexts(problems: readonly BuildProblem[]): string[] {
   return problems
@@ -7058,9 +7063,7 @@ export const TOOLS: readonly Tool[] = [
         assembled: built.assembled,
         file: built.file,
         refused: built.refused,
-        problems: built.problems.map((problem) =>
-          problemText(problem, textOf("en")),
-        ),
+        problems: englishProblems(built.problems),
       });
       return built.picture
         ? { image: built.picture, type: "image/jpeg", text }
@@ -7269,7 +7272,7 @@ export const TOOLS: readonly Tool[] = [
         tests: done.tests,
         wrong: done.wrong,
         joints: Object.keys(after.assembly?.joints ?? {}),
-        moves: moves.map((problem) => problemText(problem, textOf("en"))),
+        moves: englishProblems(moves),
         model: modelReport(model),
       };
       if (!solidcraft) {
