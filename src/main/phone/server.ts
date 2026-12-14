@@ -41,6 +41,7 @@ import {
   photoKey,
 } from "../../shared/phone.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
+import type { SolidModel } from "../../shared/solid/model.ts";
 import { pictureType } from "../chat-pictures.ts";
 import type { ReadGuide } from "../guide-pdf.ts";
 import type { PhoneCertificate } from "./certificate.ts";
@@ -59,6 +60,8 @@ export const ASSETS: Readonly<Record<string, string>> = {
   "/": "phone.html",
   "/phone.js": "phone.js",
   "/phone.css": "phone.css",
+  // The 3D view, which the page loads only when it opens: docs/phone.md.
+  "/model3d.js": "model3d.js",
   // What puts the page on the home screen of a phone, as an app of its own.
   "/manifest.webmanifest": "manifest.webmanifest",
   "/icon.svg": "icon.svg",
@@ -101,7 +104,7 @@ function cookieFor(key: string): string {
  */
 export function pageBuild(asset: (name: string) => Uint8Array | null): string {
   const hash = createHash("sha256");
-  for (const name of ["phone.html", "phone.js", "phone.css"]) {
+  for (const name of ["phone.html", "phone.js", "phone.css", "model3d.js"]) {
     hash.update(asset(name) ?? new Uint8Array());
     hash.update("\0");
   }
@@ -201,6 +204,8 @@ export interface PhoneOptions {
   readonly before: () => PhoneCanvas | null;
   /** The drawing as it looks lasered in its material, as a PNG; null where the window draws none. */
   readonly look: () => Promise<Uint8Array | null>;
+  /** The design as a 3D model, which the 3D view of the phone turns. */
+  readonly model: () => SolidModel;
   /** The X1's live video for the phones; none where there is no X1. */
   readonly live?: PhoneLive | undefined;
   /**
@@ -826,6 +831,22 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           "picture",
           url.searchParams.get("save"),
         );
+      // The design as a 3D model, for the 3D view of the phone: with its pictures it can
+      // be large, so it comes packed where the browser takes it, as they all do.
+      case "GET /api/model": {
+        const data = Buffer.from(JSON.stringify(options.model()));
+        const packed = /\bgzip\b/.test(
+          String(request.headers["accept-encoding"] ?? ""),
+        );
+        response
+          .writeHead(200, {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            ...(packed ? { "content-encoding": "gzip" } : {}),
+          })
+          .end(packed ? gzipSync(data) : data);
+        return;
+      }
       // An assembly guide of the chat step by step, its pictures and the outlines of its
       // parts, by the key of the link of its PDF.
       case "GET /api/guide":

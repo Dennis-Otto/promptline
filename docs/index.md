@@ -61,7 +61,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    The chat builds the parts as the piece they make, in SolidCraft as you watch: exactly as cut, as thick as the material, the engravings on their faces, hinges that turn. Promptline checks the model against the plates, shows it in the chat as pictures and GIFs, on the phone too, and takes changes made in 3D back into the plates ([3D in SolidCraft](mcp.md#3d-in-solidcraft)).
+    The chat builds the parts as the piece they make, in SolidCraft as you watch: exactly as cut, as thick as the material, the engravings on their faces, hinges that turn. Promptline checks the model against the plates, shows it in the chat as pictures and GIFs, on the phone too, and takes changes made in 3D back into the plates ([3D in SolidCraft](mcp.md#3d-in-solidcraft)). Or turn the model in Promptline itself, in the window and on the phone, without SolidCraft ([3D in Promptline](mcp.md#3d-in-promptline)).
 
 - :material-factory:{ .lg .middle } **Small production**
 

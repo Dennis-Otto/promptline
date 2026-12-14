@@ -588,6 +588,7 @@ import {
   problemText,
   unplacedParts,
 } from "../../shared/solid/check.ts";
+import { modelReport, solidModel } from "../../shared/solid/model.ts";
 import { moveProblems } from "../../shared/solid/moves.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
@@ -717,6 +718,12 @@ export interface Workspace {
   readonly offerFile?:
     | ((bytes: Uint8Array, name: string) => Promise<string>)
     | undefined;
+  /**
+   * Puts the 3D model in the chat to turn, with what it shows: an entry whose button
+   * opens Promptline's own 3D view, in the window and on the phone. Without it, the
+   * client shows none.
+   */
+  readonly offerModel?: ((title: string) => void) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /**
@@ -7003,6 +7010,38 @@ export const TOOLS: readonly Tool[] = [
             : {}),
         }),
       };
+    },
+  }),
+  tool({
+    name: "offer_3d_view",
+    title: "Offer the 3D model to turn",
+    description:
+      "Puts the design as a 3D model in the chat for the user to turn themselves, in the window and on the phone: an entry with a button that opens Promptline's own 3D view, which needs no SolidCraft. The model is the parts of list_parts where place_parts placed them, or all of them flat as on their plates while none is placed, each as thick as the material, its holes through it, with what is engraved, scored or printed on its faces as the plates show it, on its laser side and on its back where place_parts gave one. The user turns it with a drag or one finger, zooms with the wheel or two fingers, moves it with a right drag or two fingers, pulls the parts apart with a slider, moves each joint of set_joints with a slider of its own, and Reset View brings the view back; while it stays open, it follows the design as it changes. Offer it once the parts are placed or built, after you changed how they go together, and whenever the user asks to look at the model themselves, to turn it or to take it apart; show_3d makes pictures and animations of SolidCraft instead. The title says what it shows, in the user's language. Returns what the user sees: how many parts, whether they are assembled or lie flat, the size of the model in mm along x, y and z, the thickness and whether the material says it, each face with marks and which way it faces, and the joints with how far each moves and the parts that it moves.",
+    input: {
+      title: z
+        .string()
+        .min(1)
+        .max(MAX_VIEW_TITLE)
+        .describe("What the model shows, in the user's language"),
+    },
+    readOnly: true,
+    run: (workspace, { title }) => {
+      if (!workspace.offerModel) {
+        throw new DocumentError(
+          "This client shows no 3D view: the window of Promptline and its phone do.",
+        );
+      }
+      const model = solidModel(
+        workspace.history.document,
+        libraryOf(workspace),
+      );
+      if (model.parts.length === 0) {
+        throw new DocumentError(
+          "The laser cuts no part out of the design yet: a part is a closed outline on a shown layer that cuts, as list_parts lists them.",
+        );
+      }
+      workspace.offerModel(title);
+      return { offered: title, ...modelReport(model) };
     },
   }),
   tool({
