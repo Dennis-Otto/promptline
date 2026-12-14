@@ -415,9 +415,15 @@ const EN = {
   "chat.turnSteps": "Steps of the agent: {count}",
   "chat.keep": "Keep",
   "chat.before": "Before",
-  "chat.beforeHint": "Hold to see the drawing as it was before the turn",
+  "chat.beforeHint": "Hold to see the drawing as it was before this answer",
   "chat.discard": "Undo them",
-  "chat.discarded": "Steps taken back: {count}",
+  "chat.undoAnswer": "Undo This Answer's Changes",
+  "chat.answerUndone": "Changes taken back",
+  "chat.redoAnswer": "Bring Them Back",
+  "chat.undoLaterTitle": "Undo the later changes too?",
+  "chat.undoLater":
+    "Steps after this answer: {count}. They go back with it, in one step; Bring Them Back brings everything back.",
+  "chat.undoLaterButton": "Undo All",
   "chat.retry": "Send again",
   "chat.stalled": "No answer for {seconds} s.",
   "chat.stallRetry": "Try again",
@@ -971,6 +977,7 @@ const EN = {
   "phone.away":
     "Promptline on the computer can't be reached. Once it runs there again, this page connects by itself.",
   "phone.awayRetry": "Try Again",
+  "phone.older": "Load Older Messages",
   "phone.chooseFailed": "The picture couldn't be chosen. Try it in the window.",
   "phone.replies": "Answers to send",
   "phone.noteDone": "Promptline is done",
@@ -3205,9 +3212,16 @@ const DE: Record<MessageKey, string> = {
   "chat.turnSteps": "Schritte des Agenten: {count}",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
-  "chat.beforeHint": "Gedrückt halten, um die Zeichnung vor dem Zug zu sehen",
+  "chat.beforeHint":
+    "Gedrückt halten, um die Zeichnung vor dieser Antwort zu sehen",
   "chat.discard": "Verwerfen",
-  "chat.discarded": "Zurückgenommene Schritte: {count}",
+  "chat.undoAnswer": "Änderungen dieser Antwort zurücknehmen",
+  "chat.answerUndone": "Änderungen zurückgenommen",
+  "chat.redoAnswer": "Wiederherstellen",
+  "chat.undoLaterTitle": "Auch die späteren Änderungen zurücknehmen?",
+  "chat.undoLater":
+    "Weitere Schritte nach dieser Antwort: {count}. Sie gehen mit ihr zurück, in einem Schritt; „Wiederherstellen“ bringt alles zurück.",
+  "chat.undoLaterButton": "Alles zurücknehmen",
   "chat.retry": "Erneut senden",
   "chat.stalled": "Keine Antwort seit {seconds} s.",
   "chat.stallRetry": "Erneut versuchen",
@@ -3762,6 +3776,7 @@ const DE: Record<MessageKey, string> = {
   "phone.away":
     "Promptline auf dem Computer ist nicht erreichbar. Sobald es dort wieder läuft, verbindet sich diese Seite von selbst.",
   "phone.awayRetry": "Erneut versuchen",
+  "phone.older": "Ältere Nachrichten laden",
   "phone.chooseFailed":
     "Das Bild ließ sich nicht wählen. Versuch es im Fenster.",
   "phone.replies": "Antworten zum Senden",

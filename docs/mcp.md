@@ -307,7 +307,18 @@ The model also turns in Promptline itself, without SolidCraft: in the window and
 
 [Decision 0449](decisions/0449-promptline-turns-the-model-in-3d-itself-with-three-js.md) says why.
 
+### Taking an answer back
+
+Under each answer of the agent that changed the drawing, a row says how many steps it made, such as *Steps of the agent: 3*, with two buttons:
+
+- **Before**, held down, shows the drawing as it was before the answer, and lets go of it after.
+- **Undo This Answer's Changes** takes back all the steps of the answer in one step, which the canvas follows at once. The row then says *Changes taken back*, and **Bring Them Back** brings them back as one step. Undo and redo take that step like any other.
+
+The row stays under every answer whose steps the history still holds, also under older ones. Steps that came after an answer, by you or by a later answer, can't stay without it: Promptline asks first, *Undo the later changes too?*, and **Undo All** takes the answer and everything after it back in one step, which **Bring Them Back** brings back as a whole. In a project opened again, the row only says how many steps the answer made, as the history starts anew with the file. The phone shows the same row ([Promptline on the phone](phone.md)).
+
 ### Searching the chat and its pictures
+
+A long chat opens fast, also one of thousands of entries with hundreds of pictures: the window draws its newest part first and the older parts as you scroll up, while the message you read stays where it is. The search and **Pictures and PDFs** cover the whole chat all the same, and a place or a picture further back draws its part of the chat and shows there.
 
 Over a chat with messages, a field searches it, as **Ctrl+F** (**Cmd+F** on macOS) does from anywhere in the window, a field included. The words are found as typed, without regard to case, in the messages, the answers, the thoughts shown and the titles of the slideshows, not on their buttons. Each place is marked, the one shown now stronger, from the newest, and the field says which of how many it is: *3 of 7*. **Enter** and the arrow up go to the one before, **Shift+Enter** and the arrow down to the one after, round at the ends, as do the two arrows beside the field. **Escape** empties the field. Where the chat changes, as the agent answers, the search goes on in the chat as it is now.
 

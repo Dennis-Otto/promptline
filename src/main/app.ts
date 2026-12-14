@@ -1106,6 +1106,19 @@ export function startApp(
         window.webContents.send("nest-progress", look);
       }
     };
+    // Where the steps of each answer stand, for the rows of the chat of each window:
+    // sent where it changed since the windows heard it last.
+    let turnsShown = "{}";
+    const showTurns = () => {
+      const turns = history.turns();
+      const shown = JSON.stringify(turns);
+      if (shown !== turnsShown) {
+        turnsShown = shown;
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("turns-changed", turns);
+        }
+      }
+    };
     // The photo of the bed that the drawing of the tab shown had, by when it was taken.
     let photoSeen: { tab?: number | undefined; taken?: string | undefined } =
       {};
@@ -1139,6 +1152,9 @@ export function startApp(
           window.setRepresentedFilename(project.file ?? "");
         }
       }
+      // The rows of the answers after the drawing, which the page waits for first: a
+      // message before it would hold it back behind the answer to the page's step.
+      showTurns();
       // A project opened or saved goes to the top of Open Recent.
       if (project?.file && project.file !== recent[0]) {
         remember(withRecent(recent, project.file, platform));
@@ -1921,10 +1937,33 @@ export function startApp(
           },
         ];
       });
-    // The steps of the last turn of the agent and its client, which the window or a
-    // phone keeps or takes back; none once the chat goes on, or goes with its tab.
-    let openTurn: { count: number; client: "Claude Code" | "Codex" } | null =
-      null;
+    // Counts the chats that took the place of the one before, as of another tab: a
+    // phone loads older entries only of the chat that it shows.
+    let chatEpoch = 0;
+    // The last answer of the agent that changed the drawing, by its id, with its steps,
+    // which a phone keeps or takes back from its bar; none once the chat goes on, or
+    // goes with its tab.
+    let openTurn: { turn: string; count: number } | null = null;
+    // The answers of the chat, each by an id of its own, which marks its steps.
+    let answers = 0;
+    // The steps of an answer taken back as one step: with the steps that came after its
+    // first only where the user said so, else how many those are.
+    const undoAnswer = (turn: string, all: boolean) => {
+      const state = history.turns()[turn];
+      const later = state?.done ? state.later : 0;
+      if (later > 0 && !all) {
+        return { undone: 0, later };
+      }
+      const undone = history.undoTurn(turn);
+      // The bar of the phone closes once the steps of its answer are gone.
+      if (openTurn && history.turns()[openTurn.turn]?.done !== true) {
+        openTurn = null;
+      }
+      if (undone > 0) {
+        changed(history.document);
+      }
+      return { undone, later: 0 };
+    };
     // The keys of the problems that the check gave the agent back in this chat, which
     // it never gives again.
     const told = new Set<string>();
@@ -1936,6 +1975,7 @@ export function startApp(
         // The files of a chat of before with the time when each was made, which
         // tells the newest guide of a name from the others.
         chatLog = datedDownloads(log, fileMade);
+        chatEpoch += 1;
         // Its pictures and guides stay files of the chat, which the agent places or
         // puts in a guide again and the user downloads, after a start of the app too.
         for (const file of chatFiles(log)) {
@@ -2620,10 +2660,16 @@ export function startApp(
           .filter(
             (step) =>
               step.author.kind === "agent" && step.author.client === client,
-          ).length;
-        if (made > 0) {
-          openTurn = { count: made, client };
-          event.sender.send("chat-event", { type: "changes", count: made });
+          );
+        if (made.length > 0) {
+          // The steps of the answer, marked by its id, which the chat keeps with it and
+          // takes back as one.
+          answers += 1;
+          const id = `turn-${Date.now().toString(36)}-${answers}`;
+          history.markTurn(id, made);
+          openTurn = { turn: id, count: made.length };
+          showTurns();
+          emit({ type: "changes", turn: id, count: made.length });
         }
         // A session that the agent no longer has, such as one of a file from another
         // computer, isn't asked for again: the next message starts a new one.
@@ -2865,33 +2911,26 @@ export function startApp(
       }
       return historyList(history);
     });
-    // Undo and redo take the newest step, whoever made it, by hand or an agent.
-    // The drawing before the steps of the turn of the agent, for a look at what it changed.
-    // The client of a turn: that of the last turn, else that of the chat now.
-    const turnClient = () =>
-      openTurn?.client ??
-      (settings.chatAgent === "codex" ? "Codex" : "Claude Code");
-    ipcMain.handle("turn-before", (_event, count: unknown) =>
-      Number.isInteger(count) && (count as number) > 0
-        ? history.beforeAgent(count as number, turnClient())
-        : history.document,
+    // The drawing as taking back the steps of an answer would leave it, for a look at
+    // what it changed.
+    ipcMain.handle("turn-before", (_event, turn: unknown) =>
+      typeof turn === "string" ? history.beforeTurn(turn) : history.document,
     );
-    // The steps of the turn of the agent in the chat, taken back as long as they are its.
-    ipcMain.handle("undo-turn", (_event, count: unknown) => {
-      if (!(Number.isInteger(count) && (count as number) > 0)) {
-        return 0;
-      }
-      const undone = history.undoAgent(count as number, turnClient());
-      openTurn = null;
-      if (undone > 0) {
+    // The steps of an answer of the agent taken back as one step, which redo brings
+    // back as one; with the steps that came after it only where the user said so.
+    ipcMain.handle("undo-turn", (_event, turn: unknown, all: unknown) =>
+      typeof turn === "string"
+        ? undoAnswer(turn, all === true)
+        : { undone: 0, later: 0 },
+    );
+    ipcMain.handle("redo-turn", (_event, turn: unknown) => {
+      const redone = typeof turn === "string" && history.redoTurn(turn);
+      if (redone) {
         changed(history.document);
       }
-      return undone;
+      return redone;
     });
-    // The steps kept in the window: the phone has none to decide on any more.
-    ipcMain.handle("turn-keep", () => {
-      openTurn = null;
-    });
+    // Undo and redo take the newest step, whoever made it, by hand or an agent.
     const step = (command: "undo" | "redo") => {
       const label = history[command]();
       if (label !== null) {
@@ -2948,7 +2987,12 @@ export function startApp(
         document: () => looking ?? history.document,
         // The photo of the bed as the toggle of the window's status bar shows it.
         photoShown: () => settings.bedPhotoShown,
-        chat: () => ({ log: chatLog, working: turn !== null, waiting }),
+        chat: () => ({
+          log: chatLog,
+          working: turn !== null,
+          waiting,
+          epoch: chatEpoch,
+        }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
         picture: (key, small) => shownPictures.get(key, chatLog, small),
@@ -2973,7 +3017,8 @@ export function startApp(
         redo: () => step("redo"),
         live: phoneLive ?? undefined,
         extras: () => ({
-          turn: openTurn ? { count: openTurn.count } : null,
+          turn: openTurn,
+          turns: history.turns(),
           laser: laser?.status().paired ?? false,
           live: live ? phoneLiveState(live, phoneAsked) : null,
           tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
@@ -3071,27 +3116,28 @@ export function startApp(
               ? { ok: true }
               : { ok: false, message: text("phone.tabRefused") };
           }
-          // The steps of the last turn, kept or taken back from the phone: the
-          // window shows it in its chat as if it was clicked there.
-          const open = openTurn;
-          if (!open) {
-            return { ok: false };
+          // The steps of an answer taken back from the phone as one, or brought
+          // back: the window's chat follows the history.
+          if (action.type === "undo-answer") {
+            const { undone, later } = undoAnswer(action.turn, action.all);
+            return undone > 0 ? { ok: true } : { ok: false, later };
           }
-          openTurn = null;
-          let undone: number | null = null;
-          if (action.type === "discard") {
-            undone = history.undoAgent(open.count, open.client);
-            if (undone > 0) {
+          if (action.type === "redo-answer") {
+            const redone = history.redoTurn(action.turn);
+            if (redone) {
               changed(history.document);
             }
+            return { ok: redone };
           }
-          toWindows("turn-closed", { undone });
-          return { ok: true };
+          // The bar of the last answer closed: its steps stay.
+          const open = openTurn;
+          openTurn = null;
+          return { ok: open !== null };
         },
         before: () =>
           openTurn
             ? phoneCanvas(
-                history.beforeAgent(openTurn.count, openTurn.client),
+                history.beforeTurn(openTurn.turn),
                 settings.bedPhotoShown,
               )
             : null,

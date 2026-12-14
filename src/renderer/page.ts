@@ -45,7 +45,7 @@ import type {
   CompareAnswer,
   CompareRequest,
 } from "../shared/document/compare.ts";
-import type { HistoryList } from "../shared/document/history.ts";
+import type { HistoryList, TurnState } from "../shared/document/history.ts";
 import type { LibraryView } from "../shared/document/material-library.ts";
 import type { Material } from "../shared/document/materials.ts";
 import type { DepthMethod, Document } from "../shared/document/model.ts";
@@ -194,14 +194,23 @@ export interface AppApi {
     references?: readonly ObjectReference[],
     choice?: ChosenSlide,
   ): Promise<readonly string[] | undefined>;
-  /** The drawing before the steps of the turn of the agent, which nothing takes back. */
-  turnBefore(count: number): Promise<Document>;
-  /** Takes back the steps of the turn of the agent, as many as it made; how many it did. */
-  undoTurn(count: number): Promise<number>;
-  /** Keeps the steps of the turn of the agent, which a phone then has no more to decide on. */
-  turnKeep(): Promise<void>;
-  /** Calls the listener as a phone keeps the steps of the turn, or takes them back: how many, null for kept. */
-  onTurnClosed(listener: (closed: { undone: number | null }) => void): void;
+  /** The drawing as taking back the steps of an answer would leave it, which nothing takes back. */
+  turnBefore(turn: string): Promise<Document>;
+  /**
+   * Takes back the steps of an answer of the agent as one step, with those after it
+   * only where `all` says so: how many steps went, and how many came after it, which
+   * held it back where `all` doesn't say so.
+   */
+  undoTurn(
+    turn: string,
+    all: boolean,
+  ): Promise<{ readonly undone: number; readonly later: number }>;
+  /** Brings back the steps of an answer taken back, where redo would next; whether it did. */
+  redoTurn(turn: string): Promise<boolean>;
+  /** Calls the listener with where the steps of each answer stand in the history, as they change. */
+  onTurnsChanged(
+    listener: (turns: Readonly<Record<string, TurnState>>) => void,
+  ): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
   /** Ends the try of the turn that hangs, which then sends its message once more. */
@@ -555,7 +564,8 @@ export type FileCommand =
 
 /** What the chat shows of a turn of an agent, as the main process sends it. */
 export type ChatEvent =
-  | { readonly type: "changes"; readonly count: number }
+  /** The steps that an answer made, by its id, which the chat takes back as one. */
+  | { readonly type: "changes"; readonly turn: string; readonly count: number }
   | { readonly type: "session"; readonly id: string }
   /** A whole message of the agent, and the answers that it offers to send next. */
   | {
@@ -891,8 +901,9 @@ export function chatEventHtml(
     case "steered":
       return userMessageHtml(event.prompt, event.chips, text, true);
     case "changes":
-      // The steps of the turn, which the user keeps or takes back at once.
-      return `<li class="turn-row" data-count="${event.count}"><span>${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><button type="button" class="before" title="${escapeHtml(text("chat.beforeHint"))}">${escapeHtml(text("chat.before"))}</button><button type="button" class="keep">${escapeHtml(text("chat.keep"))}</button><button type="button" class="discard">${escapeHtml(text("chat.discard"))}</button></li>`;
+      // The steps of the answer, which the chat takes back as one while the history
+      // has them: what it offers follows the history (turnStateHtml).
+      return `<li class="turn-row" data-turn="${escapeHtml(event.turn)}" data-count="${event.count}"><span class="turn-text">${escapeHtml(text("chat.turnSteps", { count: event.count }))}</span><span class="turn-state"></span></li>`;
     case "done":
       return event.ok
         ? null
@@ -918,6 +929,32 @@ export function chatEventHtml(
     default:
       return null;
   }
+}
+
+/**
+ * What the row of an answer's steps offers, as the history has them (TurnState): while
+ * they are done, Before, where the window holds it, and the button that takes them back
+ * as one; once taken back, that they are, and the button that brings them back while
+ * redo would; nothing where the history has them no more.
+ */
+export function turnStateHtml(
+  state: TurnState | undefined,
+  text: Text = ENGLISH,
+  before = true,
+): string {
+  if (!state) {
+    return "";
+  }
+  if (state.done) {
+    const hold = before
+      ? `<button type="button" class="before" title="${escapeHtml(text("chat.beforeHint"))}">${escapeHtml(text("chat.before"))}</button>`
+      : "";
+    return `${hold}<button type="button" class="undo-answer">${escapeHtml(text("chat.undoAnswer"))}</button>`;
+  }
+  const again = state.next
+    ? `<button type="button" class="redo-answer">${escapeHtml(text("chat.redoAnswer"))}</button>`
+    : "";
+  return `<span class="turn-undone">${escapeHtml(text("chat.answerUndone"))}</span>${again}`;
 }
 
 /**
@@ -963,51 +1000,71 @@ export function toolRowHtml(
 }
 
 /**
- * The whole chat of a project as HTML in one piece, as the window shows it from its
- * start: each tool in one row with how it ended, as its result marked it while the
- * agent worked. The window sets it at once, so that a long chat shows without the
- * page laying it out again after each message.
+ * What the row of an entry of the chat takes from the whole of it: how each tool
+ * ended, as the last of its results marked it while the agent worked, and the places
+ * of the entries that draw the row of a tool, the first of each id.
+ */
+export interface ChatContext {
+  readonly ended: ReadonlyMap<string, boolean>;
+  readonly tools: ReadonlySet<number>;
+}
+
+/** The context of the rows of a chat, read once for all of them. */
+export function chatContext(entries: readonly ChatEntry[]): ChatContext {
+  const ended = new Map<string, boolean>();
+  const tools = new Set<number>();
+  const seen = new Set<string>();
+  entries.forEach((entry, at) => {
+    if (entry.type === "tool-result") {
+      ended.set(entry.id, entry.ok);
+    } else if (entry.type === "tool" && !seen.has(entry.id)) {
+      seen.add(entry.id);
+      tools.add(at);
+    }
+  });
+  return { ended, tools };
+}
+
+/** The row of the entry at a place of the chat, as HTML; empty for one that draws none. */
+export function chatEntryHtml(
+  entries: readonly ChatEntry[],
+  at: number,
+  context: ChatContext,
+  text: Text = ENGLISH,
+): string {
+  const entry = entries[at] as ChatEntry;
+  switch (entry.type) {
+    case "user":
+      return userMessageHtml(entry.prompt, entry.chips, text, entry.steered);
+    case "tool":
+      return context.tools.has(at)
+        ? toolRowHtml(
+            entry.id,
+            entry.name,
+            context.ended.get(entry.id),
+            text,
+            entry.input,
+          )
+        : "";
+    case "tool-result":
+      return "";
+    default:
+      return chatEventHtml(entry, text) ?? "";
+  }
+}
+
+/**
+ * The whole chat of a project as HTML in one piece: each tool in one row with how it
+ * ended, as its result marked it while the agent worked. The window draws a long chat
+ * from its newest end instead, in blocks (chat-rows.ts).
  */
 export function chatLogHtml(
   entries: readonly ChatEntry[],
   text: Text = ENGLISH,
 ): string {
-  // As each result marked the row of its tool while the agent worked, the last one.
-  const ended = new Map<string, boolean>();
-  for (const entry of entries) {
-    if (entry.type === "tool-result") {
-      ended.set(entry.id, entry.ok);
-    }
-  }
-  const rows = new Set<string>();
+  const context = chatContext(entries);
   return entries
-    .map((entry) => {
-      switch (entry.type) {
-        case "user":
-          return userMessageHtml(
-            entry.prompt,
-            entry.chips,
-            text,
-            entry.steered,
-          );
-        case "tool":
-          if (rows.has(entry.id)) {
-            return "";
-          }
-          rows.add(entry.id);
-          return toolRowHtml(
-            entry.id,
-            entry.name,
-            ended.get(entry.id),
-            text,
-            entry.input,
-          );
-        case "tool-result":
-          return "";
-        default:
-          return chatEventHtml(entry, text) ?? "";
-      }
-    })
+    .map((_, at) => chatEntryHtml(entries, at, context, text))
     .join("");
 }
 
