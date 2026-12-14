@@ -69,6 +69,7 @@ import {
   photoKey,
   shrunk,
 } from "../src/shared/phone.ts";
+import { solidModel } from "../src/shared/solid/model.ts";
 
 import {
   call,
@@ -722,6 +723,42 @@ describe("the server of the phone", () => {
     }
   });
 
+  it("gives the design as a 3D model, packed where the browser takes it", async () => {
+    const { running, pair } = await served();
+    try {
+      assert.equal((await call(running.port, "GET", "/api/model")).status, 401);
+      const cookie = await pair();
+      const plain = await call(running.port, "GET", "/api/model", {
+        headers: { cookie },
+      });
+      assert.equal(plain.status, 200);
+      assert.equal(plain.headers["content-type"], "application/json");
+      assert.equal(plain.headers["cache-control"], "no-store");
+      assert.equal(plain.headers["content-encoding"], undefined);
+      const model = JSON.parse(plain.body.toString()) as {
+        parts: unknown[];
+        assembled: boolean;
+      };
+      assert.deepEqual(model.parts, []);
+      assert.equal(model.assembled, false);
+      const packed = await call(running.port, "GET", "/api/model", {
+        headers: { cookie, "accept-encoding": "gzip, deflate, br" },
+      });
+      assert.equal(packed.headers["content-encoding"], "gzip");
+      assert.deepEqual(
+        JSON.parse(gunzipSync(packed.body).toString()),
+        JSON.parse(plain.body.toString()),
+      );
+      // The 3D view's own script, which the page loads only when it opens.
+      assert.equal(
+        (await call(running.port, "GET", "/model3d.js")).body.toString(),
+        "<!-- model3d.js -->",
+      );
+    } finally {
+      await running.close();
+    }
+  });
+
   it("answers only a Host that is an address, and a phone only once it is paired", async () => {
     const { running, phones, asked } = await served();
     try {
@@ -1084,6 +1121,7 @@ describe("the control of the phone", () => {
     act: () => ({ ok: false }),
     before: () => null,
     look: async () => null,
+    model: () => solidModel(startDocument(), []),
   };
 
   it("starts the server as the user turns it on, and ends it as they turn it off", async () => {

@@ -944,6 +944,145 @@ body[data-paired="false"] .tabs {
 .message.views .chat-picture img {
   height: auto;
 }
+/* The 3D model offered in the chat, and the button under each view of it, which opens
+   it to turn with the fingers. */
+.message.model3d-entry {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  width: min(100%, 480px);
+}
+.model3d-open {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+}
+/* The 3D view over the page: one finger turns the model, two zoom and move it; under it
+   the sliders that take it apart and move its joints, and Reset View. */
+.model3d-sheet {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+.model3d-sheet::backdrop {
+  background: var(--bg);
+}
+.model3d-sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+.model3d-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 8px 0 16px;
+}
+.model3d-title {
+  overflow: hidden;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model3d-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--agent);
+}
+.model3d-sheet button.model3d-close svg {
+  width: 22px;
+  height: 22px;
+}
+.model3d-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.model3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.model3d-controls {
+  display: grid;
+  gap: 8px;
+  padding: 10px 16px 14px;
+}
+.model3d-note,
+.model3d-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.model3d-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.model3d-slider {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+.model3d-sheet .model3d-slider span {
+  min-width: 6em;
+}
+.model3d-slider input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.model3d-slider output {
+  min-width: 3.6em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.model3d-reset {
+  height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--agent);
+  font-size: 15px;
+}
 /* An animation plays on a canvas in the place of its picture, at the tempo of the bar
    under it: Play or Pause, the slider from ¼× to 4×, and the tempo it plays at. */
 .chat-picture .gif-frame {

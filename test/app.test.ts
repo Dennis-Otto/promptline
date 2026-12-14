@@ -2442,6 +2442,21 @@ describe("the chat of the app", () => {
     );
     assert.equal(await call("chat-picture", "/elsewhere/a.png"), null);
     assert.equal(await call("chat-picture", 3), null);
+    // The design as a 3D model for its sheet, and the offer of it in the chat.
+    const model = (await call("model3d")) as { parts: unknown[] };
+    assert.ok(Array.isArray(model.parts));
+    options?.offerModel?.("The box");
+    assert.deepEqual(fake.sent.at(-1), [
+      "chat-event",
+      { type: "model", title: "The box" },
+    ]);
+    const withModel = (await call("chat-log")) as {
+      entries: { type: string; title?: string }[];
+    };
+    assert.deepEqual(withModel.entries.at(-1), {
+      type: "model",
+      title: "The box",
+    });
   });
 
   it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
@@ -5358,6 +5373,12 @@ describe("the phone in the home network", () => {
       assert.equal(
         (await ask(port, "GET", "/api/photo?key=none", { cookie })).status,
         404,
+      );
+      // The design as a 3D model, for the 3D view of the phone.
+      const model = await ask(port, "GET", "/api/model", { cookie });
+      assert.equal(model.status, 200);
+      assert.ok(
+        Array.isArray(((await model.json()) as { parts: unknown[] }).parts),
       );
       // A guide that the chat offers comes to the phone by its link, even without the
       // cookie; once its file is gone, no more.

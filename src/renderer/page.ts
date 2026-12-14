@@ -16,6 +16,7 @@ import {
   Palette,
   Paperclip,
   Pencil,
+  Rotate3d,
   X,
 } from "lucide";
 import type { CutterCalls } from "../main/c1/ipc.ts";
@@ -82,6 +83,7 @@ import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
+import type { SolidModel } from "../shared/solid/model.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -348,6 +350,8 @@ export interface AppApi {
   materials(): Promise<LibraryView>;
   /** Builds the design of the tab that shows in 3D in SolidCraft's window. */
   solidcraft(): Promise<SolidcraftBuilt>;
+  /** The design of the tab that shows as a 3D model, for the 3D view of the window. */
+  model3d(): Promise<SolidModel>;
   /** Keeps a material in place of the one of its id; the library after, or why not. */
   saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
   /**
@@ -617,6 +621,8 @@ export type ChatEvent =
       readonly title: string;
       readonly pictures: readonly SlideShown[];
     }
+  /** The 3D model offered to turn, with what it shows. */
+  | { readonly type: "model"; readonly title: string }
   /** A picture chosen in the chat. */
   | { readonly type: "picture"; readonly src: string }
   /** A file that the chat offers to download, such as an assembly guide as a PDF. */
@@ -901,6 +907,8 @@ export function chatEventHtml(
       return `<li class="message note">${escapeHtml(event.text)}</li>`;
     case "views":
       return viewsHtml(event.title, event.pictures, text);
+    case "model":
+      return modelEntryHtml(event.title, text);
     case "picture":
       return `<li class="message picture"><img src="${escapeHtml(event.src)}" alt="${escapeHtml(text("chat.chosenPicture"))}"><button type="button" class="picture-download" aria-label="${escapeHtml(text("chat.download"))}" title="${escapeHtml(text("chat.download"))}">${iconOfSize(Download, 14)}</button></li>`;
     case "download":
@@ -926,7 +934,20 @@ export function viewsHtml(
       (picture, at) =>
         `<img class="view" src="${escapeHtml(slideSource(picture))}" data-path="${escapeHtml(picture.path)}"${picture.url ? " data-whole" : ""} alt="${escapeHtml(text("chat.view", { number: at + 1, title }))}" tabindex="0">`,
     )
-    .join("")}</li>`;
+    .join("")}${modelButtonHtml(title, text)}</li>`;
+}
+
+/**
+ * The button that opens the 3D model to turn in Promptline's own 3D view, as the chat
+ * offers it and under each view of the model, in the window and on the phone.
+ */
+export function modelButtonHtml(title: string, text: Text = ENGLISH): string {
+  return `<button type="button" class="model3d-open" data-title="${escapeHtml(title)}">${iconOfSize(Rotate3d, 16)}<span>${escapeHtml(text("model3d.open"))}</span></button>`;
+}
+
+/** The 3D model offered in the chat to turn: what it shows, and the button that opens it. */
+export function modelEntryHtml(title: string, text: Text = ENGLISH): string {
+  return `<li class="message model3d-entry"><p class="views-title">${escapeHtml(title)}</p>${modelButtonHtml(title, text)}</li>`;
 }
 
 /** The row of a tool that the agent called, with how it ended once it did. */

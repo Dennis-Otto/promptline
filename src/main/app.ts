@@ -99,6 +99,7 @@ import {
   sketchNoteOf,
   withSketches,
 } from "../shared/sketch.ts";
+import { solidModel } from "../shared/solid/model.ts";
 import { pageView } from "./agent-view.ts";
 import {
   autoModel,
@@ -1806,6 +1807,14 @@ export function startApp(
         }
         return files ? files.length : null;
       },
+      // The 3D model in the chat of each window and of the phone, which the user turns.
+      offerModel: (title) => {
+        const event = { type: "model", title } as const;
+        chatLog = logged(chatLog, event);
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", event);
+        }
+      },
       offerGuide: guideInChat,
       // The guides of the chat for edit_assembly_guide, read as the chat's files are.
       guides: {
@@ -2009,6 +2018,10 @@ export function startApp(
     // A PDF of the chat, such as a guide, opened in the program of the system.
     ipcMain.handle("chat-open", (_event, file: unknown) =>
       openChatFile(electron, file, attached.read),
+    );
+    // The design as a 3D model, which the 3D view of the window turns: docs/mcp.md.
+    ipcMain.handle("model3d", () =>
+      solidModel(history.document, materials.list()),
     );
     // A picture of the chat whole, for the sheet of its pictures, which has it small;
     // only one that the chat holds, else none.
@@ -3088,6 +3101,8 @@ export function startApp(
           const picture = await askPicture(document, lookDpi(document), true);
           return picture instanceof Uint8Array ? picture : null;
         },
+        // The design as a 3D model, as the window's 3D view takes it.
+        model: () => solidModel(history.document, materials.list()),
       },
       () => toWindows("phone-changed"),
     );

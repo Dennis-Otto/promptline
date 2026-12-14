@@ -233,6 +233,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:devices": DEVICES,
   "command:materials": MATERIALS,
   "command:solidcraft": SOLIDCRAFT,
+  // The 3D view of Promptline: the agent offers it in the chat, and reports what it shows.
+  "command:model3d": ["offer_3d_view"],
   "command:prepare-order": ORDER,
   "command:undo": ["undo"],
   "command:redo": ["redo"],
@@ -467,6 +469,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   ),
   ...same(["sheet:palette", "sheet:shortcuts"], "window"),
   "sheet:phone-sheet": "hand",
+  "sheet:model-sheet": ["offer_3d_view"],
   "sheet:code-sheet": ["add_code"],
   "sheet:stamp-sheet": ["make_stamp"],
   "sheet:region-sheet": ["change_picture_region"],
@@ -701,6 +704,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "click:data-feature": ["select_objects"],
   "click:data-checkpoint": ["restore_checkpoint"],
   "click:data-step": ["undo", "redo"],
+  // Reset View of the 3D view turns the camera back and changes nothing of the drawing.
+  "click:data-reset": "window",
   // The controls that the page lists one by one under page: and command:.
   ...same(
     [

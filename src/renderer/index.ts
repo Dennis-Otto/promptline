@@ -651,6 +651,8 @@ import {
   type MenuCommand,
   type MenuState,
 } from "./menu.ts";
+import { WINDOW_PIXELS } from "./model3d/controls.ts";
+import type { ModelView } from "./model3d/index.ts";
 import {
   MAX_ORDER_FILE,
   orderFileText,
@@ -5260,6 +5262,73 @@ function openView(event: Event) {
 }
 messages.addEventListener("click", openView);
 messages.addEventListener("keydown", openView);
+// The 3D model to turn, from its entry in the chat, the button under a view or the
+// command: docs/mcp.md. Its code comes as a chunk of its own the first time it opens,
+// and the view follows the design while it stays open.
+const modelSheet = document.querySelector("#model-sheet") as HTMLDialogElement;
+const modelStage = modelSheet.querySelector(".model3d-stage") as HTMLElement;
+const modelControls = modelSheet.querySelector(
+  ".model3d-controls",
+) as HTMLElement;
+let modelView: ModelView | null = null;
+/** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
+let modelOpening = 0;
+let modelTimer: ReturnType<typeof setTimeout> | undefined;
+async function openModelSheet(title: string) {
+  modelOpening += 1;
+  const mine = modelOpening;
+  (modelSheet.querySelector("#model-title") as HTMLElement).textContent =
+    title || text("model3d.title");
+  modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.loading"))}</p>`;
+  if (!modelSheet.open) {
+    modelSheet.showModal();
+  }
+  try {
+    const [viewer, model] = await Promise.all([
+      import("./model3d/index.ts"),
+      window.app.model3d(),
+    ]);
+    if (mine !== modelOpening || !modelSheet.open) {
+      return;
+    }
+    modelView?.dispose();
+    modelView = viewer.mountModel(modelStage, modelControls, model, {
+      text,
+      locale,
+      touch: false,
+      most: WINDOW_PIXELS,
+    });
+  } catch (error) {
+    if (mine === modelOpening) {
+      modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.failed", { reason: error instanceof Error ? error.message : String(error) }))}</p>`;
+    }
+  }
+}
+modelSheet.addEventListener("close", () => {
+  modelOpening += 1;
+  clearTimeout(modelTimer);
+  modelView?.dispose();
+  modelView = null;
+  modelStage.replaceChildren();
+});
+messages.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    ".model3d-open",
+  );
+  if (button) {
+    void openModelSheet(button.dataset.title ?? "");
+  }
+});
+// The view follows the design as the user or the agent changes it, once it settles.
+window.app.onDocumentChanged(() => {
+  if (!modelView) {
+    return;
+  }
+  clearTimeout(modelTimer);
+  modelTimer = setTimeout(() => {
+    void window.app.model3d().then((model) => modelView?.update(model));
+  }, 150);
+});
 /**
  * The views of the 3D model in the chat whole, as their files are: the chat keeps a small
  * still of each, where an animation moves.
@@ -8237,6 +8306,9 @@ async function run(command: MenuCommand) {
       return;
     case "solidcraft":
       void buildInSolidcraft();
+      return;
+    case "model3d":
+      void openModelSheet("");
       return;
     case "finger-box":
       openBoxSheet();
