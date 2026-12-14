@@ -21,7 +21,7 @@ import {
   platesOf,
 } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
-import { plateObjects } from "../document/plates.ts";
+import { plateObjects } from "../document/plate-of.ts";
 import type { Bounds } from "../document/region.ts";
 import { elementOf, gradientElement, svgNumber } from "../document/svg.ts";
 import type { SolidPart } from "./parts.ts";

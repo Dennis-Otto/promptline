@@ -1,7 +1,8 @@
 /**
  * The check of a design before it goes to the machine: what xTool Studio would cut
- * twice, could not cut out, would not get, or would get without a process, and parts
- * that lie on each other, too close together or on an area kept free. Each finding
+ * twice, could not cut out, would not get, or would get without a process, parts that
+ * lie on each other, too close together or on an area kept free, webs of material too
+ * thin to hold, and holes that don't fit the pins through them. Each finding
  * names its objects and the places on the artboard where it lies, so that the window
  * zooms to them and the chat fixes them; findings that came with a file are marked so,
  * and those that the user or the agent let stand stay out. Plain functions over the
@@ -10,6 +11,9 @@
  */
 
 import { kept } from "../kept.ts";
+import { buildParts } from "../solid/build.ts";
+import { holeFits, pinLoose, pinTight } from "../solid/fit.ts";
+import { materialThickness, solidParts } from "../solid/parts.ts";
 import { inZone, type Point } from "./bed.ts";
 import { polylines } from "./dxf.ts";
 import {
@@ -20,9 +24,11 @@ import {
   meetings,
   narrowSpots,
   type PartLine,
+  webSpots,
 } from "./fabrication.ts";
 import { pictureSize } from "./image.ts";
 import { type Machine, machineOf } from "./machines.ts";
+import { MATERIALS } from "./materials.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import {
   bedPlate,
@@ -51,6 +57,9 @@ export const FINDINGS = [
   "double-line",
   "crossing",
   "too-fine",
+  "thin-web",
+  "pin-tight",
+  "pin-loose",
   "tiny",
   "text",
   "no-process",
@@ -106,6 +115,9 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "double-line": "warning",
   crossing: "warning",
   "too-fine": "warning",
+  "thin-web": "warning",
+  "pin-tight": "warning",
+  "pin-loose": "warning",
   tiny: "warning",
   text: "warning",
   "no-process": "info",
@@ -133,6 +145,7 @@ export const SOURCE_KINDS: readonly FindingKind[] = [
   "double-line",
   "crossing",
   "too-fine",
+  "thin-web",
   "tiny",
 ];
 
@@ -142,6 +155,43 @@ export const SOURCE_KINDS: readonly FindingKind[] = [
  */
 export function findingKey(kind: FindingKind, ids: readonly Id[]): string {
   return `${kind}:${[...new Set(ids)].sort().join("+")}`;
+}
+
+/**
+ * The thickness of the material in mm that the check takes where neither the assembly
+ * nor the material of the drawing says it: plywood of 3 mm, the most common for a laser.
+ */
+export const ASSUMED_THICKNESS = 3;
+
+/** The share of the thickness of the material that a web of it between two cuts keeps at least. */
+export const WEB_SHARE = 0.8;
+
+/** The narrowest web of material in mm between two cuts that holds in any material, before the kerf. */
+export const WEB_LEAST = 1.5;
+
+/**
+ * The narrowest web of material between two cuts of a part that holds, in mm, as between
+ * a hole and the edge of its part or between two holes: WEB_SHARE of the thickness of the
+ * material, at least WEB_LEAST, and the kerf that the laser burns away besides. Narrower,
+ * it breaks as the part is put together or used, or burns through.
+ */
+export function webWidth(thickness: number, kerf: number): number {
+  return (
+    Math.round((Math.max(WEB_LEAST, WEB_SHARE * thickness) + kerf) * 100) / 100
+  );
+}
+
+/**
+ * The thickness of the material of a design in mm: that of its assembly, else that of
+ * the material of the drawing, by its id among the materials Promptline knows or as its
+ * name says it, else ASSUMED_THICKNESS.
+ */
+export function checkThickness(document: Document): number {
+  return (
+    document.assembly?.thickness ??
+    materialThickness(document, MATERIALS) ??
+    ASSUMED_THICKNESS
+  );
 }
 
 /** The smallest size of a part that a laser cuts out cleanly, in mm. */
@@ -570,6 +620,8 @@ export function checkReport(
     return box ? centre(box) : null;
   };
   const later: Item[] = [];
+  // The objects to cut between whose outlines webs of material stay.
+  const webbed = new Map<Id, WebObject>();
   for (const layer of document.layers) {
     const objects = layer.objects.map(
       (id) => document.objects[id] as DrawObject,
@@ -685,6 +737,23 @@ export function checkReport(
       if (CUTTING.includes(process)) {
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
         cutting.set(finest, [...(cutting.get(finest) ?? []), ...placed]);
+        // A living hinge and a puzzle are narrow by their nature, as vinyl to weed and a
+        // kiss cut, which leaves the material whole, are no webs.
+        if (
+          !(
+            object.kind === "path" &&
+            (object.generator?.type === "hinge" ||
+              object.generator?.type === "puzzle")
+          ) &&
+          !(object.group && document.groups?.[object.group]?.weeding) &&
+          layer.cutMode !== "kiss"
+        ) {
+          webbed.set(object.id, {
+            lines: placed,
+            kerf: finest,
+            group: object.group ?? null,
+          });
+        }
       }
       const off =
         zone && plate === zonePlate ? offZonePoint(object, zone) : null;
@@ -752,6 +821,18 @@ export function checkReport(
       add("too-fine", [spot.id], spot.at, { size: finest });
     }
   }
+  // An object that lies on another, whose outlines cross or run along each other, has
+  // no webs to measure until that is fixed.
+  const onEach = new Set(
+    items
+      .filter((item) => ON_EACH.includes(item.kind))
+      .flatMap((item) => item.ids),
+  );
+  for (const id of onEach) {
+    webbed.delete(id);
+  }
+  const thickness = checkThickness(document);
+  items.push(...webItems(webbed, thickness), ...pinItems(document, thickness));
   // Outlines to cut that cross are parts on each other as well, nearer than any gap.
   const near = [
     ...met.approaches,
@@ -903,6 +984,100 @@ function partItems(
     }
   }
   return items;
+}
+
+/** The outlines to cut of an object between which webs of material stay, the kerf of its layer and its group. */
+interface WebObject {
+  readonly lines: readonly Line[];
+  readonly kerf: number;
+  readonly group: Id | null;
+}
+
+/** The kinds of findings of objects that lie on each other. */
+const ON_EACH: readonly FindingKind[] = [
+  "duplicate",
+  "double-line",
+  "crossing",
+];
+
+/**
+ * The webs of material between the cuts of a part narrower than webWidth for the
+ * thickness and the kerfs of their objects, the narrowest place of each pair of objects:
+ * between a hole and the edge of its part, or between two holes. A web narrower than the
+ * kerf is too fine already, and the outlines of two groups or two parts share none.
+ */
+function webItems(
+  objects: ReadonlyMap<Id, WebObject>,
+  thickness: number,
+): Item[] {
+  if (objects.size === 0) {
+    return [];
+  }
+  // The search goes as wide as the widest web of any layer, each pair to its own.
+  const widest = webWidth(
+    thickness,
+    [...objects.values()].reduce((most, each) => Math.max(most, each.kerf), 0),
+  );
+  return webSpots(
+    [...objects.values()].flatMap((each) => each.lines),
+    widest,
+  ).flatMap((spot): Item[] => {
+    const [one, two] = spot.ids.map((id) => objects.get(id) as WebObject) as [
+      WebObject,
+      WebObject,
+    ];
+    const kerf = Math.max(one.kerf, two.kerf);
+    const least = webWidth(thickness, kerf);
+    return spot.width >= least ||
+      spot.width < kerf ||
+      (one.group !== null && two.group !== null && one.group !== two.group)
+      ? []
+      : [
+          {
+            kind: "thin-web",
+            key: findingKey("thin-web", spot.ids),
+            ids: [...new Set(spot.ids)],
+            at: spot.at,
+            size: least,
+          },
+        ];
+  });
+}
+
+/**
+ * The holes of the parts that the assembly places that don't fit the part through them:
+ * where it is larger than the hole, how far it reaches into the material, in mm to a
+ * tenth; where it is loose in it, how much of the hole it fills, in %. Each names the
+ * object of the hole and that of the outline of the part through it; none without an
+ * assembly.
+ */
+function pinItems(document: Document, thickness: number): Item[] {
+  if (Object.keys(document.assembly?.parts ?? {}).length === 0) {
+    return [];
+  }
+  const placed = buildParts(solidParts(document), document.assembly, thickness);
+  return holeFits(placed, thickness).flatMap((fit): Item[] => {
+    const tight = pinTight(fit);
+    if (!(tight || pinLoose(fit))) {
+      return [];
+    }
+    const kind = tight ? "pin-tight" : "pin-loose";
+    const ids = [
+      (fit.part.part.sources[fit.hole + 1] as { object: Id }).object,
+      (fit.pin.part.sources[0] as { object: Id }).object,
+    ];
+    return [
+      {
+        kind,
+        key: findingKey(kind, ids),
+        ids: [...new Set(ids)],
+        at: fit.at,
+        size: tight
+          ? Math.round(fit.reach * 10) / 10
+          : Math.round(fit.filled * 100),
+      },
+    ];
+  });
 }
 
 /** How near two lines lie, in mm, to count as touching rather than as too close. */

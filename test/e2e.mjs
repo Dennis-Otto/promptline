@@ -5721,6 +5721,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
   await reviewSteps(page);
+  await thinWebSteps(page);
   await previewSteps(page);
   await stallSteps(page, app);
   await phoneSteps(page, app);
@@ -8075,6 +8076,219 @@ async function stallSteps(page, app) {
     delete process.env.PROMPTLINE_STALL_MS;
   });
   await done();
+}
+
+/**
+ * Thin webs and pins that don't fit, as an agent goes over MCP: on a layer that cuts
+ * 3 mm birch plywood, a plate of 40 × 20 mm with a hole of 4 mm whose edge lies 1 mm
+ * from the plate's edge; check_document names the thin web at its place, and the check
+ * list of the window shows it, a click ringing the place. The agent moves the hole
+ * inward, and the web is gone from both. Two discs then go on a square axle with
+ * place_parts: the round hole too large is loose on it, the one too small tight.
+ * Undo takes it all back, to the drawing as it was.
+ */
+async function thinWebSteps(page) {
+  const client = await mcpClient(page, "e2e-thin-web");
+  if (!client) {
+    return;
+  }
+  const call = (name, input = {}) => callTool(client, name, input);
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const json = JSON.stringify(shown);
+    const steps = (await window.app.history()).done.length;
+    await window.app.edit(
+      "Empty for thin webs",
+      Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+    );
+    return { json, steps };
+  });
+  /** The findings of a kind that check_document names. */
+  const named = async (kind) =>
+    (await call("check_document")).findings.filter(
+      (finding) => finding.kind === kind,
+    );
+  /** Waits until a line of the open check list does or doesn't hold a text. */
+  const listed = (words, shown = true) =>
+    page.waitForFunction(
+      ({ words, shown }) =>
+        [...document.querySelectorAll("#check-list .finding")].some((each) =>
+          each.textContent.includes(words),
+        ) === shown,
+      { words, shown },
+      { timeout: 15_000 },
+    );
+  try {
+    const layer = await call("add_layer", { name: "Web cut", process: "cut" });
+    await call("set_material", { material: "plywood-3" });
+    const plate = await call("add_shape", {
+      kind: "rect",
+      x: 20,
+      y: 20,
+      width: 40,
+      height: 20,
+      name: "Web plate",
+      layer: layer.id,
+    });
+    // Its edge 1 mm from the top edge of the plate: a web of 1 mm, where 80 % of the
+    // 3 mm and the kerf of 0.15 mm hold.
+    const hole = await call("add_shape", {
+      kind: "ellipse",
+      x: 26,
+      y: 23,
+      radiusX: 2,
+      radiusY: 2,
+      name: "Web hole",
+      layer: layer.id,
+    });
+    const [web] = await named("thin-web");
+    const [place] = web?.places ?? [];
+    expect(
+      web?.severity === "warning" &&
+        web.size === 2.55 &&
+        web.places.length === 1 &&
+        place.ids.slice().sort().join() === [hole.id, plate.id].sort().join() &&
+        Math.hypot(place.x - 26, place.y - 20.5) < 0.1,
+      `check_document names the thin web as ${JSON.stringify(web)}.`,
+    );
+    // The window: the list of the check names the web, a click rings it.
+    await page.click("#check");
+    await page.waitForSelector("#check-list:not([hidden])");
+    await listed("web(s) of material");
+    const line = page.locator("#check-list .finding", {
+      hasText: "web(s) of material",
+    });
+    const text = await line.textContent();
+    expect(
+      text ===
+        "1 web(s) of material between the cuts of a part are narrower than 2.55 mm, as between a hole and the edge: they break or burn through.",
+      `The check list names the web as "${text}".`,
+    );
+    await line.click();
+    await page.waitForFunction(
+      () => document.querySelector("#canvas")?.dataset.finding,
+      null,
+      { timeout: 15_000 },
+    );
+    const ringed = await page.evaluate(() => ({
+      selected: document.querySelector("#canvas").dataset.selected,
+      finding: document.querySelector("#canvas").dataset.finding,
+    }));
+    const [x, y] = ringed.finding.split(",").map(Number);
+    expect(
+      ringed.selected.split(" ").sort().join() ===
+        [hole.id, plate.id].sort().join() && Math.hypot(x - 26, y - 20.5) < 0.1,
+      `The click on the web rings ${JSON.stringify(ringed)}.`,
+    );
+    // The agent moves the hole to the middle of the plate: the web holds.
+    await call("update_object", { id: hole.id, x: 40, y: 30 });
+    expect(
+      (await named("thin-web")).length === 0,
+      "check_document still names a thin web with the hole in the middle.",
+    );
+    await listed("web(s) of material", false);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#check-list", { state: "hidden" });
+
+    // Two discs of 20 mm on a square axle of 3 mm, one over the other: a round hole of
+    // 4.3 mm that the axle touches with its corners, and one of 3 mm, smaller than it.
+    const disc = (x, name) =>
+      call("add_shape", {
+        kind: "ellipse",
+        x,
+        y: 70,
+        radiusX: 10,
+        radiusY: 10,
+        name,
+        layer: layer.id,
+      });
+    const round = await disc(90, "Loose disc");
+    const roundHole = await call("add_shape", {
+      kind: "ellipse",
+      x: 90,
+      y: 70,
+      radiusX: 2.15,
+      radiusY: 2.15,
+      name: "Loose hole",
+      layer: layer.id,
+    });
+    const small = await disc(120, "Tight disc");
+    const smallHole = await call("add_shape", {
+      kind: "ellipse",
+      x: 120,
+      y: 70,
+      radiusX: 1.5,
+      radiusY: 1.5,
+      name: "Tight hole",
+      layer: layer.id,
+    });
+    const axle = await call("add_shape", {
+      kind: "rect",
+      x: 150,
+      y: 55,
+      width: 3,
+      height: 30,
+      name: "Square axle",
+      layer: layer.id,
+    });
+    const { parts } = await call("list_parts");
+    const partOf = (object) =>
+      parts.find((part) => part.id.split(":")[0] === object.id)?.id;
+    expect(
+      [round, small, axle].every(partOf),
+      `list_parts lists ${JSON.stringify(parts.map((part) => part.id))}.`,
+    );
+    // The discs face up, the middles of their holes at 10, 10; the axle stands upright
+    // through them, 3 mm square across, from 10 mm below the floor to 20 mm above.
+    await call("place_parts", {
+      parts: [
+        { id: partOf(round), at: [0, 20, 3], facing: "up" },
+        { id: partOf(small), at: [0, 20, 8], facing: "up" },
+        { id: partOf(axle), at: [8.5, 8.5, 20], facing: "front" },
+      ],
+      thickness: 3,
+    });
+    const [tight] = await named("pin-tight");
+    const [loose] = await named("pin-loose");
+    const at = (finding, x, y) =>
+      finding?.places.length === 1 &&
+      Math.hypot(finding.places[0].x - x, finding.places[0].y - y) < 0.1;
+    expect(
+      tight?.places[0].ids.join() === [smallHole.id, axle.id].join() &&
+        at(tight, 120, 70) &&
+        tight.size > 0.2 &&
+        tight.size < 1,
+      `check_document names the tight hole as ${JSON.stringify(tight)}.`,
+    );
+    expect(
+      loose?.places[0].ids.join() === [roundHole.id, axle.id].join() &&
+        at(loose, 90, 70) &&
+        loose.size > 50 &&
+        loose.size < 85,
+      `check_document names the loose hole as ${JSON.stringify(loose)}.`,
+    );
+    await page.click("#check");
+    await page.waitForSelector("#check-list:not([hidden])");
+    await listed("hole(s) are smaller than the part through them");
+    await listed(`hole(s) are only ${loose.size} % filled`);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#check-list", { state: "hidden" });
+  } finally {
+    // Undo, step by step, to before the drawing was emptied.
+    const done = async () =>
+      (await page.evaluate(() => window.app.history())).done.length;
+    for (let left = 30; left > 0 && (await done()) > before.steps; left -= 1) {
+      await call("undo");
+    }
+    await client.close();
+  }
+  const after = await page.evaluate(async () =>
+    JSON.stringify(await window.app.document()),
+  );
+  expect(
+    after === before.json,
+    "Undo didn't bring the drawing back from the webs.",
+  );
 }
 
 /**

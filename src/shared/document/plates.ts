@@ -27,41 +27,11 @@ import {
   withOnly,
 } from "./model.ts";
 import { applyAll, type ObjectPatch, type Operation } from "./operations.ts";
+import { plateObjects } from "./plate-of.ts";
 import { variantsOf } from "./variants.ts";
 
+export { plateObjects, plateOf } from "./plate-of.ts";
 export { plateAt, plateLeft, platesOf, plateTop };
-
-/**
- * The plate, counted from 0, that an object lies on, by the middle of its box; by its
- * origin where it has no box yet, as a text before its letters are drawn.
- */
-export function plateOf(document: Document, id: Id): number {
-  const object = document.objects[id];
-  if (!object) {
-    return 0;
-  }
-  const box = boxOf(object);
-  return box
-    ? plateAt(document, box.x + box.width / 2, box.y + box.height / 2)
-    : plateAt(
-        document,
-        object.transform[4] as number,
-        object.transform[5] as number,
-      );
-}
-
-/**
- * The objects that lie on a plate, from the bottom layer to the top. The drafts B and C
- * of variants beside the artboard lie on none: they are choices, not parts to make.
- */
-export function plateObjects(document: Document, at: number): Id[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => {
-      const variant = document.objects[id]?.variant;
-      return (!variant || variant === "A") && plateOf(document, id) === at;
-    }),
-  );
-}
 
 /**
  * The middle of what the laser makes on a plate, in mm on the plate as the laser takes

@@ -796,6 +796,12 @@ const EN = {
     "{count} parts to cut cross each other: they come out in pieces.",
   "check.too-fine":
     "{count} part(s) to cut have details or gaps narrower than {size} mm, which the laser burns away.",
+  "check.thin-web":
+    "{count} web(s) of material between the cuts of a part are narrower than {size} mm, as between a hole and the edge: they break or burn through.",
+  "check.pin-tight":
+    "{count} hole(s) are smaller than the part through them, which reaches {size} mm into the material: it doesn't go in or splits the part.",
+  "check.pin-loose":
+    "{count} hole(s) are only {size} % filled by the part through them: it turns loose or doesn't grip.",
   "check.reserved":
     "{count} object(s) lie on an area kept free, or nearer to it than {size} mm.",
   "check.overlap": "{count} part(s) lie on each other.",
@@ -1948,6 +1954,10 @@ const EN = {
   "solidcraft.problem.below-floor":
     "{part}: it reaches {length} mm below the floor.",
   "solidcraft.problem.floating": "{part}: it touches no other part.",
+  "solidcraft.problem.pin-tight":
+    "{pin} is larger than its hole in {part}: it reaches {length} mm into the material around it. Make the hole as large as {pin}.",
+  "solidcraft.problem.pin-loose":
+    "{pin} fills only {share} % of its hole in {part}: it turns loose or doesn't grip. Give the hole the shape and the size of {pin}.",
   "solidcraft.problem.mark-upside-down":
     "{part}: engravings stand on their heads ({marks}): the wall is turned upside down.",
   "solidcraft.problem.mark-sideways":
@@ -3598,6 +3608,12 @@ const DE: Record<MessageKey, string> = {
     "{count} Teile zum Schneiden überschneiden sich: Sie fallen in Stücken heraus.",
   "check.too-fine":
     "{count} Teil(e) zum Schneiden haben Details oder Abstände unter {size} mm, die der Laser wegbrennt.",
+  "check.thin-web":
+    "{count} Steg(e) zwischen den Schnitten eines Teils sind schmaler als {size} mm, etwa zwischen einem Loch und dem Rand: Sie brechen oder brennen durch.",
+  "check.pin-tight":
+    "{count} Bohrung(en) sind kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
+  "check.pin-loose":
+    "{count} Bohrung(en) füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
   "check.reserved":
     "{count} Objekt(e) liegen auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
   "check.overlap": "{count} Teil(e) liegen übereinander.",
@@ -4771,6 +4787,10 @@ const DE: Record<MessageKey, string> = {
   "solidcraft.problem.below-floor":
     "{part}: Das Teil ragt {length} mm unter den Boden.",
   "solidcraft.problem.floating": "{part}: Das Teil berührt kein anderes.",
+  "solidcraft.problem.pin-tight":
+    "{pin} ist größer als sein Loch in {part}: Es ragt {length} mm ins Material darum. Mach das Loch so groß wie {pin}.",
+  "solidcraft.problem.pin-loose":
+    "{pin} füllt nur {share} % seines Lochs in {part}: Es dreht sich lose oder greift nicht. Gib dem Loch die Form und die Größe von {pin}.",
   "solidcraft.problem.mark-upside-down":
     "{part}: Gravuren stehen auf dem Kopf ({marks}): Die Wand ist verkehrt herum eingebaut.",
   "solidcraft.problem.mark-sideways":

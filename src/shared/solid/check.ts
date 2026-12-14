@@ -28,7 +28,15 @@ import {
 import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
-import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits } from "./fit.ts";
+import {
+  FIT_LENGTH,
+  FIT_SHARE,
+  fitsWrong,
+  holeFits,
+  partFits,
+  pinLoose,
+  pinTight,
+} from "./fit.ts";
 import { backArea, faceObjects, frontArea, looseMarks } from "./marks.ts";
 import { moveProblems } from "./moves.ts";
 import type { SolidPart } from "./parts.ts";
@@ -148,6 +156,20 @@ export type BuildProblem =
       readonly length: number;
     }
   | { readonly kind: "floating"; readonly part: string }
+  /** A pin larger than its hole in a part, by how far it reaches into the material, in mm. */
+  | {
+      readonly kind: "pin-tight";
+      readonly part: string;
+      readonly pin: string;
+      readonly length: number;
+    }
+  /** A pin loose in its hole in a part, by the share of the hole that it fills, in %. */
+  | {
+      readonly kind: "pin-loose";
+      readonly part: string;
+      readonly pin: string;
+      readonly share: number;
+    }
   | {
       readonly kind: "mark-upside-down" | "mark-sideways";
       readonly part: string;
@@ -651,8 +673,8 @@ export function designCanvases(file: Uint8Array): StoredCanvas[] {
 
 /**
  * What the fit of the assembled parts shows, without SolidCraft: slots that stay empty,
- * fingers inside other parts, parts below the floor or touching nothing. None while the
- * parts lie flat.
+ * fingers inside other parts, parts below the floor or touching nothing, and pins larger
+ * than their holes or loose in them. None while the parts lie flat.
  */
 export function fitProblems(
   planned: readonly ChosenPart[],
@@ -662,7 +684,21 @@ export function fitProblems(
   if (!assembled || planned.length < 2) {
     return [];
   }
-  return partFits(planned, thickness)
+  const pins = holeFits(planned, thickness).flatMap((fit): BuildProblem[] => {
+    const names = { part: fit.part.name, pin: fit.pin.name };
+    return pinTight(fit)
+      ? [
+          {
+            kind: "pin-tight",
+            ...names,
+            length: Math.round(fit.reach * 10) / 10,
+          },
+        ]
+      : pinLoose(fit)
+        ? [{ kind: "pin-loose", ...names, share: Math.round(fit.filled * 100) }]
+        : [];
+  });
+  const fits = partFits(planned, thickness)
     .filter(fitsWrong)
     .flatMap((fit): BuildProblem[] => [
       ...(fit.below > 0.2
@@ -694,6 +730,7 @@ export function fitProblems(
           ]
         : []),
     ]);
+  return [...fits, ...pins];
 }
 
 /** How far a face may lean from upright and still count as a wall, as the z of its normal. */
