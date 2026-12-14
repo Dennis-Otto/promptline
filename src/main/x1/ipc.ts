@@ -15,6 +15,7 @@ import {
   bedOnPlate,
   MAX_HEIGHTS,
   MEASURE_LABEL,
+  type MeasuredOn,
   meanHeight,
   PHOTO_MEASURE_LABEL,
   type Point,
@@ -349,28 +350,28 @@ export function laserHandlers(
   const heightOf = (heights: readonly BedHeight[] | undefined) =>
     meanHeight(heights) ?? undefined;
   // A photo of the bed and its zone, under the drawing as one step of the user, and
-  // what it found, as the window shows it; the heights stay with it, which it lies at.
+  // what it found, as the window shows it; the heights stay with it, which it lies at,
+  // and what a height measured with it was measured on, as capture_bed keeps it.
   const photographed = (
     capture: Capture,
     heights = measuredHeights(),
     label = "Photograph the bed",
+    on?: MeasuredOn,
   ): Shot => {
+    const bed = photographedBed(
+      history.document.bed,
+      capture.photo,
+      capture.zone,
+      heights,
+      capture.outlines,
+      shown(),
+    );
     changed(
       history.commit({
         label,
         author: { kind: "user" },
         operations: [
-          {
-            type: "set-bed",
-            bed: photographedBed(
-              history.document.bed,
-              capture.photo,
-              capture.zone,
-              heights,
-              capture.outlines,
-              shown(),
-            ),
-          },
+          { type: "set-bed", bed: on ? { ...bed, measuredOn: on } : bed },
         ],
       }),
     );
@@ -401,8 +402,9 @@ export function laserHandlers(
   ipcMain.handle("laser-capture-measured", (_event, thickness, aim) =>
     answered(async (): Promise<MeasuredShot> => {
       const before = measuredHeights();
+      const given = thicknessIn(thickness);
       const capture = await laser.captureMeasured(
-        thicknessIn(thickness),
+        given,
         measuring,
         heightOf(before),
         aimIn(aim),
@@ -413,13 +415,17 @@ export function laserHandlers(
           ? [{ x: measured.at[0], y: measured.at[1], height: measured.height }]
           : before;
       return {
-        ...photographed(
-          capture,
-          heights,
-          measured.result === "measured"
-            ? PHOTO_MEASURE_LABEL
-            : "Photograph the bed",
-        ),
+        ...(measured.result === "measured"
+          ? // The height keeps what it was measured on, the material of the
+            // document, the thickness of the field and the pieces of the photo, so
+            // that capture_bed lies a later photo of the same at it without measuring.
+            photographed(capture, heights, PHOTO_MEASURE_LABEL, {
+              height: measured.height,
+              material: history.document.material?.id ?? null,
+              thickness: given,
+              pieces: capture.pieces.map(({ box }) => box),
+            })
+          : photographed(capture, heights)),
         measured,
         height: meanHeight(heights),
       };
