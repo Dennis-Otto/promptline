@@ -474,6 +474,16 @@ export interface AppApi {
   onPicture(listener: (asked: AskedPicture) => void): void;
   /** Answers with the picture as PNG, or with why the page couldn't draw it. */
   answerPicture(id: number, answer: Uint8Array | string): void;
+  /** Calls the listener with each WebP that came in, which the page writes again as `type`, a PNG or a JPEG. */
+  onWebp(
+    listener: (asked: {
+      readonly id: number;
+      readonly bytes: Uint8Array;
+      readonly type: string;
+    }) => void,
+  ): void;
+  /** Answers with the picture written again, or with why the page couldn't read the WebP. */
+  answerWebp(id: number, answer: Uint8Array | string): void;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
     listener: (asked: {

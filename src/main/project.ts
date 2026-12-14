@@ -14,6 +14,7 @@ import { importDxf } from "../shared/document/dxf-import.ts";
 import { EXTENSION } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
 import {
+  isWebp,
   type PictureSize,
   pictureMm,
   pictureSize,
@@ -59,6 +60,7 @@ import { type Text, textOf } from "../shared/i18n.ts";
 import type { ClipboardPdf } from "./clipboard.ts";
 import type { AskPicture } from "./geometry.ts";
 import { isPdf, PDF_FILE, PDF_LOCKED, readPdf } from "./pdf-read.ts";
+import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 import { digestOf, memoryWritten, type WrittenFiles } from "./written-files.ts";
 
@@ -171,6 +173,10 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects. */
   written: WrittenFiles = memoryWritten();
+  /** Makes a WebP that comes in the PNG or the JPEG that the window makes of it. */
+  convertWebp: ConvertWebp = async () => ({
+    unavailable: "the window of Promptline isn't open",
+  });
   /** The design that each file for xTool Studio opened, by its digest, while Promptline runs. */
   readonly #opened = new Map<string, string>();
 
@@ -293,7 +299,7 @@ export class Project {
    * Imports a picture onto a new layer on top, named after the file, for raster
    * engraving, at its size in mm from its density, from the corner of the artboard.
    */
-  #importPicture(name: string, data: Buffer, size: PictureSize): boolean {
+  #importPicture(name: string, data: Uint8Array, size: PictureSize): boolean {
     const document = this.#history.document;
     const layer = newId(document, "layer");
     const id = newId(document, "image");
@@ -306,7 +312,7 @@ export class Project {
           type: "add-layer",
           layer: {
             id: layer,
-            name: name.replace(/\.(png|jpe?g)$/i, ""),
+            name: name.replace(/\.(png|jpe?g|webp)$/i, ""),
             visible: true,
             locked: false,
             process: "engrave-raster",
@@ -321,13 +327,13 @@ export class Project {
           object: {
             id,
             kind: "image",
-            name: name.replace(/\.(png|jpe?g)$/i, ""),
+            name: name.replace(/\.(png|jpe?g|webp)$/i, ""),
             transform: [1, 0, 0, 1, 0, 0],
             style: { fill: null, stroke: null, strokeWidth: 0 },
             process: null,
             width,
             height,
-            src: `data:image/${size.type};base64,${data.toString("base64")}`,
+            src: `data:image/${size.type};base64,${Buffer.from(data).toString("base64")}`,
           },
         },
       ],
@@ -364,10 +370,19 @@ export class Project {
       if (PDF_FILE.test(name)) {
         return this.importPdf(name, new Uint8Array(data), fail);
       }
-      // A picture comes in as it is, at its size; anything else is read as SVG.
-      const picture = pictureSize(new Uint8Array(data));
+      // A picture comes in as it is, at its size, a WebP as the PNG or the JPEG that
+      // the window makes of it; anything else is read as SVG.
+      let bytes: Uint8Array = new Uint8Array(data);
+      if (isWebp(bytes)) {
+        const made = await this.convertWebp(bytes);
+        if ("unavailable" in made) {
+          return fail(this.#text("file.webpUnread", { why: made.unavailable }));
+        }
+        bytes = made.bytes;
+      }
+      const picture = pictureSize(bytes);
       if (picture) {
-        return this.#importPicture(name, data, picture);
+        return this.#importPicture(name, bytes, picture);
       }
       imported = /\.dxf$/i.test(name)
         ? importDxf(data.toString("utf8"))

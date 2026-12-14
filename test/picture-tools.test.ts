@@ -346,7 +346,7 @@ describe("the tools of the pictures of the chat", () => {
         run({ ...workspace, styleSmall: () => null }, "set_style_reference", {
           picture: "/chat/fox.png",
         }),
-      /Only a PNG or a JPEG can be the style reference/,
+      /Only a PNG, a JPEG or a WebP can be the style reference/,
     );
     assert.throws(
       () =>

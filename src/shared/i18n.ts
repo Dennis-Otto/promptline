@@ -2259,6 +2259,8 @@ const EN = {
   "xs.layer": "Layer",
   "file.notImported": "{file} couldn't be imported.",
   "file.importEmpty": "It has no shapes that Promptline can draw.",
+  "file.webpUnread":
+    "Promptline reads a WebP through its window, which couldn't read this one: {why}.",
   "file.importLeft": "{file} came in without some of its elements.",
   "file.importWhy": "Promptline doesn't draw these yet: {kinds}.",
   "file.pastedPdf": "Pasted PDF",
@@ -2770,7 +2772,7 @@ const EN = {
   "materials.noBed": "Take a photo of the bed with the X1 first",
   "materials.fromFile": "From Picture…",
   "materials.fromFileHint":
-    "Keeps the middle of a photo of the material, PNG or JPEG; one of the bed under the fill light tells it best",
+    "Keeps the middle of a photo of the material, PNG, JPEG or WebP; one of the bed under the fill light tells it best",
   "materials.noSamples": "No example photos yet.",
   "materials.sampleBed": "Bed photo of {date}",
   "materials.sampleFile": "Picture of {date}",
@@ -5079,6 +5081,8 @@ const DE: Record<MessageKey, string> = {
   "xs.layer": "Ebene",
   "file.notImported": "„{file}“ konnte nicht importiert werden.",
   "file.importEmpty": "Sie enthält keine Formen, die Promptline zeichnen kann.",
+  "file.webpUnread":
+    "Promptline liest ein WebP über sein Fenster, das dieses nicht lesen konnte: {why}.",
   "file.importLeft": "„{file}“ kam ohne einige seiner Elemente.",
   "file.importWhy": "Diese zeichnet Promptline noch nicht: {kinds}.",
   "file.pastedPdf": "Eingefügtes PDF",
@@ -5601,7 +5605,7 @@ const DE: Record<MessageKey, string> = {
   "materials.noBed": "Mach zuerst ein Foto des Betts mit der X1",
   "materials.fromFile": "Aus Bilddatei …",
   "materials.fromFileHint":
-    "Nimmt die Mitte eines Fotos des Materials, PNG oder JPEG; eines vom Bett im Licht der X1 sagt am meisten",
+    "Nimmt die Mitte eines Fotos des Materials, PNG, JPEG oder WebP; eines vom Bett im Licht der X1 sagt am meisten",
   "materials.noSamples": "Noch keine Beispielfotos.",
   "materials.sampleBed": "Bettfoto vom {date}",
   "materials.sampleFile": "Bilddatei vom {date}",

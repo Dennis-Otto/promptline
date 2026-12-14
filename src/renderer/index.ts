@@ -170,6 +170,7 @@ import {
   type CropArea,
   cropArea,
   cropEdit,
+  isWebp,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -873,6 +874,7 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { type PicturePage, webpAs } from "./webp.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1137,6 +1139,11 @@ addEventListener("unhandledrejection", (event) => {
 });
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+// How the page reads a picture and draws it off the page, to write a WebP again.
+const picturePage: PicturePage = {
+  read: (blob) => createImageBitmap(blob),
+  canvas: (width, height) => new OffscreenCanvas(width, height),
+};
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
   () => new Worker("dither.js") as unknown as DitherWorker,
@@ -11791,7 +11798,12 @@ sampleFile.addEventListener("change", async () => {
   if (!(file && material)) {
     return;
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const read = new Uint8Array(await file.arrayBuffer());
+  // A WebP as a PNG, as the main process reads PNG and JPEG.
+  const made = isWebp(read)
+    ? await webpAs(read, "image/png", picturePage)
+    : read;
+  const bytes = typeof made === "string" ? read : made;
   await keepMaterial(window.app.addMaterialSample(material.id, { bytes }));
   showSamples();
 });
@@ -13232,6 +13244,14 @@ window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
       look ? lookOf(documentMaterial(asked)) : null,
       view,
     ),
+  );
+});
+
+// A WebP that came in, which the main process reads not, written again as the PNG or
+// the JPEG that it becomes, as Chromium reads it.
+window.app.onWebp(({ id, bytes, type }) => {
+  void webpAs(bytes, type, picturePage).then((answer) =>
+    window.app.answerWebp(id, answer),
   );
 });
 

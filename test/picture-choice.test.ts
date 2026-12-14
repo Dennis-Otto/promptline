@@ -251,6 +251,8 @@ describe("the pictures that the agent sees", () => {
     "/codex/a.png": new Uint8Array([1]),
     "/codex/b.png": new Uint8Array([2]),
     "/codex/text.txt": new Uint8Array([0]),
+    // A WebP that the window couldn't make a PNG as it came, which no codec reads.
+    "/codex/c.webp": new Uint8Array(Buffer.from("RIFF\0\0\0\0WEBPVP8 ")),
   };
   const space = (more: Partial<Workspace> = {}): Workspace => ({
     history: new History(welcomeDocument()),
@@ -352,9 +354,19 @@ describe("the pictures that the agent sees", () => {
     ]) {
       assert.throws(
         () => run(space(), "show_pictures", { files: shown }),
-        /Only a PNG, a JPEG, a GIF or a WebP can be shown/,
+        /^DocumentError: Only a PNG, a JPEG or a WebP can be shown\.$/,
       );
     }
+    // A WebP that stayed one says why, as the window makes each a PNG or a JPEG.
+    assert.throws(
+      () =>
+        run(
+          space({ preview: (bytes) => (bytes[0] === 82 ? null : bytes) }),
+          "show_pictures",
+          { files: ["/codex/a.png", "/codex/c.webp"] },
+        ),
+      /^DocumentError: This WebP stayed a WebP: the window of Promptline makes each WebP that comes in a PNG or a JPEG/,
+    );
     for (const missing of [{ preview: undefined }, { attachment: undefined }]) {
       assert.throws(
         () => run(space(missing), "show_pictures", { files: ["/codex/a.png"] }),
