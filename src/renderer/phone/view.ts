@@ -32,6 +32,8 @@ import {
   fileLine,
   iconOfSize,
   markdownHtml,
+  modelButtonHtml,
+  modelEntryHtml,
   steerHtml,
   toolLabel,
   turnStateHtml,
@@ -79,7 +81,7 @@ export function viewsHtml(
       (key, at) =>
         `<button type="button" class="chat-picture view" data-picture="${escapeHtml(key)}" aria-label="${escapeHtml(text("chat.view", { number: at + 1, title }))}"><img src="${escapeHtml(pictureAddress(key, false))}" alt="" loading="lazy"></button>`,
     )
-    .join("")}</li>`;
+    .join("")}${modelButtonHtml(title, text)}</li>`;
 }
 
 /**
@@ -288,6 +290,9 @@ export function phoneChatHtml(
         break;
       case "views":
         push(viewsHtml(entry.title, entry.keys, text));
+        break;
+      case "model":
+        push(modelEntryHtml(entry.title, text));
         break;
       case "download":
         push(downloadCardHtml(entry, text));

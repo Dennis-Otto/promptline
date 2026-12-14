@@ -30,6 +30,9 @@ import {
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
 import { parseGif } from "../gif-player.ts";
 import { gifTempo, shownStill } from "../gif-tempo/index.ts";
+import { escapeHtml } from "../html.ts";
+import { PHONE_PIXELS } from "../model3d/controls.ts";
+import type { ModelView } from "../model3d/index.ts";
 import { openPad, type PadGround, type SketchPad } from "../sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "../sketch-sheet.ts";
 import {
@@ -180,6 +183,7 @@ function localize() {
     [".viewer-close", "phone.close"],
     [".media-open", "chat.media"],
     [".media-close", "phone.close"],
+    [".model3d-close", "phone.close"],
     ['.viewer-step[data-step="-1"]', "chat.slidePrevious"],
     ['.viewer-step[data-step="1"]', "chat.slideNext"],
     [".guide-close", "phone.close"],
@@ -564,6 +568,11 @@ function take(part: Partial<PhoneState>) {
         glideToPlate(plate);
       }
     }
+  }
+  if (part.canvas && modelView) {
+    // The 3D view follows the design, once it settles.
+    window.clearTimeout(modelTimer);
+    modelTimer = window.setTimeout(() => void refreshModel(), 300);
   }
   if (part.canvas) {
     const resized =
@@ -1124,6 +1133,92 @@ for (const step of viewer.querySelectorAll<HTMLButtonElement>(".viewer-step")) {
 $<HTMLButtonElement>(".viewer-close").addEventListener("click", () =>
   viewer.close(),
 );
+// The design as a 3D model to turn, from its entry in the chat or the button under a
+// view: one finger turns it, two fingers zoom and move it, and the sliders take it
+// apart and move its joints. Its code, model3d.js, loads only when it opens.
+const modelSheet = $<HTMLDialogElement>("#model3d");
+const modelStage = $<HTMLElement>("#model3d .model3d-stage");
+const modelControls = $<HTMLElement>("#model3d .model3d-controls");
+let modelView: ModelView | null = null;
+/** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
+let modelOpening = 0;
+let modelTimer = 0;
+/** The design as a 3D model, from the app. */
+async function fetchModel() {
+  const response = await fetch("/api/model");
+  if (!response.ok) {
+    throw new Error(`${response.status}`);
+  }
+  return response.json();
+}
+async function openModel(title: string) {
+  modelOpening += 1;
+  const mine = modelOpening;
+  $<HTMLElement>("#model3d .model3d-title").textContent =
+    title || text("model3d.title");
+  modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.loading"))}</p>`;
+  if (!modelSheet.open) {
+    modelSheet.showModal();
+  }
+  try {
+    // An address of its own, not bundled into phone.js: the same build as the page.
+    const address = `/model3d.js?v=${BUILD}`;
+    const [viewer, model] = await Promise.all([
+      import(address) as Promise<typeof import("../model3d/index.ts")>,
+      fetchModel(),
+    ]);
+    if (mine !== modelOpening || !modelSheet.open) {
+      return;
+    }
+    modelView?.dispose();
+    modelView = viewer.mountModel(modelStage, modelControls, model, {
+      text,
+      locale,
+      touch: true,
+      most: PHONE_PIXELS,
+    });
+  } catch (error) {
+    if (mine === modelOpening) {
+      modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.failed", { reason: error instanceof Error ? error.message : String(error) }))}</p>`;
+    }
+  }
+}
+async function refreshModel() {
+  const view = modelView;
+  if (view) {
+    try {
+      view.update(await fetchModel());
+    } catch {
+      // The app is away a moment: the view keeps the model that it has.
+    }
+  }
+}
+function closeModel() {
+  modelOpening += 1;
+  window.clearTimeout(modelTimer);
+  modelView?.dispose();
+  modelView = null;
+  modelStage.replaceChildren();
+  if (modelSheet.open) {
+    modelSheet.close();
+  }
+}
+messages.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    ".model3d-open",
+  );
+  if (button) {
+    void openModel(button.dataset.title ?? "");
+  }
+});
+$<HTMLButtonElement>("#model3d .model3d-close").addEventListener(
+  "click",
+  closeModel,
+);
+modelSheet.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeModel();
+});
 /** How long Show in Chat marks the picture, in ms. */
 const MARKED_FOR = 2000;
 // Show in Chat: the chat, where the picture is, marked a moment; a picture older than
