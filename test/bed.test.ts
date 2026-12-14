@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   type Bed,
   type BedHeight,
+  bedChange,
   bedFound,
   bedProblem,
   inZone,
@@ -16,6 +17,7 @@ import {
   photoRemoval,
   REMOVE_PHOTO_LABEL,
   REMOVE_SCAN_LABEL,
+  SAME_BED_MM,
   shownArea,
   zoneArea,
   zoneCells,
@@ -223,6 +225,78 @@ describe("the bed of the laser", () => {
     );
   });
 
+  it("says what is wrong with what the heights were measured on, which a file of an older Promptline lacks", () => {
+    const bed = {
+      shown: true,
+      kept: false,
+      heights: [{ x: 150, y: 100, height: 49.31 }],
+    };
+    const on = {
+      height: 49.31,
+      material: "plywood-3",
+      thickness: 3,
+      pieces: [{ x: 10, y: 20, width: 100, height: 50 }],
+    };
+    assert.equal(bedProblem(bed), null);
+    assert.equal(bedProblem({ ...bed, measuredOn: on }), null);
+    assert.equal(
+      bedProblem({
+        ...bed,
+        measuredOn: { ...on, material: null, thickness: null, pieces: [] },
+      }),
+      null,
+    );
+    for (const measuredOn of [
+      null,
+      "49.31",
+      { ...on, height: "49.31" },
+      { ...on, material: 3 },
+      { ...on, thickness: Number.NaN },
+      { ...on, pieces: null },
+      { ...on, pieces: Array.from({ length: 201 }, () => on.pieces[0]) },
+      { ...on, pieces: [null] },
+      { ...on, pieces: [{ x: 10, y: 20, width: 100 }] },
+    ]) {
+      assert.match(
+        bedProblem({ ...bed, measuredOn }) as string,
+        /^what the heights of the bed were measured on is their mean height, the id of a material or null, a thickness in mm or null, and the boxes of at most 200 pieces$/,
+        JSON.stringify(measuredOn),
+      );
+    }
+  });
+
+  it("tells the same pieces of material on a bed from others", () => {
+    const box = { x: 10, y: 20, width: 100, height: 50 };
+    assert.equal(SAME_BED_MM, 2);
+    assert.equal(bedChange([], []), null);
+    assert.equal(bedChange([box], [box]), null);
+    // Each edge within 2 mm, as two photos find it.
+    assert.equal(
+      bedChange([box], [{ x: 12, y: 18, width: 98, height: 54 }]),
+      null,
+    );
+    assert.equal(
+      bedChange([box], [{ ...box, x: 12.5 }]),
+      "a piece of material lies up to 2.5 mm from where it lay",
+    );
+    assert.equal(
+      bedChange([box], [{ ...box, height: 53.04 }]),
+      "a piece of material lies up to 3 mm from where it lay",
+    );
+    assert.equal(
+      bedChange([box, box], [{ ...box, y: 17.5 }, box]),
+      "a piece of material lies up to 2.5 mm from where it lay",
+    );
+    assert.equal(
+      bedChange([box, box], [{ ...box, width: 97.5 }, box]),
+      "a piece of material lies up to 2.5 mm from where it lay",
+    );
+    assert.equal(
+      bedChange([box], [box, box]),
+      "the photo shows 2 piece(s) of material, the one that it was measured with 1",
+    );
+  });
+
   it("takes the mean of the heights that the red dot measured, to 0.01 mm", () => {
     assert.equal(meanHeight(undefined), null);
     assert.equal(meanHeight([]), null);
@@ -280,6 +354,25 @@ describe("the bed of the laser", () => {
       heights,
     });
     assert.equal(bedProblem(made), null);
+    // What the heights were measured on stays with them, and goes with other heights.
+    const measuredOn = {
+      height: 49.31,
+      material: null,
+      thickness: 3,
+      pieces: [],
+    };
+    const measured: Bed = { ...made, measuredOn };
+    assert.deepEqual(
+      photographedBed(measured, photo, RING, heights).measuredOn,
+      measuredOn,
+    );
+    assert.equal(
+      photographedBed(measured, photo, RING, [
+        { ...heights[0], height: 50 },
+      ] as BedHeight[]).measuredOn,
+      undefined,
+    );
+    assert.equal(photographedBed(measured, photo, RING).measuredOn, undefined);
   });
 
   it("knows what lies in a zone and how large it is", () => {

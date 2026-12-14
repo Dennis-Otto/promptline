@@ -234,6 +234,9 @@ const paths = {
 /** What a build of the box gave, with a problem of its check. */
 const BUILT: BuildResult = {
   parts: 3,
+  rebuilt: 3,
+  kept: 0,
+  incremental: false,
   thickness: 3,
   assembled: false,
   file: "/builds/Untitled.sc",
@@ -360,8 +363,13 @@ describe("SolidCraft in the app", () => {
         { name: "Box", file: design, library },
         ASK,
       ]);
-      // The view as a GIF and its first frame as a JPEG, each a file of the chat.
+      // The view as a GIF and its first frame as a JPEG, each a file of the chat,
+      // kept with the files of the chat rather than in a temporary folder.
       assert.equal(path.basename(shown.file), "view.gif");
+      assert.equal(
+        path.basename(path.dirname(path.dirname(shown.file))),
+        "views",
+      );
       assert.equal(path.basename(shown.still), "still.jpg");
       assert.deepEqual([...readFileSync(shown.file)], [...animation.bytes]);
       assert.equal(shown.view, animation);
@@ -455,6 +463,10 @@ describe("SolidCraft in the app", () => {
     assert.deepEqual(built, {
       ok: true,
       parts: 3,
+      rebuilt: 3,
+      kept: 0,
+      incremental: false,
+      summary: "Built 3 parts in SolidCraft.",
       assembled: false,
       file: "/builds/Untitled.sc",
       refused: [],

@@ -1,19 +1,32 @@
 /**
  * How the parts of the 3D view move: each joint by its slider, a hinge turning its part
  * and the parts glued on it about its axis, a slide moving them along it, on a base that
- * may move by a joint of its own; and the parts pulled apart from the middle of the
- * model, as an exploded view. Plain functions of three.js's math, which the tests take
+ * may move by a joint of its own; and the parts taken apart, each the way that it comes
+ * off, as an exploded view (apart.ts). Plain functions of three.js's math, which the tests take
  * without a page.
  */
 import { Matrix4, Vector3 } from "three";
 import type { Vector } from "../../shared/document/assembly.ts";
+import { APART_REACH, apartMoves } from "../../shared/solid/apart.ts";
 import type { ModelJoint, SolidModel } from "../../shared/solid/model.ts";
 
 /** Where the joints stand by their names: degrees for a hinge, mm for a slide. */
 export type Pose = Readonly<Record<string, number>>;
 
-/** How far the parts go apart at the end of the slider, as a share of their way from the middle. */
-export const APART = 1.2;
+/** How far the parts go apart at most, at the end of the slider, as a share of half the longest side of the model. */
+export const APART = APART_REACH;
+
+/** How long the parts take to come together once they were assembled, in ms. */
+export const FLY_IN_MS = 1200;
+
+/**
+ * How far apart the parts stand while they come together once assembled, as the share
+ * of the slider: 1 at first, 0 once together, slowing as they meet.
+ */
+export function flyInApart(elapsed: number, ms = FLY_IN_MS): number {
+  const left = 1 - clamp(elapsed / ms, 0, 1);
+  return left * left * left;
+}
 
 /** How deep the parts glued on each other may chain before the view gives up, as a ring would. */
 const DEPTH = 64;
@@ -76,30 +89,29 @@ export function poseMatrices(
   return found;
 }
 
-/** The middle of a box in the world. */
-function middle(min: Vector, max: Vector): Vector3 {
-  return new Vector3(...min).add(new Vector3(...max)).multiplyScalar(0.5);
-}
+/** The ways that the parts of the boxes come off, found once for each set of boxes that the view draws. */
+const ways = new WeakMap<
+  ReadonlyMap<string, unknown>,
+  { readonly size: number; readonly moves: ReadonlyMap<string, Vector> }
+>();
 
 /**
  * How far each part moves to show the model apart, by its id, at a share from 0, as
- * assembled, to 1: away from the middle of the model, along its way from there, each
- * part from the middle of its own box.
+ * assembled, to 1: each the way that it comes off, as far as apart.ts says at 1, every
+ * part, the one in the middle of the model too.
  */
 export function apartOffsets(
-  model: SolidModel,
   boxes: ReadonlyMap<string, { readonly min: Vector; readonly max: Vector }>,
   share: number,
 ): Map<string, Vector3> {
-  const centre = middle(model.min, model.max);
+  let found = ways.get(boxes);
+  if (found?.size !== boxes.size) {
+    found = { size: boxes.size, moves: apartMoves(boxes) };
+    ways.set(boxes, found);
+  }
   const offsets = new Map<string, Vector3>();
-  for (const [id, box] of boxes) {
-    offsets.set(
-      id,
-      middle(box.min, box.max)
-        .sub(centre)
-        .multiplyScalar(APART * clamp(share, 0, 1)),
-    );
+  for (const [id, move] of found.moves) {
+    offsets.set(id, new Vector3(...move).multiplyScalar(clamp(share, 0, 1)));
   }
   return offsets;
 }

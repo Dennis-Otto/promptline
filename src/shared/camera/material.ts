@@ -5,14 +5,17 @@
  * the edge that the window of the measure takes from it; patches smaller than a coin
  * are none, as the pins of the bed are. Where a light material has a mark much darker
  * than itself, a burn of an earlier job, that is no material either; a hole shows the
- * honeycomb through it, which is no material by itself. The zone where objects belong
- * is the material less a margin from each edge, each hole and each burn. A clear
- * acrylic shows the honeycomb through it and isn't found: the user or the assistant
- * names it then. What the photo doesn't show, clear where a straight photo ends, and
+ * honeycomb through it, which is no material by itself. A mark of colour on it, such as
+ * print or a knot of the wood, is the material's own, as the grain is, and so is print
+ * darker than it at its edge, which a clamp that reaches over the edge is not. The
+ * zone where objects belong is the material less a margin from each edge, each hole
+ * and each burn. A clear acrylic shows the honeycomb through it and isn't found: the
+ * user or the assistant names it then. What the photo doesn't show, clear where a straight photo ends, and
  * what lies outside the area asked for, the laser's reach, is no material either.
  * Plain functions on pixels in RGBA, so that the tests run them without a window.
  */
 import { zoneCells } from "../document/bed.ts";
+import { leastBox } from "../document/region.ts";
 import { loopsOf, simplified } from "../document/trace.ts";
 import type { Point, Rgba } from "./lens.ts";
 
@@ -28,6 +31,15 @@ export const MIN_PIECE = 400;
  * piece's own.
  */
 export const MIN_HOLE = 2;
+/**
+ * How colourful a gap in a piece is at least, as the largest less the smallest of its
+ * mean red, green and blue, to be a mark of the material, as print or a knot of the
+ * wood is, which the material keeps: the honeycomb that a hole shows is grey, and a
+ * burn of an earlier job is black or nearly so.
+ */
+export const MARK_CHROMA = 40;
+/** The share of a gap that the photo may leave unseen, as a scan clears the bare mat, and still be a mark. */
+const MARK_UNSEEN = 0.1;
 
 /** How far around a pixel the grey is measured, in pixels: a window of 5.5 mm. */
 const REACH = 5;
@@ -415,6 +427,12 @@ export interface MaterialOptions {
    * pieces clamps, weights or magnets may hold: true, unless it is a scan of the C1.
    */
   readonly bed?: boolean;
+  /**
+   * Whether a calm patch on a piece or at its edge lighter than it, as white ink is,
+   * is print, as the cut around the print may be told: else it is a holder, as a white
+   * magnet is, which the photo doesn't tell from it.
+   */
+  readonly light?: boolean;
 }
 
 /** The pixels at MATERIAL_SCALE whose middles lie in an area, or all without one. */
@@ -854,19 +872,73 @@ function inHole(
   );
 }
 
+/** How far beyond the box of a piece a mark at its edge may reach, in mm, as its pixels round it. */
+const BOX_SLACK = 1;
+/** The share of a patch at least that lies within the box of a piece, for it to be a mark at its edge. */
+const BOX_SHARE = 0.9;
+
+/**
+ * Whether a patch beside a piece lies within the least rectangle round the piece, as
+ * print at the edge of a board does, which takes a bite out of its outline; a clamp
+ * over its edge sticks out of it.
+ */
+function inBoxOf(piece: Patch, patch: Patch, width: number): boolean {
+  // The ends of each row of the piece, as corners of its pixels, are all its hull needs.
+  const ends = new Map<number, [number, number]>();
+  for (const at of piece.pixels) {
+    const [x, y] = [at % width, Math.floor(at / width)];
+    const row = ends.get(y);
+    ends.set(y, row ? [Math.min(row[0], x), Math.max(row[1], x)] : [x, x]);
+  }
+  const corners: Point[] = [];
+  for (const [y, [left, right]] of ends) {
+    corners.push([left, y], [right + 1, y], [left, y + 1], [right + 1, y + 1]);
+  }
+  const box = leastBox(corners);
+  const turn = (box.angle * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+  const slack = BOX_SLACK * MATERIAL_SCALE;
+  const inside = patch.pixels.filter((at) => {
+    const dx = (at % width) + 0.5 - box.centre[0];
+    const dy = Math.floor(at / width) + 0.5 - box.centre[1];
+    return (
+      Math.abs(dx * cos + dy * sin) <= box.width / 2 + slack &&
+      Math.abs(-dx * sin + dy * cos) <= box.height / 2 + slack
+    );
+  }).length;
+  return inside >= BOX_SHARE * patch.pixels.length;
+}
+
+/** A mark found among the patches: print on a piece or at its edge, and the piece. */
+interface Mark {
+  readonly patch: Patch;
+  readonly piece: Patch;
+  /** Whether it lies at the edge of the piece rather than in a hole of it. */
+  readonly edge: boolean;
+}
+
 /**
  * The holders among the pieces found and the calm patches beside them: small things of
  * another colour that touch a piece or lie on it, such as white clamps, weights or
  * magnets, a third of its area at most. Inside a piece, only what is lighter than it
- * lies on it: a darker mark there is one of the material, such as a burn or a knot.
- * The pieces without the holders, and the holders.
+ * lies on it: a darker mark there is one of the material, such as a burn or a knot. At
+ * its edge, what sticks out of its box holds it, as a clamp over the edge does, and so
+ * does what is lighter than it; a darker patch within its box is print at its edge. With
+ * `light`, what is lighter than a piece is print too, inside it or at its edge, as white
+ * ink is, which the photo doesn't tell from a magnet. The pieces without the holders
+ * and the marks, the holders, and the marks.
  */
 function holdersAmong(
   pieces: readonly Patch[],
   patches: readonly Patch[],
   width: number,
   height: number,
-): { readonly pieces: Patch[]; readonly holders: Patch[] } {
+  light = false,
+): {
+  readonly pieces: Patch[];
+  readonly holders: Patch[];
+  readonly marks: Mark[];
+} {
   const all = [...pieces, ...patches];
   const gaps = gapsOf(
     all.map(({ pixels }) => pixels),
@@ -878,26 +950,73 @@ function holdersAmong(
     (gaps.get(`${Math.min(one, two)} ${Math.max(one, two)}`) ??
       Number.POSITIVE_INFINITY) <=
     HOLDER_NEAR * MATERIAL_SCALE;
-  const holds = (patch: Patch, index: number) =>
-    patch.pixels.length <= MAX_HOLDER * MATERIAL_SCALE * MATERIAL_SCALE &&
-    pieces.some(
-      (piece, at) =>
-        at !== index &&
-        patch.pixels.length <= HOLDER_SHARE * piece.pixels.length &&
-        near(at, index) &&
+  const holders: Patch[] = [];
+  const marks: Mark[] = [];
+  all.forEach((patch, index) => {
+    if (patch.pixels.length > MAX_HOLDER * MATERIAL_SCALE * MATERIAL_SCALE) {
+      return;
+    }
+    // Lighter than a piece, it looks as a holder does.
+    const holderLike = (piece: Patch) => patch.median > piece.median && !light;
+    for (const [at, piece] of pieces.entries()) {
+      if (
+        at === index ||
+        patch.pixels.length > HOLDER_SHARE * piece.pixels.length ||
+        !near(at, index) ||
         Math.hypot(
           patch.colour[0] - piece.colour[0],
           patch.colour[1] - piece.colour[1],
           patch.colour[2] - piece.colour[2],
-        ) >= HOLDER_COLOUR &&
-        (patch.median > piece.median ||
-          !inHole(piece, patch.pixels[0] as number, width, height)),
-    );
-  const holders = all.filter((patch, index) => holds(patch, index));
+        ) < HOLDER_COLOUR
+      ) {
+        continue;
+      }
+      if (inHole(piece, patch.pixels[0] as number, width, height)) {
+        // A darker mark inside is the material's, as before.
+        if (patch.median > piece.median) {
+          if (holderLike(piece)) {
+            holders.push(patch);
+          } else {
+            marks.push({ patch, piece, edge: false });
+          }
+          return;
+        }
+        continue;
+      }
+      if (!holderLike(piece) && inBoxOf(piece, patch, width)) {
+        marks.push({ patch, piece, edge: true });
+      } else {
+        holders.push(patch);
+      }
+      return;
+    }
+  });
+  const taken = new Set([...holders, ...marks.map(({ patch }) => patch)]);
   return {
-    pieces: pieces.filter((piece) => !holders.includes(piece)),
+    pieces: pieces.filter((piece) => !taken.has(piece)),
     holders,
+    marks,
   };
+}
+
+/**
+ * The pixels of a calm patch out to its edges, which the window of the measure took
+ * from it, and with what it surrounds, as a holder's outline is all that it covers.
+ */
+function solidPixels(patch: Patch, width: number, height: number): number[] {
+  const grown = squareGrown(
+    partAround(patch.pixels, width, height, REACH + 1),
+    REACH,
+  );
+  const part = partAround(patch.pixels, width, height, REACH + 1);
+  const holes = holesOf(grown);
+  const pixels: number[] = [];
+  grown.cells.forEach((on, at) => {
+    if (on || holes[at]) {
+      pixels.push(inWhole(part, width, at));
+    }
+  });
+  return pixels;
 }
 
 /**
@@ -1118,14 +1237,49 @@ function grownPiece(
   return pixels;
 }
 
+/** What tells a gap in a piece apart: the photo, which pixels it shows, and the holders found. */
+interface MarkLook {
+  readonly photo: Rgba;
+  readonly scale: number;
+  /** 1 where the photo shows a pixel, 0 where it is clear, as a scan clears the bare mat. */
+  readonly seen: Uint8Array;
+  /** 1 where a holder lies, which is no material whatever its colour. */
+  readonly held: Uint8Array;
+  /** 1 where print lies that the holders were told from, whatever its colour. */
+  readonly marked: Uint8Array;
+}
+
+/**
+ * Whether a gap in a piece, by its pixels in the whole mask, is a mark of the material
+ * rather than a hole or a burn: the photo shows it all but a little, no holder lies in
+ * it, and its mean colour is colourful, as print or a knot is, or print lies in it that
+ * the holders were told from.
+ */
+function isMark(
+  gap: readonly number[],
+  width: number,
+  look: MarkLook,
+): boolean {
+  const unseen = gap.filter((at) => !look.seen[at]).length;
+  if (unseen > MARK_UNSEEN * gap.length || gap.some((at) => look.held[at])) {
+    return false;
+  }
+  if (gap.some((at) => look.marked[at])) {
+    return true;
+  }
+  const colour = colourOf(look.photo, look.scale, gap, width);
+  return Math.max(...colour) - Math.min(...colour) >= MARK_CHROMA;
+}
+
 /**
  * The pixels of a patch with the specks of its grain filled, the gaps in it smaller
- * than MIN_HOLE; in order.
+ * than MIN_HOLE, and its marks, the gaps of colour that are print or a knot; in order.
  */
 function withoutSpecks(
   pixels: readonly number[],
   width: number,
   height: number,
+  look: MarkLook,
 ): number[] {
   const part = partAround(pixels, width, height, 1);
   const filled = [...pixels];
@@ -1135,8 +1289,12 @@ function withoutSpecks(
     height: part.height,
   });
   for (const gap of gaps) {
-    if (gap.length < MIN_HOLE * MATERIAL_SCALE * MATERIAL_SCALE) {
-      filled.push(...gap.map((at) => inWhole(part, width, at)));
+    const whole = gap.map((at) => inWhole(part, width, at));
+    if (
+      gap.length < MIN_HOLE * MATERIAL_SCALE * MATERIAL_SCALE ||
+      isMark(whole, width, look)
+    ) {
+      filled.push(...whole);
     }
   }
   return filled.sort((one, two) => one - two);
@@ -1214,6 +1372,7 @@ export function materialOf(
   }
   let kept = found.filter((each) => !burns.has(each));
   let holders: Patch[] = [];
+  let marks: Mark[] = [];
   if (options.bed !== false) {
     // On the bed of the X1: its frame and the edges of its honeycomb are no material,
     // nor are the clamps, weights and magnets that hold the material down.
@@ -1236,12 +1395,44 @@ export function materialOf(
           : [{ pixels, median, colour: colourOf(photo, scale, pixels, width) }];
       },
     );
-    ({ pieces: kept, holders } = holdersAmong(kept, patches, width, height));
+    ({
+      pieces: kept,
+      holders,
+      marks,
+    } = holdersAmong(kept, patches, width, height, options.light));
   }
-  // The specks of the grain are the material's, no holes of it.
+  // The specks of the grain and the marks of colour are the material's, no holes of it.
+  const held = new Uint8Array(width * height);
+  for (const { pixels } of holders) {
+    for (const at of pixels) {
+      held[at] = 1;
+    }
+  }
+  // Print is the material's: at its edge, out to the edge of the print, which the
+  // window of the measure took from it, so that the piece has its whole outline.
+  const marked = new Uint8Array(width * height);
+  const more = new Map<Patch, number[]>();
+  for (const { patch, piece, edge } of marks) {
+    const pixels = patch.whole
+      ? patch.pixels
+      : solidPixels(patch, width, height).filter((at) => allowed[at]);
+    for (const at of pixels) {
+      marked[at] = 1;
+    }
+    if (edge) {
+      more.set(piece, [...(more.get(piece) ?? []), ...pixels]);
+    }
+  }
+  kept = kept.map((each) => {
+    const print = more.get(each);
+    return print
+      ? { ...each, pixels: [...new Set([...each.pixels, ...print])] }
+      : each;
+  });
+  const look = { photo, scale, seen, held, marked };
   kept = kept.map((each) => ({
     ...each,
-    pixels: withoutSpecks(each.pixels, width, height),
+    pixels: withoutSpecks(each.pixels, width, height, look),
   }));
   const mask = new Uint8Array(width * height);
   for (const { pixels } of kept) {

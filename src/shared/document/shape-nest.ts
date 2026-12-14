@@ -261,6 +261,27 @@ function flood(
 }
 
 /**
+ * The least and the greatest x and y of the points of lines, counted one by one: a
+ * large part, such as a traced picture, has more points than a call takes arguments,
+ * the fewer in a worker.
+ */
+function extentOf(
+  lines: readonly (readonly Point[])[],
+): [number, number, number, number] {
+  let [minX, minY] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  let [maxX, maxY] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  for (const line of lines) {
+    for (const [x, y] of line) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  return [minX, minY, maxX, maxY];
+}
+
+/**
  * The cells that lines cover, with what they enclose: their silhouette. A hole stays
  * open where `bounds` says which lines bound the material: a region inside an even
  * number of them, two or more, as the middle of a frame, with no other line in it or
@@ -271,12 +292,11 @@ export function rasterOf(
   cell: number,
   bounds?: readonly boolean[],
 ): Raster {
-  const all = lines.flat();
-  const left = Math.min(...all.map(([x]) => x)) - cell;
-  const top = Math.min(...all.map(([, y]) => y)) - cell;
-  const width = Math.ceil((Math.max(...all.map(([x]) => x)) - left) / cell) + 2;
-  const height =
-    Math.ceil((Math.max(...all.map(([, y]) => y)) - top) / cell) + 2;
+  const [minX, minY, maxX, maxY] = extentOf(lines);
+  const left = minX - cell;
+  const top = minY - cell;
+  const width = Math.ceil((maxX - left) / cell) + 2;
+  const height = Math.ceil((maxY - top) / cell) + 2;
   const cells = new Uint8Array(width * height);
   // The lines that lie on the material, as an engraving, apart: no hole holds one.
   const marks = new Uint8Array(width * height);
@@ -467,11 +487,7 @@ export function wayOf(
   // Drawn from the corner of the turned part, to a millionth of a millimetre, so that
   // parts of one shape have the same cells wherever they lie.
   const shape = turned(lines, degrees);
-  const all = shape.flat();
-  const [left, top] = [
-    Math.min(...all.map(([x]) => x)),
-    Math.min(...all.map(([, y]) => y)),
-  ];
+  const [left, top] = extentOf(shape);
   const local = shape.map((line) =>
     line.map(
       ([x, y]): Point => [

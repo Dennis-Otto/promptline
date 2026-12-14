@@ -60,6 +60,7 @@ describe("the list of commands", () => {
   it("gives the + its groups, the inspector's buttons their commands", () => {
     assert.deepEqual(addCommands("build"), [
       "finger-box",
+      "mechanism",
       "hinge",
       "puzzle",
       "gear",

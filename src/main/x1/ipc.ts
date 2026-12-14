@@ -8,6 +8,7 @@
 import { isIP } from "node:net";
 import type { Area } from "../../shared/camera/mosaic.ts";
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
+import type { PrintKinds } from "../../shared/camera/scan-cut.ts";
 import {
   BED_CAMERAS,
   type BedCamera,
@@ -15,6 +16,7 @@ import {
   bedOnPlate,
   MAX_HEIGHTS,
   MEASURE_LABEL,
+  type MeasuredOn,
   meanHeight,
   PHOTO_MEASURE_LABEL,
   type Point,
@@ -26,6 +28,7 @@ import { documentMaterial } from "../../shared/document/look.ts";
 import { MATERIALS, type Material } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { LiveStatus } from "../../shared/live.ts";
+import type { ScanCut } from "../c1/ipc.ts";
 import type { FoundLaser } from "./discovery.ts";
 import type {
   Alignment,
@@ -122,6 +125,12 @@ export interface LaserCalls {
   cancelMosaic(): Promise<void>;
   align(thickness: number): Promise<LaserAnswer<Alignment>>;
   /**
+   * A cut line around each shape printed on the material that the photo of the bed
+   * under the drawing shows, by the overview camera or a detail photo, as one step;
+   * white print too, or burns left, as the kinds say.
+   */
+  cutPrint(kinds?: PrintKinds): Promise<LaserAnswer<ScanCut>>;
+  /**
    * The heights of the material at points of the bed, in mm from the laser's origin,
    * as one step of the history, after the user lets the head move there; null where
    * they don't.
@@ -163,7 +172,8 @@ export interface LaserIpc {
 /** The most addresses that one search asks besides the multicast. */
 export const MAX_ADDRESSES = 8;
 
-class InputError extends Error {}
+/** A wrong input of the window, whose message says what is wrong in its language. */
+export class InputError extends Error {}
 
 /** The value of a call, or the problem that stopped it. */
 export async function answered<T>(
@@ -349,28 +359,28 @@ export function laserHandlers(
   const heightOf = (heights: readonly BedHeight[] | undefined) =>
     meanHeight(heights) ?? undefined;
   // A photo of the bed and its zone, under the drawing as one step of the user, and
-  // what it found, as the window shows it; the heights stay with it, which it lies at.
+  // what it found, as the window shows it; the heights stay with it, which it lies at,
+  // and what a height measured with it was measured on, as capture_bed keeps it.
   const photographed = (
     capture: Capture,
     heights = measuredHeights(),
     label = "Photograph the bed",
+    on?: MeasuredOn,
   ): Shot => {
+    const bed = photographedBed(
+      history.document.bed,
+      capture.photo,
+      capture.zone,
+      heights,
+      capture.outlines,
+      shown(),
+    );
     changed(
       history.commit({
         label,
         author: { kind: "user" },
         operations: [
-          {
-            type: "set-bed",
-            bed: photographedBed(
-              history.document.bed,
-              capture.photo,
-              capture.zone,
-              heights,
-              capture.outlines,
-              shown(),
-            ),
-          },
+          { type: "set-bed", bed: on ? { ...bed, measuredOn: on } : bed },
         ],
       }),
     );
@@ -401,8 +411,9 @@ export function laserHandlers(
   ipcMain.handle("laser-capture-measured", (_event, thickness, aim) =>
     answered(async (): Promise<MeasuredShot> => {
       const before = measuredHeights();
+      const given = thicknessIn(thickness);
       const capture = await laser.captureMeasured(
-        thicknessIn(thickness),
+        given,
         measuring,
         heightOf(before),
         aimIn(aim),
@@ -413,13 +424,17 @@ export function laserHandlers(
           ? [{ x: measured.at[0], y: measured.at[1], height: measured.height }]
           : before;
       return {
-        ...photographed(
-          capture,
-          heights,
-          measured.result === "measured"
-            ? PHOTO_MEASURE_LABEL
-            : "Photograph the bed",
-        ),
+        ...(measured.result === "measured"
+          ? // The height keeps what it was measured on, the material of the
+            // document, the thickness of the field and the pieces of the photo, so
+            // that capture_bed lies a later photo of the same at it without measuring.
+            photographed(capture, heights, PHOTO_MEASURE_LABEL, {
+              height: measured.height,
+              material: history.document.material?.id ?? null,
+              thickness: given,
+              pieces: capture.pieces.map(({ box }) => box),
+            })
+          : photographed(capture, heights)),
         measured,
         height: meanHeight(heights),
       };
@@ -430,6 +445,7 @@ export function laserHandlers(
   // moment.
   ipcMain.handle("laser-capture-mosaic", (event, thickness, area) =>
     answered(async (): Promise<MosaicShot> => {
+      // Its photos lie at the heights measured for the document, as a photo's.
       const made = await laser.captureMosaic(
         areaIn(area),
         thicknessIn(thickness),
@@ -440,6 +456,7 @@ export function laserHandlers(
             seconds: plan.seconds,
           }),
         (done, of) => event.sender.send("laser-mosaic-progress", done, of),
+        heightOf(measuredHeights()),
       );
       return made.result === "taken"
         ? {

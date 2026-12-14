@@ -25,6 +25,7 @@ import {
   type LaserModule,
   laserProblem,
 } from "./materials.ts";
+import type { Mechanism } from "./mechanism.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
@@ -203,6 +204,8 @@ export interface Group {
   readonly test?: MaterialTest;
   /** The pocket or the insert of an inlay that the group holds, whose outline makes up for its kerf. */
   readonly inlay?: InlayPart;
+  /** The numbers of a hinge, a latch or a number lock whose parts the group holds. */
+  readonly mechanism?: Mechanism;
 }
 
 export interface Rect extends Common {
@@ -597,6 +600,20 @@ export interface Document {
 export interface CheckMarks {
   readonly accepted?: readonly string[];
   readonly source?: readonly string[];
+  /**
+   * The places of the findings that the user or the agent let stand, each by its kind
+   * and where it lay on the canvas in mm: a finding of that kind found again there,
+   * within a tolerance, stands as well, though its objects are new, as a path drawn
+   * again in the same place is.
+   */
+  readonly places?: readonly AcceptedPlace[];
+}
+
+/** Where a finding that stands lay: its kind and its place on the canvas, in mm. */
+export interface AcceptedPlace {
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
 }
 
 /** The most keys that each list of the marks of the check keeps. */
@@ -612,12 +629,27 @@ export function checkMarksProblem(marks: unknown): string | null {
       list.every(
         (key) => typeof key === "string" && key.length > 0 && key.length <= 400,
       ));
+  const places = (list: unknown) =>
+    list === undefined ||
+    (Array.isArray(list) &&
+      list.length <= MAX_CHECK_MARKS &&
+      list.every((place) => {
+        const { kind, x, y } = (place ?? {}) as Record<string, unknown>;
+        return (
+          typeof kind === "string" &&
+          kind.length > 0 &&
+          kind.length <= 40 &&
+          Number.isFinite(x) &&
+          Number.isFinite(y)
+        );
+      }));
   return marks !== null &&
     typeof marks === "object" &&
     keys(raw.accepted) &&
-    keys(raw.source)
+    keys(raw.source) &&
+    places(raw.places)
     ? null
-    : `they are lists of at most ${MAX_CHECK_MARKS} keys of findings, accepted and source`;
+    : `they are lists of at most ${MAX_CHECK_MARKS} keys of findings, accepted and source, and of places, each a kind with x and y`;
 }
 
 /**

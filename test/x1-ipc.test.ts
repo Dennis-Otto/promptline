@@ -14,9 +14,13 @@ import {
   pointsIn,
   thicknessIn,
 } from "../src/main/x1/ipc.ts";
-import type { Laser, LaserStatus } from "../src/main/x1/laser.ts";
+import type { Capture, Laser, LaserStatus } from "../src/main/x1/laser.ts";
 import { LaserError } from "../src/main/x1/link.ts";
-import { type BedHeight, MAX_HEIGHTS } from "../src/shared/document/bed.ts";
+import {
+  type BedCamera,
+  type BedHeight,
+  MAX_HEIGHTS,
+} from "../src/shared/document/bed.ts";
 import { History } from "../src/shared/document/history.ts";
 import { MATERIALS } from "../src/shared/document/materials.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
@@ -71,6 +75,35 @@ function fakeLaser() {
   const calls: unknown[][] = [];
   /** Whether the X1 still has the overview camera's last photo to make straight again. */
   const last = { kept: true };
+  /** The photo that the fake X1 takes, made straight for a thickness. */
+  const photoOf = (camera: BedCamera, thickness: number): Capture => ({
+    photo: {
+      src: "data:image/jpeg;base64,AAAA",
+      x: 0,
+      y: 0,
+      width: 615,
+      height: 320,
+      taken: TAKEN,
+      camera,
+      thickness,
+    },
+    zone: [
+      [
+        [0, 0],
+        [10, 0],
+        [10, 10],
+        [0, 10],
+      ],
+    ],
+    pieces: [
+      {
+        box: { x: 0, y: 0, width: 10, height: 10 },
+        area: 100,
+        grey: 200,
+        holes: 0,
+      },
+    ],
+  });
   const laser: Pick<
     Laser,
     | "status"
@@ -111,34 +144,7 @@ function fakeLaser() {
       if (thickness === 9) {
         throw new LaserError("transfer", "short");
       }
-      return {
-        photo: {
-          src: "data:image/jpeg;base64,AAAA",
-          x: 0,
-          y: 0,
-          width: 615,
-          height: 320,
-          taken: TAKEN,
-          camera,
-          thickness,
-        },
-        zone: [
-          [
-            [0, 0],
-            [10, 0],
-            [10, 10],
-            [0, 10],
-          ],
-        ],
-        pieces: [
-          {
-            box: { x: 0, y: 0, width: 10, height: 10 },
-            area: 100,
-            grey: 200,
-            holes: 0,
-          },
-        ],
-      };
+      return photoOf(camera, thickness);
     },
     alignCamera: async (thickness) => {
       calls.push(["align", thickness]);
@@ -182,8 +188,18 @@ function fakeLaser() {
         : null;
     },
     // Two photos where the user lets the head move, the second cancelled for 5 mm.
-    captureMosaic: async (area, thickness, ask, progress = () => {}) => {
-      calls.push(["captureMosaic", area, thickness]);
+    captureMosaic: async (
+      area,
+      thickness,
+      ask,
+      progress = () => {},
+      height,
+    ) => {
+      calls.push(
+        height === undefined
+          ? ["captureMosaic", area, thickness]
+          : ["captureMosaic", area, thickness, height],
+      );
       const allowed = await ask({
         area: area ?? { x: 0, y: 0, width: 615, height: 320 },
         stops: [
@@ -218,7 +234,7 @@ function fakeLaser() {
         ...given(height),
         ...(aim ? [aim] : []),
       ]);
-      const allowed = await ask();
+      const allowed = await ask(photoOf("far", thickness));
       const capture = await laser.capture(
         "far",
         thickness,
@@ -700,6 +716,14 @@ describe("the calls of the window to the X1", () => {
     assert.equal(history.document.bed?.photo?.thickness, 4);
     assert.equal(history.document.bed?.photo?.camera, "far");
     assert.deepEqual(history.document.bed?.heights, measured);
+    // What it was measured on, as capture_bed keeps it, so that the tool lies a later
+    // photo of the same material on the same bed at it without measuring again.
+    assert.deepEqual(history.document.bed?.measuredOn, {
+      height: 49.31,
+      material: null,
+      thickness: 4,
+      pieces: [{ x: 0, y: 0, width: 10, height: 10 }],
+    });
     assert.equal(changes.length, 2);
     assert.equal(
       history.steps.at(-1)?.label,
@@ -716,6 +740,7 @@ describe("the calls of the window to the X1", () => {
       },
     );
     assert.deepEqual(history.document.bed?.heights, measured);
+    assert.equal(history.document.bed?.measuredOn?.height, 49.31);
     assert.equal(history.steps.at(-1)?.label, "Photograph the bed");
     // A thickness that isn't one is refused before anyone is asked.
     assert.equal(
@@ -739,12 +764,13 @@ describe("the calls of the window to the X1", () => {
     // that it measures takes their place.
     const several = fakeIpc();
     const severalLaser = fakeLaser();
-    const measuredBefore = new History(
-      measuredDocument([
+    const measuredBefore = new History({
+      ...measuredDocument([
         { x: 150, y: 100, height: 49.31 },
         { x: 300, y: 120, height: 51.31 },
       ]),
-    );
+      material: { id: "poplar-3", name: "Poplar plywood 3 mm" },
+    });
     laserHandlers(
       several.ipc,
       severalLaser.laser,
@@ -761,6 +787,7 @@ describe("the calls of the window to the X1", () => {
       49.31,
     );
     assert.deepEqual(measuredBefore.document.bed?.heights, measured);
+    assert.equal(measuredBefore.document.bed?.measuredOn?.material, "poplar-3");
     assert.equal(measuredBefore.document.bed?.kept, true);
     assert.deepEqual(severalLaser.calls[0], ["captureMeasured", 3, 50.31]);
     // Without a box to ask in, the head never moves.
@@ -781,7 +808,7 @@ describe("the detail photo of the X1", () => {
   it("asks how long the head moves, says how far it is, and puts the photo under the drawing", async () => {
     const { ipc, invoke, sent } = fakeIpc();
     const { laser, calls } = fakeLaser();
-    // The heights measured before stay with the detail photo.
+    // The heights measured before stay with the detail photo, which lies at them.
     const heights = [{ x: 150, y: 100, height: 49.31 }];
     const history = new History(measuredDocument(heights));
     const asked: unknown[] = [];
@@ -853,10 +880,10 @@ describe("the detail photo of the X1", () => {
       },
     );
     assert.deepEqual(calls, [
-      ["captureMosaic", null, 3],
-      ["captureMosaic", area, 3],
+      ["captureMosaic", null, 3, 49.31],
+      ["captureMosaic", area, 3, 49.31],
       ["capture", "near", 3],
-      ["captureMosaic", null, 5],
+      ["captureMosaic", null, 5, 49.31],
       ["cancelMosaic"],
     ]);
     assert.equal(asked.length, 3);

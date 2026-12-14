@@ -43,6 +43,11 @@ export function controlsHtml(
   if (model.parts.length === 0) {
     return `<p class="model3d-note">${escapeHtml(text("model3d.empty"))}</p>`;
   }
+  // Parts that lie flat, which the window assembles by their joints at a click.
+  const assemble =
+    model.assembled || touch
+      ? ""
+      : `<button type="button" class="model3d-assemble" data-assemble>${escapeHtml(text("model3d.assemble"))}</button>`;
   const notes = [
     ...(model.assembled ? [] : [text("model3d.flat")]),
     ...(model.thicknessKnown
@@ -59,7 +64,7 @@ export function controlsHtml(
         `<label class="model3d-slider"><span>${escapeHtml(joint.name)}</span><input type="range" data-joint="${escapeHtml(joint.name)}" min="${joint.min}" max="${joint.max}" step="${jointStep(joint)}" value="0"><output>${escapeHtml(jointValueText(joint, 0, locale))}</output></label>`,
     )
     .join("");
-  return `${notes.map((note) => `<p class="model3d-note">${escapeHtml(note)}</p>`).join("")}<p class="model3d-hint">${escapeHtml(text(touch ? "model3d.hintTouch" : "model3d.hint"))}</p><div class="model3d-bar"><label class="model3d-slider"><span>${escapeHtml(text("model3d.apart"))}</span><input type="range" data-apart min="0" max="100" step="1" value="0"></label>${joints}<button type="button" class="model3d-reset" data-reset>${escapeHtml(text("model3d.reset"))}</button></div>`;
+  return `${notes.map((note) => `<p class="model3d-note">${escapeHtml(note)}</p>`).join("")}${assemble}<p class="model3d-hint">${escapeHtml(text(touch ? "model3d.hintTouch" : "model3d.hint"))}</p><div class="model3d-bar"><label class="model3d-slider"><span>${escapeHtml(text("model3d.apart"))}</span><input type="range" data-apart min="0" max="100" step="1" value="0"></label>${joints}<button type="button" class="model3d-reset" data-reset>${escapeHtml(text("model3d.reset"))}</button></div>`;
 }
 
 /** The size of the picture of a face of a size in mm, in pixels, its longer side at most as given. */

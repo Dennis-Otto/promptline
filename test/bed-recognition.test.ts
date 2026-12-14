@@ -11,6 +11,7 @@ import {
   type Piece,
   zoneOf,
 } from "../src/shared/camera/material.ts";
+import { inZone } from "../src/shared/document/bed.ts";
 import {
   bedPhoto,
   CLAMP,
@@ -209,6 +210,105 @@ describe("the grain of the material", () => {
       ).pieces[0]?.loops.length;
     assert.equal(loopsWith(3), 2);
     assert.equal(loopsWith(0.5), 1);
+  });
+});
+
+describe("print and knots on the material", () => {
+  it("are the material's own, while a hole, a burn, a holder and what a scan clears are not", () => {
+    // A board of poplar with a knot, a red and a blue print, a black burn, a hole that
+    // shows the honeycomb, and a light green magnet on it.
+    const board = rectangle(40, 30, 200, 150);
+    const hole = disc(170, 140, 8);
+    const photo = bedPhoto(300, 220, [
+      { shape: (x, y) => board(x, y) && !hole(x, y), colour: POPLAR },
+      { shape: disc(80, 70, 6), colour: [125, 80, 45] },
+      { shape: rectangle(120, 60, 30, 10), colour: [200, 40, 40] },
+      { shape: disc(170, 70, 5), colour: [40, 60, 190] },
+      { shape: disc(80, 140, 6), colour: [40, 32, 24] },
+      { shape: disc(120, 140, 9), colour: [235, 250, 190] },
+      { shape: disc(210, 100, 5), colour: [200, 40, 40] },
+    ]);
+    // Where a scan clears the bare mat: the last red disc, which the photo doesn't show.
+    for (let at = 0; at < photo.data.length; at += 4) {
+      const pixel = at / 4;
+      const [x, y] = [
+        ((pixel % photo.width) + 0.5) / PHOTO_SCALE,
+        (Math.floor(pixel / photo.width) + 0.5) / PHOTO_SCALE,
+      ];
+      if (disc(210, 100, 5)(x, y)) {
+        photo.data[at + 3] = 0;
+      }
+    }
+    const found = materialOf(photo, PHOTO_SCALE);
+    assert.deepEqual(byLeft(found.pieces), [[40, 30, 200, 150]]);
+    assert.equal(found.holders.length, 1);
+    // Its outline, the burn, the hole, the magnet and what the scan cleared.
+    assert.equal(found.pieces[0]?.loops.length, 5);
+    const zone = zoneOf(found.mask);
+    for (const [point, inside] of [
+      [[80, 70], true],
+      [[135, 65], true],
+      [[170, 70], true],
+      [[80, 140], false],
+      [[170, 140], false],
+      [[120, 140], false],
+      [[210, 100], false],
+      [[60, 50], true],
+    ] as const) {
+      assert.equal(inZone(zone, point), inside, `${point}`);
+    }
+  });
+});
+
+describe("print at the edge of the material", () => {
+  it("is the material's, while a clamp over the edge and a light magnet at it hold it", () => {
+    // A board with black print over its left edge, a larger black block over its
+    // bottom edge, red print over its top edge, a dark clamp over its right edge and a
+    // white magnet at the bottom.
+    const found = materialOf(
+      bedPhoto(300, 220, [
+        { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+        { shape: rectangle(40, 80, 15, 20), colour: [25, 22, 20] },
+        { shape: rectangle(150, 155, 30, 25), colour: [25, 22, 20] },
+        { shape: rectangle(120, 30, 30, 10), colour: [200, 40, 40] },
+        { shape: rectangle(225, 100, 25, 15), colour: [30, 30, 30] },
+        { shape: rectangle(80, 166, 14, 14), colour: CLAMP },
+      ]),
+      PHOTO_SCALE,
+    );
+    assert.deepEqual(byLeft(found.pieces), [[40, 30, 200, 150]]);
+    const holders = byLeft(found.holders);
+    assert.equal(holders.length, 2, JSON.stringify(holders));
+    assert.ok(near(holders[0] as number[], [80, 166, 14, 14]), `${holders[0]}`);
+    assert.ok(
+      near(holders[1] as number[], [225, 100, 25, 15]),
+      `${holders[1]}`,
+    );
+    // The print is in the zone as the board's own, beside the black block too.
+    const zone = zoneOf(found.mask);
+    for (const [point, inside] of [
+      [[47, 90], true],
+      [[135, 35], true],
+      [[165, 170], true],
+      [[237, 107], false],
+      [[87, 173], false],
+    ] as const) {
+      assert.equal(inZone(zone, point), inside, `${point}`);
+    }
+  });
+
+  it("is print where told that a lighter patch is, on the material and at its edge", () => {
+    // White print on the board and over its top edge; told, they are the board's.
+    const photo = bedPhoto(300, 220, [
+      { shape: rectangle(40, 30, 200, 150), colour: POPLAR },
+      { shape: rectangle(70, 60, 20, 20), colour: [246, 246, 243] },
+      { shape: rectangle(150, 30, 30, 12), colour: [246, 246, 243] },
+    ]);
+    assert.equal(materialOf(photo, PHOTO_SCALE).holders.length, 2);
+    const told = materialOf(photo, PHOTO_SCALE, undefined, { light: true });
+    assert.deepEqual(told.holders, []);
+    assert.deepEqual(byLeft(told.pieces), [[40, 30, 200, 150]]);
+    assert.equal(told.pieces[0]?.loops.length, 1);
   });
 });
 

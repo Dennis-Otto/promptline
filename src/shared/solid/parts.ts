@@ -26,7 +26,7 @@ import {
   toPathData,
   transformedPath,
 } from "../document/path-data.ts";
-import { plateObjects } from "../document/plates.ts";
+import { plateObjects } from "../document/plate-objects.ts";
 import {
   type Bounds,
   boundsOf,
@@ -37,8 +37,13 @@ import {
 import { elementOf, svgNumber } from "../document/svg.ts";
 import { madeBy } from "./marks.ts";
 
-/** The processes whose closed outlines cut a part out of the plate. */
-const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
+/**
+ * The processes whose closed outlines cut a part out of the plate: the laser's cut
+ * alone. What a layer prints, as the O1 does it or the C1 with its cut round a print,
+ * is a picture on a sheet or a sticker, never a part of the 3D model; on a part, it is
+ * a mark of its face (marks.ts).
+ */
+const CUTTING: readonly Process[] = ["cut"];
 
 /** A part that the laser cuts out, as SolidCraft builds it. */
 export interface SolidPart {

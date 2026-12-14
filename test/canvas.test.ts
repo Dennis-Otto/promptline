@@ -5,12 +5,16 @@ import {
   ANCHOR,
   BED_VEIL,
   DARK,
+  DECODING_TINT,
+  decodeOffPage,
+  decodingPictures,
   drawDocument,
   drawFindingMark,
   drawGuides,
   drawHighlight,
   drawMarquee,
   drawMeasure,
+  drawnAtOnce,
   drawPoints,
   drawSelection,
   drawSnapMark,
@@ -20,8 +24,8 @@ import {
   HANDLE_END,
   HOLDER_COLOR,
   KEPT_PATHS,
+  LAST_SHOWN,
   LIGHT,
-  PICTURES,
   PROCESS_LINES,
   pathBounds,
   RESERVED_TINT,
@@ -1570,20 +1574,291 @@ describe("pictures on the canvas", () => {
       skipped: 1,
     });
     assert.ok(fake.calls.includes("image [0,0,2,1] [0,0,20,10]"));
-    // Drawn again, it stays decoded; with more pictures than are kept, the oldest goes.
+    // Drawn again, it stays decoded; with more pixels than are kept, the oldest goes.
     drawDocument(fake.kit, fake.canvas, document, view);
     assert.equal(
       fake.calls.filter((call) => call.startsWith("image [")).length,
       2,
     );
-    const many = applyAll(
+    const huge = {
+      ...fake.kit,
+      MakeImageFromEncoded: () => ({
+        width: () => 20_000,
+        height: () => 20_000,
+        delete: () => fake.calls.push("image.delete"),
+      }),
+    } as unknown as Kit;
+    const many = applyAll(createDocument(), [
+      picture("p0", "picture 0"),
+      picture("p1", "picture 1"),
+    ]).document;
+    drawDocument(huge, fake.canvas, many, view);
+    assert.ok(fake.calls.includes("image.delete"));
+  });
+
+  it("decodes each of a few dozen pictures once, however often they are drawn", () => {
+    const fake = fakeKit();
+    let decoded = 0;
+    const kit = {
+      ...fake.kit,
+      MakeImageFromEncoded: (bytes: Uint8Array) => {
+        decoded += 1;
+        return fake.kit.MakeImageFromEncoded(bytes);
+      },
+    } as typeof fake.kit;
+    // As render_preview draws a drawing of 24 pictures again and again.
+    const document = applyAll(
       createDocument(),
-      Array.from({ length: PICTURES + 1 }, (_, at) =>
-        picture(`p${at}`, `picture ${at}`),
+      Array.from({ length: 24 }, (_, at) =>
+        picture(`dozen${at}`, `one of two dozen ${at}`),
       ),
     ).document;
-    drawDocument(fake.kit, fake.canvas, many, view);
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    for (let again = 0; again < 3; again += 1) {
+      drawDocument(kit, fake.canvas, document, view);
+    }
+    assert.equal(decoded, 24);
+  });
+
+  it("keeps the picture drawn last, however many others came after it was decoded", () => {
+    const fake = fakeKit();
+    const decoded: string[] = [];
+    // Pictures of 10000 × 5000 pixels, of which two fit, not three.
+    const kit = {
+      ...fake.kit,
+      MakeImageFromEncoded: (bytes: Uint8Array) => {
+        decoded.push(Buffer.from(bytes).toString());
+        return {
+          width: () => 10_000,
+          height: () => 5000,
+          delete: () => fake.calls.push("image.delete"),
+        };
+      },
+    } as unknown as typeof fake.kit;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    const alone = (id: string, bytes: string) =>
+      applyAll(createDocument(), [picture(id, bytes)]).document;
+    // The canvas draws its photo between pictures of parts of it, more than are kept.
+    const photo = alone("bed", "the photo that the canvas shows");
+    drawDocument(kit, fake.canvas, photo, view);
+    for (let at = 0; at < 5; at += 1) {
+      drawDocument(kit, fake.canvas, alone("part", `a part ${at}`), view);
+      drawDocument(kit, fake.canvas, photo, view);
+    }
+    assert.equal(
+      decoded.filter((bytes) => bytes === "the photo that the canvas shows")
+        .length,
+      1,
+    );
+    assert.equal(decoded.length, 6);
     assert.ok(fake.calls.includes("image.delete"));
+  });
+
+  it("decodes a large picture off the page, showing what its object showed before until it comes", async () => {
+    const fake = fakeKit();
+    const made: string[] = [];
+    const image = (name: string, width: number, height: number) => ({
+      width: () => width,
+      height: () => height,
+      makeCopyWithDefaultMipmaps: () => {
+        made.push(`mipmaps of ${name}`);
+        return image(`${name} with mipmaps`, width, height);
+      },
+      delete: () => made.push(`delete ${name}`),
+    });
+    let wholeFails = false;
+    let smallFails = false;
+    const kit = {
+      ...fake.kit,
+      ColorType: { RGBA_8888: "rgba" },
+      AlphaType: { Unpremul: "unpremul" },
+      ColorSpace: { SRGB: "srgb" },
+      MakeImageFromEncoded: (bytes: Uint8Array) => {
+        made.push(`decoded here ${bytes.length}`);
+        return image("here", 6000, 3000);
+      },
+      MakeImage: (info: { width: number; height: number }) => {
+        const small = info.width <= 2048;
+        if (small ? smallFails : wholeFails) {
+          return null;
+        }
+        made.push(`made ${info.width} × ${info.height}`);
+        return image(small ? "small" : "whole", info.width, info.height);
+      },
+    } as unknown as Kit;
+    /** A PNG of so many pixels by its head alone, as srcPixels reads it. */
+    const large = (width: number, mark: number) => {
+      const head = Buffer.alloc(33 + mark);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(head);
+      head.writeUInt32BE(13, 8);
+      head.write("IHDR", 12, "latin1");
+      head.writeUInt32BE(width, 16);
+      head.writeUInt32BE(width / 2, 20);
+      return `data:image/png;base64,${head.toString("base64")}`;
+    };
+    const asked: string[] = [];
+    const answers: ((pixels: unknown) => void)[] = [];
+    let redrawn = 0;
+    decodeOffPage({
+      decode: (src) => {
+        asked.push(src);
+        return new Promise((resolve) => answers.push(resolve as never));
+      },
+      decoded: () => {
+        redrawn += 1;
+      },
+    });
+    const pixels = (width: number, height: number) => ({
+      width,
+      height,
+      rgba: new Uint8Array(0),
+    });
+    const answer = async (at: number, value: unknown) => {
+      answers[at]?.(value);
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+    const place = (src: string, scale: number) => {
+      fake.calls.length = 0;
+      const document = applyAll(createDocument(), [
+        {
+          ...picture("big", ""),
+          object: { ...picture("big", "").object, src },
+        },
+      ]).document;
+      const drawn = drawDocument(kit, fake.canvas, document, {
+        scale,
+        offsetX: 0,
+        offsetY: 0,
+      });
+      return {
+        drawn,
+        images: fake.calls.filter((call) => call.startsWith("image [")),
+        tinted: fake.calls.some((call) =>
+          call.includes(`fill:#808080@${DECODING_TINT}`),
+        ),
+      };
+    };
+    try {
+      // While the worker decodes it, the box shows faintly, and it is asked once.
+      const first = large(6000, 1);
+      const waiting = place(first, 1);
+      assert.equal(decodingPictures(), 1);
+      assert.deepEqual(waiting.drawn, { objects: 1, skipped: 0 });
+      assert.deepEqual(waiting.images, []);
+      assert.ok(waiting.tinted);
+      place(first, 1);
+      assert.deepEqual(asked, [first]);
+      // Once it comes, the canvas draws again, the small copy with its mipmaps where
+      // the picture shows no larger than it.
+      await answer(0, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
+      assert.equal(redrawn, 1);
+      assert.equal(decodingPictures(), 0);
+      assert.deepEqual(made, [
+        "made 6000 × 3000",
+        "made 2048 × 1024",
+        "mipmaps of small",
+        "delete small",
+      ]);
+      assert.deepEqual(place(first, 100).images, [
+        "image [0,0,2048,1024] [0,0,20,10]",
+      ]);
+      // Larger, whole: its mipmaps once, the first time that it shows smaller than it
+      // is, and none where it shows at its pixels or larger.
+      made.length = 0;
+      assert.deepEqual(place(first, 200).images, [
+        "image [0,0,6000,3000] [0,0,20,10]",
+      ]);
+      place(first, 250);
+      place(first, 400);
+      assert.deepEqual(made, ["mipmaps of whole", "delete whole"]);
+      // Its object takes another large picture: the one before shows until it comes.
+      const second = large(6000, 2);
+      const meanwhile = place(second, 400);
+      assert.deepEqual(meanwhile.images, ["image [0,0,6000,3000] [0,0,20,10]"]);
+      assert.ok(!meanwhile.tinted);
+      // A worker that failed leaves it to the page.
+      made.length = 0;
+      await answer(1, null);
+      assert.deepEqual(made, [
+        `decoded here ${33 + 2}`,
+        "mipmaps of here",
+        "delete here",
+      ]);
+      assert.equal(redrawn, 2);
+      assert.deepEqual(place(second, 1).images, [
+        "image [0,0,6000,3000] [0,0,20,10]",
+      ]);
+      // A picture for an export or for the chat waits for none: decoded here at once,
+      // and what the worker brings after is let go.
+      const third = large(6000, 3);
+      place(third, 1);
+      made.length = 0;
+      drawnAtOnce(() => place(third, 1));
+      assert.deepEqual(made, [
+        `decoded here ${33 + 3}`,
+        "mipmaps of here",
+        "delete here",
+      ]);
+      made.length = 0;
+      await answer(2, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
+      assert.equal(made.length, 0);
+      assert.equal(redrawn, 3);
+      // Pixels that CanvasKit takes not: whole, which the page decodes then, or small,
+      // which leaves the whole alone.
+      wholeFails = true;
+      const fourth = large(6000, 4);
+      place(fourth, 1);
+      made.length = 0;
+      await answer(3, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
+      assert.deepEqual(made, [
+        "made 2048 × 1024",
+        "delete small",
+        `decoded here ${33 + 4}`,
+        "mipmaps of here",
+        "delete here",
+      ]);
+      [wholeFails, smallFails] = [false, true];
+      const fifth = large(6000, 5);
+      place(fifth, 1);
+      made.length = 0;
+      await answer(4, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
+      assert.deepEqual(made, ["made 6000 × 3000"]);
+      assert.deepEqual(place(fifth, 1).images, [
+        "image [0,0,6000,3000] [0,0,20,10]",
+      ]);
+      // A picture of fewer pixels, or one without a head that says how many, decodes
+      // here as before.
+      made.length = 0;
+      place(large(4000, 6), 1);
+      place(
+        `data:image/png;base64,${Buffer.from("plain bytes").toString("base64")}`,
+        1,
+      );
+      assert.equal(
+        made.filter((each) => each.startsWith("decoded here")).length,
+        2,
+      );
+      // The objects drawn longest ago are forgotten beyond a number.
+      const others = applyAll(
+        createDocument(),
+        Array.from({ length: LAST_SHOWN + 1 }, (_, at) =>
+          picture(`shown${at}`, "a picture that many objects show"),
+        ),
+      ).document;
+      drawDocument(kit, fake.canvas, others, {
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0,
+      });
+      // Without the worker, a large picture decodes here too.
+      decodeOffPage(null);
+      made.length = 0;
+      place(large(6000, 7), 1);
+      assert.equal(made[0], `decoded here ${33 + 7}`);
+      assert.equal(asked.length, 5);
+    } finally {
+      decodeOffPage(null);
+    }
   });
 
   it("draws a depth map on a sheet of the artboard, so the photo under it doesn't show through", () => {
@@ -1840,7 +2115,6 @@ describe("mount", () => {
     depthMap: async () => null,
     depthModel: async () => null,
     upscaleModel: async () => null,
-    upscalePicture: async () => null,
     picturePpi: async () => false,
     cancelPictures: async () => false,
     regionEdit: async () => ({ problem: "gone" as const }),
@@ -1902,6 +2176,10 @@ describe("mount", () => {
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
+      rebuilt: 0,
+      kept: 0,
+      incremental: false,
+      summary: "Built 0 parts in SolidCraft.",
       assembled: false,
       file: "Untitled.sc",
       refused: [],
@@ -1929,10 +2207,13 @@ describe("mount", () => {
     answerAlert: () => {},
     onGeometry: () => {},
     answerGeometry: () => {},
+    geometryProgress: () => {},
     onAgentView: () => {},
     answerAgentView: () => {},
     onPicture: () => {},
     answerPicture: () => {},
+    onWebp: () => {},
+    answerWebp: () => {},
     onCompare: () => {},
     answerCompare: () => {},
     laser: {
@@ -1982,6 +2263,11 @@ describe("mount", () => {
         message: "",
       }),
       cancelMosaic: async () => {},
+      cutPrint: async () => ({
+        ok: false as const,
+        problem: "input" as const,
+        message: "",
+      }),
     },
     onLaserButton: () => {},
     onMosaicProgress: () => {},
@@ -2054,6 +2340,11 @@ describe("mount", () => {
         message: "",
       }),
       scan: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+      cut: async () => ({
         ok: false as const,
         problem: "no-scan" as const,
         message: "",

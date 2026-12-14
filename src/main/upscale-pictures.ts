@@ -1,10 +1,10 @@
 /**
- * A picture made larger and sharp, for the button of the inspector and for
- * upscale_picture of the chat alike: the model, Real-ESRGAN, is downloaded at the first
- * one and the window runs it in a worker, tile by tile, as the bar above the canvas
- * shows; where it can't come, as offline, the window makes the picture larger by
- * Lanczos instead and says so. The picture keeps its size in mm, and the change is one
- * step.
+ * A picture made larger and sharp, for upscale_picture of the chat: the model,
+ * Real-ESRGAN, is downloaded at the first one and the window runs it in a worker, tile
+ * by tile, as the bar above the canvas shows; where it can't come, as offline, the
+ * window makes the picture larger by Lanczos instead and says so. The picture keeps its
+ * size in mm, and the change is one step. The inspector offers "Bring to 500 PPI"
+ * instead (picture-ppi.ts), which runs the same model.
  */
 import type { DepthLook } from "../shared/depth-look.ts";
 import { type Document, DocumentError } from "../shared/document/model.ts";

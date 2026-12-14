@@ -32,6 +32,11 @@ export interface BoxSize {
   readonly kerf?: number | undefined;
   /** Whether the box has a lid. */
   readonly lid?: boolean | undefined;
+  /**
+   * Whether its lid lies on top without fingers, so that a hinge turns it, the walls
+   * flat along their top; a lid with fingers is glued on.
+   */
+  readonly hinged?: boolean | undefined;
   /** Whether the sizes are those outside the material. */
   readonly outer?: boolean | undefined;
 }
@@ -176,6 +181,8 @@ export function boxPanels(size: BoxSize): Panel[] {
   const finger = size.finger ?? 3 * t;
   const kerf = size.kerf ?? 0;
   const lid = size.lid ?? false;
+  // A lid with fingers, which the walls hold; a hinged lid lies on them.
+  const fingered = lid && !size.hinged;
   if (!(t > 0 && finger > 0 && kerf >= 0)) {
     throw new RangeError(
       "The thickness and the finger take more than 0 mm, the kerf 0 mm or more.",
@@ -196,8 +203,9 @@ export function boxPanels(size: BoxSize): Panel[] {
   }
   const width = inner.width + 2 * t;
   const depth = inner.depth + 2 * t;
-  const height = inner.height + (lid ? 2 : 1) * t;
-  const top: Pattern = lid ? "odd" : "flat";
+  const height = inner.height + (fingered ? 2 : 1) * t;
+  const top: Pattern = fingered ? "odd" : "flat";
+  const lidEdge: Pattern = fingered ? "even" : "flat";
   const panel = (
     name: Panel["name"],
     w: number,
@@ -217,7 +225,10 @@ export function boxPanels(size: BoxSize): Panel[] {
     panel("right", depth, height, [top, "odd", "odd", "odd"]),
   ];
   return lid
-    ? [...panels, panel("lid", width, depth, ["even", "even", "even", "even"])]
+    ? [
+        ...panels,
+        panel("lid", width, depth, [lidEdge, lidEdge, lidEdge, lidEdge]),
+      ]
     : panels;
 }
 
@@ -234,13 +245,16 @@ export function boxProblem(size: unknown): string | null {
     !(["finger", "kerf"] as const).every(
       (key) => raw[key] === undefined || finite(raw[key]),
     ) ||
-    !(["lid", "outer"] as const).every(
+    !(["lid", "outer", "hinged"] as const).every(
       (key) => raw[key] === undefined || typeof raw[key] === "boolean",
     )
   ) {
     return "A box takes its width, depth, height and thickness in mm.";
   }
   const box = raw as unknown as BoxSize;
+  if (box.hinged && !box.lid) {
+    return "A box takes a hinged lid only with a lid.";
+  }
   // So many fingers that a typo can't make a million points.
   const finger = box.finger ?? 3 * box.thickness;
   if (Math.max(box.width, box.depth, box.height) / finger > MAX_FINGERS) {

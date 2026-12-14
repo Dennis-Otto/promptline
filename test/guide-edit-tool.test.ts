@@ -273,6 +273,36 @@ describe("the chat tool edit_assembly_guide", () => {
     assert.equal(made.offered[3]?.kept.source.time, undefined);
   });
 
+  it("takes of the new pictures of a slideshow only those that the user chose or named", async () => {
+    assert.ok(edit);
+    const made = await guided();
+    const workspace: Workspace = {
+      ...made.workspace,
+      chosen: (file) => (file === photo(7) || file === photo(8) ? false : null),
+      said: (words) => "nimm den siebten".includes(words.toLowerCase()),
+    };
+    await assert.rejects(
+      async () =>
+        edit.run(workspace, {
+          picture: photo(7),
+          steps: [{ op: "change", step: 2, pictures: [photo(8)] }],
+        } as never),
+      /The user hasn't chosen these pictures \(\S+7\.png, \S+8\.png\): .* named them or told you/,
+    );
+    // Words alone change nothing, and a picture that the user sent goes as ever.
+    await assert.rejects(
+      async () => edit.run(workspace, { said: "nimm den siebten" } as never),
+      /Nothing to change: /,
+    );
+    await edit.run(workspace, {
+      picture: photo(7),
+      said: "den siebten",
+    } as never);
+    assert.equal(made.offered[1]?.kept.source.cover, nameOf(7));
+    await edit.run(workspace, { picture: photo(9) } as never);
+    assert.equal(made.offered[2]?.kept.source.cover, nameOf(9));
+  });
+
   it("refuses where it can't edit, and says why", async () => {
     assert.ok(edit);
     const refused = async (

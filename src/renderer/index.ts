@@ -99,7 +99,11 @@ import {
   pieceOutlinesEdit,
 } from "../shared/document/bed-shapes.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
-import type { Finding, Place } from "../shared/document/check.ts";
+import {
+  type Finding,
+  leanDocument,
+  type Place,
+} from "../shared/document/check.ts";
 import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
@@ -153,7 +157,7 @@ import {
 } from "../shared/document/dither.ts";
 import { featureTree } from "../shared/document/features.ts";
 import { fitPair, fitTextEdit } from "../shared/document/fit-text.ts";
-import { type Fits, fitSteps } from "../shared/document/fits.ts";
+import { fitSteps, fitsAt } from "../shared/document/fits.ts";
 import type { FoldingKind } from "../shared/document/folding.ts";
 import { followWith, nearestSide } from "../shared/document/follow.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
@@ -170,6 +174,7 @@ import {
   type CropArea,
   cropArea,
   cropEdit,
+  isWebp,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -211,12 +216,14 @@ import {
   materialOf,
   moduleOf,
 } from "../shared/document/materials.ts";
+import type { Mechanism, MechanismKind } from "../shared/document/mechanism.ts";
 import type {
   CutMode,
   DepthMethod,
   Document,
   DrawObject,
   Id,
+  Matrix,
   Process,
   RulerGuide,
 } from "../shared/document/model.ts";
@@ -378,6 +385,8 @@ import {
   DISTANCE_COLOR,
   type Drawn,
   type DrawPart,
+  decodeOffPage,
+  decodingPictures,
   drawDocument,
   drawFindingMark,
   drawGuides,
@@ -424,6 +433,7 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
+import { SMALL_SIDE } from "./canvas/picture-cache.ts";
 import { rasterize, rasterizeView } from "./canvas/raster.ts";
 import {
   drawScene,
@@ -474,6 +484,13 @@ import {
 import { type CheckWorker, checker } from "./checker.ts";
 import type { CodeValues } from "./code-sheet.ts";
 import {
+  COMBINE_OFF_PAGE,
+  type CombineWorker,
+  combiners,
+  combineWeight,
+  combineWorkers,
+} from "./combiner.ts";
+import {
   type CommandId,
   type FileCommand,
   type Offered,
@@ -494,6 +511,7 @@ import { DocumentStream } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
+import { type FitWorker, fitter } from "./fitter.ts";
 import { gifDataBytes, parseGif } from "./gif-player.ts";
 import { gifTempo, shownStill } from "./gif-tempo/index.ts";
 import {
@@ -745,6 +763,7 @@ import {
 } from "./size-tag.ts";
 import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
+import { sliderSteps } from "./slider-steps.ts";
 import { startPageHtml } from "./start-page.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
@@ -756,8 +775,10 @@ import {
 import {
   type BooleanOp,
   booleanEdit,
+  combineLook,
   type Geometry,
   offsetEdit,
+  rebasedCombine,
   strokeEdit,
 } from "./tools/boolean.ts";
 import {
@@ -878,6 +899,7 @@ import {
   vectorizeAsk,
   vectorizeSheetHtml,
 } from "./vectorize-sheet.ts";
+import { type PicturePage, webpAs } from "./webp.ts";
 import { zoomable } from "./zoomable/index.ts";
 
 // What the page loads only once it needs it (later.ts): until then these names are
@@ -1059,6 +1081,16 @@ const sheetsLoaded = later(
   },
 );
 
+// The sheets of the hinges and locks, of stretching and of keeping slots, and the
+// assembly in 3D, which wait for their module as they open.
+let generators = {} as typeof import("./generator-sheets.ts");
+const generatorsLoaded = later(
+  () => import("./generator-sheets.ts"),
+  (module) => {
+    generators = module;
+  },
+);
+
 declare global {
   interface Window {
     app: AppApi;
@@ -1142,6 +1174,11 @@ addEventListener("unhandledrejection", (event) => {
 });
 
 const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+// How the page reads a picture and draws it off the page, to write a WebP again.
+const picturePage: PicturePage = {
+  read: (blob) => createImageBitmap(blob),
+  canvas: (width, height) => new OffscreenCanvas(width, height),
+};
 // The dots of an engraving, made by a worker off the page, which esbuild bundles apart.
 const dither = ditherer(
   () => new Worker("dither.js") as unknown as DitherWorker,
@@ -1182,6 +1219,16 @@ const drawing = surfaces(kit, () => {
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 // The picture of the last drawing of a large document, which a moving view shows.
 const scenes = new Scenes();
+// Large pictures, such as one of 300 × 300 mm at 500 PPI, decoded off the page by the
+// worker of the resizes, so that the window never stands still for one; the canvas
+// draws again once each is, without the picture of its drawing before.
+decodeOffPage({
+  decode: (src) => resizer.decode(src, SMALL_SIDE),
+  decoded: () => {
+    scenes.forget();
+    liveRedraw();
+  },
+});
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 // The picture of each tab with a large drawing, taken after each drawing, which shows
@@ -2236,6 +2283,8 @@ function draw(shown: Document, frame: Frame = "whole") {
     ? lookOf(documentMaterial(shown)).material
     : "";
   canvas.dataset.outline = String(outlineView);
+  // How many large pictures are still on their way from the worker that decodes them.
+  canvas.dataset.decoding = String(decodingPictures());
   drawRulers(view);
   // The guides of the rulers, with the one being dragged where it is.
   const rulerGuides = guideDrag
@@ -2540,12 +2589,27 @@ function showInspector(shown: Document, selected: readonly string[]) {
  */
 let fitting: {
   readonly document: Document;
+  readonly part: readonly string[];
   readonly key: string;
   count: number;
   done: boolean;
   capped: boolean;
-  made: Fits | null;
+  /** Where each copy lies, once the count ended; null for a part without a size. */
+  matrices: readonly Matrix[] | null;
 } | null = null;
+// The counts of how many more fit, by a worker off the page, which a large part kept
+// the window still for seconds by.
+const countFits = fitter(() => new Worker("fits.js") as unknown as FitWorker);
+/** The boxes of the texts not yet outlined, as the canvas measures them, for the count off the page. */
+function unlinedBoxes(document: Document): Record<string, Box | null> {
+  const boxes: Record<string, Box | null> = {};
+  for (const object of Object.values(document.objects)) {
+    if (object.kind === "text" && !object.d) {
+      boxes[object.id] = measuredBox(object);
+    }
+  }
+  return boxes;
+}
 /**
  * How many more of the selected part fit, as counted so far; a count of a new part
  * or a changed document starts, a few copies a frame, so that the window stays
@@ -2570,14 +2634,46 @@ function fitsState(
 function startFitting(start: Document, part: string[], key: string) {
   const job: NonNullable<typeof fitting> = {
     document: start,
+    part,
     key,
     count: 0,
     done: false,
     capped: false,
-    made: null,
+    matrices: null,
   };
   fitting = job;
-  const steps = fitSteps(start, part, measuredBox);
+  const shown = () => {
+    const row = inspector.querySelector("[data-fits]");
+    if (row) {
+      row.outerHTML = fitsHtml(job, locale);
+    }
+  };
+  void countFits(
+    { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
+    (count) => {
+      if (fitting === job) {
+        job.count = count;
+        shown();
+      }
+    },
+  ).then((made) => {
+    if (fitting !== job) {
+      return;
+    }
+    if (!made) {
+      fitOnPage(job);
+      return;
+    }
+    job.count = made.count;
+    job.capped = made.capped;
+    job.matrices = made.matrices;
+    job.done = true;
+    shown();
+  });
+}
+/** The count on the page, a few copies a frame, where no worker counts. */
+function fitOnPage(job: NonNullable<typeof fitting>) {
+  const steps = fitSteps(job.document, job.part, measuredBox);
   void (async () => {
     while (!job.done) {
       await painted();
@@ -2592,7 +2688,7 @@ function startFitting(start: Document, part: string[], key: string) {
         next = steps.next();
       }
       if (next.done) {
-        job.made = next.value;
+        job.matrices = next.value?.matrices ?? null;
         job.count = next.value?.count ?? 0;
         job.capped = next.value?.capped ?? false;
         job.done = true;
@@ -5396,7 +5492,7 @@ let modelView: ModelView | null = null;
 /** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
 let modelOpening = 0;
 let modelTimer: ReturnType<typeof setTimeout> | undefined;
-async function openModelSheet(title: string) {
+async function openModelSheet(title: string, flyIn = false) {
   modelOpening += 1;
   const mine = modelOpening;
   (modelSheet.querySelector("#model-title") as HTMLElement).textContent =
@@ -5419,7 +5515,12 @@ async function openModelSheet(title: string) {
       locale,
       touch: false,
       most: WINDOW_PIXELS,
+      assemble: () => void assembleIn3d(),
     });
+    // Parts just assembled come together from apart, as the user watches.
+    if (flyIn) {
+      modelView.flyIn();
+    }
   } catch (error) {
     if (mine === modelOpening) {
       modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.failed", { reason: error instanceof Error ? error.message : String(error) }))}</p>`;
@@ -8480,6 +8581,21 @@ async function run(command: MenuCommand) {
     case "finger-box":
       openBoxSheet();
       return;
+    case "mechanism":
+      void openMechanismSheet();
+      return;
+    case "living-hinge":
+      void openLivingSheet();
+      return;
+    case "stretch":
+      void openStretchSheet();
+      return;
+    case "keep-slots":
+      void openSlotsSheet();
+      return;
+    case "assemble":
+      void assembleIn3d();
+      return;
     case "folding-box":
       openFoldingSheet("box");
       return;
@@ -8992,6 +9108,9 @@ function canvasMenuState(
     partHere: at !== null && pickable(shown, selected, at, false),
     joinable: joinable(shown, selection),
     paths: selection.some((id) => shown.objects[id]?.kind === "path"),
+    stretchable:
+      selection.length === 1 &&
+      shown.objects[selection[0] as string]?.kind === "path",
     picture:
       selection.length === 1 &&
       shown.objects[selection[0] as string]?.kind === "image",
@@ -9290,6 +9409,12 @@ inspector.addEventListener("click", (event) => {
       openCellPresetSheet();
     } else if (what.startsWith("test:kerf:")) {
       void keepTestKerf(Number(what.slice("test:kerf:".length)));
+    } else if (what === "mechanism:edit") {
+      // The sheet of the hinge or the lock with its numbers, which Make draws anew.
+      const group = current.objects[selection[0] as string]?.group;
+      if (group) {
+        void openMechanismSheet(group);
+      }
     } else if (what === "topper:bar") {
       // The bar under the letters of a topper, on or off: the topper drawn anew.
       const change = topperChange(current, selection, what, "", locale);
@@ -9387,8 +9512,10 @@ inspector.addEventListener("click", (event) => {
       openSeriesSheet();
     } else if (what === "fits:place") {
       // The copies that the count laid, as one step, while the drawing is as it counted.
-      if (fitting?.done && fitting.document === current && fitting.made) {
-        void commit(fitting.made);
+      if (fitting?.done && fitting.document === current && fitting.matrices) {
+        void commit(
+          fitsAt(current, fitting.part, fitting.matrices, fitting.capped),
+        );
       }
     } else if (what === "fit-text") {
       // The text as large as it fits into the shape, its words broken where the box beside it says.
@@ -9787,8 +9914,13 @@ inspector.addEventListener("click", (event) => {
         stickerEdit(
           current,
           ids,
-          offsetEdit(current, ids, typed, tracing, (name) =>
-            text("inspector.contourOf", { name }),
+          offsetEdit(
+            current,
+            ids,
+            typed,
+            tracing,
+            (name) => text("inspector.contourOf", { name }),
+            contourHoles(),
           ),
           text("sticker.layer"),
         ),
@@ -9809,6 +9941,7 @@ inspector.addEventListener("click", (event) => {
           what === "contour:in" ? -typed : typed,
           tracing,
           (name) => text("inspector.contourOf", { name }),
+          contourHoles(),
         ),
       );
     } else if (what === "save-machine" || what === "remove-machine") {
@@ -11819,7 +11952,12 @@ sampleFile.addEventListener("change", async () => {
   if (!(file && material)) {
     return;
   }
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const read = new Uint8Array(await file.arrayBuffer());
+  // A WebP as a PNG, as the main process reads PNG and JPEG.
+  const made = isWebp(read)
+    ? await webpAs(read, "image/png", picturePage)
+    : read;
+  const bytes = typeof made === "string" ? read : made;
   await keepMaterial(window.app.addMaterialSample(material.id, { bytes }));
   showSamples();
 });
@@ -12025,6 +12163,13 @@ const transformPath: TransformPath = (d, [a, b, c, dd, e, f]) => {
 // Shapes made of shapes, and contours at a distance, which CanvasKit computes.
 /** The distance of the contour, as the user typed it last. */
 let contourDistance = "2";
+/** Whether the contour of a picture cuts its holes too, as the box beside its buttons says; else as a contour goes by default. */
+function contourHoles(): true | undefined {
+  return (
+    inspector.querySelector<HTMLInputElement>('input[data-act="contour:holes"]')
+      ?.checked || undefined
+  );
+}
 /** The gap that Space spaces the selection by, as typed. */
 let spacingGap = "5";
 let spreadCount = "3";
@@ -12073,35 +12218,27 @@ interface SliderStep {
   readonly value: number;
   readonly joins: string;
 }
-/** The slider let go last, which waits for the step of the one before, and whether one is being engraved now. */
-let sliderNext: SliderStep | null = null;
-let sliderBusy = false;
 /**
  * Engraves a picture as a slider was let go, as one step, on top of the step of the
  * slider before once that is done, so that none is lost while the dots are made;
- * where it moves on meanwhile, only its last value.
+ * where it moves on meanwhile, only its last value. A step whose picture changed
+ * while its dots were made, as when the document of the step before came only then,
+ * is engraved again on the picture as it is now.
  */
-async function commitSlider(step: SliderStep) {
-  sliderNext = step;
-  if (sliderBusy) {
-    return;
-  }
-  sliderBusy = true;
-  while (sliderNext) {
-    const { id, key, value, joins } = sliderNext;
-    sliderNext = null;
+const commitSlider = sliderSteps<SliderStep>(
+  async ({ id, key, value, joins }) => {
     const picture = current?.objects[id];
-    const made =
-      picture?.kind === "image" && picture.raster
-        ? await engraveAs(id, { ...picture.raster, [key]: value }, joins)
-        : false;
-    // Where nothing came of it, the canvas shows the picture as it is again.
-    if (!(made || sliderNext)) {
-      repaint();
+    if (!(picture?.kind === "image" && picture.raster)) {
+      return "nothing";
     }
-  }
-  sliderBusy = false;
-}
+    if (await engraveAs(id, { ...picture.raster, [key]: value }, joins)) {
+      return "made";
+    }
+    return current?.objects[id] === picture ? "nothing" : "moved";
+  },
+  // Where nothing came of it, the canvas shows the picture as it is again.
+  () => repaint(),
+);
 
 /** The most dots that the canvas shows of a picture while a slider of its adjustments moves, so that it follows the slider. */
 const ADJUSTING_PIXELS = 1_500_000;
@@ -12158,30 +12295,111 @@ const iconGeometry: IconGeometry = {
   unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
-/** The geometry in which a picture's outline is what it shows, traced from its pixels. */
+/** The geometry in which a picture's outline is what it shows, traced from its pixels, with its holes where asked. */
 const tracing: Geometry = {
   ...geometry,
-  outline: (object) =>
+  outline: (object, holes) =>
     object.kind === "image"
-      ? pictureOutline(kit, object)
+      ? pictureOutline(kit, object, holes)
       : geometry.outline(object),
 };
-/** Combines the selection into one path, which becomes the selection. */
+// The shapes of a large combination, outlined and combined by workers off the page,
+// each with CanvasKit of its own, so that the window stays to be used meanwhile.
+const combining = combiners(
+  () => new Worker("combine.js") as unknown as CombineWorker,
+  combineWorkers(navigator.hardwareConcurrency),
+  geometry,
+  (why) => console.warn("A worker that combines shapes failed:", why),
+);
+/**
+ * How often the canvas draws the shapes that a combination has so far, at most, in ms;
+ * shapes that take long to draw wait four times as long as they took, so that the
+ * window spends most of its time on the user.
+ */
+const COMBINE_FRAME = 250;
+/** How often the page tells the main process that a combination is still at work, in ms. */
+const COMBINE_BEAT = 5_000;
+/**
+ * The step that combines shapes into one path: a few small ones at once on the page,
+ * as before; many detailed ones by the workers, while the bar above the canvas, and
+ * for the chat the row of its tool, count the pairs combined, and the canvas shows the
+ * shapes that it has so far. `alive` hears that it is still at work: after each pair,
+ * and every few seconds while a long pair runs. Where nothing comes of it, the canvas
+ * shows the drawing as it was; otherwise the last shapes stay until the step comes.
+ */
+async function combineShown(
+  asked: Document,
+  ids: readonly string[],
+  op: BooleanOp,
+  chat: boolean,
+  alive: () => void = () => {},
+): Promise<Edit | null> {
+  if (combineWeight(asked, ids) < COMBINE_OFF_PAGE) {
+    return booleanEdit(asked, ids, op, geometry);
+  }
+  let next = Number.NEGATIVE_INFINITY;
+  let edit: Edit | null = null;
+  const beat = window.setInterval(alive, COMBINE_BEAT);
+  try {
+    edit = await booleanEdit(asked, ids, op, combining, (made) => {
+      alive();
+      showNestLook(
+        { kind: "combining", document: asked, done: made.done, of: made.total },
+        chat,
+      );
+      const now = performance.now();
+      if (made.done < made.total && now < next) {
+        return;
+      }
+      looking = combineLook(asked, made.order, made.shapes);
+      // The canvas alone: the inspector keeps showing the selection as it is.
+      draw(looking, "sharp");
+      const end = performance.now();
+      next = end + Math.max(COMBINE_FRAME, 4 * (end - now));
+    });
+  } finally {
+    clearInterval(beat);
+    looking = null;
+    showNestLook(null, chat);
+    if (!edit) {
+      repaint();
+    }
+  }
+  return edit;
+}
+/** Whether the window combines shapes now, which a second Combine then leaves be. */
+let combiningShapes = false;
+/**
+ * Combines the selection into one path, which becomes the selection; where the drawing
+ * changed meanwhile, the path goes where the shapes lie now, unless one of them changed.
+ */
 async function combine(op: BooleanOp) {
-  if (!current) {
+  if (!current || combiningShapes) {
     return;
   }
-  const edit = booleanEdit(
-    current,
-    stillThere(current, selection),
-    op,
-    geometry,
-  );
-  const added = edit?.operations.at(-1);
-  if (added?.type === "add-object") {
-    selection = [added.object.id];
+  combiningShapes = true;
+  const start = current;
+  try {
+    const made = await combineShown(
+      start,
+      stillThere(start, selection),
+      op,
+      false,
+    );
+    const edit = made
+      ? rebasedCombine(made, op, start, current ?? start)
+      : null;
+    const added = edit?.operations.at(-1);
+    if (added?.type === "add-object") {
+      selection = [added.object.id];
+    }
+    if (made && !edit) {
+      repaint();
+    }
+    await commit(edit);
+  } finally {
+    combiningShapes = false;
   }
-  await commit(edit);
 }
 
 // The check for the machine, in the status bar: its button counts what to fix, in the
@@ -12282,7 +12500,7 @@ checkList.addEventListener("click", (event) => {
   const accept = target.closest<HTMLElement>("[data-accept]");
   const standing = accept && findings[Number(accept.dataset.accept)];
   if (standing) {
-    void commit(acknowledgeEdit(shown, findingKeys([standing])));
+    void commit(acknowledgeEdit(shown, findingKeys([standing]), [standing]));
     return;
   }
   const button = target.closest<HTMLElement>("[data-finding]");
@@ -13061,8 +13279,8 @@ function layeredStep(asked: Document, id: string, options: LayeredOptions) {
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
 window.app.onGeometry(({ id, request, document: asked }) => {
-  void answerOf(asked, request).then((answer) =>
-    window.app.answerGeometry(id, answer),
+  void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
+    (answer) => window.app.answerGeometry(id, answer),
   );
 });
 /**
@@ -13199,14 +13417,26 @@ async function ppiStep(
   return ppiEdit(asked, id, src, engraved, made.method === "model");
 }
 
-/** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
-async function answerOf(asked: Document, request: GeometryRequest) {
+/**
+ * The step that the chat asked for, computed with CanvasKit, as the inspector does it;
+ * `alive` hears that a long one is still at work.
+ */
+async function answerOf(
+  asked: Document,
+  request: GeometryRequest,
+  alive: () => void = () => {},
+) {
   let edit: Edit | null;
   if (request.kind === "combine") {
-    edit = booleanEdit(asked, request.ids, request.op, geometry);
+    edit = await combineShown(asked, request.ids, request.op, true, alive);
   } else if (request.kind === "contour") {
-    edit = offsetEdit(asked, request.ids, request.distance, tracing, (name) =>
-      text("inspector.contourOf", { name }),
+    edit = offsetEdit(
+      asked,
+      request.ids,
+      request.distance,
+      tracing,
+      (name) => text("inspector.contourOf", { name }),
+      request.holes,
     );
   } else if (request.kind === "stroke") {
     edit = strokeEdit(asked, request.ids, geometry);
@@ -13321,6 +13551,14 @@ window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
       look ? lookOf(documentMaterial(asked)) : null,
       view,
     ),
+  );
+});
+
+// A WebP that came in, which the main process reads not, written again as the PNG or
+// the JPEG that it becomes, as Chromium reads it.
+window.app.onWebp(({ id, bytes, type }) => {
+  void webpAs(bytes, type, picturePage).then((answer) =>
+    window.app.answerWebp(id, answer),
   );
 });
 
@@ -13660,6 +13898,8 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
   menu.popover = "manual";
   const sample =
     chosen.text.split("\n")[0]?.trim().slice(0, 40) || "Promptline";
+  // The previews drawn, by their fonts, which a list filled again shows at once.
+  const drawn = new Map<string, string>();
   const fill = () => {
     menu.innerHTML = fontMenuHtml(
       {
@@ -13679,31 +13919,49 @@ function showFonts(button: HTMLElement, choice?: FontChoice) {
           }
           const place = entry.target as HTMLElement;
           watcher.unobserve(place);
-          void fontFor(place.dataset.preview as string).then((each) => {
+          const family = place.dataset.preview as string;
+          void fontFor(family).then((each) => {
             const d = each ? textOutline(each, sample, 10) : null;
-            place.innerHTML = fontPreviewSvg(
+            const svg = fontPreviewSvg(
               d,
               d ? measure(d) : null,
-              isSingleLine(place.dataset.preview as string),
+              isSingleLine(family),
             );
+            drawn.set(family, svg);
+            // Into the list as it is now, which the fonts of this computer may have
+            // filled again meanwhile.
+            for (const shown of menu.querySelectorAll<HTMLElement>(
+              "[data-preview]",
+            )) {
+              if (shown.dataset.preview === family) {
+                shown.innerHTML = svg;
+              }
+            }
           });
         }
       },
       { root: menu },
     );
-    for (const place of menu.querySelectorAll("[data-preview]")) {
-      watcher.observe(place);
+    for (const place of menu.querySelectorAll<HTMLElement>("[data-preview]")) {
+      const svg = drawn.get(place.dataset.preview as string);
+      if (svg === undefined) {
+        watcher.observe(place);
+      } else {
+        place.innerHTML = svg;
+      }
     }
   };
   fill();
-  if (systemFamilies === null) {
-    void window.app.fonts().then((found) => {
-      systemFamilies = found.map((each) => each.family);
+  // The fonts of this computer, asked anew each time, as one may have come or gone.
+  void window.app.fonts().then((found) => {
+    const families = found.map((each) => each.family);
+    if (families.join("\n") !== systemFamilies?.join("\n")) {
+      systemFamilies = families;
       if (fontMenu === menu) {
         fill();
       }
-    });
-  }
+    }
+  });
   const box = button.getBoundingClientRect();
   menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 328))}px`;
   menu.style.top = `${Math.min(box.bottom + 4, innerHeight - 200)}px`;
@@ -15192,6 +15450,16 @@ laserForm.addEventListener("change", (event) => {
     }
     return;
   }
+  // What Cut around print takes for print, which the sheet keeps while it is open.
+  if (field.name === "printLight" || field.name === "printBurns") {
+    if (laserState) {
+      laserState = {
+        ...laserState,
+        [field.name]: (field as HTMLInputElement).checked,
+      };
+    }
+    return;
+  }
   // The boxes that show the photo and what was found on it are the toggles of the
   // status bar; the one that keeps the photo is a step of the drawing.
   if (field.name === "shown" || field.name === "found") {
@@ -15281,6 +15549,28 @@ laserForm.addEventListener("click", (event) => {
       "laser.cutting",
       () => window.app.cutter.cut(),
       (cut) => cutText(cut, locale),
+    ).then((cut) => {
+      if (cut) {
+        fitArtboard();
+      }
+    });
+  } else if (action === "cut-print") {
+    // The cut lines around the print on the photo of the X1's bed under the drawing.
+    void laserCall(
+      "laser.cuttingPrint",
+      () =>
+        window.app.laser.cutPrint({
+          light: laserState?.printLight === true,
+          burns: laserState?.printBurns === true,
+        }),
+      (cut) => cutText(cut, locale, "x1"),
+    );
+  } else if (action === "board-cut") {
+    // The scan of the O1's board with its cut lines: the view shows all of the board.
+    void laserCall(
+      "laser.cutting",
+      () => window.app.printer.cut(),
+      (cut) => cutText(cut, locale, "o1"),
     ).then((cut) => {
       if (cut) {
         fitArtboard();
@@ -15990,9 +16280,34 @@ function peelNames(): PeelNames {
   };
 }
 
+/** How long the page shows what a build in SolidCraft did, in ms. */
+const BUILT_SHOWN = 8_000;
+let builtShown: ReturnType<typeof setTimeout> | undefined;
+/**
+ * Shows above the canvas for a while what a build in SolidCraft did, such as "Rebuilt 1
+ * part, kept 3 as built.", which a screen reader says too.
+ */
+function showBuilt(words: string) {
+  let bar = document.querySelector<HTMLElement>("#solid-built");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "solid-built";
+    bar.setAttribute("role", "status");
+    canvas.parentElement?.append(bar);
+  }
+  const shown = bar;
+  shown.textContent = words;
+  shown.hidden = false;
+  clearTimeout(builtShown);
+  builtShown = setTimeout(() => {
+    shown.hidden = true;
+  }, BUILT_SHOWN);
+}
+
 /**
  * The design built in 3D in SolidCraft's window, which the user watches there; the page
- * says only what went wrong: SolidCraft missing, refusing the design, or parts of it.
+ * says what it built, how many parts anew and how many kept as the last build made them,
+ * and what went wrong: SolidCraft missing, refusing the design, or parts of it.
  */
 async function buildInSolidcraft() {
   const built = await window.app.solidcraft();
@@ -16007,7 +16322,10 @@ async function buildInSolidcraft() {
         ? text("solidcraft.missingDetail")
         : built.detail,
     );
-  } else if (built.refused.length > 0 || built.problems.length > 0) {
+    return;
+  }
+  showBuilt(built.summary);
+  if (built.refused.length > 0 || built.problems.length > 0) {
     tell(
       text(
         built.refused.length > 0 ? "solidcraft.failed" : "solidcraft.checked",
@@ -17046,6 +17364,327 @@ topperForm.addEventListener("submit", async (event) => {
   }
   sheetDone(topperSheet, topperForm, made, (topper) => [topper.path]);
 });
+
+/** The thickness of the drawing's material, or of a box or a kit in it, else 3 mm. */
+function sheetThickness(document: Document): number {
+  return (
+    generators.materialThickness(document, library.materials) ??
+    generators.groupThickness(document) ??
+    3
+  );
+}
+/** The ids of the members of a group as a document has them. */
+function membersOfGroup(document: Document, group: string): string[] {
+  return Object.values(document.objects)
+    .filter((object) => object.group === group)
+    .map((object) => object.id);
+}
+// What a sheet of the generators refused goes once the user changes what it refused.
+function hideRefusal(form: HTMLFormElement) {
+  form.addEventListener("input", () => {
+    const refusal = form.querySelector<HTMLElement>(".refusal");
+    if (refusal) {
+      refusal.hidden = true;
+    }
+  });
+}
+
+// The sheet of a pin hinge, a sliding latch or a number lock: its kind, then its own
+// numbers, each sized by the material; its parts come where the context menu opened,
+// as a group that keeps its numbers, in one step. From the inspector it changes the
+// numbers of a kit, whose parts it draws anew where they lie.
+const mechanismSheet = document.querySelector(
+  "#mechanism-sheet",
+) as HTMLDialogElement;
+const mechanismForm = document.querySelector(
+  "#mechanism-form",
+) as HTMLFormElement;
+/** Where the pointer was as the sheet opened; null for the free room of the plate. */
+let mechanismAt: [number, number] | null = null;
+/** The group of the kit that the sheet changes; null for a new one. */
+let mechanismChanging: string | null = null;
+async function openMechanismSheet(changing: string | null = null) {
+  await generatorsLoaded();
+  if (!current) {
+    return;
+  }
+  mechanismAt = pointer
+    ? [Math.round(pointer[0]), Math.round(pointer[1])]
+    : null;
+  mechanismChanging = changing;
+  const kit = changing ? current.groups?.[changing]?.mechanism : undefined;
+  showMechanismForm(kit?.kind ?? "pin-hinge", kit);
+  mechanismSheet.showModal();
+  mechanismForm
+    .querySelector<HTMLInputElement>('input:not([type="hidden"])')
+    ?.focus();
+  showMechanismPreview();
+}
+/** The form of the sheet for a kind, with the numbers of a kit that it changes. */
+function showMechanismForm(kind: MechanismKind, kit?: Mechanism) {
+  if (!current) {
+    return;
+  }
+  mechanismForm.innerHTML = generators.mechanismSheetHtml(locale, kind, {
+    thickness: sheetThickness(current),
+    kerf: topOpenLayer(current)?.kerf,
+    mechanism: kit,
+  });
+}
+mechanismForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-mechanism="cancel"]')) {
+    mechanismSheet.close();
+  }
+});
+// Another kind draws the sheet anew with the numbers of that kind.
+mechanismForm.addEventListener("change", (event) => {
+  const select = (event.target as HTMLElement).closest<HTMLSelectElement>(
+    '[data-mechanism="kind"]',
+  );
+  if (select && current) {
+    const kit = mechanismChanging
+      ? current.groups?.[mechanismChanging]?.mechanism
+      : undefined;
+    showMechanismForm(select.value as MechanismKind, kit);
+  }
+});
+hideRefusal(mechanismForm);
+/** The parts of the kit that the sheet makes or changes, or why it can't. */
+function mechanismMade(): (Edit & { group: string }) | string | null {
+  if (!current) {
+    return null;
+  }
+  const kit = generators.readMechanismSheet(formValues(mechanismForm), locale);
+  if (typeof kit === "string") {
+    return kit;
+  }
+  try {
+    const changing = mechanismChanging;
+    if (changing && current.groups?.[changing]?.mechanism) {
+      return {
+        ...generators.mechanismRebuild(current, changing, kit),
+        group: changing,
+      };
+    }
+    const layer = topOpenLayer(current);
+    if (!layer) {
+      return null;
+    }
+    const [x, y] =
+      mechanismAt ?? generators.freeKitAt(current, kit, layer.id, plateShown);
+    return generators.mechanismEdit(current, kit, { x, y, layer: layer.id });
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showMechanismPreview = previewSheet(
+  mechanismSheet,
+  mechanismForm,
+  mechanismMade,
+);
+mechanismForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const base = current;
+  sheetDone(mechanismSheet, mechanismForm, mechanismMade(), (made) =>
+    base
+      ? membersOfGroup(applyAll(base, made.operations).document, made.group)
+      : [],
+  );
+});
+
+// The sheet of a living hinge for a bend: the cuts across the one part selected, as
+// long as the middle of the material round the bend, in one step.
+const livingSheet = document.querySelector(
+  "#living-sheet",
+) as HTMLDialogElement;
+const livingForm = document.querySelector("#living-form") as HTMLFormElement;
+/** The part that the sheet bends. */
+let livingPart: string | null = null;
+async function openLivingSheet() {
+  await generatorsLoaded();
+  const [part, ...more] = current ? stillThere(current, selection) : [];
+  if (!(current && part) || more.length > 0) {
+    return;
+  }
+  livingPart = part;
+  livingForm.innerHTML = generators.livingSheetHtml(locale, {
+    thickness: sheetThickness(current),
+  });
+  livingSheet.showModal();
+  livingForm.querySelector<HTMLInputElement>('input[name="radius"]')?.focus();
+  showLivingPreview();
+}
+livingForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-living="cancel"]')) {
+    livingSheet.close();
+  }
+});
+hideRefusal(livingForm);
+/** The cuts of the living hinge that the sheet adds, or why it can't. */
+function livingMade(): (Edit & { id: string }) | string | null {
+  if (!(current && livingPart)) {
+    return null;
+  }
+  const bend = generators.readLivingSheet(formValues(livingForm), locale);
+  if (typeof bend === "string") {
+    return bend;
+  }
+  try {
+    return generators.livingHingeEdit(current, livingPart, {
+      ...bend,
+      thickness: sheetThickness(current),
+    });
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showLivingPreview = previewSheet(livingSheet, livingForm, livingMade);
+livingForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(livingSheet, livingForm, livingMade(), (made) => [made.id]);
+});
+
+// The sheet that stretches the one path selected at a cut, such as the stakes of a
+// cake topper, drawn or imported: longer or shorter, in one step.
+const stretchSheet = document.querySelector(
+  "#stretch-sheet",
+) as HTMLDialogElement;
+const stretchForm = document.querySelector("#stretch-form") as HTMLFormElement;
+/** The path that the sheet stretches. */
+let stretchPath: string | null = null;
+async function openStretchSheet() {
+  await generatorsLoaded();
+  const [path, ...more] = current ? stillThere(current, selection) : [];
+  if (!(current && path) || more.length > 0) {
+    return;
+  }
+  stretchPath = path;
+  stretchForm.innerHTML = generators.stretchSheetHtml(locale);
+  stretchSheet.showModal();
+  stretchForm.querySelector<HTMLInputElement>('input[name="by"]')?.focus();
+  showStretchPreview();
+}
+stretchForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-stretch="cancel"]')) {
+    stretchSheet.close();
+  }
+});
+hideRefusal(stretchForm);
+/** The path stretched as the sheet says, or why it can't; nothing before a length is typed. */
+function stretchMade(): Edit | string | null {
+  if (!(current && stretchPath)) {
+    return null;
+  }
+  const request = generators.readStretchSheet(formValues(stretchForm), locale);
+  if (typeof request === "string") {
+    return request;
+  }
+  try {
+    return generators.stretchEdit(current, stretchPath, request);
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showStretchPreview = previewSheet(stretchSheet, stretchForm, stretchMade);
+stretchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const path = stretchPath;
+  sheetDone(stretchSheet, stretchForm, stretchMade(), () =>
+    path ? [path] : [],
+  );
+});
+
+// The sheet that scales the selection while its slots and tabs keep the thickness of
+// the material, as a kit of plates such as a plane, in one step.
+const slotsSheet = document.querySelector("#slots-sheet") as HTMLDialogElement;
+const slotsForm = document.querySelector("#slots-form") as HTMLFormElement;
+/** The objects that the sheet scales. */
+let slotsObjects: string[] = [];
+async function openSlotsSheet() {
+  await generatorsLoaded();
+  const objects = current ? stillThere(current, selection) : [];
+  if (!current || objects.length === 0) {
+    return;
+  }
+  slotsObjects = objects;
+  slotsForm.innerHTML = generators.slotsSheetHtml(locale, {
+    thickness: sheetThickness(current),
+  });
+  slotsSheet.showModal();
+  slotsForm.querySelector<HTMLInputElement>('input[name="scale"]')?.focus();
+  showSlotsPreview();
+}
+slotsForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-slots="cancel"]')) {
+    slotsSheet.close();
+  }
+});
+hideRefusal(slotsForm);
+/** The selection scaled keeping its slots, or why it can't. */
+function slotsMade(): Edit | string | null {
+  if (!current || slotsObjects.length === 0) {
+    return null;
+  }
+  const wanted = generators.readSlotsSheet(formValues(slotsForm), locale);
+  if (typeof wanted === "string") {
+    return wanted;
+  }
+  try {
+    return generators.keepSlotsEdit(current, slotsObjects, wanted);
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showSlotsPreview = previewSheet(slotsSheet, slotsForm, slotsMade);
+slotsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const objects = slotsObjects;
+  sheetDone(slotsSheet, slotsForm, slotsMade(), () => objects);
+});
+
+/**
+ * The parts assembled in 3D by their joints, as one step: the panels of each box, each
+ * hinge, latch or lock on its box, and plates by their slots and tabs; then the 3D view
+ * shows them coming together. Where nothing joins, the window says what joins.
+ */
+async function assembleIn3d() {
+  await generatorsLoaded();
+  const document = current;
+  if (!document) {
+    return;
+  }
+  const model = await window.app.model3d();
+  if (current !== document) {
+    return;
+  }
+  const thickness = model.thicknessKnown
+    ? model.thickness
+    : (generators.groupThickness(document) ?? model.thickness);
+  const done = generators.assembleParts(
+    document,
+    generators.solidParts(document),
+    thickness,
+    {},
+  );
+  if (done.groups.length === 0) {
+    tell(text("assemble.none"), text("assemble.noneDetail"));
+    return;
+  }
+  await commit({
+    label: "Assemble the parts in 3D",
+    operations: [
+      {
+        type: "set-assembly",
+        assembly: generators.withAssembled(
+          document.assembly,
+          done,
+          model.thicknessKnown ? undefined : thickness,
+        ),
+      },
+    ],
+  });
+  await openModelSheet("", true);
+}
 /**
  * The cake topper of a group drawn anew with its new numbers, once the page has read
  * its font, as one step after the operations before it, such as one that keeps a font.

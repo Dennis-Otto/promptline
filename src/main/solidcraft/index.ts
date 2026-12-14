@@ -83,13 +83,27 @@ async function open(
   };
 }
 
+/**
+ * A program that serves SolidCraft's tools over MCP in its place, as the end-to-end test
+ * gives one; read at each call, so that the test can give it while the app runs. With
+ * it, SolidCraft counts as installed and running, so that nothing starts and its port is
+ * never asked.
+ */
+function standIn(): string | null {
+  return process.env.PROMPTLINE_SOLIDCRAFT_STAND_IN || null;
+}
+
 /** The link to SolidCraft on this computer, by the port of its window, unless another is given. */
 export function solidcraft(port?: number): Solidcraft {
   return new Solidcraft(
     {
-      programs: () =>
-        solidcraftPrograms(process.platform, process.env, existsSync),
-      listening,
+      programs: () => {
+        const program = standIn();
+        return program
+          ? { app: program, cli: program }
+          : solidcraftPrograms(process.platform, process.env, existsSync);
+      },
+      listening: (at) => (standIn() ? Promise.resolve(true) : listening(at)),
       launch: (program, args) =>
         spawn(program, [...args], { detached: true, stdio: "ignore" }).unref(),
       open,

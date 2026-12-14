@@ -96,6 +96,10 @@ import {
 } from "../shared/document/machines.ts";
 import { partsApart, roundSelected } from "../shared/document/measure.ts";
 import {
+  type Mechanism,
+  selectedMechanism,
+} from "../shared/document/mechanism.ts";
+import {
   backAt,
   type Cup,
   type Document,
@@ -317,6 +321,7 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   swap: "hint.swap",
   nest: "hint.nest",
   "nest:turn": "hint.nestTurn",
+  "contour:holes": "hint.contourHoles",
   "fit-text": "hint.fitText",
   "fit-text:lines": "hint.fitTextLines",
   "letters:stencil": "hint.lettersStencil",
@@ -327,6 +332,8 @@ const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   code: "hint.code",
   "box:lid": "hint.boxLid",
   "box:outer": "hint.boxOuter",
+  "box:hinged": "hint.boxHinged",
+  "mechanism:edit": "hint.mechanismEdit",
   "raster:none": "hint.rasterNone",
   "raster:grey": "hint.rasterGrey",
   "raster:threshold": "hint.rasterThreshold",
@@ -413,6 +420,8 @@ export interface Inspection {
   readonly font?: string;
   /** The distance of a contour around the selection, as the field shows it. */
   readonly contour?: string;
+  /** Whether the selection has a picture, whose contour can cut its holes too, as the box beside its buttons says. */
+  readonly contourHoles?: boolean;
   /** The width of the bridges and connectors of the letters of one text or path, and whether they have islands to hold. */
   readonly letters?: { readonly width: string; readonly islands: boolean };
   /** The radius that the corners of the selected paths are rounded by, as typed. */
@@ -1103,14 +1112,20 @@ export function inspect(
     inspection.contour !== undefined && hasInlayShape(document, ids)
       ? { ...cutting, inlay: true }
       : cutting;
+  // A picture's contour goes around it alone, or cuts the holes of what it shows too.
+  const holed =
+    inspection.contour !== undefined &&
+    ids.some((id) => document.objects[id]?.kind === "image")
+      ? { ...inlaid, contourHoles: true }
+      : inlaid;
   const sized =
     ids.length > 0 && boxAround(document, ids)
       ? {
-          ...inlaid,
+          ...holed,
           dimension: true,
           dimensioned: dimensionsOf(document, ids).length > 0,
         }
-      : inlaid;
+      : holed;
   const listedLengths = rows.length > 0 ? { ...sized, lengths: rows } : sized;
   // The objects that only help to draw, which no export takes.
   const counted =
@@ -1375,6 +1390,11 @@ function inspectPlain(
       actions: [
         { act: "box:lid", label: text("inspector.lid"), pressed: !!size.lid },
         {
+          act: "box:hinged",
+          label: text("inspector.hinged"),
+          pressed: !!size.hinged,
+        },
+        {
           act: "box:outer",
           label: text("inspector.outer"),
           pressed: !!size.outer,
@@ -1424,6 +1444,23 @@ function inspectPlain(
           : []),
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
+        { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+      ],
+    };
+  }
+  // A hinge or a lock: what kind, where it is, and its numbers changed in its sheet.
+  const mechanismGroup = selectedMechanism(document, ids);
+  if (mechanismGroup) {
+    const group = document.groups?.[mechanismGroup] as Group;
+    const kit = group.mechanism as Mechanism;
+    return {
+      kind: "part",
+      title: group.name,
+      detail: text(`mechanism.${kit.kind}`),
+      fields: position,
+      actions: [
+        { act: "mechanism:edit", label: text("inspector.mechanismEdit") },
+        { act: "nest", label: text("inspector.nest") },
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
       ],
     };
@@ -2042,6 +2079,13 @@ export function inspectorHtml(
         `<input name="offset" value="${escapeHtml(inspection.contour)}" spellcheck="false" autocomplete="off" inputmode="decimal"><span class="unit">mm</span></label>` +
         button("contour:out", "inspector.outside", "hint.contourOut") +
         button("contour:in", "inspector.inside", "hint.contourIn") +
+        (inspection.contourHoles
+          ? actionHtml({
+              act: "contour:holes",
+              label: text("inspector.contourHoles"),
+              check: true,
+            })
+          : "") +
         "</div>",
     );
     // A sticker: printed, its contour at the distance cut.
@@ -2520,11 +2564,25 @@ export function boxActionEdit(
 ): Edit | string | null {
   const group = selectedBox(document, stillThere(document, selection));
   const size = group ? document.groups?.[group]?.box : undefined;
-  const key = act === "box:lid" ? "lid" : act === "box:outer" ? "outer" : null;
+  const key =
+    act === "box:lid"
+      ? "lid"
+      : act === "box:outer"
+        ? "outer"
+        : act === "box:hinged"
+          ? "hinged"
+          : null;
   if (!(group && size && key)) {
     return null;
   }
-  const changed = { ...size, [key]: !size[key] };
+  // A lid on a hinge is a lid; without a lid, none is on a hinge.
+  const on = !size[key];
+  const changed = {
+    ...size,
+    [key]: on,
+    ...(key === "hinged" && on ? { lid: true } : {}),
+    ...(key === "lid" && !on ? { hinged: false } : {}),
+  };
   if (boxProblem(changed)) {
     return textOf(locale)("refused.box");
   }

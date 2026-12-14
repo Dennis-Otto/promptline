@@ -31,6 +31,9 @@ function built(
 ): BuildResult {
   return {
     parts: 2,
+    rebuilt: 1,
+    kept: 1,
+    incremental: true,
     thickness: 3,
     assembled: true,
     file: "/projects/Box.sc",
@@ -717,6 +720,10 @@ describe("the model in SolidCraft, from the chat", () => {
     assert.equal(answer.type, "image/jpeg");
     assert.deepEqual(JSON.parse(answer.text), {
       parts: 2,
+      rebuilt: 1,
+      kept: 1,
+      incremental: true,
+      summary: "Rebuilt 1 part, kept 1 as built.",
       thickness: 3,
       assembled: true,
       file: "/projects/Box.sc",
@@ -753,6 +760,8 @@ describe("the model in SolidCraft, from the chat", () => {
       still: "/tmp/view/still.jpg",
       built: {
         parts: 2,
+        rebuilt: 1,
+        kept: 1,
         refused: [{ part: "Lid", why: "The sketch doesn't close." }],
         problems: [
           textOf("en")("solidcraft.problem.body-missing", { part: "Lid" }),
@@ -1009,7 +1018,7 @@ describe("the engravings and parts of the 3D pictures, from the chat", () => {
       }),
       {
         name: "DocumentError",
-        message: `The guide waits for 2 things, which all need mending before you call it again: (1) The guide ${rest} (2) Only a PNG or a JPEG can be placed.`,
+        message: `The guide waits for 2 things, which all need mending before you call it again: (1) The guide ${rest} (2) Only a PNG, a JPEG or a WebP can be placed.`,
       },
     );
     assert.deepEqual(asked, []);

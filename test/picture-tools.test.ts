@@ -328,6 +328,23 @@ describe("the tools of the pictures of the chat", () => {
       }),
       { styleReference: { on: false, prompt: "a fox" } },
     );
+    // A new picture of a slideshow that the user didn't choose, only by the user's words.
+    const unchosen: Workspace = {
+      ...workspace,
+      chosen: (file) => (file === "/chat/fox.png" ? false : null),
+      said: (words) => "den fuchs als stil".includes(words.toLowerCase()),
+    };
+    assert.throws(
+      () => run(unchosen, "set_style_reference", { picture: "/chat/fox.png" }),
+      /The user hasn't chosen this picture/,
+    );
+    assert.deepEqual(
+      run(unchosen, "set_style_reference", {
+        picture: "/chat/fox.png",
+        said: "Den Fuchs als Stil",
+      }),
+      { styleReference: { on: true, prompt: "a fox" } },
+    );
     // Taken away, alone, and nothing more where there is none.
     assert.throws(
       () => run(workspace, "set_style_reference", { remove: true, use: true }),
@@ -346,7 +363,7 @@ describe("the tools of the pictures of the chat", () => {
         run({ ...workspace, styleSmall: () => null }, "set_style_reference", {
           picture: "/chat/fox.png",
         }),
-      /Only a PNG or a JPEG can be the style reference/,
+      /Only a PNG, a JPEG or a WebP can be the style reference/,
     );
     assert.throws(
       () =>

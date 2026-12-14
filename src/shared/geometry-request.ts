@@ -27,6 +27,12 @@ export type GeometryRequest =
       readonly ids: readonly string[];
       /** In mm: outside where positive, inside where negative. */
       readonly distance: number;
+      /**
+       * Whether the holes are cut too, such as the inside of an "a": true takes those
+       * of a picture's outline too, false fills a shape's first; unless given, a
+       * picture's contour goes around it alone and a shape's keeps its holes.
+       */
+      readonly holes?: boolean | undefined;
     }
   | {
       readonly kind: "engrave";

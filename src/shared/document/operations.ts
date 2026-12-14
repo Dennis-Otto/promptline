@@ -12,6 +12,7 @@ import { NAME, parameterValues } from "./formula.ts";
 import { inlayPartProblem } from "./inlay-part.ts";
 import { type Topper, topperProblem } from "./letters.ts";
 import { materialTestProblem } from "./material-test.ts";
+import { type Mechanism, mechanismProblem } from "./mechanism.ts";
 import {
   type Artboard,
   type CheckMarks,
@@ -150,6 +151,8 @@ export type Operation =
         /** New numbers of a folding box, card or envelope. */
         readonly folding?: Folding | undefined;
         readonly topper?: Topper | undefined;
+        /** New numbers of a hinge, a latch or a number lock. */
+        readonly mechanism?: Mechanism | undefined;
       };
     }
   /**
@@ -226,6 +229,16 @@ function checkTopper(id: Id, topper: unknown): void {
   if (problem) {
     throw new DocumentError(
       `The topper of the group ${id} is wrong: ${problem}`,
+    );
+  }
+}
+
+/** The numbers of a hinge, a latch or a number lock make one, where a group has them. */
+function checkMechanism(id: Id, mechanism: unknown): void {
+  const problem = mechanism === undefined ? null : mechanismProblem(mechanism);
+  if (problem) {
+    throw new DocumentError(
+      `The mechanism of the group ${id} is wrong: ${problem}`,
     );
   }
 }
@@ -612,13 +625,24 @@ function applyWhole(
       };
     }
     case "add-group": {
-      const { id, name, box, topper, measures, weeding, folding, test, inlay } =
-        operation.group;
+      const {
+        id,
+        name,
+        box,
+        topper,
+        measures,
+        weeding,
+        folding,
+        test,
+        inlay,
+        mechanism,
+      } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
       }
       checkBox(id, box);
       checkFolding(id, folding);
+      checkMechanism(id, mechanism);
       const inlayWrong = inlay === undefined ? null : inlayPartProblem(inlay);
       if (inlayWrong) {
         throw new DocumentError(
@@ -668,6 +692,7 @@ function applyWhole(
               ...(folding === undefined ? {} : { folding }),
               ...(test === undefined ? {} : { test }),
               ...(inlay === undefined ? {} : { inlay }),
+              ...(mechanism === undefined ? {} : { mechanism }),
             },
           },
         },
@@ -703,7 +728,16 @@ function applyWhole(
       checkFolding(group.id, folding);
       const topper = "topper" in patch ? patch.topper : group.topper;
       checkTopper(group.id, topper);
-      const { box: _before, folding: _folded, topper: _was, ...plain } = group;
+      const mechanism =
+        "mechanism" in patch ? patch.mechanism : group.mechanism;
+      checkMechanism(group.id, mechanism);
+      const {
+        box: _before,
+        folding: _folded,
+        topper: _was,
+        mechanism: _had,
+        ...plain
+      } = group;
       return {
         document: {
           ...document,
@@ -715,6 +749,7 @@ function applyWhole(
               ...(box === undefined ? {} : { box }),
               ...(folding === undefined ? {} : { folding }),
               ...(topper === undefined ? {} : { topper }),
+              ...(mechanism === undefined ? {} : { mechanism }),
             },
           },
         },
@@ -728,6 +763,7 @@ function applyWhole(
             ...("box" in patch ? { box: group.box } : {}),
             ...("folding" in patch ? { folding: group.folding } : {}),
             ...("topper" in patch ? { topper: group.topper } : {}),
+            ...("mechanism" in patch ? { mechanism: group.mechanism } : {}),
           },
         },
       };
