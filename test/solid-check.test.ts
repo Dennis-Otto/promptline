@@ -478,7 +478,7 @@ describe("the check of a build of a box against its plates", () => {
       [
         { kind: "mark-sideways", part: "Left", marks: "A, B, C, …" },
         { kind: "fit-empty", part: "Left", length: 60 },
-        { kind: "fit-inside", part: "Left", length: 6 },
+        { kind: "fit-inside", part: "Left", length: 4 },
       ],
     );
     // Upside down, it fits as well as before, but its letters stand on their heads.
@@ -525,11 +525,11 @@ describe("the check of a build of a box against its plates", () => {
       problemsOf(NAMED, placedWith({ front: { ...front, at: [9, 0, 40] } })),
       [
         { kind: "fit-empty", part: "Bottom", length: 45 },
-        { kind: "fit-inside", part: "Bottom", length: 48 },
+        { kind: "fit-inside", part: "Bottom", length: 45 },
         { kind: "fit-empty", part: "Lid", length: 45 },
-        { kind: "fit-inside", part: "Lid", length: 48 },
+        { kind: "fit-inside", part: "Lid", length: 45 },
         { kind: "fit-empty", part: "Front", length: 140 },
-        { kind: "fit-inside", part: "Front", length: 90 },
+        { kind: "fit-inside", part: "Front", length: 82 },
         { kind: "fit-empty", part: "Left", length: 18 },
         { kind: "fit-inside", part: "Right", length: 16 },
       ],

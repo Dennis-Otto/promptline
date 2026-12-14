@@ -389,6 +389,15 @@ describe("assembling the parts", () => {
     assert.deepEqual(done.wrong, []);
   });
 
+  it("takes the overlap of a press fit, the kerf of the sheet, as a fit", () => {
+    for (const kerf of [0.1, 0.2, 0.3]) {
+      const sheet = drawing();
+      sheet.box({ kerf, outer: false });
+      const done = assembleParts(sheet.document, solidParts(sheet.document), T);
+      assert.deepEqual(done.wrong, [], `kerf ${kerf}`);
+    }
+  });
+
   it("says which parts lie wrong, as a panel drawn again without its fingers", () => {
     const sheet = drawing();
     const box = sheet.box({});

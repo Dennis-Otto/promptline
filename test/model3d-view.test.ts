@@ -28,6 +28,8 @@ import {
   APART,
   apartOffsets,
   clamp,
+  FLY_IN_MS,
+  flyInApart,
   jointMatrix,
   poseMatrices,
 } from "../src/renderer/model3d/motion.ts";
@@ -396,6 +398,12 @@ describe("how the parts of the 3D view move", () => {
       ["a", { min: [0, 0, 0] as Vector, max: [10, 10, 10] as Vector }],
       ["b", { min: [90, 40, 40] as Vector, max: [100, 60, 60] as Vector }],
     ]);
+    // Once assembled, the parts come together from apart, slowing as they meet.
+    assert.equal(flyInApart(0), 1);
+    assert.equal(flyInApart(FLY_IN_MS / 2), 0.125);
+    assert.equal(flyInApart(FLY_IN_MS), 0);
+    assert.equal(flyInApart(5000, 1000), 0);
+    assert.equal(flyInApart(-5), 1);
     nearVector(apartOffsets(model, boxes, 0.5).get("a") ?? assert.fail(), [
       -45 * APART * 0.5,
       -45 * APART * 0.5,
@@ -556,6 +564,12 @@ describe("the controls round the 3D view", () => {
     assert.match(html, /Ein Finger dreht/);
     assert.match(html, /<input type="range" data-apart min="0" max="100"/);
     assert.doesNotMatch(html, /data-joint/);
+    // The phone has no button to assemble; the window has one where the parts lie flat.
+    assert.doesNotMatch(html, /data-assemble/);
+    assert.match(
+      controlsHtml(flat, en, "en", false),
+      /<\/p><button type="button" class="model3d-assemble" data-assemble>Assemble by their joints<\/button><p class="model3d-hint">/,
+    );
   });
 
   it("give each joint a slider of its own, and the button that brings the view back", () => {

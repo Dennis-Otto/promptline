@@ -26,6 +26,13 @@ export const FIT_STEP = 1;
 /** How long the slots or fingers of a part that don't fit must be together to count, in mm. */
 export const FIT_LENGTH = 3;
 
+/**
+ * How far a finger may reach into another part before it counts as inside it, in mm:
+ * the kerf of a press fit widens the fingers of both parts, so that they overlap at the
+ * sides of each finger by as much as the kerf, as a box of the sheet with its 0.1 mm; less than half a step of the edge.
+ */
+export const FIT_PRESS = 0.4;
+
 /** The share of a part's slots that may stay empty, as the ends of a slot round off. */
 export const FIT_SHARE = 0.1;
 
@@ -223,7 +230,16 @@ export function partFits(
         if (slot[at]) {
           slots += FIT_STEP;
           empty += filled(point) ? 0 : FIT_STEP;
-        } else if (solid[at] && filled(point)) {
+        } else if (
+          solid[at] &&
+          filled(point) &&
+          // Beside it along the edge too, past the overlap of a press fit.
+          [-FIT_PRESS, FIT_PRESS].every((by) =>
+            filled(
+              side < 2 ? [point[0] + by, point[1]] : [point[0], point[1] + by],
+            ),
+          )
+        ) {
           inside += FIT_STEP;
         }
       });

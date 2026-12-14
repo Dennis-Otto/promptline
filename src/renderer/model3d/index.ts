@@ -36,7 +36,7 @@ import {
 } from "./controls.ts";
 import { Gestures, wheelGesture } from "./gestures.ts";
 import { partMesh } from "./mesh.ts";
-import { apartOffsets, poseMatrices } from "./motion.ts";
+import { apartOffsets, flyInApart, poseMatrices } from "./motion.ts";
 import {
   depthRange,
   eyeOf,
@@ -59,6 +59,8 @@ export interface ModelViewOptions {
   readonly touch: boolean;
   /** The longest side of the picture of a face, in pixels. */
   readonly most: number;
+  /** Assembles the parts by their joints, for the button beside parts that lie flat. */
+  readonly assemble?: () => void;
 }
 
 /** What the e2e test and the agent read of the view. */
@@ -84,6 +86,8 @@ export interface ModelView {
   update(model: SolidModel): void;
   /** Brings the camera back to show the model whole. */
   reset(): void;
+  /** Brings the parts together from apart, as they were just assembled. */
+  flyIn(): void;
   dispose(): void;
 }
 
@@ -180,6 +184,7 @@ export function mountModel(
   let disposed = false;
   let signature = "";
   let drawnSize: [number, number] = [0, 0];
+  let flight = 0;
 
   const size = () => {
     const box = stage.getBoundingClientRect();
@@ -356,6 +361,7 @@ export function mountModel(
   const onInput = (event: Event) => {
     const input = event.target as HTMLInputElement;
     if (input.matches("[data-apart]")) {
+      cancelAnimationFrame(flight);
       apart = Number(input.value) / 100;
     } else if (input.matches("[data-joint]")) {
       const value = Number(input.value);
@@ -365,8 +371,11 @@ export function mountModel(
     redraw();
   };
   const onClick = (event: Event) => {
-    if ((event.target as HTMLElement).closest("[data-reset]")) {
+    const target = event.target as HTMLElement;
+    if (target.closest("[data-reset]")) {
       view.reset();
+    } else if (target.closest("[data-assemble]")) {
+      options.assemble?.();
     }
   };
   controls.addEventListener("input", onInput);
@@ -464,9 +473,28 @@ export function mountModel(
       fitted = false;
       redraw();
     },
+    flyIn() {
+      cancelAnimationFrame(flight);
+      let started: number | null = null;
+      const step = (now: number) => {
+        started ??= now;
+        apart = flyInApart(now - started);
+        const slider = controls.querySelector<HTMLInputElement>("[data-apart]");
+        if (slider) {
+          slider.value = String(Math.round(apart * 100));
+        }
+        redraw();
+        if (apart > 0 && !disposed) {
+          flight = requestAnimationFrame(step);
+        }
+      };
+      apart = 1;
+      flight = requestAnimationFrame(step);
+    },
     dispose() {
       disposed = true;
       cancelAnimationFrame(pending);
+      cancelAnimationFrame(flight);
       resized.disconnect();
       controls.removeEventListener("input", onInput);
       controls.removeEventListener("click", onClick);
