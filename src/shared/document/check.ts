@@ -672,9 +672,14 @@ export function checkReport(
       const box = boxOf(object);
       // Each plate is an artboard of its own, as far away as it lies, made on its
       // machine; the material that the camera found lies on the plate of its photo.
-      const plate = box
-        ? plateAt(document, box.x + box.width / 2, box.y + box.height / 2)
-        : 0;
+      let plate = 0;
+      if (box) {
+        plate = plateAt(
+          document,
+          box.x + box.width / 2,
+          box.y + box.height / 2,
+        );
+      }
       const { width, height, machine } = boardOf(plate);
       const named = machine ? { machine: machine.name } : {};
       if (box) {
