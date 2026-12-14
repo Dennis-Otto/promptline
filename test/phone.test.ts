@@ -68,6 +68,7 @@ import {
   photoKey,
   shrunk,
 } from "../src/shared/phone.ts";
+import { solidModel } from "../src/shared/solid/model.ts";
 
 import {
   call,
@@ -721,6 +722,42 @@ describe("the server of the phone", () => {
     }
   });
 
+  it("gives the design as a 3D model, packed where the browser takes it", async () => {
+    const { running, pair } = await served();
+    try {
+      assert.equal((await call(running.port, "GET", "/api/model")).status, 401);
+      const cookie = await pair();
+      const plain = await call(running.port, "GET", "/api/model", {
+        headers: { cookie },
+      });
+      assert.equal(plain.status, 200);
+      assert.equal(plain.headers["content-type"], "application/json");
+      assert.equal(plain.headers["cache-control"], "no-store");
+      assert.equal(plain.headers["content-encoding"], undefined);
+      const model = JSON.parse(plain.body.toString()) as {
+        parts: unknown[];
+        assembled: boolean;
+      };
+      assert.deepEqual(model.parts, []);
+      assert.equal(model.assembled, false);
+      const packed = await call(running.port, "GET", "/api/model", {
+        headers: { cookie, "accept-encoding": "gzip, deflate, br" },
+      });
+      assert.equal(packed.headers["content-encoding"], "gzip");
+      assert.deepEqual(
+        JSON.parse(gunzipSync(packed.body).toString()),
+        JSON.parse(plain.body.toString()),
+      );
+      // The 3D view's own script, which the page loads only when it opens.
+      assert.equal(
+        (await call(running.port, "GET", "/model3d.js")).body.toString(),
+        "<!-- model3d.js -->",
+      );
+    } finally {
+      await running.close();
+    }
+  });
+
   it("answers only a Host that is an address, and a phone only once it is paired", async () => {
     const { running, phones, asked } = await served();
     try {
@@ -815,7 +852,13 @@ describe("the server of the phone", () => {
         canvas: { svg: string };
       };
       assert.equal(first.locale, "en");
-      assert.deepEqual(first.chat, { entries: [], working: false });
+      assert.deepEqual(first.chat, {
+        entries: [],
+        working: false,
+        chat: 0,
+        start: 0,
+        first: 0,
+      });
       assert.ok(first.canvas.svg.length > 0);
       assert.equal(running.connected(), 1);
       set.chat({
@@ -824,13 +867,21 @@ describe("the server of the phone", () => {
       });
       await page.next(2);
       assert.deepEqual(page.parts[1], {
-        chat: { entries: [{ type: "text", text: "Hi" }], working: true },
+        chat: {
+          entries: [{ type: "text", text: "Hi" }],
+          working: true,
+          chat: 0,
+          start: 0,
+          first: 0,
+        },
       });
-      // A message written meanwhile shows at once, before the agent reads it.
+      // A message written meanwhile shows at once, before the agent reads it; the
+      // chat of another tab comes with its own number.
       set.chat({
         log: { session: null, entries: [{ type: "text", text: "Hi" }] },
         working: true,
         waiting: [{ prompt: "Rounder", chips: [] }],
+        epoch: 3,
       });
       await page.next(3);
       assert.deepEqual(page.parts[2], {
@@ -838,6 +889,9 @@ describe("the server of the phone", () => {
           entries: [{ type: "text", text: "Hi" }],
           working: true,
           waiting: [{ prompt: "Rounder", chips: [] }],
+          chat: 3,
+          start: 0,
+          first: 0,
         },
       });
       set.locale("de");
@@ -1083,6 +1137,7 @@ describe("the control of the phone", () => {
     act: () => ({ ok: false }),
     before: () => null,
     look: async () => null,
+    model: () => solidModel(startDocument(), []),
   };
 
   it("starts the server as the user turns it on, and ends it as they turn it off", async () => {
@@ -1392,12 +1447,14 @@ describe("the page of the phone", () => {
         replies: ["Round", "Square <b>"],
       },
     ];
-    const html = phoneRepliesHtml({ entries, working: false });
+    const chat = { chat: 0, start: 0, first: 0 };
+    const html = phoneRepliesHtml({ ...chat, entries, working: false });
     assert.match(html, /data-reply="0"[^>]*>Round<\/button>/);
     assert.match(html, /Square &lt;b&gt;/);
-    assert.equal(phoneRepliesHtml({ entries, working: true }), "");
+    assert.equal(phoneRepliesHtml({ ...chat, entries, working: true }), "");
     assert.equal(
       phoneRepliesHtml({
+        ...chat,
         entries: [...entries, { type: "user", prompt: "Round", chips: [] }],
         working: false,
       }),

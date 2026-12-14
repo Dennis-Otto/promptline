@@ -1983,9 +1983,11 @@ describe("the chat of the app", () => {
       codex?.prompt ?? "",
       /^The chat so far[\s\S]*User: Draw a red circle[\s\S]*The message now:\nNow a rectangle\n\n\(Write every message of this turn in English/,
     );
+    const changes = (sent.at(-1) as unknown[])[1] as { turn: string };
+    assert.match(changes.turn, /^turn-[a-z0-9]+-\d+$/);
     assert.deepEqual(sent.at(-1), [
       "chat-event",
-      { type: "changes", count: 1 },
+      { type: "changes", turn: changes.turn, count: 1 },
     ]);
     const log = () =>
       fake.handlers.get("chat-log")?.(...([{}] as never[])) as {
@@ -2441,6 +2443,21 @@ describe("the chat of the app", () => {
     );
     assert.equal(await call("chat-picture", "/elsewhere/a.png"), null);
     assert.equal(await call("chat-picture", 3), null);
+    // The design as a 3D model for its sheet, and the offer of it in the chat.
+    const model = (await call("model3d")) as { parts: unknown[] };
+    assert.ok(Array.isArray(model.parts));
+    options?.offerModel?.("The box");
+    assert.deepEqual(fake.sent.at(-1), [
+      "chat-event",
+      { type: "model", title: "The box" },
+    ]);
+    const withModel = (await call("chat-log")) as {
+      entries: { type: string; title?: string }[];
+    };
+    assert.deepEqual(withModel.entries.at(-1), {
+      type: "model",
+      title: "The box",
+    });
   });
 
   it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
@@ -3539,7 +3556,7 @@ describe("the chat of the app", () => {
     assert.ok(!runs[2]?.includes("--resume"));
   });
 
-  it("tells the page how many steps the agent made in its turn, and takes them back", async () => {
+  it("marks the steps of each answer, takes them back as one step, and brings them back", async () => {
     const fake = fakeElectron(false);
     const { agents } = host(recording);
     const spawn = agents.spawn;
@@ -3561,35 +3578,61 @@ describe("the chat of the app", () => {
     await fake.becomeReady();
     const sent: unknown[][] = [];
     const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const history = () => fake.served[0]?.history as History;
+    const steps = history().steps.length;
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+    const { turn } = (sent.at(-1) as unknown[])[1] as { turn: string };
     assert.deepEqual(sent.at(-1), [
       "chat-event",
-      { type: "changes", count: 1 },
+      { type: "changes", turn, count: 1 },
     ]);
-    // A look before the turn shows the layer as it was, and takes nothing back.
+    /** Where the window last heard that each answer stands. */
+    const turns = () =>
+      fake.sent.filter(([channel]) => channel === "turns-changed").at(-1)?.[1];
+    assert.deepEqual(turns(), { [turn]: { done: true, later: 0 } });
+    // A look before the answer shows the layer as it was, and takes nothing back.
     const engrave = (document: unknown) =>
       (document as { layers: { id: string; visible: boolean }[] }).layers.find(
         (layer) => layer.id === "engrave",
       )?.visible;
-    const before = fake.handlers.get("turn-before");
-    assert.equal(engrave(before?.(...([{}, 1] as never[]))), true);
-    assert.equal(engrave(before?.(...([{}, "all"] as never[]))), false);
-    assert.equal(engrave(fake.served[0]?.history.document), false);
-    const undo = fake.handlers.get("undo-turn");
-    assert.equal(undo?.(...([{}, "all"] as never[])), 0);
-    assert.equal(undo?.(...([{}, 1] as never[])), 1);
-    assert.equal(
-      fake.served[0]?.history.document.layers.find(
-        (layer) => layer.id === "engrave",
-      )?.visible,
-      true,
-    );
-    // Each turn counts its own steps, and taking them back stops at those before it.
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    assert.equal(engrave(call("turn-before", turn)), true);
+    assert.equal(engrave(call("turn-before", 1)), false);
+    assert.equal(engrave(history().document), false);
+    // Taken back as one step, which the window hears, and brought back the same way.
+    assert.deepEqual(call("undo-turn", 1), { undone: 0, later: 0 });
+    assert.deepEqual(call("undo-turn", turn), { undone: 1, later: 0 });
+    assert.equal(engrave(history().document), true);
+    assert.deepEqual(turns(), { [turn]: { done: false, next: true } });
+    assert.equal(call("redo-turn", 1), false);
+    assert.equal(call("redo-turn", turn), true);
+    assert.equal(call("redo-turn", turn), false);
+    assert.equal(engrave(history().document), false);
+    assert.deepEqual(turns(), { [turn]: { done: true, later: 0 } });
+    // A step by hand after the answer: asked first, then both go back as one.
+    call("edit", {
+      label: "Show",
+      operations: [
+        { type: "update-layer", id: "engrave", patch: { visible: true } },
+      ],
+    });
+    assert.deepEqual(call("undo-turn", turn, false), { undone: 0, later: 1 });
+    assert.equal(history().steps.length, steps + 2);
+    assert.deepEqual(call("undo-turn", turn, true), { undone: 2, later: 0 });
+    assert.equal(history().steps.length, steps);
+    assert.equal(engrave(history().document), true);
+    assert.equal(call("redo-turn", turn), true);
+    assert.equal(history().steps.length, steps + 1);
+    // Each answer has its own steps, by an id of its own.
     await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-    assert.equal(undo?.(...([{}, 2] as never[])), 1);
+    const next = ((sent.at(-1) as unknown[])[1] as { turn: string }).turn;
+    assert.notEqual(next, turn);
+    assert.deepEqual(call("undo-turn", next), { undone: 1, later: 0 });
+    assert.equal(history().steps.length, steps + 1);
   });
 
-  it("lets a phone keep the steps of the turn, take them back, or look before them", async () => {
+  it("lets a phone keep the steps of an answer, take them back and bring them back, or look before them", async () => {
     const fake = fakeElectron(false);
     const { agents } = host(recording);
     const spawn = agents.spawn;
@@ -3639,16 +3682,16 @@ describe("the chat of the app", () => {
       await reader.cancel();
       return JSON.parse(first.slice(6)).extras;
     };
-    /** What the window last heard of the turn on the phone. */
-    const closed = () =>
-      fake.sent.filter(([channel]) => channel === "turn-closed").at(-1)?.[1];
     const engrave = () =>
       fake.served[0]?.history.document.layers.find(
         (layer) => layer.id === "engrave",
       )?.visible;
+    const act = async (body: unknown) =>
+      (await ask("POST", "/api/act", body)).json();
     try {
       // No turn yet: nothing to keep, take back or look before.
       assert.equal((await extras()).turn, null);
+      assert.deepEqual((await extras()).turns, {});
       // The plate that the window shows, which the phone marks: the agent shows the
       // second of two, each window glides to it, and the phone hears it.
       assert.equal((await extras()).plate, 0);
@@ -3663,66 +3706,65 @@ describe("the chat of the app", () => {
       );
       assert.equal((await extras()).plate, 1);
       assert.equal(fake.served[0]?.shownPlate?.(), 1);
-      assert.deepEqual(
-        await (await ask("POST", "/api/act", { type: "keep" })).json(),
-        {
-          ok: false,
-        },
-      );
+      assert.deepEqual(await act({ type: "keep" }), { ok: false });
       assert.equal((await ask("GET", "/api/before")).status, 404);
       const sent: unknown[][] = [];
       const event = {
         sender: { send: (...args: unknown[]) => sent.push(args) },
       };
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      assert.deepEqual((await extras()).turn, { count: 1 });
+      const { turn } = (sent.at(-1) as unknown[])[1] as { turn: string };
+      assert.deepEqual((await extras()).turn, { turn, count: 1 });
+      assert.deepEqual((await extras()).turns, {
+        [turn]: { done: true, later: 0 },
+      });
       // Before, the layer as it was; the drawing stays as it is.
       const before = await (await ask("GET", "/api/before")).json();
       assert.match(before.svg, /id="engrave"/);
       assert.equal(engrave(), false);
-      // Kept on the phone: the window hears it, and the turn is over.
-      assert.deepEqual(
-        await (await ask("POST", "/api/act", { type: "keep" })).json(),
-        { ok: true },
-      );
-      assert.deepEqual(closed(), { undone: null });
+      // Kept on the phone: the bar closes, the answer can still go back.
+      assert.deepEqual(await act({ type: "keep" }), { ok: true });
       assert.equal((await extras()).turn, null);
       assert.equal(engrave(), false);
-      // Taken back on the phone: the steps go, and the window hears how many.
-      call("edit", {
-        label: "Show",
-        operations: [
-          { type: "update-layer", id: "engrave", patch: { visible: true } },
-        ],
-      });
-      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      assert.equal(engrave(), false);
-      assert.deepEqual(
-        await (await ask("POST", "/api/act", { type: "discard" })).json(),
-        { ok: true },
-      );
-      assert.deepEqual(closed(), { undone: 1 });
+      // Taken back on the phone as one step, and brought back.
+      assert.deepEqual(await act({ type: "undo-answer", turn }), { ok: true });
       assert.equal(engrave(), true);
-      // A step by hand after the turn: nothing of the turn to take back.
-      await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
+      assert.deepEqual((await extras()).turns, {
+        [turn]: { done: false, next: true },
+      });
+      assert.deepEqual(await act({ type: "redo-answer", turn }), { ok: true });
+      assert.deepEqual(await act({ type: "redo-answer", turn }), {
+        ok: false,
+      });
+      assert.equal(engrave(), false);
+      // A step by hand after the answer: the phone asks, then both go back.
       call("edit", {
         label: "Show",
         operations: [
           { type: "update-layer", id: "engrave", patch: { visible: true } },
         ],
       });
-      await ask("POST", "/api/act", { type: "discard" });
-      assert.deepEqual(closed(), { undone: 0 });
-      // Kept in the window: the phone has nothing to decide on.
+      assert.deepEqual(await act({ type: "undo-answer", turn }), {
+        ok: false,
+        later: 1,
+      });
+      assert.deepEqual(await act({ type: "undo-answer", turn, all: true }), {
+        ok: true,
+      });
+      assert.equal(engrave(), true);
+      // The bar of the last answer closes once its steps went back.
       await fake.handlers.get("chat")?.(...([event, "Hide it"] as never[]));
-      call("turn-keep");
+      const next = ((sent.at(-1) as unknown[])[1] as { turn: string }).turn;
+      assert.deepEqual((await extras()).turn, { turn: next, count: 1 });
+      assert.deepEqual(await act({ type: "undo-answer", turn: next }), {
+        ok: true,
+      });
       assert.equal((await extras()).turn, null);
-      // Without a turn, the window looks before the steps of the agent of the chat.
-      assert.equal(
-        (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
-        true,
-      );
-      call("set-settings", { chatAgent: "codex" });
+      assert.deepEqual(await act({ type: "undo-answer", turn: next }), {
+        ok: false,
+        later: 0,
+      });
+      // The window looks at the drawing as it is for an answer it doesn't know.
       assert.equal(
         (call("turn-before", 1) as { layers: unknown[] }).layers.length > 0,
         true,
@@ -5356,6 +5398,12 @@ describe("the phone in the home network", () => {
       assert.equal(
         (await ask(port, "GET", "/api/photo?key=none", { cookie })).status,
         404,
+      );
+      // The design as a 3D model, for the 3D view of the phone.
+      const model = await ask(port, "GET", "/api/model", { cookie });
+      assert.equal(model.status, 200);
+      assert.ok(
+        Array.isArray(((await model.json()) as { parts: unknown[] }).parts),
       );
       // A guide that the chat offers comes to the phone by its link, even without the
       // cookie; once its file is gone, no more.

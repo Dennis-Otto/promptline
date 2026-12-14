@@ -5,6 +5,7 @@
  */
 import { Download, FileText, ListChecks } from "lucide";
 import type { LoggedChip } from "../../shared/chat-log.ts";
+import type { TurnState } from "../../shared/document/history.ts";
 import {
   plateCorner,
   plateSpaces,
@@ -31,8 +32,11 @@ import {
   fileLine,
   iconOfSize,
   markdownHtml,
+  modelButtonHtml,
+  modelEntryHtml,
   steerHtml,
   toolLabel,
+  turnStateHtml,
   userMessageHtml,
 } from "../page.ts";
 import { repliesHtml } from "../quick-actions.ts";
@@ -77,7 +81,7 @@ export function viewsHtml(
       (key, at) =>
         `<button type="button" class="chat-picture view" data-picture="${escapeHtml(key)}" aria-label="${escapeHtml(text("chat.view", { number: at + 1, title }))}"><img src="${escapeHtml(pictureAddress(key, false))}" alt="" loading="lazy"></button>`,
     )
-    .join("")}</li>`;
+    .join("")}${modelButtonHtml(title, text)}</li>`;
 }
 
 /**
@@ -206,22 +210,38 @@ export function phoneMediaHtml(media: PhoneMedia, text: Text): string {
   return grid + list;
 }
 
+/** What the chat of the phone shows besides its entries. */
+export interface PhoneChatShown {
+  /**
+   * The place in the chat of the first entry, as PhoneChat counts it, which marks each
+   * row with the place of its entry in data-entry; no marks where none is given.
+   */
+  readonly start?: number;
+  /** Where the steps of each answer stand, which the row under it follows. */
+  readonly turns?: Readonly<Record<string, TurnState>>;
+  /** Whether older entries wait on the server, which the row at the top loads. */
+  readonly older?: boolean;
+}
+
 /**
  * The chat as HTML: the messages, the tools that the agent called with how they ended,
- * what failed, and the pictures; at its end the messages written meanwhile that the
- * agent reads at its next step.
+ * what failed, the pictures, and under each answer that changed the drawing its steps,
+ * to take back; at its end the messages written meanwhile that the agent reads at its
+ * next step; at its top, where older entries wait, the row that loads them.
  */
 export function phoneChatHtml(
   entries: readonly PhoneEntry[],
   text: Text,
   waiting: readonly PhoneWaiting[] = [],
+  shown: PhoneChatShown = {},
 ): string {
-  const rows: string[] = [];
+  const rows: { html: string; at: number }[] = [];
   const calls = new Map<string, number>();
-  for (const entry of entries) {
+  entries.forEach((entry, at) => {
+    const push = (html: string) => rows.push({ html, at });
     switch (entry.type) {
       case "user":
-        rows.push(
+        push(
           userHtml(
             entry.prompt,
             entry.chips,
@@ -230,20 +250,20 @@ export function phoneChatHtml(
         );
         break;
       case "text":
-        rows.push(`<li class="message agent">${markdownHtml(entry.text)}</li>`);
+        push(`<li class="message agent">${markdownHtml(entry.text)}</li>`);
         break;
       case "tool":
         if (!calls.has(entry.id)) {
           calls.set(entry.id, rows.length);
-          rows.push(
+          push(
             `<li class="tool"><span class="state"></span>${escapeHtml(toolLabel(entry.name, text, entry.input))}</li>`,
           );
         }
         break;
       case "tool-result": {
-        const at = calls.get(entry.id);
-        if (at !== undefined) {
-          rows[at] = (rows[at] as string).replace(
+        const row = rows[calls.get(entry.id) ?? -1];
+        if (row) {
+          row.html = row.html.replace(
             '<li class="tool">',
             `<li class="tool" data-ok="${entry.ok}">`,
           );
@@ -251,37 +271,56 @@ export function phoneChatHtml(
         break;
       }
       case "error":
-        rows.push(
-          `<li class="message failure">${escapeHtml(entry.message)}</li>`,
-        );
+        push(`<li class="message failure">${escapeHtml(entry.message)}</li>`);
         break;
       case "done":
         if (!entry.ok) {
-          rows.push(
+          push(
             `<li class="message failure">${escapeHtml(entry.text || text("chat.stopped"))}</li>`,
           );
         }
         break;
       case "picture":
-        rows.push(
+        push(
           `<li class="message picture">${pictureTileHtml(entry.key, text("chat.chosenPicture"))}</li>`,
         );
         break;
       case "pictures":
-        rows.push(slidesHtml(entry.keys, text, entry.chosen));
+        push(slidesHtml(entry.keys, text, entry.chosen));
         break;
       case "views":
-        rows.push(viewsHtml(entry.title, entry.keys, text));
+        push(viewsHtml(entry.title, entry.keys, text));
+        break;
+      case "model":
+        push(modelEntryHtml(entry.title, text));
         break;
       case "download":
-        rows.push(downloadCardHtml(entry, text));
+        push(downloadCardHtml(entry, text));
+        break;
+      case "changes":
+        push(
+          `<li class="turn-row" data-turn="${escapeHtml(entry.turn)}"><span class="turn-text">${escapeHtml(text("chat.turnSteps", { count: entry.count }))}</span><span class="turn-state">${turnStateHtml(shown.turns?.[entry.turn], text, false)}</span></li>`,
+        );
         break;
     }
-  }
-  waiting.forEach((said, at) => {
-    rows.push(steerHtml(`waiting-${at}`, said.prompt, text));
   });
-  return rows.join("");
+  const { start } = shown;
+  const older = shown.older
+    ? `<li class="older-row"><button type="button" class="older">${escapeHtml(text("phone.older"))}</button></li>`
+    : "";
+  return (
+    older +
+    rows
+      .map(({ html, at }) =>
+        start === undefined
+          ? html
+          : html.replace(/^<li\b/, `<li data-entry="${start + at}"`),
+      )
+      .join("") +
+    waiting
+      .map((said, at) => steerHtml(`waiting-${at}`, said.prompt, text))
+      .join("")
+  );
 }
 
 /**

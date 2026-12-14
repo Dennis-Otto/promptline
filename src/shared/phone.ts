@@ -8,6 +8,7 @@
 import type { GuideSource, GuideStepSource } from "./assembly-guide.ts";
 import type { ChatEntry, ChatLog, LoggedChip } from "./chat-log.ts";
 import type { BedCamera } from "./document/bed.ts";
+import type { TurnState } from "./document/history.ts";
 import type { Document } from "./document/model.ts";
 import { canvasBed } from "./document/model.ts";
 import { documentSvg } from "./document/svg.ts";
@@ -186,10 +187,31 @@ export interface PhoneChat {
   readonly entries: readonly PhoneEntry[];
   readonly working: boolean;
   readonly waiting?: readonly PhoneWaiting[];
+  /**
+   * The chat that the entries are of, a number that changes as another takes its place,
+   * such as that of another tab: older entries load only of the same chat.
+   */
+  readonly chat: number;
+  /**
+   * The place of the first entry in the chat, counted from its start as the app read
+   * it, which stays as the chat goes on; and that of the oldest entry it still has.
+   * The phone loads the entries between them by these places (phoneOlder).
+   */
+  readonly start: number;
+  readonly first: number;
 }
 
-/** The steps of the last turn of the agent, which the user keeps or takes back. */
+/** A block of older entries of the chat, which the phone loads as it is scrolled up. */
+export interface PhoneOlder {
+  readonly chat: number;
+  /** The place of its first entry in the chat, as PhoneChat counts it. */
+  readonly start: number;
+  readonly entries: readonly PhoneEntry[];
+}
+
+/** The steps of the last answer of the agent, by its id, which the user keeps or takes back. */
 export interface PhoneTurn {
+  readonly turn: string;
   readonly count: number;
 }
 
@@ -222,6 +244,11 @@ export interface PhoneLiveState {
 export interface PhoneExtras {
   /** The turn whose steps wait to be kept or taken back; null for none. */
   readonly turn: PhoneTurn | null;
+  /**
+   * Where the steps of each answer of the chat stand in the history, by its id, which
+   * the row under each answer follows; none for an answer whose steps are gone.
+   */
+  readonly turns?: Readonly<Record<string, TurnState>>;
   /** Whether an X1 is paired, whose far camera takes a photo of the bed. */
   readonly laser: boolean;
   /** The X1's live video; null where Promptline has none. */
@@ -280,7 +307,14 @@ export interface PhoneState {
 /** What the phone asks the app to do besides a message. */
 export type PhoneAction =
   | { readonly type: "keep" }
-  | { readonly type: "discard" }
+  /** The steps of an answer taken back as one, with those after it where `all` says so. */
+  | {
+      readonly type: "undo-answer";
+      readonly turn: string;
+      readonly all: boolean;
+    }
+  /** The steps of an answer taken back brought back. */
+  | { readonly type: "redo-answer"; readonly turn: string }
   | { readonly type: "bed-photo" }
   | { readonly type: "tab"; readonly id: number }
   /** A picture of a slideshow of the chat chosen, by its key, which the chat goes on with. */
@@ -296,6 +330,8 @@ export type PhoneAction =
 export interface PhoneActed {
   readonly ok: boolean;
   readonly message?: string;
+  /** The steps after an answer that held back taking it back, which the user is asked about. */
+  readonly later?: number;
 }
 
 /**
@@ -447,34 +483,68 @@ export function phoneChat(
   working: boolean,
   waiting: readonly PhoneWaiting[] = [],
   link: (file: string, name: string) => string = () => "",
+  chat = 0,
 ): PhoneChat {
+  const first = log.dropped ?? 0;
+  const from = Math.max(0, log.entries.length - PHONE_ENTRIES);
   return {
-    entries: log.entries.slice(-PHONE_ENTRIES).map((entry): PhoneEntry => {
-      if (entry.type === "download") {
-        return { type: "download", ...downloadOf(entry, link) };
-      }
-      if (entry.type === "picture") {
-        return { type: "picture", key: chatPictureKey(entry.src) };
-      }
-      if (entry.type === "views") {
-        return {
-          type: "views",
-          title: entry.title,
-          keys: entry.pictures.map((picture) => picture.key),
-        };
-      }
-      if (entry.type === "pictures") {
-        return {
-          type: "pictures",
-          keys: entry.pictures.map((picture) => picture.key),
-          ...(entry.chosen === undefined ? {} : { chosen: entry.chosen }),
-        };
-      }
-      return entry;
-    }),
+    entries: log.entries.slice(from).map((entry) => phoneEntryOf(entry, link)),
     working,
     ...(waiting.length > 0 ? { waiting } : {}),
+    chat,
+    start: first + from,
+    first,
   };
+}
+
+/**
+ * The block of the chat before a place, as the phone loads it as it is scrolled up:
+ * at most PHONE_ENTRIES entries, none before the oldest that the chat still has.
+ */
+export function phoneOlder(
+  log: ChatLog,
+  before: number,
+  link: (file: string, name: string) => string = () => "",
+  chat = 0,
+): PhoneOlder {
+  const first = log.dropped ?? 0;
+  const end = Math.min(Math.max(before - first, 0), log.entries.length);
+  const from = Math.max(0, end - PHONE_ENTRIES);
+  return {
+    chat,
+    start: first + from,
+    entries: log.entries
+      .slice(from, end)
+      .map((entry) => phoneEntryOf(entry, link)),
+  };
+}
+
+/** An entry of the chat for the phone: a picture by its key, a file by its link. */
+function phoneEntryOf(
+  entry: ChatEntry,
+  link: (file: string, name: string) => string,
+): PhoneEntry {
+  if (entry.type === "download") {
+    return { type: "download", ...downloadOf(entry, link) };
+  }
+  if (entry.type === "picture") {
+    return { type: "picture", key: chatPictureKey(entry.src) };
+  }
+  if (entry.type === "views") {
+    return {
+      type: "views",
+      title: entry.title,
+      keys: entry.pictures.map((picture) => picture.key),
+    };
+  }
+  if (entry.type === "pictures") {
+    return {
+      type: "pictures",
+      keys: entry.pictures.map((picture) => picture.key),
+      ...(entry.chosen === undefined ? {} : { chosen: entry.chosen }),
+    };
+  }
+  return entry;
 }
 
 /** A file that the chat offers, for the phone: by the link that `link` gives it, without its path. */

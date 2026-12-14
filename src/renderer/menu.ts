@@ -63,6 +63,7 @@ export const MENU_COMMANDS = [
   "devices",
   "materials",
   "solidcraft",
+  "model3d",
   "report-problem",
   "prepare-order",
   "series",

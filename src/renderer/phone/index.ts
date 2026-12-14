@@ -7,11 +7,14 @@ import {
   guideAddress,
   guidePictureAddress,
   type PhoneActed,
+  type PhoneAction,
   type PhoneCanvas,
   type PhoneChat,
+  type PhoneEntry,
   type PhoneExtras,
   type PhoneGuide,
   type PhoneMedia,
+  type PhoneOlder,
   type PhoneShortcut,
   type PhoneState,
   pictureAddress,
@@ -27,6 +30,9 @@ import {
 import { awayFromEnd, toEndBehavior } from "../chat-end.ts";
 import { parseGif } from "../gif-player.ts";
 import { gifTempo, shownStill } from "../gif-tempo/index.ts";
+import { escapeHtml } from "../html.ts";
+import { PHONE_PIXELS } from "../model3d/controls.ts";
+import type { ModelView } from "../model3d/index.ts";
 import { openPad, type PadGround, type SketchPad } from "../sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "../sketch-sheet.ts";
 import {
@@ -177,6 +183,7 @@ function localize() {
     [".viewer-close", "phone.close"],
     [".media-open", "chat.media"],
     [".media-close", "phone.close"],
+    [".model3d-close", "phone.close"],
     ['.viewer-step[data-step="-1"]', "chat.slidePrevious"],
     ['.viewer-step[data-step="1"]', "chat.slideNext"],
     [".guide-close", "phone.close"],
@@ -234,30 +241,136 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>("[data-tab]")) {
   });
 }
 
+/**
+ * The older entries of the chat that the phone loaded, or kept as newer ones came while
+ * it was read further up, before those that the app sends; from the place of the first.
+ */
+let older: PhoneEntry[] = [];
+let olderStart = 0;
+/** The place in the chat of the first entry that the phone has. */
+const firstHeld = () => (older.length > 0 ? olderStart : (chat?.start ?? 0));
+/** Whether the app has older entries than those that the phone has. */
+const olderWaiting = () => chat !== null && firstHeld() > chat.first;
+
+/**
+ * The chat drawn anew: the older entries, then those that the app sends. At its end it
+ * stays at its end; read further up, the row at the top of the view stays where it is.
+ */
 function showChat() {
   if (!chat) {
     return;
   }
   const atEnd =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
-  messages.innerHTML = phoneChatHtml(chat.entries, text, chat.waiting);
+  const top = messages.getBoundingClientRect().top;
+  const anchor = atEnd
+    ? undefined
+    : [...messages.querySelectorAll<HTMLElement>(":scope > [data-entry]")].find(
+        (row) => row.getBoundingClientRect().bottom > top,
+      );
+  const place = anchor?.getBoundingClientRect().top ?? 0;
+  messages.innerHTML = phoneChatHtml(
+    [...older, ...chat.entries],
+    text,
+    chat.waiting,
+    {
+      start: firstHeld(),
+      older: olderWaiting(),
+      ...(extras?.turns ? { turns: extras.turns } : {}),
+    },
+  );
   if (marked && Date.now() < marked.until) {
     pictureInChat(marked.key)?.classList.add("found");
   }
   replies.innerHTML = phoneRepliesHtml(chat);
   working.hidden = !chat.working;
   stopButton.hidden = !chat.working;
+  const again = anchor
+    ? messages.querySelector(`:scope > [data-entry="${anchor.dataset.entry}"]`)
+    : null;
   if (atEnd) {
     messages.scrollTop = messages.scrollHeight;
+  } else if (again) {
+    messages.scrollTop += again.getBoundingClientRect().top - place;
   }
   showToEnd();
+}
+
+/**
+ * The chat that the app sends: the entries that went past its newest ones stay as older
+ * ones where the phone loaded older ones or is read further up, so that nothing above
+ * the place read moves; another chat, as of another tab, starts anew.
+ */
+function takeChat(next: PhoneChat) {
+  const atEnd =
+    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+  if (chat?.chat !== next.chat) {
+    older = [];
+  } else if (older.length > 0 || !atEnd) {
+    const held = [...older, ...chat.entries];
+    const from = firstHeld();
+    older = held.slice(0, Math.max(0, next.start - from));
+    olderStart = from;
+  }
+  chat = next;
+}
+
+/**
+ * Loads the block of the chat before what the phone has, and draws the chat anew where
+ * `draw` says so; whether it loaded any.
+ */
+let olderLoading: Promise<boolean> | null = null;
+function loadOlder(draw = true): Promise<boolean> {
+  if (!olderLoading && olderWaiting() && chat) {
+    const { chat: id } = chat;
+    const before = firstHeld();
+    olderLoading = fetch(`/api/older?chat=${id}&before=${before}`)
+      .then((answer) =>
+        answer.ok ? (answer.json() as Promise<PhoneOlder>) : null,
+      )
+      .then(
+        (block) => {
+          // Only where the chat is still the one it was asked of.
+          if (
+            !block ||
+            block.chat !== chat?.chat ||
+            firstHeld() !== before ||
+            block.start + block.entries.length !== before ||
+            block.entries.length === 0
+          ) {
+            return false;
+          }
+          older = [...block.entries, ...older];
+          olderStart = block.start;
+          if (draw) {
+            showChat();
+          }
+          return true;
+        },
+        () => false,
+      )
+      .finally(() => {
+        olderLoading = null;
+      });
+  }
+  return olderLoading ?? Promise.resolve(false);
 }
 
 // Read further up, an arrow over the end of the chat jumps back to the newest message.
 function showToEnd() {
   toEndRow.toggleAttribute("data-shown", awayFromEnd(messages));
 }
-messages.addEventListener("scroll", showToEnd, { passive: true });
+// Near the top of what the phone has, the block before it loads.
+messages.addEventListener(
+  "scroll",
+  () => {
+    showToEnd();
+    if (messages.scrollTop < messages.clientHeight / 2) {
+      void loadOlder();
+    }
+  },
+  { passive: true },
+);
 toEndRow.addEventListener("click", () => {
   messages.scrollTo({
     top: messages.scrollHeight,
@@ -426,19 +539,24 @@ function take(part: Partial<PhoneState>) {
   }
   if (part.chat) {
     const was = chat?.working === true;
-    chat = part.chat;
+    takeChat(part.chat);
     showChat();
     if (mediaSheet.open) {
       void loadMedia();
     }
-    if (was && !chat.working) {
+    if (was && !part.chat.working) {
       signal();
     }
   }
   if (part.extras) {
     const first = extras === null;
+    const turns = JSON.stringify(extras?.turns);
     extras = part.extras;
     showTurn();
+    // The rows under the answers follow where their steps stand.
+    if (JSON.stringify(extras.turns) !== turns) {
+      showChat();
+    }
     liveView.take(extras.live);
     // Another plate shown in the window: its name marked, and the view glides to it.
     const plate = extras.plate ?? 0;
@@ -450,6 +568,11 @@ function take(part: Partial<PhoneState>) {
         glideToPlate(plate);
       }
     }
+  }
+  if (part.canvas && modelView) {
+    // The 3D view follows the design, once it settles.
+    window.clearTimeout(modelTimer);
+    modelTimer = window.setTimeout(() => void refreshModel(), 300);
   }
   if (part.canvas) {
     const resized =
@@ -603,12 +726,54 @@ function showTurn() {
     });
   }
 }
-for (const action of ["keep", "discard"] as const) {
-  $<HTMLButtonElement>(`.turn-bar .${action}`).addEventListener("click", () => {
-    turnBar.hidden = true;
-    void post("/api/act", { type: action });
-  });
+$<HTMLButtonElement>(".turn-bar .keep").addEventListener("click", () => {
+  turnBar.hidden = true;
+  void post("/api/act", { type: "keep" });
+});
+$<HTMLButtonElement>(".turn-bar .discard").addEventListener("click", () => {
+  const turn = extras?.turn?.turn;
+  if (turn) {
+    void undoAnswer(turn);
+  }
+});
+/** What the app answers to an action of the phone; not done where it can't be reached. */
+async function act(action: PhoneAction): Promise<PhoneActed> {
+  try {
+    const answer = await post("/api/act", action);
+    return (await answer.json()) as PhoneActed;
+  } catch {
+    return { ok: false };
+  }
 }
+/**
+ * Takes back the steps of an answer as one step, as in the window: where steps came
+ * after it, once the user said that they go too.
+ */
+async function undoAnswer(turn: string) {
+  const acted = await act({ type: "undo-answer", turn, all: false });
+  if (
+    !acted.ok &&
+    acted.later &&
+    window.confirm(
+      `${text("chat.undoLaterTitle")}\n\n${text("chat.undoLater", { count: acted.later })}`,
+    )
+  ) {
+    await act({ type: "undo-answer", turn, all: true });
+  }
+}
+// The row under an answer: its steps taken back as one, or brought back; the row at
+// the top loads the older entries.
+messages.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const turn = target.closest<HTMLElement>(".turn-row")?.dataset.turn;
+  if (turn && target.closest(".undo-answer")) {
+    void undoAnswer(turn);
+  } else if (turn && target.closest(".redo-answer")) {
+    void act({ type: "redo-answer", turn });
+  } else if (target.closest(".older")) {
+    void loadOlder();
+  }
+});
 const beforeButton = $<HTMLButtonElement>(".turn-bar .before");
 let holding = false;
 beforeButton.addEventListener("pointerdown", (event) => {
@@ -906,6 +1071,15 @@ const viewerChoose = $<HTMLButtonElement>(".viewer-choose");
 const viewerFind = $<HTMLButtonElement>(".viewer-find");
 const viewerSave = $<HTMLAnchorElement>(".viewer-save");
 /** The newest place in the chat that shows a picture; none for one older than the chat of the phone. */
+/** Whether the entries that the phone has show a picture, drawn or not. */
+function holdsPicture(key: string): boolean {
+  return [...older, ...(chat?.entries ?? [])].some((entry) =>
+    entry.type === "picture"
+      ? entry.key === key
+      : (entry.type === "pictures" || entry.type === "views") &&
+        entry.keys.includes(key),
+  );
+}
 function pictureInChat(key: string): HTMLElement | undefined {
   return [...messages.querySelectorAll<HTMLElement>("[data-picture]")]
     .filter((tile) => tile.dataset.picture === key)
@@ -920,7 +1094,8 @@ function showViewed() {
   // A new picture comes whole.
   zoomGesture.reset();
   viewerPicture.src = pictureAddress(key, false);
-  viewerFind.hidden = !(fromMedia && pictureInChat(key));
+  // Older than the chat of the phone holds, it loads the chat until it is there.
+  viewerFind.hidden = !(fromMedia && (pictureInChat(key) || olderWaiting()));
   viewerSave.href = pictureSaveAddress(key, savedPictureName(key, text));
   viewerPicture.alt =
     keys.length > 1
@@ -958,13 +1133,115 @@ for (const step of viewer.querySelectorAll<HTMLButtonElement>(".viewer-step")) {
 $<HTMLButtonElement>(".viewer-close").addEventListener("click", () =>
   viewer.close(),
 );
+// The design as a 3D model to turn, from its entry in the chat or the button under a
+// view: one finger turns it, two fingers zoom and move it, and the sliders take it
+// apart and move its joints. Its code, model3d.js, loads only when it opens.
+const modelSheet = $<HTMLDialogElement>("#model3d");
+const modelStage = $<HTMLElement>("#model3d .model3d-stage");
+const modelControls = $<HTMLElement>("#model3d .model3d-controls");
+let modelView: ModelView | null = null;
+/** Counts the openings, so that a slow one that the user closed meanwhile shows nothing. */
+let modelOpening = 0;
+let modelTimer = 0;
+/** The design as a 3D model, from the app. */
+async function fetchModel() {
+  const response = await fetch("/api/model");
+  if (!response.ok) {
+    throw new Error(`${response.status}`);
+  }
+  return response.json();
+}
+async function openModel(title: string) {
+  modelOpening += 1;
+  const mine = modelOpening;
+  $<HTMLElement>("#model3d .model3d-title").textContent =
+    title || text("model3d.title");
+  modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.loading"))}</p>`;
+  if (!modelSheet.open) {
+    modelSheet.showModal();
+  }
+  try {
+    // An address of its own, not bundled into phone.js: the same build as the page.
+    const address = `/model3d.js?v=${BUILD}`;
+    const [viewer, model] = await Promise.all([
+      import(address) as Promise<typeof import("../model3d/index.ts")>,
+      fetchModel(),
+    ]);
+    if (mine !== modelOpening || !modelSheet.open) {
+      return;
+    }
+    modelView?.dispose();
+    modelView = viewer.mountModel(modelStage, modelControls, model, {
+      text,
+      locale,
+      touch: true,
+      most: PHONE_PIXELS,
+    });
+  } catch (error) {
+    if (mine === modelOpening) {
+      modelControls.innerHTML = `<p class="model3d-note">${escapeHtml(text("model3d.failed", { reason: error instanceof Error ? error.message : String(error) }))}</p>`;
+    }
+  }
+}
+async function refreshModel() {
+  const view = modelView;
+  if (view) {
+    try {
+      view.update(await fetchModel());
+    } catch {
+      // The app is away a moment: the view keeps the model that it has.
+    }
+  }
+}
+function closeModel() {
+  modelOpening += 1;
+  window.clearTimeout(modelTimer);
+  modelView?.dispose();
+  modelView = null;
+  modelStage.replaceChildren();
+  if (modelSheet.open) {
+    modelSheet.close();
+  }
+}
+messages.addEventListener("click", (event) => {
+  const button = (event.target as Element).closest<HTMLElement>(
+    ".model3d-open",
+  );
+  if (button) {
+    void openModel(button.dataset.title ?? "");
+  }
+});
+$<HTMLButtonElement>("#model3d .model3d-close").addEventListener(
+  "click",
+  closeModel,
+);
+modelSheet.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeModel();
+});
 /** How long Show in Chat marks the picture, in ms. */
 const MARKED_FOR = 2000;
-// Show in Chat: the chat, where the picture is, marked a moment.
-viewerFind.addEventListener("click", () => {
+// Show in Chat: the chat, where the picture is, marked a moment; a picture older than
+// the chat of the phone holds loads the chat back to it first.
+viewerFind.addEventListener("click", async () => {
   const key = viewed?.keys[viewed.at];
-  const tile = key === undefined ? undefined : pictureInChat(key);
-  if (!(key && tile)) {
+  if (key === undefined) {
+    return;
+  }
+  viewerFind.disabled = true;
+  // The blocks back to the picture first, then the chat drawn once.
+  if (!pictureInChat(key)) {
+    let loaded = false;
+    while (!holdsPicture(key) && (await loadOlder(false))) {
+      loaded = true;
+    }
+    if (loaded) {
+      showChat();
+    }
+  }
+  const tile = pictureInChat(key);
+  viewerFind.disabled = false;
+  if (!tile) {
     return;
   }
   viewer.close();

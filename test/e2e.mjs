@@ -33,6 +33,7 @@ import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
+import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
 
 /**
@@ -375,7 +376,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnClosed,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,turnKeep,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -2128,48 +2129,6 @@ async function steps(page, app) {
   expect(
     spacing.scrolls && spacing.below <= 1 && spacing.gap >= 8,
     `The newest reply touches the dots of the agent at work: ${JSON.stringify(spacing)}`,
-  );
-  // After a turn, its steps are kept or taken back at once; with no step of the agent
-  // on top, nothing of the user's goes.
-  const turn = () =>
-    app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send("chat-event", {
-        type: "changes",
-        count: 2,
-      }),
-    );
-  await turn();
-  // Through the page, as a long message above may cover a button of a narrow window.
-  await page.$eval("#messages .turn-row:last-child .discard", (button) =>
-    button.click(),
-  );
-  await page.waitForFunction(
-    () =>
-      document.querySelector("#messages .turn-row.done")?.textContent ===
-      "Steps taken back: 0",
-    null,
-    { timeout: 5_000 },
-  );
-  await turn();
-  // Before, held down, shows the drawing before the turn, and lets go of it after.
-  await page.hover("#messages .turn-row:not(.done) .before");
-  await page.mouse.down();
-  await page.waitForSelector(
-    '#messages .turn-row:not(.done) .before[aria-pressed="true"]',
-    { timeout: 5_000 },
-  );
-  await page.mouse.up();
-  await page.waitForSelector(
-    '#messages .turn-row:not(.done) .before[aria-pressed="false"]',
-    { timeout: 5_000 },
-  );
-  await page.$eval("#messages .turn-row:not(.done) .keep", (button) =>
-    button.click(),
-  );
-  await page.waitForFunction(
-    () => document.querySelectorAll("#messages .turn-row").length === 1,
-    null,
-    { timeout: 5_000 },
   );
   // While the agent works, a message steers it: Send comes back beside Stop, the
   // message waits over the field, and goes into the chat where the agent read it, at
@@ -5766,6 +5725,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await stallSteps(page, app);
   await phoneSteps(page, app);
   await speedSteps(page, app);
+  await longChatSteps(page, app);
   await historySteps(page);
   await canvasSteps(page, app);
   await givenFilesSteps(page, app);
@@ -5778,9 +5738,11 @@ The folder holds: ${JSON.stringify(saved)}`,
   await nestLiveSteps(page, app);
   await chatPictureSteps(page, app);
   await gifTempoSteps(page, app);
+  await model3dSteps(page, app);
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await batchSteps(page);
+  await answerUndoSteps(page, app);
   await materialTestSteps(page, app);
   await photoSteps(page);
   await codesSteps(page, app);
@@ -11174,6 +11136,477 @@ async function phoneGuideSteps(page, app) {
 }
 
 /**
+ * The 3D view of Promptline itself, without SolidCraft, as a user turns a box: an agent
+ * draws five boxes of six panels, 30 parts, a mark engraved on the first lid, places
+ * them with hinged lids and offers the model in the chat. In the window its entry opens
+ * the view: the engraving shows on top of the lid, where its plate has it, not mirrored;
+ * a drag turns, the wheel zooms, Reset brings the view back, the slider takes the parts
+ * apart with the engraving on its lid, and the lid's slider opens it, its back to the
+ * front, its engraving to the back. On a phone of 375 × 812 the entry opens the same
+ * model, its code loaded only then; a finger turns, two zoom, the slider takes it apart.
+ * Both measure how fast it turns, the phone also with a CPU four times as slow.
+ */
+async function model3dSteps(page, app) {
+  const client = await mcpClient(page, "e2e-3d");
+  if (!client) {
+    return;
+  }
+  const call = (name, input) => callTool(client, name, input);
+  const layers = [];
+  try {
+    await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit(
+        "Empty for 3D",
+        Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+      );
+    });
+    await call("place_parts", { clear: true });
+    const cut = await call("add_layer", { name: "3D cut", process: "cut" });
+    const engrave = await call("add_layer", {
+      name: "3D engrave",
+      process: "engrave-raster",
+    });
+    layers.push(cut.id, engrave.id);
+    // Five boxes of six panels each, 30 parts, as a typical box of many parts.
+    const boxes = [];
+    for (let at = 0; at < 5; at += 1) {
+      boxes.push(
+        await call("add_finger_box", {
+          width: 40,
+          depth: 30,
+          height: 25,
+          thickness: 3,
+          lid: true,
+          outer: true,
+          x: 10,
+          y: 10 + at * 40,
+          name: `3D box ${at + 1}`,
+          layer: cut.id,
+        }),
+      );
+    }
+    const listed = await call("list_parts", {});
+    const partOf = (panel) =>
+      listed.parts.find((part) => part.id.split(":")[0] === panel);
+    expect(
+      listed.parts.length === 30 &&
+        boxes.every((box) => box.panels.every((panel) => partOf(panel))),
+      `The boxes make ${listed.parts.length} parts.`,
+    );
+    const [bottom0, front0] = boxes[0].panels.map(partOf);
+    const [W, D, H] = [bottom0.width, bottom0.height, front0.height];
+    const GAP = 20;
+    const parts = [];
+    const joints = [];
+    boxes.forEach((box, at) => {
+      const [bottom, front, back, left, right, lid] = box.panels.map(partOf);
+      const x0 = at * (W + GAP);
+      parts.push(
+        { id: bottom.id, at: [x0, 0, 0], facing: "down" },
+        { id: front.id, at: [x0, 0, H], facing: "front" },
+        { id: back.id, at: [x0 + W, D, H], facing: "back" },
+        { id: left.id, at: [x0, D, H], facing: "left" },
+        { id: right.id, at: [x0 + W, 0, H], facing: "right" },
+        { id: lid.id, at: [x0, D, H], facing: "up" },
+      );
+      joints.push({
+        name: `Lid ${at + 1}`,
+        kind: "hinge",
+        part: lid.id,
+        from: [x0 + W, D, H],
+        to: [x0, D, H],
+        min: 0,
+        max: 110,
+      });
+    });
+    // A mark engraved at the back left of the first lid, as its plate shows it.
+    const lid = partOf(boxes[0].panels[5]);
+    await call("add_shape", {
+      kind: "rect",
+      x: lid.x + lid.width * 0.1,
+      y: lid.y + lid.height * 0.1,
+      width: lid.width * 0.3,
+      height: lid.height * 0.3,
+      fill: "#000000",
+      stroke: "#000000",
+      strokeWidth: 0,
+      layer: engrave.id,
+    });
+    await call("place_parts", { parts, thickness: 3 });
+    await call("set_joints", { joints });
+    const offered = await call("offer_3d_view", { title: "Five boxes" });
+    expect(
+      offered.offered === "Five boxes" &&
+        offered.parts === 30 &&
+        offered.assembled === true &&
+        offered.joints.length === 5 &&
+        offered.marked.some(
+          (mark) => mark.face === "laser side" && mark.facing === "up",
+        ),
+      `offer_3d_view answered ${JSON.stringify(offered).slice(0, 400)}.`,
+    );
+    // The engraving in the world: at its middle, and where a mirror would put it.
+    const mark = [W * 0.25, D - lid.height * 0.25, H];
+    const mirror = [W * 0.75, D - lid.height * 0.25, H];
+    const dark = ([r, g, b]) => r + g + b < 200;
+    const wood = ([r, , b]) => r > 140 && r > b + 30;
+
+    // The window: the entry of the chat opens the view.
+    await page.click('[data-panel="chat"]');
+    const entry = page.locator("#messages .model3d-entry").last();
+    await entry.waitFor({ timeout: 10_000 });
+    await entry.locator(".model3d-open").click();
+    // A system without WebGL, as a server of the CI without a graphics card, says why.
+    const webgl = await page.evaluate(() =>
+      Boolean(document.createElement("canvas").getContext("webgl2")),
+    );
+    if (!webgl) {
+      await page.waitForFunction(
+        () =>
+          /WebGL/.test(
+            document.querySelector("#model-sheet .model3d-note")?.textContent ??
+              "",
+          ),
+        null,
+        { timeout: 20_000 },
+      );
+      console.log("3D view: this system has no WebGL, and the view says so.");
+      await page.click('#model-sheet .sheet-buttons [type="submit"]');
+      await page.waitForSelector("#model-sheet", { state: "hidden" });
+      return;
+    }
+    const sheet = "#model-sheet .model3d-stage";
+    const ready = (target, selector) =>
+      target.waitForFunction(
+        (selector) => {
+          const stage = document.querySelector(selector);
+          const state = stage?.model3d?.state();
+          return (
+            stage?.dataset.parts === "30" &&
+            state?.loading === 0 &&
+            state.pictures > 0 &&
+            state.frames > 0
+          );
+        },
+        selector,
+        { timeout: 20_000 },
+      );
+    await ready(page, sheet);
+    const frame = (target) =>
+      target.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+    await frame(page);
+
+    const state = (target, selector) =>
+      target.evaluate(
+        (s) => document.querySelector(s).model3d.state(),
+        selector,
+      );
+    /** The colours of the view at points of the world. */
+    const sample = async (target, selector, points) => {
+      await frame(target);
+      const element = target.locator(selector);
+      const box = await element.boundingBox();
+      const png = (await element.screenshot()).toString("base64");
+      const at = await target.evaluate(
+        ({ selector, points }) =>
+          points.map((point) =>
+            document.querySelector(selector).model3d.project(point),
+          ),
+        { selector, points },
+      );
+      return coloursAt(
+        target,
+        png,
+        at.map(([x, y]) => [x / box.width, y / box.height]),
+      );
+    };
+    const [onMark, onMirror] = await sample(page, sheet, [mark, mirror]);
+    expect(
+      dark(onMark) && wood(onMirror),
+      `The engraving shows on top of the first lid, not mirrored: ${onMark} at it, ${onMirror} across.`,
+    );
+    // A drag turns the model, the wheel zooms, Reset brings the view back.
+    const first = await state(page, sheet);
+    const stage = await page.locator(sheet).boundingBox();
+    const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    for (let step = 1; step <= 10; step += 1) {
+      await page.mouse.move(cx + step * 10, cy + step * 2);
+    }
+    await page.mouse.up();
+    await page.mouse.wheel(0, -300);
+    await frame(page);
+    const turned = await state(page, sheet);
+    expect(
+      Math.abs(turned.yaw - first.yaw - 100 * 0.008) < 0.02 &&
+        Math.abs(turned.pitch - first.pitch - 20 * 0.008) < 0.02 &&
+        turned.distance < first.distance,
+      `A drag and the wheel left the view at ${JSON.stringify(turned)}, from ${JSON.stringify(first)}.`,
+    );
+    await page.click("#model-sheet [data-reset]");
+    await page.waitForFunction(
+      ({ selector, yaw, distance }) => {
+        const now = document.querySelector(selector).model3d.state();
+        return (
+          Math.abs(now.yaw - yaw) < 1e-6 &&
+          Math.abs(now.distance - distance) < 1e-6
+        );
+      },
+      { selector: sheet, yaw: first.yaw, distance: first.distance },
+      { timeout: 5_000 },
+    );
+    // The slider takes the model apart: the lid goes up and back, its engraving on it.
+    const slide = (target, selector, value) =>
+      target.evaluate(
+        ({ selector, value }) => {
+          const input = document.querySelector(selector);
+          input.value = String(value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          return input.parentElement.querySelector("output")?.textContent ?? "";
+        },
+        { selector, value },
+      );
+    await slide(page, "#model-sheet [data-apart]", 100);
+    const middle = [(5 * (W + GAP) - GAP) / 2, D / 2, H / 2];
+    const lidMiddle = [W / 2, D / 2, H - 1.5];
+    const apartMark = mark.map(
+      (value, axis) => value + (lidMiddle[axis] - middle[axis]) * 1.2,
+    );
+    const [apartOn] = await sample(page, sheet, [apartMark]);
+    expect(
+      (await state(page, sheet)).apart === 1 && dark(apartOn),
+      `Taken apart, the lid shows ${apartOn} where its engraving went.`,
+    );
+    await slide(page, "#model-sheet [data-apart]", 0);
+    // The lid opens by its joint: from the front, its back shows, without the engraving;
+    // turned round, the engraving shows on its laser side.
+    const said = await slide(page, '#model-sheet [data-joint="Lid 1"]', 90);
+    const opened = [W * 0.25, D, H + lid.height * 0.25];
+    const [fromFront] = await sample(page, sheet, [opened]);
+    const turnStart = await state(page, sheet);
+    await page.mouse.move(cx - 200, cy);
+    await page.mouse.down();
+    for (let step = 1; step <= 20; step += 1) {
+      await page.mouse.move(cx - 200 + step * (Math.PI / 0.008 / 20), cy);
+    }
+    await page.mouse.up();
+    const [fromBack] = await sample(page, sheet, [opened]);
+    const turnedRound = await state(page, sheet);
+    expect(
+      said === "90°" &&
+        wood(fromFront) &&
+        dark(fromBack) &&
+        Math.abs(turnedRound.yaw - turnStart.yaw - Math.PI) < 0.02,
+      `The open lid shows ${fromFront} from the front and ${fromBack} from the back (${said}).`,
+    );
+    // How fast it turns: a turn at each frame for two seconds.
+    const speed = (target, selector, touch) =>
+      target.evaluate(
+        async ({ selector, touch }) => {
+          const stage = document.querySelector(selector);
+          const canvas = stage.querySelector("canvas");
+          const box = canvas.getBoundingClientRect();
+          const pointerType = touch ? "touch" : "mouse";
+          const before = stage.model3d.state();
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          canvas.dispatchEvent(
+            new PointerEvent("pointerdown", {
+              pointerId: 71,
+              pointerType,
+              button: 0,
+              clientX: x,
+              clientY: y,
+              bubbles: true,
+            }),
+          );
+          const started = performance.now();
+          let ticks = 0;
+          await new Promise((resolve) => {
+            const tick = (now) => {
+              ticks += 1;
+              canvas.dispatchEvent(
+                new PointerEvent("pointermove", {
+                  pointerId: 71,
+                  pointerType,
+                  clientX: x + Math.sin(ticks / 10) * 100,
+                  clientY: y,
+                  bubbles: true,
+                }),
+              );
+              if (now - started < 2000) {
+                requestAnimationFrame(tick);
+              } else {
+                resolve();
+              }
+            };
+            requestAnimationFrame(tick);
+          });
+          canvas.dispatchEvent(
+            new PointerEvent("pointerup", {
+              pointerId: 71,
+              pointerType,
+              bubbles: true,
+            }),
+          );
+          const after = stage.model3d.state();
+          const seconds = (performance.now() - started) / 1000;
+          const frames = after.frames - before.frames;
+          return {
+            fps: Math.round((frames / seconds) * 10) / 10,
+            ticks: Math.round((ticks / seconds) * 10) / 10,
+            drawMs:
+              Math.round(((after.drawMs - before.drawMs) / frames) * 100) / 100,
+            width: Math.round(box.width),
+            height: Math.round(box.height),
+            ratio: window.devicePixelRatio,
+          };
+        },
+        { selector, touch },
+      );
+    const windowSpeed = await speed(page, sheet, false);
+    console.log(`3D view in the window: ${JSON.stringify(windowSpeed)}`);
+    expect(windowSpeed.fps > 0, "The window drew no frame while turning.");
+    await page.click('#model-sheet .sheet-buttons [type="submit"]');
+    await page.waitForSelector("#model-sheet", { state: "hidden" });
+    // The view goes as the sheet's close event comes, a moment after it hides.
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#model-sheet .model3d-stage").model3d ===
+        undefined,
+      null,
+      { timeout: 5_000 },
+    );
+
+    // The phone, as large as a phone: the entry opens the same model, one finger turns
+    // it, two zoom, the slider takes it apart; and it turns fast with a phone's CPU.
+    const phone = await pairPhone(page, app, { width: 375, height: 812 });
+    if (phone) {
+      try {
+        const phoneEntry = phone.locator("#messages .model3d-entry").last();
+        await phoneEntry.waitFor({ timeout: 10_000 });
+        const scriptBefore = await phone.evaluate(() =>
+          performance
+            .getEntriesByType("resource")
+            .some((entry) => entry.name.includes("/model3d.js")),
+        );
+        await phoneEntry.locator(".model3d-open").click();
+        const phoneStage = "#model3d .model3d-stage";
+        await ready(phone, phoneStage);
+        const scriptAfter = await phone.evaluate(() =>
+          performance
+            .getEntriesByType("resource")
+            .some((entry) => entry.name.includes("/model3d.js")),
+        );
+        expect(
+          !scriptBefore && scriptAfter,
+          `The phone loaded the 3D code ${scriptBefore ? "before" : "not even after"} it opened.`,
+        );
+        const [phoneMark, phoneMirror] = await sample(phone, phoneStage, [
+          mark,
+          mirror,
+        ]);
+        expect(
+          dark(phoneMark) && wood(phoneMirror),
+          `On the phone the engraving shows ${phoneMark}, across ${phoneMirror}.`,
+        );
+        const touches = (moves) =>
+          phone.evaluate(
+            ({ selector, moves }) => {
+              const canvas = document.querySelector(`${selector} canvas`);
+              const box = canvas.getBoundingClientRect();
+              for (const [type, id, x, y] of moves) {
+                canvas.dispatchEvent(
+                  new PointerEvent(type, {
+                    pointerId: id,
+                    pointerType: "touch",
+                    clientX: box.x + x,
+                    clientY: box.y + y,
+                    bubbles: true,
+                  }),
+                );
+              }
+            },
+            { selector: phoneStage, moves },
+          );
+        const phoneFirst = await state(phone, phoneStage);
+        await touches([
+          ["pointerdown", 1, 100, 150],
+          ["pointermove", 1, 130, 150],
+          ["pointermove", 1, 160, 150],
+          ["pointerup", 1, 160, 150],
+        ]);
+        await frame(phone);
+        const phoneTurned = await state(phone, phoneStage);
+        await touches([
+          ["pointerdown", 1, 100, 200],
+          ["pointerdown", 2, 200, 200],
+          ["pointermove", 2, 300, 200],
+          ["pointerup", 2, 300, 200],
+          ["pointerup", 1, 100, 200],
+        ]);
+        await frame(phone);
+        const phoneZoomed = await state(phone, phoneStage);
+        await slide(phone, "#model3d [data-apart]", 100);
+        await frame(phone);
+        const phoneApart = await state(phone, phoneStage);
+        expect(
+          Math.abs(phoneTurned.yaw - phoneFirst.yaw - 60 * 0.008) < 0.02 &&
+            Math.abs(phoneZoomed.distance / phoneTurned.distance - 0.5) <
+              0.01 &&
+            phoneApart.apart === 1,
+          `On the phone a finger, two fingers and the slider left ${JSON.stringify({ phoneFirst, phoneTurned, phoneZoomed, phoneApart })}.`,
+        );
+        await slide(phone, "#model3d [data-apart]", 0);
+        const phoneSpeed = await speed(phone, phoneStage, true);
+        console.log(`3D view on the phone: ${JSON.stringify(phoneSpeed)}`);
+        expect(phoneSpeed.fps > 0, "The phone drew no frame while turning.");
+        // With the CPU four times as slow, as a phone of the middle class.
+        let session = null;
+        try {
+          session = await phone.context().newCDPSession(phone);
+          await session.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+          const slowSpeed = await speed(phone, phoneStage, true);
+          console.log(
+            `3D view on the phone, CPU 4× slower: ${JSON.stringify(slowSpeed)}`,
+          );
+        } catch (error) {
+          console.log(
+            `The CPU of the phone can't be slowed here: ${error.message}`,
+          );
+        } finally {
+          await session
+            ?.send("Emulation.setCPUThrottlingRate", { rate: 1 })
+            .catch(() => {});
+        }
+        await phone.click("#model3d .model3d-close");
+        await phone.waitForSelector("#model3d", { state: "hidden" });
+      } finally {
+        await unpairPhone(page, phone);
+      }
+    }
+  } finally {
+    await page.evaluate(() => {
+      const sheet = document.querySelector("#model-sheet");
+      if (sheet.open) {
+        sheet.close();
+      }
+    });
+    await call("place_parts", { clear: true }).catch(() => {});
+    for (const id of layers) {
+      await call("remove_layer", { id, objects: "delete" }).catch(() => {});
+    }
+    await client.close();
+  }
+}
+
+/**
  * The guide step by step on the phone, from the button of its card: a step a screen
  * with its picture, its parts and its tip or caution; Next, Back and a swipe on the
  * picture; a tick; what you need one tap away; closed and opened again, it resumes
@@ -11572,7 +12005,8 @@ function largeProject(name, parts, seed) {
 /**
  * Two large projects in two tabs, as the user works with them: each opens while the
  * window keeps answering; a click on the other tab shows it chosen at once, its
- * drawing a moment later and then its long chat; saving one packs its pictures beside
+ * drawing a moment later and then the newest part of its long chat, whose older parts
+ * come as it is read up; saving one packs its pictures beside
  * the window, which keeps answering all the while. Windows calls a window frozen that
  * doesn't answer for a few seconds; the bounds here are generous for slow runners.
  */
@@ -11651,10 +12085,13 @@ async function speedSteps(page, app) {
             await new Promise((resolve) => setTimeout(resolve, 2));
           }
           const shown = performance.now() - start;
+          // The newest part of the long chat first, the older parts as it is read up.
+          const users = () =>
+            document.querySelectorAll("#messages .message.user");
           while (
-            !document
-              .querySelector("#messages .message.user")
-              ?.dataset.prompt?.startsWith(`${n}, step 1:`) &&
+            ![...users()]
+              .at(-1)
+              ?.dataset.prompt?.startsWith(`${n}, step 100:`) &&
             performance.now() - start < 20_000
           ) {
             await new Promise((resolve) => setTimeout(resolve, 2));
@@ -11663,7 +12100,7 @@ async function speedSteps(page, app) {
             pressed,
             shown: Math.round(shown),
             chat: Math.round(performance.now() - start),
-            rows: document.querySelectorAll("#messages .message.user").length,
+            rows: users().length,
           };
         },
         [name, objects[name]],
@@ -11673,7 +12110,8 @@ async function speedSteps(page, app) {
         timing.pressed &&
           timing.shown < 2_000 &&
           timing.chat < 5_000 &&
-          timing.rows === 100 &&
+          timing.rows > 0 &&
+          timing.rows < 100 &&
           switching < 400,
         `Switching to ${name}: ${JSON.stringify({ ...timing, switching })}.`,
       );
@@ -13875,7 +14313,7 @@ async function nestLiveSteps(page, app) {
  * of the window, which it leaves open; the window of the page, or null where the
  * phone goes untested.
  */
-async function pairPhone(page, app) {
+async function pairPhone(page, app, size = { width: 390, height: 844 }) {
   if (!(process.env.CI || process.env.PROMPTLINE_PHONE_HOST === "127.0.0.1")) {
     return null;
   }
@@ -13888,10 +14326,13 @@ async function pairPhone(page, app) {
   const status = await page.evaluate(() => window.app.phone.status());
   const [phone] = await Promise.all([
     app.waitForEvent("window"),
-    app.evaluate(({ BrowserWindow }, address) => {
-      const window = new BrowserWindow({ width: 390, height: 844 });
-      void window.loadURL(address);
-    }, `http://127.0.0.1:${status.port}/#${status.code}`),
+    app.evaluate(
+      ({ BrowserWindow }, { address, size }) => {
+        const window = new BrowserWindow(size);
+        void window.loadURL(address);
+      },
+      { address: `http://127.0.0.1:${status.port}/#${status.code}`, size },
+    ),
   ]);
   await phone.waitForSelector('.link[data-state="on"]', { timeout: 10_000 });
   return phone;
@@ -14290,6 +14731,7 @@ async function phoneMediaSteps(page, phone) {
     `The bar of the phone holds Pictures and PDFs as ${JSON.stringify(bar)}.`,
   );
   // What the chat of the window shows, which the sheet of the window lists.
+  await wholeChat(page);
   const window = await page.evaluate(() => {
     const names = [
       ...document.querySelectorAll(
@@ -15074,6 +15516,7 @@ async function gifTempoMoving(page, app) {
  * the chat; the save dialog answers with the file given.
  */
 async function chatMediaSteps(page, app, saveTo) {
+  await wholeChat(page);
   const mod =
     (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
       ? "Meta"
@@ -16404,6 +16847,782 @@ async function depthSteps(page, app) {
       pictureModel,
     );
     server.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Draws the whole chat of the window, as the user scrolls it up to its start: the
+ * window draws the newest part of a long chat first, and checks that count all its
+ * rows need all of them.
+ */
+async function wholeChat(page) {
+  // By the page, as a sheet such as that of the phone may lie over the tab.
+  await page.$eval('[data-panel="chat"]', (tab) => tab.click());
+  const drawn = await page.evaluate(async () => {
+    const messages = document.querySelector("#messages");
+    const first = () =>
+      messages.querySelector(":scope > [data-entry]")?.dataset.entry;
+    const end = performance.now() + 15_000;
+    while (
+      first() !== undefined &&
+      first() !== "0" &&
+      performance.now() < end
+    ) {
+      messages.scrollTop = 0;
+      messages.dispatchEvent(new Event("scroll"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return first() ?? "0";
+  });
+  expect(drawn === "0", `The chat drew back only to entry ${drawn}.`);
+}
+
+/**
+ * An answer of the agent taken back as a whole, as a user goes: a stand-in for Claude
+ * Code draws three parts in three steps of one answer, which the window draws as they
+ * come. The row under the answer offers Before, held to see the drawing without them,
+ * and Undo This Answer's Changes, which takes all three back in one step, the canvas
+ * following at once; Bring Them Back brings them back as one step, and undo and redo
+ * take that step as any other. With a step of the user after the answer, the window
+ * asks first, then both go back in one step. On the phone the row under the answer
+ * offers the same. In German, whose words are longest.
+ */
+async function answerUndoSteps(page, app) {
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "Undo of an answer goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-answer-"));
+  const restore = await useEchoAgent(page, home, "steps-claude");
+  const { selfCheck, language } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({ selfCheck: false, language: "de" }),
+  );
+  // The layer that the agent put its parts on, which the user hides in between.
+  let partsLayer;
+  const parts = () =>
+    page.evaluate(async () =>
+      Object.values((await window.app.document()).objects)
+        .map((object) => object.name)
+        .filter((name) => /^Teil \d$/.test(name))
+        .sort(),
+    );
+  const drawnParts = () =>
+    page.$eval("#canvas", (canvas) => Number(canvas.dataset.objects));
+  const history = () =>
+    page.evaluate(async () => {
+      const { done, undone } = await window.app.history();
+      return {
+        done: done.length,
+        last: done.at(-1)?.label,
+        undone: undone.length,
+        next: undone[0]?.label,
+      };
+    });
+  /** The row under the newest answer: its words, its buttons, and whether they fit. */
+  const row = (where) =>
+    where.evaluate(() => {
+      const rows = document.querySelectorAll("#messages .turn-row");
+      const last = rows[rows.length - 1];
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      const buttons = [...(last?.querySelectorAll("button") ?? [])];
+      return {
+        count: last?.dataset.count,
+        buttons: buttons.map((button) => button.textContent),
+        undone: last?.querySelector(".turn-undone")?.textContent ?? null,
+        fits: buttons.every((button) => {
+          const box = button.getBoundingClientRect();
+          return (
+            button.scrollWidth <= button.clientWidth + 1 &&
+            box.left >= frame.left - 1 &&
+            box.right <= frame.right + 1
+          );
+        }),
+      };
+    });
+  try {
+    const cleared = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("Empty drawing", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        ...(shown.plates ? [{ type: "set-plates", plates: 1 }] : []),
+      ]);
+    });
+    expect(!cleared, `The drawing wasn't emptied: ${cleared}.`);
+    const before = await history();
+    await page.click('[data-panel="chat"]');
+    await page.fill('.composer textarea[name="prompt"]', "Zeichne drei Teile");
+    await page.press('.composer textarea[name="prompt"]', "Enter");
+    await agentSays(page, "Drei Teile gezeichnet.");
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll("#messages .turn-row")].at(-1)?.dataset
+          .count === "3" &&
+        document.querySelector("#messages .turn-row:last-child .undo-answer"),
+      null,
+      { timeout: 10_000 },
+    );
+    const made = {
+      row: await row(page),
+      parts: await parts(),
+      drawn: await drawnParts(),
+      history: await history(),
+    };
+    expect(
+      made.row.buttons.join("|") ===
+        "Vorher|Änderungen dieser Antwort zurücknehmen" &&
+        made.row.fits &&
+        made.parts.join("|") === "Teil 1|Teil 2|Teil 3" &&
+        made.drawn === 3 &&
+        made.history.done === before.done + 3,
+      `The answer of three steps shows ${JSON.stringify(made)}.`,
+    );
+    // Before, held down, shows the drawing without the answer, and lets go of it after.
+    await page.hover("#messages .turn-row:last-child .before");
+    await page.mouse.down();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#messages .turn-row:last-child .before")
+          ?.getAttribute("aria-pressed") === "true" &&
+        document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
+    await page.mouse.up();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#messages .turn-row:last-child .before")
+          ?.getAttribute("aria-pressed") === "false" &&
+        document.querySelector("#canvas").dataset.objects === "3",
+      null,
+      { timeout: 5_000 },
+    );
+    // The whole answer back in one step; the canvas follows at once.
+    const undoStarted = performance.now();
+    await page.click("#messages .turn-row:last-child .undo-answer");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
+    const undoTime = performance.now() - undoStarted;
+    await page.waitForSelector("#messages .turn-row:last-child .redo-answer");
+    const undone = {
+      row: await row(page),
+      parts: await parts(),
+      history: await history(),
+    };
+    expect(
+      undone.row.undone === "Änderungen zurückgenommen" &&
+        undone.row.buttons.join("|") === "Wiederherstellen" &&
+        undone.row.fits &&
+        undone.parts.length === 0 &&
+        undone.history.done === before.done &&
+        undone.history.undone === 1 &&
+        undone.history.next === "Changes of the answer",
+      `Undo of the answer left ${JSON.stringify(undone)}.`,
+    );
+    // Brought back as one step, which undo and redo take as any other.
+    await page.click("#messages .turn-row:last-child .redo-answer");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas").dataset.objects === "3" &&
+        document.querySelector("#messages .turn-row:last-child .undo-answer"),
+      null,
+      { timeout: 5_000 },
+    );
+    const redone = await history();
+    await page.evaluate(() => window.app.undo());
+    await page.waitForSelector("#messages .turn-row:last-child .redo-answer");
+    const keyUndone = await parts();
+    await page.evaluate(() => window.app.redo());
+    await page.waitForSelector("#messages .turn-row:last-child .undo-answer");
+    expect(
+      redone.done === before.done + 1 &&
+        redone.last === "Changes of the answer" &&
+        redone.undone === 0 &&
+        keyUndone.length === 0 &&
+        (await parts()).length === 3,
+      `Redo of the answer left ${JSON.stringify({ redone, keyUndone })}.`,
+    );
+    // A step of the user after the answer, the layer of the parts hidden: asked first,
+    // then both go back as one.
+    partsLayer = await page.evaluate(async () => {
+      const document = await window.app.document();
+      const part = Object.keys(document.objects).find(
+        (id) => document.objects[id].name === "Teil 1",
+      );
+      return document.layers.find((layer) => layer.objects.includes(part))?.id;
+    });
+    await page.evaluate(
+      (layer) =>
+        window.app.edit("Mine", [
+          { type: "update-layer", id: layer, patch: { visible: false } },
+        ]),
+      partsLayer,
+    );
+    await page.click("#messages .turn-row:last-child .undo-answer");
+    await page.waitForSelector("#alert[open] #alert-title");
+    const asked = await page.evaluate(() => ({
+      title: document.querySelector("#alert-title")?.textContent,
+      detail: document.querySelector("#alert-detail")?.textContent,
+      // By their answer: each system lays them out in its own order.
+      buttons: [...document.querySelectorAll("#alert button[data-answer]")]
+        .sort(
+          (one, other) =>
+            Number(one.dataset.answer) - Number(other.dataset.answer),
+        )
+        .map((button) => button.textContent),
+    }));
+    expect(
+      asked.title === "Auch die späteren Änderungen zurücknehmen?" &&
+        asked.detail?.startsWith("Weitere Schritte nach dieser Antwort: 1.") &&
+        asked.buttons[0] === "Alles zurücknehmen",
+      `Undo of an answer with a later step asked ${JSON.stringify(asked)}.`,
+    );
+    await page.click('#alert button[data-answer="0"]');
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.objects === "0",
+      null,
+      { timeout: 5_000 },
+    );
+    const both = await page.evaluate(
+      async (id) => ({
+        shown: (await window.app.document()).layers.find(
+          (layer) => layer.id === id,
+        )?.visible,
+        undone: (await window.app.history()).undone.length,
+      }),
+      partsLayer,
+    );
+    expect(
+      both.shown === true && both.undone === 1,
+      `Undo of the answer and the step after it left ${JSON.stringify(both)}.`,
+    );
+    // Both come back: the parts, on the layer hidden again by the step after them.
+    await page.click("#messages .turn-row:last-child .redo-answer");
+    await page.waitForFunction(
+      async (id) => {
+        const document = await window.app.document();
+        return (
+          Object.values(document.objects).filter((object) =>
+            /^Teil \d$/.test(object.name),
+          ).length === 3 &&
+          document.layers.find((layer) => layer.id === id)?.visible === false
+        );
+      },
+      partsLayer,
+      { timeout: 5_000 },
+    );
+    // The layer shown again, as a step of its own.
+    await page.evaluate(
+      (layer) =>
+        window.app.edit("Mine", [
+          { type: "update-layer", id: layer, patch: { visible: true } },
+        ]),
+      partsLayer,
+    );
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.objects === "3",
+      null,
+      { timeout: 5_000 },
+    );
+    // On the phone, the row under the answer offers the same, and the window follows.
+    const phone = await pairPhone(page, app);
+    if (!phone) {
+      console.log(
+        "Undo of an answer on the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+      );
+    } else {
+      try {
+        await phone.click('[data-tab="chat"]');
+        await phone.waitForSelector(
+          "#messages .turn-row:last-of-type .undo-answer",
+          { timeout: 10_000 },
+        );
+        // A step of the user lies after the answer: the phone asks too.
+        phone.once("dialog", (dialog) => void dialog.accept());
+        await phone.click("#messages .turn-row:last-of-type .undo-answer");
+        await page.waitForFunction(
+          () =>
+            document.querySelector("#canvas").dataset.objects === "0" &&
+            document.querySelector(
+              "#messages .turn-row:last-child .redo-answer",
+            ),
+          null,
+          { timeout: 10_000 },
+        );
+        await phone.waitForSelector(
+          "#messages .turn-row:last-of-type .redo-answer",
+          { timeout: 10_000 },
+        );
+        const onPhone = await row(phone);
+        await phone.click("#messages .turn-row:last-of-type .redo-answer");
+        await page.waitForFunction(
+          () => document.querySelector("#canvas").dataset.objects === "3",
+          null,
+          { timeout: 10_000 },
+        );
+        expect(
+          onPhone.undone === "Änderungen zurückgenommen" &&
+            onPhone.buttons.join("|") === "Wiederherstellen" &&
+            onPhone.fits,
+          `The phone shows the row under the answer as ${JSON.stringify(onPhone)}.`,
+        );
+      } finally {
+        await unpairPhone(page, phone);
+      }
+    }
+    console.log(
+      `Undo of an answer of 3 steps: the canvas followed in ${Math.round(undoTime)} ms.`,
+    );
+  } finally {
+    await page.evaluate(async (layer) => {
+      const shown = await window.app.document();
+      await window.app.edit("Clear the parts", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        ...shown.layers
+          .filter((each) => each.id === layer && !each.visible)
+          .map((each) => ({
+            type: "update-layer",
+            id: each.id,
+            patch: { visible: true },
+          })),
+      ]);
+    }, partsLayer);
+    await page.evaluate((restored) => window.app.setSettings(restored), {
+      ...restore,
+      selfCheck,
+      language,
+    });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
+ * A long chat, as a user's grows over weeks: 2000 entries with 376 pictures
+ * open in a tab of their own fast, the newest part drawn first and the older parts as
+ * the user reads up, the place read staying where it is. Pictures and PDFs lists the
+ * pictures of the whole chat and shows the oldest in the chat; the search finds words
+ * of the oldest turn and goes there. On the phone, the chat loads older entries as it
+ * is scrolled up, Show in Chat loads it back to an old picture, and a new message keeps
+ * the place read. The times go to the log; the bounds are generous for slow runners.
+ */
+async function longChatSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-long-"));
+  const file = path.join(folder, "Langer Chat.promptline");
+  writeFileSync(
+    file,
+    packProject(welcomeDocument(), "0.0.0", {
+      session: null,
+      entries: longChatEntries(2000),
+    }),
+  );
+  const { claudeCommand, chatAgent } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  const tabOf = (name) =>
+    page.evaluate(
+      (n) =>
+        [...document.querySelectorAll("#doc-tabs [data-tab]")].find(
+          (tab) => tab.querySelector(".doc-name")?.textContent === n,
+        )?.dataset.tab,
+      name,
+    );
+  try {
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+    await page.click('[data-panel="chat"]');
+    const opened = await page.evaluate(async () => {
+      const long = [];
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          long.push(entry.duration);
+        }
+      });
+      observer.observe({ type: "longtask" });
+      const start = performance.now();
+      void window.app.project("open");
+      const newest = () =>
+        [...document.querySelectorAll("#messages .message.user")]
+          .at(-1)
+          ?.dataset.prompt?.startsWith("Turn 250:");
+      while (!newest() && performance.now() - start < 30_000) {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      const shown = performance.now() - start;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      observer.disconnect();
+      const messages = document.querySelector("#messages");
+      return {
+        shown: Math.round(shown),
+        rows: messages.children.length,
+        pictures: messages.querySelectorAll("img").length,
+        longest: Math.round(Math.max(0, ...long)),
+        atEnd:
+          messages.scrollHeight - messages.scrollTop - messages.clientHeight <
+          4,
+      };
+    });
+    expect(
+      opened.shown < 8_000 &&
+        opened.rows > 0 &&
+        opened.rows < 300 &&
+        opened.pictures < 120 &&
+        opened.longest < 2_000 &&
+        opened.atEnd,
+      `The long chat opened as ${JSON.stringify(opened)}.`,
+    );
+    // Read up, the older part comes before the row read, which stays where it is.
+    const readUp = await page.evaluate(async () => {
+      const messages = document.querySelector("#messages");
+      const first = () =>
+        Number(messages.querySelector(":scope > [data-entry]")?.dataset.entry);
+      const from = first();
+      messages.scrollTop = 10;
+      const top = messages.getBoundingClientRect().top;
+      const row = [...messages.querySelectorAll(":scope > [data-entry]")].find(
+        (each) => each.getBoundingClientRect().bottom > top,
+      );
+      const place = row.getBoundingClientRect().top;
+      const end = performance.now() + 5_000;
+      while (first() === from && performance.now() < end) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      // The pictures of the part before it decode a moment later.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return {
+        from,
+        now: first(),
+        row: row.dataset.entry,
+        moved: Math.round(row.getBoundingClientRect().top - place),
+        scrolled: Math.round(messages.scrollTop),
+      };
+    });
+    expect(
+      readUp.now < readUp.from &&
+        Math.abs(readUp.moved) <= 2 &&
+        readUp.scrolled >= 10,
+      `Reading up the long chat drew ${JSON.stringify(readUp)}.`,
+    );
+    // Pictures and PDFs: all of them, and the oldest shown in the chat.
+    await page.click(".chat-media-open");
+    await page.waitForSelector("#media-sheet[open] .media-tile img");
+    const sheet = await page.evaluate(() => ({
+      tiles: document.querySelectorAll("#media-sheet .media-tile").length,
+      files: document.querySelectorAll("#media-sheet .media-file").length,
+    }));
+    expect(
+      sheet.tiles === 376 && sheet.files === 62,
+      `The sheet of the long chat lists ${JSON.stringify(sheet)}, not 376 pictures and 62 guides.`,
+    );
+    await page.locator("#media-sheet .media-tile .media-view").last().click();
+    // The mark lasts a moment only, which a busy machine may miss: the page notes it.
+    const marking = page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const messages = document.querySelector("#messages");
+          const observer = new MutationObserver(() => {
+            if (
+              messages.querySelector(':scope > [data-entry="6"].media-found')
+            ) {
+              observer.disconnect();
+              resolve(true);
+            }
+          });
+          observer.observe(messages, {
+            subtree: true,
+            childList: true,
+            attributeFilter: ["class"],
+          });
+          setTimeout(() => {
+            observer.disconnect();
+            resolve(false);
+          }, 15_000);
+        }),
+    );
+    await page.click('#media-sheet [data-media-act="find"]');
+    await page.waitForSelector("#media-sheet:not([open])", {
+      state: "attached",
+    });
+    const marked = await marking;
+    const oldest = await page.evaluate(() => {
+      const row = document.querySelector('#messages > [data-entry="6"]');
+      const box = row?.getBoundingClientRect();
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      return {
+        inView: !!box && box.bottom > frame.top && box.top < frame.bottom,
+      };
+    });
+    oldest.marked = marked;
+    expect(
+      oldest.marked && oldest.inView,
+      `Show in Chat of the oldest picture of the long chat showed ${JSON.stringify(oldest)}.`,
+    );
+    // To another tab and back: the newest part again, at once.
+    const here = await tabOf("Langer Chat");
+    const otherTab = () =>
+      page.evaluate(
+        (id) =>
+          [...document.querySelectorAll("#doc-tabs [data-tab]")]
+            .map((tab) => tab.dataset.tab)
+            .find((tab) => tab !== id),
+        here,
+      );
+    // Where the long chat took the place of the untouched drawing, a new tab stands in
+    // for it, and stays after the long chat closes.
+    let other = await otherTab();
+    if (other === undefined) {
+      await page.evaluate(() => window.app.project("new-tab"));
+      await page.waitForFunction(
+        () => document.querySelectorAll("#doc-tabs [data-tab]").length > 1,
+      );
+      other = await otherTab();
+      await page.click(`#doc-tabs [data-tab="${here}"]`);
+      await page.waitForFunction(
+        () => document.querySelector("#title")?.textContent === "Langer Chat",
+      );
+    }
+    const back = await page.evaluate(
+      async ([away, here]) => {
+        const click = (id) =>
+          document.querySelector(`#doc-tabs [data-tab="${id}"]`).click();
+        click(away);
+        while (
+          document.querySelector("#title")?.textContent === "Langer Chat"
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const start = performance.now();
+        click(here);
+        while (
+          ![...document.querySelectorAll("#messages .message.user")]
+            .at(-1)
+            ?.dataset.prompt?.startsWith("Turn 250:") &&
+          performance.now() - start < 20_000
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 2));
+        }
+        return {
+          shown: Math.round(performance.now() - start),
+          rows: document.querySelector("#messages").children.length,
+        };
+      },
+      [other, here],
+    );
+    expect(
+      back.shown < 5_000 && back.rows < 300,
+      `Back to the long chat: ${JSON.stringify(back)}.`,
+    );
+    // The search finds the words of the oldest turn, draws its part and goes there.
+    const mod =
+      (await page.evaluate(() => document.body.dataset.platform)) === "darwin"
+        ? "Meta"
+        : "Control";
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(`${mod}+F`);
+    await page.keyboard.type("Turn 1: make");
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".chat-find-count")?.textContent === "1 of 1",
+      null,
+      { timeout: 10_000 },
+    );
+    const found = await page.evaluate(() => {
+      const now = CSS.highlights.get("chat-find-now");
+      const range = now ? [...now][0] : null;
+      const box = range?.getBoundingClientRect();
+      const frame = document.querySelector("#messages").getBoundingClientRect();
+      return {
+        words: range?.toString(),
+        inView:
+          !!box && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1,
+        drawn: Boolean(document.querySelector('#messages > [data-entry="0"]')),
+      };
+    });
+    await page.focus(".chat-find-input");
+    await page.keyboard.press("Escape");
+    expect(
+      found.words === "Turn 1: make" && found.inView && found.drawn,
+      `The search of the long chat found ${JSON.stringify(found)}.`,
+    );
+    // The phone: the newest 200 entries, then the older ones as it is scrolled up.
+    const phone = await pairPhone(page, app);
+    if (!phone) {
+      console.log(
+        "The older chat on the phone goes untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests it.",
+      );
+    } else {
+      try {
+        // At once, as the phone asks for less motion: a window of the test behind
+        // another scrolls smoothly only when it is in front.
+        await phone.emulateMedia({ reducedMotion: "reduce" });
+        await phone.click('[data-tab="chat"]');
+        await phone.waitForFunction(
+          () =>
+            document.querySelector("#messages > [data-entry]")?.dataset
+              .entry === "1800" &&
+            document.querySelector("#messages .older-row .older"),
+          null,
+          { timeout: 10_000 },
+        );
+        const olderStarted = Date.now();
+        const loaded = await phone.evaluate(async () => {
+          const messages = document.querySelector("#messages");
+          const first = () =>
+            messages.querySelector(":scope > [data-entry]")?.dataset.entry;
+          messages.scrollTop = 0;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const row = messages.querySelector(':scope > [data-entry="1800"]');
+          const place = row.getBoundingClientRect().top;
+          const end = performance.now() + 10_000;
+          while (first() === "1800" && performance.now() < end) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          const again = messages.querySelector(':scope > [data-entry="1800"]');
+          return {
+            first: first(),
+            moved: Math.round(again.getBoundingClientRect().top - place),
+            older: Boolean(messages.querySelector(".older-row .older")),
+          };
+        });
+        expect(
+          loaded.first === "1600" &&
+            Math.abs(loaded.moved) <= 2 &&
+            loaded.older,
+          `Scrolled up, the phone loaded ${JSON.stringify(loaded)}.`,
+        );
+        const olderTime = Date.now() - olderStarted;
+        // Show in Chat of the oldest picture loads the chat back to it.
+        await phone.click(".media-open");
+        await phone.waitForSelector("#media[open] .media-grid [data-picture]", {
+          timeout: 10_000,
+        });
+        const listed = await phone.$$eval(
+          "#media .media-grid [data-picture]",
+          (tiles) => tiles.length,
+        );
+        await phone.locator("#media .media-grid .chat-picture").last().click();
+        await phone.waitForSelector(
+          "#viewer[open] .viewer-find:not([hidden])",
+          {
+            timeout: 10_000,
+          },
+        );
+        const findStarted = Date.now();
+        await phone.click("#viewer .viewer-find");
+        await phone.waitForFunction(
+          () =>
+            !document.querySelector("#viewer").open &&
+            document.querySelector("#messages .chat-picture.found"),
+          null,
+          { timeout: 20_000 },
+        );
+        const findTime = Date.now() - findStarted;
+        const shown = await phone.evaluate(() => {
+          const tile = document.querySelector("#messages .chat-picture.found");
+          const box = tile.getBoundingClientRect();
+          const frame = document
+            .querySelector("#messages")
+            .getBoundingClientRect();
+          return {
+            entry: tile.closest("[data-entry]")?.dataset.entry,
+            key: tile.dataset.picture,
+            inView: box.bottom > frame.top && box.top < frame.bottom,
+            top: box.top,
+            older: Boolean(document.querySelector("#messages .older-row")),
+          };
+        });
+        expect(
+          listed === 376 && shown.entry === "6" && shown.inView && !shown.older,
+          `Show in Chat of the oldest picture on the phone showed ${JSON.stringify({ listed, ...shown })}.`,
+        );
+        // A new message while the phone is read so far up: the place read stays. The
+        // sheet of the phone closes first, which leaves the phone paired.
+        await page.click('#phone-sheet .phone-done [type="submit"]');
+        await page.waitForSelector("#phone-sheet", { state: "hidden" });
+        await page.evaluate(() =>
+          window.app.setSettings({
+            claudeCommand: "promptline-no-such-agent",
+            chatAgent: "claude",
+          }),
+        );
+        await page.fill('.composer textarea[name="prompt"]', "Noch eine Frage");
+        await page.press('.composer textarea[name="prompt"]', "Enter");
+        await page.waitForSelector("#messages .retry-row .retry", {
+          timeout: 20_000,
+        });
+        await phone.waitForFunction(
+          () =>
+            [...document.querySelectorAll("#messages .message.user")].some(
+              (message) => message.textContent.includes("Noch eine Frage"),
+            ),
+          null,
+          { timeout: 10_000 },
+        );
+        const kept = await phone.evaluate((key) => {
+          const tile = [
+            ...document.querySelectorAll(
+              '#messages > [data-entry="6"] .chat-picture[data-picture]',
+            ),
+          ].find((picture) => picture.dataset.picture === key);
+          return { top: tile?.getBoundingClientRect().top ?? null };
+        }, shown.key);
+        expect(
+          kept.top !== null && Math.abs(kept.top - shown.top) <= 2,
+          `A new message moved the place read on the phone from ${shown.top} to ${kept.top}.`,
+        );
+        console.log(
+          `Older chat on the phone: a block of 200 loaded in ${olderTime} ms; Show in Chat loaded back to the oldest picture in ${findTime} ms.`,
+        );
+      } finally {
+        if (!(await page.$("#phone-sheet[open]"))) {
+          await page.click('#titlebar [data-command="phone"]');
+          await page.waitForSelector(
+            '#phone-sheet[open] #phone-form input[name="on"]',
+          );
+        }
+        await unpairPhone(page, phone);
+      }
+    }
+    console.log(
+      `Long chat of 2000 entries: shown in ${opened.shown} ms with ${opened.rows} rows and ${opened.pictures} pictures drawn, the longest task ${opened.longest} ms; back from another tab in ${back.shown} ms.`,
+    );
+  } finally {
+    await page.evaluate((settings) => window.app.setSettings(settings), {
+      claudeCommand,
+      chatAgent,
+    });
+    const id = await tabOf("Langer Chat");
+    if (id !== undefined) {
+      await page.evaluate((tab) => window.app.closeTab(Number(tab)), id);
+      await page.waitForFunction(
+        () =>
+          ![...document.querySelectorAll("#doc-tabs .doc-name")].some(
+            (name) => name.textContent === "Langer Chat",
+          ),
+        null,
+        { timeout: 10_000 },
+      );
+    }
     rmSync(folder, { recursive: true, force: true });
   }
 }

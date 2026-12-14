@@ -95,6 +95,11 @@ export type ChatEntry =
   | { readonly type: "error"; readonly message: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
   | { readonly type: "picture"; readonly src: string }
+  /**
+   * The steps that an answer of the agent made in the drawing, by the id of the answer,
+   * which the history marks them with, so that the chat takes them back as one.
+   */
+  | { readonly type: "changes"; readonly turn: string; readonly count: number }
   /** A file that the chat offered to download, such as an assembly guide as a PDF. */
   | {
       readonly type: "download";
@@ -127,7 +132,12 @@ export type ChatEntry =
       readonly type: "views";
       readonly title: string;
       readonly pictures: readonly SlidePicture[];
-    };
+    }
+  /**
+   * The 3D model offered to turn in Promptline's own 3D view, with what it shows: it
+   * opens the model as the design is then, live.
+   */
+  | { readonly type: "model"; readonly title: string };
 
 /** The longest title of views of the 3D model. */
 export const MAX_VIEW_TITLE = 200;
@@ -144,6 +154,12 @@ export interface ChatLog {
   readonly session: string | null;
   readonly codexSession?: string | null;
   readonly entries: readonly ChatEntry[];
+  /**
+   * How many entries went off its start since it was read, past the most that it
+   * keeps, so that the place of an entry counted from there stays the same while the
+   * chat goes on: a phone loads the older entries by it. Not kept in the file.
+   */
+  readonly dropped?: number;
 }
 
 /** Words as the user writes them and as an agent gives them back: small, the spaces one. */
@@ -310,6 +326,13 @@ export function entryFrom(raw: unknown): ChatEntry | null {
       const message = text(entry.message);
       return message === null ? null : { type: "error", message };
     }
+    case "changes":
+      return typeof entry.turn === "string" &&
+        /^[\w-]{1,100}$/.test(entry.turn) &&
+        Number.isSafeInteger(entry.count) &&
+        (entry.count as number) > 0
+        ? { type: "changes", turn: entry.turn, count: entry.count as number }
+        : null;
     case "picture":
       return typeof entry.src === "string" &&
         entry.src.length <= MAX_PICTURE_URL &&
@@ -363,6 +386,10 @@ export function entryFrom(raw: unknown): ChatEntry | null {
           }
         : null;
     }
+    case "model":
+      return typeof entry.title === "string" && entry.title.trim() !== ""
+        ? { type: "model", title: entry.title.slice(0, MAX_VIEW_TITLE) }
+        : null;
     default:
       return null;
   }
@@ -388,12 +415,16 @@ export function chatLogFrom(raw: unknown): ChatLog {
 /** The chat with an entry more at its end, the oldest gone past the most it keeps. */
 export function logged(log: ChatLog, raw: unknown): ChatLog {
   const entry = entryFrom(raw);
-  return entry
-    ? {
-        ...log,
-        entries: [...log.entries, entry].slice(-MAX_CHAT_ENTRIES),
-      }
-    : log;
+  if (!entry) {
+    return log;
+  }
+  const entries = [...log.entries, entry];
+  const over = Math.max(0, entries.length - MAX_CHAT_ENTRIES);
+  return {
+    ...log,
+    entries: entries.slice(over),
+    ...(over > 0 ? { dropped: (log.dropped ?? 0) + over } : {}),
+  };
 }
 
 /**

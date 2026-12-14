@@ -43,9 +43,15 @@ The chat of the phone shows the pictures that the window shows: the photos and p
 
 The views of the 3D model come whole, so an animation plays in the chat. A slider under it sets how fast it plays, from ¼× to 4×, and the button beside it pauses it; a tap on the animation shows it large, at the same tempo, with a slider of its own.
 
+**Turn in 3D** under the views, or under the model that the agent offers, opens the model over the page to turn with your fingers: one finger turns it, two fingers zoom and move it, **Apart** takes the parts apart, and a slider for each joint moves its parts, such as a lid on its hinge. **Reset View** brings the view back, and the cross closes it. The phone loads the 3D view only then, and it follows the design while it stays open ([3D in Promptline](mcp.md#3d-in-promptline)).
+
 A tap on an object of the canvas frames it and points at it, as a selection in the window does; a second tap lets it go. **Write about them** goes on to the chat, where the objects wait as chips over the field and go with your next message, so the agent knows what *this* and *these* mean.
 
-After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** keeps them, **Discard** takes them back at once, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The window does the same as you tap, and a choice in the window closes the bar on the phone.
+After a turn in which the agent changed the drawing, a bar at the top says how many steps it made, as the chat of the window does. **Keep** closes the bar and keeps them, **Discard** takes them back in one step, and on the canvas, **Before** shows the drawing as it was before them while you hold it. The bar closes too once the steps went back, in the window or on the phone.
+
+Under each answer that changed the drawing, the chat of the phone has the row of the window ([Taking an answer back](mcp.md#taking-an-answer-back)): **Undo This Answer's Changes** takes all its steps back in one step, also of an older answer, and **Bring Them Back** brings them back. Where steps came after the answer, the phone asks first, as the window does. The canvas of the window and of the phone follows at once.
+
+The chat of the phone holds the newest 200 entries of the chat. Scrolled to its top, it loads the 200 before them from Promptline, and so on back to the start of the chat, while the message you read stays where it is; **Load Older Messages** at the top does the same. A new message, such as the next answer of the agent, keeps the older entries loaded and the place you read.
 
 Where an X1 is paired, the camera button of the canvas asks it for a photo of the bed, as **Photograph the bed** in the window does with the overview camera. The photo lies under the drawing a few seconds later, under the plate that the window shows, so you can see from the sofa what lies in the laser. It takes the thickness of the material that the layers say, else that of your last photo, else 3 mm. Where the toggle **Photo/Scan** in the status bar of the window hides the photo, the phone hides it too.
 
@@ -72,7 +78,13 @@ An assembly guide has **Step by Step** on its card, in the chat and in Pictures 
 
 Where you are and the ticks stay on the phone for each version of the guide, so it opens again at that step. **Next** on the last step closes it. While the guide shows, the screen stays on, where the browser has the Wake Lock API, as Safari and Chrome do. A guide made before Promptline started again shows only as its PDF.
 
-**Pictures and PDFs**, the button with the pictures at the top of the phone, beside the bell, shows everything that the chat made in one place, as the sheet of the window does: the pictures as tiles, the newest first, and the PDFs and other files as cards with their size and when they were made. The PDFs of one name, as an assembly guide that the chat made again, show as one card, the newest; **2 older versions** under it unfolds the others. The sheet covers the whole chat, also what lies further back than the newest 200 entries that the chat of the phone holds, and it follows the chat while it is open. A tap on a picture shows it whole, with the others an arrow or a swipe away; **Download** saves it, and **Show in Chat** closes the sheet and shows the picture in the chat, marked for a moment, where the chat of the phone still holds it. A PDF opens and downloads as from its card in the chat. A picture shown whole from the chat has **Download** too.
+**Pictures and PDFs**, the button with the pictures at the top of the phone, beside the bell, shows everything that the chat made in one place, as the sheet of the window does:
+
+- the pictures as tiles, the newest first, and the PDFs and other files as cards with their size and when they were made;
+- the PDFs of one name, as an assembly guide that the chat made again, as one card, the newest; **2 older versions** under it unfolds the others;
+- the whole chat, also what lies further back than the newest 200 entries that the chat of the phone holds; the sheet follows the chat while it is open.
+
+A tap on a picture shows it whole, with the others an arrow or a swipe away. **Download** saves it. **Show in Chat** closes the sheet and shows the picture in the chat, marked for a moment; a picture further back than the chat of the phone holds loads the older entries back to it first. A PDF opens and downloads as from its card in the chat. A picture shown whole from the chat has **Download** too.
 
 A picture shown whole zooms as in the photos of the phone: two fingers spread it, up to eight times, a double tap takes it in close where you tapped and back whole, and one finger moves it around while it is large. The zoom stays while an animation plays, so a view of the 3D model goes round under the place you look at; its tempo bar works as before. While a picture is zoomed, a swipe moves it, not to the next picture; whole, a swipe goes on as before. The next picture, an arrow or closing the viewer brings it back whole. On a computer, the wheel or a pinch of the trackpad zooms where the pointer is.
 

@@ -86,6 +86,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
+import { solidModel } from "../src/shared/solid/model.ts";
 
 describe("the view", () => {
   it("fits the artboard into the middle of the canvas, with its margin", () => {
@@ -1813,6 +1814,7 @@ describe("mount", () => {
     renameTemplate: async () => [],
     deleteTemplate: async () => [],
     materials: async () => ({ materials: [], restorable: false }),
+    model3d: async () => solidModel(createDocument(), []),
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
@@ -2024,9 +2026,9 @@ describe("mount", () => {
     guideSave: async () => ({ refused: [] }),
     steerChat: async () => true,
     copyText: async () => true,
-    undoTurn: async () => 0,
-    turnKeep: async () => {},
-    onTurnClosed: () => {},
+    undoTurn: async () => ({ undone: 0, later: 0 }),
+    redoTurn: async () => false,
+    onTurnsChanged: () => {},
     turnBefore: async () => document,
     onChatReplaced: () => {},
   });

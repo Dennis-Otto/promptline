@@ -706,6 +706,16 @@ describe("the tools of the chat", () => {
       async () => call(workspace, "outline_pieces", { pieces: [2] }),
       /2 is no number of a piece/,
     );
+    // Onto a layer by its name, as the panel of the layers shows it.
+    const top = history.document.layers.at(-1) as { id: string; name: string };
+    const named = (await call(workspace, "outline_pieces", {
+      layer: ` ${top.name.toUpperCase()} `,
+    })) as unknown as { ids: string[] };
+    assert.ok(
+      history.document.layers
+        .find((layer) => layer.id === top.id)
+        ?.objects.includes(named.ids[0] as string),
+    );
   });
 
   it("send no job to xTool Studio while a holder isn't kept free or a part lies on one", async () => {

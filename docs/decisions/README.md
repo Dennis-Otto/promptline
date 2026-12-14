@@ -50,4 +50,5 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0441](0441-a-picture-is-cut-to-a-part-by-its-alpha.md) | A picture is cut to a part by its alpha, and pictures of the agent start new ones | accepted |
 | [0447](0447-every-action-of-the-window-has-a-tool-of-the-agent-or-a-reason.md) | Every action of the window has a tool of the agent, or a reason why it needs none, and a test keeps it so | accepted |
 | [0452](0452-a-guide-keeps-its-steps-beside-its-pdf-for-the-phone-and-for-edits.md) | A guide keeps its steps beside its PDF, for the phone and for edits | accepted |
+| [0453](0453-an-answer-of-the-agent-goes-back-as-one-step-with-what-came-after-it.md) | An answer of the agent goes back as one step, with what came after it | accepted |
 | [0455](0455-a-pdf-comes-in-as-vectors-read-by-pdfjs-in-the-main-process-each-page-on-a-plate.md) | A PDF comes in as vectors, read by pdf.js in the main process, each page on a plate | accepted |
