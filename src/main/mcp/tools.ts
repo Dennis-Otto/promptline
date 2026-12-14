@@ -1890,26 +1890,58 @@ const saidPicture = z
     'Only where the user named this picture in the chat without choosing it with Use This One, or told you to choose, such as "take the second one" or "nimm das beste": the words of that ask, as the user wrote them. Never on your own',
   );
 
+/** The input of a tool that takes several pictures of the chat, for the user's words that name those not chosen. */
+const saidPictures = z
+  .string()
+  .min(4)
+  .max(300)
+  .optional()
+  .describe(
+    'Only where the user named these pictures in the chat without choosing them with Use This One, or told you to choose, such as "take the second one for the cover": the words of that ask, as the user wrote them. Never on your own',
+  );
+
 /**
  * Refuses a picture that a slideshow of the chat shows and the user didn't choose with
  * "Use This One", unless the user named it, in words that the chat has: the user
- * chooses of new pictures, not the agent (K4).
+ * chooses of new pictures, not the agent (K4). Every tool that puts a picture of the
+ * chat on the drawing, in a guide or into the style of the project asks it.
  */
 function noUnchosenPicture(
   workspace: Workspace,
   file: string,
   said: string | undefined,
 ): void {
-  if (workspace.chosen?.(file) !== false) {
+  noUnchosenPictures(workspace, [file], said);
+}
+
+/** As noUnchosenPicture, for each of several pictures, all of them named at once. */
+function noUnchosenPictures(
+  workspace: Workspace,
+  files: readonly (string | undefined)[],
+  said: string | undefined,
+): void {
+  const unchosen = [
+    ...new Set(
+      files.filter(
+        (file): file is string =>
+          file !== undefined && workspace.chosen?.(file) === false,
+      ),
+    ),
+  ];
+  if (unchosen.length === 0) {
     return;
   }
   if (said !== undefined && workspace.said?.(said)) {
     return;
   }
+  const one = unchosen.length === 1;
+  const these = one
+    ? "this picture"
+    : `these pictures (${unchosen.join(", ")})`;
   throw new DocumentError(
     said === undefined
-      ? "The user hasn't chosen this picture: the slideshow of the chat shows the new pictures, and the user takes one with Use This One, which comes to you as the next message with its file. End the turn and wait for that choice. Only where the user named this picture or told you to choose, give those words of the chat as said."
-      : `The user didn't write "${said}" in the chat. Give the user's own words that name this picture, or end the turn and wait for the choice with Use This One.`,
+      ? `The user hasn't chosen ${these}: the slideshow of the chat shows the new pictures, and the user takes one with Use This One, which comes to you as the next message with its file. End the turn and wait for that choice. Only where the user named ${one ? "this picture" : "them"} or told you to choose, give those words of the chat as said.`
+      : `The user didn't write "${said}" in the chat. Give the user's own words that name ${these}, or end the turn and wait for the choice with Use This One.`,
   );
 }
 
@@ -6579,7 +6611,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, and how many steps turn a blank over (turns).",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, and how many steps turn a blank over (turns).",
     input: {
       title: z
         .string()
@@ -6655,6 +6687,7 @@ export const TOOLS: readonly Tool[] = [
         .max(1000)
         .optional()
         .describe("What to do when it is done, such as how to care for it"),
+      said: saidPictures,
     },
     readOnly: true,
     run: async (workspace, args) => {
@@ -6705,6 +6738,13 @@ export const TOOLS: readonly Tool[] = [
           args.picture,
           ...args.steps.flatMap((step) => step.pictures ?? []),
         ]),
+      );
+      check(() =>
+        noUnchosenPictures(
+          workspace,
+          [args.picture, ...args.steps.flatMap((step) => step.pictures)],
+          args.said,
+        ),
       );
       // A picture by what it shows, so that the same one under two names counts once.
       const pictures = new Map<string, Uint8Array>();
@@ -6780,7 +6820,7 @@ export const TOOLS: readonly Tool[] = [
     name: "edit_assembly_guide",
     title: "Edit an assembly guide",
     description:
-      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. It keeps every rule of make_assembly_guide: each step has one or more pictures of the chat, one at least of its own that no other step shows, and names only parts that the guide has; the parts stay as the guide made them. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has.',
+      'Changes an assembly guide of the chat without making it anew, one that make_assembly_guide made or that the user edited in the window: its title, subtitle, intro, language, time, difficulty, tools, cover picture or last word, and its steps, one change after another: change a step\'s words, parts, pictures, tip or caution (an empty tip or caution takes it away), move a step to another place, add a step after another (after 0 for the first), or remove one. The steps count from 1 as the guide stands when each change comes, so after a removal the later steps count one less. It keeps every rule of make_assembly_guide: each step has one or more pictures of the chat, one at least of its own that no other step shows, and names only parts that the guide has, and of the new pictures of a slideshow only those that the user chose go in, unless said gives the words of the user that name them; the parts stay as the guide made them. Use it whenever the user asks to change a guide, such as "make step 3 clearer", "swap steps 4 and 5" or "take another picture for step 2", rather than making the whole guide again. It makes a new version of the PDF, which the chat shows under the name of its title with its date, the older versions folded under it, and which the phone shows step by step. Returns its file, the file it changed and how many steps it has.',
     input: {
       guide: z
         .string()
@@ -6878,6 +6918,7 @@ export const TOOLS: readonly Tool[] = [
         .max(GUIDE_LIMITS.steps * 2)
         .optional()
         .describe("The changes of the steps, one after another"),
+      said: saidPictures,
     },
     readOnly: true,
     run: async (workspace, args) => {
@@ -6887,7 +6928,8 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const changes = Object.entries(args).filter(
-        ([key, value]) => key !== "guide" && value !== undefined,
+        ([key, value]) =>
+          key !== "guide" && key !== "said" && value !== undefined,
       );
       if (changes.length === 0) {
         throw new DocumentError(
@@ -6918,10 +6960,12 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const old = read.source;
-      noLackingViews([
-        args.picture,
+      const given = [
+        args.picture || undefined,
         ...(args.steps ?? []).flatMap((edit) => edit.pictures ?? []),
-      ]);
+      ];
+      noLackingViews(given);
+      noUnchosenPictures(workspace, given, args.said);
       const pictures = new Map<string, Uint8Array>();
       const named = (file: string) => guidePictureIn(workspace, file, pictures);
       const edits: GuideStepEdit[] = (args.steps ?? []).map((edit) => ({
@@ -10669,7 +10713,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_style_reference",
     title: "Set the style of the project",
     description:
-      "The style reference of the project: the picture whose style every later generate_pictures takes, so that all sides of a piece look alike. The first picture that the user chooses of a slideshow becomes it by itself, and the user sees it under the chat, where they turn it off or remove it. picture makes another the reference: a picture of the drawing by its id or name, or a picture of the chat by its path, only where the user asks for it. use false turns it off for new pictures and true on again; remove takes it away, so that the next picture chosen becomes it. Without any, it changes nothing and says what there is. One step. Returns whether there is one, whether it is on, and its prompt.",
+      "The style reference of the project: the picture whose style every later generate_pictures takes, so that all sides of a piece look alike. The first picture that the user chooses of a slideshow becomes it by itself, and the user sees it under the chat, where they turn it off or remove it. picture makes another the reference: a picture of the drawing by its id or name, or a picture of the chat by its path, only where the user asks for it; of the new pictures of a slideshow, one that the user didn't choose with Use This One only with said, the user's words that name it, else the call is refused. use false turns it off for new pictures and true on again; remove takes it away, so that the next picture chosen becomes it. Without any, it changes nothing and says what there is. One step. Returns whether there is one, whether it is on, and its prompt.",
     input: {
       picture: z
         .string()
@@ -10682,9 +10726,10 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe("Whether new pictures take it; on unless turned off"),
       remove: z.boolean().optional().describe("Takes the style reference away"),
+      said: saidPicture,
     },
     readOnly: false,
-    run: (workspace, { picture, use, remove }) => {
+    run: (workspace, { picture, use, remove, said }) => {
       const document = workspace.history.document;
       if (remove) {
         if (picture !== undefined || use !== undefined) {
@@ -10718,6 +10763,9 @@ export const TOOLS: readonly Tool[] = [
               ),
             )
           : chatPicture(workspace, picture).bytes;
+        if (!drawn) {
+          noUnchosenPicture(workspace, picture, said);
+        }
         reference = styleReferenceOf(
           bytes,
           shrink,
@@ -11086,7 +11134,7 @@ export const TOOLS: readonly Tool[] = [
     name: "put_picture_on_part",
     title: "Put a picture on a part",
     description:
-      "Lays a picture onto a part and cuts it to the part's outline, in one step: it covers the part edge to edge, and nothing of it reaches the parts beside it, clear outside the outline and in its holes, in the window, on the phone and in the files for xTool Studio. The picture is a picture of the chat by its path, such as one that generate_pictures drew from a picture of the part, or a picture of the drawing by its id or name. The part is a part of list_parts by its id or name, or any closed shape by its id or name, such as a rectangle, an ellipse, a closed path or a group of them. A picture that generate_pictures drew from a picture of this part lies exactly where the part was in it; any other covers the part and a margin round it, in its own proportions, in the middle. With keep_place, a picture of the drawing stays where it is and is only cut. Unless engrave is false, Promptline engraves it in dots, optimized as engrave_picture with optimize does, which xTool Studio takes as they are, so that the laser burns nothing outside the outline; an engraved picture keeps its engraving. Leave engrave false for a print of the O1, which prints nothing where the picture is clear. A picture that generate_pictures made keeps 500 pixels per inch of its size on the part. Returns the id of the picture, its layer, the part, whether it lay over the frame that it was drawn in, its place and size in mm and how it is engraved.",
+      "Lays a picture onto a part and cuts it to the part's outline, in one step: it covers the part edge to edge, and nothing of it reaches the parts beside it, clear outside the outline and in its holes, in the window, on the phone and in the files for xTool Studio. The picture is a picture of the chat by its path, such as one that generate_pictures drew from a picture of the part, or a picture of the drawing by its id or name. The part is a part of list_parts by its id or name, or any closed shape by its id or name, such as a rectangle, an ellipse, a closed path or a group of them. A picture that generate_pictures drew from a picture of this part lies exactly where the part was in it; any other covers the part and a margin round it, in its own proportions, in the middle. With keep_place, a picture of the drawing stays where it is and is only cut. Of the new pictures of a slideshow, only the one that the user chose with Use This One goes on, unless the user named one in the chat, whose words said then gives; else the call is refused. Unless engrave is false, Promptline engraves it in dots, optimized as engrave_picture with optimize does, which xTool Studio takes as they are, so that the laser burns nothing outside the outline; an engraved picture keeps its engraving. Leave engrave false for a print of the O1, which prints nothing where the picture is clear. A picture that generate_pictures made keeps 500 pixels per inch of its size on the part. Returns the id of the picture, its layer, the part, whether it lay over the frame that it was drawn in, its place and size in mm and how it is engraved.",
     input: {
       picture: z
         .string()
@@ -11116,9 +11164,13 @@ export const TOOLS: readonly Tool[] = [
         .string()
         .optional()
         .describe("The name of a new picture of the chat on the drawing"),
+      said: saidPicture,
     },
     readOnly: false,
-    run: async (workspace, { picture, part, keep_place, engrave, name }) => {
+    run: async (
+      workspace,
+      { picture, part, keep_place, engrave, name, said },
+    ) => {
       const document = workspace.history.document;
       const shape = shapeNamed(document, part);
       if (!shape) {
@@ -11149,6 +11201,7 @@ export const TOOLS: readonly Tool[] = [
         pictureName = drawn.name;
       } else {
         const chat = chatPicture(workspace, picture);
+        noUnchosenPicture(workspace, picture, said);
         const natural = pictureMm(pictureSize(chat.bytes) as PictureSize);
         generated = workspace.origin?.(picture);
         ratio = natural.width / natural.height;

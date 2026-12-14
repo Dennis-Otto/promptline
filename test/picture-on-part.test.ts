@@ -614,6 +614,55 @@ describe("a picture put on a part", () => {
     assert.ok(request.loops.length >= 2);
   });
 
+  it("puts on of the new pictures of a slideshow only the one that the user chose or named", async () => {
+    const chosen = { now: false as boolean | null };
+    const { space, chat } = onParts({
+      chosen: () => chosen.now,
+      said: (words) => "nimm das metall".includes(words.toLowerCase()),
+    });
+    await assert.rejects(
+      async () =>
+        run(space, "put_picture_on_part", { picture: chat, part: "frame" }),
+      /The user hasn't chosen this picture: .*Use This One/,
+    );
+    await assert.rejects(
+      async () =>
+        run(space, "put_picture_on_part", {
+          picture: chat,
+          part: "frame",
+          said: "the shiny one",
+        }),
+      /The user didn't write "the shiny one" in the chat/,
+    );
+    const named = (await run(space, "put_picture_on_part", {
+      picture: chat,
+      part: "frame",
+      said: "Nimm das Metall",
+    })) as Record<string, unknown>;
+    assert.equal(named.part, "frame");
+    // Chosen with Use This One, it goes without words; a picture of the drawing always.
+    chosen.now = true;
+    assert.equal(
+      (
+        (await run(space, "put_picture_on_part", {
+          picture: chat,
+          part: "star",
+        })) as Record<string, unknown>
+      ).part,
+      "star",
+    );
+    chosen.now = false;
+    assert.equal(
+      (
+        (await run(space, "put_picture_on_part", {
+          picture: "photo",
+          part: "circle",
+        })) as Record<string, unknown>
+      ).part,
+      "circle",
+    );
+  });
+
   it("refuses what it can't cut, and says why", async () => {
     const { space, chat } = onParts();
     await assert.rejects(

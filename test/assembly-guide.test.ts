@@ -401,6 +401,44 @@ describe("the chat tool make_assembly_guide", () => {
     assert.deepEqual(pages, []);
   });
 
+  it("takes of the new pictures of a slideshow only those that the user chose or named", async () => {
+    assert.ok(tool);
+    const { workspace, pages } = space(design);
+    const unchosen: Workspace = {
+      ...workspace,
+      // The second and the third are drafts of a slideshow that the user didn't choose.
+      chosen: (file) => (file === photo ? null : false),
+      said: (words) => "nimm die beiden entwürfe".includes(words.toLowerCase()),
+    };
+    const args = {
+      title: "Box",
+      picture: other,
+      steps: [
+        { text: "Leg A hin.", parts: ["A"], pictures: [photo] },
+        { text: "Steck B ein.", parts: ["B"], pictures: [other, third] },
+        { text: "Fertig.", pictures: [] },
+      ],
+    };
+    // With the other reasons, at once.
+    await assert.rejects(async () => tool.run(unchosen, args as never), {
+      name: "DocumentError",
+      message:
+        /^The guide waits for 2 things, .*\(2\) The user hasn't chosen these pictures \(\/chat\/5\/Schritt-2\.png, \/chat\/5\/Schritt-3\.png\): /,
+    });
+    const named = {
+      ...args,
+      steps: args.steps.slice(0, 2),
+      said: "die beiden Entwürfe",
+    };
+    await tool.run(unchosen, named as never);
+    assert.equal(pages.length, 1);
+    await assert.rejects(
+      async () =>
+        tool.run(unchosen, { ...named, said: "the best ones" } as never),
+      /The user didn't write "the best ones" in the chat\. Give the user's own words that name these pictures/,
+    );
+  });
+
   it("shows the whole design on the cover without a picture, and none for an empty one", async () => {
     assert.ok(tool);
     const { workspace, pages } = space(design);
