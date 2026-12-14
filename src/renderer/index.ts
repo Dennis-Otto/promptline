@@ -51,6 +51,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide";
+import type {
+  GuidePictureChoice,
+  GuidePictureRef,
+} from "../main/guide-edit.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
@@ -340,7 +344,7 @@ import {
   recipePrompts,
 } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
-import type { Settings } from "../shared/settings.ts";
+import type { GridChoice, Settings } from "../shared/settings.ts";
 import {
   bedViewOf,
   DEFAULT_SETTINGS,
@@ -354,6 +358,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
+import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
@@ -485,6 +490,26 @@ import {
   withoutStop,
   withStopAt,
 } from "./gradient-editor.ts";
+import {
+  coverHtml,
+  draftOf,
+  type EditorGuide,
+  editorOf,
+  editorRefusals,
+  editRefusalText,
+  movedStep,
+  ordered,
+  type Picking,
+  picked,
+  pickerHtml,
+  pictureUrlOf,
+  stepDropPlace,
+  stepsHtml,
+  typed,
+  unpictured,
+  withNewStep,
+  withoutStep,
+} from "./guide-editor.ts";
 import { historyHtml } from "./history-panel.ts";
 import { escapeHtml } from "./html.ts";
 import { iconGridHtml, iconSheetHtml, readIconSize } from "./icon-sheet.ts";
@@ -3415,33 +3440,119 @@ function sayTabbed(shown: Document, ids: readonly string[]) {
   });
 }
 /**
+ * The view that a zoom of the title bar, the menu View or the agent goes to from the
+ * view `from`: the whole drawing, the real size, a step nearer or farther about the
+ * middle, or the box of the selection, which is the whole drawing when nothing is
+ * selected.
+ */
+function zoomedView(shown: Document, from: View, how: Zoom): View {
+  const middle = [canvas.width / 2, canvas.height / 2] as const;
+  const fitted = (box: Box) =>
+    fitBox(box, canvas.width, canvas.height, insets());
+  switch (how) {
+    case "actual":
+      return zoom(
+        from,
+        realScale(window.devicePixelRatio) / from.scale,
+        ...middle,
+      );
+    case "in":
+      return zoom(from, 1.25, ...middle);
+    case "out":
+      return zoom(from, 0.8, ...middle);
+    case "selection": {
+      const box = frameOf(
+        stillThere(shown, selection).flatMap((id) => {
+          const each = boundsOf(shown.objects[id] as DrawObject, measure);
+          return each ? [each] : [];
+        }),
+      );
+      return fitted(box ?? wholeArea(shown));
+    }
+    case "fit":
+      return fitted(wholeArea(shown));
+  }
+}
+
+/**
  * Fits the artboard into the view, with the plates beside it, and the photo of the bed
  * where the canvas shows it.
  */
 function fitArtboard() {
-  if (current) {
+  if (current && view) {
+    glide(zoomedView(current, view, "fit"));
+  } else if (current) {
     glide(fitBox(wholeArea(current), canvas.width, canvas.height, insets()));
   }
 }
 
 /** Zooms to the box of the selection; to the artboard when nothing is selected. */
 function zoomToSelection() {
+  if (current && view) {
+    glide(zoomedView(current, view, "selection"));
+  }
+}
+
+// The view that the agent reads and sets: the page does what the clicks of the user do,
+// the selection, a zoom and the switches of the status bar, so that the user watches
+// it happen, and answers how the view stands then.
+window.app.onAgentView((asked) => {
   if (!current) {
+    window.app.answerAgentView(asked.id, "the window shows no drawing yet");
     return;
   }
   const shown = current;
-  const box = frameOf(
-    stillThere(shown, selection).flatMap((id) => {
-      const each = boundsOf(shown.objects[id] as DrawObject, measure);
-      return each ? [each] : [];
-    }),
-  );
-  if (!box) {
-    fitArtboard();
-    return;
+  if (asked.select) {
+    selection = stillThere(shown, [...asked.select]);
+    if (selection.length > 0) {
+      chooseTool("select");
+    }
   }
-  glide(fitBox(box, canvas.width, canvas.height, insets()));
-}
+  const switched = (
+    button: HTMLButtonElement,
+    now: boolean,
+    wanted: boolean | undefined,
+  ) => {
+    if (wanted !== undefined && wanted !== now) {
+      button.click();
+    }
+  };
+  switched(gridButton, gridShown, asked.grid);
+  switched(snapButton, snapping, asked.snap);
+  switched(outlineButton, outlineView, asked.outline);
+  switched(lookButton, materialView, asked.look);
+  if (asked.spacing !== undefined && spacingSelect.value !== asked.spacing) {
+    spacingSelect.value = asked.spacing;
+    spacingSelect.dispatchEvent(new Event("change"));
+  }
+  // The selection shows, and a view comes where the canvas had none yet.
+  repaint();
+  const from = view as View;
+  const target = asked.region
+    ? fitBox(asked.region, canvas.width, canvas.height, insets())
+    : asked.zoom
+      ? zoomedView(shown, from, asked.zoom)
+      : from;
+  if (target !== from) {
+    glide(target);
+  }
+  const panel = document.querySelector<HTMLElement>(
+    '[data-panel][aria-selected="true"]',
+  );
+  window.app.answerAgentView(asked.id, {
+    selection,
+    zoom: zoomPercent(target.scale, window.devicePixelRatio),
+    visible: visibleRegion(target, canvas.width, canvas.height, insets()),
+    grid: gridShown,
+    spacing: spacingSelect.value as GridChoice,
+    snap: snapping,
+    outline: outlineView,
+    look: materialView,
+    live: liveOnCanvas,
+    tool: canvas.dataset.activeTool ?? "select",
+    panel: panel?.dataset.panel ?? "",
+  });
+});
 
 // The "+" of the tools: what it adds, in groups, each with a line of what it is for,
 // beside the button; a click on an entry adds it, Escape or a click elsewhere closes.
@@ -3557,7 +3668,6 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
   const button = (event.target as Element).closest<HTMLElement>(
     "[data-command]",
   );
-  const middle = [canvas.width / 2, canvas.height / 2] as const;
   switch (button?.dataset.command) {
     case "settings":
       return openSettings();
@@ -3578,9 +3688,9 @@ document.querySelector("#titlebar")?.addEventListener("click", (event) => {
     case "phone":
       return void openPhoneSheet();
     case "zoom-in":
-      return view && glide(zoom(view, 1.25, ...middle));
+      return current && view && glide(zoomedView(current, view, "in"));
     case "zoom-out":
-      return view && glide(zoom(view, 0.8, ...middle));
+      return current && view && glide(zoomedView(current, view, "out"));
     case "zoom-fit":
       return fitArtboard();
     case "sidebar": {
@@ -6065,6 +6175,11 @@ messages.addEventListener("click", (event) => {
     void window.app.openFile(open.dataset.file ?? "");
     return;
   }
+  const edit = target.closest<HTMLButtonElement>(".download-edit");
+  if (edit) {
+    void editGuide(edit.dataset.file ?? "", edit);
+    return;
+  }
   const picture = target.closest<HTMLButtonElement>(".picture-download");
   if (picture) {
     void downloadFrom(picture, {
@@ -6072,6 +6187,262 @@ messages.addEventListener("click", (event) => {
       name: text("chat.pictureFile"),
     });
   }
+});
+
+// An assembly guide edited by hand, from Edit on its card: the title, the cover, and
+// each step's words, notes and pictures, which come from the pictures of the chat;
+// the steps dragged by their handles, or moved by the arrow keys on them, added and
+// deleted. Save makes a new version of the PDF by the rules of make_assembly_guide:
+// the sheet says why it can't, as the main process does. docs/mcp.md
+const guideEditor = document.querySelector(
+  "#guide-editor",
+) as HTMLDialogElement;
+const guideForm = guideEditor.querySelector(
+  ".guide-edit-form",
+) as HTMLFormElement;
+const guideTitle = guideForm.querySelector(
+  'input[name="title"]',
+) as HTMLInputElement;
+const guideList = guideEditor.querySelector(".guide-edit-list") as HTMLElement;
+const guideCover = guideEditor.querySelector(
+  ".guide-edit-cover-slot",
+) as HTMLElement;
+const guidePicker = guideEditor.querySelector(".guide-picker") as HTMLElement;
+const guideRefused = guideEditor.querySelector(
+  ".guide-edit-refused",
+) as HTMLElement;
+const guideSave = guideEditor.querySelector(
+  ".guide-edit-save",
+) as HTMLButtonElement;
+let guideEdited: EditorGuide | null = null;
+/** The pictures of the guide edited by their names, and those of the chat to choose from. */
+let guideUrls: Readonly<Record<string, string>> = {};
+let guideChoices: readonly GuidePictureChoice[] = [];
+let guidePicking: Picking | null = null;
+const guideUrl = (picture: GuidePictureRef) =>
+  pictureUrlOf(picture, guideUrls, guideChoices);
+function showGuideEditor() {
+  if (!guideEdited) {
+    return;
+  }
+  guideCover.innerHTML = coverHtml(guideEdited, guideUrl, text);
+  guideList.innerHTML = stepsHtml(guideEdited, guideUrl, text);
+  guideEditor.dataset.steps = String(guideEdited.steps.length);
+}
+function guideSaid(message: string | null) {
+  guideRefused.hidden = message === null;
+  guideRefused.textContent = message ?? "";
+}
+async function editGuide(file: string, button: HTMLButtonElement) {
+  button.disabled = true;
+  try {
+    const [read, choices] = await Promise.all([
+      window.app.guideRead(file),
+      window.app.guidePictures(),
+    ]);
+    if (!read) {
+      button.title = text("guide.gone");
+      button.dataset.done = "gone";
+      return;
+    }
+    guideEdited = editorOf(file, read.source);
+    guideUrls = read.pictures;
+    guideChoices = choices;
+    guidePicking = null;
+    guideTitle.value = guideEdited.title;
+    guidePicker.hidden = true;
+    guideSaid(null);
+    showGuideEditor();
+    guideEditor.showModal();
+  } finally {
+    button.disabled = false;
+  }
+}
+/** The place of the step of an element of the list, from 0; -1 for none. */
+function guideStepOf(element: Element): number {
+  const row = element.closest<HTMLElement>(".guide-edit-step");
+  return row
+    ? [...guideList.querySelectorAll(".guide-edit-step")].indexOf(row)
+    : -1;
+}
+function openGuidePicker(picking: Picking) {
+  guidePicking = picking;
+  guidePicker.innerHTML = pickerHtml(
+    guideChoices,
+    picking,
+    guideEdited?.design ?? null,
+    text,
+  );
+  guidePicker.hidden = false;
+  guidePicker.querySelector<HTMLButtonElement>(".guide-pick")?.focus();
+}
+guideTitle.addEventListener("input", () => {
+  if (guideEdited) {
+    guideEdited = { ...guideEdited, title: guideTitle.value };
+  }
+});
+guideList.addEventListener("input", (event) => {
+  const field = event.target as HTMLInputElement | HTMLTextAreaElement;
+  const step = guideStepOf(field);
+  if (
+    guideEdited &&
+    step >= 0 &&
+    (field.name === "text" || field.name === "tip" || field.name === "warning")
+  ) {
+    guideEdited = typed(guideEdited, step, field.name, field.value);
+  }
+});
+guideList.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const step = guideStepOf(target);
+  if (!guideEdited) {
+    return;
+  }
+  const swap = target.closest<HTMLElement>("[data-swap]");
+  const remove = target.closest<HTMLElement>("[data-remove]");
+  if (swap) {
+    openGuidePicker({ kind: "swap", step, at: Number(swap.dataset.swap) });
+  } else if (target.closest(".guide-edit-add-picture")) {
+    openGuidePicker({ kind: "add", step });
+  } else if (remove) {
+    guideEdited = unpictured(guideEdited, step, Number(remove.dataset.remove));
+    showGuideEditor();
+  } else if (target.closest(".guide-edit-delete")) {
+    guideEdited = withoutStep(guideEdited, step);
+    showGuideEditor();
+  } else if (target.closest(".guide-edit-add-step")) {
+    guideEdited = withNewStep(guideEdited);
+    showGuideEditor();
+    guideList
+      .querySelector<HTMLTextAreaElement>(
+        ".guide-edit-step:last-child textarea",
+      )
+      ?.focus();
+  }
+});
+guideCover.addEventListener("click", () => openGuidePicker({ kind: "cover" }));
+guidePicker.addEventListener("click", (event) => {
+  const pick = (event.target as Element).closest<HTMLElement>(".guide-pick");
+  if (!(pick && guideEdited && guidePicking)) {
+    return;
+  }
+  const choice = guideChoices[Number(pick.dataset.pick)];
+  guideEdited = picked(
+    guideEdited,
+    guidePicking,
+    pick.dataset.design ? null : choice ? { file: choice.file } : null,
+  );
+  guidePicking = null;
+  guidePicker.hidden = true;
+  showGuideEditor();
+});
+// A step goes up or down by the arrow keys on its handle, as a drag would move it.
+guideList.addEventListener("keydown", (event) => {
+  const handle = (event.target as Element).closest(".guide-edit-handle");
+  const step = guideStepOf(event.target as Element);
+  const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+  if (!(handle && guideEdited && by)) {
+    return;
+  }
+  event.preventDefault();
+  guideEdited = movedStep(guideEdited, step, step + by);
+  showGuideEditor();
+  guideList
+    .querySelectorAll<HTMLButtonElement>(".guide-edit-handle")
+    [Math.min(Math.max(step + by, 0), guideEdited.steps.length - 1)]?.focus();
+});
+// A step dragged by its handle: it moves in the list as the pointer passes the middle
+// of another, and the order is taken when it lets go.
+let guideDragged: HTMLElement | null = null;
+guideList.addEventListener("pointerdown", (event) => {
+  const handle = (event.target as Element).closest<HTMLElement>(
+    ".guide-edit-handle",
+  );
+  const row = handle?.closest<HTMLElement>(".guide-edit-step");
+  if (!(handle && row) || event.button !== 0) {
+    return;
+  }
+  event.preventDefault();
+  handle.setPointerCapture(event.pointerId);
+  guideDragged = row;
+  row.classList.add("dragging");
+});
+guideList.addEventListener("pointermove", (event) => {
+  const row = guideDragged;
+  if (!row) {
+    return;
+  }
+  const others = [
+    ...guideList.querySelectorAll<HTMLElement>(".guide-edit-step"),
+  ].filter((each) => each !== row);
+  const place = stepDropPlace(
+    others.map((each) => {
+      const box = each.getBoundingClientRect();
+      return box.top + box.height / 2;
+    }),
+    event.clientY,
+  );
+  const before = others[place] ?? null;
+  if (row.nextElementSibling !== before) {
+    row.parentElement?.insertBefore(row, before);
+  }
+});
+function guideDropped() {
+  const row = guideDragged;
+  guideDragged = null;
+  if (!(row && guideEdited)) {
+    return;
+  }
+  row.classList.remove("dragging");
+  guideEdited = ordered(
+    guideEdited,
+    [...guideList.querySelectorAll<HTMLElement>(".guide-edit-step")].map(
+      (each) => Number(each.dataset.id),
+    ),
+  );
+  showGuideEditor();
+}
+guideList.addEventListener("pointerup", guideDropped);
+guideList.addEventListener("pointercancel", guideDropped);
+guideEditor
+  .querySelector(".guide-edit-cancel")
+  ?.addEventListener("click", () => guideEditor.close());
+guideEditor.addEventListener("cancel", (event) => {
+  // Escape closes the picker first, then the sheet.
+  if (!guidePicker.hidden) {
+    event.preventDefault();
+    guidePicker.hidden = true;
+    guidePicking = null;
+  }
+});
+guideForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!guideEdited) {
+    return;
+  }
+  const refused = editorRefusals(guideEdited);
+  if (refused.length > 0) {
+    guideSaid(editRefusalText(refused, text));
+    return;
+  }
+  guideSave.disabled = true;
+  guideSave.textContent = text("guide.saving");
+  void window.app
+    .guideSave(draftOf(guideEdited))
+    .then(
+      (saved) => {
+        if ("file" in saved) {
+          guideEditor.close();
+        } else {
+          guideSaid(editRefusalText(saved.refused, text));
+        }
+      },
+      () => guideSaid(text("guide.refusedFailed")),
+    )
+    .finally(() => {
+      guideSave.disabled = false;
+      guideSave.textContent = text("guide.save");
+    });
 });
 messages.addEventListener("click", (event) => {
   const target = event.target as Element;
@@ -7847,14 +8218,7 @@ async function run(command: MenuCommand) {
     case "zoom-actual":
       // The real size, about the middle of the canvas.
       if (view) {
-        repaint(
-          zoom(
-            view,
-            realScale(window.devicePixelRatio) / view.scale,
-            canvas.width / 2,
-            canvas.height / 2,
-          ),
-        );
+        repaint(zoomedView(current, view, "actual"));
       }
       return;
     case "grid":

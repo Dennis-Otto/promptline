@@ -1,3 +1,0 @@
-### Features
-
-- **PDF and Illustrator files as vectors.** A PDF, or an Illustrator file saved with *Create PDF Compatible File*, comes in as lines and curves true to size, by *Import*, dropped onto the canvas or pasted: a layer for each colour, its pictures where they lie, and each further page on a plate of its own. Text comes in as outlines where the PDF holds its font; text in a font that it only names stays out, and Promptline names it, as it names what it changed, such as dashed lines drawn solid. In the chat, the agent places a PDF that you send the same way, true to size or at the size you ask for, and the export to xTool Studio keeps the sizes and the layers.

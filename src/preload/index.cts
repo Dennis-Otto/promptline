@@ -130,6 +130,13 @@ contextBridge.exposeInMainWorld("app", {
     // A picture of the chat whole, as a data URL; null for one that it doesn't hold.
     chatPicture: (file: string): Promise<string | null> =>
         ipcRenderer.invoke("chat-picture", file),
+    // An assembly guide of the chat for its editor, the pictures of the chat that it
+    // offers, and the guide edited, saved as a new version.
+    guideRead: (file: string): Promise<unknown> =>
+        ipcRenderer.invoke("guide-read", file),
+    guidePictures: (): Promise<unknown> => ipcRenderer.invoke("guide-pictures"),
+    guideSave: (draft: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("guide-save", draft),
     selectTab: (id: number): Promise<boolean> =>
         ipcRenderer.invoke("tab-select", id),
     closeTab: (id: number): Promise<boolean> =>
@@ -296,6 +303,12 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerGeometry: (id: number, answer: unknown): void =>
         ipcRenderer.send("geometry-answer", id, answer),
+    // The view of the window that the agent reads and sets, as the user's clicks do.
+    onAgentView: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("agent-view", (_event, asked) => listener(asked));
+    },
+    answerAgentView: (id: number, answer: unknown): void =>
+        ipcRenderer.send("agent-view-answer", id, answer),
     // The picture of the artboard that the export asks for, which the page draws.
     onPicture: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("picture", (_event, asked) => listener(asked));

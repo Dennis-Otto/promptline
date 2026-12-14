@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
+import { guideFileName } from "../shared/assembly-guide.ts";
 import {
   type Attachment,
   attachmentsOf,
@@ -96,6 +97,7 @@ import {
   withSketches,
 } from "../shared/sketch.ts";
 import { solidModel } from "../shared/solid/model.ts";
+import { pageView } from "./agent-view.ts";
 import {
   autoModel,
   FAST_MODEL,
@@ -134,13 +136,19 @@ import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
-import { downloadChatFile, fileMade, openChatFile } from "./chat-download.ts";
+import {
+  downloadChatFile,
+  fileMade,
+  keptDownload,
+  openChatFile,
+} from "./chat-download.ts";
 import {
   ChatPictures,
   fileKey,
   type PictureCodec,
   SLIDE_PIXELS,
   shrinker,
+  THUMB_PIXELS,
 } from "./chat-pictures.ts";
 import {
   clipboardPdf,
@@ -168,7 +176,19 @@ import {
   pagePicture,
 } from "./geometry.ts";
 import { GivenFiles, projectArgs } from "./given-files.ts";
-import { keptGuide } from "./guide-pdf.ts";
+import {
+  chatGuidePictures,
+  guideDraftFrom,
+  guidePictureFile,
+  savedGuide,
+} from "./guide-edit.ts";
+import {
+  guidePage,
+  guidePictureUrl,
+  type KeptGuide,
+  keptGuide,
+  readKeptGuide,
+} from "./guide-pdf.ts";
 import { iconLibrary } from "./icons.ts";
 import { inlayShown } from "./inlay.ts";
 import { languageNote, messageLanguage } from "./language.ts";
@@ -1211,6 +1231,37 @@ export function startApp(
     const askGeometry = pageGeometry(ipcMain, pageWindow);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles();
+    // A guide of the chat with what it is made of beside its PDF: its guide.json and the
+    // pictures that it names by their keys. Only a guide that the chat offered is read,
+    // and from its files on disk, so a chat that comes back, as after a start of the
+    // app, has its guides to edit and to show step by step while their folder is there.
+    const keptGuideOf = (file: string) =>
+      readKeptGuide(file, (beside) => new Uint8Array(readFileSync(beside)));
+    /**
+     * A file that the chat offers the user on a card with Download, which only the
+     * card may read: logged with the chat, and shown in each window; its file. A guide
+     * that keeps what it is made of beside it is marked so.
+     */
+    const offered = (
+      kept: { readonly file: string; readonly size: number },
+      name: string,
+      guide = false,
+    ) => {
+      attached.add(kept.file);
+      const event = {
+        type: "download",
+        file: kept.file,
+        name,
+        size: kept.size,
+        made: Date.now(),
+        ...(guide ? { guide: true as const } : {}),
+      } as const;
+      chatLog = logged(chatLog, event);
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+      return kept.file;
+    };
     // The pictures of the chat for the phone, small as the codec of Electron makes them.
     const shrink = shrinker(electron.nativeImage);
     const shownPictures = new ChatPictures(attached.read, (bytes) =>
@@ -1411,6 +1462,8 @@ export function startApp(
       drawn: livePause,
       geometry: askGeometry,
       picture: askPicture,
+      // The view of the window, which the agent reads and sets as the user's clicks do.
+      view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
       compare: pageCompare(ipcMain, pageWindow),
       attachment: attached.read,
@@ -1434,6 +1487,11 @@ export function startApp(
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
+      // The user's own machines, kept in the settings as the inspector keeps them.
+      keepMachines: (machines) => {
+        changeSettings({ machines });
+        return settings.machines;
+      },
       // What the canvas shows of the bed, as the toggles of the status bar, which the
       // chat turns too.
       bedView: {
@@ -1536,8 +1594,13 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
-      openInXtool: (plate) => opened.openInXtool(plate),
+      openInXtool: (plate, ids) => opened.openInXtool(plate, ids),
       shownPlate: () => opened.plate,
+      // The project saved as the menu File saves it, the dialog first where it asks.
+      saveProject: async (as) => ({
+        saved: await opened.run(as ? "save-as" : "save"),
+        file: opened.file,
+      }),
       // A plate that the agent shows, as the user's click on it does: each window
       // glides to it and marks it, and the phone follows by its extras.
       showPlate: (at) => {
@@ -1561,23 +1624,15 @@ export function startApp(
           window.webContents.send("chat-event", event);
         }
       },
-      // An assembly guide as a PDF in the chat, which the user downloads or opens from its card.
-      offerGuide: async (html, name) => {
-        const kept = await keptGuide(electron, html, name);
-        attached.add(kept.file);
-        const event = {
-          type: "download",
-          file: kept.file,
-          name,
-          size: kept.size,
-          made: Date.now(),
-        } as const;
-        chatLog = logged(chatLog, event);
-        for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-event", event);
-        }
-        return kept.file;
+      offerGuide: guideInChat,
+      // The guides of the chat for edit_assembly_guide, read as the chat's files are.
+      guides: {
+        list: chatGuides,
+        read: (file) => keptGuideOf(file),
       },
+      // A file that the agent exported, on a card of the chat as the guide is.
+      offerFile: async (bytes, name) =>
+        offered(keptDownload(bytes, name), name),
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
@@ -1762,6 +1817,95 @@ export function startApp(
       } catch {
         return null;
       }
+    });
+    // An assembly guide as a PDF in the chat, which the user downloads or opens from
+    // its card, with what it is made of beside it where `kept` gives it, which the
+    // phone shows step by step and the window edits.
+    async function guideInChat(
+      html: string,
+      name: string,
+      kept?: KeptGuide,
+    ): Promise<string> {
+      const made = await keptGuide(electron, html, name, undefined, kept);
+      for (const file of made.files) {
+        attached.add(file);
+      }
+      return offered(made, name, kept !== undefined);
+    }
+    /** The guides of the chat that keep what they are made of, the oldest first. */
+    function chatGuides(): { file: string; name: string }[] {
+      return chatLog.entries.flatMap((entry) =>
+        entry.type === "download" && entry.guide
+          ? [{ file: entry.file, name: entry.name }]
+          : [],
+      );
+    }
+    /** A guide of the chat by its file, as the files of the chat are read; null for another. */
+    function chatGuide(file: unknown) {
+      return typeof file === "string" &&
+        chatGuides().some((guide) => guide.file === file)
+        ? keptGuideOf(file)
+        : null;
+    }
+    // A guide of the chat for its editor: what it is made of, each picture as a data
+    // URL by its name; null where it is gone.
+    ipcMain.handle("guide-read", (_event, file: unknown) => {
+      const read = chatGuide(file);
+      if (!read) {
+        return null;
+      }
+      const names = [
+        ...(read.source.cover === null ? [] : [read.source.cover]),
+        ...read.source.steps.flatMap((step) => step.pictures),
+      ];
+      return {
+        source: read.source,
+        pictures: Object.fromEntries(
+          names.flatMap((name) => {
+            const bytes = read.picture(name);
+            return bytes ? [[name, guidePictureUrl(name, bytes)]] : [];
+          }),
+        ),
+      };
+    });
+    // The pictures of the chat that the editor of a guide offers, each small.
+    ipcMain.handle("guide-pictures", () =>
+      chatGuidePictures(
+        chatLog,
+        (key) => shownPictures.file(key),
+        (file) => {
+          const picture = guidePictureFile(file, attached.read);
+          const small = picture && shrink(picture.bytes, THUMB_PIXELS);
+          return small
+            ? `data:image/jpeg;base64,${Buffer.from(small).toString("base64")}`
+            : null;
+        },
+      ),
+    );
+    // A guide edited in the window, saved as a new version of it in the chat by the
+    // rules of make_assembly_guide; its file, or why it can't be.
+    ipcMain.handle("guide-save", async (_event, raw: unknown) => {
+      const draft = guideDraftFrom(raw);
+      if (!draft) {
+        return { refused: [] };
+      }
+      const read = chatGuide(draft.from);
+      if (!read) {
+        return { refused: [{ kind: "gone" }] };
+      }
+      const saved = savedGuide(read, draft, (file) =>
+        guidePictureFile(file, attached.read),
+      );
+      if ("refused" in saved) {
+        return saved;
+      }
+      return {
+        file: await guideInChat(
+          guidePage(saved.kept),
+          guideFileName(saved.kept.source.title),
+          saved.kept,
+        ),
+      };
     });
     // The models of Codex that the chat offers, read from its catalog once.
     let models: Promise<CodexModel[]> | null = null;
@@ -2598,6 +2742,8 @@ export function startApp(
             return null;
           }
         },
+        // An assembly guide of the chat, which the phone shows step by step.
+        guide: (file) => keptGuideOf(file),
         prompt: (prompt, files, objects) =>
           drawingWindow()?.webContents.send("phone-prompt", {
             prompt,

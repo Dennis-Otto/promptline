@@ -13,11 +13,13 @@ import {
   Download,
   FileText,
   Paperclip,
+  Pencil,
   Rotate3d,
   X,
 } from "lucide";
 import type { CutterCalls } from "../main/c1/ipc.ts";
 import type { Pasted } from "../main/clipboard.ts";
+import type { GuideDraft, GuidePictureChoice } from "../main/guide-edit.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
@@ -25,6 +27,10 @@ import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
 import type { AskedAlert } from "../shared/alert.ts";
+import type {
+  GuideEditRefusal,
+  GuideSource,
+} from "../shared/assembly-guide.ts";
 import type {
   Attachment,
   ObjectReference,
@@ -76,6 +82,7 @@ import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { SolidModel } from "../shared/solid/model.ts";
+import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
@@ -203,6 +210,26 @@ export interface AppApi {
   openFile(file: string): Promise<boolean>;
   /** A picture of the chat whole, as a data URL; null for one that the chat doesn't hold. */
   chatPicture(file: string): Promise<string | null>;
+  /**
+   * An assembly guide of the chat by the file of its PDF, for its editor: what it is
+   * made of, each picture as a data URL by its name; null where it is gone.
+   */
+  guideRead(file: string): Promise<{
+    readonly source: GuideSource;
+    readonly pictures: Readonly<Record<string, string>>;
+  } | null>;
+  /** The pictures of the chat that the editor of a guide offers, the newest first, each small. */
+  guidePictures(): Promise<readonly GuidePictureChoice[]>;
+  /**
+   * A guide edited, saved as a new version in the chat by the rules of
+   * make_assembly_guide: its file, or why it can't be saved.
+   */
+  guideSave(
+    draft: GuideDraft,
+  ): Promise<
+    | { readonly file: string }
+    | { readonly refused: readonly GuideEditRefusal[] }
+  >;
   /**
    * Gives the turn of the agent that runs a message, which it reads at its next step,
    * with the objects and the files that go with it; false where no turn runs.
@@ -404,6 +431,12 @@ export interface AppApi {
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
   answerGeometry(id: number, answer: GeometryAnswer): void;
+  /** Calls the listener with each ask of the agent of the view of the window. */
+  onAgentView(
+    listener: (asked: WindowAsk & { readonly id: number }) => void,
+  ): void;
+  /** Answers it with how the view stands then, or with why the page can't. */
+  answerAgentView(id: number, answer: WindowView | string): void;
   /** Calls the listener with each picture of the artboard that the export asks for. */
   onPicture(listener: (asked: AskedPicture) => void): void;
   /** Answers with the picture as PNG, or with why the page couldn't draw it. */
@@ -569,6 +602,8 @@ export type ChatEvent =
       readonly size: number;
       /** When it was made, in milliseconds since 1970; unknown for some of before. */
       readonly made?: number;
+      /** An assembly guide that keeps what it is made of, which its card edits. */
+      readonly guide?: true;
     }
   /** Pictures that are made in the background: since when, and how it ended. */
   | {
@@ -1196,20 +1231,27 @@ export function fileLine(
     : `${line} · ${madeText(file.made, text)}`;
 }
 
-/** The card of a file that the chat offers, such as a guide as a PDF: to download, and to open. */
+/**
+ * The card of a file that the chat offers, such as a guide as a PDF: to download, and
+ * to open; a guide that keeps what it is made of, also to edit.
+ */
 export function downloadHtml(
   event: {
     readonly file: string;
     readonly name: string;
     readonly size: number;
     readonly made?: number;
+    readonly guide?: true;
   },
   text: Text,
 ): string {
   const pdf = /\.pdf$/i.test(event.name);
-  const open = pdf
-    ? `<button type="button" class="download-open" data-file="${escapeHtml(event.file)}">${escapeHtml(text("chat.openFile"))}</button>`
+  const edit = event.guide
+    ? `<button type="button" class="download-edit" data-file="${escapeHtml(event.file)}">${iconOfSize(Pencil, 14)}${escapeHtml(text("chat.guideEdit"))}</button>`
     : "";
+  const open = pdf
+    ? `${edit}<button type="button" class="download-open" data-file="${escapeHtml(event.file)}">${escapeHtml(text("chat.openFile"))}</button>`
+    : edit;
   const made = event.made === undefined ? "" : ` data-made="${event.made}"`;
   return `<li class="message download" data-size="${event.size}"${made}><div class="download-card"><span class="download-kind" aria-hidden="true">${iconOfSize(FileText, 20)}</span><div class="download-text"><b class="download-name">${escapeHtml(event.name)}</b><small class="download-size">${escapeHtml(fileLine(event, text))}</small></div><div class="download-actions">${open}<button type="button" class="primary download-save" data-file="${escapeHtml(event.file)}" data-name="${escapeHtml(event.name)}">${iconOfSize(Download, 14)}${escapeHtml(text("chat.download"))}</button></div></div></li>`;
 }

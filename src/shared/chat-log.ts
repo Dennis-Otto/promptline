@@ -106,6 +106,11 @@ export type ChatEntry =
        * before, whose own time stands in while the file is there.
        */
       readonly made?: number;
+      /**
+       * An assembly guide that keeps what it is made of beside its PDF, which the
+       * phone shows step by step and the window edits.
+       */
+      readonly guide?: true;
     }
   /** New pictures to choose from, as the slideshow of the chat shows them, and the one chosen. */
   | {
@@ -331,6 +336,7 @@ export function entryFrom(raw: unknown): ChatEntry | null {
             ...(Number.isSafeInteger(entry.made) && (entry.made as number) >= 0
               ? { made: entry.made as number }
               : {}),
+            ...(entry.guide === true ? { guide: true as const } : {}),
           }
         : null;
     case "pictures": {

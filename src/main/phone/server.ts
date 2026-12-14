@@ -36,11 +36,14 @@ import {
   type PhoneWaiting,
   phoneCanvas,
   phoneChat,
+  phoneGuide,
   phoneMedia,
   photoKey,
 } from "../../shared/phone.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
 import type { SolidModel } from "../../shared/solid/model.ts";
+import { pictureType } from "../chat-pictures.ts";
+import type { ReadGuide } from "../guide-pdf.ts";
 import type { PhoneCertificate } from "./certificate.ts";
 import {
   COOKIE,
@@ -174,6 +177,11 @@ export interface PhoneOptions {
   ) => { readonly type: string; readonly data: Uint8Array } | null;
   /** The bytes of a file that the chat offers, such as a guide as a PDF; null for one that is gone. */
   readonly file: (file: string) => Uint8Array | null;
+  /**
+   * An assembly guide of the chat by the file of its PDF, with its pictures, which the
+   * phone shows step by step; null where it is gone. Without it, the phone shows none.
+   */
+  readonly guide?: ((file: string) => ReadGuide | null) | undefined;
   /** A picture of the chat by its key, whole or small, as the chat of the phone asks for it. */
   readonly picture: (
     key: string,
@@ -478,6 +486,33 @@ export function chatFileOf(
     ? { file: entry.file, name: entry.name }
     : null;
 }
+
+/**
+ * The file of the assembly guide of the chat that the key of its link names, the
+ * newest of that file; null where the chat offers none such that keeps its steps.
+ */
+export function chatGuideFile(log: ChatLog, key: string): string | null {
+  const offered = log.entries.filter(
+    (entry) =>
+      entry.type === "download" &&
+      entry.guide === true &&
+      chatFileKey(entry.file) === key,
+  );
+  const entry = offered.at(-1);
+  return entry?.type === "download" ? entry.file : null;
+}
+
+/**
+ * What the outline of a part of a guide may do as a picture of its own: nothing but
+ * show itself, should it be opened as a page.
+ */
+const PART_HEADERS = {
+  "content-type": "image/svg+xml; charset=utf-8",
+  "content-security-policy":
+    "default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+  "x-content-type-options": "nosniff",
+  "cache-control": "private, max-age=31536000, immutable",
+};
 
 /**
  * How a file of the chat comes to the browser: a PDF shown where it isn't saved, any
@@ -810,6 +845,39 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
             ...(packed ? { "content-encoding": "gzip" } : {}),
           })
           .end(packed ? gzipSync(data) : data);
+        return;
+      }
+      // An assembly guide of the chat step by step, its pictures and the outlines of its
+      // parts, by the key of the link of its PDF.
+      case "GET /api/guide":
+      case "GET /api/guide/picture":
+      case "GET /api/guide/part": {
+        const file = chatGuideFile(
+          options.chat().log,
+          url.searchParams.get("key") ?? "",
+        );
+        const read = file === null ? null : (options.guide?.(file) ?? null);
+        if (!read) {
+          return answer(response, 404, { error: "guide" });
+        }
+        if (url.pathname === "/api/guide") {
+          return answer(response, 200, phoneGuide(read.source));
+        }
+        if (url.pathname === "/api/guide/picture") {
+          const data = read.picture(url.searchParams.get("name") ?? "");
+          return picture(
+            response,
+            data ? { type: pictureType(data), data } : null,
+            "picture",
+          );
+        }
+        const part = read.source.parts.find(
+          (each) => each.letter === url.searchParams.get("letter"),
+        );
+        if (!part) {
+          return answer(response, 404, { error: "part" });
+        }
+        response.writeHead(200, PART_HEADERS).end(part.picture);
         return;
       }
       // The pictures and the files of the whole chat, for Pictures and PDFs of the phone.

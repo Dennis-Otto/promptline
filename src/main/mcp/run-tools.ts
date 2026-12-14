@@ -60,6 +60,11 @@ export const REFUSED: Readonly<Record<string, string>> = {
     "it waits a minute or two for the picture model: call it on its own",
   open_in_xtool: "it opens xTool Studio: call it on its own, after the changes",
   save_xtool_files: "the user chooses a folder for it: call it on its own",
+  export_file:
+    "it offers the user a file in the chat, which run_tools couldn't take back: call it on its own, after the changes",
+  save_project:
+    "the user may choose a file for it in a dialog: call it on its own, after the changes",
+  save_machine: LIBRARY,
   capture_bed: MACHINE,
   capture_detail_photo: MACHINE,
   measure_height: MACHINE,
@@ -83,7 +88,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
  * Why run_tools doesn't take a call of a tool with its arguments, as the tool reads
  * them, where only some arguments wait for the user or a machine; null where it takes
  * it. vectorize_picture waits where the picture model prepares the picture or the user
- * saves the drawing, make_depth_map where the picture model draws the depth map, which
+ * saves the drawing, export_svg where the user saves it, make_depth_map where the picture model draws the depth map, which
  * comes after the call, and cut_scan unless it takes the scan already under the drawing.
  */
 export function refusedWith(
@@ -97,6 +102,9 @@ export function refusedWith(
     if (args.saveSvg === true) {
       return "with saveSvg, the user chooses where to save the drawing: call it on its own, or without saveSvg";
     }
+  }
+  if (name === "export_svg" && args.save === true) {
+    return "with save, the user chooses where to save it: call it on its own, or without save";
   }
   if (name === "make_depth_map" && args.method === "picture-model") {
     return "with the picture model, the depth map comes after the call, as a job of pictures: call it on its own, or with method local";

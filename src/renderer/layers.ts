@@ -24,6 +24,7 @@ import {
   Trash2,
   Type,
 } from "lucide";
+import { layerCopyEdit } from "../shared/document/copies.ts";
 import {
   deleteLayerEdit,
   mergeLayerEdit,
@@ -61,15 +62,10 @@ import {
   PROCESSES,
   type Process,
 } from "../shared/document/model.ts";
-import {
-  apply,
-  type LayerPatch,
-  type Operation,
-} from "../shared/document/operations.ts";
+import type { LayerPatch } from "../shared/document/operations.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
-import { copiesEdit, copyOf } from "./tools/edit.ts";
 import type { Edit } from "./tools/shapes.ts";
 
 /** An icon of Lucide as inline SVG, for markup that the page makes after its start. */
@@ -532,38 +528,7 @@ export function duplicateLayerEdit(
   id: Id,
   text: Text,
 ): { edit: Edit; layer: Id } | null {
-  const layer = layerOrNull(document, id);
-  if (!layer) {
-    return null;
-  }
-  const copy = newId(document, "layer");
-  const added: Operation = {
-    type: "add-layer",
-    layer: {
-      ...layer,
-      id: copy,
-      name: text("layers.copyOf", { name: layer.name }),
-      locked: false,
-      objects: [],
-    },
-    index: document.layers.indexOf(layer) + 1,
-  };
-  const working = apply(document, added).document;
-  const copies = copiesEdit(
-    working,
-    copyOf(working, layer.objects),
-    0,
-    0,
-    "Copy",
-    copy,
-  );
-  return {
-    edit: {
-      label: `Duplicate ${layer.name}`,
-      operations: [added, ...(copies?.edit.operations ?? [])],
-    },
-    layer: copy,
-  };
+  return layerCopyEdit(document, id, (name) => text("layers.copyOf", { name }));
 }
 
 /**

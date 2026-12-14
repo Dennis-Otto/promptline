@@ -65,8 +65,16 @@ export interface McpOptions {
   readonly modules?: Workspace["modules"];
   /** What the canvas shows of the bed, the toggles of the status bar, which set_bed_photo turns. */
   readonly bedView?: Workspace["bedView"];
-  /** Saving objects as an SVG file where the user chooses, for vectorize_picture. */
+  /** Keeping the user's own machines, for save_machine. */
+  readonly keepMachines?: Workspace["keepMachines"];
+  /** The view of the window, for get_view, set_view and select_objects. */
+  readonly view?: Workspace["view"];
+  /** Saving the project as the menu File does, for save_project. */
+  readonly saveProject?: Workspace["saveProject"];
+  /** Saving objects as an SVG file where the user chooses, for vectorize_picture and export_svg. */
   readonly saveSvg?: Workspace["saveSvg"];
+  /** A file that the agent exported, which the chat offers to download, for export_file. */
+  readonly offerFile?: Workspace["offerFile"];
   /** Opening a plate in xTool Studio, for open_in_xtool. */
   readonly openInXtool?: Workspace["openInXtool"];
   readonly shownPlate?: Workspace["shownPlate"];
@@ -78,6 +86,8 @@ export interface McpOptions {
   readonly offerGuide?: Workspace["offerGuide"];
   /** The 3D model offered in the chat to turn, for offer_3d_view. */
   readonly offerModel?: Workspace["offerModel"];
+  /** The guides of the chat, for edit_assembly_guide. */
+  readonly guides?: Workspace["guides"];
   /** The user's X1, for capture_bed and align_camera. */
   readonly laser?: Workspace["laser"];
   /** SolidCraft, which builds the design in 3D, for build_in_solidcraft and show_3d. */
@@ -276,10 +286,15 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       rates: options.rates,
       machines: options.machines,
       modules: options.modules,
+      keepMachines: options.keepMachines,
+      view: options.view,
+      saveProject: options.saveProject,
       bedView: options.bedView,
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
       offerModel: options.offerModel,
+      guides: options.guides,
+      offerFile: options.offerFile,
       openInXtool: options.openInXtool,
       shownPlate: options.shownPlate,
       showPlate: options.showPlate,

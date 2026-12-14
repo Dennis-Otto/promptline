@@ -3,6 +3,8 @@
  * selection, the arrow keys nudge it and Delete removes it, each as one step of the
  * history. As plain functions, so that the tests run them without a canvas.
  */
+
+import { stillThere } from "../../shared/document/copies.ts";
 import type {
   Document,
   DrawObject,
@@ -11,6 +13,8 @@ import type {
 } from "../../shared/document/model.ts";
 import { materialTestOf } from "../../shared/document/test-grid.ts";
 import type { Box, Edit } from "./shapes.ts";
+
+export { stillThere };
 
 /** The bounds of SVG path data in mm, left, top, right and bottom, as CanvasKit measures them. */
 export type PathBounds = (
@@ -189,11 +193,6 @@ export function select(
   return selection.includes(hit)
     ? selection.filter((id) => id !== hit)
     : [...selection, hit];
-}
-
-/** The selection without the objects that the document no longer has. */
-export function stillThere(document: Document, selection: readonly Id[]): Id[] {
-  return selection.filter((id) => document.objects[id] !== undefined);
 }
 
 function named(document: Document, ids: readonly Id[]): string {
