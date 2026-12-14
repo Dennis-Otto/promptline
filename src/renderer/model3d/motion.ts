@@ -16,6 +16,18 @@ export type Pose = Readonly<Record<string, number>>;
 /** How far the parts go apart at most, at the end of the slider, as a share of half the longest side of the model. */
 export const APART = APART_REACH;
 
+/** How long the parts take to come together once they were assembled, in ms. */
+export const FLY_IN_MS = 1200;
+
+/**
+ * How far apart the parts stand while they come together once assembled, as the share
+ * of the slider: 1 at first, 0 once together, slowing as they meet.
+ */
+export function flyInApart(elapsed: number, ms = FLY_IN_MS): number {
+  const left = 1 - clamp(elapsed / ms, 0, 1);
+  return left * left * left;
+}
+
 /** How deep the parts glued on each other may chain before the view gives up, as a ring would. */
 const DEPTH = 64;
 

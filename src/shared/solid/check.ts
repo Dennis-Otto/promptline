@@ -28,15 +28,7 @@ import {
 import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
-import {
-  FIT_LENGTH,
-  FIT_SHARE,
-  fitsWrong,
-  holeFits,
-  partFits,
-  pinLoose,
-  pinTight,
-} from "./fit.ts";
+import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits, pinFits } from "./fit.ts";
 import { backArea, faceObjects, frontArea, looseMarks } from "./marks.ts";
 import { moveProblems } from "./moves.ts";
 import type { SolidPart } from "./parts.ts";
@@ -583,7 +575,7 @@ export function checkBuild(
       ...turned,
       ...oddSides(unnamed),
       ...uprightProblems(document, planned, assembled),
-      ...fitProblems(planned, thickness, assembled),
+      ...fitProblems(planned, thickness, assembled, document),
       ...(assembled
         ? moveProblems(planned, thickness, document.assembly?.joints ?? {})
         : []),
@@ -680,13 +672,15 @@ export function fitProblems(
   planned: readonly ChosenPart[],
   thickness: number,
   assembled: boolean,
+  document?: Document,
 ): BuildProblem[] {
   if (!assembled || planned.length < 2) {
     return [];
   }
-  const pins = holeFits(planned, thickness).flatMap((fit): BuildProblem[] => {
+  const fitted = pinFits(planned, thickness, document);
+  const pins = fitted.flatMap(({ fit, tight, loose }): BuildProblem[] => {
     const names = { part: fit.part.name, pin: fit.pin.name };
-    return pinTight(fit)
+    return tight
       ? [
           {
             kind: "pin-tight",
@@ -694,7 +688,7 @@ export function fitProblems(
             length: Math.round(fit.reach * 10) / 10,
           },
         ]
-      : pinLoose(fit)
+      : loose
         ? [{ kind: "pin-loose", ...names, share: Math.round(fit.filled * 100) }]
         : [];
   });

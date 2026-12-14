@@ -4890,12 +4890,20 @@ describe("the project of the app", () => {
     );
     assert.equal(await call("chat-download", { file: moved }), "cancelled");
     assert.equal(await call("chat-download", { file: guide }), "cancelled");
-    // The pictures of the tools go into the app's data too.
+    // The pictures of the tools go into the app's data too, and so do the files that
+    // the agent exports for the user, which a start of the app still reads.
     const kept = fake.served[0]?.keep?.(new Uint8Array([1]), "image/png");
     assert.equal(
       path.relative(chatFiles, path.dirname(path.dirname(kept as string))),
       "tool-pictures",
     );
+    const exported =
+      (await fake.served[0]?.offerFile?.(new Uint8Array([3]), "Box.svg")) ?? "";
+    assert.equal(
+      path.relative(chatFiles, path.dirname(path.dirname(exported))),
+      "exports",
+    );
+    assert.equal(await call("chat-download", { file: exported }), "cancelled");
   });
 
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
@@ -6873,6 +6881,9 @@ describe("the pictures of the chat in the app", () => {
         files: string[];
       };
       const file = made.files[0] as string;
+      // The request lies with the files of the chat, which a start of the app keeps.
+      assert.equal(path.basename(path.dirname(path.dirname(file))), "pictures");
+      assert.match(path.basename(path.dirname(file)), /^promptline-pictures-/);
       const steps = () => history.steps.map((step) => step.label);
       const style = () => history.document.styleReference;
       // Another picture of the chat makes it, as one step of the user.
@@ -6932,7 +6943,7 @@ describe("the pictures of the chat in the app", () => {
     }
   });
 
-  it("makes a picture sharp by the inspector's button, the window making it with the model it downloads", async () => {
+  it("gives the window's worker the model that makes pictures sharp, and keeps a picture at 500 PPI by the inspector's button", async () => {
     const models = mkdtempSync(path.join(tmpdir(), "promptline-upscale-"));
     const { fake, history, handle, folder } = await started(
       {
@@ -6951,54 +6962,12 @@ describe("the pictures of the chat in the app", () => {
       type Asked = [string, { id: number; request: Record<string, unknown> }];
       const asked = () =>
         fake.sent.filter(([channel]) => channel === "geometry") as Asked[];
-      const answer = (made: boolean) => {
-        const last = asked().at(-1)?.[1];
-        assert.ok(last);
-        fake.ipcListeners.get("geometry-answer")?.(
-          ...([
-            { sender: window.webContents },
-            last.id,
-            made && {
-              label: "Make Muster sharper",
-              operations: [
-                {
-                  type: "update-object",
-                  id: "photo",
-                  patch: { src: PNG_URL },
-                },
-              ],
-            },
-          ] as never[]),
-        );
-      };
-      const making = handle("upscale-picture", { id: "photo", factor: 2.4 });
-      await until(() => asked().length === 1);
-      assert.deepEqual(asked()[0]?.[1].request, {
-        kind: "upscale",
-        ids: ["photo"],
-        factor: 2,
-        method: "model",
-      });
-      answer(true);
-      assert.deepEqual(await making, {
-        id: "photo",
-        factor: 2,
-        method: "model",
-      });
-      assert.equal(history.steps.at(-1)?.label, "Make Muster sharper");
-      assert.equal(history.steps.at(-1)?.author.kind, "user");
-      // The worker gets the model, downloaded once.
+      // The worker gets the model, downloaded once, which upscale_picture and the
+      // keeper of 500 PPI run in the window; the inspector makes no picture larger
+      // by itself any more.
       const bytes = (await handle("upscale-model")) as Uint8Array;
       assert.equal(new TextDecoder().decode(bytes), "file");
-      // As much as its size needs, where no factor or a wrong one is asked; nothing
-      // where the window made nothing, or no picture is named.
-      const again = handle("upscale-picture", { id: "photo", factor: 9 });
-      await until(() => asked().length === 2);
-      assert.equal(asked()[1]?.[1].request.factor, 4);
-      answer(false);
-      assert.equal(await again, null);
-      assert.equal(await handle("upscale-picture", { id: 3 }), null);
-      assert.equal(await handle("upscale-picture", undefined), null);
+      assert.equal(fake.handlers.has("upscale-picture"), false);
       // Kept at 500 pixels per inch from now on by the button beside its pixels per
       // inch: one step of the user, and the window brings it there a moment after;
       // here it can't, and the picture stays as it is.
@@ -7010,7 +6979,11 @@ describe("the pictures of the chat in the app", () => {
       await until(() =>
         asked().some(([, each]) => each.request.kind === "ppi"),
       );
-      answer(false);
+      const last = asked().at(-1)?.[1];
+      assert.ok(last);
+      fake.ipcListeners.get("geometry-answer")?.(
+        ...([{ sender: window.webContents }, last.id, false] as never[]),
+      );
     } finally {
       rmSync(folder, { recursive: true, force: true });
       rmSync(models, { recursive: true, force: true });

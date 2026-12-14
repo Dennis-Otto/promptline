@@ -32,6 +32,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
+import { generatorSteps } from "./e2e-generators.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
@@ -380,7 +381,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -5772,6 +5773,8 @@ The folder holds: ${JSON.stringify(saved)}`,
   await roundTraceSteps(page, app);
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
+  await largePictureSteps(page);
+  await largePathSteps(page);
   await reviewSteps(page);
   await thinWebSteps(page);
   await printCutSteps(page, app);
@@ -5798,6 +5801,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await gifTempoSteps(page, app);
   await model3dSteps(page, app);
   await incrementalSolidcraftSteps(page, app);
+  await generatorSteps(page, app, { expect, mcpClient, callTool, recordMenus });
   await sketchSteps(page, app);
   await depthSteps(page, app);
   await upscaleSteps(page, app);
@@ -8275,8 +8279,10 @@ async function stallSteps(page, app) {
 /**
  * Cut around print where the material lies, the way the user and the chat go: on a
  * photo of the X1's bed, whose red print is the material's own, so a part over it lies
- * on the material, cut_scan draws a line around each printed shape, and the button of
- * the X1's sheet does the same; on the O1's board that xTool Studio scanned, the
+ * on the material, cut_scan draws a line around each printed shape, print at the edge
+ * of the board too, and the button of the X1's sheet does the same; told of white
+ * print and burns, by light and burns or the two boxes under the button, both cut
+ * around the white square and leave the black print; on the O1's board that xTool Studio scanned, the
  * button of the O1's sheet fetches the scan and cuts in one step, and cut_scan from o1
  * too. The O1 and the X1 answer by stand-ins: the folder of xTool Studio's scans and
  * the X1's status. Undo takes all of it back.
@@ -8324,8 +8330,9 @@ async function printCutSteps(page, app) {
   try {
     // A photo of the overview camera, 200 × 150 mm at 4 pixels per mm: the honeycomb,
     // dark cells of 5 mm in light walls of 1 mm, and on it a board of poplar from 20,
-    // 20, 160 × 110 mm, printed with a black square of 20 mm at 50, 50 and a red bar
-    // of 30 × 10 mm at 100, 50.
+    // 20, 160 × 110 mm, printed with a black square of 20 mm at 50, 50, a red bar of
+    // 30 × 10 mm at 100, 50, black print over its left edge at 20, 85 and a white
+    // square of 15 mm at 130, 90.
     const photoSrc = await page.evaluate(() => {
       const canvas = document.createElement("canvas");
       canvas.width = 800;
@@ -8344,6 +8351,8 @@ async function printCutSteps(page, app) {
       fill("rgb(200,172,128)", 20, 20, 160, 110);
       fill("rgb(25,22,20)", 50, 50, 20, 20);
       fill("rgb(200,40,40)", 100, 50, 30, 10);
+      fill("rgb(25,22,20)", 20, 85, 12, 15);
+      fill("rgb(246,246,243)", 130, 90, 15, 15);
       return canvas.toDataURL("image/png");
     });
     await page.evaluate(
@@ -8392,11 +8401,20 @@ async function printCutSteps(page, app) {
       off.length === 0,
       `A part over the red print lies off the material: ${JSON.stringify(off)}.`,
     );
-    // The chat: cut_scan takes the X1's photo under the drawing unless told.
+    // The chat: cut_scan takes the X1's photo under the drawing unless told, the print
+    // at the edge too, the white square taken for a magnet.
     const cut = await call("cut_scan");
     expect(
-      cut.lines?.length === 2 && (await groups()).includes("Photo cut 1"),
+      cut.lines?.length === 3 && (await groups()).includes("Photo cut 1"),
       `cut_scan on the X1's photo drew ${JSON.stringify(cut)}.`,
+    );
+    await call("undo");
+    // Told that white print is print and black marks are burns: the red bar and the
+    // white square.
+    const told = await call("cut_scan", { light: true, burns: true });
+    expect(
+      told.lines?.length === 2,
+      `cut_scan with light and burns drew ${JSON.stringify(told)}.`,
     );
     await call("undo");
     // The window: with an X1 paired, its sheet cuts on the photo under the drawing.
@@ -8417,27 +8435,35 @@ async function printCutSteps(page, app) {
       '#laser-sheet [data-laser="cut-print"]:not([disabled])',
       { timeout: 15_000 },
     );
-    await page.click('#laser-sheet [data-laser="cut-print"]');
-    const drawn = german
-      ? "2 Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett"
-      : "2 cut line(s) around the print, on the layer that cuts. Leave the material on the bed";
-    await page
-      .waitForFunction(
-        (drawn) =>
-          document
-            .querySelector('#laser-sheet [role="status"]')
-            ?.textContent.includes(drawn),
-        drawn,
-        { timeout: 30_000 },
-      )
-      .catch(() => {});
-    const said = await status();
-    expect(
-      said.includes(drawn) &&
-        (await groups()).includes(german ? "Foto-Schnitt 1" : "Photo cut 1"),
-      `The X1's button to cut around the print said "${said}".`,
-    );
-    await page.evaluate(() => window.app.undo());
+    const drawnLines = (count) =>
+      german
+        ? `${count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass das Material so auf dem Bett`
+        : `${count} cut line(s) around the print, on the layer that cuts. Leave the material on the bed`;
+    const cutPrint = async (count) => {
+      await page.click('#laser-sheet [data-laser="cut-print"]');
+      await page
+        .waitForFunction(
+          (drawn) =>
+            document
+              .querySelector('#laser-sheet [role="status"]')
+              ?.textContent.includes(drawn),
+          drawnLines(count),
+          { timeout: 30_000 },
+        )
+        .catch(() => {});
+      const said = await status();
+      expect(
+        said.includes(drawnLines(count)) &&
+          (await groups()).includes(german ? "Foto-Schnitt 1" : "Photo cut 1"),
+        `The X1's button to cut around the print said "${said}", not ${count} lines.`,
+      );
+      await page.evaluate(() => window.app.undo());
+    };
+    await cutPrint(3);
+    // The two boxes under the button, for white print and burns.
+    await page.check('#laser-sheet input[name="printLight"]');
+    await page.check('#laser-sheet input[name="printBurns"]');
+    await cutPrint(2);
     await page.click('#laser-sheet [data-laser="close"]');
     await laserStatus(unpaired);
 
@@ -12116,6 +12142,287 @@ async function contourHolesSteps(page, app) {
 }
 
 /**
+ * A picture of 300 × 300 mm at 500 PPI, 5906² pixels, placed on the drawing: a worker
+ * decodes it off the page, the canvas shows its box faintly meanwhile and then the
+ * picture, and the window never stands still for long. Then two dozen pictures, more
+ * than the window kept decoded before by their number: render_preview decodes each
+ * once, so the previews after the first come quickly.
+ */
+async function largePictureSteps(page) {
+  // Black on the left half, white on the right, as a JPEG, as a generated picture comes.
+  const src = await page.evaluate(async () => {
+    const side = 5906;
+    const paper = new OffscreenCanvas(side, side);
+    const pen = paper.getContext("2d");
+    pen.fillStyle = "#ffffff";
+    pen.fillRect(0, 0, side, side);
+    pen.fillStyle = "#000000";
+    pen.fillRect(0, 0, side / 2, side);
+    const blob = await paper.convertToBlob({
+      type: "image/jpeg",
+      quality: 0.92,
+    });
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+  });
+  await page.evaluate(() => {
+    globalThis.e2eLong = [];
+    globalThis.e2eLongTasks = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        globalThis.e2eLong.push(Math.round(entry.duration));
+      }
+    });
+    globalThis.e2eLongTasks.observe({ type: "longtask" });
+  });
+  const image = (id, x, y, size, source) => ({
+    id,
+    kind: "image",
+    name: id,
+    transform: [1, 0, 0, 1, x, y],
+    style: { fill: null, stroke: null, strokeWidth: 0 },
+    process: "engrave-raster",
+    width: size,
+    height: size,
+    src: source,
+  });
+  const place = (label, objects) =>
+    page.evaluate(
+      async ({ label, objects }) => {
+        const shown = await window.app.document();
+        const layer =
+          shown.layers.find((each) => each.visible && !each.locked) ??
+          shown.layers[0];
+        return window.app.edit(
+          label,
+          objects.map((object, index) => ({
+            type: "add-object",
+            layer: layer.id,
+            index,
+            object,
+          })),
+        );
+      },
+      { label, objects },
+    );
+  const refused = await place("Place a large picture", [
+    image("e2e-large", 20, 20, 100, src),
+  ]);
+  expect(!refused, `Placing the large picture was refused: ${refused}`);
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.decoding === "1",
+    null,
+    { timeout: 10_000 },
+  );
+  await page.waitForFunction(
+    () => document.querySelector("#canvas").dataset.decoding === "0",
+    null,
+    { timeout: 30_000 },
+  );
+  const stall = await page.evaluate(() => {
+    globalThis.e2eLongTasks.disconnect();
+    return Math.max(0, ...globalThis.e2eLong);
+  });
+  // Its left half black and its right half white on the canvas now.
+  const box = await page.locator("#canvas").boundingBox();
+  const points = await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    const frame = canvas.getBoundingClientRect();
+    const [scale, offsetX, offsetY] = canvas.dataset.view
+      .split(",")
+      .map(Number);
+    return [
+      [45, 70],
+      [95, 70],
+    ].map(([x, y]) => [
+      (offsetX + x * scale) / frame.width,
+      (offsetY + y * scale) / frame.height,
+    ]);
+  });
+  const png = (await page.screenshot({ clip: box })).toString("base64");
+  const [left, right] = (await coloursAt(page, png, points)).map(
+    ([r, g, b]) => (r + g + b) / 3,
+  );
+  expect(
+    left < 60 && right > 200,
+    `The large picture shows ${left} and ${right} on the canvas, after the window stood still for ${stall} ms at most.`,
+  );
+  console.log(
+    `A picture of 5906² pixels stalled the window ${stall} ms at most.`,
+  );
+  await page.evaluate(() => window.app.undo());
+  // Two dozen pictures of their own, more than sixteen.
+  const client = await mcpClient(page, "e2e-pictures-many");
+  if (!client) {
+    return;
+  }
+  try {
+    const sources = await page.evaluate(async () => {
+      const made = [];
+      for (let at = 0; at < 24; at += 1) {
+        const paper = new OffscreenCanvas(512, 512);
+        const pen = paper.getContext("2d");
+        pen.fillStyle = `hsl(${at * 15} 60% 50%)`;
+        pen.fillRect(0, 0, 512, 512);
+        const blob = await paper.convertToBlob({ type: "image/png" });
+        made.push(
+          await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.readAsDataURL(blob);
+          }),
+        );
+      }
+      return made;
+    });
+    const many = await place(
+      "Place two dozen pictures",
+      sources.map((source, at) =>
+        image(
+          `e2e-many-${at}`,
+          10 + (at % 6) * 30,
+          10 + Math.floor(at / 6) * 30,
+          25,
+          source,
+        ),
+      ),
+    );
+    expect(!many, `Placing two dozen pictures was refused: ${many}`);
+    const times = [];
+    for (let again = 0; again < 3; again += 1) {
+      const started = performance.now();
+      const preview = await client.callTool({
+        name: "render_preview",
+        arguments: {},
+      });
+      times.push(Math.round(performance.now() - started));
+      expect(
+        !preview.isError &&
+          preview.content.some((each) => each.type === "image"),
+        `render_preview of two dozen pictures answered ${JSON.stringify(preview).slice(0, 300)}`,
+      );
+    }
+    console.log(
+      `render_preview of two dozen pictures took ${times.join(", ")} ms.`,
+    );
+    await page.evaluate(() => window.app.undo());
+  } finally {
+    await client.close();
+  }
+}
+
+/**
+ * A very large combined path, as combine_shapes makes of a traced picture: 3000 rings
+ * of curves in one path. Selected, the inspector counts how many more fit in a worker,
+ * so that the window answers at once rather than standing still for seconds, as it
+ * did; Place lays the copies that the worker counted as one step.
+ */
+async function largePathSteps(page) {
+  const rings = 3000;
+  const refused = await page.evaluate(async (rings) => {
+    const parts = [];
+    const columns = Math.ceil(Math.sqrt(rings * 1.5));
+    for (let at = 0; at < rings; at += 1) {
+      const cx = 10 + (at % columns) * (110 / columns);
+      const cy = 10 + Math.floor(at / columns) * (110 / columns);
+      const r = 40 / columns;
+      const k = r * 0.5523;
+      parts.push(
+        `M${cx + r} ${cy} C${cx + r} ${cy + k} ${cx + k} ${cy + r} ${cx} ${cy + r} C${cx - k} ${cy + r} ${cx - r} ${cy + k} ${cx - r} ${cy} C${cx - r} ${cy - k} ${cx - k} ${cy - r} ${cx} ${cy - r} C${cx + k} ${cy - r} ${cx + r} ${cy - k} ${cx + r} ${cy} Z`,
+      );
+    }
+    const shown = await window.app.document();
+    const layer =
+      shown.layers.find((each) => each.visible && !each.locked) ??
+      shown.layers[0];
+    return window.app.edit("Add a large combined path", [
+      {
+        type: "add-object",
+        layer: layer.id,
+        index: 0,
+        object: {
+          id: "e2e-large-path",
+          kind: "path",
+          name: "Combined rings",
+          transform: [1, 0, 0, 1, 0, 0],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+          d: parts.join(" "),
+        },
+      },
+    ]);
+  }, rings);
+  expect(!refused, `Adding the large path was refused: ${refused}`);
+  await page.click('[data-panel="layers"]');
+  await page.evaluate(() => {
+    globalThis.e2eLong = [];
+    globalThis.e2eLongTasks = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        globalThis.e2eLong.push(Math.round(entry.duration));
+      }
+    });
+    globalThis.e2eLongTasks.observe({ type: "longtask" });
+  });
+  const started = Date.now();
+  await page.click('#layers .node[data-object="e2e-large-path"]');
+  await page.click('[data-panel="inspector"]');
+  await page.waitForSelector(
+    '#panel-inspector [data-act="fits:place"]:not([disabled])',
+    { timeout: 60_000 },
+  );
+  const counted = Date.now() - started;
+  const stall = await page.evaluate(() => {
+    globalThis.e2eLongTasks.disconnect();
+    return Math.max(0, ...globalThis.e2eLong);
+  });
+  const words = await page.textContent("#panel-inspector .fits-count");
+  const count = Number(/^(\d+)× more fit$/.exec(words)?.[1]);
+  expect(count > 0, `For the large path the inspector says "${words}".`);
+  expect(
+    stall < 1000,
+    `Selecting a path of ${rings} rings stood the window still for ${stall} ms.`,
+  );
+  console.log(
+    `Selecting a path of ${rings} rings stood the window still ${stall} ms at most; the count took ${counted} ms.`,
+  );
+  const before = Number(
+    await page.evaluate(
+      () => document.querySelector("#canvas").dataset.objects,
+    ),
+  );
+  await page.click('#panel-inspector [data-act="fits:place"]');
+  await page.waitForFunction(
+    (n) => Number(document.querySelector("#canvas").dataset.objects) === n,
+    before + count,
+    { timeout: 10_000 },
+  );
+  await page.evaluate(() => window.app.undo());
+  await page.evaluate(() => window.app.undo());
+  await page.waitForFunction(
+    () =>
+      window.app
+        .document()
+        .then((shown) => shown.objects["e2e-large-path"] === undefined),
+    null,
+    { timeout: 10_000 },
+  );
+  await page.keyboard.press("Escape");
+  // The check of the machine, in its worker, ends its round of the large path before
+  // the next steps count on its answers.
+  const settling = Date.now();
+  await page.waitForFunction(
+    () => document.querySelector("#check")?.dataset.checking === undefined,
+    null,
+    { timeout: 120_000 },
+  );
+  console.log(
+    `The check of the machine answered ${Date.now() - settling} ms after the large path went.`,
+  );
+}
+
+/**
  * A texture for a part, as a user asks the chat for one: generate_pictures draws the
  * part, a plate with a round hole, framed with a margin, as the picture to start from,
  * which a stand-in for the picture model answers with a texture; put_picture_on_part
@@ -12211,6 +12518,53 @@ async function pictureOnPartSteps(page, app) {
         ),
       "add_picture placed a picture drawn for a part.",
     );
+    // Nor does the agent put it on the part before the user chose it (K4), nor with
+    // words that the user didn't write; the new picture lies with the files of the
+    // chat in the app's data, which a restart keeps.
+    const textOf = (answer) =>
+      answer.content.find((each) => each.type === "text")?.text ?? "";
+    const early = await client.callTool({
+      name: "put_picture_on_part",
+      arguments: { picture: files[0], part: "Plate" },
+    });
+    const invented = await client.callTool({
+      name: "put_picture_on_part",
+      arguments: { picture: files[0], part: "Plate", said: "take the steel" },
+    });
+    const userData = await app.evaluate(({ app }) => app.getPath("userData"));
+    const kept = path
+      .relative(path.join(userData, "chat-files", "pictures"), files[0])
+      .split(path.sep);
+    expect(
+      early.isError &&
+        /hasn't chosen this picture/.test(textOf(early)) &&
+        invented.isError &&
+        /didn't write "take the steel"/.test(textOf(invented)) &&
+        kept.length === 2 &&
+        kept[0].startsWith("promptline-pictures-"),
+      `put_picture_on_part before the choice answered ${textOf(early)} and ${textOf(invented)}, the picture lies at ${files[0]}.`,
+    );
+    // The user takes it with Use This One, which the agent hears at once.
+    const restore = await useEchoAgent(page, folder);
+    try {
+      await page.click('[data-panel="chat"]');
+      await page.waitForFunction(
+        (file) =>
+          [...document.querySelectorAll("#messages .slideshow").values()]
+            .at(-1)
+            ?.querySelector(".slide-files [data-path]")?.dataset.path === file,
+        files[0],
+        { timeout: 10_000 },
+      );
+      await page
+        .locator("#messages .slideshow")
+        .last()
+        .locator('[data-pick="choose"]')
+        .click();
+      await agentSays(page, "The user chose the new picture of the slideshow");
+    } finally {
+      await page.evaluate((was) => window.app.setSettings(was), restore);
+    }
     const put = await callTool(client, "put_picture_on_part", {
       picture: files[0],
       part: "Plate",
@@ -12305,6 +12659,27 @@ async function pictureOnPartSteps(page, app) {
       put.id,
     );
     expect(!undone, "Undo left the picture on the plate.");
+    // The plate exported as an SVG for the user: a card of the chat with Download,
+    // its file with the files of the chat in the app's data, which a restart keeps.
+    const svgExport = await callTool(client, "export_file", {
+      format: "svg",
+      ids: ["Plate"],
+      name: "Platte",
+    });
+    const exportedAt = path
+      .relative(path.join(userData, "chat-files", "exports"), svgExport.file)
+      .split(path.sep);
+    const card = page.locator("#messages .message.download").last();
+    await card.waitFor({ timeout: 10_000 });
+    const cardName = await card.locator(".download-name").textContent();
+    expect(
+      exportedAt.length === 2 &&
+        exportedAt[0].startsWith("promptline-export-") &&
+        exportedAt[1] === "Platte.svg" &&
+        readFileSync(svgExport.file, "utf8").includes("<svg") &&
+        cardName === "Platte.svg",
+      `export_file answered ${JSON.stringify(svgExport)}, and the card names ${cardName}.`,
+    );
   } finally {
     await client.close();
     await app.evaluate((_electron, was) => {
@@ -12602,16 +12977,22 @@ async function phoneSteps(page, app) {
       null,
       { timeout: 10_000 },
     );
-    // The photo shows in the chat of the phone, small, and whole on a tap.
+    // The photo shows in the chat of the phone, small, and whole on a tap; a picture
+    // chosen earlier in the chat comes with its message too, before this one.
     await phone.waitForFunction(
       () => {
-        const small = document.querySelector("#messages .sent-pictures img");
+        const small = [
+          ...document.querySelectorAll("#messages .sent-pictures img"),
+        ].at(-1);
         return small?.complete && small.naturalWidth > 0;
       },
       null,
       { timeout: 10_000 },
     );
-    await phone.click("#messages .sent-pictures [data-picture]");
+    await phone
+      .locator("#messages .message.user", { hasText: "From the sofa" })
+      .locator(".sent-pictures [data-picture]")
+      .click();
     await phone.waitForFunction(
       () => {
         const whole = document.querySelector("#viewer[open] .viewer-picture");
@@ -15352,13 +15733,17 @@ async function sizesSteps(page, app) {
     null,
     { timeout: 10_000 },
   );
+  // The cards of the guides, not that of a file exported earlier in the chat.
   const dated = await page.evaluate(() =>
-    [...document.querySelectorAll("#messages > .message.download")].map(
-      (card) => ({
+    [...document.querySelectorAll("#messages > .message.download")]
+      .filter(
+        (card) =>
+          card.querySelector(".download-name")?.textContent === "Kugel.pdf",
+      )
+      .map((card) => ({
         made: Number(card.dataset.made),
         size: card.querySelector(".download-size")?.textContent,
-      }),
-    ),
+      })),
   );
   expect(
     dated.length >= 2 &&
@@ -16802,7 +17187,12 @@ async function chatPictureSteps(page, app) {
     }
     try {
       // The phone shows them small and numbered; a tap shows one whole, the
-      // others a step away.
+      // others a step away. The answer of the stand-in agent below them repeats the
+      // chat so far, as long as that is: the user scrolls up to them, which loads them.
+      await phone
+        .locator("#messages .slides")
+        .last()
+        .scrollIntoViewIfNeeded({ timeout: 10_000 });
       await phone.waitForFunction(
         () => {
           const shows = document.querySelectorAll("#messages .slides");

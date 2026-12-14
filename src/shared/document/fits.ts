@@ -14,7 +14,13 @@
 import type { BoxOf } from "./align.ts";
 import type { Bed } from "./bed.ts";
 import { latticeSpots } from "./lattice.ts";
-import { type Document, type DrawObject, IDENTITY, type Id } from "./model.ts";
+import {
+  type Document,
+  type DrawObject,
+  IDENTITY,
+  type Id,
+  type Matrix,
+} from "./model.ts";
 import { NEST_GAP, NEST_MARGIN } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
 import type { Point } from "./path-data.ts";
@@ -49,6 +55,8 @@ export interface Fits {
   readonly operations: Operation[];
   /** The ids of the copies, which the step adds. */
   readonly ids: Id[];
+  /** Where each copy lies, the transform that it is laid by, as fitsAt places them again. */
+  readonly matrices: readonly Matrix[];
 }
 
 /** How the copies are laid: the gap between them, whether they turn, the margin and the zone. */
@@ -118,20 +126,66 @@ function firstNumber(document: Document, ids: readonly Id[]): number {
   return most + 1;
 }
 
+/** What the step of a count is called, by the part: its one object, or how many. */
+function nameOf(document: Document, members: readonly Id[]): string {
+  return members.length === 1
+    ? (document.objects[members[0] as Id] as DrawObject).name
+    : `${members.length} objects`;
+}
+
 /**
- * The count of the copies of a part, the objects named as one, that fit onto the free
- * material, copy by copy: each copy laid comes as the count so far, with the step that
- * places the copies laid, so that the window can show it and stay responsive; the
- * count comes at the end. Null for a part without a size. Before the first copy, a
- * count of 0 comes after each object that keeps its room and each way the part may
- * lie, so that a window spreads the setting up over its frames too.
+ * The count of the copies of a part laid by these transforms, as a worker that counts
+ * off the page gives them: the same step that fitSteps gives, made on the page.
  */
-export function* fitSteps(
+export function fitsAt(
+  document: Document,
+  ids: readonly Id[],
+  matrices: readonly Matrix[],
+  capped: boolean,
+): Fits {
+  const members = ids.filter((id) => document.objects[id]);
+  const made = copiesAt(
+    document,
+    members,
+    matrices,
+    firstNumber(document, members),
+  );
+  return {
+    count: matrices.length,
+    capped,
+    label: `Place ${matrices.length} more of ${nameOf(document, members)}`,
+    operations: made.operations,
+    ids: made.ids,
+    matrices,
+  };
+}
+
+/**
+ * A step of laying the copies: one of the setting up, a copy laid by its transform, or
+ * the copies laid anew from none, as rows lay more than one by one did.
+ */
+export type Laying =
+  | { readonly kind: "preparing" }
+  | { readonly kind: "laid"; readonly matrix: Matrix }
+  | { readonly kind: "again" };
+
+const PREPARING: Laying = { kind: "preparing" };
+const AGAIN: Laying = { kind: "again" };
+
+/**
+ * Where the copies of a part, the objects named as one, fit onto the free material,
+ * copy by copy, without the step that places them: what a worker counts off the page,
+ * which reads the document and never writes it. A step of the setting up comes after
+ * each object that keeps its room and each way the part may lie, so that a window
+ * spreads it over its frames too. At its end, whether it stopped at its most; null for
+ * a part without a size.
+ */
+export function* fitMatrices(
   document: Document,
   ids: readonly Id[],
   boxOf: BoxOf,
   options: FitOptions = {},
-): Generator<Fits, Fits | null> {
+): Generator<Laying, { readonly capped: boolean } | null> {
   const members = ids.filter((id) => document.objects[id]);
   const { lines, bounds } = shapeOf(document, members, boxOf);
   if (lines.length === 0) {
@@ -162,13 +216,6 @@ export function* fitSteps(
       : null);
   const sheet = sheetOf(document.artboard, cell, by, area);
   const taken = takenOf(sheet);
-  const preparing: Fits = {
-    count: 0,
-    capped: false,
-    label: "",
-    operations: [],
-    ids: [],
-  };
   // What lies on the artboard already keeps its room, the part among them: what the
   // machine makes, and the helpers that keep a place free (blocksNesting).
   for (const layer of document.layers) {
@@ -178,14 +225,14 @@ export function* fitSteps(
         : null;
       if (covered) {
         cover(sheet, taken, covered);
-        yield preparing;
+        yield PREPARING;
       }
     }
   }
   const ways: Way[] = [];
   for (const degrees of turnsOf(lines, options.turn ?? false)) {
     ways.push(wayOf(lines, degrees, cell, gap, by, bounds));
-    yield preparing;
+    yield PREPARING;
   }
   // The sheet before the copies, for the rows to try on.
   const free = copyTaken(taken);
@@ -198,36 +245,12 @@ export function* fitSteps(
     from[at] = spot.resume;
     return spot.fits ? { x: spot.x, y: spot.y } : null;
   };
-  const number = firstNumber(document, members);
-  const name =
-    members.length === 1
-      ? (document.objects[members[0] as Id] as DrawObject).name
-      : `${members.length} objects`;
-  // The copies laid so far, each added onto the document as it is laid.
-  let running = document;
-  const operations: Operation[] = [];
-  const copies: Id[] = [];
-  let count = 0;
-  const counted = (capped: boolean): Fits => ({
-    count,
-    capped,
-    label: `Place ${count} more of ${name}`,
-    operations: [...operations],
-    ids: [...copies],
+  /** A copy laid at x, y in a way. */
+  const laid = (way: Way, x: number, y: number): Laying => ({
+    kind: "laid",
+    matrix: laidTransform(sheet, way, x, y, IDENTITY),
   });
-  /** A copy laid at x, y in a way, added onto the document. */
-  const lay = (way: Way, x: number, y: number) => {
-    const made = copiesAt(
-      running,
-      members,
-      [laidTransform(sheet, way, x, y, IDENTITY)],
-      number + count,
-    );
-    operations.push(...made.operations);
-    copies.push(...made.ids);
-    running = applyAll(running, made.operations).document;
-    count += 1;
-  };
+  let count = 0;
   while (count < limit) {
     // Of the ways, the one whose bottom lands highest, then the one furthest left.
     let best: { way: Way; x: number; y: number; bottom: number } | null = null;
@@ -248,22 +271,89 @@ export function* fitSteps(
     }
     const { way, x, y } = best as { way: Way; x: number; y: number };
     take(sheet, taken, way, x, y);
-    lay(way, x, y);
-    yield counted(false);
+    count += 1;
+    yield laid(way, x, y);
   }
   // Where rows lay more copies, the rows: laid again from the first copy.
   const rows =
     count < limit ? latticeSpots(sheet, free, ways.slice(0, 8), limit) : [];
   if (rows.length > count) {
-    [running, count] = [document, 0];
-    operations.length = 0;
-    copies.length = 0;
+    count = 0;
+    yield AGAIN;
     for (const spot of rows) {
-      lay(ways[spot.way] as Way, spot.x, spot.y);
+      count += 1;
+      yield laid(ways[spot.way] as Way, spot.x, spot.y);
+    }
+  }
+  return { capped: count === limit };
+}
+
+/**
+ * The count of the copies of a part, the objects named as one, that fit onto the free
+ * material, copy by copy: each copy laid comes as the count so far, with the step that
+ * places the copies laid, so that the window can show it and stay responsive; the
+ * count comes at the end. Null for a part without a size. Before the first copy, a
+ * count of 0 comes after each object that keeps its room and each way the part may
+ * lie, so that a window spreads the setting up over its frames too.
+ */
+export function* fitSteps(
+  document: Document,
+  ids: readonly Id[],
+  boxOf: BoxOf,
+  options: FitOptions = {},
+): Generator<Fits, Fits | null> {
+  const members = ids.filter((id) => document.objects[id]);
+  const laying = fitMatrices(document, members, boxOf, options);
+  const preparing: Fits = {
+    count: 0,
+    capped: false,
+    label: "",
+    operations: [],
+    ids: [],
+    matrices: [],
+  };
+  const number = firstNumber(document, members);
+  const name = nameOf(document, members);
+  // The copies laid so far, each added onto the document as it is laid.
+  let running = document;
+  const operations: Operation[] = [];
+  const copies: Id[] = [];
+  const matrices: Matrix[] = [];
+  const counted = (capped: boolean): Fits => ({
+    count: matrices.length,
+    capped,
+    label: `Place ${matrices.length} more of ${name}`,
+    operations: [...operations],
+    ids: [...copies],
+    matrices: [...matrices],
+  });
+  for (;;) {
+    const next = laying.next();
+    if (next.done) {
+      return next.value && counted(next.value.capped);
+    }
+    const step = next.value;
+    if (step.kind === "preparing") {
+      yield preparing;
+    } else if (step.kind === "again") {
+      running = document;
+      operations.length = 0;
+      copies.length = 0;
+      matrices.length = 0;
+    } else {
+      const made = copiesAt(
+        running,
+        members,
+        [step.matrix],
+        number + matrices.length,
+      );
+      operations.push(...made.operations);
+      copies.push(...made.ids);
+      matrices.push(step.matrix);
+      running = applyAll(running, made.operations).document;
       yield counted(false);
     }
   }
-  return counted(count === limit);
 }
 
 /** The count of fitSteps at once, without its steps between. */

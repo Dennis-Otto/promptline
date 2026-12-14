@@ -39,8 +39,6 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("depth-map", { id, method, invert }),
     depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
     upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
-    upscalePicture: (id: string, factor?: number): Promise<unknown> =>
-        ipcRenderer.invoke("upscale-picture", { id, factor }),
     picturePpi: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("picture-ppi", id),
     // An inlay that the page made, its inserts nested beside the main process.
@@ -373,7 +371,10 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("laser-cancel-mosaic"),
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
-        cutPrint: (): Promise<unknown> => ipcRenderer.invoke("laser-cut-print"),
+        cutPrint: (kinds?: {
+            light?: boolean;
+            burns?: boolean;
+        }): Promise<unknown> => ipcRenderer.invoke("laser-cut-print", kinds),
         // The main process asks the user first, as the head may move.
         measure: (points: unknown): Promise<unknown> =>
             ipcRenderer.invoke("laser-measure", points),

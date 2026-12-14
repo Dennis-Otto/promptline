@@ -286,7 +286,6 @@ import {
   type Updater,
 } from "./updates.ts";
 import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
-import { upscalePicture } from "./upscale-pictures.ts";
 import { pageWebp, readableFiles } from "./webp.ts";
 import {
   MIN_HEIGHT,
@@ -357,8 +356,9 @@ export interface AppPaths {
   /** The file of the names of the fonts of the system, for the next start; without it, each start reads them all. */
   fontCache?: string;
   /**
-   * The folder of the files that the chat makes for itself, the assembly guides and the
-   * pictures of the tools; without it, a temporary folder of this run.
+   * The folder of the files that the chat makes for itself, the assembly guides, the
+   * pictures of the tools, the files exported for the user, the views of the 3D model
+   * and the new pictures; without it, a temporary folder of this run.
    */
   chatFiles?: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
@@ -1293,8 +1293,9 @@ export function startApp(
     // A WebP that comes in as the PNG or the JPEG that the window makes of it, as the
     // document keeps those and nativeImage reads no WebP.
     const convertWebp = pageWebp(ipcMain, pageWindow);
-    // The guides and the pictures of the tools in the app's data, where they stay after
-    // a start; those of temporary folders of before are copied there when named.
+    // The guides, the pictures of the tools, the exports, the views and the new pictures
+    // in the app's data, where they stay after a start; those of temporary folders of
+    // before are copied there when named.
     const folders = chatFolders(
       paths.chatFiles ??
         mkdtempSync(path.join(tmpdir(), "promptline-chat-files-")),
@@ -1365,6 +1366,9 @@ export function startApp(
       },
       attached,
       convert: convertWebp,
+      // Each request in a folder of the app's data, as the user chooses of its
+      // pictures and places them later, after a start too.
+      folder: folders.pictures,
       // The new pictures go into the chat, which keeps each by its file, its key and a
       // small preview, for the slideshow of each window and of the phone.
       show: (pictures, job) => {
@@ -1634,7 +1638,7 @@ export function startApp(
       }
     });
     // The model that makes pictures sharp, downloaded at the first one, which the
-    // window runs in a worker of its own.
+    // window runs in a worker of its own, for upscale_picture and the keeper of 500 PPI.
     const upscaleModel = modelFolder
       ? new DepthModel(
           modelFolder,
@@ -1644,12 +1648,6 @@ export function startApp(
           UPSCALE_WORDS,
         )
       : undefined;
-    const upscaleHost = {
-      history,
-      geometry: askGeometry,
-      upscaleModel,
-      showDepth,
-    };
     // Generated pictures kept at 500 pixels per inch of their size: made again from the
     // picture that they came as after each step that changes it, in the background.
     const ppi = ppiKeeper({
@@ -1676,32 +1674,6 @@ export function startApp(
         }),
       );
       return true;
-    });
-    // A picture made larger and sharp by the button of the inspector, as one step of
-    // the user; null where none came, as the bar above the canvas shows.
-    ipcMain.handle("upscale-picture", async (_event, request: unknown) => {
-      const { id, factor } = (request ?? {}) as Record<string, unknown>;
-      if (typeof id !== "string") {
-        return null;
-      }
-      try {
-        return await upscalePicture(
-          upscaleHost,
-          {
-            id,
-            factor:
-              typeof factor === "number" && factor >= 2 && factor <= 4
-                ? Math.round(factor)
-                : undefined,
-          },
-          (label, operations) =>
-            changed(
-              history.commit({ label, author: { kind: "user" }, operations }),
-            ),
-        );
-      } catch {
-        return null;
-      }
     });
     // The bytes of that model for the worker; null where it isn't there.
     ipcMain.handle("upscale-model", async () => {
@@ -1840,7 +1812,7 @@ export function startApp(
                   },
                   ask,
                 );
-                const { file, still } = keptView(shown.view);
+                const { file, still } = keptView(shown.view, folders.views());
                 attached.add(file);
                 attached.add(still);
                 const small = shrink(shown.view.still, SLIDE_PIXELS);
@@ -1918,7 +1890,7 @@ export function startApp(
       },
       // A file that the agent exported, on a card of the chat as the guide is.
       offerFile: async (bytes, name) =>
-        offered(keptDownload(bytes, name), name),
+        offered(keptDownload(bytes, name, folders.exports()), name),
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
