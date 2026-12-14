@@ -439,7 +439,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["set_style_reference"],
   ),
   "click:data-cancel-job": ["cancel_pictures", "wait_for_pictures"],
-  "act:upscale:*": ["upscale_picture"],
+  "act:ppi": ["bring_picture_to_500_ppi"],
   // The photo or the scan of the bed and the material found on it: shown, hidden or
   // taken out, as set_bed_photo does with shown, found and remove.
   ...same(

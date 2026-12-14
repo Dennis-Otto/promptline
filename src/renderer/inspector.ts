@@ -72,6 +72,7 @@ import {
   type Part,
 } from "../shared/document/generator.ts";
 import type { Gradient } from "../shared/document/gradient.ts";
+import { pictureSize } from "../shared/document/image.ts";
 import { hasInlayShape } from "../shared/document/inlay.ts";
 import { cutOrderEdit, jobTime, spokenTime } from "../shared/document/job.ts";
 import { joinable } from "../shared/document/join.ts";
@@ -118,11 +119,12 @@ import {
   formulaEdit,
   valuesOf,
 } from "../shared/document/parametric.ts";
+import { atPpi, PICTURE_PPI, ppiOf } from "../shared/document/ppi.ts";
 import type { Price } from "../shared/document/price.ts";
 import { partsOf } from "../shared/document/refs.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { nameOf } from "../shared/document/scale.ts";
-import { objectSharpness } from "../shared/document/sharpness.ts";
+import { objectSharpness, srcPixels } from "../shared/document/sharpness.ts";
 import {
   isSingleLine,
   SINGLE_LINE_FAMILIES,
@@ -383,6 +385,11 @@ export interface Inspection {
   readonly iconsTitle?: string;
   /** A note below the fields, such as what the artboard is. */
   readonly hint?: string;
+  /**
+   * The pixels per inch of a picture at its size: whether it keeps 500, and the button
+   * that brings it to 500 where it doesn't.
+   */
+  readonly ppi?: { readonly text: string; readonly act?: "ppi" };
   /** A warning above the buttons, such as a picture too coarse for its size, with the button that helps. */
   readonly warning?: {
     readonly text: string;
@@ -1475,20 +1482,43 @@ function inspectPlain(
       ...(object.generated
         ? { hint: generatedText(object.generated, text) }
         : {}),
-      // Too coarse for its size and process: a warning, and the button that makes it sharp.
+      // Too coarse for its size and process: a warning, and the button that brings it
+      // to 500 pixels per inch; one that keeps them is made so after each size.
       ...((sharp) =>
-        sharp?.coarse
+        sharp?.coarse && object.unscaled === undefined
           ? {
               warning: {
                 text: text(
                   sharp.print ? "sharpness.coarsePrint" : "sharpness.coarse",
                   { dpi: sharp.dpi, needed: sharp.needed },
                 ),
-                act: `upscale:${sharp.factor}`,
-                label: text("sharpness.upscale", { factor: sharp.factor }),
+                act: "ppi",
+                label: text("ppi.bring"),
               },
             }
           : {})(objectSharpness(document, object.id)),
+      // Its pixels per inch, and whether it keeps 500.
+      ...((own) => {
+        if (!own) {
+          return {};
+        }
+        const ppi = ppiOf(object, own);
+        if (object.unscaled === undefined) {
+          const warned = objectSharpness(document, object.id)?.coarse;
+          return {
+            ppi: {
+              text: text("ppi.own", { ppi }),
+              ...(warned ? {} : { act: "ppi" as const }),
+            },
+          };
+        }
+        const key = !atPpi(object, own)
+          ? "ppi.making"
+          : ppi < PICTURE_PPI - 1
+            ? "ppi.capped"
+            : "ppi.kept";
+        return { ppi: { text: text(key, { ppi }) } };
+      })(srcPixels(object.original ?? object.src, pictureSize)),
       actions: [
         ...(["none", ...RASTER_MODES] as const).map((mode) => ({
           act: `raster:${mode}`,
@@ -1973,6 +2003,9 @@ export function inspectorHtml(
   const hint = inspection.hint
     ? `<p class="hint">${escapeHtml(inspection.hint)}</p>`
     : "";
+  const ppi = inspection.ppi
+    ? `<div class="inspector-ppi" role="status"><span class="inspector-ppi-text">${escapeHtml(inspection.ppi.text)}</span>${inspection.ppi.act ? `<button type="button" class="inspector-ppi-button" data-act="${inspection.ppi.act}" title="${escapeHtml(text("hint.ppi"))}">${escapeHtml(text("ppi.bring"))}</button>` : ""}</div>`
+    : "";
   const warning = inspection.warning
     ? `<div class="inspector-warning" role="status"><p class="inspector-warning-text">${escapeHtml(inspection.warning.text)}</p><button type="button" class="inspector-warning-button" data-act="${escapeHtml(inspection.warning.act)}">${escapeHtml(inspection.warning.label)}</button></div>`
     : "";
@@ -1988,6 +2021,7 @@ export function inspectorHtml(
         `<span class="label">${escapeHtml(text("fonts.font"))}</span>` +
         `<span class="family">${escapeHtml(inspection.font)}</span>${iconSvg(ChevronDown)}</button></div>`) +
     `<form class="fields">${fields}</form>` +
+    ppi +
     warning +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
     (inspection.gradient

@@ -315,6 +315,13 @@ export interface Picture extends Common {
   readonly src: string;
   /** The picture as it came, where `src` is its engraving. */
   readonly original?: string;
+  /**
+   * The picture as it came, before it was brought to 500 pixels per inch of its size:
+   * a picture with it keeps that density, made again from it whenever its size
+   * changes, never from an earlier resample. Generated pictures have it, and photos
+   * that the user brought to 500 pixels per inch.
+   */
+  readonly unscaled?: string;
   /** How the picture is engraved, where it is. */
   readonly raster?: Raster;
   /** What a picture made by a provider of pictures was asked for, and by which. */
@@ -1182,7 +1189,11 @@ export function checkObject(object: DrawObject): void {
     case "image":
       checkLength(object.width, `The width of ${what}`, { positive: true });
       checkLength(object.height, `The height of ${what}`, { positive: true });
-      for (const url of [object.src, object.original ?? object.src]) {
+      for (const url of [
+        object.src,
+        object.original ?? object.src,
+        object.unscaled ?? object.src,
+      ]) {
         if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url)) {
           throw new DocumentError(
             `The picture of ${what} is a data URL of PNG or JPEG.`,

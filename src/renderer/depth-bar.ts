@@ -87,6 +87,25 @@ export function depthLookText(
         detail: "",
         busy: false,
       };
+    case "ppi":
+      return {
+        title: text("ppi.look.running", { name: look.name }),
+        detail:
+          look.total > 0
+            ? text("upscale.look.tiles", { done: look.done, total: look.total })
+            : "",
+        ...(look.total > 0 ? { share: look.done / look.total } : {}),
+        busy: true,
+      };
+    case "ppi-done":
+      return {
+        title: text(
+          look.method === "model" ? "ppi.look.done" : "ppi.look.local",
+          { name: look.name },
+        ),
+        detail: "",
+        busy: false,
+      };
     case "done":
       return look.method === "local"
         ? {

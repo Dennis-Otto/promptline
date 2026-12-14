@@ -2393,6 +2393,18 @@ describe("the chat of the app", () => {
       ] as never[]),
     );
     assert.equal(await picked, true);
+    // A moment after, the window brings it to 500 pixels per inch of its size; this
+    // one says that it can't, and the picture stays as it came.
+    const ppi = () =>
+      cut().filter(([, asked]) => asked.request.kind === "ppi") as Asked[];
+    await until(() => ppi().length === 1);
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        (ppi()[0] as Asked)[1].id,
+        null,
+      ] as never[]),
+    );
     const onPart = options?.history.document.objects[request.ids[0] as string];
     assert.equal(onPart?.kind === "image" && onPart.clip, "frame");
     assert.match(options?.history.steps.at(-1)?.label ?? "", / on Frame$/);
@@ -6762,6 +6774,18 @@ describe("the pictures of the chat in the app", () => {
       assert.equal(await again, null);
       assert.equal(await handle("upscale-picture", { id: 3 }), null);
       assert.equal(await handle("upscale-picture", undefined), null);
+      // Kept at 500 pixels per inch from now on by the button beside its pixels per
+      // inch: one step of the user, and the window brings it there a moment after;
+      // here it can't, and the picture stays as it is.
+      assert.equal(await handle("picture-ppi", "photo"), true);
+      assert.match(history.steps.at(-1)?.label ?? "", /^Bring .+ to 500 PPI$/);
+      assert.equal(history.steps.at(-1)?.author.kind, "user");
+      assert.equal(await handle("picture-ppi", "photo"), false);
+      assert.equal(await handle("picture-ppi", 3), false);
+      await until(() =>
+        asked().some(([, each]) => each.request.kind === "ppi"),
+      );
+      answer(false);
     } finally {
       rmSync(folder, { recursive: true, force: true });
       rmSync(models, { recursive: true, force: true });
