@@ -9,20 +9,30 @@ requests when there is none.
 
 ## [1.27.0](https://github.com/Dennis-Otto/promptline/compare/v1.26.0...v1.27.0) (2026-12-14)
 
-
 ### Features
 
-* a long chat opens fast, drawn from its newest part, while search and Pictures and PDFs still cover all of it ([f00a2d4](https://github.com/Dennis-Otto/promptline/commit/f00a2d491fea2517437f233fa72014a8b9143805))
-* assembly guides step by step on the phone ([17822d2](https://github.com/Dennis-Otto/promptline/commit/17822d255556da8473d011f66cd01be1f9b74550))
-* edit an assembly guide in the window or by the chat ([17822d2](https://github.com/Dennis-Otto/promptline/commit/17822d255556da8473d011f66cd01be1f9b74550))
-* the changes of an agent answer go back as one step from the row under it, also of an older answer, and come back as one ([f00a2d4](https://github.com/Dennis-Otto/promptline/commit/f00a2d491fea2517437f233fa72014a8b9143805))
-* the phone loads older messages as it is scrolled up, and Show in Chat reaches a picture further back ([f00a2d4](https://github.com/Dennis-Otto/promptline/commit/f00a2d491fea2517437f233fa72014a8b9143805))
-* turn the model in 3D in the window and on the phone ([#449](https://github.com/Dennis-Otto/promptline/issues/449)) ([127bcdf](https://github.com/Dennis-Otto/promptline/commit/127bcdfa795c284cdd14b51433d6a4799b4950f5))
+- A long chat opens fast: the window draws its newest part first and the older parts as you scroll up, while the message you read stays where it is. The search and **Pictures and PDFs** still cover the whole chat and go to a place or a picture further back.
+- **Undo This Answer's Changes** under each answer of the agent that changed the drawing takes all its steps back in one step, also of an older answer, and **Bring Them Back** brings them back; where steps came after the answer, Promptline asks first. The phone has the same row.
+- The chat of the phone loads older messages as you scroll to its top, 200 at a time, and **Show in Chat** of a picture further back loads the chat back to it.
+- **Assembly guides step by step on the phone.** The card of a guide in Promptline Lite has
+  **Step by Step**: one step a screen with its pictures large to pinch-zoom, its words, its parts
+  with their letters and outlines, and its tip or caution; **Back**, **Next** and a swipe; a tick per
+  step and *Step 4 of 12*. What you need is one tap away. The phone keeps where you are and the ticks
+  for each version of the guide and opens it there again; the screen stays on meanwhile, where the
+  browser can keep it on.
+- **Edit a guide by hand, or ask the chat.** **Edit** on the card of a guide in the window opens a
+  sheet: the title, each step's words, tip and caution, its pictures swapped or added from the
+  pictures of the chat, the steps dragged into another order, added or deleted, and the cover.
+  **Save** makes a new version with its date, under the older ones of the same name, and refuses a
+  step without a picture of its own, saying why. The agent changes a guide the same way with the
+  new tool `edit_assembly_guide`, without making it anew.
+- **Turn the model in 3D in Promptline itself.** The chat offers the design as a 3D model that you turn yourself, in the window and on the phone, without SolidCraft: each part as the laser cuts it, as thick as the material, its engravings on the right faces. A drag or one finger turns it, the wheel or two fingers zoom, a slider takes it apart, and each hinge or slide has a slider of its own. **Turn in 3D** under each view of the model and **Turn the Model in 3D** in the menu open it too; it follows the design while it stays open.
 
+### Fixed
 
-### Bug fixes
-
-* move_objects and outline_pieces take a layer by its name ([#462](https://github.com/Dennis-Otto/promptline/issues/462)) ([390d053](https://github.com/Dennis-Otto/promptline/commit/390d053fa81fe751ab47c2415f95200a25f33988))
+- **Layers by their names in the chat.** The agent now moves objects onto a layer, and draws the
+  outlines of pieces of material onto one, by the layer's name as the panel of the layers shows it,
+  not only by its id.
 
 ## [1.26.0](https://github.com/Dennis-Otto/promptline/compare/v1.25.0...v1.26.0) (2026-12-13)
 
