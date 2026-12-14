@@ -13520,9 +13520,11 @@ async function sizesSteps(page, app) {
 /**
  * A project of xTool Creative Space, made by hand as its file of JSON: a part to cut,
  * a line to score and a picture to engrave, each with the values of its laser, as
- * xTool Creative Space writes them.
+ * xTool Creative Space writes them. With component, also a component "Propeller" of
+ * two blades to cut, relative to it at 120, 10, and a model of 3D, which Promptline
+ * leaves out and names.
  */
-function xcsProject() {
+function xcsProject(component = false) {
   const map = (value) => ({ dataType: "Map", value });
   const place = { angle: 0, scale: { x: 1, y: 1 }, skew: { x: 0, y: 0 } };
   const path = (id, dPath) => ({
@@ -13549,6 +13551,27 @@ function xcsProject() {
     },
   });
   const picture = noisePng(64, 48, 3).toString("base64");
+  const blade = (id, offsetY) => ({
+    ...path(id, "M0 0 L20 0 L20 6 Z"),
+    offsetX: 0,
+    offsetY,
+  });
+  const more = component
+    ? [
+        {
+          ...place,
+          id: "propeller",
+          type: "COMPONENT",
+          name: "Propeller",
+          offsetX: 120,
+          offsetY: 10,
+          layerTag: "#ff7f56",
+          layerColor: "#ff7f56",
+          childrenJSON: [blade("blade-1", 0), blade("blade-2", 12)],
+        },
+        { ...place, id: "model", type: "MODEL_3D", offsetX: 0, offsetY: 0 },
+      ]
+    : [];
   return Buffer.from(
     JSON.stringify({
       canvasId: "c1",
@@ -13575,6 +13598,7 @@ function xcsProject() {
               height: 24,
               base64: `data:image/png;base64,${picture}`,
             },
+            ...more,
           ],
         },
       ],
@@ -13590,6 +13614,9 @@ function xcsProject() {
                 ["cut", setting("VECTOR_CUTTING", 80, 8)],
                 ["score", setting("VECTOR_ENGRAVING", 20, 100)],
                 ["picture", setting("BITMAP_ENGRAVING", 30, 200)],
+                ...(component
+                  ? [["propeller", setting("VECTOR_CUTTING", 80, 8)]]
+                  : []),
               ]),
             },
           ],
@@ -13602,6 +13629,13 @@ function xcsProject() {
 /** The process, power, speed and number of objects of each layer of xcsProject. */
 const XCS_LAYERS = [
   ["cut", 80, 8, 1],
+  ["score", 20, 100, 1],
+  ["engrave-raster", 30, 200, 1],
+];
+
+/** The same of xcsProject with its component, whose blades go onto the layer that cuts. */
+const XCS_COMPONENT_LAYERS = [
+  ["cut", 80, 8, 3],
   ["score", 20, 100, 1],
   ["engrave-raster", 30, 200, 1],
 ];
@@ -13769,7 +13803,9 @@ async function pdfSteps(page, app) {
 /**
  * A project of xTool Creative Space sent with a message of the chat: the chat takes
  * and keeps it, and import_xs, as the agent calls it over MCP, brings its objects in
- * as one step, on a layer for each process with the values of its laser.
+ * as one step, on a layer for each process with the values of its laser, its component
+ * as a group of its blades where the component puts them, and names the model of 3D
+ * that it left out.
  */
 async function xcsChatSteps(page, app) {
   const allowed = await page.evaluate(() =>
@@ -13781,7 +13817,11 @@ async function xcsChatSteps(page, app) {
     return;
   }
   await page.setInputFiles('.composer input[name="files"]', [
-    { name: "Flieger.xcs", mimeType: "application/json", buffer: xcsProject() },
+    {
+      name: "Flieger.xcs",
+      mimeType: "application/json",
+      buffer: xcsProject(true),
+    },
   ]);
   await page.click('[data-panel="chat"]');
   const sentBefore = await page.$$eval(
@@ -13825,10 +13865,11 @@ async function xcsChatSteps(page, app) {
   await agent.close();
   expect(!answer.isError, `import_xs failed: ${JSON.stringify(answer)}`);
   const imported = JSON.parse(answer.content[0].text);
+  // The model of 3D stays out, and the answer names it for the user.
   expect(
-    imported.objects === 3 &&
+    imported.objects === 5 &&
       imported.layers.length === 3 &&
-      imported.skipped.length === 0,
+      JSON.stringify(imported.skipped) === JSON.stringify(["MODEL_3D"]),
     `import_xs brought ${JSON.stringify(imported)} of Flieger.xcs.`,
   );
   const after = await page.evaluate(() => window.app.document());
@@ -13844,23 +13885,36 @@ async function xcsChatSteps(page, app) {
   // On top of the drawing that is there, each layer named after the project.
   expect(
     Object.keys(before.objects).length > 0 &&
-      JSON.stringify(layers) === JSON.stringify(XCS_LAYERS) &&
+      JSON.stringify(layers) === JSON.stringify(XCS_COMPONENT_LAYERS) &&
       added.every((layer) => layer.name.startsWith("Flieger – ")),
     `Flieger.xcs came in on the layers ${JSON.stringify(added.map((layer) => layer.name))} with ${JSON.stringify(layers)}.`,
   );
-  // The layers of the project go again, so that the steps after begin as before.
+  // The component is a group of its two blades, each where the component puts it.
+  const propeller = Object.values(after.groups ?? {}).find(
+    (group) => group.name === "Propeller" && !before.groups?.[group.id],
+  );
+  const blades = Object.values(after.objects)
+    .filter((object) => propeller && object.group === propeller.id)
+    .map((object) => object.d?.split(" L")[0])
+    .sort();
+  expect(
+    JSON.stringify(blades) === JSON.stringify(["M 120 10", "M 120 22"]),
+    `The component of Flieger.xcs came in as ${JSON.stringify(propeller)} with the blades ${JSON.stringify(blades)}.`,
+  );
+  // The layers and the group of the project go again, so that the steps after begin as before.
   const refused = await page.evaluate(
-    ([ids]) =>
+    ([ids, group]) =>
       window.app.document().then((shown) =>
         window.app.edit("Without Flieger", [
           ...shown.layers
             .filter((layer) => ids.includes(layer.id))
             .flatMap((layer) => layer.objects)
             .map((id) => ({ type: "remove-object", id })),
+          { type: "remove-group", id: group },
           ...ids.map((id) => ({ type: "remove-layer", id })),
         ]),
       ),
-    [imported.layers],
+    [imported.layers, propeller.id],
   );
   expect(!refused, `The layers of Flieger.xcs didn't go: ${refused}.`);
 }
