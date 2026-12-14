@@ -39,6 +39,7 @@ import {
   type StyleReference,
   styleReferenceProblem,
 } from "./model.ts";
+import { keptPixels } from "./ppi.ts";
 import { weedingProblem } from "./weeding.ts";
 
 /** What of an object an operation may change: anything but its id and its kind. */
@@ -906,7 +907,10 @@ class Draft {
           object.kind === "path"
         ) &&
         !(
-          (key === "original" || key === "raster" || key === "clip") &&
+          (key === "original" ||
+            key === "raster" ||
+            key === "clip" ||
+            key === "unscaled") &&
           object.kind === "image"
         ) &&
         !(
@@ -922,14 +926,17 @@ class Draft {
         `An object of the kind ${object.kind} has no ${unknown.join(", ")}.`,
       );
     }
-    const updated = { ...object, ...operation.patch } as DrawObject;
+    // A picture kept at 500 pixels per inch whose pixels a step changes, as a crop or
+    // a background made clear, keeps those pixels as the ones it is made from.
+    const patch = keptPixels(object, operation.patch);
+    const updated = { ...object, ...patch } as DrawObject;
     checkObject(updated);
     checkGroupOf(this.#document, updated);
     put(this.#objects(), object.id, updated);
     return {
       type: "update-object",
       id: object.id,
-      patch: previous(object, operation.patch),
+      patch: previous(object, patch),
     };
   }
 

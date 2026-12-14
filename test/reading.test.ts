@@ -8,6 +8,7 @@ import {
   objectBox,
   PAGE,
   pictureData,
+  picturePpi,
   readable,
   SUMMARY_OBJECTS,
 } from "../src/main/mcp/reading.ts";
@@ -419,6 +420,49 @@ describe("a document of few parts as get_document reads it", () => {
 });
 
 describe("the parts that get_document reads", () => {
+  it("says the pixels per inch of a picture, whether it keeps 500 and whether it is being brought there", () => {
+    const picture = {
+      id: "photo",
+      kind: "image",
+      name: "Photo",
+      transform: [1, 0, 0, 1, 0, 0],
+      style,
+      process: null,
+      width: 25.4,
+      height: 25.4,
+      src: PNG,
+    } as DrawObject & { kind: "image" };
+    assert.deepEqual(picturePpi(picture), { now: 8, kept: false });
+    assert.deepEqual(picturePpi({ ...picture, unscaled: PNG }), {
+      now: 8,
+      kept: true,
+      making: true,
+    });
+    assert.deepEqual(
+      picturePpi({ ...picture, width: 0.4064, height: 0.4064, unscaled: PNG }),
+      { now: 500, kept: true },
+    );
+    assert.deepEqual(
+      picturePpi({
+        ...picture,
+        src: "data:image/png;base64,AAAA",
+        unscaled: PNG,
+      }),
+      { now: null, kept: true },
+    );
+    // get_document gives it with the picture, and where the fields name it.
+    const kept = { ...picture, unscaled: PNG };
+    assert.deepEqual(readable(kept).unscaled, readable(kept).src);
+    assert.deepEqual(readable(kept, new Set(["ppi"])), {
+      id: "photo",
+      ppi: { now: 8, kept: true, making: true },
+    });
+    assert.deepEqual(readable(kept, new Set(["name"])), {
+      id: "photo",
+      name: "Photo",
+    });
+  });
+
   it("describes the data of a picture by what it is and its size", () => {
     assert.deepEqual(pictureData("garbage"), {
       type: "unknown",

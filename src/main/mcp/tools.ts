@@ -372,6 +372,7 @@ import {
   platesOf,
   removePlateEdit,
 } from "../../shared/document/plates.ts";
+import { keepAtPpiEdit } from "../../shared/document/ppi.ts";
 import {
   DEFAULT_RATES,
   MAX_QUANTITY,
@@ -536,6 +537,7 @@ import {
   pictureAsk,
 } from "../picture-ask.ts";
 import type { JobRun, Made, PictureJobs } from "../picture-jobs.ts";
+import { PPI_EXPORT_WAIT, type PpiKeeper } from "../picture-ppi.ts";
 import type { PictureOptions } from "../pictures.ts";
 import { REGION_PROBLEMS } from "../region-job.ts";
 import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
@@ -548,6 +550,7 @@ import {
   MAX_PAGE,
   objectBox,
   PAGE,
+  picturePpi,
   readDocument,
   SUMMARY_OBJECTS,
 } from "./reading.ts";
@@ -925,6 +928,11 @@ export interface Workspace {
    * call; without it, pictures are made larger by Lanczos.
    */
   readonly upscaleModel?: UpscaleHost["upscaleModel"];
+  /**
+   * The keeper of the pictures at 500 pixels per inch of their size, which an export
+   * waits for and the tools that describe pictures ask; without it, none are made.
+   */
+  readonly ppi?: PpiKeeper | undefined;
   /**
    * Switches the live video of the X1 on the canvas of the window on or off, and on the
    * pages of the phones where asked, and gives how it stands once that settled, with how
@@ -1402,6 +1410,44 @@ function thicknessOf(
     );
   }
   return made;
+}
+
+/**
+ * Waits for the pictures that are being brought to 500 pixels per inch, as an export
+ * does; null where none is, so that a tool that only reads answers at once.
+ */
+function settledPictures(workspace: Workspace): Promise<boolean> | null {
+  return workspace.ppi?.busy() ? workspace.ppi.settled(PPI_EXPORT_WAIT) : null;
+}
+
+/** The SVG of the drawing or of the objects named, or the user's save of it. */
+function exportSvg(
+  workspace: Workspace,
+  {
+    ids: refs,
+    save,
+  }: { ids?: string[] | undefined; save?: boolean | undefined },
+) {
+  const document = workspace.history.document;
+  const ids = refs ? idsOf(document, refs) : undefined;
+  const hidden = (ids ?? []).filter(
+    (id) => !layerHolding(document, id).visible,
+  );
+  if (hidden.length > 0) {
+    throw new DocumentError(
+      `${namesOf(document, hidden)} lie(s) on a hidden layer, which the export leaves out: show the layer first with update_layer and visible true, or leave them out.`,
+    );
+  }
+  if (save) {
+    if (!workspace.saveSvg) {
+      throw new DocumentError(
+        "This client saves no file: the user exports it with File > Export.",
+      );
+    }
+    // The SVG at once where it only reads, a promise where the user saves it.
+    return workspace.saveSvg(ids).then((saved) => ({ saved }));
+  }
+  return documentSvg(withoutHelpers(ids ? withOnly(document, ids) : document));
 }
 
 /** The bytes of a picture's data URL. */
@@ -2461,7 +2507,10 @@ function pictureOperations(
         width: picture.width,
         height: picture.height,
         src: picture.src,
-        ...(picture.generated ? { generated: picture.generated } : {}),
+        // A generated picture keeps 500 pixels per inch of its size, made from this.
+        ...(picture.generated
+          ? { generated: picture.generated, unscaled: picture.src }
+          : {}),
       },
     },
   ];
@@ -2512,7 +2561,7 @@ export function fillPlaceholder(
         ...holder,
         src: picture.url,
         height: (holder.width * natural.height) / natural.width,
-        ...(generated ? { generated } : {}),
+        ...(generated ? { generated, unscaled: picture.url } : {}),
       },
     },
   ]);
@@ -2792,7 +2841,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
+    description: `The open document. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides; with detail, every property of every object, in mm. From ${SUMMARY_OBJECTS} objects, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects then, name a layer, a group or ids: get_document lists them a page at a time (offset, limit; next says where the next page starts), each with its layer, group and box, with detail every property, with fields only those named. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. Read only what the next step needs.`,
     input: {
       detail: z
         .boolean()
@@ -2862,7 +2911,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out), each with the hole and the part through it, at the middle of the hole, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which upscale_picture makes sharp. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out), each with the hole and the part through it, at the middle of the hole, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -3226,29 +3275,14 @@ export const TOOLS: readonly Tool[] = [
         ),
     },
     readOnly: true,
-    run: (workspace, { ids: refs, save }) => {
-      const document = workspace.history.document;
-      const ids = refs ? idsOf(document, refs) : undefined;
-      const hidden = (ids ?? []).filter(
-        (id) => !layerHolding(document, id).visible,
-      );
-      if (hidden.length > 0) {
-        throw new DocumentError(
-          `${namesOf(document, hidden)} lie(s) on a hidden layer, which the export leaves out: show the layer first with update_layer and visible true, or leave them out.`,
-        );
-      }
-      if (save) {
-        if (!workspace.saveSvg) {
-          throw new DocumentError(
-            "This client saves no file: the user exports it with File > Export.",
-          );
-        }
-        // The SVG at once where it only reads, a promise where the user saves it.
-        return workspace.saveSvg(ids).then((saved) => ({ saved }));
-      }
-      return documentSvg(
-        withoutHelpers(ids ? withOnly(document, ids) : document),
-      );
+    run: (workspace, input) => {
+      // The SVG at once, unless a picture is being brought to 500 pixels per inch.
+      const waiting = settledPictures(workspace);
+      return waiting
+        ? waiting.then((): ReturnType<typeof exportSvg> | Promise<unknown> =>
+            exportSvg(workspace, input),
+          )
+        : exportSvg(workspace, input);
     },
   }),
   tool({
@@ -3280,6 +3314,7 @@ export const TOOLS: readonly Tool[] = [
           "This client offers no files: only the chat of Promptline does. export_svg gives the SVG as text.",
         );
       }
+      await settledPictures(workspace);
       const document = workspace.history.document;
       const ids = refs && idsOf(document, refs);
       const hidden = (ids ?? []).filter(
@@ -9831,7 +9866,7 @@ export const TOOLS: readonly Tool[] = [
     name: "upscale_picture",
     title: "Make a picture larger and sharp",
     description:
-      "Makes a picture of the drawing, named by its id or name, larger and sharp, for a part that is larger than its pixels allow, as check_document or the inspector says of a picture that is too coarse: here on the computer with Real-ESRGAN, which downloads once (2.5 MB) at the first call and then takes about four minutes for a picture of 1024 × 1024, tile by tile, as the bar above the canvas shows; where it can't download, by Lanczos, which makes up no detail. The picture keeps its size in mm and is engraved again where it was engraved. One step. factor 2 to 4; as much as its size needs unless given. Returns the id, the factor and the method, model or local, with why where it is local.",
+      "Makes a picture of the drawing, named by its id or name, larger and sharp, for a part that is larger than its pixels allow, as check_document or the inspector says of a picture that is too coarse: here on the computer with Real-ESRGAN, which downloads once (2.5 MB) at the first call and then takes about four minutes for a picture of 1024 × 1024, tile by tile, as the bar above the canvas shows; where it can't download, by Lanczos, which makes up no detail. The picture keeps its size in mm and is engraved again where it was engraved. One step. factor 2 to 4; as much as its size needs unless given. A picture that keeps 500 pixels per inch, as a generated one does, is refused: it is sharp already; bring_picture_to_500_ppi keeps a photo so, which suits engraving better than a factor. Returns the id, the factor and the method, model or local, with why where it is local.",
     input: {
       id: z.string(),
       factor: z
@@ -9855,10 +9890,39 @@ export const TOOLS: readonly Tool[] = [
       ),
   }),
   tool({
+    name: "bring_picture_to_500_ppi",
+    title: "Bring a picture to 500 PPI",
+    description:
+      "Keeps a picture of the drawing, named by its id or name, at 500 pixels per inch of its size from now on, as a generated picture is from the start, so that the same engraving settings give the same result at every size: its pixels as they are now, before an engraving, become what it is made from, and Promptline makes it again from them whenever its size changes. For a photo or a scan that the user placed, which keeps its own pixels otherwise, as the inspector's Bring to 500 PPI does; only where the user asks. In the background, as the bar above the canvas shows: Lanczos makes it 500 PPI in a moment, and where it grew, Real-ESRGAN makes it sharp after; an export waits for the first. One step, none for a picture that keeps 500 PPI already. Returns the id, its pixels per inch now, whether it keeps 500, and its state: making while it is being brought to 500 PPI, sharpening while the model makes it sharp.",
+    input: { id: z.string() },
+    readOnly: false,
+    run: (workspace, { id }) => {
+      const document = workspace.history.document;
+      const found = objectId(document, id);
+      const edit = keepAtPpiEdit(document, found);
+      if (!edit && document.objects[found]?.kind !== "image") {
+        throw new DocumentError(
+          `${(document.objects[found] as DrawObject).name} is no picture: name a picture of the drawing by its id or name.`,
+        );
+      }
+      if (edit) {
+        step(workspace, edit.label, edit.operations);
+      }
+      const picture = workspace.history.document.objects[found] as Picture;
+      const state = workspace.ppi?.state(found) ?? null;
+      return {
+        id: found,
+        ppi: picturePpi(picture).now,
+        kept: true,
+        ...(state ? { state } : {}),
+      };
+    },
+  }),
+  tool({
     name: "generate_pictures",
     title: "Generate pictures",
     description:
-      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths: those that the user sent, that generate_pictures made, and those that your tools showed you, such as render_preview and show_3d, which they keep as files of the chat and name. from may also name one part of list_parts, or a closed shape or group, by its id or name, for a picture made for that part, such as a realistic texture of metal or wood on the side of a plane: Promptline draws the part and what lies on it as the picture to start from, framed with a margin, and the new pictures then lie exactly over the part with put_picture_on_part, which cuts them to its outline; never place such a picture with add_picture. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. The drafts are made side by side and each shows in the slideshow as soon as it is there; cancel_pictures stops a job. format asks for square, landscape (1536×1024) or portrait (1024×1536); without it, the pictures take the proportions of place with its height, of the part, or of the one picture of the drawing that they start from, else square. transparent asks for the motif alone on a clear background, for stickers, prints of the O1 and engravings without a background; Promptline checks that it really is clear and removes a plain background itself where not. style takes a style of the list for the laser, whose words Promptline adds, worded for the material and the module: line (a line drawing), woodcut, stipple, grey (high-contrast greyscale), relief (for depth engraving) or photo (prepared for engraving); none leaves out the one that the user chose under the chat, which applies otherwise, as does the user's choice of transparent. The style reference of the project, the first picture that the user chose, goes with every request as a reference of its style, so that all sides of a piece look alike, unless style_reference is false or the user turned it off. Returns the job, the id of the placeholder, and what the request asked: its shape, whether clear, its style and whether the style reference went with it.",
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths: those that the user sent, that generate_pictures made, and those that your tools showed you, such as render_preview and show_3d, which they keep as files of the chat and name. from may also name one part of list_parts, or a closed shape or group, by its id or name, for a picture made for that part, such as a realistic texture of metal or wood on the side of a plane: Promptline draws the part and what lies on it as the picture to start from, framed with a margin, and the new pictures then lie exactly over the part with put_picture_on_part, which cuts them to its outline; never place such a picture with add_picture. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. Placed on the drawing, a generated picture keeps exactly 500 pixels per inch of its size, so that the same engraving settings give the same result at every size: Promptline brings it there in the background, by Lanczos in a moment and, where it grew, sharp by Real-ESRGAN after, and again from the picture as it came whenever its size changes; never upscale it. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. The drafts are made side by side and each shows in the slideshow as soon as it is there; cancel_pictures stops a job. format asks for square, landscape (1536×1024) or portrait (1024×1536); without it, the pictures take the proportions of place with its height, of the part, or of the one picture of the drawing that they start from, else square. transparent asks for the motif alone on a clear background, for stickers, prints of the O1 and engravings without a background; Promptline checks that it really is clear and removes a plain background itself where not. style takes a style of the list for the laser, whose words Promptline adds, worded for the material and the module: line (a line drawing), woodcut, stipple, grey (high-contrast greyscale), relief (for depth engraving) or photo (prepared for engraving); none leaves out the one that the user chose under the chat, which applies otherwise, as does the user's choice of transparent. The style reference of the project, the first picture that the user chose, goes with every request as a reference of its style, so that all sides of a piece look alike, unless style_reference is false or the user turned it off. Returns the job, the id of the placeholder, and what the request asked: its shape, whether clear, its style and whether the style reference went with it.",
     input: {
       prompt: z
         .string()
@@ -10664,7 +10728,7 @@ export const TOOLS: readonly Tool[] = [
     name: "put_picture_on_part",
     title: "Put a picture on a part",
     description:
-      "Lays a picture onto a part and cuts it to the part's outline, in one step: it covers the part edge to edge, and nothing of it reaches the parts beside it, clear outside the outline and in its holes, in the window, on the phone and in the files for xTool Studio. The picture is a picture of the chat by its path, such as one that generate_pictures drew from a picture of the part, or a picture of the drawing by its id or name. The part is a part of list_parts by its id or name, or any closed shape by its id or name, such as a rectangle, an ellipse, a closed path or a group of them. A picture that generate_pictures drew from a picture of this part lies exactly where the part was in it; any other covers the part and a margin round it, in its own proportions, in the middle. With keep_place, a picture of the drawing stays where it is and is only cut. Unless engrave is false, Promptline engraves it in dots, optimized as engrave_picture with optimize does, which xTool Studio takes as they are, so that the laser burns nothing outside the outline; an engraved picture keeps its engraving. Leave engrave false for a print of the O1, which prints nothing where the picture is clear. Returns the id of the picture, its layer, the part, whether it lay over the frame that it was drawn in, its place and size in mm and how it is engraved.",
+      "Lays a picture onto a part and cuts it to the part's outline, in one step: it covers the part edge to edge, and nothing of it reaches the parts beside it, clear outside the outline and in its holes, in the window, on the phone and in the files for xTool Studio. The picture is a picture of the chat by its path, such as one that generate_pictures drew from a picture of the part, or a picture of the drawing by its id or name. The part is a part of list_parts by its id or name, or any closed shape by its id or name, such as a rectangle, an ellipse, a closed path or a group of them. A picture that generate_pictures drew from a picture of this part lies exactly where the part was in it; any other covers the part and a margin round it, in its own proportions, in the middle. With keep_place, a picture of the drawing stays where it is and is only cut. Unless engrave is false, Promptline engraves it in dots, optimized as engrave_picture with optimize does, which xTool Studio takes as they are, so that the laser burns nothing outside the outline; an engraved picture keeps its engraving. Leave engrave false for a print of the O1, which prints nothing where the picture is clear. A picture that generate_pictures made keeps 500 pixels per inch of its size on the part. Returns the id of the picture, its layer, the part, whether it lay over the frame that it was drawn in, its place and size in mm and how it is engraved.",
     input: {
       picture: z
         .string()
@@ -10811,7 +10875,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_picture",
     title: "Place a picture",
     description:
-      "Places a picture (PNG or JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed. Returns its id, its layer and its size in mm.",
+      "Places a picture (PNG or JPEG) that the user sent with a message of the chat, by the path that the message names, with its top left corner at x, y. Given a width or a height alone, the other follows its proportions; given neither, it has the size of its density. It comes onto a new layer for raster engraving, named after it, or onto the layer given. Only the pictures of the chat can be placed. A picture that generate_pictures made keeps 500 pixels per inch of its size, brought there in the background and again whenever its size changes, from the picture as it came; one that the user sent keeps its own pixels. Returns its id, its layer and its size in mm.",
     input: {
       file: z
         .string()
@@ -11321,6 +11385,7 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: true,
     run: async (workspace, { id, modes, view, size }) => {
+      await settledPictures(workspace);
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {

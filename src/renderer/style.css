@@ -8869,6 +8869,25 @@ button.live-camera[aria-pressed="true"] {
   color: white;
 }
 
+/* The pixels per inch of a picture at its size, quiet beside the warning, with the
+   button that brings it to 500 where it doesn't keep them. */
+.inspector-ppi {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.inspector-ppi .inspector-ppi-button {
+  flex: none;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+}
+
 /* An assembly guide edited by hand: the title and the cover, then each step as a row
    with its handle to drag, its words, its tip and caution, and its pictures; the
    pictures of the chat to choose from over it, and why it can't be saved above the

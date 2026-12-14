@@ -53,3 +53,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0453](0453-an-answer-of-the-agent-goes-back-as-one-step-with-what-came-after-it.md) | An answer of the agent goes back as one step, with what came after it | accepted |
 | [0455](0455-a-pdf-comes-in-as-vectors-read-by-pdfjs-in-the-main-process-each-page-on-a-plate.md) | A PDF comes in as vectors, read by pdf.js in the main process, each page on a plate | accepted |
 | [0457](0457-drafts-come-side-by-side-one-spot-changes-alone-and-a-project-keeps-one-style.md) | Drafts come side by side, one spot changes alone, a project keeps one style, and a picture is cut to its part | accepted |
+| [0473](0473-generated-pictures-keep-500-ppi-made-again-from-the-picture-as-it-came.md) | Generated pictures keep 500 PPI of their size, made again from the picture as it came | accepted |
