@@ -233,11 +233,40 @@ export function documentFrom(data: unknown): Document {
   return applyAll(empty, operations).document;
 }
 
-/** The project file of a document and its chat, written by the app of the version; a chat without entries or session stays out. */
+/**
+ * The time that a zip of the build gives its entries, from SOURCE_DATE_EPOCH in seconds,
+ * such as the time of the commit, else 1 January 1980, the first that a zip can say. A
+ * zip keeps the time of the day without its zone, which fflate reads off the local
+ * fields of a Date: so the Date holds the fields of the time in UTC, and the same
+ * seconds give the same bytes in every time zone.
+ */
+export function archiveTime(epoch?: string): Date {
+  const seconds = Number(epoch);
+  const utc = new Date(
+    epoch && Number.isInteger(seconds) && seconds >= 315532800
+      ? seconds * 1000
+      : 315532800000,
+  );
+  return new Date(
+    utc.getUTCFullYear(),
+    utc.getUTCMonth(),
+    utc.getUTCDate(),
+    utc.getUTCHours(),
+    utc.getUTCMinutes(),
+    utc.getUTCSeconds(),
+  );
+}
+
+/**
+ * The project file of a document and its chat, written by the app of the version; a
+ * chat without entries or session stays out. Its entries carry the time of the call,
+ * or the time given, which a build gives so that the same source makes the same bytes.
+ */
 export function packProject(
   document: Document,
   app: string,
   chat: ChatLog = EMPTY_CHAT,
+  time?: Date,
 ): Uint8Array {
   const manifest: Manifest = {
     format: "promptline",
@@ -250,18 +279,21 @@ export function packProject(
     bed?.photo && !bed.kept
       ? { ...document, bed: { ...bed, photo: undefined } }
       : document;
-  return zipSync({
-    "manifest.json": strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
-    "document.json": strToU8(`${JSON.stringify(saved, null, 2)}\n`),
-    ...(chat.entries.length > 0 || chat.session
-      ? {
-          // How many entries went off its start belongs to the chat while it is open.
-          "chat.json": strToU8(
-            `${JSON.stringify({ ...chat, dropped: undefined })}\n`,
-          ),
-        }
-      : {}),
-  });
+  return zipSync(
+    {
+      "manifest.json": strToU8(`${JSON.stringify(manifest, null, 2)}\n`),
+      "document.json": strToU8(`${JSON.stringify(saved, null, 2)}\n`),
+      ...(chat.entries.length > 0 || chat.session
+        ? {
+            // How many entries went off its start belongs to the chat while it is open.
+            "chat.json": strToU8(
+              `${JSON.stringify({ ...chat, dropped: undefined })}\n`,
+            ),
+          }
+        : {}),
+    },
+    time ? { mtime: time } : {},
+  );
 }
 
 function json(files: Record<string, Uint8Array>, name: string): unknown {

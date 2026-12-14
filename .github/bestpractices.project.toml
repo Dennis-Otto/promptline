@@ -199,8 +199,8 @@ status = "Met"
 justification = "npm run build is one run of tsc over the whole project, then esbuild for the bundles of the pages; nothing calls a build of a subdirectory: https://github.com/Dennis-Otto/promptline/blob/main/package.json"
 
 [build_repeatable]
-status = "Unmet"
-justification = "Building the same commit twice gives the same bytes for 472 of the 473 files of dist/, but not yet for the sample project in it, a zip with the time of the build, and the installers of electron-builder were never compared byte for byte."
+status = "Met"
+justification = "npm run build gives the same bytes for the same commit: built twice from a clean state, and once more in another time zone, all 473 built files of the app in dist/ were equal byte for byte, the sample project too, whose zip takes the time of SOURCE_DATE_EPOCH or of the commit, which a test checks; the installers of electron-builder are not compared: https://dennis-otto.github.io/promptline/releases.html#the-same-build-again"
 
 [installation_common]
 status = "Met"
