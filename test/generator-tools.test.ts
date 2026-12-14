@@ -32,8 +32,9 @@ function workspace(
   const call = (name: string, args: Record<string, unknown> = {}) => {
     const tool = TOOLS.find((each) => each.name === name);
     assert.ok(tool, name);
-    return tool.run(space, args as never) as Record<string, unknown> & {
-      [key: string]: never;
+    return tool.run(space, args as never) as {
+      [key: string]: unknown;
+      group: string;
     };
   };
   return { space, call, offered };
