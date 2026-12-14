@@ -34,6 +34,7 @@ import {
   moduleKind,
   moduleOf,
   type ProcessModules,
+  unsuitedModule,
 } from "../src/shared/document/materials.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
@@ -481,6 +482,7 @@ describe("the chat's tools of the laser modules", () => {
       modules: DEFAULT_MODULES,
       layers: [],
       kept: [],
+      unsuited: [],
     });
     call("set_material", { material: "plywood-3" });
     const set = call("set_laser_modules", { engrave: "20@blue" });
@@ -488,13 +490,19 @@ describe("the chat's tools of the laser modules", () => {
       modules: DIODE,
       layers: [{ id: "engrave", name: "Engrave", process: "engrave-vector" }],
       kept: [],
+      unsuited: [],
     });
     assert.deepEqual(space.history.document.layers[1]?.laser, DIODE_AREA);
     // A material without values for the diode keeps the layer's, and says so.
     call("set_material", { material: "acrylic-3" });
     assert.deepEqual(space.history.document.layers[1]?.laser, DIODE_AREA);
     const revision = space.history.revision;
-    assert.deepEqual(call("set_laser_modules", { engrave: "20@blue" }).kept, [
+    const acrylic = call("set_laser_modules", { engrave: "20@blue" });
+    assert.deepEqual(acrylic.kept, [
+      { id: "engrave", name: "Engrave", process: "engrave-vector" },
+    ]);
+    // xTool Studio recommends no values of acrylic for the diode, and says so.
+    assert.deepEqual(acrylic.unsuited, [
       { id: "engrave", name: "Engrave", process: "engrave-vector" },
     ]);
     assert.equal(space.history.revision, revision);
@@ -506,6 +514,21 @@ describe("the chat's tools of the laser modules", () => {
     });
     call("apply_preset", { layers: ["engrave"], preset: "standard" });
     assert.deepEqual(space.history.document.layers[1]?.laser, DIODE_AREA);
+  });
+
+  it("say which modules xTool Studio recommends nothing for on a material", () => {
+    const material = (id: string) =>
+      MATERIALS.find((each) => each.id === id) as Material;
+    assert.equal(unsuitedModule(material("plywood-3"), "30@red"), true);
+    assert.equal(unsuitedModule(material("plywood-3"), "60@red"), true);
+    assert.equal(unsuitedModule(material("plywood-3"), "20@blue"), false);
+    assert.equal(unsuitedModule(material("acrylic-3"), "20@blue"), true);
+    assert.equal(unsuitedModule(material("acrylic-3"), "55@co2"), false);
+    // A material that xTool Studio says nothing of: none.
+    assert.equal(
+      unsuitedModule({ ...material("plywood-3"), id: "own-oak" }, "30@red"),
+      false,
+    );
   });
 
   it("refuse a change where the settings aren't there", () => {

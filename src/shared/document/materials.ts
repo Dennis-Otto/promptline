@@ -447,6 +447,44 @@ export const MATERIALS: readonly Material[] = [
   },
 ];
 
+/**
+ * The modules of the X1 that xTool Studio offers no values of a material's kind for,
+ * by the id of Promptline's material. The source is xTool Studio's own extension of
+ * the X1 (@xtool/xcs-ext-js001 0.2.42, as xTool Studio 1.11.9 installs it): its
+ * smartRecommend leaves out per module the kinds of material that it recommends no
+ * values for (excludedCategories), PLYWOOD and HARDWOOD for the fiber of 30 W and the
+ * MOPA of 60 W, ACRYLIC for the diode of 20 W, the fiber and the MOPA. Its cache of
+ * xTool's material library says the same of 3 mm poplar (2390) and 6 mm basswood
+ * plywood (77): the diode, the CO2 and the UV, not the fiber nor the MOPA. A kind that
+ * it names for no module, such as leather, stays out, as do materials whose kind
+ * Promptline doesn't know for sure, such as MDF, slate and anodised aluminium.
+ *
+ * xTool keeps the values themselves behind its login, and no source that Promptline
+ * may read has them for the diode, the fiber or the MOPA on poplar of 4 or 6 mm, birch
+ * plywood of 6 mm, slate or anodised aluminium: those stay out of MATERIALS, never
+ * guessed, so that a layer keeps its values and a test grid finds them.
+ */
+const WOOD_UNSUITED: readonly LaserModule[] = ["30@red", "60@red"];
+export const UNSUITED_MODULES: Readonly<
+  Record<string, readonly LaserModule[]>
+> = {
+  "plywood-3": WOOD_UNSUITED,
+  "plywood-6": WOOD_UNSUITED,
+  "poplar-3": WOOD_UNSUITED,
+  "poplar-4": WOOD_UNSUITED,
+  "poplar-6": WOOD_UNSUITED,
+  "walnut-3": WOOD_UNSUITED,
+  "acrylic-3": ["20@blue", "30@red", "60@red"],
+};
+
+/** Whether xTool Studio recommends no values of a material's kind for a module (UNSUITED_MODULES). */
+export function unsuitedModule(
+  material: Material,
+  module: LaserModule,
+): boolean {
+  return UNSUITED_MODULES[material.id]?.includes(module) ?? false;
+}
+
 /** The standard values of a material for a process on a module; none where it has none. */
 export function materialLaser(
   material: Material,
