@@ -1,0 +1,548 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  frameOf,
+  type Placement,
+  worldBox,
+} from "../src/shared/document/assembly.ts";
+import { type BoxSize, boxEdit } from "../src/shared/document/box.ts";
+import {
+  MECHANISM_DEFAULTS,
+  type Mechanism,
+  mechanismEdit,
+} from "../src/shared/document/mechanism.ts";
+import {
+  createDocument,
+  type Document,
+  type DrawObject,
+  type Matrix,
+} from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import {
+  ASSEMBLY_GAP,
+  asCut,
+  assembleParts,
+  featuresOf,
+  placementFrom,
+  withAssembled,
+} from "../src/shared/solid/assemble.ts";
+import { buildParts } from "../src/shared/solid/build.ts";
+import { fitsWrong, partFits } from "../src/shared/solid/fit.ts";
+import { moveProblems } from "../src/shared/solid/moves.ts";
+import { type SolidPart, solidParts } from "../src/shared/solid/parts.ts";
+
+const T = 3;
+
+/** A document and a way to change it, step by step. */
+function drawing() {
+  let document: Document = createDocument();
+  const layer = (document.layers[0] as { id: string }).id;
+  let count = 0;
+  const run = (operations: readonly Operation[]) => {
+    document = applyAll(document, operations).document;
+  };
+  return {
+    get document() {
+      return document;
+    },
+    layer,
+    run,
+    box(size: Partial<BoxSize>, x = 0, y = 0) {
+      const edit = boxEdit(
+        document,
+        {
+          width: 120,
+          depth: 90,
+          height: 70,
+          thickness: T,
+          lid: true,
+          outer: true,
+          ...size,
+        },
+        { x, y, layer },
+      );
+      run(edit.operations);
+      return edit;
+    },
+    kit(m: Mechanism, y: number) {
+      const edit = mechanismEdit(document, m, { x: 0, y, layer });
+      run(edit.operations);
+      return edit;
+    },
+    path(name: string, d: string, x: number, y: number, transform?: Matrix) {
+      count += 1;
+      const id = `p${count}`;
+      run([
+        {
+          type: "add-object",
+          layer,
+          index: document.layers[0]?.objects.length ?? 0,
+          object: {
+            id,
+            kind: "path",
+            name,
+            d,
+            transform: transform ?? [1, 0, 0, 1, x, y],
+            style: { fill: null, stroke: "#e03131", strokeWidth: 0.1 },
+            process: "cut",
+          } as DrawObject,
+        },
+      ]);
+      return id;
+    },
+  };
+}
+
+const rect = (x: number, y: number, w: number, h: number) =>
+  `M${x} ${y} H${x + w} V${y + h} H${x} Z`;
+
+/** The fits of assembled parts that show a part lying wrong, by name. */
+function wrongOf(
+  parts: readonly SolidPart[],
+  placed: Record<string, Placement>,
+) {
+  const chosen = buildParts(parts, { parts: placed }, T);
+  return partFits(chosen, T)
+    .filter((fit) => fitsWrong(fit))
+    .map((fit) => fit.name);
+}
+
+describe("placing a part by the directions of its plate", () => {
+  it("finds the facing and the turn, and refuses a laser side that faces no way of the six", () => {
+    assert.deepEqual(placementFrom([1, 0, 0], [0, -1, 0], [0, 0], [1, 2, 3]), {
+      at: [1, 2, 3],
+      facing: "up",
+      turn: 0,
+    });
+    const turned = placementFrom([0, 1, 0], [1, 0, 0], [10, 0], [0, 0, 0], 3);
+    assert.equal(turned?.facing, "up");
+    assert.equal(turned?.turn, 90);
+    assert.deepEqual(turned?.at, [0, -10, 3]);
+    const frame = frameOf(turned as Placement);
+    assert.deepEqual(frame.x, [0, 1, 0]);
+    assert.deepEqual(frame.down, [1, 0, 0]);
+    const h = Math.SQRT1_2;
+    assert.equal(placementFrom([h, h, 0], [0, 0, -1], [0, 0], [0, 0, 0]), null);
+  });
+
+  it("makes a placement of a part as drawn one of the part as nesting turned or mirrored it", () => {
+    const wanted: Placement = { at: [0, 0, 50], facing: "front", turn: 0 };
+    // Not turned: as it was, moved to the corner of its box.
+    assert.deepEqual(
+      asCut(wanted, [0, 0], [1, 0, 0, 1, 100, 200], { x: 100, y: 200 }, T),
+      { at: [0, 0, 50], facing: "front", turn: 0 },
+    );
+    // Turned by 90° on the plate: its box starts left of its own corner.
+    const turned = asCut(
+      wanted,
+      [0, 0],
+      [0, 1, -1, 0, 100, 200],
+      { x: 60, y: 200 },
+      T,
+    ) as Placement;
+    assert.equal(turned.facing, "front");
+    const at = frameOf(turned);
+    // Its own x, the plate's down now, still runs along x in the world.
+    assert.deepEqual(at.down, [1, 0, 0]);
+    // Mirrored: the other face out, its material where it was.
+    assert.deepEqual(
+      asCut(wanted, [0, 0], [-1, 0, 0, 1, 100, 200], { x: 0, y: 200 }, T),
+      { at: [100, T, 50], facing: "back", turn: 0 },
+    );
+    // Scaled: no longer as its numbers say.
+    assert.equal(
+      asCut(wanted, [0, 0], [2, 0, 0, 2, 0, 0], { x: 0, y: 0 }, T),
+      null,
+    );
+  });
+});
+
+describe("the features of a part", () => {
+  it("finds mortises, open slots and tabs as wide as the material, and nothing else", () => {
+    const sheet = drawing();
+    sheet.path(
+      "base",
+      `${rect(0, 0, 100, 100)} ${rect(20, 48.5, 30, 3)} ${rect(60, 20, 10, 10)} ${rect(80, 40, 2, 40)}`,
+      0,
+      0,
+    );
+    sheet.path("card", "M0 0 H48.5 V30 H51.5 V0 H100 V60 H0 Z", 200, 0);
+    sheet.path("shallow", "M0 0 H48.5 V1 H51.5 V0 H100 V60 H0 Z", 400, 0);
+    sheet.path(
+      "wall",
+      "M0 0 H90 V50 H80 V53 H50 V50 H40 V53 H10 V50 H0 Z",
+      0,
+      200,
+    );
+    // A step, not a tab: its sides aren't as long as the material is thick.
+    sheet.path("step", "M0 0 H90 V50 H80 V60 H10 V50 H0 Z", 200, 200);
+    // A wide notch, no slot: its walls are 10 mm apart.
+    sheet.path("gap", "M0 0 H40 V30 H50 V0 H100 V60 H0 Z", 400, 200);
+    const parts = solidParts(sheet.document);
+    const of = (name: string) =>
+      featuresOf(parts.find((part) => part.name === name) as SolidPart, T);
+    assert.deepEqual(of("base"), [
+      { kind: "mortise", centre: [35, 50], along: [1, 0], length: 30 },
+    ]);
+    assert.deepEqual(of("card"), [
+      { kind: "notch", mouth: [250, 0], into: [0, 1], depth: 30 },
+    ]);
+    assert.deepEqual(of("shallow"), []);
+    assert.deepEqual(
+      of("wall").map((feature) => feature.kind),
+      ["tab", "tab"],
+    );
+    assert.deepEqual(of("step"), []);
+    assert.deepEqual(of("gap"), []);
+  });
+
+  it("reads an outline with points twice and on its straight sides", () => {
+    const part = {
+      id: "a",
+      name: "a",
+      plate: 0,
+      box: { x: 0, y: 0, width: 100, height: 60 },
+      area: 6000,
+      holes: 0,
+      inside: [1, 1],
+      elements: [],
+      outline: [
+        [0, 0],
+        [0, 0],
+        [25, 0],
+        [48.5, 0],
+        [48.5, 30],
+        [51.5, 30],
+        [51.5, 0],
+        [100, 0],
+        [100, 60],
+        [0, 60],
+      ],
+      holeLines: [],
+      centroid: [50, 30],
+      sources: [],
+    } as unknown as SolidPart;
+    assert.deepEqual(featuresOf(part, T), [
+      { kind: "notch", mouth: [50, 0], into: [0, 1], depth: 30 },
+    ]);
+  });
+});
+
+describe("assembling the parts", () => {
+  it("puts a box with a hinged lid together with its hinge, latch and lock on it, all moving", () => {
+    const sheet = drawing();
+    sheet.box({ hinged: true });
+    sheet.kit(MECHANISM_DEFAULTS["pin-hinge"], 200);
+    sheet.kit(MECHANISM_DEFAULTS.latch, 300);
+    sheet.kit(MECHANISM_DEFAULTS["number-lock"], 400);
+    const parts = solidParts(sheet.document);
+    const done = assembleParts(sheet.document, parts, T);
+    assert.deepEqual(
+      done.groups.map((group) => [group.name, group.by, group.on]),
+      [
+        ["Box 1", "box", undefined],
+        ["Hinge 1", "kit", "Box 1"],
+        ["Latch 1", "kit", "Box 1"],
+        ["Lock 1", "kit", "Box 1"],
+      ],
+    );
+    assert.deepEqual(Object.keys(done.joints), [
+      "Hinge 1 lid",
+      "Latch 1",
+      "Lock 1 disc 1",
+      "Lock 1 disc 2",
+      "Lock 1 disc 3",
+      "Lock 1 bar",
+    ]);
+    assert.equal(Object.keys(done.parts).length, parts.length);
+    assert.deepEqual(done.loose, []);
+    assert.deepEqual(done.wrong, []);
+    assert.deepEqual(
+      wrongOf(parts, done.parts as Record<string, Placement>),
+      [],
+    );
+    const chosen = buildParts(parts, { parts: done.parts }, T);
+    assert.deepEqual(moveProblems(chosen, T, done.joints), []);
+    // The lid lies on the walls, which stand on the floor.
+    const lid = parts.find((part) => part.name === "Box 1 lid") as SolidPart;
+    assert.equal(done.parts[lid.id]?.facing, "up");
+    assert.equal(done.parts[lid.id]?.at[2], 70);
+  });
+
+  it("puts a latch on a box with a glued lid, keeps a hinge apart, and lays a kit beside where asked", () => {
+    const sheet = drawing();
+    const box = sheet.box({});
+    const hinge = sheet.kit(MECHANISM_DEFAULTS["pin-hinge"], 200);
+    const latch = sheet.kit(MECHANISM_DEFAULTS.latch, 300);
+    const parts = solidParts(sheet.document);
+    const done = assembleParts(sheet.document, parts, T);
+    const of = (name: string) =>
+      done.groups.find((group) => group.name === name);
+    assert.equal(of("Latch 1")?.on, "Box 1");
+    // A pin hinge goes on a lid without fingers only.
+    assert.equal(of("Hinge 1")?.on, undefined);
+    assert.deepEqual(done.wrong, []);
+    const apart = assembleParts(sheet.document, parts, T, {
+      on: { [latch.group]: null, [hinge.group]: box.group },
+    });
+    const again = (name: string) =>
+      apart.groups.find((group) => group.name === name);
+    assert.equal(again("Latch 1")?.on, undefined);
+    assert.equal(again("Latch 1")?.alone, undefined);
+    // Asked onto a box with a glued lid, the hinge goes on it, as asked.
+    assert.equal(again("Hinge 1")?.on, "Box 1");
+    // A box that the document doesn't have: on its own.
+    const unknown = assembleParts(sheet.document, parts, T, {
+      on: { [latch.group]: "group-none" },
+    });
+    assert.equal(
+      unknown.groups.find((group) => group.name === "Latch 1")?.on,
+      undefined,
+    );
+  });
+
+  it("keeps a kit on its own where its box has no lid or is too small, and says why", () => {
+    const sheet = drawing();
+    const open = sheet.box({ lid: false });
+    const small = sheet.box({ width: 30, depth: 30, height: 20 }, 0, 120);
+    const lock = sheet.kit(MECHANISM_DEFAULTS["number-lock"], 200);
+    const parts = solidParts(sheet.document);
+    const noLid = assembleParts(sheet.document, parts, T, {
+      on: { [lock.group]: open.group },
+    });
+    assert.deepEqual(noLid.groups[2], {
+      name: "Lock 1",
+      by: "kit",
+      parts: noLid.groups[2]?.parts,
+      alone: "Box 1 has no lid.",
+    });
+    const tooSmall = assembleParts(sheet.document, parts, T, {
+      on: { [lock.group]: small.group },
+    });
+    assert.match(String(tooSmall.groups[2]?.alone), /more than the lid/);
+    assert.deepEqual(tooSmall.wrong, []);
+  });
+
+  it("leaves the parts of a kit loose whose part is gone, on a box and on its own", () => {
+    const sheet = drawing();
+    sheet.box({});
+    const lock = sheet.kit(MECHANISM_DEFAULTS["number-lock"], 200);
+    sheet.run([{ type: "remove-object", id: lock.parts[0] as string }]);
+    const parts = solidParts(sheet.document);
+    const kits = (request = {}) =>
+      assembleParts(sheet.document, parts, T, request).groups.filter(
+        (group) => group.by === "kit",
+      );
+    assert.deepEqual(kits(), []);
+    assert.deepEqual(kits({ on: { [lock.group]: null } }), []);
+  });
+
+  it("leaves the panels of a box loose where one is gone or engraved, and a kit with a part scaled", () => {
+    const sheet = drawing();
+    const short = sheet.box({});
+    const engraved = sheet.box({}, 0, 300);
+    sheet.box({ hinged: true }, 0, 600);
+    const latch = sheet.kit(MECHANISM_DEFAULTS.latch, 900);
+    sheet.run([
+      { type: "remove-object", id: short.panels[2] as string },
+      {
+        type: "update-object",
+        id: engraved.panels[1] as string,
+        patch: { process: "score" },
+      },
+      {
+        type: "update-object",
+        id: latch.parts[0] as string,
+        patch: { transform: [1.5, 0, 0, 1.5, 300, 900] },
+      },
+    ]);
+    const done = assembleParts(sheet.document, solidParts(sheet.document), T);
+    assert.deepEqual(
+      done.groups.map((group) => [group.name, group.by]),
+      [["Box 3", "box"]],
+    );
+    for (const name of ["Box 1 bottom", "Box 2 bottom", "Latch 1 base"]) {
+      assert.ok(done.loose.includes(name), name);
+    }
+  });
+
+  it("puts a box together whose panels nesting turned and mirrored", () => {
+    const sheet = drawing();
+    const box = sheet.box({});
+    const [, front, , left] = box.panels as string[];
+    sheet.run([
+      {
+        type: "update-object",
+        id: front as string,
+        patch: { transform: [0, 1, -1, 0, 400, 0] },
+      },
+      {
+        type: "update-object",
+        id: left as string,
+        patch: { transform: [-1, 0, 0, 1, 600, 300] },
+      },
+    ]);
+    const parts = solidParts(sheet.document);
+    const done = assembleParts(sheet.document, parts, T);
+    assert.equal(done.groups[0]?.by, "box");
+    assert.deepEqual(done.wrong, []);
+  });
+
+  it("says which parts lie wrong, as a panel drawn again without its fingers", () => {
+    const sheet = drawing();
+    const box = sheet.box({});
+    sheet.run([
+      {
+        type: "update-object",
+        id: box.panels[1] as string,
+        patch: { d: rect(0, 0, 120, 70) },
+      },
+    ]);
+    const done = assembleParts(sheet.document, solidParts(sheet.document), T);
+    assert.ok(done.wrong.includes("Box 1 bottom"));
+  });
+
+  it("joins parts by their slots: a plane through its fuselage, crossed cards, a wall on a base", () => {
+    const sheet = drawing();
+    sheet.path(
+      "fuselage",
+      `${rect(0, 0, 200, 50)} ${rect(60, 20, 40, 3)} ${rect(160, 15, 25, 3)}`,
+      0,
+      0,
+    );
+    sheet.path("wing", rect(0, 0, 40, 180), 0, 100);
+    sheet.path("tail", rect(0, 0, 80, 25), 60, 100);
+    // A peg whose tab no mortise and no slot takes.
+    sheet.path("peg", "M0 0 H12 V12 H9 V15 H3 V12 H0 Z", 750, 0);
+    sheet.path("card a", "M0 0 H48.5 V30 H51.5 V0 H100 V60 H0 Z", 300, 0);
+    sheet.path("card b", "M0 0 H100 V60 H51.5 V30 H48.5 V60 H0 Z", 300, 100);
+    sheet.path(
+      "base",
+      `${rect(0, 0, 100, 100)} ${rect(20, 48.5, 30, 3)} ${rect(60, 48.5, 30, 3)}`,
+      500,
+      0,
+    );
+    sheet.path(
+      "wall",
+      "M0 0 H90 V50 H80 V53 H50 V50 H40 V53 H10 V50 H0 Z",
+      500,
+      150,
+    );
+    sheet.path("knob", rect(0, 0, 20, 20), 700, 0);
+    sheet.path("Test square", rect(0, 0, 20, 20), 700, 50);
+    sheet.path("wing 2", rect(0, 0, 40, 180), 700, 100);
+    const parts = solidParts(sheet.document);
+    const spare = parts.find((part) => part.name === "wing 2") as SolidPart;
+    const document = {
+      ...sheet.document,
+      plateNames: ["Plane"],
+      assembly: { parts: {}, left: { [spare.id]: "a spare" } },
+    };
+    const done = assembleParts(document, parts, T);
+    assert.deepEqual(
+      done.groups.map((group) => [group.name, group.by, group.parts]),
+      [
+        ["base", "slots", ["base", "wall"]],
+        ["fuselage", "slots", ["fuselage", "wing", "tail"]],
+        ["card a", "slots", ["card a", "card b"]],
+      ],
+    );
+    assert.deepEqual(done.loose, ["peg", "knob"]);
+    assert.deepEqual(done.tests, ["Test square"]);
+    assert.equal(done.parts[spare.id], undefined);
+    assert.deepEqual(done.wrong, []);
+    const placed = Object.fromEntries(
+      Object.entries(done.parts).filter(
+        ([id]) =>
+          !["knob", "peg"].includes(
+            parts.find((part) => part.id === id)?.name as string,
+          ),
+      ),
+    );
+    assert.deepEqual(wrongOf(parts, placed), []);
+    // The wing lies through the fuselage, which stands; the wall stands on the base.
+    const of = (name: string) =>
+      done.parts[(parts.find((part) => part.name === name) as SolidPart).id];
+    assert.equal(of("fuselage")?.facing, "front");
+    assert.equal(of("base")?.facing, "up");
+    assert.ok(["front", "back"].includes(of("wall")?.facing as string));
+    // Each thing lies beside the last, on the floor.
+    assert.deepEqual(of("base")?.at, [0, 100, T]);
+    assert.ok((of("fuselage")?.at[0] as number) >= 100 + ASSEMBLY_GAP);
+  });
+
+  it("puts a part where it runs into none, and leaves one loose that only a slanted mortise takes", () => {
+    const sheet = drawing();
+    // Two mortises at right angles, so placed that the walls in them cross.
+    sheet.path(
+      "base",
+      `${rect(0, 0, 100, 110)} ${rect(20, 48.5, 30, 3)} ${rect(58.5, 55, 3, 30)} ${rect(82, 98.5, 15, 3)}`,
+      0,
+      0,
+    );
+    const wall = "M0 0 H70 V50 H50 V53 H20 V50 H0 Z";
+    sheet.path("wall 1", wall, 0, 200);
+    sheet.path("wall 2", wall, 100, 200);
+    // A wall whose foot would stand out over the edge of the base, its slots empty.
+    sheet.path("wall 3", "M0 0 H35 V50 H25 V53 H10 V50 H0 Z", 200, 200);
+    // A mortise at 45°, which no part goes through upright.
+    sheet.path(
+      "slanted",
+      "M300 0 H500 V60 H300 Z M380 30 L381.414 28.586 L409.698 56.870 L408.284 58.284 Z",
+      0,
+      0,
+    );
+    sheet.path("blade", rect(0, 0, 40, 100), 300, 200);
+    const parts = solidParts(sheet.document);
+    const done = assembleParts(sheet.document, parts, T);
+    assert.deepEqual(
+      done.groups.map((group) => group.parts),
+      [["base", "wall 1", "wall 2"]],
+    );
+    assert.deepEqual(done.loose.sort(), ["blade", "slanted", "wall 3"]);
+    // Upright on the base, the second wall would cross the first: it hangs below it.
+    const box = (name: string) => {
+      const part = parts.find((each) => each.name === name) as SolidPart;
+      return worldBox(done.parts[part.id] as Placement, part.box, T);
+    };
+    assert.ok(box("wall 1").min[2] >= box("base").min[2]);
+    assert.ok(box("wall 2").max[2] <= box("base").max[2]);
+  });
+});
+
+describe("the assembly with the parts assembled", () => {
+  it("takes their places and joints, keeps the parts left out and the thickness", () => {
+    const done = {
+      parts: { a: { at: [0, 0, 0], facing: "up", turn: 0 } as Placement },
+      joints: {},
+      groups: [],
+      loose: [],
+      tests: [],
+      wrong: [],
+    };
+    assert.deepEqual(withAssembled(undefined, done), { parts: done.parts });
+    const joints = {
+      Lid: {
+        kind: "hinge" as const,
+        part: "a",
+        base: null,
+        from: [0, 0, 0] as const,
+        to: [1, 0, 0] as const,
+        min: 0,
+        max: 90,
+      },
+    };
+    assert.deepEqual(
+      withAssembled(
+        {
+          parts: { b: { at: [0, 0, 0], facing: "up", turn: 0 } },
+          thickness: 4,
+          left: { c: "a spare" },
+        },
+        { ...done, joints },
+      ),
+      { parts: done.parts, thickness: 4, joints, left: { c: "a spare" } },
+    );
+    assert.equal(withAssembled(undefined, done, 3).thickness, 3);
+  });
+});
