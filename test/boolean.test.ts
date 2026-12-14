@@ -51,7 +51,7 @@ describe("shapes made of shapes", () => {
     ]);
   });
 
-  it("unite the selection into one path in the place, style and name of the bottom one", () => {
+  it("unite the selection into one path in the place, id, style and name of the bottom one", () => {
     const { geometry, calls } = fakeGeometry();
     // The frame on the bottom layer, the star and the circle on the one above; the
     // text has no outline and stays.
@@ -64,10 +64,10 @@ describe("shapes made of shapes", () => {
     assert.equal(edit?.label, "Unite 3 objects");
     assert.deepEqual(calls, ["union(frame, star)", "union(union, circle)"]);
     const united = after(edit);
-    assert.deepEqual(united.layers[0]?.objects, ["path-1"]);
+    assert.deepEqual(united.layers[0]?.objects, ["frame"]);
     assert.deepEqual(united.layers[1]?.objects, ["title"]);
-    assert.deepEqual(united.objects["path-1"], {
-      id: "path-1",
+    assert.deepEqual(united.objects.frame, {
+      id: "frame",
       kind: "path",
       name: "Frame",
       transform: [1, 0, 0, 1, 0, 0],
@@ -82,7 +82,7 @@ describe("shapes made of shapes", () => {
       const { geometry, calls } = fakeGeometry();
       const edit = booleanEdit(welcome, ["star", "circle"], op, geometry);
       assert.deepEqual(calls, [`${op}(star, circle)`]);
-      assert.equal(after(edit).objects["path-1"]?.name, "Star");
+      assert.equal(after(edit).objects.star?.name, "Star");
     }
   });
 
@@ -112,6 +112,31 @@ describe("shapes made of shapes", () => {
     assert.equal(combined([], "union", geometry), null);
     assert.equal(combined([], "subtract", geometry), null);
     assert.equal(combined(["a"], "subtract", geometry), "a");
+  });
+
+  it("keep the group of the bottom shape, and take away a group that only the others were in", () => {
+    const { geometry } = fakeGeometry();
+    const grouped = applyAll(welcome, [
+      { type: "add-group", group: { id: "sign", name: "Sign" } },
+      { type: "add-group", group: { id: "deco", name: "Deco" } },
+      { type: "update-object", id: "star", patch: { group: "sign" } },
+      { type: "update-object", id: "title", patch: { group: "sign" } },
+      { type: "update-object", id: "circle", patch: { group: "deco" } },
+    ]).document;
+    const united = after(
+      booleanEdit(grouped, ["star", "circle"], "union", geometry),
+      grouped,
+    );
+    assert.equal(united.objects.star?.group, "sign");
+    assert.equal(united.objects.star?.kind, "path");
+    assert.deepEqual(Object.keys(united.groups ?? {}), ["sign"]);
+    // A bottom shape without a group: the path has none either.
+    const loose = after(
+      booleanEdit(grouped, ["frame", "star"], "union", geometry),
+      grouped,
+    );
+    assert.equal(loose.objects.frame?.group, undefined);
+    assert.equal(loose.groups?.sign?.name, "Sign");
   });
 
   it("change nothing with fewer than two shapes, or where nothing is left", () => {

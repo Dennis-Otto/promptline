@@ -14,6 +14,7 @@ import {
   stacked,
 } from "../../shared/document/model.ts";
 import { apply, type Operation } from "../../shared/document/operations.ts";
+import { emptiedGroups } from "../../shared/document/refs.ts";
 import { withoutHoles } from "../../shared/document/subpaths.ts";
 import type { Edit } from "./shapes.ts";
 
@@ -129,22 +130,31 @@ export function booleanEdit(
   const layer = document.layers.find((each) =>
     each.objects.includes(bottomId),
   ) as Document["layers"][number];
-  const id = newId(document, "path");
+  // The path is the bottom shape changed: its id, name and group stay, so that what
+  // names it, the chat and a group that moves as one, still finds it. A group that
+  // only the other shapes were in goes with them.
+  const group =
+    bottom.group && document.groups?.[bottom.group] ? bottom.group : null;
   return {
     label: `${LABELS[op]} ${order.length} objects`,
     operations: [
       ...order.map((each): Operation => ({ type: "remove-object", id: each })),
+      ...emptiedGroups(document, order)
+        .filter((each) => each !== group)
+        .map((each): Operation => ({ type: "remove-group", id: each })),
+      // Last, as the window and the chat take the path from the end of the step.
       {
         type: "add-object",
         layer: layer.id,
         index: layer.objects.indexOf(bottomId),
         object: {
-          id,
+          id: bottomId,
           kind: "path",
           name: bottom.name,
           transform: IDENTITY,
           style: bottom.style,
           process: bottom.process,
+          ...(group ? { group } : {}),
           d: result,
         },
       },
