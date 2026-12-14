@@ -15,6 +15,8 @@
  * objects that keep to the centre of another and a text on the radius of a circle.
  * scripts/sample-project.ts writes the file again.
  */
+
+import { archiveTime, packProject } from "../shared/document/file.ts";
 import { History } from "../shared/document/history.ts";
 import type { Document } from "../shared/document/model.ts";
 import { startDocument } from "../shared/document/start.ts";
@@ -997,4 +999,18 @@ export async function drawSample(call: ToolCall): Promise<void> {
   // The wheels lie as they mesh, nearer to each other than the check's least gap,
   // which is meant so: they stand as they are.
   await call("acknowledge_findings", { kind: "too-close" });
+}
+
+/**
+ * The file of the sample project, as the build writes it: its entries carry the time of
+ * the epoch given, in seconds, never of the moment, so that the same source always
+ * makes the same bytes.
+ */
+export async function sampleProject(epoch?: string): Promise<Uint8Array> {
+  return packProject(
+    await sampleDocument(),
+    "sample",
+    undefined,
+    archiveTime(epoch),
+  );
 }

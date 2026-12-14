@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { type Dialogs, Project } from "../src/main/project.ts";
 import {
   arcsInside,
@@ -15,11 +15,16 @@ import {
   polar,
   rosette,
   sampleDocument,
+  sampleProject,
   ticks,
   train,
 } from "../src/main/sample.ts";
 import { checkDocument } from "../src/shared/document/check.ts";
-import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
+import {
+  archiveTime,
+  packProject,
+  unpackProjectFile,
+} from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 
@@ -47,6 +52,65 @@ function fakeDialogs(unsaved: "save" | "discard" | "cancel" = "cancel") {
   } as unknown as Dialogs;
   return { dialogs, asked };
 }
+
+/** The time of the first entry of a zip, as its local header keeps it. */
+function entryTime(zip: Uint8Array): string {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const time = view.getUint16(10, true);
+  const date = view.getUint16(12, true);
+  const two = (value: number) => String(value).padStart(2, "0");
+  return `${(date >> 9) + 1980}-${two((date >> 5) & 15)}-${two(date & 31)} ${two(time >> 11)}:${two((time >> 5) & 63)}:${two((time & 31) * 2)}`;
+}
+
+/** The sample project made at a moment of the clock and in a time zone. */
+async function sampleAt(now: number, zone: string, epoch?: string) {
+  const before = process.env.TZ;
+  process.env.TZ = zone;
+  mock.timers.enable({ apis: ["Date"], now });
+  try {
+    return await sampleProject(epoch);
+  } finally {
+    mock.timers.reset();
+    process.env.TZ = before;
+  }
+}
+
+describe("the file of the sample project", () => {
+  it("has the same bytes whenever and wherever it is built", async () => {
+    // A commit of 14 December 2026, built a day apart in two time zones.
+    const epoch = "1797284732";
+    const first = await sampleAt(Date.UTC(2026, 11, 14, 9), "UTC", epoch);
+    const again = await sampleAt(
+      Date.UTC(2026, 11, 15, 21, 30, 7),
+      "Asia/Tokyo",
+      epoch,
+    );
+    assert.deepEqual(Buffer.from(again), Buffer.from(first));
+    // Its entries carry the time of the commit in UTC, not of the build.
+    assert.equal(entryTime(first), "2026-12-14 21:45:32");
+    const plain = await sampleAt(Date.UTC(2027, 0, 1), "America/New_York");
+    assert.equal(entryTime(plain), "1980-01-01 00:00:00");
+    assert.deepEqual(
+      unpackProjectFile(plain).document,
+      JSON.parse(JSON.stringify(await sampleDocument())),
+    );
+  });
+
+  it("takes the time of an epoch only where it is whole seconds from 1980 on", () => {
+    const fields = (time: Date) => [
+      time.getFullYear(),
+      time.getMonth(),
+      time.getDate(),
+      time.getHours(),
+      time.getMinutes(),
+      time.getSeconds(),
+    ];
+    assert.deepEqual(fields(archiveTime("315532802")), [1980, 0, 1, 0, 0, 2]);
+    for (const epoch of [undefined, "", "soon", "1.5", "315532799", "-1"]) {
+      assert.deepEqual(fields(archiveTime(epoch)), [1980, 0, 1, 0, 0, 0]);
+    }
+  });
+});
 
 describe("the sample project", () => {
   it("is the same each time it is made, and its file opens", async () => {
