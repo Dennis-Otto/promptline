@@ -22,7 +22,7 @@ import {
   type PartLine,
 } from "./fabrication.ts";
 import { pictureSize } from "./image.ts";
-import { type Machine, machineOf } from "./machines.ts";
+import { isO1, type Machine, machineOf } from "./machines.ts";
 import type { Document, DrawObject, Id, Layer, Process } from "./model.ts";
 import {
   bedPlate,
@@ -152,6 +152,23 @@ const CUTTING: readonly Process[] = ["cut", "print-and-cut"];
 
 /** The processes whose machine follows the lines once each, so that a shared line runs twice. */
 const FOLLOWING: readonly Process[] = ["cut", "score", "print-and-cut"];
+
+/**
+ * The processes of a machine that cut, and those that follow the lines: on the O1,
+ * which prints and cuts nothing, a layer of print and cut only prints, so an open line
+ * or two shapes printed over each other are no cut gone wrong.
+ */
+function lineProcesses(machine: Machine | undefined): {
+  readonly cutting: readonly Process[];
+  readonly following: readonly Process[];
+} {
+  const printing = (process: Process) =>
+    !(isO1(machine?.id) && process === "print-and-cut");
+  return {
+    cutting: CUTTING.filter(printing),
+    following: FOLLOWING.filter(printing),
+  };
+}
 
 /**
  * The narrowest detail, in mm, that the check holds a design to where neither its layer
@@ -549,6 +566,7 @@ export function checkReport(
   // the design on its bed, unturned.
   const machine = machineOf(document.artboard, own);
   const named = machine ? { machine: machine.name } : {};
+  const lines = lineProcesses(machine);
   // The outlines that the machine follows, and those that it cuts out, by the width of
   // the finest detail of their layer.
   const following: Line[] = [];
@@ -635,7 +653,7 @@ export function checkReport(
       const placed = placedLines(object);
       // A part is a group, or an object to cut alone; an engraving or a score of no
       // group lies on whatever it lies on, as the lines of a dial do.
-      const cuts = CUTTING.includes(process);
+      const cuts = lines.cutting.includes(process);
       const part = object.group ?? (cuts ? object.id : null);
       // A picture takes the room of its frame as a part, which crosses nothing.
       const room = object.kind === "image" ? roomOf(object) : null;
@@ -679,10 +697,10 @@ export function checkReport(
       if (machine && !machine.processes.includes(process)) {
         add("not-offered", [object.id], boxed(object), { ...named, process });
       }
-      if (FOLLOWING.includes(process)) {
+      if (lines.following.includes(process)) {
         following.push(...placed);
       }
-      if (CUTTING.includes(process)) {
+      if (lines.cutting.includes(process)) {
         const finest = layer.kerf ?? machine?.finest ?? FINEST;
         cutting.set(finest, [...(cutting.get(finest) ?? []), ...placed]);
       }
@@ -691,7 +709,7 @@ export function checkReport(
       if (off) {
         add("off-material", [object.id], off);
       }
-      if (CUTTING.includes(process)) {
+      if (lines.cutting.includes(process)) {
         // A living hinge and the lines inside a puzzle are open by their nature, as
         // the lines that weed vinyl are, and a kiss cut, such as the line across the
         // base of a peel tab.
@@ -757,7 +775,9 @@ export function checkReport(
     ...met.approaches,
     ...met.crossings.map((spot) => ({ ...spot, distance: 0, crossing: true })),
   ];
-  items.push(...partItems(drawn, made, areas, near, processes, gap));
+  items.push(
+    ...partItems(drawn, made, areas, near, processes, gap, lines.cutting),
+  );
   items.push(...later);
   return report(items, drawn);
 }
@@ -774,6 +794,7 @@ function partItems(
   near: readonly Approach[],
   processes: ReadonlyMap<Id, Process>,
   gap: number,
+  cutting: readonly Process[],
 ): Item[] {
   const items: Item[] = [];
   const reserved = new Set(areas.map((line) => line.id));
@@ -796,7 +817,7 @@ function partItems(
       items.push(item);
     }
   };
-  const cuts = (id: Id) => CUTTING.includes(processes.get(id) as Process);
+  const cuts = (id: Id) => cutting.includes(processes.get(id) as Process);
   // One lies in the material of the other, as a hole or an engraving in a sign does.
   const within = (one: string, other: string) =>
     inMaterial(
