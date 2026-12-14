@@ -280,7 +280,6 @@ import {
   type Updater,
 } from "./updates.ts";
 import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
-import { upscalePicture } from "./upscale-pictures.ts";
 import { pageWebp, readableFiles } from "./webp.ts";
 import {
   MIN_HEIGHT,
@@ -1626,7 +1625,7 @@ export function startApp(
       }
     });
     // The model that makes pictures sharp, downloaded at the first one, which the
-    // window runs in a worker of its own.
+    // window runs in a worker of its own, for upscale_picture and the keeper of 500 PPI.
     const upscaleModel = modelFolder
       ? new DepthModel(
           modelFolder,
@@ -1636,12 +1635,6 @@ export function startApp(
           UPSCALE_WORDS,
         )
       : undefined;
-    const upscaleHost = {
-      history,
-      geometry: askGeometry,
-      upscaleModel,
-      showDepth,
-    };
     // Generated pictures kept at 500 pixels per inch of their size: made again from the
     // picture that they came as after each step that changes it, in the background.
     const ppi = ppiKeeper({
@@ -1668,32 +1661,6 @@ export function startApp(
         }),
       );
       return true;
-    });
-    // A picture made larger and sharp by the button of the inspector, as one step of
-    // the user; null where none came, as the bar above the canvas shows.
-    ipcMain.handle("upscale-picture", async (_event, request: unknown) => {
-      const { id, factor } = (request ?? {}) as Record<string, unknown>;
-      if (typeof id !== "string") {
-        return null;
-      }
-      try {
-        return await upscalePicture(
-          upscaleHost,
-          {
-            id,
-            factor:
-              typeof factor === "number" && factor >= 2 && factor <= 4
-                ? Math.round(factor)
-                : undefined,
-          },
-          (label, operations) =>
-            changed(
-              history.commit({ label, author: { kind: "user" }, operations }),
-            ),
-        );
-      } catch {
-        return null;
-      }
     });
     // The bytes of that model for the worker; null where it isn't there.
     ipcMain.handle("upscale-model", async () => {

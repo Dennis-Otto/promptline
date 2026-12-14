@@ -39,8 +39,6 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("depth-map", { id, method, invert }),
     depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
     upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
-    upscalePicture: (id: string, factor?: number): Promise<unknown> =>
-        ipcRenderer.invoke("upscale-picture", { id, factor }),
     picturePpi: (id: string): Promise<unknown> =>
         ipcRenderer.invoke("picture-ppi", id),
     // An inlay that the page made, its inserts nested beside the main process.

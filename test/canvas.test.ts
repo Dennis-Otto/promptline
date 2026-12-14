@@ -1840,7 +1840,6 @@ describe("mount", () => {
     depthMap: async () => null,
     depthModel: async () => null,
     upscaleModel: async () => null,
-    upscalePicture: async () => null,
     picturePpi: async () => false,
     cancelPictures: async () => false,
     regionEdit: async () => ({ problem: "gone" as const }),
