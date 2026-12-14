@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ChatPictures } from "../src/main/chat-pictures.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
-import { chatEventHtml, viewsHtml } from "../src/renderer/page.ts";
+import {
+  chatEventHtml,
+  modelButtonHtml,
+  modelEntryHtml,
+  viewsHtml,
+} from "../src/renderer/page.ts";
 import {
   phoneChatHtml,
   viewsHtml as phoneViewsHtml,
@@ -96,7 +101,8 @@ describe("the views of the 3D model in the chat", () => {
       html,
       '<li class="message views"><p class="views-title">Box &lt;3D&gt;</p>' +
         '<button type="button" class="chat-picture view" data-picture="view-1" aria-label="View 1: Box &lt;3D&gt;"><img src="/api/picture?key=view-1" alt="" loading="lazy"></button>' +
-        '<button type="button" class="chat-picture view" data-picture="view-2" aria-label="View 2: Box &lt;3D&gt;"><img src="/api/picture?key=view-2" alt="" loading="lazy"></button></li>',
+        '<button type="button" class="chat-picture view" data-picture="view-2" aria-label="View 2: Box &lt;3D&gt;"><img src="/api/picture?key=view-2" alt="" loading="lazy"></button>' +
+        `${modelButtonHtml("Box <3D>", textOf("en"))}</li>`,
     );
     assert.match(
       phoneViewsHtml("Kiste", ["k"], textOf("de")),
@@ -122,12 +128,41 @@ describe("the views of the 3D model in the chat", () => {
       '<li class="message views"><p class="views-title">The box</p>' +
         `<img class="view" src="${whole}" data-path="/views/orbit.gif" data-whole alt="View 1: The box" tabindex="0">` +
         `<img class="view" src="${JPEG}" data-path="/views/front.png" alt="View 2: The box" tabindex="0">` +
-        '<img class="view" src="" data-path="/views/gone.png" alt="View 3: The box" tabindex="0"></li>',
+        '<img class="view" src="" data-path="/views/gone.png" alt="View 3: The box" tabindex="0">' +
+        `${modelButtonHtml("The box")}</li>`,
     );
     assert.match(
       chatEventHtml(event, textOf("de")) ?? "",
       /alt="Ansicht 2: The box"/,
     );
+  });
+
+  it("offer the model to turn by its title, in the window and on the phone alike", () => {
+    assert.deepEqual(entryFrom({ type: "model", title: "The box" }), {
+      type: "model",
+      title: "The box",
+    });
+    assert.deepEqual(
+      entryFrom({ type: "model", title: "x".repeat(MAX_VIEW_TITLE + 9) }),
+      { type: "model", title: "x".repeat(MAX_VIEW_TITLE) },
+    );
+    assert.equal(entryFrom({ type: "model", title: " " }), null);
+    assert.equal(entryFrom({ type: "model" }), null);
+    const html = chatEventHtml({ type: "model", title: "Box <3D>" });
+    assert.equal(html, modelEntryHtml("Box <3D>"));
+    assert.match(
+      html ?? "",
+      /^<li class="message model3d-entry"><p class="views-title">Box &lt;3D&gt;<\/p><button type="button" class="model3d-open" data-title="Box &lt;3D&gt;"><svg [\s\S]*<span>Turn in 3D<\/span><\/button><\/li>$/,
+    );
+    const phone = phoneChatHtml(
+      phoneChat(
+        { session: null, entries: [{ type: "model", title: "Kiste" }] },
+        false,
+      ).entries,
+      textOf("de"),
+    );
+    assert.equal(phone, modelEntryHtml("Kiste", textOf("de")));
+    assert.match(phone, /In 3D drehen/);
   });
 
   it("come to the phone from their files, or as their previews", () => {

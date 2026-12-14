@@ -20,6 +20,7 @@ import type {
   PhoneExtras,
   PhoneWaiting,
 } from "../src/shared/phone.ts";
+import { solidModel } from "../src/shared/solid/model.ts";
 
 /** What a phone may do besides, where there is nothing to. */
 export const NO_EXTRAS: PhoneExtras = {
@@ -196,6 +197,7 @@ export async function served(
     log: ChatLog;
     working: boolean;
     waiting?: readonly PhoneWaiting[];
+    epoch?: number;
   } = {
     log: EMPTY_CHAT,
     working: false,
@@ -236,6 +238,7 @@ export async function served(
     },
     before: () => before,
     look: async () => look,
+    model: () => solidModel(document, []),
     changed: () => asked.push("changed"),
     every: 10,
     heartbeat: 30,
@@ -280,6 +283,7 @@ export async function served(
         log: ChatLog;
         working: boolean;
         waiting?: readonly PhoneWaiting[];
+        epoch?: number;
       }) => {
         chat = next;
       },

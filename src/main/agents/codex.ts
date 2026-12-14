@@ -10,6 +10,11 @@ import { readdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import {
+  CLEAR_WORDS,
+  type PictureShape,
+  shapeWords,
+} from "../../shared/picture-styles.ts";
 import { lines, type Spawn } from "./claude.ts";
 
 /** The most pictures that one request makes. */
@@ -127,6 +132,15 @@ export interface PictureJob {
   readonly count: number;
   /** Paths of pictures that the new ones start from, such as one to edit. */
   readonly references: readonly string[];
+  /** The shape of the pictures, where the request asks for one. */
+  readonly shape?: PictureShape | undefined;
+  /** Whether the motif stands alone on a clear background. */
+  readonly clear?: boolean | undefined;
+  /**
+   * Which draft of several this run makes, from 1, where the drafts are made side by
+   * side, each by a run of its own.
+   */
+  readonly draft?: { readonly number: number; readonly of: number } | undefined;
 }
 
 /** The arguments of `codex exec` for a request, which reads its prompt on stdin. */
@@ -150,11 +164,19 @@ export function picturePrompt(job: PictureJob): string {
   const count = Math.max(1, Math.min(MAX_PICTURES, Math.round(job.count)));
   return [
     `Use your built-in image_gen tool to make ${count === 1 ? "one picture" : `${count} different pictures, one image_gen call each`}.`,
+    // Drafts made side by side don't see each other: each takes a way of its own.
+    ...(job.draft && job.draft.of > 1
+      ? [
+          `This is draft ${job.draft.number} of ${job.draft.of}, which are made at the same time: give it a composition, a pose or an angle of its own, so that the drafts differ.`,
+        ]
+      : []),
     ...(job.references.length > 0
       ? [
           "Start from the attached picture: change what the request asks and keep everything else of it as it is.",
         ]
       : []),
+    ...(job.shape ? [shapeWords(job.shape)] : []),
+    ...(job.clear ? [CLEAR_WORDS] : []),
     "The pictures are for a laser engraver and cutter: clear shapes and good contrast, unless the request says otherwise.",
     "Do not write code, do not run commands and do not save, move or copy files; reply with one short sentence once the pictures are made.",
     "",

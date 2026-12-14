@@ -141,6 +141,12 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 14-7-4 14-3-6z" /></svg>
           </button>
         </div>
+        <!-- How new pictures come: a style for the laser, with or without background, and the style of the project. -->
+        <div class="picture-options" hidden>
+          <select class="picture-style" aria-label="Picture style for the laser"></select>
+          <button type="button" class="picture-clear" aria-pressed="false">Without background</button>
+          <button type="button" class="style-reference" aria-label="Style of the project" hidden><img class="style-reference-picture" alt="" /></button>
+        </div>
       </form>
     </section>
     <section id="canvas" class="panel" role="tabpanel" hidden>
@@ -321,7 +327,31 @@
           <span>Download</span>
         </a>
         <button type="button" class="viewer-choose" hidden>Use This One</button>
+        <button type="button" class="viewer-region" hidden>Change only this</button>
+        <button type="button" class="viewer-style" hidden>As style of the project</button>
       </div>
+    </dialog>
+    <!-- Change only this: the picture, the spot marked by finger, and what changes there. -->
+    <dialog id="region" class="sketch-pad region-pad">
+      <h2 class="region-title">Change only this</h2>
+      <form id="region-form" method="dialog"></form>
+    </dialog>
+    <!-- The style of the project: its picture, the switch for new pictures, the removal. -->
+    <dialog id="style-sheet" class="style-sheet">
+      <div class="style-sheet-body"></div>
+      <button type="button" class="style-sheet-close">Close</button>
+    </dialog>
+    <!-- The design as a 3D model to turn: one finger turns it, two fingers zoom and
+         move it, the sliders take it apart and move its joints. -->
+    <dialog id="model3d" class="model3d-sheet" aria-labelledby="model3d-title">
+      <div class="model3d-top">
+        <h2 id="model3d-title" class="model3d-title">3D model</h2>
+        <button type="button" class="model3d-close" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>
+        </button>
+      </div>
+      <div class="model3d-stage"></div>
+      <div class="model3d-controls"></div>
     </dialog>
     <!-- An assembly guide step by step: a step a screen, its pictures to zoom with two
          fingers, Back and Next or a swipe, a tick per step, and what you need one tap

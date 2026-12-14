@@ -162,4 +162,19 @@ describe("the names of the steps in German", () => {
     // In English, as they are.
     assert.equal(stepLabel("Move Title", "en"), "Move Title");
   });
+
+  it("says the steps of the style of the project and of a picture made sharp in German", () => {
+    const cases: [string, string][] = [
+      ["Keep the style of the project", "Stil des Projekts übernehmen"],
+      ["Remove the style of the project", "Stil des Projekts entfernen"],
+      ["Turn the style of the project on", "Stil des Projekts einschalten"],
+      ["Turn the style of the project off", "Stil des Projekts ausschalten"],
+      ["Make Photo sharper", "Photo scharf vergrößern"],
+      ["Make Fox on a rock sharper", "Fox on a rock scharf vergrößern"],
+    ];
+    for (const [english, german] of cases) {
+      assert.equal(stepLabel(english, "de"), german, english);
+    }
+    assert.equal(stepLabel("Make Photo sharper", "en"), "Make Photo sharper");
+  });
 });

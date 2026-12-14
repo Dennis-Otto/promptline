@@ -518,7 +518,7 @@ describe("the picture that stands in for the picture model", () => {
           folder: () => into,
         },
         file,
-        DEPTH_PROMPT,
+        { prompt: DEPTH_PROMPT, count: 1, from: [] },
       );
       const copy = path.join(into, "drawn.png");
       assert.deepEqual(made, { files: [copy] });
@@ -526,6 +526,48 @@ describe("the picture that stands in for the picture model", () => {
         { file: copy, origin: { prompt: DEPTH_PROMPT, provider: "stand-in" } },
       ]);
       assert.deepEqual(shown, [[{ path: copy, url: PIXEL }]]);
+      // The pictures that it starts from lie beside it, and a frame goes with it.
+      const frame = {
+        part: "frame",
+        x: -2,
+        y: -2,
+        width: 24,
+        height: 24,
+        box: { width: 20, height: 20 },
+      };
+      const beside = mkdtempSync(path.join(folder, "framed-"));
+      const origins: unknown[] = [];
+      await standInPictures(
+        {
+          program: async () => null,
+          home: folder,
+          attached: {
+            add: (_file, origin) => origins.push(origin),
+            read: (file) => new Uint8Array(readFileSync(file)),
+          },
+          show: () => {},
+          folder: () => beside,
+        },
+        file,
+        {
+          prompt: "metal",
+          count: 1,
+          from: [PIXEL],
+          framed: { frame, shape: "square" },
+          shape: "square",
+        },
+      );
+      assert.deepEqual(
+        readFileSync(path.join(beside, "from-1.png")),
+        readFileSync(file),
+      );
+      assert.deepEqual(origins, [
+        {
+          prompt: "metal",
+          provider: "stand-in",
+          frame,
+        },
+      ]);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }

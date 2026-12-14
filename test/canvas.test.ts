@@ -86,6 +86,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { DEFAULT_SETTINGS } from "../src/shared/settings.ts";
+import { solidModel } from "../src/shared/solid/model.ts";
 
 describe("the view", () => {
   it("fits the artboard into the middle of the canvas, with its margin", () => {
@@ -1760,6 +1761,11 @@ describe("mount", () => {
     onDepthProgress: () => {},
     depthMap: async () => null,
     depthModel: async () => null,
+    upscaleModel: async () => null,
+    upscalePicture: async () => null,
+    cancelPictures: async () => false,
+    regionEdit: async () => ({ problem: "gone" as const }),
+    styleReference: async () => false,
     inlay: async () => null,
     personalizePlan: async () => ({ lines: [] }),
     personalize: async () => null,
@@ -1813,6 +1819,7 @@ describe("mount", () => {
     renameTemplate: async () => [],
     deleteTemplate: async () => [],
     materials: async () => ({ materials: [], restorable: false }),
+    model3d: async () => solidModel(createDocument(), []),
     solidcraft: async () => ({
       ok: true as const,
       parts: 0,
@@ -2024,9 +2031,9 @@ describe("mount", () => {
     guideSave: async () => ({ refused: [] }),
     steerChat: async () => true,
     copyText: async () => true,
-    undoTurn: async () => 0,
-    turnKeep: async () => {},
-    onTurnClosed: () => {},
+    undoTurn: async () => ({ undone: 0, later: 0 }),
+    redoTurn: async () => false,
+    onTurnsChanged: () => {},
     turnBefore: async () => document,
     onChatReplaced: () => {},
   });
@@ -2286,6 +2293,112 @@ describe("the chat", () => {
     assert.equal(
       chatEventHtml({ type: "tool-result", id: "t1", ok: true, text: "" }),
       null,
+    );
+  });
+
+  it("shows a word of the app between the messages, escaped", () => {
+    assert.equal(
+      chatEventHtml({ type: "note", text: "Pictures <cancelled>." }),
+      '<li class="message note">Pictures &lt;cancelled&gt;.</li>',
+    );
+  });
+
+  it("shows a job of pictures with how many came and the button that cancels it, and nothing once it ended", () => {
+    assert.equal(
+      chatEventHtml(
+        {
+          type: "picture-job",
+          id: "pictures-1",
+          state: "running",
+          count: 4,
+          started: 42,
+          ready: 3,
+        },
+        textOf("de"),
+      ),
+      '<li class="tool picture-job" data-job="pictures-1" data-started="42"><span class="state" aria-label="Läuft"></span>' +
+        'Bilder in Arbeit: 3 von 4 da<span class="job-time">0:00</span>' +
+        '<button type="button" class="job-cancel" data-cancel-job="pictures-1">Abbrechen</button></li>',
+    );
+    assert.equal(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-2",
+        state: "running",
+        ready: 0,
+      }),
+      '<li class="tool picture-job" data-job="pictures-2" data-started="0"><span class="state" aria-label="Working"></span>' +
+        'Pictures in the making: 1<span class="job-time">0:00</span>' +
+        '<button type="button" class="job-cancel" data-cancel-job="pictures-2">Cancel</button></li>',
+    );
+    assert.match(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-3",
+        state: "running",
+        ready: 1,
+      }) ?? "",
+      /Pictures in the making: 1 of 1 there<span class="job-time">/,
+    );
+    // Done, its slideshow follows; cancelled, a note says so.
+    for (const state of ["done", "cancelled"] as const) {
+      assert.equal(
+        chatEventHtml({ type: "picture-job", id: "pictures-1", state }),
+        null,
+        state,
+      );
+    }
+    assert.equal(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-4",
+        state: "failed",
+        why: "No <quota>",
+      }),
+      '<li class="message failure" data-job="pictures-4">No pictures: No &lt;quota&gt;</li>',
+    );
+    assert.equal(
+      chatEventHtml({ type: "picture-job", id: "pictures-5", state: "failed" }),
+      '<li class="message failure" data-job="pictures-5">No pictures: </li>',
+    );
+    assert.match(
+      chatEventHtml({
+        type: "picture-job",
+        id: "pictures-6",
+        state: "failed",
+        why: "Rejected by the safety system",
+      }) ?? "",
+      /No pictures: Rejected by the safety system The picture model of OpenAI refused this/,
+    );
+  });
+
+  it("marks the slideshow of a job, and offers under the chosen picture to change one spot or take its style", () => {
+    const pictures = [
+      { path: "/a.png", key: "k1" },
+      { path: "/b.png", key: "k2" },
+    ];
+    const html =
+      chatEventHtml({ type: "pictures", pictures, job: "pictures-7" }) ?? "";
+    assert.match(
+      html,
+      /^<li class="slideshow" data-index="0" tabindex="0" data-slides-job="pictures-7" aria-label="/,
+    );
+    assert.match(
+      html,
+      /<div class="slide-after"><button type="button" class="slide-quiet" data-pick="region"><svg[\s\S]*?<\/svg>Change only this<\/button><button type="button" class="slide-quiet" data-pick="style"><svg[\s\S]*?<\/svg>As style of the project<\/button><\/div><\/li>$/,
+    );
+    const chosen =
+      chatEventHtml({ type: "pictures", pictures, chosen: 1 }, textOf("de")) ??
+      "";
+    assert.match(
+      chosen,
+      /^<li class="slideshow" data-index="1" tabindex="0" data-chosen="1" aria-label="/,
+    );
+    assert.doesNotMatch(chosen, /data-slides-job/);
+    assert.match(chosen, /<\/svg>Nur das hier ändern<\/button>/);
+    assert.match(
+      chosen,
+      /<\/svg>Als Stil des Projekts<\/button><\/div><\/li>$/,
     );
   });
 

@@ -258,3 +258,35 @@ export function backgroundEdit(
     ],
   };
 }
+
+/**
+ * The step that puts a picture made larger and sharp in the place of its pixels, its
+ * size in mm as it is, engraved again where it was engraved; null for anything but a
+ * picture.
+ */
+export function upscaleEdit(
+  document: Document,
+  id: Id,
+  larger: string,
+  engraved: string | null,
+): { label: string; operations: Operation[] } | null {
+  const picture = document.objects[id];
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const kept = picture.raster && engraved !== null;
+  return {
+    label: `Make ${picture.name} sharper`,
+    operations: [
+      {
+        type: "update-object",
+        id,
+        patch: {
+          src: kept ? engraved : larger,
+          original: kept ? larger : undefined,
+          raster: kept ? picture.raster : undefined,
+        },
+      },
+    ],
+  };
+}

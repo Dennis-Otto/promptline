@@ -53,6 +53,18 @@ await build({
   minify: true,
   logLevel: "warning",
 });
+// The 3D view of the phone, three.js with it, a module of its own beside phone.js,
+// which the page loads only when it opens; the window takes the same code as a chunk.
+await build({
+  entryPoints: ["src/renderer/model3d/index.ts"],
+  outfile: "dist/renderer/phone/model3d.js",
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: ["safari16", "chrome110"],
+  minify: true,
+  logLevel: "warning",
+});
 // The worker that engraves the dots of a picture off the page, a script of its own.
 await build({
   entryPoints: ["src/renderer/dither/index.ts"],

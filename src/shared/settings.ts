@@ -21,6 +21,7 @@ import {
   type ProcessModules,
 } from "./document/materials.ts";
 import { LANGUAGES, type Language } from "./i18n.ts";
+import { isPictureStyle, type PictureStyle } from "./picture-styles.ts";
 
 export const THEMES = ["system", "light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -67,6 +68,10 @@ export interface Settings {
   readonly codexModel: string;
   /** What makes the pictures of the chat: ChatGPT through Codex, or nothing. */
   readonly pictureModel: PictureModel;
+  /** The style of the list that new pictures take unless the agent asks another; "" for none. */
+  readonly pictureStyle: PictureStyle | "";
+  /** Whether new pictures come without a background, as a motif alone, unless the agent says otherwise. */
+  readonly pictureClear: boolean;
   /** How long the model of the chat thinks before each step: fast, balanced or thorough. */
   readonly chatEffort: ChatEffort;
   /** Whether the agent gets the new problems of its turn back once, to fix them. */
@@ -110,6 +115,8 @@ export const DEFAULT_SETTINGS: Settings = {
   chatAgent: "claude",
   codexModel: "",
   pictureModel: "chatgpt",
+  pictureStyle: "",
+  pictureClear: false,
   chatEffort: "medium",
   selfCheck: true,
   mcpPort: 47321,
@@ -168,6 +175,8 @@ export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
   "claudeModel",
   "codexModel",
   "pictureModel",
+  "pictureStyle",
+  "pictureClear",
   "chatEffort",
 ];
 
@@ -283,6 +292,9 @@ const CHECKS: {
     PICTURE_MODELS.includes(value as PictureModel)
       ? (value as PictureModel)
       : null,
+  pictureStyle: (value) =>
+    value === "" || isPictureStyle(value) ? value : null,
+  pictureClear: flag,
   hourlyRate: (value) => amount(value, 10_000),
   setupCost: (value) => amount(value, 10_000),
   materialPrice: (value) => amount(value, 10_000),

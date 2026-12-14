@@ -7,6 +7,33 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.27.0](https://github.com/Dennis-Otto/promptline/compare/v1.26.0...v1.27.0) (2026-12-14)
+
+### Features
+
+- A long chat opens fast: the window draws its newest part first and the older parts as you scroll up, while the message you read stays where it is. The search and **Pictures and PDFs** still cover the whole chat and go to a place or a picture further back.
+- **Undo This Answer's Changes** under each answer of the agent that changed the drawing takes all its steps back in one step, also of an older answer, and **Bring Them Back** brings them back; where steps came after the answer, Promptline asks first. The phone has the same row.
+- The chat of the phone loads older messages as you scroll to its top, 200 at a time, and **Show in Chat** of a picture further back loads the chat back to it.
+- **Assembly guides step by step on the phone.** The card of a guide in Promptline Lite has
+  **Step by Step**: one step a screen with its pictures large to pinch-zoom, its words, its parts
+  with their letters and outlines, and its tip or caution; **Back**, **Next** and a swipe; a tick per
+  step and *Step 4 of 12*. What you need is one tap away. The phone keeps where you are and the ticks
+  for each version of the guide and opens it there again; the screen stays on meanwhile, where the
+  browser can keep it on.
+- **Edit a guide by hand, or ask the chat.** **Edit** on the card of a guide in the window opens a
+  sheet: the title, each step's words, tip and caution, its pictures swapped or added from the
+  pictures of the chat, the steps dragged into another order, added or deleted, and the cover.
+  **Save** makes a new version with its date, under the older ones of the same name, and refuses a
+  step without a picture of its own, saying why. The agent changes a guide the same way with the
+  new tool `edit_assembly_guide`, without making it anew.
+- **Turn the model in 3D in Promptline itself.** The chat offers the design as a 3D model that you turn yourself, in the window and on the phone, without SolidCraft: each part as the laser cuts it, as thick as the material, its engravings on the right faces. A drag or one finger turns it, the wheel or two fingers zoom, a slider takes it apart, and each hinge or slide has a slider of its own. **Turn in 3D** under each view of the model and **Turn the Model in 3D** in the menu open it too; it follows the design while it stays open.
+
+### Fixed
+
+- **Layers by their names in the chat.** The agent now moves objects onto a layer, and draws the
+  outlines of pieces of material onto one, by the layer's name as the panel of the layers shows it,
+  not only by its id.
+
 ## [1.26.0](https://github.com/Dennis-Otto/promptline/compare/v1.25.0...v1.26.0) (2026-12-13)
 
 ### Features
