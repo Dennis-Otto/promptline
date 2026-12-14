@@ -14,6 +14,8 @@
 [![Coverage 100 %](https://img.shields.io/badge/coverage-100%25-brightgreen.svg)](CONTRIBUTING.md)
 [![CodeQL](https://github.com/Dennis-Otto/promptline/actions/workflows/codeql.yml/badge.svg)](https://github.com/Dennis-Otto/promptline/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Dennis-Otto/promptline/badge)](https://scorecard.dev/viewer/?uri=github.com/Dennis-Otto/promptline)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18179/badge)](https://www.bestpractices.dev/projects/18179)
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/18179/baseline)](https://www.bestpractices.dev/projects/18179)
 [![REUSE](https://api.reuse.software/badge/github.com/Dennis-Otto/promptline)](https://api.reuse.software/info/github.com/Dennis-Otto/promptline)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 [![issues: triaged by issue assistant](https://img.shields.io/badge/issues-triaged%20by%20issue%20assistant-blue)](https://dennis-otto.github.io/issue-assistant/)

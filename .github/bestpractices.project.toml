@@ -25,3 +25,127 @@
 # bestpractices.dev" of scripts/check.sh checks this file with
 # python3 .github/blueprint.py best-practices --verify.
 # https://github.com/Dennis-Otto/repo-blueprint/blob/main/docs/features/bots.md#the-entry-on-bestpracticesdev
+
+[description_good]
+status = "Met"
+justification = "The README says in its first lines what Promptline is: an AI-first design app for the xTool X1 laser, the O1 printer and the C1 cutter, whose chat with Claude Code or Codex draws the part, parametric and in millimetres, checks it for the machine, builds it in 3D and opens it in xTool Studio: https://github.com/Dennis-Otto/promptline#readme"
+
+[interact]
+status = "Met"
+justification = "The README explains how to install the app and run it from source (https://github.com/Dennis-Otto/promptline#installation), SUPPORT.md says where to ask questions and report problems (https://github.com/Dennis-Otto/promptline/blob/main/SUPPORT.md), and CONTRIBUTING.md how to contribute; issues, pull requests and Discussions are open on GitHub."
+
+[documentation_interface]
+status = "Met"
+justification = "Promptline's external interface for agents is its MCP server, whose tools, inputs and results docs/mcp.md lists one by one, with how to connect an agent of your own: https://dennis-otto.github.io/promptline/mcp.html#the-tools. The pages of the website document the window, the xTool devices (https://dennis-otto.github.io/promptline/xtool-devices.html) and the page for phones (https://dennis-otto.github.io/promptline/phone.html)."
+
+[maintained]
+status = "Met"
+justification = "Actively maintained since the repository went public on 2026-11-30: 65 releases so far (v1.29.0 on 2026-12-14), with Renovate updates and the CI running on every change: https://github.com/Dennis-Otto/promptline/releases"
+
+[release_notes_vulns]
+status = "N/A"
+justification = "No publicly known vulnerability of Promptline has been fixed in a release so far; the repository has no security advisory."
+
+[report_responses]
+status = "Met"
+justification = "The repository has been public only since 2026-11-30, and no bug report has come from anyone other than the maintainer and the project's bots; the maintainer's own bug reports were all answered and closed: https://github.com/Dennis-Otto/promptline/issues?q=is%3Aissue"
+
+[enhancement_responses]
+status = "Met"
+justification = "No enhancement request has come from anyone other than the maintainer since the repository went public on 2026-11-30; the maintainer's own feature milestones were all answered and closed: https://github.com/Dennis-Otto/promptline/issues?q=is%3Aissue+label%3Aenhancement"
+
+[vulnerability_report_response]
+status = "N/A"
+justification = "No vulnerability has been reported in the last six months; SECURITY.md promises an acknowledgement within 7 days: https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#what-happens-next"
+
+[build]
+status = "Met"
+justification = "npm run build compiles the TypeScript with tsc and bundles it with esbuild into dist/, and scripts/build-installers.sh builds the installers of each system with electron-builder, as the release workflow does: https://github.com/Dennis-Otto/promptline/blob/main/package.json"
+
+[build_common_tools]
+status = "Met"
+justification = "The build uses the common tools of the Node ecosystem: npm, the TypeScript compiler, esbuild and electron-builder: https://github.com/Dennis-Otto/promptline/blob/main/scripts/build-installers.sh"
+
+[build_floss_tools]
+status = "Met"
+justification = "Node.js, npm, TypeScript, esbuild, Electron and electron-builder are all FLOSS (MIT or Apache-2.0), and the build needs no other tool."
+
+[test_most]
+status = "Met"
+justification = "npm test runs the Node test runner over more than 350 test files and fails below 100 % line, branch and function coverage of src/ (only the entry points index.ts and the preload scripts are left to the end-to-end test); scripts/e2e-app.mjs then starts the built app in Electron and drives it with Playwright: https://github.com/Dennis-Otto/promptline/blob/main/package.json"
+
+[tests_are_added]
+status = "Met"
+justification = "The latest major features came with their tests, e.g. the hinge and lock generators with test/assemble.test.ts, test/generator-tools.test.ts and new end-to-end steps (https://github.com/Dennis-Otto/promptline/pull/481), and cutting around print with test/cut-around-print.test.ts (https://github.com/Dennis-Otto/promptline/pull/483); the coverage gate makes untested code fail the CI."
+
+[warnings_strict]
+status = "Met"
+justification = "TypeScript runs in strict mode with exactOptionalPropertyTypes, noUncheckedIndexedAccess, noUnusedLocals/Parameters, noImplicitReturns and more (https://github.com/Dennis-Otto/promptline/blob/main/tsconfig.json); Biome lints with its recommended rules and --error-on-warnings, so any warning fails scripts/check.sh."
+
+[know_secure_design]
+status = "Met"
+justification = "The maintainer applies secure design throughout, as docs/security.md describes: sandboxed pages with context isolation and a strict CSP, a main process that validates every call of the page, no call that fires the laser and a confirmation window before a device moves, keys sealed by the system keychain, and updates only by sha512: https://dennis-otto.github.io/promptline/security.html"
+
+[know_common_errors]
+status = "Met"
+justification = "The maintainer knows the common vulnerability classes and how to counter them (path traversal, navigation and window hijacking in Electron, token comparison in constant time, private-network-only servers); docs/security.md lists the threats and countermeasures, and CodeQL's security-extended queries check every pull request: https://dennis-otto.github.io/promptline/security.html#threats-and-countermeasures"
+
+[crypto_published]
+status = "Met"
+justification = "Promptline uses only published, reviewed cryptography: TLS for the AI services and the xTool devices, SHA-256 and HMAC-SHA-256, ECDSA on P-256 for its own phone certificate, and the system keychain through Electron's safeStorage: https://github.com/Dennis-Otto/promptline/blob/main/docs/security.md"
+
+[crypto_call]
+status = "Met"
+justification = "Every cryptographic function comes from Node's crypto and tls modules in Electron and from Electron's safeStorage; Promptline only encodes the fields of its self-signed certificate (DER) itself, while key generation and signing are node:crypto's: https://github.com/Dennis-Otto/promptline/blob/main/src/main/phone/certificate.ts"
+
+[crypto_floss]
+status = "Met"
+justification = "Node.js with Electron's BoringSSL and Chromium are FLOSS; safeStorage seals keys with the keychain of the system, which on Linux is the FLOSS Secret Service."
+
+[crypto_keylength]
+status = "Met"
+justification = "Promptline's own keys meet the NIST minimums for 2030 and are fixed in the code, with no option for shorter ones: P-256 for the certificate, SHA-256 for hashes and HMAC, and random tokens and keys of 122 to 256 bits; TLS connections use the defaults of Electron's Node."
+
+[crypto_working]
+status = "Met"
+justification = "No security mechanism depends on a broken algorithm. MD5 appears only as the checksum of a file that the X1's protocol sends, inside the TLS connection to the X1, whose certificate is pinned by its SHA-256 fingerprint, and SHA-1 only in the WebSocket handshake that RFC 6455 prescribes; neither protects anything: https://github.com/Dennis-Otto/promptline/blob/main/src/main/x1/link.ts"
+
+[crypto_weaknesses]
+status = "Met"
+justification = "Security relies on TLS defaults, SHA-256, HMAC-SHA-256 and ECDSA P-256; the X1 is pinned by the SHA-256 fingerprint of its certificate and the C1 by the name in its certificate. SHA-1 and MD5 occur only as protocol checksums, not as security mechanisms."
+
+[crypto_pfs]
+status = "Met"
+justification = "Promptline implements no key agreement itself: its TLS connections use the defaults of Electron's Node, which negotiate TLS 1.3 or ECDHE suites, and its own HTTPS bridge, with an ECDSA P-256 key, can only use ephemeral ECDHE."
+
+[crypto_password_storage]
+status = "N/A"
+justification = "Promptline stores no passwords of users. Phones and the MCP clients that the user allows authenticate with random 256-bit keys, of which only a SHA-256 hash is kept and compared in constant time; credentials for other services (API keys, tokens) are sealed by the system keychain: https://github.com/Dennis-Otto/promptline/blob/main/src/main/mcp/clients.ts"
+
+[crypto_random]
+status = "Met"
+justification = "All keys, tokens, pairing codes and the certificate's key and serial come from node:crypto (randomBytes, randomUUID, generateKeyPairSync), a CSPRNG; no Math.random is used for them: https://github.com/Dennis-Otto/promptline/blob/main/src/main/phone/phones.ts"
+
+[vulnerabilities_fixed_60_days]
+status = "Met"
+justification = "There are no unpatched vulnerabilities of medium or higher severity: no security advisory, no open Dependabot alert and no open alert of code scanning of medium or higher severity; Renovate and OSV-Scanner watch the dependencies."
+
+[vulnerabilities_critical_fixed]
+status = "Met"
+justification = "No critical vulnerability has been reported; SECURITY.md commits to fixing confirmed ones as fast as possible, and Renovate proposes security updates of dependencies at once: https://github.com/Dennis-Otto/promptline/blob/main/SECURITY.md#what-happens-next"
+
+[dynamic_analysis]
+status = "Met"
+justification = "Every change runs the automated test suite with 100 % branch coverage enforced, property-based tests with fast-check that vary inputs (e.g. that no app:// address escapes its folder, https://github.com/Dennis-Otto/promptline/blob/main/test/protocol.test.ts), and the end-to-end test of the built app in Electron, which fails when a page reaches Node; they are required checks of every pull request, so main, from which the releases are built, holds only code that passed them."
+
+[dynamic_analysis_unsafe]
+status = "N/A"
+justification = "Promptline's own code is TypeScript (with shell and Python for its tooling); it contains no code in a memory-unsafe language."
+
+[dynamic_analysis_enable_assertions]
+status = "Met"
+justification = "The tests use node:assert/strict, which is always on, and the end-to-end test asserts on the running app; the production build contains no test assertions."
+
+[dynamic_analysis_fixed]
+status = "Met"
+justification = "The tests and the end-to-end run have found no exploitable vulnerability of medium or higher severity so far; a failing test blocks the merge of the pull request as a required check."
