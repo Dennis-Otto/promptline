@@ -492,4 +492,79 @@ describe("the tools of the pictures of the chat", () => {
     assert.equal(history.steps.at(-1)?.label, "Make Muster sharper");
     assert.equal(history.steps.at(-1)?.author.kind, "agent");
   });
+
+  it("keep a photo at 500 pixels per inch of its size from now on, as one step", async () => {
+    const history = withPicture();
+    const workspace: Workspace = {
+      history,
+      client: "codex",
+      changed: () => {},
+      ppi: {
+        committed: () => {},
+        settled: async () => true,
+        busy: () => true,
+        state: () => "making",
+      },
+    };
+    // 4 pixels over 40 mm: 3 pixels per inch, made 500 in the background.
+    assert.deepEqual(
+      await run(workspace, "bring_picture_to_500_ppi", { id: "Muster" }),
+      { id: "photo", ppi: 3, kept: true, state: "making" },
+    );
+    const photo = history.document.objects.photo;
+    assert.ok(photo?.kind === "image");
+    assert.equal(photo.unscaled, url(png(4, 2)));
+    assert.equal(history.steps.at(-1)?.label, "Bring Muster to 500 PPI");
+    // Again, it keeps them already: no step.
+    const steps = history.steps.length;
+    assert.deepEqual(
+      await run({ ...workspace, ppi: undefined }, "bring_picture_to_500_ppi", {
+        id: "photo",
+      }),
+      { id: "photo", ppi: 3, kept: true },
+    );
+    assert.equal(history.steps.length, steps);
+    // Anything but a picture is refused.
+    const shape = Object.values(history.document.objects).find(
+      (object) => object.kind !== "image",
+    );
+    assert.ok(shape);
+    assert.throws(
+      () => run(workspace, "bring_picture_to_500_ppi", { id: shape.id }),
+      /is no picture/,
+    );
+    // A picture that keeps 500 per inch needs no factor.
+    await assert.rejects(
+      async () => run(workspace, "upscale_picture", { id: "photo" }),
+      /keeps 500 pixels per inch/,
+    );
+  });
+
+  it("wait for the pictures at 500 pixels per inch before they write the drawing out", async () => {
+    const history = withPicture();
+    const waited: (number | undefined)[] = [];
+    const workspace: Workspace = {
+      history,
+      client: "codex",
+      changed: () => {},
+      ppi: {
+        committed: () => {},
+        settled: async (most) => {
+          waited.push(most);
+          return true;
+        },
+        busy: () => waited.length === 0,
+        state: () => null,
+      },
+    };
+    const { svg } = (await run(workspace, "export_svg", {})) as {
+      svg: string;
+    };
+    assert.match(svg, /<image/);
+    assert.deepEqual(waited, [120_000]);
+    // Nothing waits now: the SVG comes at once, without a promise.
+    const now = run(workspace, "export_svg", {}) as { svg: string };
+    assert.match(now.svg, /<image/);
+    assert.deepEqual(waited, [120_000]);
+  });
 });

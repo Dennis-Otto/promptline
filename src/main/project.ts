@@ -171,6 +171,8 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects. */
   written: WrittenFiles = memoryWritten();
+  /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
+  settled: () => Promise<unknown> = async () => {};
   /** The design that each file for xTool Studio opened, by its digest, while Promptline runs. */
   readonly #opened = new Map<string, string>();
 
@@ -680,6 +682,7 @@ export class Project {
     if (!project) {
       return false;
     }
+    await this.settled();
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
@@ -891,6 +894,7 @@ export class Project {
     if (!chosen) {
       return false;
     }
+    await this.settled();
     // The objects named alone, such as the selection, or the whole document, without
     // the objects that only help to draw.
     const document = withoutHelpers(

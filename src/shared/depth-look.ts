@@ -51,6 +51,22 @@ export type DepthLook =
       readonly factor: number;
       readonly method: "model" | "local";
     }
+  /**
+   * A picture is brought to 500 pixels per inch of its size: by its name, and how many
+   * of the tiles of the model are done of how many, none where Lanczos alone makes it.
+   */
+  | {
+      readonly kind: "ppi";
+      readonly name: string;
+      readonly done: number;
+      readonly total: number;
+    }
+  /** The picture has 500 pixels per inch, by the model or by Lanczos alone. */
+  | {
+      readonly kind: "ppi-done";
+      readonly name: string;
+      readonly method: "model" | "local";
+    }
   /** No depth map came, and why; `why` in the words of the picture model where it said. */
   | {
       readonly kind: "failed";

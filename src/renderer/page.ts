@@ -143,6 +143,8 @@ export interface AppApi {
     id: string,
     factor?: number,
   ): Promise<{ id: string; factor: number; method: string } | null>;
+  /** Keeps a picture at 500 pixels per inch of its size from now on, as one step; whether it did. */
+  picturePpi(id: string): Promise<boolean>;
   /**
    * Makes an inlay of the step that the page made, its inserts nested by their shapes
    * beside the main process, all of it one step of the user: how the nesting ended and

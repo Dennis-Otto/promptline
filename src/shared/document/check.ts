@@ -35,7 +35,7 @@ import {
   withOnly,
   withoutHelpers,
 } from "./model.ts";
-import { pictureSharpness, srcPixels } from "./sharpness.ts";
+import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
 
 export type Severity = "error" | "warning" | "info";
@@ -633,13 +633,13 @@ export function checkReport(
       }
       processes.set(object.id, process);
       // A picture with fewer pixels than its size and process need engraves or prints
-      // blurred: the inspector makes it sharp.
+      // blurred: the inspector brings it to 500 pixels per inch.
       if (object.kind === "image") {
         const sharp = pictureSharpness(
           document,
           object,
           process,
-          srcPixels(object.original ?? object.src, pictureSize),
+          sharpnessPixels(object),
         );
         if (sharp?.coarse) {
           later.push({
@@ -1065,6 +1065,8 @@ export function leanDocument(document: Document): Document {
       objects[id] = {
         ...picture,
         src: sizeOnly(object.original ?? object.src),
+        // Whether it keeps 500 pixels per inch, without its pixels.
+        ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
       };
     } else {
       objects[id] = object;

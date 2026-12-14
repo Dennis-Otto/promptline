@@ -7,6 +7,7 @@ import {
   pageCompare,
   pageGeometry,
   pagePicture,
+  SHARPEN_TIMEOUT,
 } from "../src/main/geometry.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { LATE, PAGE_TIMEOUT } from "../src/main/page.ts";
@@ -104,6 +105,30 @@ describe("the geometry of the window", () => {
       },
     );
     assert.equal(silent.answers.size, 0);
+  });
+
+  it("gives the window a quarter of an hour where the model makes a picture sharp, else the minute", async () => {
+    assert.equal(SHARPEN_TIMEOUT, 15 * 60_000);
+    const silent = fakePage();
+    const ask = pageGeometry(silent.ipc, () => silent.page, 5, 6);
+    for (const [asked, why] of [
+      [
+        { kind: "upscale", ids: ["a"], factor: 2, method: "model" },
+        "the window didn't make the picture within 0.0001 minutes",
+      ],
+      [
+        { kind: "ppi", ids: ["a"], width: 9, height: 9, method: "model" },
+        "the window didn't make the picture within 0.0001 minutes",
+      ],
+      [
+        { kind: "ppi", ids: ["a"], width: 9, height: 9, method: "local" },
+        "the window didn't make the picture within 0.005 s",
+      ],
+    ] as const) {
+      assert.deepEqual(await ask(asked as GeometryRequest, document), {
+        unavailable: why,
+      });
+    }
   });
 
   it("gives the window a minute for geometry, as detailed shapes take CanvasKit some seconds", () => {
