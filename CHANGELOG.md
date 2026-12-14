@@ -7,6 +7,25 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.28.0](https://github.com/Dennis-Otto/promptline/compare/v1.27.0...v1.28.0) (2026-12-14)
+
+
+### Features
+
+* a picture comes in the format of its place or part, and without a background where asked ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+* a picture for a part, cut to its outline, from the agent's own pictures ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+* cancel a job of pictures in the window, on the phone or by the agent ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+* change only one spot of a picture, the rest kept pixel for pixel ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+* drafts of a picture come one by one, made side by side by Codex or the API ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+* picture styles for the laser, tuned to the material and the module ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+* the first picture chosen is the style of the project ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+* warn of a picture too coarse for its size and make it larger and sharp ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+
+
+### Bug fixes
+
+* parallel drafts keep their own derived pictures, one worker makes pictures sharp ([#457](https://github.com/Dennis-Otto/promptline/issues/457)) ([dcd0fd0](https://github.com/Dennis-Otto/promptline/commit/dcd0fd02e0a29762febf3491f6c9470de1c7b00e))
+
 ## [1.27.0](https://github.com/Dennis-Otto/promptline/compare/v1.26.0...v1.27.0) (2026-12-14)
 
 ### Features
