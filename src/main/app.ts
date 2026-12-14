@@ -2770,6 +2770,7 @@ export function startApp(
           (move) => dialogs.measure(move),
           materials.list.bind(materials),
           () => opened.plate,
+          showLook,
         )
       : null;
     // SolidCraft, which builds the design of the tab that shows in 3D.

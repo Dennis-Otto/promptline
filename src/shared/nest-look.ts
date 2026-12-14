@@ -1,7 +1,9 @@
 /**
  * What a nesting of an agent tries while it searches, which the window shows on the
- * canvas and in the chat until the step comes: the drawing as that try lays it.
+ * canvas and in the chat until the step comes: the drawing as that try lays it. A
+ * detail photo of the X1 shows itself the same way as it grows.
  */
+import { type BedPhoto, photographedBed } from "./document/bed.ts";
 import type { Document } from "./document/model.ts";
 
 export type NestLook =
@@ -59,4 +61,47 @@ export type NestLook =
       readonly document: Document;
       readonly done: number;
       readonly of: number;
+    }
+  /**
+   * A detail photo of the X1 as it grows, each photo where it lands: the photos taken,
+   * of how many; `window` where the window's own sheet started it, which the chat then
+   * doesn't show.
+   */
+  | {
+      readonly kind: "mosaic";
+      readonly document: Document;
+      readonly done: number;
+      readonly of: number;
+      readonly window?: boolean;
     };
+
+/**
+ * The look of a detail photo as it grows: the drawing with the detail photo so far as
+ * the photo of its bed, under a plate, where the detail photo will lie.
+ */
+export function mosaicLook(
+  document: Document,
+  photo: BedPhoto,
+  plate: number,
+  done: number,
+  of: number,
+  window = false,
+): NestLook {
+  return {
+    kind: "mosaic",
+    document: {
+      ...document,
+      bed: photographedBed(
+        document.bed,
+        photo,
+        [],
+        document.bed?.heights,
+        undefined,
+        plate,
+      ),
+    },
+    done,
+    of,
+    ...(window ? { window } : {}),
+  };
+}
