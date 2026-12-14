@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { unzipSync } from "fflate";
 import { gifOf } from "../src/main/solidcraft/views.ts";
 import { codePayload } from "../src/shared/document/code-spec.ts";
 import { packProject } from "../src/shared/document/file.ts";
@@ -375,7 +376,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,upscalePicture,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // A client allowed in the settings calls the MCP server by its token: its picture of
@@ -5718,6 +5719,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
   await backgroundSteps(page, app);
+  await pictureOnPartSteps(page, app);
   await reviewSteps(page);
   await previewSteps(page);
   await stallSteps(page, app);
@@ -5739,6 +5741,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await model3dSteps(page, app);
   await sketchSteps(page, app);
   await depthSteps(page, app);
+  await upscaleSteps(page, app);
   await batchSteps(page);
   await answerUndoSteps(page, app);
   await materialTestSteps(page, app);
@@ -10439,6 +10442,200 @@ async function backgroundSteps(page, app) {
 }
 
 /**
+ * A texture for a part, as a user asks the chat for one: generate_pictures draws the
+ * part, a plate with a round hole, framed with a margin, as the picture to start from,
+ * which a stand-in for the picture model answers with a texture; put_picture_on_part
+ * lays it exactly over the frame in one step and cuts it to the outline, clear round
+ * the plate and in its hole, in the window and in the file for xTool Studio, its
+ * engraving too. A picture of a part is refused by add_picture.
+ */
+async function pictureOnPartSteps(page, app) {
+  const client = await mcpClient(page, "e2e-clip");
+  if (!client) {
+    console.log(
+      "A picture put on a part goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-clip-"));
+  // A texture of 3:2 in squares of grey, as a picture model might draw brushed steel.
+  const texture = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 300;
+    canvas.height = 200;
+    const context = canvas.getContext("2d");
+    for (let x = 0; x < 300; x += 10) {
+      for (let y = 0; y < 200; y += 10) {
+        context.fillStyle = (x + y) % 20 ? "#303030" : "#a0a0a0";
+        context.fillRect(x, y, 10, 10);
+      }
+    }
+    return canvas.toDataURL("image/png");
+  });
+  const file = path.join(folder, "steel.png");
+  writeFileSync(
+    file,
+    Buffer.from(texture.slice(texture.indexOf(",") + 1), "base64"),
+  );
+  const was = await app.evaluate((_electron, file) => {
+    const before = process.env.PROMPTLINE_PICTURE_STAND_IN;
+    process.env.PROMPTLINE_PICTURE_STAND_IN = file;
+    return before;
+  }, file);
+  try {
+    const shown = await page.evaluate(() => window.app.document());
+    const layer =
+      shown.layers.find((each) => each.process === "cut" && !each.locked)?.id ??
+      (await callTool(client, "add_layer", { name: "Cut", process: "cut" })).id;
+    // A plate of 60 × 40 mm with a round hole of 16 mm in its middle.
+    await callTool(client, "add_shape", {
+      kind: "rect",
+      x: 20,
+      y: 20,
+      width: 60,
+      height: 40,
+      name: "Plate",
+      layer,
+    });
+    await callTool(client, "add_shape", {
+      kind: "ellipse",
+      x: 50,
+      y: 40,
+      radiusX: 8,
+      radiusY: 8,
+      name: "Hole",
+      layer,
+    });
+    const asked = await callTool(client, "generate_pictures", {
+      prompt: "Brushed steel",
+      count: 1,
+      from: ["Plate"],
+    });
+    expect(
+      asked.part !== undefined && existsSync(asked.reference ?? ""),
+      `generate_pictures from the plate answered ${JSON.stringify(asked)}.`,
+    );
+    const { files } = await callTool(client, "wait_for_pictures", {
+      job: asked.job,
+    });
+    // The picture of the plate that the picture model started from: 3:2, as the plate
+    // and its margin fit best, about 1024 pixels wide.
+    const from = readFileSync(path.join(path.dirname(files[0]), "from-1.png"));
+    const [width, height] = [from.readUInt32BE(16), from.readUInt32BE(20)];
+    expect(
+      Math.abs(width / height - 1.5) < 0.01 && width > 900 && width <= 1024,
+      `The picture of the plate for the picture model is ${width} × ${height} pixels.`,
+    );
+    const placed = await client.callTool({
+      name: "add_picture",
+      arguments: { file: files[0], x: 0, y: 0 },
+    });
+    expect(
+      placed.isError &&
+        /put_picture_on_part/.test(
+          placed.content.find((each) => each.type === "text")?.text ?? "",
+        ),
+      "add_picture placed a picture drawn for a part.",
+    );
+    const put = await callTool(client, "put_picture_on_part", {
+      picture: files[0],
+      part: "Plate",
+    });
+    // The frame: the plate and a margin of 2.4 mm, widened to 3:2.
+    expect(
+      put.framed === true &&
+        Math.abs(put.x - 16.4) < 0.01 &&
+        Math.abs(put.y - 17.6) < 0.01 &&
+        Math.abs(put.width - 67.2) < 0.01 &&
+        put.engraved !== undefined,
+      `put_picture_on_part answered ${JSON.stringify(put)}.`,
+    );
+    const picture = await page.evaluate(
+      async (id) => (await window.app.document()).objects[id],
+      put.id,
+    );
+    // Beside the plate, on it, and in its hole, in mm, as parts of the picture.
+    const points = [
+      [18, 19],
+      [30, 30],
+      [50, 40],
+    ].map(([x, y]) => [(x - put.x) / put.width, (y - put.y) / put.height]);
+    const cut = await alphasAt(page, picture.original, points);
+    expect(
+      picture.clip === put.part &&
+        cut.alphas[0] === 0 &&
+        cut.alphas[1] === 255 &&
+        cut.alphas[2] === 0,
+      `The picture cut to the plate has the alphas ${cut.alphas.join(", ")} beside it, on it and in its hole.`,
+    );
+    const engraved = await alphasAt(page, picture.src, points);
+    expect(
+      engraved.alphas[0] === 0 && engraved.alphas[2] === 0,
+      `The engraving of the picture burns beside the plate or in its hole: ${engraved.alphas.join(", ")}.`,
+    );
+    // The file for xTool Studio holds the engraving as it is, clear where it is.
+    const after = await page.evaluate(() => window.app.document());
+    let xsId = 0;
+    const zipped = unzipSync(
+      documentXs(after, "Clip", 0, () => {
+        xsId += 1;
+        return `clip-${xsId}`;
+      }).bytes,
+    );
+    const bitmaps = Object.keys(zipped).filter((name) =>
+      /^resources\/[^/]+\.png$/.test(name),
+    );
+    expect(
+      bitmaps.length === 1,
+      `The file for xTool Studio holds the pictures ${JSON.stringify(bitmaps)}.`,
+    );
+    const exported = await alphasAt(
+      page,
+      `data:image/png;base64,${Buffer.from(zipped[bitmaps[0]]).toString("base64")}`,
+      points,
+    );
+    expect(
+      exported.alphas[0] === 0 && exported.alphas[2] === 0,
+      `The picture in the file for xTool Studio has the alphas ${exported.alphas.join(", ")} beside the plate and in its hole.`,
+    );
+    // One step, which Undo takes back whole.
+    const label = await page.evaluate(
+      async () => (await window.app.history()).done.at(-1)?.label,
+    );
+    expect(
+      /^Put .+ on Plate$/.test(label ?? ""),
+      `The last step is ${label}, not the picture put on the plate.`,
+    );
+    await page.evaluate(() => window.app.undo());
+    const undone = await page.evaluate(
+      async (id) => (await window.app.document()).objects[id],
+      put.id,
+    );
+    expect(!undone, "Undo left the picture on the plate.");
+  } finally {
+    await client.close();
+    await app.evaluate((_electron, was) => {
+      if (was === undefined) {
+        delete process.env.PROMPTLINE_PICTURE_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_PICTURE_STAND_IN = was;
+      }
+    }, was);
+    const clearRefused = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("Clear the plate", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+      ]);
+    });
+    expect(!clearRefused, `Clearing the plate was refused: ${clearRefused}.`);
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
  * The phone in the home network: the sheet of the window turns it on, a window of the
  * size of a phone opens its page by the code of the QR code, sees the canvas, undoes
  * and redoes a step, and sends a message with a photo, which the chat of the window
@@ -14186,10 +14383,9 @@ async function chatPictureSteps(page, app) {
     );
     return;
   }
-  // Three pictures that the stand-in for Codex says it made, numbered in colours.
+  // Three pictures that the stand-in for Codex says it made, numbered in colours, one
+  // for each draft, which it makes side by side.
   const home = mkdtempSync(path.join(tmpdir(), "promptline-fake-codex-"));
-  const made = path.join(home, "generated_images", "e2e-pictures");
-  mkdirSync(made, { recursive: true });
   const pictures = await page.evaluate(() =>
     ["#d05a3c", "#3c8ad0", "#5ab04a"].map((color, at) => {
       const paper = document.createElement("canvas");
@@ -14205,10 +14401,9 @@ async function chatPictureSteps(page, app) {
     }),
   );
   pictures.forEach((png, at) => {
-    writeFileSync(
-      path.join(made, `picture-${at + 1}.png`),
-      Buffer.from(png, "base64"),
-    );
+    const made = path.join(home, "generated_images", `e2e-pictures-${at + 1}`);
+    mkdirSync(made, { recursive: true });
+    writeFileSync(path.join(made, "picture.png"), Buffer.from(png, "base64"));
   });
   const script = fileURLToPath(
     new URL("./fixtures/fake-codex.mjs", import.meta.url),
@@ -14384,6 +14579,7 @@ async function chatPictureSteps(page, app) {
       console.log(
         "The pictures on the phone go untested here: PROMPTLINE_PHONE_HOST=127.0.0.1 tests them.",
       );
+      await pictureWorkSteps(page, app, client, home);
       return;
     }
     try {
@@ -14483,6 +14679,7 @@ async function chatPictureSteps(page, app) {
     } finally {
       await unpairPhone(page, phone);
     }
+    await pictureWorkSteps(page, app, client, home);
   } finally {
     await page.evaluate((restored) => window.app.setSettings(restored), {
       claudeCommand,
@@ -14506,6 +14703,743 @@ async function chatPictureSteps(page, app) {
       }
     }, before);
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/** Waits in the test, not in the page, until `check` holds, or fails after `ms`. */
+async function until(check, ms, what) {
+  const end = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > end) {
+      throw new Error(`Waited ${ms} ms in vain for ${what}.`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+/** The colours with their alpha of a picture at points given as parts of its width and height. */
+function rgbaAt(page, src, points) {
+  return page.evaluate(
+    async ({ src, points }) => {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("The picture didn't load."));
+        image.src = src;
+      });
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return {
+        width: image.width,
+        height: image.height,
+        pixels: points.map(([x, y]) => [
+          ...context.getImageData(
+            Math.min(image.width - 1, Math.floor(x * image.width)),
+            Math.min(image.height - 1, Math.floor(y * image.height)),
+            1,
+            1,
+          ).data,
+        ]),
+      };
+    },
+    { src, points },
+  );
+}
+
+/**
+ * The pictures of the chat as they grow up, after the user chose a first one: that
+ * one is the style of the project, which the button under the chat shows and every
+ * request takes along. Drafts made side by side come one by one into a slideshow that
+ * grows, the job row of the chat counting them. A style of the list under the chat
+ * goes with the prompt, the place on the drawing decides the format, and a clear
+ * background asked for comes clear, laid clear here where the picture model kept a
+ * background. A job cancelled by its button ends its run and takes its placeholder off
+ * the drawing, and the chat says so. Change Only This under a chosen picture remakes
+ * one spot of it, the rest pixel for pixel as it was. A paired phone shows the options
+ * under its field, cancels a job and changes a spot as well.
+ */
+async function pictureWorkSteps(page, app, client, home) {
+  const asked = path.join(home, "asked");
+  const runs = () =>
+    existsSync(asked)
+      ? readdirSync(asked)
+          .sort()
+          .map((name) =>
+            JSON.parse(readFileSync(path.join(asked, name), "utf8")),
+          )
+      : [];
+  // The stand-in of Codex waits as long for each draft as given.
+  const delay = (delays) => {
+    writeFileSync(
+      path.join(home, "fake-codex.json"),
+      JSON.stringify({ delays }),
+    );
+    rmSync(asked, { recursive: true, force: true });
+  };
+  const start = async (delays, call) => {
+    delay(delays);
+    const started = await client.callTool({
+      name: "generate_pictures",
+      arguments: call,
+    });
+    return JSON.parse(
+      started.content.find((each) => each.type === "text")?.text ?? "{}",
+    );
+  };
+  const showOf = (job) => `#messages .slideshow[data-slides-job="${job}"]`;
+  const waitFor = (job) =>
+    client.callTool({ name: "wait_for_pictures", arguments: { job } });
+  const shownObjects = () =>
+    page.evaluate(async () =>
+      Object.keys((await window.app.document()).objects),
+    );
+  const objectsBefore = await shownObjects();
+  await page.click('[data-panel="chat"]');
+  // The first picture chosen is the style of the project, shown under the chat.
+  const reference = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const button = document.querySelector("#style-reference");
+    return {
+      kept: Boolean(shown.styleReference?.src?.startsWith("data:image/")),
+      off: shown.styleReference?.off ?? false,
+      shown:
+        button?.hidden === false &&
+        Boolean(button.querySelector("img")?.getAttribute("src")),
+    };
+  });
+  expect(
+    reference.kept && !reference.off && reference.shown,
+    `After the first choice the style of the project is ${JSON.stringify(reference)}.`,
+  );
+  // Three drafts side by side, the stand-in taking 0.1, 0.8 and 1.6 seconds: short,
+  // as the end-to-end test of the installers has five minutes in all.
+  const begun = Date.now();
+  const { job: oneByOne } = await start([100, 800, 1_600], {
+    prompt: "Three probe drafts one by one",
+    count: 3,
+  });
+  await page.waitForFunction(
+    ({ selector, job }) =>
+      document
+        .querySelector(selector)
+        ?.querySelectorAll(".slide-files [data-path]").length === 1 &&
+      document.querySelector(`#messages .picture-job[data-job="${job}"]`),
+    { selector: showOf(oneByOne), job: oneByOne },
+    { timeout: 20_000 },
+  );
+  const first = Date.now() - begun;
+  const growing = await page.evaluate(
+    (job) =>
+      document.querySelector(`#messages .picture-job[data-job="${job}"]`)
+        ?.textContent ?? "",
+    oneByOne,
+  );
+  await page.waitForFunction(
+    (selector) =>
+      document
+        .querySelector(selector)
+        ?.querySelectorAll(".slide-files [data-path]").length === 3,
+    showOf(oneByOne),
+    { timeout: 30_000 },
+  );
+  const all = Date.now() - begun;
+  const waited = await waitFor(oneByOne);
+  const files =
+    JSON.parse(
+      waited.content.find((each) => each.type === "text")?.text ?? "{}",
+    ).files ?? [];
+  const parallel = runs();
+  expect(
+    files.length === 3 &&
+      all - first > 1_000 &&
+      /1 (of|von) 3/.test(growing) &&
+      parallel.length === 3 &&
+      parallel.every(
+        (run) =>
+          /This is draft [123] of 3/.test(run.prompt) &&
+          run.prompt.includes("style reference of this project") &&
+          run.args.includes("-i"),
+      ),
+    `Three drafts showed after ${first} and ${all} ms, the job row saying "${growing}", Codex asked ${JSON.stringify(parallel.map((run) => run.prompt.slice(0, 200)))}.`,
+  );
+  console.log(
+    `Drafts side by side: the first showed after ${(first / 1000).toFixed(1)} s, all three after ${(all / 1000).toFixed(1)} s, the stand-in of Codex taking 0.1, 0.8 and 1.6 s for them.`,
+  );
+  // A style of the list under the chat, a place in landscape, and a clear background.
+  await page.selectOption("#picture-style", "woodcut");
+  await page.waitForFunction(
+    async () => (await window.app.settings()).pictureStyle === "woodcut",
+  );
+  const placed = await start([0], {
+    prompt: "A probe badge",
+    count: 1,
+    place: { x: 10, y: 10, width: 90, height: 30 },
+    transparent: true,
+  });
+  await waitFor(placed.job);
+  await page.waitForFunction(
+    (selector) => document.querySelector(`${selector} .slide`)?.complete,
+    showOf(placed.job),
+    { timeout: 20_000 },
+  );
+  const [badge] = runs();
+  const badgeSrc = await page.evaluate(
+    (selector) => document.querySelector(`${selector} .slide`).src,
+    showOf(placed.job),
+  );
+  const clear = await rgbaAt(page, badgeSrc, [
+    [0.02, 0.02],
+    [0.98, 0.98],
+  ]);
+  const filled = await page.evaluate(
+    async (id) => (await window.app.document()).objects[id]?.src ?? "",
+    placed.placeholder,
+  );
+  expect(
+    placed.shape === "landscape" &&
+      placed.transparent === true &&
+      placed.style === "woodcut" &&
+      placed.styleReference === true &&
+      badge?.prompt.includes("landscape format, 1536×1024") &&
+      badge.prompt.includes("fully transparent") &&
+      badge.prompt.includes("woodcut") &&
+      clear.pixels.every((pixel) => pixel[3] === 0) &&
+      /^data:image\/png/.test(filled),
+    `The badge was asked ${JSON.stringify(placed)} with ${JSON.stringify(badge?.prompt)}, and came as ${JSON.stringify(clear)}.`,
+  );
+  await page.selectOption("#picture-style", "");
+  // A job cancelled by its button: the placeholder goes, and the chat says so.
+  const notes = () =>
+    page.evaluate(
+      () => document.querySelectorAll("#messages .message.note").length,
+    );
+  const notesBefore = await notes();
+  const late = await start([30_000], {
+    prompt: "A probe to cancel",
+    count: 1,
+    format: "portrait",
+    place: { x: 120, y: 10, width: 40 },
+  });
+  const row = `#messages .picture-job[data-job="${late.job}"]`;
+  await page.waitForSelector(`${row} .job-cancel`, { timeout: 10_000 });
+  await until(() => runs().length === 1, 10_000, "Codex to be asked");
+  const holding = await page.evaluate(
+    async (id) => Boolean((await window.app.document()).objects[id]),
+    late.placeholder,
+  );
+  await page.click(`${row} .job-cancel`);
+  await page.waitForFunction(
+    ({ row, count }) =>
+      !document.querySelector(row) &&
+      document.querySelectorAll("#messages .message.note").length > count,
+    { row, count: notesBefore },
+    { timeout: 10_000 },
+  );
+  const afterCancel = JSON.parse(
+    (await waitFor(late.job)).content.find((each) => each.type === "text")
+      ?.text ?? "{}",
+  );
+  const cancelled = await page.evaluate(async (id) => {
+    const notes = document.querySelectorAll("#messages .message.note");
+    return {
+      said: notes[notes.length - 1]?.textContent,
+      holder: Boolean((await window.app.document()).objects[id]),
+    };
+  }, late.placeholder);
+  expect(
+    late.shape === "portrait" &&
+      runs()[0]?.prompt.includes("portrait format, 1024×1536") &&
+      holding &&
+      !cancelled.holder &&
+      /^(Pictures cancelled\.|Bilder abgebrochen\.)$/.test(cancelled.said) &&
+      afterCancel.cancelled === true,
+    `Cancelled, the job left ${JSON.stringify({ holding, ...cancelled, afterCancel })}.`,
+  );
+  // Change Only This under a chosen picture: one spot anew, the rest as it was.
+  const drafts = page.locator(showOf(oneByOne));
+  await drafts.locator('[data-slide-to="1"]').click();
+  await drafts.locator('[data-pick="choose"]').click();
+  await drafts.locator('[data-pick="region"]').waitFor({ timeout: 10_000 });
+  const originalSrc = await drafts.evaluate(
+    (show) =>
+      show.querySelectorAll(".slide-files [data-path]")[1]?.dataset.url ?? "",
+  );
+  await drafts.locator('[data-pick="region"]').click();
+  await page.waitForSelector("#region-sheet[open] .region-ink");
+  const send = page.locator('#region-sheet [data-region="send"]');
+  const idle = await send.isDisabled();
+  await page.click('#region-sheet [data-region-width="0.12"]');
+  await sketchStroke(page, "#region-sheet .region-ink", [
+    [0.1, 0.3],
+    [0.22, 0.45],
+    [0.1, 0.55],
+    [0.22, 0.7],
+  ]);
+  await page.fill("#region-sheet .region-prompt", "Make this spot red");
+  delay([0]);
+  const shows = await page.locator("#messages .slideshow").count();
+  await send.click();
+  await page.waitForSelector("#region-sheet", { state: "hidden" });
+  await page.waitForFunction(
+    (count) => {
+      const all = document.querySelectorAll("#messages .slideshow");
+      return (
+        all.length > count &&
+        all[all.length - 1].querySelector(".slide")?.complete
+      );
+    },
+    shows,
+    { timeout: 20_000 },
+  );
+  const changedSrc = await page.evaluate(() => {
+    const all = document.querySelectorAll("#messages .slideshow");
+    return all[all.length - 1].querySelector(".slide").src;
+  });
+  const points = [
+    [0.16, 0.5],
+    [0.9, 0.1],
+    [0.9, 0.9],
+    [0.6, 0.95],
+    [0.02, 0.02],
+  ];
+  const before = await rgbaAt(page, originalSrc, points);
+  const after = await rgbaAt(page, changedSrc, points);
+  const [spot, ...kept] = after.pixels;
+  const [was] = before.pixels;
+  // Change stays off until a spot is marked and the change is written.
+  expect(
+    idle &&
+      after.width === before.width &&
+      after.height === before.height &&
+      spot[0] > was[0] + 60 &&
+      kept.every(
+        (pixel, at) => pixel.join() === (before.pixels[at + 1] ?? []).join(),
+      ) &&
+      runs()[0]?.prompt.includes("Change only the region") &&
+      runs()[0].prompt.includes("Make this spot red"),
+    `Change Only This, off at first: ${idle}, made ${JSON.stringify(after)} of ${JSON.stringify(before)}, asking ${JSON.stringify(runs()[0]?.prompt.slice(-600))}.`,
+  );
+  // The style of the project turned off in its menu leaves the next request without it.
+  await page.click("#style-reference");
+  await page.waitForSelector("#style-menu:popover-open [data-style-use]");
+  await page.click("#style-menu [data-style-use]");
+  await page.waitForFunction(
+    async () =>
+      (await window.app.document()).styleReference?.off === true &&
+      document.querySelector("#style-reference").classList.contains("off"),
+  );
+  const plain = await start([0], { prompt: "A probe without style", count: 1 });
+  await waitFor(plain.job);
+  const unstyled = runs()[0]?.prompt ?? "";
+  await page.click("#style-menu [data-style-use]");
+  await page.waitForFunction(
+    async () => !(await window.app.document()).styleReference?.off,
+  );
+  await page.keyboard.press("Escape");
+  expect(
+    plain.styleReference === false &&
+      !unstyled.includes("style reference of this project"),
+    `Turned off, the style of the project still went with ${JSON.stringify(plain)}: ${unstyled.slice(0, 300)}.`,
+  );
+  const phone = await pairPhone(page, app);
+  if (phone) {
+    try {
+      // Under the field of the phone: the style of the list and a clear background.
+      await phone.waitForSelector(
+        ".picture-options:not([hidden]) .picture-style",
+        { timeout: 5_000 },
+      );
+      // A job cancelled on the phone.
+      const far = await start([30_000], {
+        prompt: "A probe the phone cancels",
+        count: 1,
+      });
+      const farRow = `#messages .picture-job[data-job="${far.job}"] .job-cancel`;
+      await phone.waitForSelector(farRow, { timeout: 10_000 });
+      await phone.click(farRow);
+      const fromPhone = JSON.parse(
+        (await waitFor(far.job)).content.find((each) => each.type === "text")
+          ?.text ?? "{}",
+      );
+      await phone.waitForSelector(farRow, {
+        state: "detached",
+        timeout: 10_000,
+      });
+      expect(
+        fromPhone.cancelled === true,
+        `The phone cancelled the job as ${JSON.stringify(fromPhone)}.`,
+      );
+      // Change Only This on the phone, from the picture chosen last.
+      const chosen = phone.locator("#messages .slides[data-chosen]").last();
+      const at = Number(await chosen.getAttribute("data-chosen"));
+      await chosen.locator(".chat-picture").nth(at).click();
+      await phone.waitForSelector(
+        "#viewer[open] .viewer-region:not([hidden])",
+        {
+          timeout: 5_000,
+        },
+      );
+      await phone.click("#viewer .viewer-region");
+      await phone.waitForSelector("#region[open] .region-ink");
+      await sketchStroke(phone, "#region .region-ink", [
+        [0.1, 0.3],
+        [0.22, 0.6],
+      ]);
+      await phone.fill("#region .region-prompt", "Make this spot red too");
+      delay([0]);
+      const count = await page.locator("#messages .slideshow").count();
+      await phone.click('#region [data-region="send"]');
+      await page.waitForFunction(
+        (count) =>
+          document.querySelectorAll("#messages .slideshow").length > count,
+        count,
+        { timeout: 20_000 },
+      );
+      expect(
+        runs()[0]?.prompt.includes("Make this spot red too"),
+        `From the phone Codex was asked ${JSON.stringify(runs()[0]?.prompt.slice(0, 300))}.`,
+      );
+    } finally {
+      await unpairPhone(page, phone);
+    }
+  }
+  // What these steps put on the drawing goes again.
+  const added = (await shownObjects()).filter(
+    (id) => !objectsBefore.includes(id),
+  );
+  if (added.length > 0) {
+    await page.evaluate(
+      (ids) =>
+        window.app.edit(
+          "Remove the probes",
+          ids.map((id) => ({ type: "remove-object", id })),
+        ),
+      added,
+    );
+  }
+}
+
+/**
+ * A model of pictures made sharp in ONNX, of a few hundred bytes, which stands in for
+ * Real-ESRGAN, so that no test downloads it: each pixel four times as wide and high,
+ * as Resize makes it. Written here, as the checks keep binary files out of the
+ * repository.
+ */
+function tinyUpscaleModel() {
+  const message = (...fields) => Buffer.concat(fields);
+  const valueInfo = (name, dims) =>
+    message(
+      protoField(1, name),
+      protoField(
+        2,
+        protoField(
+          1,
+          message(
+            protoField(1, 1),
+            protoField(
+              2,
+              message(
+                ...dims.map((dim) =>
+                  protoField(
+                    1,
+                    typeof dim === "number"
+                      ? protoField(1, dim)
+                      : protoField(2, dim),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  const scales = Buffer.alloc(16);
+  [1, 1, 4, 4].forEach((scale, at) => {
+    scales.writeFloatLE(scale, at * 4);
+  });
+  const resize = message(
+    protoField(1, "input"),
+    protoField(1, ""),
+    protoField(1, "scales"),
+    protoField(2, "output"),
+    protoField(3, "resize"),
+    protoField(4, "Resize"),
+  );
+  const graph = message(
+    protoField(1, resize),
+    protoField(2, "upscale"),
+    // The scales, a tensor of four floats.
+    protoField(
+      5,
+      message(
+        protoField(1, 4),
+        protoField(2, 1),
+        protoField(8, "scales"),
+        protoField(9, scales),
+      ),
+    ),
+    protoField(11, valueInfo("input", [1, 3, "height", "width"])),
+    protoField(12, valueInfo("output", [1, 3, "height4", "width4"])),
+  );
+  return message(
+    protoField(1, 8),
+    protoField(2, "promptline-e2e"),
+    protoField(7, graph),
+    protoField(8, message(protoField(1, ""), protoField(2, 13))),
+  );
+}
+
+/**
+ * A picture too coarse for its size, as a user finds it: placed far larger than its
+ * pixels allow and engraved, check_document names it with its dpi, and the inspector
+ * warns of it with how many it has and the laser needs. Make Sharp downloads the model
+ * once, a tiny one of this test from a server of its own, never the real one, while
+ * the bar above the canvas says how far it came and how many parts are done; the
+ * picture is four times as large in pixels at the same size in mm, one step, and the
+ * warning is gone. Where the model can't come, upscale_picture makes it larger here by
+ * Lanczos and says why.
+ */
+async function upscaleSteps(page, app) {
+  const model = tinyUpscaleModel();
+  const server = createServer((request, response) => {
+    if (request.url !== "/upscale.onnx") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-length": model.length,
+    });
+    response.end(model);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = `http://127.0.0.1:${server.address().port}`;
+  const useModel = (set) =>
+    app.evaluate((_electron, set) => {
+      Object.assign(process.env, set);
+    }, set);
+  await useModel({
+    PROMPTLINE_UPSCALE_MODEL_URL: `${address}/upscale.onnx`,
+    PROMPTLINE_UPSCALE_MODEL_SHA256: createHash("sha256")
+      .update(model)
+      .digest("hex"),
+  });
+  const client = await mcpClient(page, "e2e-upscale");
+  const textOf = (answer) =>
+    answer.content.find((each) => each.type === "text")?.text ?? "";
+  try {
+    const src = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 96;
+      canvas.height = 64;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#f0f0f0";
+      context.fillRect(0, 0, 96, 64);
+      context.fillStyle = "#202020";
+      context.fillRect(12, 16, 28, 28);
+      context.beginPath();
+      context.arc(68, 32, 16, 0, 2 * Math.PI);
+      context.fill();
+      return canvas.toDataURL("image/png");
+    });
+    const placed = (id, name, x) => ({
+      id,
+      kind: "image",
+      name,
+      transform: [1, 0, 0, 1, x, 20],
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+      process: "engrave-raster",
+      width: 30,
+      height: 20,
+      src,
+    });
+    const put = (objects, clear) =>
+      page.evaluate(
+        async ({ objects, clear }) => {
+          const shown = await window.app.document();
+          const layer =
+            shown.layers.find((each) => each.visible && !each.locked) ??
+            shown.layers[0];
+          return window.app.edit("Coarse photos", [
+            ...(clear
+              ? Object.keys(shown.objects).map((id) => ({
+                  type: "remove-object",
+                  id,
+                }))
+              : []),
+            ...objects.map((object, index) => ({
+              type: "add-object",
+              layer: layer.id,
+              index,
+              object,
+            })),
+          ]);
+        },
+        { objects, clear },
+      );
+    await put([placed("coarse-photo", "Grob", 20)], true);
+    // check_document names it, with its dpi: 96 pixels over 30 mm.
+    const checked = textOf(
+      await client.callTool({ name: "check_document", arguments: {} }),
+    );
+    const finding = (JSON.parse(checked).findings ?? []).find(
+      (each) => each.kind === "coarse",
+    );
+    expect(
+      finding?.ids?.includes("coarse-photo") && finding.size === 81,
+      `check_document found ${checked.slice(0, 600)}.`,
+    );
+    // What the bar above the canvas shows, each time it changes; the window makes the
+    // bar the first time that it shows it.
+    await page.evaluate(() => {
+      globalThis.upscaleLooks = [];
+      const note = () => {
+        const bar = document.querySelector("#depth-look");
+        if (!bar) {
+          return;
+        }
+        const look = {
+          shown: bar.hidden === false,
+          title: bar.querySelector(".title")?.textContent ?? "",
+          detail: bar.querySelector(".depth-detail")?.textContent ?? "",
+          meter: bar.querySelector("progress")?.hidden === false,
+        };
+        const last = globalThis.upscaleLooks.at(-1);
+        if (JSON.stringify(last) !== JSON.stringify(look)) {
+          globalThis.upscaleLooks.push(look);
+        }
+      };
+      globalThis.upscaleWatch = new MutationObserver(note);
+      globalThis.upscaleWatch.observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["hidden", "value"],
+      });
+    });
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        "menu-command",
+        "select-all",
+      ),
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas")?.dataset.selected === "coarse-photo",
+    );
+    await page.click('[data-panel="inspector"]');
+    await page.waitForSelector("#panel-inspector .inspector-warning");
+    const warned = await page.evaluate(() => {
+      const warning = document.querySelector(
+        "#panel-inspector .inspector-warning",
+      );
+      return {
+        text: warning.querySelector(".inspector-warning-text")?.textContent,
+        button: warning.querySelector("button")?.textContent,
+      };
+    });
+    expect(
+      /\b81 dpi\b/.test(warned.text ?? "") && /×4$/.test(warned.button ?? ""),
+      `The inspector warned ${JSON.stringify(warned)}.`,
+    );
+    await page.click("#panel-inspector .inspector-warning-button");
+    await until(
+      () =>
+        page.evaluate(
+          async () =>
+            (await window.app.history()).done.at(-1)?.label !== "Coarse photos",
+        ),
+      60_000,
+      "the step that makes the picture sharp",
+    );
+    const made = await page.evaluate(async () => {
+      const photo = (await window.app.document()).objects["coarse-photo"];
+      return {
+        src: photo.src,
+        width: photo.width,
+        height: photo.height,
+        step: (await window.app.history()).done.at(-1)?.label,
+      };
+    });
+    const larger = await rgbaAt(page, made.src, [
+      [0.25, 0.47],
+      [0.02, 0.02],
+    ]);
+    await page.waitForFunction(
+      () => !document.querySelector("#panel-inspector .inspector-warning"),
+    );
+    await page.waitForFunction(() =>
+      /4×/.test(globalThis.upscaleLooks.at(-1)?.title ?? ""),
+    );
+    const looks = await page.evaluate(() => {
+      globalThis.upscaleWatch.disconnect();
+      return globalThis.upscaleLooks;
+    });
+    expect(
+      larger.width === 384 &&
+        larger.height === 256 &&
+        larger.pixels[0][0] < 60 &&
+        larger.pixels[1][0] > 200 &&
+        made.width === 30 &&
+        made.height === 20 &&
+        made.step === "Make Grob sharper" &&
+        looks.some(
+          (look) =>
+            look.shown &&
+            /^(Downloading the model that makes pictures sharp|Lade das Modell zum Schärfen)/.test(
+              look.title,
+            ),
+        ) &&
+        looks.some(
+          (look) =>
+            look.shown && /^1 (of|von) 1 (parts|Teilen)$/.test(look.detail),
+        ),
+      `Make Sharp made ${JSON.stringify({ ...made, src: undefined, larger, looks })}.`,
+    );
+    // Without the model, here by Lanczos, which the answer says.
+    await useModel({
+      PROMPTLINE_UPSCALE_MODEL_URL: `${address}/missing.onnx`,
+      PROMPTLINE_UPSCALE_MODEL_SHA256: "0".repeat(64),
+    });
+    await put([placed("coarse-other", "Klein", 70)], false);
+    const local = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "upscale_picture",
+          arguments: { id: "Klein", factor: 2 },
+        }),
+      ),
+    );
+    const other = await page.evaluate(
+      async () => (await window.app.document()).objects["coarse-other"].src,
+    );
+    const otherSize = await rgbaAt(page, other, [[0.5, 0.5]]);
+    expect(
+      local.id === "coarse-other" &&
+        local.factor === 2 &&
+        local.method === "local" &&
+        typeof local.why === "string" &&
+        otherSize.width === 192 &&
+        otherSize.height === 128,
+      `upscale_picture without the model answered ${JSON.stringify(local)} and made ${otherSize.width} × ${otherSize.height}.`,
+    );
+    await page.evaluate(() =>
+      window.app.edit("Without the coarse photos", [
+        { type: "remove-object", id: "coarse-photo" },
+        { type: "remove-object", id: "coarse-other" },
+      ]),
+    );
+  } finally {
+    await client.close();
+    server.close();
+    await app.evaluate(() => {
+      delete process.env.PROMPTLINE_UPSCALE_MODEL_URL;
+      delete process.env.PROMPTLINE_UPSCALE_MODEL_SHA256;
+    });
   }
 }
 

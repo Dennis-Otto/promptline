@@ -415,6 +415,23 @@ export const PARITY: Readonly<Record<string, Way>> = {
     "chat",
   ),
   "page:id=material": ["set_material"],
+  // The style and the clear background of the chat's pictures are what
+  // generate_pictures takes as style and clear; the project's style reference is
+  // set_style_reference.
+  ...same(
+    ["page:id=picture-style", "page:id=picture-clear"],
+    ["generate_pictures"],
+  ),
+  ...same(
+    [
+      "page:id=style-reference",
+      "click:data-style-use",
+      "click:data-style-remove",
+    ],
+    ["set_style_reference"],
+  ),
+  "click:data-cancel-job": ["cancel_pictures", "wait_for_pictures"],
+  "act:upscale:*": ["upscale_picture"],
   // The photo or the scan of the bed and the material found on it: shown, hidden or
   // taken out, as set_bed_photo does with shown, found and remove.
   ...same(
@@ -455,6 +472,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:model-sheet": ["offer_3d_view"],
   "sheet:code-sheet": ["add_code"],
   "sheet:stamp-sheet": ["make_stamp"],
+  "sheet:region-sheet": ["change_picture_region"],
   "sheet:weeding-sheet": ["add_weeding"],
   "sheet:sticker-sheet": ["make_sticker", "add_sticker_sheet"],
   "sheet:folding-sheet": ["add_folding", "update_folding"],

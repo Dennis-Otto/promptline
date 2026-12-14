@@ -16,7 +16,31 @@ import {
   picturesIn,
   windowsCodexPackage,
 } from "../src/main/agents/codex.ts";
-import { chatPictures, pickedPlace, pictureUrl } from "../src/main/pictures.ts";
+import {
+  type JobEvent,
+  type JobRun,
+  PictureJobs,
+} from "../src/main/picture-jobs.ts";
+import {
+  chatPictures,
+  type PictureHost,
+  pickedPlace,
+  pictureRequest,
+  pictureUrl,
+  promptOf,
+  type ShownPicture,
+  standInPictures,
+} from "../src/main/pictures.ts";
+import type { Generated } from "../src/shared/document/model.ts";
+import { CLEAR_WORDS, shapeWords } from "../src/shared/picture-styles.ts";
+import { decodePng, encodePng, type Pixels } from "../src/shared/png.ts";
+import {
+  composited,
+  feathered,
+  markedRegion,
+  regionBox,
+  regionWords,
+} from "../src/shared/region-edit.ts";
 
 /** A PNG of the size at 10 pixels a mm. */
 function png(width: number, height: number): Uint8Array {
@@ -229,6 +253,33 @@ describe("the pictures of Codex", () => {
     assert.match(many, /Start from the attached picture/);
   });
 
+  it("tells each draft made side by side to take a way of its own, in the shape and on a clear background as asked", () => {
+    const draft = picturePrompt({
+      prompt: "a fox",
+      count: 1,
+      references: [],
+      shape: "portrait",
+      clear: true,
+      draft: { number: 2, of: 3 },
+    });
+    assert.match(
+      draft,
+      /This is draft 2 of 3, which are made at the same time: give it a composition, a pose or an angle of its own/,
+    );
+    assert.ok(draft.includes(shapeWords("portrait")));
+    assert.ok(draft.includes(CLEAR_WORDS));
+    // A draft alone has nothing to differ from, and nothing is said of shape or background.
+    const alone = picturePrompt({
+      prompt: "a fox",
+      count: 1,
+      references: [],
+      draft: { number: 1, of: 1 },
+    });
+    assert.doesNotMatch(alone, /This is draft/);
+    assert.doesNotMatch(alone, /Make each picture/);
+    assert.equal(alone.includes(CLEAR_WORDS), false);
+  });
+
   it("lists the pictures of a run, and none of a folder that isn't there", () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
     for (const name of ["b.png", "a.jpg", "notes.txt", "c.webp"]) {
@@ -306,6 +357,19 @@ describe("the pictures of Codex", () => {
     signal.abort();
     await running;
     assert.equal(stopped.seen.killed, true);
+    // A run that ends by itself isn't stopped when its job is cancelled later.
+    const ended = codex([started]);
+    const later = new AbortController();
+    await generatePictures(
+      ended.spawn,
+      job,
+      "/t",
+      "/h",
+      () => [],
+      later.signal,
+    );
+    later.abort();
+    assert.equal(ended.seen.killed, false);
   });
 
   it("gives the pictures to the chat as its files, from the pictures to start from", async () => {
@@ -329,10 +393,11 @@ describe("the pictures of Codex", () => {
         shown.push([...pictures]),
       folder: () => folder,
     };
-    const result = await chatPictures(host, "fill it", 1, [
-      "data:image/png;base64,AAAA",
-      "data:image/jpeg;base64,AAAA",
-    ]);
+    const result = await chatPictures(host, {
+      prompt: "fill it",
+      count: 1,
+      from: ["data:image/png;base64,AAAA", "data:image/jpeg;base64,AAAA"],
+    });
     assert.deepEqual(result, { files: [path.join(run, "a.png")] });
     assert.deepEqual(added, [path.join(run, "a.png")]);
     assert.match(shown[0]?.[0]?.url ?? "", /^data:image\/png;base64,/);
@@ -342,14 +407,43 @@ describe("the pictures of Codex", () => {
       ),
       [path.join(folder, "from-1.png"), path.join(folder, "from-2.jpg")],
     );
+    // Drawn from a picture of a part, the new ones keep where they lie over it.
+    const frame = {
+      part: "frame",
+      x: -2,
+      y: -2,
+      width: 24,
+      height: 24,
+      box: { width: 20, height: 20 },
+    };
+    const origins: unknown[] = [];
+    const framedRun = codex([started]);
+    await chatPictures(
+      {
+        ...host,
+        spawn: (args) => framedRun.spawn(args),
+        attached: {
+          ...host.attached,
+          add: (_file: string, origin?: unknown) => origins.push(origin),
+        },
+      },
+      {
+        prompt: "metal",
+        count: 1,
+        from: [],
+        framed: { frame, shape: "square" },
+        shape: "square",
+      },
+    );
+    assert.deepEqual(origins, [
+      { prompt: "metal", provider: "chatgpt", frame },
+    ]);
     // Without Codex, or a way to start it, the chat says so.
     assert.match(
       (
         (await chatPictures(
           { ...host, program: async () => null },
-          "x",
-          1,
-          [],
+          { prompt: "x", count: 1, from: [] },
         )) as {
           why: string;
         }
@@ -358,7 +452,10 @@ describe("the pictures of Codex", () => {
     );
     assert.match(
       (
-        (await chatPictures({ ...host, spawn: undefined }, "x", 1, [])) as {
+        (await chatPictures(
+          { ...host, spawn: undefined },
+          { prompt: "x", count: 1, from: [] },
+        )) as {
           why: string;
         }
       ).why,
@@ -369,9 +466,7 @@ describe("the pictures of Codex", () => {
     const { folder: _own, ...without } = host;
     await chatPictures(
       { ...without, spawn: (args) => fresh.spawn(args) },
-      "x",
-      1,
-      [],
+      { prompt: "x", count: 1, from: [] },
     );
   });
 
@@ -390,5 +485,441 @@ describe("the pictures of Codex", () => {
     );
     assert.match(pictureUrl(png(1, 1)), /^data:image\/png;base64,/);
     assert.match(pictureUrl(new Uint8Array([1])), /^data:image\/png;base64,/);
+  });
+});
+
+/** A PNG of pixels that `colour` gives for each, in RGBA. */
+function pixels(
+  width: number,
+  height: number,
+  colour: (x: number, y: number) => readonly number[],
+): Pixels {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      rgba.set(colour(x, y), (y * width + x) * 4);
+    }
+  }
+  return { width, height, rgba };
+}
+
+/** A JPEG whose header says its size, which no PNG decoder reads. */
+const JPEG = new Uint8Array([
+  0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x02, 0x00, 0x03,
+]);
+
+const startedOf = (thread: string) =>
+  JSON.stringify({ type: "thread.started", thread_id: thread });
+
+/** A home of Codex whose runs, by their threads, saved the pictures. */
+function codexHome2(saved: Record<string, Record<string, Uint8Array>>) {
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-home-"));
+  for (const [thread, files] of Object.entries(saved)) {
+    const run = path.join(home, "generated_images", thread);
+    mkdirSync(run, { recursive: true });
+    for (const [name, bytes] of Object.entries(files)) {
+      writeFileSync(path.join(run, name), bytes);
+    }
+  }
+  return home;
+}
+
+/** The app as a request for pictures needs it, with a run of Codex for each draft in turn. */
+function pictureHost(home: string, runs: ReturnType<typeof codex>[]) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-codex-from-"));
+  const added: { file: string; origin?: Generated | undefined }[] = [];
+  const shown: { pictures: ShownPicture[]; job?: string | undefined }[] = [];
+  let next = 0;
+  const host: PictureHost = {
+    program: async () => "codex",
+    spawn: (args) => {
+      const run = runs[next] ?? assert.fail("one run of Codex too many");
+      next += 1;
+      return run.spawn(args);
+    },
+    home,
+    attached: {
+      add: (file, origin) => added.push({ file, origin }),
+      read: (file) => new Uint8Array(readFileSync(file)),
+    },
+    show: (pictures, job) => shown.push({ pictures: [...pictures], job }),
+    folder: () => folder,
+  };
+  return { host, folder, added, shown };
+}
+
+describe("the drafts of a request for pictures", () => {
+  it("are made side by side, a run of Codex each, and each shows in the slideshow of its job as it comes", async () => {
+    const home = codexHome2({
+      "t-1": { "a.png": encodePng(pixels(2, 2, () => [9, 9, 9, 255])) },
+      "t-2": { "b.png": encodePng(pixels(2, 2, () => [8, 8, 8, 255])) },
+    });
+    const runs = [codex([startedOf("t-1")]), codex([startedOf("t-2")])];
+    const { host, added, shown } = pictureHost(home, runs);
+    const told: JobEvent[] = [];
+    const jobs = new PictureJobs((event) => told.push(event));
+    const request = pictureRequest("a fox", 2, [], undefined, {});
+    const id = jobs.start(2, (run) => chatPictures(host, request, run));
+    const made = await jobs.wait(id);
+    const a = path.join(home, "generated_images", "t-1", "a.png");
+    const b = path.join(home, "generated_images", "t-2", "b.png");
+    assert.ok(made && "files" in made);
+    assert.deepEqual([...made.files].sort(), [a, b]);
+    // Each run made one draft of two, and was told to differ from the other.
+    assert.match(runs[0]?.seen.prompt ?? "", /make one picture\./);
+    assert.match(runs[0]?.seen.prompt ?? "", /This is draft 1 of 2/);
+    assert.match(runs[1]?.seen.prompt ?? "", /This is draft 2 of 2/);
+    // Each is a file of the chat, with what it was asked, and shows in the job's slideshow.
+    assert.deepEqual(
+      added.map((each) => each.origin),
+      [
+        { prompt: "a fox", provider: "chatgpt" },
+        { prompt: "a fox", provider: "chatgpt" },
+      ],
+    );
+    assert.deepEqual(
+      shown.map((each) => [each.job, each.pictures.length]),
+      [
+        [id, 1],
+        [id, 1],
+      ],
+    );
+    assert.match(shown[0]?.pictures[0]?.url ?? "", /^data:image\/png;base64,/);
+    assert.deepEqual(
+      told
+        .filter((event) => event.state === "running")
+        .map((event) => ("ready" in event ? event.ready : 0)),
+      [0, 1, 2],
+    );
+    assert.deepEqual(told.at(-1), {
+      type: "picture-job",
+      id,
+      state: "done",
+      count: 2,
+    });
+  });
+
+  it("keep the drafts that came where others failed, and say why where none came", async () => {
+    const home = codexHome2({
+      "t-1": { "a.png": encodePng(pixels(2, 2, () => [9, 9, 9, 255])) },
+    });
+    const some = pictureHost(home, [
+      codex([said("I can't.")]),
+      codex([startedOf("t-1")]),
+    ]);
+    const request = pictureRequest("a fox", 2, [], undefined, {});
+    const a = path.join(home, "generated_images", "t-1", "a.png");
+    assert.deepEqual(await chatPictures(some.host, request), { files: [a] });
+    // Without a job, they show together at the end.
+    assert.deepEqual(
+      some.shown.map((each) => [each.job, each.pictures.length]),
+      [[undefined, 1]],
+    );
+    const none = pictureHost(home, [
+      codex([said("I can't.")]),
+      codex([said("Nor I.")]),
+    ]);
+    assert.deepEqual(await chatPictures(none.host, request), {
+      why: "I can't.",
+    });
+    assert.deepEqual(none.shown, []);
+    // A job that was cancelled while its drafts were made keeps and shows none.
+    const cancelled = pictureHost(home, [codex([startedOf("t-1")])]);
+    const landed: string[] = [];
+    const run: JobRun = {
+      id: "pictures-5",
+      signal: AbortSignal.abort(),
+      landed: (files) => landed.push(...files),
+    };
+    assert.deepEqual(
+      await chatPictures(
+        cancelled.host,
+        pictureRequest("a fox", 1, [], undefined, {}),
+        run,
+      ),
+      { why: "No picture came." },
+    );
+    assert.deepEqual(cancelled.added, []);
+    assert.deepEqual(cancelled.shown, []);
+    assert.deepEqual(landed, []);
+  });
+
+  it("change only the region of a picture, the rest kept pixel for pixel, as Codex sees it marked", async () => {
+    const original = pixels(6, 4, () => [100, 100, 100, 255]);
+    // The left half of the picture changes.
+    const region = new Float32Array(24).map((_, at) => (at % 6 < 3 ? 1 : 0));
+    const fresh = pixels(6, 4, () => [255, 0, 0, 255]);
+    const home = codexHome2({
+      "t-1": { "a.png": encodePng(fresh) },
+      "t-2": { "b.jpg": JPEG },
+    });
+    const runs = [codex([startedOf("t-1")])];
+    const { host, folder, added } = pictureHost(home, runs);
+    const request = pictureRequest(
+      "a hat",
+      1,
+      ["data:image/png;base64,AAAA"],
+      undefined,
+      { region: { original, region }, shape: "landscape" },
+    );
+    const made = await chatPictures(host, request);
+    const a = path.join(home, "generated_images", "t-1", "a.png");
+    // Laid into the region in the request's own folder, never in that of Codex.
+    const laid = path.join(folder, "a-1-region.png");
+    assert.deepEqual(made, { files: [laid] });
+    // The picture as it came, and the one laid into the region, are both files of the chat.
+    assert.deepEqual(
+      added.map((each) => each.file),
+      [a, laid],
+    );
+    const result = decodePng(new Uint8Array(readFileSync(laid)));
+    assert.ok(result);
+    assert.deepEqual(
+      result.rgba,
+      composited(original, fresh, feathered(region, 6, 4)).rgba,
+    );
+    for (let pixel = 0; pixel < 24; pixel += 1) {
+      const at = pixel * 4;
+      const kept: number[] = [...result.rgba.subarray(at, at + 4)];
+      if (pixel % 6 >= 3) {
+        assert.deepEqual(kept, [100, 100, 100, 255]);
+      } else {
+        assert.notDeepEqual(kept, [100, 100, 100, 255]);
+      }
+    }
+    // Codex gets the picture and the picture with the region marked, not those of the request.
+    const references = runs[0]?.seen.args.filter((arg) =>
+      /^from-[0-9]\.png$/.test(path.basename(arg)),
+    );
+    assert.deepEqual(references, [
+      path.join(folder, "from-1.png"),
+      path.join(folder, "from-2.png"),
+    ]);
+    assert.deepEqual(
+      decodePng(new Uint8Array(readFileSync(path.join(folder, "from-1.png")))),
+      original,
+    );
+    assert.deepEqual(
+      decodePng(new Uint8Array(readFileSync(path.join(folder, "from-2.png")))),
+      markedRegion(original, region),
+    );
+    const box = regionBox(region, 6);
+    assert.ok(box);
+    assert.ok(
+      (runs[0]?.seen.prompt ?? "").includes(regionWords("a hat", box, true)),
+    );
+    // A picture that comes as a JPEG can't be laid into the region.
+    const jpeg = pictureHost(home, [codex([startedOf("t-2")])]);
+    assert.deepEqual(await chatPictures(jpeg.host, request), {
+      why: "The new picture couldn't be laid into the region: it is no PNG.",
+    });
+    assert.deepEqual(jpeg.shown, []);
+  });
+
+  it("clear a plain background that the model left, and keep those that are clear or have none", async () => {
+    // A black square on white, which the model left with its background.
+    const white = pixels(6, 6, (x, y) =>
+      x >= 2 && x < 4 && y >= 2 && y < 4
+        ? [0, 0, 0, 255]
+        : [255, 255, 255, 255],
+    );
+    const clear = pixels(6, 6, (x, y) =>
+      x >= 2 && x < 4 && y >= 2 && y < 4 ? [0, 0, 0, 255] : [0, 0, 0, 0],
+    );
+    // An edge of black and white by turns has no one colour of a background.
+    const busy = pixels(6, 6, (x, y) =>
+      (x + y) % 2 === 0 ? [0, 0, 0, 255] : [255, 255, 255, 255],
+    );
+    const home = codexHome2({
+      "t-1": { "white.png": encodePng(white) },
+      "t-2": { "clear.png": encodePng(clear) },
+      "t-3": { "busy.png": encodePng(busy) },
+      "t-4": { "photo.jpg": JPEG },
+    });
+    const runs = ["t-1", "t-2", "t-3", "t-4"].map((thread) =>
+      codex([startedOf(thread)]),
+    );
+    const { host, folder, added } = pictureHost(home, runs);
+    const request = pictureRequest("a fox", 4, [], undefined, { clear: true });
+    const made = await chatPictures(host, request);
+    const file = (thread: string, name: string) =>
+      path.join(home, "generated_images", thread, name);
+    assert.ok("files" in made);
+    assert.deepEqual(
+      [...made.files].sort(),
+      [
+        path.join(folder, "white-1-clear.png"),
+        file("t-2", "clear.png"),
+        file("t-3", "busy.png"),
+        file("t-4", "photo.jpg"),
+      ].sort(),
+    );
+    assert.equal(added.length, 5);
+    assert.ok(runs.every((run) => run.seen.prompt.includes(CLEAR_WORDS)));
+    const cleared = decodePng(
+      new Uint8Array(readFileSync(path.join(folder, "white-1-clear.png"))),
+    );
+    assert.ok(cleared);
+    // The white around went, the black square stayed.
+    assert.equal(cleared.rgba[3], 0);
+    assert.deepEqual(
+      [...cleared.rgba.subarray((2 * 6 + 2) * 4, (2 * 6 + 2) * 4 + 4)],
+      [0, 0, 0, 255],
+    );
+  });
+
+  it("are copies of a picture that stands in for the picture model, with what was asked beside them", async () => {
+    const where = mkdtempSync(path.join(tmpdir(), "promptline-stand-in-"));
+    const stand = path.join(where, "stand-in.png");
+    // Clear already, so that a clear background leaves it as it is.
+    writeFileSync(stand, encodePng(pixels(2, 2, () => [0, 0, 0, 0])));
+    const { host, folder, added, shown } = pictureHost("", []);
+    const made = await standInPictures(
+      host,
+      stand,
+      pictureRequest("a fox", 2, ["data:image/jpeg;base64,AAAA"], undefined, {
+        shape: "landscape",
+        clear: true,
+        style: "line",
+      }),
+    );
+    assert.deepEqual(made, {
+      files: [
+        path.join(folder, "stand-in.png"),
+        path.join(folder, "stand-in-2.png"),
+      ],
+    });
+    assert.deepEqual(
+      JSON.parse(readFileSync(path.join(folder, "request.json"), "utf8")),
+      {
+        prompt: "a fox",
+        count: 2,
+        shape: "landscape",
+        clear: true,
+        style: "line",
+        from: 1,
+        region: false,
+      },
+    );
+    assert.deepEqual(
+      new Uint8Array(readFileSync(path.join(folder, "from-1.jpg"))),
+      new Uint8Array(Buffer.from("AAAA", "base64")),
+    );
+    assert.deepEqual(added[0]?.origin, {
+      prompt: "a fox",
+      provider: "stand-in",
+      style: "line",
+    });
+    assert.equal(shown.length, 1);
+    // A stand-in that isn't there says so; the request says what it left out.
+    const gone = pictureHost("", []);
+    const missing = path.join(where, "gone.png");
+    assert.deepEqual(
+      await standInPictures(
+        gone.host,
+        missing,
+        pictureRequest("a fox", 1, [], undefined, {}),
+      ),
+      {
+        why: `The picture ${missing} that stands in for the picture model isn't there.`,
+      },
+    );
+    assert.deepEqual(
+      JSON.parse(readFileSync(path.join(gone.folder, "request.json"), "utf8")),
+      {
+        prompt: "a fox",
+        count: 1,
+        shape: null,
+        clear: false,
+        style: null,
+        from: 0,
+        region: false,
+      },
+    );
+    // Without a folder of its own, a new one; an edit of a region lays the copy into it.
+    const { folder: _own, ...without } = pictureHost("", []).host;
+    const original = pixels(2, 2, () => [100, 100, 100, 255]);
+    const regionMade = await standInPictures(
+      without,
+      stand,
+      pictureRequest("a hat", 1, [], undefined, {
+        region: { original, region: new Float32Array([1, 0, 0, 0]) },
+      }),
+    );
+    assert.ok("files" in regionMade);
+    assert.match(regionMade.files[0] ?? "", /stand-in-1-region\.png$/);
+  });
+
+  it("say what was asked, in which shape, and with a region where one is to change", () => {
+    const frame = {
+      part: "frame",
+      x: -2,
+      y: -2,
+      width: 24,
+      height: 24,
+      box: { width: 20, height: 20 },
+    };
+    const original = pixels(4, 2, () => [1, 2, 3, 255]);
+    const region = new Float32Array([0, 1, 1, 0, 0, 1, 1, 0]);
+    // The frame of a part decides the shape.
+    assert.deepEqual(
+      pictureRequest(
+        "metal",
+        2,
+        ["u"],
+        { frame, shape: "square" },
+        {
+          shape: "portrait",
+          clear: false,
+          style: "grey",
+          region: { original, region },
+        },
+      ),
+      {
+        prompt: "metal",
+        count: 2,
+        from: ["u"],
+        framed: { frame, shape: "square" },
+        shape: "square",
+        style: "grey",
+        region: { original, region },
+      },
+    );
+    assert.deepEqual(
+      pictureRequest("metal", 1, [], undefined, {
+        shape: "portrait",
+        clear: true,
+      }),
+      { prompt: "metal", count: 1, from: [], shape: "portrait", clear: true },
+    );
+    assert.deepEqual(pictureRequest("metal", 1, [], undefined, {}), {
+      prompt: "metal",
+      count: 1,
+      from: [],
+    });
+    // The words for a region say where it lies, marked for Codex, masked for the API.
+    const edit = pictureRequest("a hat", 1, [], undefined, {
+      region: { original, region },
+    });
+    const box = { x: 0.25, y: 0, width: 0.5, height: 1 };
+    assert.equal(promptOf(edit, true), regionWords("a hat", box, true));
+    assert.equal(promptOf(edit, false), regionWords("a hat", box, false));
+    assert.equal(
+      promptOf(pictureRequest("a hat", 1, [], undefined, {}), true),
+      "a hat",
+    );
+    // A region with nothing marked changes the words not.
+    const empty = pictureRequest("a hat", 1, [], undefined, {
+      region: { original, region: new Float32Array(8) },
+    });
+    assert.equal(promptOf(empty, true), "a hat");
+  });
+
+  it("show a GIF and a JPEG as what they are", () => {
+    assert.match(
+      pictureUrl(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61])),
+      /^data:image\/gif;base64,/,
+    );
+    assert.match(pictureUrl(JPEG), /^data:image\/jpeg;base64,/);
   });
 });

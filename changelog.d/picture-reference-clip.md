@@ -1,0 +1,4 @@
+### Features
+
+- **A picture cut to a part.** Ask the chat for a texture on a part, such as brushed steel on the side of a plane, and the picture lies exactly on that part, cut to its outline and clear in its holes. Nothing of it reaches the parts beside it, in the window, on the phone and in the files for xTool Studio, and the laser burns nothing outside the outline. The agent draws the part as the picture to start from, so the new picture fits it; **Use This One** with *Place on the Canvas* lays it on the part too. The new tool `put_picture_on_part` cuts any picture to a part or another closed shape.
+- **The agent's own pictures start new ones.** A picture that the agent's tools show it, such as a preview of the drawing, is kept as a file of the chat. The agent can now give it to the picture model to start from, as it can a picture that you sent.

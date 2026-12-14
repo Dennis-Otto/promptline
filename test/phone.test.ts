@@ -34,6 +34,7 @@ import {
   canvasSvg,
   fitView,
   installHint,
+  jobRowHtml,
   MAX_SCALE,
   MIN_SCALE,
   pairCodeOf,
@@ -1334,6 +1335,47 @@ describe("the page of the phone", () => {
     assert.match(
       html,
       /<li class="message picture"><button type="button" class="chat-picture" data-picture="kept-1" aria-label="The picture chosen"><img src="\/api\/picture\?key=kept-1&amp;size=thumb"/,
+    );
+  });
+
+  it("shows a note of the app, then each job of pictures that runs, with its time and the button that cancels it", () => {
+    const html = phoneChatHtml(
+      [{ type: "note", text: "Pictures <cancelled>." }],
+      text,
+      [{ prompt: "Later", chips: [] }],
+      {},
+      [
+        { id: "pictures-1", count: 4, started: 1_000, ready: 0 },
+        { id: "pictures-2", count: 3, started: 10_000, ready: 2 },
+      ],
+      66_000,
+    );
+    assert.ok(
+      html.startsWith(
+        '<li class="message note">Pictures &lt;cancelled&gt;.</li>' +
+          '<li class="tool picture-job" data-job="pictures-1" data-started="1000"><span class="state"></span>' +
+          '<span class="job-said">Pictures in the making: 4</span><span class="job-time">1:05</span>' +
+          '<button type="button" class="job-cancel" data-cancel-job="pictures-1">Cancel</button></li>' +
+          '<li class="tool picture-job" data-job="pictures-2" data-started="10000"><span class="state"></span>' +
+          '<span class="job-said">Pictures in the making: 2 of 3 there</span><span class="job-time">0:56</span>' +
+          '<button type="button" class="job-cancel" data-cancel-job="pictures-2">Cancel</button></li>' +
+          '<li class="steer" data-steer="waiting-0">',
+      ),
+    );
+    // Without jobs, the chat shows none.
+    assert.doesNotMatch(phoneChatHtml([], text), /picture-job/);
+  });
+
+  it("counts the time of a job from nought where the clock of the phone is behind, in German too", () => {
+    assert.equal(
+      jobRowHtml(
+        { id: "pictures-3", count: 1, started: 5_000, ready: 0 },
+        textOf("de"),
+        1_000,
+      ),
+      '<li class="tool picture-job" data-job="pictures-3" data-started="5000"><span class="state"></span>' +
+        '<span class="job-said">Bilder in Arbeit: 1</span><span class="job-time">0:00</span>' +
+        '<button type="button" class="job-cancel" data-cancel-job="pictures-3">Abbrechen</button></li>',
     );
   });
 

@@ -26,6 +26,8 @@ import {
   type Parameter,
   plateNamesProblem,
   type RulerGuide,
+  type StyleReference,
+  styleReferenceProblem,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -112,6 +114,17 @@ export function documentFrom(data: unknown): Document {
     operations.push({
       type: "set-assembly",
       assembly: raw.assembly as Assembly,
+    });
+  }
+  // The style reference of the pictures; one that is wrong only goes, as the pictures
+  // of the drawing stay without it.
+  if (
+    raw.styleReference !== undefined &&
+    !styleReferenceProblem(raw.styleReference)
+  ) {
+    operations.push({
+      type: "set-style-reference",
+      reference: raw.styleReference as StyleReference,
     });
   }
   // The bed as the camera of the laser saw it.

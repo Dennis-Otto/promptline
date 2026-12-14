@@ -20,6 +20,7 @@ import {
   type PhoneDownload,
   type PhoneEntry,
   type PhoneExtras,
+  type PhoneJob,
   type PhoneMedia,
   type PhoneShortcut,
   type PhoneWaiting,
@@ -31,6 +32,7 @@ import { escapeHtml } from "../html.ts";
 import {
   fileLine,
   iconOfSize,
+  jobTime,
   markdownHtml,
   modelButtonHtml,
   modelEntryHtml,
@@ -234,6 +236,8 @@ export function phoneChatHtml(
   text: Text,
   waiting: readonly PhoneWaiting[] = [],
   shown: PhoneChatShown = {},
+  jobs: readonly PhoneJob[] = [],
+  now = 0,
 ): string {
   const rows: { html: string; at: number }[] = [];
   const calls = new Map<string, number>();
@@ -288,6 +292,9 @@ export function phoneChatHtml(
       case "pictures":
         push(slidesHtml(entry.keys, text, entry.chosen));
         break;
+      case "note":
+        push(`<li class="message note">${escapeHtml(entry.text)}</li>`);
+        break;
       case "views":
         push(viewsHtml(entry.title, entry.keys, text));
         break;
@@ -317,10 +324,23 @@ export function phoneChatHtml(
           : html.replace(/^<li\b/, `<li data-entry="${start + at}"`),
       )
       .join("") +
+    jobs.map((job) => jobRowHtml(job, text, now)).join("") +
     waiting
       .map((said, at) => steerHtml(`waiting-${at}`, said.prompt, text))
       .join("")
   );
+}
+
+/**
+ * A job of pictures that runs, as the window shows it: its ring, how many are there,
+ * the time it runs, and the button that cancels it.
+ */
+export function jobRowHtml(job: PhoneJob, text: Text, now: number): string {
+  const said =
+    job.ready > 0
+      ? text("chat.pictureJobReady", { ready: job.ready, count: job.count })
+      : text("chat.pictureJob", { count: job.count });
+  return `<li class="tool picture-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state"></span><span class="job-said">${escapeHtml(said)}</span><span class="job-time">${jobTime(Math.max(0, now - job.started))}</span><button type="button" class="job-cancel" data-cancel-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobCancel"))}</button></li>`;
 }
 
 /**

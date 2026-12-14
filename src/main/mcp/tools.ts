@@ -81,6 +81,16 @@ import {
   leanDocument,
 } from "../../shared/document/check.ts";
 import {
+  type ClipShape,
+  type Framed,
+  frameArea,
+  objectsShape,
+  PICTURE_SHAPES,
+  partShape,
+  placeOnPart,
+  referenceFrame,
+} from "../../shared/document/clip.ts";
+import {
   CODE_TYPES,
   CONTACT_FIELDS,
   type Code,
@@ -285,6 +295,7 @@ import {
   newId,
   noSuchLayer,
   type Path,
+  type Picture,
   PROCESSES,
   type Process,
   plateAt,
@@ -292,6 +303,7 @@ import {
   plateNameOf,
   plateTop,
   type Style,
+  type StyleReference,
   type Text as TextObject,
   topOpenLayer,
   withOnly,
@@ -489,6 +501,9 @@ import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
+import { decodePng } from "../../shared/png.ts";
+import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
 import { GRID_CHOICES } from "../../shared/settings.ts";
 import {
   type NoView,
@@ -513,8 +528,17 @@ import {
 } from "../nesting.ts";
 import { isPdf, MAX_PDF_PAGES, noPdf, PDF_FILE, readPdf } from "../pdf-read.ts";
 import { personalFonts, planOf } from "../personalize.ts";
-import type { Made, PictureJobs } from "../picture-jobs.ts";
+import {
+  NO_PICTURE_DEFAULTS,
+  type PictureDefaults,
+  pictureAsk,
+} from "../picture-ask.ts";
+import type { JobRun, Made, PictureJobs } from "../picture-jobs.ts";
+import type { PictureOptions } from "../pictures.ts";
+import { REGION_PROBLEMS } from "../region-job.ts";
+import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
+import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
 import {
   DETAIL_PAGE,
@@ -805,22 +829,42 @@ export interface Workspace {
   /** What a picture of the chat was generated from; undefined for one that the user sent. */
   readonly origin?: ((file: string) => Generated | undefined) | undefined;
   /**
+   * Keeps a picture that a tool shows the agent, such as one of render_preview, as a
+   * file of the chat, whose path the tools of pictures then take: its path. Without it,
+   * the pictures of tools stay pictures that the agent sees only.
+   */
+  readonly keep?: ((bytes: Uint8Array, type: string) => string) | undefined;
+  /**
    * A picture made small for the agent to see, a JPEG at most AGENT_PIXELS on its
    * longer side; null for one that can't be read. Without it, the tools show none.
    */
   readonly preview?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   /**
    * New pictures from Codex: what they show, how many, and the pictures, as data URLs,
-   * that they start from; their files, which the chat shows to choose from, or why
-   * there are none. Without it, the client generates no picture.
+   * that they start from, with the frame over its part where one is a picture of a
+   * part; their files, which the chat shows to choose from, or why there are none.
+   * Without it, the client generates no picture.
    */
   readonly generate?:
     | ((
         prompt: string,
         count: number,
         from: readonly string[],
-      ) => Promise<{ files: string[] } | { why: string }>)
+        framed?: Framed,
+        options?: PictureOptions,
+      ) => Promise<Made>)
     | undefined;
+  /**
+   * What the user chose under the chat for new pictures: a style, a clear background,
+   * and the module that engraves; none chosen without it.
+   */
+  readonly pictureDefaults?: (() => PictureDefaults) | undefined;
+  /**
+   * A picture made small as the style reference of the project, a JPEG of at most
+   * STYLE_PIXELS on its longer side; null for one that can't be read. Without it, the
+   * client keeps no style reference.
+   */
+  readonly styleSmall?: ((bytes: Uint8Array) => Uint8Array | null) | undefined;
   /** The user's X1, for photos of its bed; without it, the client takes none. */
   readonly laser?: BedLaser | undefined;
   /**
@@ -872,6 +916,11 @@ export interface Workspace {
   readonly pictureModel?: DepthHost["pictureModel"];
   /** Shows the window how a depth map comes along; without it, nothing shows. */
   readonly showDepth?: DepthHost["showDepth"];
+  /**
+   * The model that makes pictures sharp, which upscale_picture downloads at its first
+   * call; without it, pictures are made larger by Lanczos.
+   */
+  readonly upscaleModel?: UpscaleHost["upscaleModel"];
   /**
    * Switches the live video of the X1 on the canvas of the window on or off, and on the
    * pages of the phones where asked, and gives how it stands once that settled, with how
@@ -1773,6 +1822,11 @@ export interface ToolImage {
     readonly image: Uint8Array;
     readonly type?: "image/png" | "image/jpeg";
   }[];
+  /**
+   * The files of the chat that the pictures are, where they are some already, such as
+   * new ones of generate_pictures; else the server keeps them as files of the chat.
+   */
+  readonly files?: readonly string[];
 }
 
 /** The user's X1, as the tools use it: its photos of the bed, and the test cross. */
@@ -1850,6 +1904,7 @@ function previewed(
     ? {
         ...first,
         ...(more.length > 0 ? { more } : {}),
+        files,
         text: JSON.stringify(said),
       }
     : said;
@@ -2209,6 +2264,100 @@ async function templatePicture(
     );
   }
   return `data:image/png;base64,${Buffer.from(picture).toString("base64")}`;
+}
+
+/** The most pixels on the longer side of a picture of a part that new pictures start from. */
+export const REFERENCE_PIXELS = 1024;
+
+/**
+ * The shape that a call names: a part of list_parts by its id or its name, else the
+ * closed outlines of objects, a group or a layer by their ids or names; null where it
+ * names none of them. A DocumentError where it names something without a closed
+ * outline, such as a picture or an open line.
+ */
+function shapeNamed(document: Document, ref: string): ClipShape | null {
+  const part = partShape(document, ref);
+  if (part) {
+    return part;
+  }
+  let ids: string[];
+  try {
+    ids = idsOf(document, [ref]);
+  } catch {
+    return null;
+  }
+  const objects = ids.map((id) => document.objects[id] as DrawObject);
+  const only = objects.length === 1 ? (objects[0] as DrawObject) : null;
+  const shape = objectsShape(
+    objects,
+    only ? only.id : ref,
+    only ? only.name : ref,
+  );
+  if (!shape) {
+    throw new DocumentError(
+      `${ref} has no closed outline that a picture could be cut to: name a part of list_parts, or a closed shape such as a rectangle, an ellipse or a closed path.`,
+    );
+  }
+  return shape;
+}
+
+/** The objects of the drawing that lie on a shape, within its box, and those that draw it. */
+function onShape(document: Document, shape: ClipShape): string[] {
+  const { x, y, width, height } = shape.box;
+  const near = 0.5;
+  const on = Object.values(document.objects).flatMap((object) => {
+    const box = boxOf(object);
+    return box &&
+      box.x >= x - near &&
+      box.y >= y - near &&
+      box.x + box.width <= x + width + near &&
+      box.y + box.height <= y + height + near
+      ? [object.id]
+      : [];
+  });
+  return [...new Set([...shape.objects, ...on])];
+}
+
+/**
+ * A picture of a part, or of a shape, and what lies on it, as the window draws it, for
+ * the picture model to start from: framed with a margin in a shape of picture that the
+ * model makes, so that the new picture lies exactly over the part again.
+ */
+async function partPicture(
+  workspace: Workspace,
+  shape: ClipShape,
+): Promise<{ bytes: Uint8Array; framed: Framed }> {
+  if (!workspace.picture) {
+    throw new DocumentError(
+      "This takes the window of Promptline, which draws the part as a picture.",
+    );
+  }
+  const document = workspace.history.document;
+  const framed = referenceFrame(shape.part, shape.box);
+  const region = frameArea(shape.box, framed.frame);
+  const bytes = await workspace.picture(
+    withOnly(document, onShape(document, shape)),
+    Math.min(
+      MAX_PREVIEW_DPI,
+      (REFERENCE_PIXELS * 25.4) / Math.max(region.width, region.height),
+    ),
+    false,
+    { region },
+  );
+  if (!(bytes instanceof Uint8Array)) {
+    throw new DocumentError(
+      `The window drew no picture of ${shape.name}: ${bytes.unavailable}.`,
+    );
+  }
+  return { bytes, framed };
+}
+
+/** A picture of the drawing by its id or its name; undefined where none has it. */
+function drawingPicture(document: Document, ref: string): Picture | undefined {
+  const object = Object.hasOwn(document.objects, ref)
+    ? document.objects[ref]
+    : Object.values(document.objects).find((each) => each.name === ref);
+  return object?.kind === "image" ? object : undefined;
 }
 
 /**
@@ -2696,7 +2845,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which upscale_picture makes sharp. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -6992,6 +7141,7 @@ export const TOOLS: readonly Tool[] = [
       return {
         image: shown.view.still,
         type: "image/jpeg",
+        files: [shown.still],
         text: JSON.stringify({
           shown: shown.view.kind,
           frames: shown.view.frames,
@@ -9616,10 +9766,37 @@ export const TOOLS: readonly Tool[] = [
       ),
   }),
   tool({
+    name: "upscale_picture",
+    title: "Make a picture larger and sharp",
+    description:
+      "Makes a picture of the drawing, named by its id or name, larger and sharp, for a part that is larger than its pixels allow, as check_document or the inspector says of a picture that is too coarse: here on the computer with Real-ESRGAN, which downloads once (2.5 MB) at the first call and then takes about four minutes for a picture of 1024 × 1024, tile by tile, as the bar above the canvas shows; where it can't download, by Lanczos, which makes up no detail. The picture keeps its size in mm and is engraved again where it was engraved. One step. factor 2 to 4; as much as its size needs unless given. Returns the id, the factor and the method, model or local, with why where it is local.",
+    input: {
+      id: z.string(),
+      factor: z
+        .number()
+        .int()
+        .min(2)
+        .max(4)
+        .optional()
+        .describe(
+          "How many times larger; as much as its size needs unless given",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { id, factor }) =>
+      upscalePicture(
+        workspace,
+        { id: objectId(workspace.history.document, id), factor },
+        (label, operations) => {
+          step(workspace, label, operations);
+        },
+      ),
+  }),
+  tool({
     name: "generate_pictures",
     title: "Generate pictures",
     description:
-      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. Returns the job, and the id of the placeholder.",
+      "Makes new pictures with the image generation of Codex, which the user's ChatGPT subscription runs: up to 4 different ones of what the prompt describes, or new ones from pictures given, such as one with its background removed, in another style (a cartoon, a line drawing) or prepared for engraving. from names pictures of the drawing by their ids or names, or pictures of the chat by their paths: those that the user sent, that generate_pictures made, and those that your tools showed you, such as render_preview and show_3d, which they keep as files of the chat and name. from may also name one part of list_parts, or a closed shape or group, by its id or name, for a picture made for that part, such as a realistic texture of metal or wood on the side of a plane: Promptline draws the part and what lies on it as the picture to start from, framed with a margin, and the new pictures then lie exactly over the part with put_picture_on_part, which cuts them to its outline; never place such a picture with add_picture. It takes a minute or two, in the background: it answers at once with a job, so that the turn may end and the chat goes on; the chat shows how long it runs, then the pictures as a slideshow, where the user chooses one with Use This One, which comes to you as the user's next message, with the file. A motif of others, such as a character of a game or a film or a logo, the user decides on: say in one sentence that it suits private use only, then make it as asked; the picture model may refuse it by its own rules, which the job then says. Of several, never choose one yourself unless the user told you to. To see them in this turn, call wait_for_pictures with the job; place one with add_picture, or put it in place of a picture of the drawing with replace_picture, only where the user asked so or chose it. Given place, where the user asked for the picture on the drawing, a placeholder holds that place until the first picture takes it, as wide and in its proportions. The drafts are made side by side and each shows in the slideshow as soon as it is there; cancel_pictures stops a job. format asks for square, landscape (1536×1024) or portrait (1024×1536); without it, the pictures take the proportions of place with its height, of the part, or of the one picture of the drawing that they start from, else square. transparent asks for the motif alone on a clear background, for stickers, prints of the O1 and engravings without a background; Promptline checks that it really is clear and removes a plain background itself where not. style takes a style of the list for the laser, whose words Promptline adds, worded for the material and the module: line (a line drawing), woodcut, stipple, grey (high-contrast greyscale), relief (for depth engraving) or photo (prepared for engraving); none leaves out the one that the user chose under the chat, which applies otherwise, as does the user's choice of transparent. The style reference of the project, the first picture that the user chose, goes with every request as a reference of its style, so that all sides of a piece look alike, unless style_reference is false or the user turned it off. Returns the job, the id of the placeholder, and what the request asked: its shape, whether clear, its style and whether the style reference went with it.",
     input: {
       prompt: z
         .string()
@@ -9631,7 +9808,7 @@ export const TOOLS: readonly Tool[] = [
         .max(4)
         .optional()
         .describe(
-          "Ids or names of pictures of the drawing, or paths of pictures of the chat, that the new ones start from",
+          "Ids or names of pictures of the drawing, paths of pictures of the chat, or the id or name of one part or closed shape, that the new ones start from",
         ),
       place: z
         .object({
@@ -9639,7 +9816,7 @@ export const TOOLS: readonly Tool[] = [
           y: mm("The top edge"),
           width: mm("The width").positive(),
           height: mm(
-            "The height that the picture will take, as the proportions asked for in the prompt give it, such as half the width for a picture twice as wide as high; as high as wide unless given",
+            "The height that the picture will take, whose proportions with the width choose the format of the picture: landscape, portrait or square; as high as wide unless given",
           )
             .positive()
             .optional(),
@@ -9648,62 +9825,158 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Where the first picture goes on the drawing when it is ready: its top left corner, its width, and the height that it will take, which its placeholder holds meanwhile",
         ),
+      format: z
+        .enum(["square", "landscape", "portrait"])
+        .optional()
+        .describe(
+          "The format of the pictures: square 1024×1024, landscape 1536×1024 or portrait 1024×1536",
+        ),
+      transparent: z
+        .boolean()
+        .optional()
+        .describe(
+          "The motif alone on a clear background; as the user chose under the chat unless given",
+        ),
+      style: z
+        .enum([...PICTURE_STYLES, "none"])
+        .optional()
+        .describe(
+          "A style for the laser: line, woodcut, stipple, grey, relief or photo; none for no style; as the user chose under the chat unless given",
+        ),
+      style_reference: z
+        .boolean()
+        .optional()
+        .describe(
+          "False to leave the style reference of the project out; it goes with the request otherwise",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { prompt, count, from, place }) => {
+    run: async (
+      workspace,
+      {
+        prompt,
+        count,
+        from,
+        place,
+        format,
+        transparent,
+        style,
+        style_reference,
+      },
+    ) => {
       if (!workspace.generate) {
         throw new DocumentError(
           "This client generates no pictures: only the chat of Promptline does, through Codex.",
         );
       }
       const document = workspace.history.document;
-      const sources = (from ?? []).map((each) => {
-        const id = Object.hasOwn(document.objects, each)
-          ? each
-          : Object.values(document.objects).find(
-              (object) => object.name === each,
-            )?.id;
-        const object = id ? document.objects[id] : undefined;
-        if (object) {
-          if (object.kind !== "image") {
+      // Pictures of the drawing and of the chat as they are, and a part drawn as a
+      // picture, framed, which the new pictures lie over again.
+      const sources: string[] = [];
+      let framed: Framed | undefined;
+      let reference: string | undefined;
+      for (const each of from ?? []) {
+        const picture = drawingPicture(document, each);
+        const shape = picture ? null : shapeNamed(document, each);
+        if (picture) {
+          sources.push(picture.src);
+        } else if (shape) {
+          if (framed) {
             throw new DocumentError(
-              `${object.name} is no picture; only pictures start new ones.`,
+              "Give one part at a time: each new picture is laid onto the part that it was drawn from.",
             );
           }
-          return object.src;
+          if (place) {
+            throw new DocumentError(
+              "A picture of a part goes onto the part with put_picture_on_part once the user chose it, cut to its outline: leave place out.",
+            );
+          }
+          const drawn = await partPicture(workspace, shape);
+          framed = drawn.framed;
+          sources.push(
+            `data:image/png;base64,${Buffer.from(drawn.bytes).toString("base64")}`,
+          );
+          reference = workspace.keep?.(drawn.bytes, "image/png");
+        } else {
+          sources.push(chatPicture(workspace, each).url);
         }
-        return chatPicture(workspace, each).url;
-      });
+      }
       const generate = workspace.generate;
-      const make = () => generate(prompt, count ?? 1, sources);
-      // A placeholder holds the place of the first picture until it is there.
+      // The one picture of the drawing that the request starts from gives its proportions.
+      const pictures = (from ?? []).flatMap((each) => {
+        const picture = drawingPicture(document, each);
+        return picture ? [picture] : [];
+      });
+      const ask = pictureAsk(
+        document,
+        {
+          prompt,
+          format,
+          transparent,
+          style,
+          styleReference: style_reference,
+          place,
+          framed,
+          source:
+            pictures.length === 1 && sources.length === 1
+              ? (pictures[0] as Picture)
+              : undefined,
+        },
+        workspace.pictureDefaults?.() ?? NO_PICTURE_DEFAULTS,
+      );
+      if (ask.reference) {
+        sources.push(ask.reference);
+      }
+      const options = {
+        ...(ask.shape ? { shape: ask.shape } : {}),
+        ...(ask.clear ? { clear: true } : {}),
+        ...(ask.style ? { style: ask.style } : {}),
+      };
+      const make = (run?: JobRun) =>
+        generate(ask.prompt, count ?? 1, sources, framed, { ...options, run });
+      // A placeholder holds the place of the first picture until it is there, in the
+      // proportions of the format asked.
       let placeholder: string | undefined;
       if (place) {
         const document = workspace.history.document;
         const held = pictureOperations(document, {
           name: freePictureName(document),
           ...place,
-          height: place.height ?? place.width,
+          height:
+            place.height ??
+            place.width / (ask.shape ? PICTURE_SHAPES[ask.shape] : 1),
           src: PLACEHOLDER_URL,
         });
         step(workspace, "Hold the place of a picture", held.operations);
         placeholder = held.id;
       }
-      const ready = (made: Made) => {
+      const fill = (made: Made) => {
         if (placeholder) {
           fillPlaceholder(workspace, placeholder, made);
         }
       };
-      const held = placeholder ? { placeholder } : {};
+      const held = {
+        ...(placeholder ? { placeholder } : {}),
+        ...(framed ? { part: framed.frame.part } : {}),
+        ...(reference ? { reference } : {}),
+        shape: ask.shape ?? "square",
+        transparent: ask.clear,
+        ...(ask.style ? { style: ask.style } : {}),
+        styleReference: Boolean(ask.reference),
+      };
       if (workspace.pictureJobs) {
         return {
-          job: workspace.pictureJobs.start(count ?? 1, make, ready),
+          job: workspace.pictureJobs.start(count ?? 1, make, {
+            // The first picture takes the place of the placeholder at once.
+            first: (files) => fill({ files: [...files] }),
+            ready: fill,
+          }),
           ...held,
         };
       }
       // Without the jobs of the app, the tool waits for its pictures.
       const made = await make();
-      ready(made);
+      fill(made);
       if ("why" in made) {
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
@@ -9733,9 +10006,229 @@ export const TOOLS: readonly Tool[] = [
         return { job, running: true };
       }
       if ("why" in made) {
+        if (made.cancelled) {
+          return { job, cancelled: true, files: [] };
+        }
+        throw new DocumentError(`Codex made no picture: ${made.why}`);
+      }
+      return previewed(workspace, made.files, {
+        files: made.files,
+        ...(made.cancelled ? { cancelled: true } : {}),
+      });
+    },
+  }),
+  tool({
+    name: "cancel_pictures",
+    title: "Cancel pictures",
+    description:
+      "Cancels a job of generate_pictures, personalize_picture or make_depth_map that still runs, where the user asks to stop it or the request was wrong: its runs of Codex end and its requests to the API stop at once. The pictures that came already stay in the chat; the placeholder of a job that brought none goes. The chat says that it was cancelled. Returns whether the job still ran.",
+    input: {
+      job: z.string().describe("The job, as generate_pictures answered it"),
+    },
+    readOnly: false,
+    run: (workspace, { job }) => {
+      if (!workspace.pictureJobs) {
+        throw new DocumentError(
+          "This client makes no pictures in the background, so there is no job to cancel.",
+        );
+      }
+      return { job, cancelled: workspace.pictureJobs.cancel(job) };
+    },
+  }),
+  tool({
+    name: "change_picture_region",
+    title: "Change one spot of a picture",
+    description:
+      "Remakes one spot of a picture and keeps the rest exactly, pixel for pixel, as the user does with Change only this under a chosen picture: for a change of a detail, such as other eyes, a word on a sign or an object taken away, rather than generate_pictures, which makes the whole picture anew. Name the spot as a box in shares of the picture's width and height from its top left, from 0 to 1, round for an ellipse in it; or mask, a picture of the chat as large as the picture or of its proportions whose opaque or bright pixels mark the spot. prompt says what changes there, not the whole picture. Runs in the background as a job, as generate_pictures does, and the chat shows the new pictures to choose from; wait_for_pictures gives their paths. Only a PNG can change, as pictures of the picture model are.",
+    input: {
+      picture: z
+        .string()
+        .describe(
+          "The path of a picture of the chat, or the id or name of a picture of the drawing",
+        ),
+      region: z
+        .object({
+          x: z
+            .number()
+            .min(0)
+            .max(1)
+            .describe("The left edge, as a share of the width"),
+          y: z
+            .number()
+            .min(0)
+            .max(1)
+            .describe("The top edge, as a share of the height"),
+          width: z.number().positive().max(1).describe("The width, as a share"),
+          height: z
+            .number()
+            .positive()
+            .max(1)
+            .describe("The height, as a share"),
+          round: z
+            .boolean()
+            .optional()
+            .describe("The ellipse in the box rather than the box"),
+        })
+        .optional()
+        .describe("The spot that changes, as a box"),
+      mask: z
+        .string()
+        .optional()
+        .describe(
+          "The path of a picture of the chat that marks the spot, instead of region",
+        ),
+      prompt: z.string().min(1).max(2000).describe("What changes in the spot"),
+      count: z
+        .number()
+        .int()
+        .min(1)
+        .max(4)
+        .optional()
+        .describe("How many drafts to choose from; 1 unless asked"),
+    },
+    readOnly: false,
+    run: async (workspace, { picture, region, mask, prompt, count }) => {
+      const generate = workspace.generate;
+      if (!generate) {
+        throw new DocumentError(
+          "This client makes no pictures: only the chat of Promptline does.",
+        );
+      }
+      if ((region === undefined) === (mask === undefined)) {
+        throw new DocumentError(
+          "Name the spot that changes: region as a box, or mask as a picture of the chat; one of them.",
+        );
+      }
+      const drawn = drawingPicture(workspace.history.document, picture);
+      const bytes = drawn
+        ? new Uint8Array(dataBytes(drawn.original ?? drawn.src))
+        : chatPicture(workspace, picture).bytes;
+      const original = decodePng(bytes);
+      if (!original) {
+        throw new DocumentError(REGION_PROBLEMS.png);
+      }
+      let weight: Float32Array;
+      if (region) {
+        weight = boxRegion(
+          original.width,
+          original.height,
+          region,
+          region.round === true,
+        );
+      } else {
+        const marks = decodePng(chatPicture(workspace, mask as string).bytes);
+        if (!marks) {
+          throw new DocumentError(REGION_PROBLEMS.mask);
+        }
+        weight = regionOf(marks, original.width, original.height);
+      }
+      if (!regionBox(weight, original.width)) {
+        throw new DocumentError(REGION_PROBLEMS.empty);
+      }
+      const drafts = count ?? 1;
+      const make = (run?: JobRun) =>
+        generate(prompt, drafts, [], undefined, {
+          shape: shapeFor(original.width, original.height),
+          region: { original, region: weight },
+          run,
+        });
+      if (workspace.pictureJobs) {
+        return { job: workspace.pictureJobs.start(drafts, make) };
+      }
+      const made = await make();
+      if ("why" in made) {
         throw new DocumentError(`Codex made no picture: ${made.why}`);
       }
       return previewed(workspace, made.files, { files: made.files });
+    },
+  }),
+  tool({
+    name: "set_style_reference",
+    title: "Set the style of the project",
+    description:
+      "The style reference of the project: the picture whose style every later generate_pictures takes, so that all sides of a piece look alike. The first picture that the user chooses of a slideshow becomes it by itself, and the user sees it under the chat, where they turn it off or remove it. picture makes another the reference: a picture of the drawing by its id or name, or a picture of the chat by its path, only where the user asks for it. use false turns it off for new pictures and true on again; remove takes it away, so that the next picture chosen becomes it. Without any, it changes nothing and says what there is. One step. Returns whether there is one, whether it is on, and its prompt.",
+    input: {
+      picture: z
+        .string()
+        .optional()
+        .describe(
+          "The id or name of a picture of the drawing, or the path of a picture of the chat",
+        ),
+      use: z
+        .boolean()
+        .optional()
+        .describe("Whether new pictures take it; on unless turned off"),
+      remove: z.boolean().optional().describe("Takes the style reference away"),
+    },
+    readOnly: false,
+    run: (workspace, { picture, use, remove }) => {
+      const document = workspace.history.document;
+      if (remove) {
+        if (picture !== undefined || use !== undefined) {
+          throw new DocumentError(
+            "remove takes the style reference away: give it alone.",
+          );
+        }
+        if (document.styleReference) {
+          step(workspace, "Remove the style of the project", [
+            { type: "set-style-reference", reference: null },
+          ]);
+        }
+        return styleReferenceState(workspace.history.document);
+      }
+      let reference = document.styleReference ?? null;
+      if (picture !== undefined) {
+        const shrink = workspace.styleSmall;
+        if (!shrink) {
+          throw new DocumentError(
+            "This client keeps no style reference: only the chat of Promptline does.",
+          );
+        }
+        const drawn = drawingPicture(document, picture);
+        const bytes = drawn
+          ? new Uint8Array(
+              Buffer.from(
+                (drawn.original ?? drawn.src).slice(
+                  (drawn.original ?? drawn.src).indexOf(",") + 1,
+                ),
+                "base64",
+              ),
+            )
+          : chatPicture(workspace, picture).bytes;
+        reference = styleReferenceOf(
+          bytes,
+          shrink,
+          drawn?.generated?.prompt ?? workspace.origin?.(picture)?.prompt,
+        );
+        if (!reference) {
+          throw new DocumentError(
+            "Only a PNG or a JPEG can be the style reference.",
+          );
+        }
+      }
+      if (!reference) {
+        if (use !== undefined) {
+          throw new DocumentError(
+            "The project has no style reference yet: the first picture that the user chooses becomes it, or give picture.",
+          );
+        }
+        return styleReferenceState(document);
+      }
+      const { off: _off, ...on } = reference;
+      const wanted: StyleReference =
+        use === false ? { ...on, off: true } : use === true ? on : reference;
+      if (JSON.stringify(wanted) !== JSON.stringify(document.styleReference)) {
+        step(
+          workspace,
+          picture !== undefined
+            ? "Keep the style of the project"
+            : use === false
+              ? "Turn the style of the project off"
+              : "Turn the style of the project on",
+          [{ type: "set-style-reference", reference: wanted }],
+        );
+      }
+      return styleReferenceState(workspace.history.document);
     },
   }),
   tool({
@@ -9813,8 +10306,16 @@ export const TOOLS: readonly Tool[] = [
       const chosen = all ? names : names.slice(0, 1);
       const made: { name: string; job?: string; files?: string[] }[] = [];
       for (const name of chosen) {
-        const make = () =>
-          generate(designPrompt(name, prompt), count ?? 2, [source]);
+        const make = (run?: JobRun) =>
+          generate(
+            designPrompt(name, prompt),
+            count ?? 2,
+            [source],
+            undefined,
+            {
+              run,
+            },
+          );
         if (workspace.pictureJobs) {
           made.push({
             name,
@@ -9993,6 +10494,11 @@ export const TOOLS: readonly Tool[] = [
           `${picture.name} is no picture; only a picture is replaced.`,
         );
       }
+      if (picture.clip) {
+        throw new DocumentError(
+          `${picture.name} is cut to the outline of ${picture.clip}: put the new picture on with put_picture_on_part, part ${picture.clip}, which lays it over the part and cuts it to the outline again.`,
+        );
+      }
       const next = chatPicture(workspace, file);
       const natural = pictureMm(pictureSize(next.bytes) as PictureSize);
       const height = (picture.width * natural.height) / natural.width;
@@ -10093,6 +10599,153 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "put_picture_on_part",
+    title: "Put a picture on a part",
+    description:
+      "Lays a picture onto a part and cuts it to the part's outline, in one step: it covers the part edge to edge, and nothing of it reaches the parts beside it, clear outside the outline and in its holes, in the window, on the phone and in the files for xTool Studio. The picture is a picture of the chat by its path, such as one that generate_pictures drew from a picture of the part, or a picture of the drawing by its id or name. The part is a part of list_parts by its id or name, or any closed shape by its id or name, such as a rectangle, an ellipse, a closed path or a group of them. A picture that generate_pictures drew from a picture of this part lies exactly where the part was in it; any other covers the part and a margin round it, in its own proportions, in the middle. With keep_place, a picture of the drawing stays where it is and is only cut. Unless engrave is false, Promptline engraves it in dots, optimized as engrave_picture with optimize does, which xTool Studio takes as they are, so that the laser burns nothing outside the outline; an engraved picture keeps its engraving. Leave engrave false for a print of the O1, which prints nothing where the picture is clear. Returns the id of the picture, its layer, the part, whether it lay over the frame that it was drawn in, its place and size in mm and how it is engraved.",
+    input: {
+      picture: z
+        .string()
+        .min(1)
+        .describe(
+          "The path of a picture of the chat, or the id or the name of a picture of the drawing",
+        ),
+      part: z
+        .string()
+        .min(1)
+        .describe(
+          "The id or the name of a part of list_parts, or of a closed shape or a group",
+        ),
+      keep_place: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether a picture of the drawing stays where it is and is only cut, false unless given",
+        ),
+      engrave: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether Promptline engraves it in dots, true unless given; false for a print",
+        ),
+      name: z
+        .string()
+        .optional()
+        .describe("The name of a new picture of the chat on the drawing"),
+    },
+    readOnly: false,
+    run: async (workspace, { picture, part, keep_place, engrave, name }) => {
+      const document = workspace.history.document;
+      const shape = shapeNamed(document, part);
+      if (!shape) {
+        throw new DocumentError(
+          `There is no part or shape ${part}: list_parts names the parts by their ids.`,
+        );
+      }
+      if (!workspace.geometry) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which cuts the picture.",
+        );
+      }
+      const drawn = drawingPicture(document, picture);
+      if (keep_place && !drawn) {
+        throw new DocumentError(
+          "keep_place keeps a picture of the drawing where it is; a picture of the chat has no place yet.",
+        );
+      }
+      const operations: Operation[] = [];
+      let id: string;
+      let generated: Generated | undefined;
+      let ratio: number;
+      let pictureName: string;
+      if (drawn) {
+        id = drawn.id;
+        generated = drawn.generated;
+        ratio = drawn.width / drawn.height;
+        pictureName = drawn.name;
+      } else {
+        const chat = chatPicture(workspace, picture);
+        const natural = pictureMm(pictureSize(chat.bytes) as PictureSize);
+        generated = workspace.origin?.(picture);
+        ratio = natural.width / natural.height;
+        pictureName = name ?? freePictureName(document);
+        checkFreeName(document, pictureName, "");
+        const placed = pictureOperations(document, {
+          name: pictureName,
+          x: 0,
+          y: 0,
+          width: natural.width,
+          height: natural.height,
+          src: chat.url,
+          generated,
+        });
+        id = placed.id;
+        operations.push(...placed.operations);
+      }
+      const place = keep_place
+        ? null
+        : placeOnPart(shape, ratio, generated?.frame);
+      if (place) {
+        operations.push({
+          type: "update-object",
+          id,
+          patch: {
+            transform: [1, 0, 0, 1, place.x, place.y],
+            width: place.width,
+            height: place.height,
+          },
+        });
+      }
+      // Engraved by Promptline unless it is or the call says not, so that the cut
+      // engraving goes to xTool Studio dot by dot.
+      const raster =
+        drawn?.raster ?? (engrave === false ? undefined : engravingRaster());
+      if (raster && !drawn?.raster) {
+        operations.push({ type: "update-object", id, patch: { raster } });
+      }
+      const asked = applyAll(document, operations).document;
+      const answer = await workspace.geometry(
+        {
+          kind: "clip",
+          ids: [id],
+          loops: shape.loops,
+          part: shape.part,
+          name: shape.name,
+        },
+        asked,
+      );
+      if (answer && "unavailable" in answer) {
+        throw new DocumentError(
+          `The picture can't be cut: ${answer.unavailable}.`,
+        );
+      }
+      if (!answer) {
+        throw new DocumentError(
+          `Nothing of ${pictureName} lies on ${shape.name}, so nothing of it would be left: leave keep_place out to lay it over the part.`,
+        );
+      }
+      const after = step(
+        workspace,
+        place ? `Put ${pictureName} on ${shape.name}` : answer.label,
+        [...operations, ...answer.operations],
+      );
+      const made = after.objects[id] as Picture;
+      const [, , , , x, y] = made.transform;
+      return {
+        id,
+        layer: (after.layers.find((each) => each.objects.includes(id)) as Layer)
+          .id,
+        part: shape.part,
+        framed: place?.framed ?? false,
+        x,
+        y,
+        width: made.width,
+        height: made.height,
+        engraved: made.raster?.mode ?? "none",
+      };
+    },
+  }),
+  tool({
     name: "add_picture",
     title: "Place a picture",
     description:
@@ -10122,6 +10775,11 @@ export const TOOLS: readonly Tool[] = [
       const size = pictureSize(picture.bytes) as PictureSize;
       // A generated picture keeps its prompt and its provider.
       const generated = workspace.origin?.(args.file);
+      if (generated?.frame) {
+        throw new DocumentError(
+          `This picture was drawn from a picture of the part ${generated.frame.part}, to lie on it: put it on with put_picture_on_part, which lays it exactly over the part and cuts it to its outline, so that nothing of it reaches the parts beside it.`,
+        );
+      }
       const document = workspace.history.document;
       const own = (args.file.split(/[\\/]/).pop() as string).replace(
         /\.(png|jpe?g)$/i,
@@ -11699,7 +12357,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

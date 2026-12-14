@@ -138,6 +138,38 @@ describe("the project file", () => {
       /process/,
     );
   });
+
+  it("keeps the style of the pictures of the project, and opens without one that is wrong", () => {
+    const reference = {
+      src: "data:image/png;base64,iVBORw0KGgo=",
+      prompt: "A fox as a woodcut",
+      off: true as const,
+    };
+    const styled = applyAll(welcome, [
+      { type: "set-style-reference", reference },
+    ]).document;
+    assert.deepEqual(unpackProject(packProject(styled, "0.1.0")), styled);
+    const data = JSON.parse(JSON.stringify(welcome)) as Record<string, unknown>;
+    assert.deepEqual(
+      documentFrom({ ...data, styleReference: reference }).styleReference,
+      reference,
+    );
+    assert.equal(documentFrom(data).styleReference, undefined);
+    // A style that is wrong only goes; the drawing opens as it is.
+    for (const wrong of [
+      { src: "https://example.com/fox.png" },
+      { src: reference.src, off: false },
+      { src: reference.src, prompt: 3 },
+      "woodcut",
+      null,
+    ]) {
+      assert.deepEqual(
+        documentFrom({ ...data, styleReference: wrong }),
+        welcome,
+        JSON.stringify(wrong),
+      );
+    }
+  });
 });
 
 /** Dialogs that answer as the test says, and record what they were asked. */

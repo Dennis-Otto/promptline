@@ -36,11 +36,13 @@ import {
   saidInChat,
   sessionOf,
   thumbOf,
+  withJobPictures,
   withSession,
 } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
+import type { Framed } from "../shared/document/clip.ts";
 import { relinker } from "../shared/document/constraints.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
@@ -52,6 +54,7 @@ import {
   DocumentError,
   type Id,
   MAX_PLATES,
+  type StyleReference,
 } from "../shared/document/model.ts";
 import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
@@ -158,7 +161,7 @@ import {
 } from "./clipboard.ts";
 import { confirmBounds, windowConfirms } from "./confirm.ts";
 import { makeDepthMap } from "./depth-maps.ts";
-import { DepthModel, depthModelSpec } from "./depth-model.ts";
+import { DepthModel, depthModelSpec, diskFiles } from "./depth-model.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { DocumentFeed } from "./document-feed.ts";
 import {
@@ -221,7 +224,9 @@ import {
   chatPictures,
   keyPictures,
   type PictureHost,
+  type PictureOptions,
   pickedPlace,
+  pictureRequest,
   pictureUrl,
   standInPictures,
 } from "./pictures.ts";
@@ -243,6 +248,7 @@ import {
 } from "./recent.ts";
 import { readRecipes, writeRecipes } from "./recipe-file.ts";
 import { RECOVERY_INTERVAL, recoveryFile, recoveryKeeper } from "./recovery.ts";
+import { regionAskOf, startRegionEdit } from "./region-job.ts";
 import { reviewPrompt } from "./review.ts";
 import { readSettings, writeSettings } from "./settings.ts";
 import {
@@ -252,6 +258,11 @@ import {
 } from "./solidcraft/build.ts";
 import { solidcraftHandlers } from "./solidcraft/ipc.ts";
 import { keptView } from "./solidcraft/views.ts";
+import {
+  firstStyleStep,
+  STYLE_PIXELS,
+  styleReferenceOf,
+} from "./style-reference.ts";
 import { TemplateLibrary } from "./templates.ts";
 import {
   appUpdates,
@@ -259,6 +270,8 @@ import {
   UPDATE_INTERVAL,
   type Updater,
 } from "./updates.ts";
+import { UPSCALE_WORDS, upscaleModelSpec } from "./upscale-model.ts";
+import { upscalePicture } from "./upscale-pictures.ts";
 import {
   MIN_HEIGHT,
   MIN_WIDTH,
@@ -1309,7 +1322,7 @@ export function startApp(
       attached,
       // The new pictures go into the chat, which keeps each by its file, its key and a
       // small preview, for the slideshow of each window and of the phone.
-      show: (pictures) => {
+      show: (pictures, job) => {
         const shown = pictures.map(({ path: file }) => {
           const bytes = attached.read(file);
           const small = shrink(bytes, SLIDE_PIXELS);
@@ -1324,10 +1337,14 @@ export function startApp(
               : {}),
           };
         });
-        chatLog = logged(chatLog, { type: "pictures", pictures: shown });
+        // The pictures of a job join its slideshow, which grows as each comes.
+        chatLog = job
+          ? withJobPictures(chatLog, job, shown)
+          : logged(chatLog, { type: "pictures", pictures: shown });
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-event", {
             type: "pictures",
+            ...(job ? { job } : {}),
             pictures: shown.map((picture, at) => ({
               ...picture,
               url: pictures[at]?.url,
@@ -1336,12 +1353,122 @@ export function startApp(
         }
       },
     };
-    // The pictures that are made in the background, which each window shows as they run.
+    // The pictures that are made in the background, which each window shows as they
+    // run; a job cancelled says so in the chat, on the phone too.
     const pictureJobs = new PictureJobs((event) => {
       for (const window of BrowserWindow.getAllWindows()) {
         window.webContents.send("chat-event", event);
       }
+      if (event.state === "cancelled") {
+        const note = {
+          type: "note" as const,
+          text:
+            event.count > 0
+              ? text("chat.pictureJobCancelledKept", { count: event.count })
+              : text("chat.pictureJobCancelled"),
+        };
+        chatLog = logged(chatLog, note);
+        for (const window of BrowserWindow.getAllWindows()) {
+          window.webContents.send("chat-event", note);
+        }
+      }
     });
+    // A job of pictures cancelled in the window: its runs of Codex end, its requests stop.
+    ipcMain.handle("picture-cancel", (_event, job: unknown) =>
+      typeof job === "string" ? pictureJobs.cancel(job) : false,
+    );
+    // The first picture that the user chooses of the chat becomes the style reference of
+    // the project, as one step of the user, which later pictures take as their style.
+    const styleSmall = (bytes: Uint8Array) => shrink(bytes, STYLE_PIXELS);
+    const keepStyle = (file: string) => {
+      let bytes: Uint8Array;
+      try {
+        bytes = attached.read(file);
+      } catch {
+        return;
+      }
+      const first = firstStyleStep(
+        history.document,
+        styleReferenceOf(bytes, styleSmall, attached.origin(file)?.prompt),
+      );
+      if (first) {
+        changed(
+          history.commit({
+            label: first.label,
+            author: { kind: "user" },
+            operations: first.operations,
+          }),
+        );
+      }
+    };
+    // The style reference changed under the chat, in the window or on the phone: on or
+    // off for new pictures, taken away, or another picture of the chat made it.
+    const changeStyle = (raw: unknown): boolean => {
+      const asked = (raw ?? {}) as {
+        use?: unknown;
+        remove?: unknown;
+        file?: unknown;
+      };
+      const reference = history.document.styleReference;
+      let label: string;
+      let next: StyleReference | null;
+      if (typeof asked.file === "string") {
+        let bytes: Uint8Array;
+        try {
+          bytes = attached.read(asked.file);
+        } catch {
+          return false;
+        }
+        next = styleReferenceOf(
+          bytes,
+          styleSmall,
+          attached.origin(asked.file)?.prompt,
+        );
+        if (!next) {
+          return false;
+        }
+        label = "Keep the style of the project";
+      } else if (asked.remove === true && reference) {
+        next = null;
+        label = "Remove the style of the project";
+      } else if (typeof asked.use === "boolean" && reference) {
+        const { off: _off, ...on } = reference;
+        next = asked.use ? on : { ...on, off: true };
+        label = asked.use
+          ? "Turn the style of the project on"
+          : "Turn the style of the project off";
+      } else {
+        return false;
+      }
+      changed(
+        history.commit({
+          label,
+          author: { kind: "user" },
+          operations: [{ type: "set-style-reference", reference: next }],
+        }),
+      );
+      return true;
+    };
+    ipcMain.handle("style-reference", (_event, raw: unknown) =>
+      changeStyle(raw),
+    );
+    // One region of a picture of the chat remade, in the window or on the phone: a job
+    // of the picture model, whose new pictures keep the rest exactly.
+    const changeRegion = (raw: unknown) => {
+      const ask = regionAskOf(raw);
+      return ask
+        ? startRegionEdit(
+            {
+              read: attached.read,
+              generate,
+              start: (count, make, hooks) =>
+                pictureJobs.start(count, make, hooks),
+            },
+            ask,
+          )
+        : { problem: "mask" as const };
+    };
+    ipcMain.handle("region-edit", (_event, raw: unknown) => changeRegion(raw));
     // The user's templates, for the sheet of the library and the agents alike.
     const templates = new TemplateLibrary(paths.templates ?? null);
     // New pictures from the picture model that the user chose, none where it is off;
@@ -1350,22 +1477,24 @@ export function startApp(
       prompt: string,
       count: number,
       from: readonly string[],
+      framed?: Framed,
+      options: PictureOptions = {},
     ) => {
       const standIn = environment.PROMPTLINE_PICTURE_STAND_IN;
+      const request = pictureRequest(prompt, count, from, framed, options);
       return settings.pictureModel === "off"
         ? { why: text("pictures.off") }
         : standIn
-          ? standInPictures(pictureHost, standIn, prompt)
+          ? standInPictures(pictureHost, standIn, request, options.run)
           : settings.pictureModel === "openai"
             ? keyPictures(
                 pictureHost,
                 keys.get("openai"),
                 (url, init) => net.fetch(url, init),
-                prompt,
-                count,
-                from,
+                request,
+                options.run,
               )
-            : chatPictures(pictureHost, prompt, count, from);
+            : chatPictures(pictureHost, request, options.run);
     };
     // The model of depth maps, downloaded at the first one; each window shows how a
     // depth map comes along, above its canvas.
@@ -1459,6 +1588,57 @@ export function startApp(
         return null;
       }
     });
+    // The model that makes pictures sharp, downloaded at the first one, which the
+    // window runs in a worker of its own.
+    const upscaleModel = modelFolder
+      ? new DepthModel(
+          modelFolder,
+          (url) => net.fetch(url),
+          () => upscaleModelSpec(environment),
+          diskFiles,
+          UPSCALE_WORDS,
+        )
+      : undefined;
+    const upscaleHost = {
+      history,
+      geometry: askGeometry,
+      upscaleModel,
+      showDepth,
+    };
+    // A picture made larger and sharp by the button of the inspector, as one step of
+    // the user; null where none came, as the bar above the canvas shows.
+    ipcMain.handle("upscale-picture", async (_event, request: unknown) => {
+      const { id, factor } = (request ?? {}) as Record<string, unknown>;
+      if (typeof id !== "string") {
+        return null;
+      }
+      try {
+        return await upscalePicture(
+          upscaleHost,
+          {
+            id,
+            factor:
+              typeof factor === "number" && factor >= 2 && factor <= 4
+                ? Math.round(factor)
+                : undefined,
+          },
+          (label, operations) =>
+            changed(
+              history.commit({ label, author: { kind: "user" }, operations }),
+            ),
+        );
+      } catch {
+        return null;
+      }
+    });
+    // The bytes of that model for the worker; null where it isn't there.
+    ipcMain.handle("upscale-model", async () => {
+      try {
+        return (await upscaleModel?.bytes()) ?? null;
+      } catch {
+        return null;
+      }
+    });
     // The bytes of the model for the worker of the window, which estimates the depth;
     // null where it isn't there and doesn't download.
     ipcMain.handle("depth-model", async () => {
@@ -1486,6 +1666,8 @@ export function startApp(
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
+      // The pictures that the tools show the agent, as files of the chat.
+      keep: attached.keep,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,
@@ -1495,11 +1677,20 @@ export function startApp(
       // No pictures where the chat says so.
       generate,
       pictureJobs,
+      // The style reference of the project, small.
+      styleSmall,
+      // The style and the background that the user chose under the chat.
+      pictureDefaults: () => ({
+        style: settings.pictureStyle,
+        clear: settings.pictureClear,
+        module: settings.engraveModule,
+      }),
       // The pictures of the chat, small, as the agent sees them.
       preview: (bytes) => shrink(bytes, AGENT_PIXELS),
       depthModel,
       pictureModel: depthHost.pictureModel,
       showDepth,
+      upscaleModel,
       fonts,
       rates: () => settings,
       machines: () => settings.machines,
@@ -1813,9 +2004,34 @@ export function startApp(
           return false;
         }
         const src = pictureUrl(bytes);
+        keepStyle(file);
         chatLog = logged(chatLog, { type: "picture", src });
         for (const window of BrowserWindow.getAllWindows()) {
           window.webContents.send("chat-event", { type: "picture", src });
+        }
+        // A picture drawn for a part goes onto that part, cut to its outline.
+        const frame = attached.origin(file)?.frame;
+        if (place === true && frame) {
+          const tool = TOOLS.find(
+            (each) => each.name === "put_picture_on_part",
+          ) as (typeof TOOLS)[number];
+          try {
+            await tool.run(
+              {
+                history,
+                client: "Promptline",
+                changed,
+                geometry: askGeometry,
+                attachment: attached.read,
+                origin: attached.origin,
+              },
+              { picture: file, part: frame.part } as never,
+            );
+          } catch {
+            // The part is gone: the picture stays in the chat, where the agent hears
+            // of the choice and puts it where the user wants it.
+          }
+          return true;
         }
         const spot =
           place === true ? pickedPlace(bytes, history.document.artboard) : null;
@@ -2130,6 +2346,7 @@ export function startApp(
           ...(pictures.length > 0 ? { images: pictures } : {}),
         });
         if (chosen) {
+          keepStyle(chosen.file);
           chatLog = withChosen(chatLog, chosen.choice);
         }
         return true;
@@ -2192,6 +2409,7 @@ export function startApp(
         });
         // The slideshow of a picture chosen folds, in the window and on the phone.
         if (chosen) {
+          keepStyle(chosen.file);
           chatLog = withChosen(chatLog, chosen.choice);
         }
         if (typeof files === "string") {
@@ -2806,8 +3024,57 @@ export function startApp(
           tabs: (({ active, tabs }) => ({ active, list: tabs }))(tabbed.list()),
           shortcuts: shortcuts.get(),
           plate: opened.plate,
+          ...(() => {
+            const jobs = pictureJobs.running();
+            return jobs.length > 0 ? { jobs } : {};
+          })(),
+          pictures: {
+            style: settings.pictureStyle,
+            clear: settings.pictureClear,
+            reference: history.document.styleReference
+              ? {
+                  src: history.document.styleReference.src,
+                  on: history.document.styleReference.off !== true,
+                }
+              : null,
+          },
         }),
         act: async (action) => {
+          // A job of pictures cancelled on the phone, as its button in the window does.
+          if (action.type === "cancel-pictures") {
+            return { ok: pictureJobs.cancel(action.id) };
+          }
+          // The style and the background of new pictures, chosen on the phone.
+          if (action.type === "picture-style") {
+            changeSettings({
+              pictureStyle: action.style,
+              pictureClear: action.clear,
+            });
+            return { ok: true };
+          }
+          if (action.type === "style-reference") {
+            if ("key" in action) {
+              const slide = slideOf(chatLog, { key: action.key });
+              return { ok: slide ? changeStyle({ file: slide.path }) : false };
+            }
+            return { ok: changeStyle(action) };
+          }
+          // One spot of a picture of a slideshow remade, as under the chosen one in the
+          // window: a job of the picture model, which the chat shows.
+          if (action.type === "region-edit") {
+            const slide = slideOf(chatLog, { key: action.key });
+            if (!slide) {
+              return { ok: false, message: text("region.gone") };
+            }
+            const started = changeRegion({
+              file: slide.path,
+              mask: new Uint8Array(Buffer.from(action.mask, "base64")),
+              prompt: action.prompt,
+            });
+            return "job" in started
+              ? { ok: true }
+              : { ok: false, message: text(`region.${started.problem}`) };
+          }
           // A picture of a slideshow chosen on the phone: the window sends the choice
           // as if it was clicked there.
           if (action.type === "choose") {

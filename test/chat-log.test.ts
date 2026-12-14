@@ -10,9 +10,11 @@ import {
   entryFrom,
   logged,
   MAX_CHAT_ENTRIES,
+  MAX_SLIDES,
   MAX_THUMB,
   saidInChat,
   thumbOf,
+  withJobPictures,
 } from "../src/shared/chat-log.ts";
 import {
   packProject,
@@ -251,5 +253,113 @@ describe("the chat of a project", () => {
       ).length,
       100,
     );
+  });
+});
+
+describe("a word of the app between the messages", () => {
+  it("keeps a note such as that a job of pictures was cancelled, and leaves out one without words", () => {
+    assert.deepEqual(entryFrom({ type: "note", text: "Pictures cancelled." }), {
+      type: "note",
+      text: "Pictures cancelled.",
+    });
+    assert.equal(entryFrom({ type: "note" }), null);
+    assert.equal(entryFrom({ type: "note", text: 5 }), null);
+    assert.deepEqual(
+      logged(EMPTY_CHAT, { type: "note", text: "Kept." }).entries,
+      [{ type: "note", text: "Kept." }],
+    );
+  });
+});
+
+describe("the slideshow of a job of pictures", () => {
+  const picture = (key: string) => ({ path: `/chat/${key}.png`, key });
+
+  it("keeps the job that made a slideshow, and leaves out an id that is no job's", () => {
+    assert.deepEqual(
+      entryFrom({
+        type: "pictures",
+        pictures: [picture("a")],
+        job: "pictures-12",
+      }),
+      { type: "pictures", pictures: [picture("a")], job: "pictures-12" },
+    );
+    for (const job of ["codex-1", "pictures-", "pictures-1234567890", 7]) {
+      assert.deepEqual(
+        entryFrom({ type: "pictures", pictures: [picture("a")], job }),
+        { type: "pictures", pictures: [picture("a")] },
+        String(job),
+      );
+    }
+  });
+
+  it("shows the first pictures of a job as a slideshow of their own at the end", () => {
+    const log: ChatLog = {
+      session: "s",
+      entries: [
+        { type: "user", prompt: "Make foxes", chips: [] },
+        { type: "pictures", pictures: [picture("old")], job: "pictures-1" },
+      ],
+    };
+    assert.deepEqual(withJobPictures(log, "pictures-2", [picture("a")]), {
+      session: "s",
+      entries: [
+        ...log.entries,
+        { type: "pictures", pictures: [picture("a")], job: "pictures-2" },
+      ],
+    });
+    // Pictures that are none leave the chat as it is.
+    assert.equal(withJobPictures(log, "pictures-3", []), log);
+  });
+
+  it("grows the newest slideshow of the job as each picture comes, the rest of the chat kept", () => {
+    const log: ChatLog = {
+      session: null,
+      entries: [
+        { type: "pictures", pictures: [picture("first")], job: "pictures-4" },
+        { type: "pictures", pictures: [picture("a")], job: "pictures-4" },
+        { type: "pictures", pictures: [picture("other")], job: "pictures-5" },
+        { type: "text", text: "Here they come." },
+      ],
+    };
+    const grown = withJobPictures(log, "pictures-4", [
+      picture("b"),
+      picture("c"),
+    ]);
+    assert.deepEqual(grown, {
+      session: null,
+      entries: [
+        log.entries[0],
+        {
+          type: "pictures",
+          pictures: [picture("a"), picture("b"), picture("c")],
+          job: "pictures-4",
+        },
+        log.entries[2],
+        log.entries[3],
+      ],
+    });
+    assert.equal(grown.entries[0], log.entries[0]);
+    assert.equal(grown.entries[2], log.entries[2]);
+  });
+
+  it("stops a slideshow at the most pictures that it shows", () => {
+    const log = withJobPictures(
+      EMPTY_CHAT,
+      "pictures-6",
+      Array.from({ length: MAX_SLIDES - 1 }, (_, at) => picture(`p${at}`)),
+    );
+    const full = withJobPictures(log, "pictures-6", [
+      picture("x"),
+      picture("y"),
+      picture("z"),
+    ]);
+    const [slides] = full.entries;
+    assert.equal(slides?.type, "pictures");
+    const keys =
+      slides?.type === "pictures"
+        ? slides.pictures.map((each) => each.key)
+        : [];
+    assert.equal(keys.length, MAX_SLIDES);
+    assert.equal(keys.at(-1), "x");
   });
 });

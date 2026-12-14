@@ -701,6 +701,39 @@
             data-i18n-label="chat.pictureModel"
             data-i18n-title="chat.pictureModel"
           ></select>
+          <!-- How new pictures come: a style for the laser, with or without background, and the style of the project. -->
+          <select
+            id="picture-style"
+            aria-label="Picture style for the laser"
+            title="Picture style for the laser"
+            data-i18n-label="chat.pictureStyle"
+            data-i18n-title="chat.pictureStyle"
+          ></select>
+          <button
+            type="button"
+            id="picture-clear"
+            class="chat-toggle"
+            aria-pressed="false"
+            title="New pictures come as a motif alone with a clear background, for stickers and engravings"
+            data-i18n="chat.pictureClear"
+            data-i18n-title="chat.pictureClearHint"
+          >
+            Without background
+          </button>
+          <button
+            type="button"
+            id="style-reference"
+            class="style-reference"
+            aria-label="Style of the project"
+            title="Style of the project"
+            data-i18n-label="chat.styleReference"
+            data-i18n-title="chat.styleReference"
+            aria-expanded="false"
+            hidden
+          >
+            <img class="style-reference-picture" alt="" />
+          </button>
+          <div id="style-menu" class="style-menu glass" popover></div>
         </div>
       </section>
       <section
@@ -799,6 +832,12 @@
         <h2 id="sketch-title" data-i18n="sketch.title">Sketch</h2>
       </header>
       <form id="sketch-form" method="dialog"></form>
+    </dialog>
+    <dialog id="region-sheet" class="glass" aria-labelledby="region-title">
+      <header>
+        <h2 id="region-title" data-i18n="region.title">Change only this</h2>
+      </header>
+      <form id="region-form" method="dialog"></form>
     </dialog>
     <dialog id="code-sheet" class="glass" aria-labelledby="code-title">
       <header>

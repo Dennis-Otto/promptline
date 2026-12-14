@@ -100,6 +100,7 @@ import {
 } from "../shared/document/bed-shapes.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import type { Finding, Place } from "../shared/document/check.ts";
+import { clipEdit } from "../shared/document/clip.ts";
 import type { Code, CodeType } from "../shared/document/code-spec.ts";
 import type { CodeDrawing } from "../shared/document/codes.ts";
 import type {
@@ -169,6 +170,7 @@ import {
   type CropArea,
   cropArea,
   cropEdit,
+  upscaleEdit,
 } from "../shared/document/image.ts";
 import {
   type Inlay,
@@ -267,6 +269,11 @@ import {
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
+import {
+  modelUpscale,
+  sharperUpscale,
+  upscaleFactor,
+} from "../shared/document/sharp-upscale.ts";
 import {
   isSingleLine,
   singleLineFont,
@@ -386,16 +393,19 @@ import {
 import {
   type Compared,
   clearedPicture,
+  clippedPicture,
   compareEngravings,
   croppedPicture,
   depthMade,
   engravePicture,
   engravePictureBy,
+  ownPixels,
   pictureColors,
   pictureDrawing,
   pictureLayers,
   pictureOutline,
   pictureVectorized,
+  pixelsUrl,
   pngOf,
   rasterEdit,
 } from "./canvas/engrave.ts";
@@ -445,6 +455,8 @@ import {
   chatModelOptions,
   type ListedModel,
   pictureModelOptions,
+  pictureStyleOptions,
+  styleMenuHtml,
   workingText,
 } from "./chat-models.ts";
 import { ChatRows } from "./chat-rows.ts";
@@ -670,6 +682,7 @@ import {
   panelTabStep,
   pendingFilesHtml,
   sidebarWidth,
+  slideshowHtml,
   steerHtml,
   type Tool,
   thoughtHtml,
@@ -711,6 +724,8 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import { openRegionPad, type RegionPad } from "./region/index.ts";
+import { regionSheetHtml } from "./region-sheet.ts";
 import type { SheetAsk } from "./series-sheet.ts";
 import { controlValue, refusalText, settingsHtml } from "./settings-form.ts";
 import { type AgentReadiness, setupSheetHtml } from "./setup-sheet.ts";
@@ -851,6 +866,7 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
+import { tileRunner, type UpscaleWorker } from "./upscale-runner.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
@@ -1136,6 +1152,13 @@ const estimateDepth = depthEstimator(
   () => new Worker("depth-worker.js") as unknown as DepthWorker,
   () => window.app.depthModel(),
   (why) => console.warn("The worker of depth maps failed:", why),
+);
+// The tiles of pictures made sharp, by a worker of its own with Real-ESRGAN, which the
+// main process downloads once; it gives its memory back a while after the last tile.
+const runTile = tileRunner(
+  () => new Worker("depth-worker.js") as unknown as UpscaleWorker,
+  () => window.app.upscaleModel(),
+  (why) => console.warn("The worker that makes pictures sharp failed:", why),
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -3148,7 +3171,15 @@ window.app.onDepthProgress((look) => {
     chooseTool("select");
     repaint();
   }
-  showDepthLook(look);
+  // The main process asked for the model; where its tiles failed here, the bar says
+  // that Lanczos made the picture larger.
+  showDepthLook(
+    look.kind === "upscaled" &&
+      look.method === "model" &&
+      look.id === upscaledLocally
+      ? { ...look, method: "local" }
+      : look,
+  );
 });
 // While a nesting searches, the canvas shows each try and says which; the step that
 // follows takes its place. One of the window's button shows nothing in the chat.
@@ -4235,6 +4266,35 @@ function backgroundStep(
       )
     : null;
   return backgroundEdit(shown, id, cleared.src, engraved);
+}
+/**
+ * The step that cuts a picture to the outlines of a part or a shape, engraved again
+ * where it was engraved; null where nothing of it would be left, or CanvasKit can't.
+ */
+function clipStep(
+  shown: Document,
+  request: Extract<GeometryRequest, { kind: "clip" }>,
+): Edit | null {
+  const id = request.ids[0] as string;
+  const picture = shown.objects[id];
+  const clipped =
+    picture?.kind === "image"
+      ? clippedPicture(kit, picture, request.loops)
+      : null;
+  if (!(picture?.kind === "image" && clipped && clipped.shown > 0)) {
+    return null;
+  }
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({ ...rest, src: clipped.src }))(
+          picture,
+        ),
+        picture.raster,
+        machineLines(shown),
+      )
+    : null;
+  return clipEdit(shown, id, request, clipped.src, engraved);
 }
 function cropTo(from: [number, number], to: [number, number]) {
   const picture = current && cropping ? current.objects[cropping] : undefined;
@@ -6028,6 +6088,102 @@ sketchSheet.addEventListener("close", () => {
   sketchPad?.close();
   sketchPad = null;
 });
+// "Change only this" under a chosen picture of the chat: the user marks the spot and
+// says what changes there; a job of the picture model remakes that spot alone, and the
+// rest of the picture stays exactly as it was.
+const regionSheet = document.querySelector(
+  "#region-sheet",
+) as HTMLDialogElement;
+const regionForm = regionSheet.querySelector("form") as HTMLFormElement;
+let regionPad: RegionPad | null = null;
+let regionFile = "";
+async function openRegion(file: string, url: string) {
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+  } catch {
+    return;
+  }
+  regionFile = file;
+  regionForm.innerHTML = regionSheetHtml(text);
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement;
+  const ready = () => {
+    send.disabled = !regionPad || regionPad.empty() || !field.value.trim();
+  };
+  regionPad?.close();
+  regionPad = null;
+  regionPad = openRegionPad(regionForm, {
+    picture: image,
+    width: image.naturalWidth,
+    height: image.naturalHeight,
+    room: {
+      width: Math.min(680, innerWidth - 96),
+      height: Math.max(200, innerHeight - 340),
+    },
+    changed: ready,
+  });
+  field.addEventListener("input", ready);
+  regionSheet.showModal();
+}
+function closeRegion() {
+  regionPad?.close();
+  regionPad = null;
+  regionSheet.close();
+}
+regionForm.addEventListener("click", (event) => {
+  if ((event.target as Element).closest('[data-region="cancel"]')) {
+    closeRegion();
+  }
+});
+regionForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const pad = regionPad;
+  const send = regionForm.querySelector(
+    '[data-region="send"]',
+  ) as HTMLButtonElement | null;
+  const field = regionForm.querySelector(
+    ".region-prompt",
+  ) as HTMLTextAreaElement | null;
+  const problem = regionForm.querySelector(
+    ".region-problem",
+  ) as HTMLElement | null;
+  if (!(pad && send && field && problem)) {
+    return;
+  }
+  send.disabled = true;
+  const say = (why: string) => {
+    problem.textContent = text(`region.${why}` as MessageKey);
+    problem.hidden = false;
+    send.disabled = false;
+  };
+  void pad.mask().then(async (mask) => {
+    if (!mask) {
+      say("empty");
+      return;
+    }
+    const started = await window.app.regionEdit({
+      file: regionFile,
+      mask,
+      prompt: field.value,
+    });
+    if ("problem" in started) {
+      say(started.problem);
+      return;
+    }
+    closeRegion();
+    showPanel("chat");
+  });
+});
+regionSheet.addEventListener("close", () => {
+  regionPad?.close();
+  regionPad = null;
+});
 input.addEventListener("paste", (event) => {
   const files = event.clipboardData?.files;
   if (files && files.length > 0) {
@@ -6623,8 +6779,36 @@ messages.addEventListener("click", (event) => {
       void chooseSlide(file);
       return;
     }
+    // One spot of the picture changed, the rest kept.
+    if (pick.dataset.pick === "region") {
+      void openRegion(file, files[now]?.dataset.url ?? "");
+      return;
+    }
+    // The picture as the style of the project, which new pictures take.
+    if (pick.dataset.pick === "style") {
+      void window.app.styleReference({ file }).then((done) => {
+        if (done) {
+          pick.dataset.done = "";
+          const label = pick.lastChild;
+          if (label) {
+            label.textContent = text("chat.styleReference");
+          }
+        }
+      });
+      return;
+    }
     slideshow.classList.add("picked");
     void window.app.pickPicture(file, pick.dataset.pick === "place");
+  }
+});
+// A job of pictures cancelled from its row: its runs end, and the chat says so.
+messages.addEventListener("click", (event) => {
+  const cancel = (event.target as Element).closest<HTMLButtonElement>(
+    "[data-cancel-job]",
+  );
+  if (cancel?.dataset.cancelJob) {
+    cancel.disabled = true;
+    void window.app.cancelPictures(cancel.dataset.cancelJob);
   }
 });
 messages.addEventListener("keydown", (event) => {
@@ -6761,6 +6945,36 @@ function showEntry(entry: ChatEntry | ChatEvent) {
   // Each event of a job of pictures takes the place of the one before.
   if (entry.type === "picture-job") {
     messages.querySelector(`[data-job="${CSS.escape(entry.id)}"]`)?.remove();
+  }
+  // The new pictures of a job whose slideshow shows already join it, which grows as
+  // each comes, at the picture that it shows.
+  if (entry.type === "pictures" && entry.job) {
+    const selector = `[data-slides-job="${CSS.escape(entry.job)}"]`;
+    const grown = messages.querySelector<HTMLElement>(selector);
+    if (grown) {
+      const had = [
+        ...grown.querySelectorAll<HTMLElement>(".slide-files [data-path]"),
+      ].map((each) => ({
+        path: each.dataset.path ?? "",
+        url: each.dataset.url,
+      }));
+      const at = Number(grown.dataset.index);
+      const focused = grown.contains(document.activeElement);
+      grown.outerHTML = slideshowHtml(
+        [...had, ...entry.pictures],
+        text,
+        undefined,
+        entry.job,
+      );
+      const fresh = messages.querySelector<HTMLElement>(selector);
+      if (fresh) {
+        showSlide(fresh, at);
+        if (focused) {
+          fresh.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
   }
   const html = chatEventHtml(entry, text);
   if (html) {
@@ -9450,6 +9664,11 @@ inspector.addEventListener("click", (event) => {
       void makeDepth("local");
     } else if (what === "depth:picture-model") {
       void makeDepth("picture-model");
+    } else if (what.startsWith("upscale:")) {
+      // Too coarse for its size: made larger and sharp, as the bar above the canvas shows.
+      const id = stillThere(current, selection)[0] as string;
+      act.setAttribute("disabled", "");
+      void window.app.upscalePicture(id, Number(what.slice("upscale:".length)));
     } else if (what === "background") {
       // The plain background clear, from the edges inwards; else why not.
       const id = stillThere(current, selection)[0] as string;
@@ -9863,11 +10082,31 @@ const pictureModelSelect = document.querySelector(
 const chatEffortSelect = document.querySelector(
   "#chat-effort",
 ) as HTMLSelectElement;
+const pictureStyleSelect = document.querySelector(
+  "#picture-style",
+) as HTMLSelectElement;
+const pictureClearButton = document.querySelector(
+  "#picture-clear",
+) as HTMLButtonElement;
+const styleReferenceButton = document.querySelector(
+  "#style-reference",
+) as HTMLButtonElement;
+const styleMenu = document.querySelector("#style-menu") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
 function showChatModels() {
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
   chatEffortSelect.innerHTML = chatEffortOptions(settings, locale);
+  // How new pictures come shows only while a picture model makes them.
+  const pictures = settings.pictureModel !== "off";
+  pictureStyleSelect.innerHTML = pictureStyleOptions(settings, locale);
+  pictureStyleSelect.hidden = !pictures;
+  pictureClearButton.hidden = !pictures;
+  pictureClearButton.setAttribute(
+    "aria-pressed",
+    String(settings.pictureClear),
+  );
+  showStyleReference();
   const working = document.querySelector(
     ".working [data-i18n='chat.thinking']",
   ) as HTMLElement | null;
@@ -9884,6 +10123,62 @@ chatModelSelect.addEventListener("change", () => {
 pictureModelSelect.addEventListener("change", () => {
   void window.app.setSettings({ pictureModel: pictureModelSelect.value });
 });
+pictureStyleSelect.addEventListener("change", () => {
+  void window.app.setSettings({ pictureStyle: pictureStyleSelect.value });
+});
+pictureClearButton.addEventListener("click", () => {
+  void window.app.setSettings({ pictureClear: !settings.pictureClear });
+});
+// The style of the project under the chat: its picture small, a click shows what it
+// does, the switch that uses it for new pictures and the button that takes it away.
+function showStyleReference() {
+  const reference = current?.styleReference;
+  styleReferenceButton.hidden = !reference || settings.pictureModel === "off";
+  styleReferenceButton.classList.toggle("off", reference?.off === true);
+  const image = styleReferenceButton.querySelector("img") as HTMLImageElement;
+  if (reference && image.getAttribute("src") !== reference.src) {
+    image.src = reference.src;
+  }
+  if (styleMenu.matches(":popover-open")) {
+    if (reference) {
+      styleMenu.innerHTML = styleMenuHtml(reference, locale);
+    } else {
+      styleMenu.hidePopover();
+    }
+  }
+}
+styleReferenceButton.addEventListener("click", () => {
+  if (styleMenu.matches(":popover-open")) {
+    styleMenu.hidePopover();
+    return;
+  }
+  styleMenu.innerHTML = styleMenuHtml(current?.styleReference, locale);
+  const box = styleReferenceButton.getBoundingClientRect();
+  styleMenu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - 268))}px`;
+  styleMenu.style.bottom = `${Math.max(8, innerHeight - box.top + 6)}px`;
+  styleMenu.showPopover();
+});
+styleMenu.addEventListener("toggle", () => {
+  styleReferenceButton.setAttribute(
+    "aria-expanded",
+    String(styleMenu.matches(":popover-open")),
+  );
+});
+styleMenu.addEventListener("change", (event) => {
+  const use = (event.target as Element).closest<HTMLInputElement>(
+    "[data-style-use]",
+  );
+  if (use) {
+    void window.app.styleReference({ use: use.checked });
+  }
+});
+styleMenu.addEventListener("click", (event) => {
+  if ((event.target as Element).closest("[data-style-remove]")) {
+    styleMenu.hidePopover();
+    void window.app.styleReference({ remove: true });
+  }
+});
+window.app.onDocumentChanged(() => queueMicrotask(showStyleReference));
 chatEffortSelect.addEventListener("change", () => {
   void window.app.setSettings({ chatEffort: chatEffortSelect.value });
 });
@@ -12773,6 +13068,50 @@ async function depthStep(
     : depthEdit(asked, from, made, text("depth.name", { name: picture.name }));
 }
 
+/** The picture that this window made larger by Lanczos, as the tiles of the model failed. */
+let upscaledLocally: string | null = null;
+
+/**
+ * The step that makes a picture larger and sharp: by the model, tile by tile, as the
+ * bar above the canvas shows, or by Lanczos where the main process has no model;
+ * engraved again where it was engraved. Null where CanvasKit can't read the picture.
+ */
+async function upscaleStep(
+  asked: Document,
+  request: Extract<GeometryRequest, { kind: "upscale" }>,
+): Promise<Edit | null> {
+  const id = request.ids[0] as string;
+  const picture = asked.objects[id];
+  const pixels = picture?.kind === "image" ? ownPixels(kit, picture) : null;
+  if (!(picture?.kind === "image" && pixels)) {
+    return null;
+  }
+  const factor = upscaleFactor(pixels.width, pixels.height, request.factor);
+  if (factor < 2) {
+    return null;
+  }
+  const made =
+    request.method === "model"
+      ? await modelUpscale(pixels, factor, runTile, (done, total) =>
+          showDepthLook({ kind: "upscaling", done, total }),
+        )
+      : null;
+  upscaledLocally = request.method === "model" && !made ? id : null;
+  const larger = made ?? sharperUpscale(pixels, factor);
+  const src = pixelsUrl(kit, larger);
+  if (!src) {
+    return null;
+  }
+  const engraved = picture.raster
+    ? engravePicture(
+        kit,
+        (({ original: _original, ...rest }) => ({ ...rest, src }))(picture),
+        picture.raster,
+        machineLines(asked),
+      )
+    : null;
+  return upscaleEdit(asked, id, src, engraved);
+}
 /** The step that the chat asked for, computed with CanvasKit, as the inspector does it. */
 async function answerOf(asked: Document, request: GeometryRequest) {
   let edit: Edit | null;
@@ -12809,6 +13148,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
     edit = cropStep(asked, request.ids[0] as string, request.area);
+  } else if (request.kind === "clip") {
+    edit = clipStep(asked, request);
   } else if (request.kind === "background") {
     edit = backgroundStep(
       asked,
@@ -12835,6 +13176,8 @@ async function answerOf(asked: Document, request: GeometryRequest) {
     edit = layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "depth") {
     edit = await depthStep(asked, request);
+  } else if (request.kind === "upscale") {
+    edit = await upscaleStep(asked, request);
   } else if (request.kind === "inlay") {
     await sheetsLoaded();
     const made = inlayEdit(

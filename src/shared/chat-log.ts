@@ -93,6 +93,8 @@ export type ChatEntry =
   | { readonly type: "tool-result"; readonly id: string; readonly ok: boolean }
   | { readonly type: "done"; readonly ok: boolean; readonly text: string }
   | { readonly type: "error"; readonly message: string }
+  /** A word of the app between the messages, such as that a job of pictures was cancelled. */
+  | { readonly type: "note"; readonly text: string }
   /** A picture chosen in the chat, as a data URL of a PNG or a JPEG. */
   | { readonly type: "picture"; readonly src: string }
   /**
@@ -123,6 +125,8 @@ export type ChatEntry =
       readonly pictures: readonly SlidePicture[];
       /** The place of the picture that the user chose, from 0, once chosen. */
       readonly chosen?: number;
+      /** The job of pictures that made them, whose slideshow grows as each comes. */
+      readonly job?: string;
     }
   /**
    * Views of the 3D model to look at, not to choose, as SolidCraft drew them: pictures
@@ -326,6 +330,10 @@ export function entryFrom(raw: unknown): ChatEntry | null {
       const message = text(entry.message);
       return message === null ? null : { type: "error", message };
     }
+    case "note": {
+      const said = text(entry.text);
+      return said === null ? null : { type: "note", text: said };
+    }
     case "changes":
       return typeof entry.turn === "string" &&
         /^[\w-]{1,100}$/.test(entry.turn) &&
@@ -371,6 +379,9 @@ export function entryFrom(raw: unknown): ChatEntry | null {
             (chosen as number) < pictures.length
               ? { chosen: chosen as number }
               : {}),
+            ...(typeof entry.job === "string" && JOB.test(entry.job)
+              ? { job: entry.job }
+              : {}),
           }
         : null;
     }
@@ -409,6 +420,38 @@ export function chatLogFrom(raw: unknown): ChatLog {
     session: text(log.session),
     ...(codex ? { codexSession: codex } : {}),
     entries: entries.slice(-MAX_CHAT_ENTRIES),
+  };
+}
+
+/** What the id of a job of pictures looks like. */
+const JOB = /^pictures-[0-9]{1,9}$/;
+
+/**
+ * The chat with new pictures of a job: added to the slideshow of the job, which grows
+ * as each comes, up to MAX_SLIDES, or as a slideshow of their own at its end where
+ * the job showed none yet.
+ */
+export function withJobPictures(
+  log: ChatLog,
+  job: string,
+  pictures: readonly SlidePicture[],
+): ChatLog {
+  const at = log.entries.findLastIndex(
+    (entry) => entry.type === "pictures" && entry.job === job,
+  );
+  if (at < 0) {
+    return logged(log, { type: "pictures", pictures, job });
+  }
+  return {
+    ...log,
+    entries: log.entries.map((entry, each) =>
+      each === at && entry.type === "pictures"
+        ? {
+            ...entry,
+            pictures: [...entry.pictures, ...pictures].slice(0, MAX_SLIDES),
+          }
+        : entry,
+    ),
   };
 }
 
