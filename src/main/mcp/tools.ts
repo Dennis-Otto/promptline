@@ -85,8 +85,19 @@ import {
   keepHoldersFreeEdit,
   pieceOutlinesEdit,
 } from "../../shared/document/bed-shapes.ts";
+import {
+  bleeds,
+  DEFAULT_BLEED,
+  MAX_BLEED,
+  stickerGap,
+} from "../../shared/document/bleed.ts";
 import { boxEdit, boxRebuild } from "../../shared/document/box.ts";
 import { breakApartEdit } from "../../shared/document/break.ts";
+import {
+  FOILS,
+  IRON_ON_MATERIALS,
+  PENS,
+} from "../../shared/document/c1-tools.ts";
 import {
   boxOf,
   checkReport,
@@ -186,11 +197,15 @@ import {
   FOLDING_DEFAULTS,
   FOLDING_KINDS,
   type Folding,
-  foldingEdit,
   foldingRebuild,
   keptFolding,
   MAX_FOLDING,
 } from "../../shared/document/folding.ts";
+import {
+  FOLDING_TEXT_DEFAULTS,
+  FOLDING_TEXT_TOOLS,
+  foldingWithTextEdit,
+} from "../../shared/document/folding-text.ts";
 import { centrePoint, followPoint } from "../../shared/document/follow.ts";
 import {
   areaGrid,
@@ -234,6 +249,26 @@ import {
   inlaySide,
   MAX_FIT,
 } from "../../shared/document/inlay.ts";
+import {
+  ironGuideHtml,
+  ironGuideSteps,
+  ironTemplateNamesOf,
+} from "../../shared/document/iron-guide.ts";
+import {
+  DEFAULT_CLEARANCE,
+  DEFAULT_IRON_TEMPLATE,
+  defaultGarmentSize,
+  garmentSizes,
+  IRON_GARMENTS,
+  IRON_PLACEMENTS,
+  type IronTemplate,
+  ironTemplateEdit,
+  MAX_CLEARANCE,
+  MIN_CLEARANCE,
+  MIN_DISTANCE,
+  TEMPLATE_MATERIALS,
+  templateMachine,
+} from "../../shared/document/iron-template.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit, worldParts } from "../../shared/document/join.ts";
 import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
@@ -579,6 +614,14 @@ import {
 } from "../../shared/document/variants.ts";
 import { VECTORIZE_MODES } from "../../shared/document/vectorize.ts";
 import {
+  DEFAULT_VINYL,
+  MAX_VINYL_MARGIN,
+  VINYL_ALIGNS,
+  VINYL_WEEDING,
+  type Vinyl,
+  vinylEdit,
+} from "../../shared/document/vinyl.ts";
+import {
   DEFAULT_WEEDING,
   MAX_WEEDING_MARGIN,
   WEEDING_LINES,
@@ -631,6 +674,7 @@ import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
+import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import {
   ANSWER_CHARS,
   DETAIL_PAGE,
@@ -2588,6 +2632,14 @@ function tool<Shape extends z.ZodRawShape>(definition: Tool<Shape>): Tool {
 }
 
 const mm = (what: string) => z.number().describe(`${what}, in mm`);
+
+/** How far the print of a sticker reaches beyond its cut. */
+const bleedInput = mm(
+  "How far the print reaches beyond the cut, so that no white rim shows: 1 unless given, 0 for none",
+)
+  .min(0)
+  .max(MAX_BLEED)
+  .optional();
 
 /** The numbers of a cake topper besides its name and its font, each optional. */
 const topperInput = {
@@ -5587,16 +5639,17 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "make_sticker",
     title: "Make stickers",
-    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours.`,
+    description: `Makes stickers of objects, named by ids or names, such as pictures freed of their background: they are printed (print-and-cut), and their contour at a distance outside them, a picture's traced from what it shows, is cut on the first layer that cuts or a new one. ${HOLES} The print bleeds: a picture's edge pixels are carried outward to reach the bleed beyond the cut (1 mm unless given, 0 for none, which keeps a white rim of paper as wide as the distance), so that no white rim shows where the cut runs a little off; shapes printed by the C1 take xTool Studio's bleed. Add registration marks where a printer prints them before the laser cuts. Returns the ids of the cut contours and of the pictures that bleed.`,
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       distance: mm("How far outside the cut runs, 2 unless given")
         .positive()
         .optional(),
       holes: holesInput,
+      bleed: bleedInput,
     },
     readOnly: false,
-    run: async (workspace, { ids, distance, holes }) => {
+    run: async (workspace, { ids, distance, holes, bleed }) => {
       const document = workspace.history.document;
       const own = idsOf(document, ids);
       if (!workspace.geometry) {
@@ -5622,11 +5675,22 @@ export const TOOLS: readonly Tool[] = [
       if (!made) {
         throw new DocumentError("None of them has an outline to cut around.");
       }
-      step(workspace, made.label, made.operations);
+      // The pictures bleed beyond the cut, in the same step.
+      const bled = await bleedOf(
+        workspace,
+        document,
+        own,
+        distance ?? 2,
+        bleed ?? DEFAULT_BLEED,
+      );
+      step(workspace, made.label, [...bled, ...made.operations]);
       return {
         contours: made.operations.flatMap((operation) =>
           operation.type === "add-object" ? [operation.object.id] : [],
         ),
+        ...(bled.length > 0
+          ? { bled: bled.map((operation) => (operation as { id: string }).id) }
+          : {}),
       };
     },
   }),
@@ -5663,10 +5727,179 @@ export const TOOLS: readonly Tool[] = [
     },
   }),
   tool({
+    name: "make_vinyl",
+    title: "Cut a design in vinyl",
+    description:
+      "Cuts a design, named by ids or names, in vinyl on the C1: its shapes split by their colour (the fill, else the stroke) into a layer each that kiss-cuts the vinyl and leaves its carrier whole, each on a plate of its own, so that each colour is a job of its own for its own sheet of vinyl: the first colour where the design lies, each other on a new plate after the last, as far from the plate's corner. align marks (the default) gives each colour the same three registration marks outside the design, crosses at its corners, frame the same frame around it, none neither; each colour gets weeding lines (both unless given, or across, down, none) with the same frame. iron: true is heat transfer vinyl (iron-on): its layers go to xTool Studio mirrored, as it is cut from its back, and the answer has a note on the material for the user. A picture is refused: make it into shapes of its colours first (vectorize_picture). The laser of the X1 never cuts vinyl, which gives off chlorine, and the O1 cuts nothing: on their artboards it is refused. One step. Returns each colour with its layer, its plate counted from 1 and its ids, and the note.",
+    input: {
+      ids: z.array(z.string()).min(1).describe(GROUPED),
+      align: z
+        .enum(VINYL_ALIGNS)
+        .optional()
+        .describe(
+          "How the colours find each other: marks, the same registration marks, the default; frame, the same frame; none",
+        ),
+      weeding: z
+        .enum(VINYL_WEEDING)
+        .optional()
+        .describe("The weeding lines of each colour: both unless given"),
+      margin: mm(
+        "How far the marks, the frame and the weeding keep from the design, 3 unless given",
+      )
+        .positive()
+        .max(MAX_VINYL_MARGIN)
+        .optional(),
+      iron: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether it is heat transfer vinyl (iron-on), which goes to the C1 mirrored",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { ids, ...given }) => {
+      const document = workspace.history.document;
+      const machine = document.artboard.machine ?? "";
+      if (machine === "x1" || machine.startsWith("o1")) {
+        throw new DocumentError(
+          machine === "x1"
+            ? "Vinyl is PVC, which the laser of the X1 must never cut: it gives off chlorine. Set the artboard to the C1 first (set_artboard with machine c1)."
+            : "The O1 prints and cuts nothing: set the artboard to the C1 first (set_artboard with machine c1).",
+        );
+      }
+      const vinyl = {
+        ...DEFAULT_VINYL,
+        ...Object.fromEntries(
+          Object.entries(given).filter(([, value]) => value !== undefined),
+        ),
+      } as Vinyl;
+      const made = vinylEdit(document, idsOf(document, ids), vinyl);
+      step(workspace, made.label, made.operations);
+      return {
+        colors: made.colors.map((color) => ({
+          ...color,
+          plate: color.plate + 1,
+        })),
+        ...(vinyl.iron ? { note: IRON_ON_NOTE } : {}),
+      };
+    },
+  }),
+  tool({
+    name: "add_iron_on_template",
+    title: "Make an iron-on template",
+    description:
+      "Makes templates that lay the pieces of heat transfer vinyl or transfer paper of the design onto a garment exactly where they go, so simply that a child can: each piece's own cut outline is a puzzle piece, and each template has a window for it, that outline as it lies on the garment with the clearance around (0.4 mm unless given, 0.3 to 0.5), which only that piece drops into. The windows of vinyl and of transfer paper are the outline as drawn, as the C1 cuts mirrored what is laid face down. A piece that carries print and would fit its window another way round, a circle or a square, gets a small notch in the margin of its cut outside the print, never in the print, which its window matches; one without that margin is refused. The template finds its place without measuring: on a T-shirt its curved edge follows the collar and its notches meet the crease of the shirt folded in half; on a bag or a pillow its edge lies along the top edge; on a cap its edge follows the brim. One template for each layer that cuts a material ironed on, in the order of ironing, the lowest layer first, each on a plate of its own after the last, each window's number and the template's colour cut out as a stencil beside it. material baking-paper (the default) is cut on the C1 and stays on as it is ironed, under a second sheet; card on the C1, or plywood or acrylic of 3 mm on the X1, are for a series and lifted off after each piece is tacked. Refused where no layer is ironed on (make_vinyl with iron, or update_layer ironOn), the design is too wide for the garment, it comes over the collar, or a template is larger than its machine cuts. With guide (true unless false), the chat also gets a guide of one page as a PDF in the language given, each step with a picture: tell the user that it is there. Returns the machine that cuts the templates, each template with its plate counted from 1, its colour, its windows, the pieces that took a notch, how many windows found no room for their number, and whether it lies turned on its plate, notes on the materials, and the guide's file where it was made.",
+    input: {
+      garment: z
+        .enum(IRON_GARMENTS)
+        .optional()
+        .describe(
+          "What the design goes on: tshirt-kids (the default), tshirt-adult, tote, pillow, cap",
+        ),
+      size: z
+        .string()
+        .optional()
+        .describe(
+          `The size of the garment: tshirt-kids ${garmentSizes("tshirt-kids").join(", ")} (122-128 unless given); tshirt-adult ${garmentSizes("tshirt-adult").join(", ")} (M); tote ${garmentSizes("tote").join(", ")}; pillow ${garmentSizes("pillow").join(", ")}; cap ${garmentSizes("cap").join(", ")}`,
+        ),
+      placement: z
+        .enum(IRON_PLACEMENTS)
+        .optional()
+        .describe(
+          "Where on a T-shirt: chest, the middle of the chest (the default), left-chest, or back; a bag, a pillow and a cap take the middle",
+        ),
+      material: z
+        .enum(TEMPLATE_MATERIALS)
+        .optional()
+        .describe(
+          "What the template is of: baking-paper (the default, C1, stays on while ironing), card (C1), plywood or acrylic of 3 mm (X1)",
+        ),
+      distance: mm(
+        "How far the design starts below the collar's lowest point, below the top edge of a bag or a pillow, or above the brim of a cap; the size's unless given, a pillow's design centred",
+      )
+        .min(MIN_DISTANCE)
+        .max(400)
+        .optional(),
+      width: mm(
+        "The width of the garment flat, which the design must fit; the size's unless given",
+      )
+        .min(100)
+        .max(1000)
+        .optional(),
+      clearance: mm("The room between a piece and its window, 0.4 unless given")
+        .min(MIN_CLEARANCE)
+        .max(MAX_CLEARANCE)
+        .optional(),
+      guide: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the chat also gets the guide as a PDF: true unless false",
+        ),
+      language: z
+        .enum(["en", "de"])
+        .optional()
+        .describe(
+          "The language of the guide and of the names of the templates, the user's; en unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, input) => {
+      const document = workspace.history.document;
+      const garment = input.garment ?? DEFAULT_IRON_TEMPLATE.garment;
+      const template: IronTemplate = {
+        garment,
+        size: input.size ?? defaultGarmentSize(garment),
+        placement: input.placement ?? DEFAULT_IRON_TEMPLATE.placement,
+        material: input.material ?? DEFAULT_IRON_TEMPLATE.material,
+        clearance: input.clearance ?? DEFAULT_CLEARANCE,
+        ...(input.distance === undefined ? {} : { distance: input.distance }),
+        ...(input.width === undefined ? {} : { width: input.width }),
+      };
+      const language = input.language ?? "en";
+      const names = ironTemplateNamesOf(language);
+      const made = ironTemplateEdit(document, template, names);
+      step(workspace, made.label, made.operations);
+      const materials = [
+        ...new Set(made.plan.sheets.map((sheet) => sheet.layer.material)),
+      ];
+      let guide: string | undefined;
+      if (input.guide !== false && workspace.offerGuide) {
+        const text = textOf(language);
+        const title = `${text("ironTemplate.title")}: ${text(`ironTemplate.garment.${garment}`)}`;
+        const steps = ironGuideSteps(
+          made.plan,
+          template,
+          names.colors,
+          language,
+        );
+        guide = await workspace.offerGuide(
+          ironGuideHtml(title, steps, language),
+          guideFileName(title),
+        );
+      }
+      return {
+        machine: templateMachine(template.material),
+        templates: made.templates.map((each) => ({
+          plate: each.plate + 1,
+          order: each.order,
+          color: names.colors[each.name],
+          layer: each.layer,
+          windows: each.windows,
+          notched: each.notched,
+          unnumbered: each.unnumbered,
+          turned: each.turned,
+        })),
+        notes: materials.map(ironOnNote),
+        ...(guide ? { guide } : {}),
+      };
+    },
+  }),
+  tool({
     name: "add_sticker_sheet",
     title: "Fill a sticker sheet",
     description:
-      "Fills a sheet at the top left of the artboard with copies of a sticker, named by ids or names: its print and its closed contour that cuts, the smallest one around the print where none is named. As many as fit within the edges at the gap, in rows shifted against each other and turned a quarter where that fits more; the sticker gives way to its copies, each a group. cut through cuts each sticker out through its backing, a loose piece, with a peel tab, a peel border or none; cut kiss kiss cuts them on the sheet and cuts its border through around them. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. Registration marks at the corners of the sheet where the sticker is printed. Returns how many stickers, whether they turned, and the ids added.",
+      "Fills a sheet at the top left of the artboard with copies of a sticker, named by ids or names: its print and its closed contour that cuts, the smallest one around the print where none is named. As many as fit within the edges at the gap, in rows shifted against each other and turned a quarter where that fits more; the sticker gives way to its copies, each a group. cut through cuts each sticker out through its backing, a loose piece, with a peel tab, a peel border or none; cut kiss kiss cuts them on the sheet and cuts its border through around them. The kiss cuts go on a layer below the cuts through, so that the C1 runs them first. Registration marks at the corners of the sheet where the sticker is printed. A picture of the sticker that doesn't bleed yet bleeds first (bleed, 1 mm beyond its cut unless given, 0 for none). Returns how many stickers, whether they turned, and the ids added.",
     input: {
       ids: z.array(z.string()).min(1).describe(GROUPED),
       size: z
@@ -5709,6 +5942,7 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Registration marks at the corners of the sheet; where the sticker is printed unless given",
         ),
+      bleed: bleedInput,
     },
     readOnly: false,
     run: async (workspace, input) => {
@@ -5727,7 +5961,8 @@ export const TOOLS: readonly Tool[] = [
         ...DEFAULT_STICKER_SHEET,
         ...Object.fromEntries(
           Object.entries(input).filter(
-            ([key, value]) => key !== "ids" && value !== undefined,
+            ([key, value]) =>
+              key !== "ids" && key !== "bleed" && value !== undefined,
           ),
         ),
         marks: input.marks ?? printed(document, sticker),
@@ -5736,14 +5971,23 @@ export const TOOLS: readonly Tool[] = [
         sheet.cut === "through" && sheet.peel === "border"
           ? await outlinesAround(workspace, sticker.contours, sheet.border)
           : new Map<string, string>();
-      const made = stickerSheetEdit(
+      // The pictures of the sticker bleed beyond its cut first, where they don't yet,
+      // so that each copy bleeds.
+      const bled = await bleedOf(
+        workspace,
         document,
+        sticker.objects,
+        stickerGap(document, sticker),
+        input.bleed ?? DEFAULT_BLEED,
+      );
+      const made = stickerSheetEdit(
+        applyAll(document, bled).document,
         own,
         sheet,
         STICKER_SHEET_NAMES,
         borders,
       );
-      step(workspace, made.label, made.operations);
+      step(workspace, made.label, [...bled, ...made.operations]);
       return { stickers: made.count, turned: made.turned, ids: made.ids };
     },
   }),
@@ -6453,7 +6697,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_layer",
     title: "Change a layer",
     description:
-      "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; or how deep the knife of the C1 cuts it. Never tell the user to type a value into xTool Studio that a layer here takes.",
+      "Changes the name, the process, whether a layer shows or is locked; the laser values that xTool Studio gets for its objects, all of its settings: power, speed and passes, lines per cm, and for a picture on the X1's diode, fiber, UV or MOPA its dpi and its dot duration in µs (xTool Studio's Punktdauer), and the beam of the galvo; the module of the X1 that runs it; its kerf: the width in mm that the laser burns away where it cuts, which the export of SVG and DXF makes up for by moving each closed cut outline half of it outwards, 0 taking the kerf away; how deep the knife of the C1 cuts it; or, on the artboard of the C1, the tool that runs it with its values, as xTool Studio has them: a layer that cuts takes a knife (fine-cut, the fine-point blade, the default; deep-cut; knife, the cutting blade; rotary, the rotary blade for fabric and felt; ultrasonic, the ultrasonic cutter; ultrasonic-chop and ultrasonic-punch, which xTool Studio 1.11 doesn't offer yet), one that scores a tool that follows lines (emboss-line, the default, embossing or cold foil; foil-line, the hot foil pen; pen-line, the pen), one that engraves shapes the ink (print, the default) or a tool that fills closed shapes (emboss-fill, foil-fill, pen-fill), and one that prints the ink; and the material ironed onto fabric that a layer is cut or printed in (ironOn), heat transfer vinyl or transfer paper, put on both the print and the cut of paper. A tool that fills is refused for open paths, and a tool that follows lines for text of an outline font, which it draws twice round each letter: give the text a single-line font, or take the tool that fills. Never tell the user to type a value into xTool Studio that a layer here takes.",
     input: {
       id: z.string(),
       name: z.string().min(1).optional(),
@@ -6484,9 +6728,35 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The module of the X1 that runs the layer, of its own: 55@co2, 20@blue (the diode), 30@red (fiber), 5@uv or 60@red (MOPA); null runs it as the settings say for its process. It keeps its laser values; set_laser_modules sets the module of each process with the material's values",
         ),
+      c1: c1Input
+        .nullable()
+        .optional()
+        .describe(
+          "The tool of the C1 that runs the layer on its artboard, and its values: those given change, the others keep the layer's for the same tool, else xTool Studio's; null puts back the first tool of the process with xTool Studio's values",
+        ),
+      ironOn: z
+        .enum(IRON_ON_MATERIALS)
+        .nullable()
+        .optional()
+        .describe(
+          "The material ironed onto fabric that the layer is cut or printed in: vinyl, heat transfer vinyl, only cut; light-paper, transfer paper for light fabric, and dark-paper, for dark fabric, printed and cut. vinyl and light-paper go to the C1 mirrored, as they are laid face down; null for none",
+        ),
     },
     readOnly: false,
-    run: (workspace, { id, kerf, laser, cutMode, module, ...rest }) => {
+    run: (
+      workspace,
+      { id, kerf, laser, cutMode, module, c1, ironOn, ...rest },
+    ) => {
+      const layer = workspace.history.document.layers.find(
+        (each) => each.id === id,
+      );
+      const tools = layer
+        ? c1LayerPatch(workspace.history.document, layer, {
+            process: rest.process,
+            c1,
+            ironOn,
+          })
+        : {};
       const patch = {
         ...(module === undefined ? {} : { module: module ?? undefined }),
         ...Object.fromEntries(
@@ -6495,11 +6765,16 @@ export const TOOLS: readonly Tool[] = [
         ...(kerf === undefined ? {} : { kerf: kerf > 0 ? kerf : undefined }),
         ...(laser === undefined ? {} : { laser: laser ?? undefined }),
         ...(cutMode === undefined ? {} : { cutMode: cutMode ?? undefined }),
+        ...tools,
       };
       step(workspace, `Change the layer ${id}`, [
         { type: "update-layer", id, patch },
       ]);
-      return { id, changed: Object.keys(patch) };
+      return {
+        id,
+        changed: Object.keys(patch),
+        ...(ironOn ? { note: ironOnNote(ironOn) } : {}),
+      };
     },
   }),
   tool({
@@ -12406,7 +12681,7 @@ export const TOOLS: readonly Tool[] = [
     name: "sticker_from_picture",
     title: "Make a sticker of a picture",
     description:
-      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
+      'Makes a sticker of a picture of the drawing in one step, for "make a sticker of this photo": ChatGPT frees its subject onto plain white, as a photo or as a cartoon, and the result takes the place of the picture; then it is printed, its contour at the distance is cut (with holes, around its holes too, as make_sticker does), its print bleeds beyond the cut (bleed, 1 mm unless given), and registration marks come to the corners unless there are some or marks is false. Without the picture model of the chat, the picture stays as it is and gets its contour. It takes a minute or two. Returns whether the background went, the contours and the marks.',
     input: {
       id: z.string().describe("The id or the name of the picture"),
       style: z
@@ -12421,9 +12696,10 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe("Whether registration marks are added, true unless given"),
       holes: holesInput,
+      bleed: bleedInput,
     },
     readOnly: false,
-    run: async (workspace, { id, style, distance, marks, holes }) => {
+    run: async (workspace, { id, style, distance, marks, holes, bleed }) => {
       const document = workspace.history.document;
       const picture = document.objects[objectId(document, id)] as DrawObject;
       if (picture.kind !== "image") {
@@ -12454,6 +12730,7 @@ export const TOOLS: readonly Tool[] = [
         ids: [picture.id],
         ...(distance === undefined ? {} : { distance }),
         ...(holes === undefined ? {} : { holes }),
+        ...(bleed === undefined ? {} : { bleed }),
       } as never)) as { contours: string[] };
       // Registration marks, where there are none yet.
       const marked = workspace.history.document.layers.some(
@@ -13776,7 +14053,7 @@ export const TOOLS: readonly Tool[] = [
     name: "add_folding",
     title: "Add a folding box, card or envelope",
     description:
-      "Adds a thing of paper or board that folds, as one closed outline to cut and the lines to fold along, with its top left corner at x, y: a box (kind box) with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap; a greeting card (kind card) folded once, by its size folded and whether it folds at its side or at its top; or an envelope (kind envelope) for a card of the width and height given, with 3 mm of room on each side. Numbers left out take those of a small carton of 0.4 mm board, 60 × 40 × 100 mm with a glue flap of 12 mm, or of a card of A6, 105 × 148 mm; numbers that the kind doesn't take are left out. The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where there is none: the C1 presses the folds with its scoring tool, the X1 engraves them lightly. The two come as a group that keeps the numbers, which update_folding changes. Returns the ids.",
+      "Adds a thing of paper or board that folds, as one closed outline to cut and the lines to fold along, with its top left corner at x, y: a box (kind box) with a tuck at each end, by its length, width and height inside, the thickness of the board and the width of the glue flap; a greeting card (kind card) folded once, by its size folded and whether it folds at its side or at its top; or an envelope (kind envelope) for a card of the width and height given, with 3 mm of room on each side. With text, the C1 draws words in one line of a single-line font, centred on the front once folded: a name on the right half of a card that folds at its side, the lower half of one that folds at its top, in gold foil with its hot foil pen; an address on the panel of an envelope whose flaps fold behind it, with its pen; each on a layer that scores with that tool, a new one where there is none, while the folds go on a layer that embosses. Numbers left out take those of a small carton of 0.4 mm board, 60 × 40 × 100 mm with a glue flap of 12 mm, or of a card of A6, 105 × 148 mm; numbers that the kind doesn't take are left out. The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where there is none: the C1 presses the folds with its scoring tool, the X1 engraves them lightly. The two come as a group that keeps the numbers, which update_folding changes. Returns the ids.",
     input: {
       kind: z.enum(FOLDING_KINDS),
       length: mm("The length of a box inside")
@@ -13801,9 +14078,45 @@ export const TOOLS: readonly Tool[] = [
       x: mm("The left edge").optional(),
       y: mm("The top edge").optional(),
       name: z.string().optional(),
+      text: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          "Words that the C1 draws in one line on the front of a card, such as a name, or on an envelope, such as an address; a new line starts a line",
+        ),
+      font: z
+        .string()
+        .optional()
+        .describe(
+          `The single-line font of the words: ${SINGLE_LINE_FAMILIES.join(", ")}; Hershey Script on a card, EMS Readability on an envelope unless given. A font of outlines is refused, as the pen or the foil would draw each letter twice`,
+        ),
+      tool: z
+        .enum(FOLDING_TEXT_TOOLS)
+        .optional()
+        .describe(
+          "The tool of the C1 that draws the words: foil-line, the hot foil pen, on a card, pen-line, the pen, on an envelope unless given, or emboss-line",
+        ),
+      foil: z
+        .enum(FOILS)
+        .optional()
+        .describe("The foil of the hot foil pen, gold unless given"),
+      pen: z
+        .enum(PENS)
+        .optional()
+        .describe("The colour of the pen, black unless given"),
+      capHeight: mm(
+        "How high the capitals of the words are, 8 on a card and 4 on an envelope unless given; smaller where they don't fit the front",
+      )
+        .positive()
+        .max(100)
+        .optional(),
     },
     readOnly: false,
-    run: (workspace, { kind, x, y, name, ...given }) => {
+    run: (
+      workspace,
+      { kind, x, y, name, text, font, tool, foil, pen, capHeight, ...given },
+    ) => {
       const document = workspace.history.document;
       if (name !== undefined) {
         checkFreeName(document, name, "");
@@ -13814,18 +14127,45 @@ export const TOOLS: readonly Tool[] = [
           Object.entries(given).filter(([, value]) => value !== undefined),
         ),
       } as Folding);
-      let made: ReturnType<typeof foldingEdit>;
+      if (text !== undefined && kind === "box") {
+        throw new DocumentError(
+          "Words go on a card or an envelope, not on a box: write on a box with add_text.",
+        );
+      }
+      const words =
+        text === undefined || kind === "box"
+          ? null
+          : {
+              ...FOLDING_TEXT_DEFAULTS[kind],
+              text,
+              ...(font === undefined ? {} : { font }),
+              ...(tool === undefined ? {} : { tool }),
+              ...(foil === undefined ? {} : { foil }),
+              ...(pen === undefined ? {} : { pen }),
+              ...(capHeight === undefined ? {} : { capHeight }),
+            };
+      let made: ReturnType<typeof foldingWithTextEdit>;
       try {
-        made = foldingEdit(document, folding, {
-          x: x ?? 10,
-          y: y ?? 10,
-          ...(name === undefined ? {} : { name }),
-        });
+        made = foldingWithTextEdit(
+          document,
+          folding,
+          {
+            x: x ?? 10,
+            y: y ?? 10,
+            ...(name === undefined ? {} : { name }),
+          },
+          words,
+        );
       } catch (error) {
         throw new DocumentError((error as Error).message);
       }
       step(workspace, made.label, made.operations);
-      return { group: made.group, outline: made.ids[0], folds: made.ids[1] };
+      return {
+        group: made.group,
+        outline: made.ids[0],
+        folds: made.ids[1],
+        ...(made.text ? { text: made.text } : {}),
+      };
     },
   }),
   tool({
@@ -14653,6 +14993,33 @@ async function engravedAnew(
     );
   }
   return answer?.operations ?? [];
+}
+
+/**
+ * The steps that let the pictures among the objects bleed, which a sticker prints:
+ * their edge pixels carried outward as far as the cut lies beyond what they show and
+ * the bleed beyond it, in mm, as the window computes them; none for a bleed of 0, for
+ * pictures that bleed already, and without the window.
+ */
+async function bleedOf(
+  workspace: Workspace,
+  document: Document,
+  ids: readonly string[],
+  distance: number,
+  bleed: number,
+): Promise<Operation[]> {
+  const pictures = ids.filter((id) => {
+    const object = document.objects[id];
+    return object?.kind === "image" && bleeds(object);
+  });
+  if (bleed <= 0 || pictures.length === 0 || !workspace.geometry) {
+    return [];
+  }
+  const answer = await workspace.geometry(
+    { kind: "bleed", ids: pictures, reach: distance + bleed },
+    document,
+  );
+  return answer && !("unavailable" in answer) ? [...answer.operations] : [];
 }
 
 async function geometryStep(

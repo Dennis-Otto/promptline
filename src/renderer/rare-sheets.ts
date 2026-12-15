@@ -17,6 +17,9 @@ export {
   shrunkTo,
 } from "../shared/document/compare.ts";
 export { foldingEdit } from "../shared/document/folding.ts";
+export { foldingWithTextEdit } from "../shared/document/folding-text.ts";
+export { ironTemplateNamesOf } from "../shared/document/iron-guide.ts";
+export { ironTemplateEdit } from "../shared/document/iron-template.ts";
 export { kerfTestEdit } from "../shared/document/kerf-test.ts";
 export {
   LAYERED_DEFAULTS,
@@ -29,6 +32,7 @@ export {
   stickerOf,
   stickerSheetEdit,
 } from "../shared/document/sticker-sheet.ts";
+export { vinylEdit } from "../shared/document/vinyl.ts";
 export { weedingEdit } from "../shared/document/weeding.ts";
 export { boxSheetHtml, readBoxSheet } from "./box-sheet.ts";
 export {
@@ -48,7 +52,12 @@ export {
   panned,
   tilePlace,
 } from "./compare-sheet.ts";
-export { foldingSheetHtml, readFoldingSheet } from "./folding-sheet.ts";
+export {
+  foldingSheetHtml,
+  foldingTextNamesOf,
+  readFoldingSheet,
+  readFoldingText,
+} from "./folding-sheet.ts";
 export {
   cornersText,
   fitText,
@@ -59,6 +68,10 @@ export {
   kerfField,
   readInlaySheet,
 } from "./inlay-sheet.ts";
+export {
+  ironTemplateSheetHtml,
+  readIronTemplateSheet,
+} from "./iron-template-sheet.ts";
 export {
   kerfTestSheetHtml,
   kerfTestSummary,
@@ -100,4 +113,9 @@ export { inlayEdit } from "./tools/inlay.ts";
 export { kerfEdit } from "./tools/kerf.ts";
 export { stampEdit } from "./tools/stamp.ts";
 export { readTopperSheet, topperSheetHtml } from "./topper-sheet.ts";
+export {
+  readVinylSheet,
+  vinylNamesOf,
+  vinylSheetHtml,
+} from "./vinyl-sheet.ts";
 export { readWeedingSheet, weedingSheetHtml } from "./weeding-sheet.ts";

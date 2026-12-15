@@ -328,6 +328,66 @@ The *+* of the tools adds, under *Cards & paper*, a *Folding Box…*, a *Greetin
 
 The outline goes on the first layer that cuts and the folds on the first layer that scores, each a new layer where the document has none. The C1 presses the folds with its scoring tool (`DQ_PRESS_LINE` in the project of xTool Studio); the X1 engraves them as lines, as it engraves any line that the layer scores. The two come as a group that keeps the numbers: selected, the inspector shows them, and a new number, or `update_folding`, draws both again where they are.
 
+**Words on a card or an envelope** (*Experimental*: not yet run on a C1). The sheet of a card asks for a name, the sheet of an envelope for an address of several lines, each with a font, and the foil of a card or the pen of an envelope; `add_folding` takes `text`, `font`, `tool`, `foil`, `pen` and `capHeight`. The words go centred on the panel that faces out once folded, smaller where they don't fit it, in the group of the card:
+
+- a name in gold foil in *Hershey Script*, 8 mm high, on a layer of the hot foil pen (`DQ_HOT_PRESS_LINE`);
+- an address in black ink in *EMS Readability*, 4 mm high, on a layer of the pen (`DQ_BRUSH_LINE`);
+- the folds stay on their own layer, which embosses them.
+
+The pen and the foil follow a line once, so only the single-line fonts are offered: *Hershey Sans*, *Hershey Script*, *EMS Readability* and *EMS Allure*. A font of outlines is refused, as each letter would be drawn twice round its edge; a box takes no words, which `add_text` writes on it.
+
+## The tools of the C1
+
+*Experimental*: the values come from xTool Studio's own files; none has run on a C1 yet.
+
+On the artboard of the C1, the row of a layer offers the tools that its process takes, and the values of the tool chosen, each as xTool Studio offers it; `update_layer` with `c1` sets them in the chat. Empty fields run with what xTool Studio gives a new object.
+
+| Process | Tools | Its values |
+| --- | --- | --- |
+| Cut | Fine-point blade (`DQ_FINE_CUT`), the first; deep-cut blade (`DQ_DEEP_CUT`); craft knife (`DQ_CUT`); rotary blade (`DQ_DISC`); ultrasonic knife (`DQ_ULTRA_KNIFE`), and its chop and punch (`DQ_ULTRA_CHOP`, `DQ_ULTRA_PUNCH`), which xTool Studio 1.11 doesn't offer yet | Pressure, speed, passes; the power of the ultrasonic knife |
+| Score | Embossing (`DQ_PRESS_LINE`), the first; hot foil pen (`DQ_HOT_PRESS_LINE`); pen (`DQ_BRUSH_LINE`) | Pressure, speed, passes; foil and tip, the temperature of the hot pen in steps of 10 °C; the pen's colour and the width of its line |
+| Engrave shapes | Ink (`INK_PRINT`), the first; embossed fill (`DQ_PRESS_FILL`); foil fill (`DQ_HOT_PRESS_FILL`), with its bold tip only; pen fill (`DQ_BRUSH_BLOCK`) | The fills: the distance of their lines, their angle and their pattern |
+| Engrave pictures, print and cut | Ink (`INK_PRINT`) | Its print effect, and its bleed, on where it is cut |
+
+The check of the machine knows which tool takes which shapes: a tool that fills takes closed shapes only, and a tool that follows lines takes no text of an outline font, which it would draw twice. The chat is refused either, with the way out.
+
+### Bleed
+
+A print that is cut runs a little beyond its cut, so that no white rim shows where the knife runs a little off (*Experimental*). A sticker's picture, with *Sticker*, *Sticker sheet…*, `make_sticker`, `sticker_from_picture` and `add_sticker_sheet`, bleeds 1 mm beyond its contour unless set, 0.5 to 5 mm, or 0 for none: its edge pixels are carried outward, the picture grows by as much on each side, and it keeps what it showed where it was. Shapes printed by the C1 take xTool Studio's bleed, on for each layer that is printed and cut unless its row turns it off.
+
+### Vinyl in colours
+
+*Vinyl…* in the inspector, under *More… → Make*, or `make_vinyl` in the chat, cuts a design in vinyl of several colours (*Experimental*):
+
+- each colour, by the fill of its shapes or else their stroke, on a layer of its own that kiss-cuts, and on a plate of its own, so that each colour is its own job on its own sheet;
+- the same registration marks, or the same frame, around each colour, so that the colours lie on each other when transferred;
+- each colour weeded on its own, with its frame around the whole design;
+- a picture is refused: vectorize it into shapes of its colours first.
+
+### Heat transfer vinyl and transfer paper
+
+The row of a layer on the C1, *Iron-on* in the vinyl's sheet, or `update_layer` with `ironOn`, makes a layer of a material that is ironed onto fabric (*Experimental*):
+
+- **Heat transfer vinyl**, on a layer that cuts: the export mirrors what the layer cuts, so leave *Mirror* off in xTool Studio. Lay the vinyl glue side up, its shiny carrier down where it has one, and weed it.
+- **Transfer paper for light fabric**, on the layers that print and cut it: printed mirrored, a PNG picture by its own pixels, and laid face down on the fabric. The check notes a picture of another kind, which the export can't mirror.
+- **Transfer paper for dark fabric**, printed as it is: its backing is peeled off, and it is laid face up.
+
+The chat's answer says how the material irons. The check notes each layer of it once, with the same words.
+
+### Iron-on templates
+
+*Iron-on Template…* in the inspector, under *More… → Make* on the C1, or `add_iron_on_template` in the chat, makes a template that holds the pieces of a design ironed on in their places on a garment (*Experimental*, [decision 0507](decisions/0507-an-iron-on-template-holds-each-piece-by-its-own-outline.md)):
+
+- **The windows.** Each piece's own outline is its window, as the piece lies on the garment, grown by 0.3 to 0.5 mm, 0.4 unless set; the design itself stays as drawn. A piece of vinyl lies glue side down, so its window is the outline the right way round, as is that of paper laid face down or face up.
+- **Pieces that fit more than one way.** A piece that drops into its window turned or turned over too, such as a circle or a square, gets a small notch only where it carries print, as paper does, in its cut margin around the print, never in the print itself; its window takes the notch. One-colour vinyl needs none. A printed piece without 1.9 mm of margin for it is refused, with the way out.
+- **The template.** Baking paper, cut on the C1, unless chosen otherwise: it stays on while the pieces are ironed under a second sheet of baking paper. Pen ink doesn't hold on silicone paper, so each window's number, and each template's number and colour, are cut out beside them as stencil digits and letters. Its edge follows the collar, the top edge of a bag or the brim of a cap, and a notch at each end marks the crease of the garment folded in half.
+- **For a series.** Card on the C1, or 3 mm plywood or acrylic on the X1: lay the pieces into the windows, tack each through baking paper with the tip of the iron, lift the template off, and iron them all.
+- **The garment.** A kids' T-shirt from 98-104 to 158-164, an adult's from XS to XXL, a tote bag, a pillow or a cap; on a T-shirt the chest, the left chest or the back. The distance from the collar, the edge or the brim and the width of the garment flat are the size's unless set.
+- **One template per colour.** In the order of ironing, the lowest layer first, each on a plate of its own after the design; the plates of the X1 where the template is of wood or acrylic.
+- **The guide.** The chat makes a guide of one page with a picture of each step, as a PDF on a card of the chat, like an assembly guide.
+
+The sizes of the garments are approximations: measure the garment and set its width and the distance where it differs.
+
 ## Material tests
 
 Every place that chooses a material offers the same menu: the layers panel, the sheet of the xTool devices, the material test, the kerf test, the inlay and the stamp. Your own materials come first, then Promptline's, each in its group, and *Edit Materials…* last. A label says the thickness once: *Birch plywood 3 mm*, but *Slate · 5 mm*, where the name doesn't say it. A test or an inlay may use another material than the drawing's on purpose, and keeps its own choice.

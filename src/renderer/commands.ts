@@ -262,6 +262,10 @@ export const COMMANDS: readonly Command[] = [
   }),
   act("sticker", "command.sticker", "make", { words: "words.sticker" }),
   act("weeding", "inspector.weeding", "make", { words: "words.weeding" }),
+  act("vinyl", "inspector.vinyl", "make", { words: "words.vinyl" }),
+  act("iron-template", "inspector.ironTemplate", "make", {
+    words: "words.ironTemplate",
+  }),
   act("sticker-sheet", "inspector.stickerSheet", "make", {
     words: "words.sticker",
   }),
