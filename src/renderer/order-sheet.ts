@@ -19,6 +19,7 @@ import {
 } from "../shared/document/order.ts";
 import type { Rates } from "../shared/document/price.ts";
 import { MAX_SERIES, placeholders } from "../shared/document/series.ts";
+import { deviceName } from "../shared/document/steps.ts";
 import { formatNumber, type Locale, textOf } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { euros } from "./price-view.ts";
@@ -136,7 +137,18 @@ export function orderSummaryHtml(
   const rows: [string, string][] = [
     [text("order.copies"), String(order.copies)],
     [text("order.plates"), `${order.plates.length} (${size})`],
-    [text("order.time"), spokenTime(order.seconds)],
+    // The time of each device where the O1 or the C1 makes any of it, as "O1 12 min · X1 3 min".
+    order.devices
+      ? [
+          text("order.timeDevices"),
+          order.devices
+            .map(
+              (device) =>
+                `${deviceName(device.device) || text("price.laser")} ${spokenTime(device.seconds)}`,
+            )
+            .join(" · "),
+        ]
+      : [text("order.time"), spokenTime(order.seconds)],
     [
       text("order.price"),
       order.total === null

@@ -886,6 +886,14 @@ const O1_ACTIONS: readonly LaserAction[] = [
     tip: "laser.tipO1Board",
     hint: "laser.o1BoardHint",
   },
+  // The offset to the device that cuts the print, measured once.
+  {
+    action: "device-offset",
+    label: "laser.deviceOffset",
+    icon: Crosshair,
+    tip: "laser.tipDeviceOffset",
+    hint: "laser.deviceOffsetHint",
+  },
 ];
 
 /**

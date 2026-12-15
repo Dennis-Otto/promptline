@@ -45,6 +45,47 @@ The button in the title bar names the device that the drawing is set up for, *xT
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
 - **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print* and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Place on blanks*, *Print onto cut parts*, *Make a jig*, *Print into the jig*, *Cut around print* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag.
 
+## A project on several devices
+
+Some projects go through more than one device: the O1 prints a picture on card, and the X1 or the C1 then cuts it out. Promptline makes such a project step by step, each step a job of one device ([decision 0503](decisions/0503-a-project-on-several-devices-goes-step-by-step.md)).
+
+- **Each layer goes to its device.** You draw the print and its cut on one plate. Promptline sends each object to the device that makes its process:
+  - On a plate of the O1, what it prints (*Print*, or an engraving) stays on the O1. What is cut or scored goes to the plate's cutter, the X1 unless you choose the C1.
+  - On a plate of the X1, a layer of *Print & cut* is printed on the O1 first, and the X1 cuts its outline after.
+  - The C1 prints with its own ink, so a plate of the C1 stays on the C1. Both sides of a plate stay on its machine.
+- **The bar of the steps.** Where a drawing takes two or more devices, a bar above the canvas shows its steps in order, such as *1 · O1 prints → 2 · X1 cuts*. Each step has:
+  - a box to tick once the device made it;
+  - its own button that opens only that step in xTool Studio;
+  - its state: *open*, *opened in xTool* or *done*.
+
+  The bar names the device that comes next. On a plate of the O1, the cut step chooses its device, X1 or C1; a step of the C1 chooses its mat. The button in the title bar names the devices, such as *O1 → X1*. Its *Open in xTool Studio* opens the next step of the plate shown, and the sheet *xTool devices* opens on that step's device.
+- **One step alone.** A step opens with its own objects only, on the working area of its device, in a file named after the plate and the step, such as *Box – 2 · X1 cuts.xs*. After a print, a *Print & cut* becomes the cut of its outline, moved by the offset kept for the two devices. Opening a step marks it *opened*; the same step opens its file again.
+- **In order.** The X1 cuts out what the O1 printed only once it is printed. A step opened before the step that its material goes through first asks first, and *Cancel* is the default. The check warns of a step opened or done too early. The chat agent can't open it either, unless you said in so many words that it goes all the same.
+- **The checks across devices**, as xTool Studio checks its combinations of devices:
+  - a print of the O1 higher than 2.5 mm before a laser cuts it is a warning, as the laser head may touch it;
+  - a print higher than 3 mm before the C1 cuts it is an error;
+  - material thicker than 3 mm on the C1's adhesive 12-inch mat, or 2 mm on its electrostatic mat, is an error;
+  - so is material higher than the O1's 216 mm.
+
+  Each finding names its step, and you may let it stand.
+- **Time and cost.** With nothing selected, the price in the inspector gives the time of each device and the ink of the O1 per piece. *Prepare an Order* gives the time of each device for all plates.
+  - A laser's time is its job time.
+  - The O1's time is its sweeps over the print, at the speed and run-up of xTool Studio.
+  - Its ink is the area that colour and white cover, priced by the bottle as xTool Studio prices it. The settings keep the price of each bottle under *Prices*: colour, white, flexible white and varnish.
+  - The C1's time is its lines at the speed of its blade.
+
+  The time and ink of the O1 are a model fitted to what xTool Studio estimated for a print in its logs, not yet compared on the O1 itself.
+
+### The offset between two devices
+
+A print of the O1 lies a little off in the X1 or the C1 however carefully you lay it in. Measure the offset once, and Promptline moves the jobs of the second device by it. *Measure the Offset between Devices…* is in the search of the commands, in the sheet of the O1, and on the bar of the steps as *Measure the offset O1 → X1*. It opens a sheet with three steps:
+
+1. **Print.** *Open the Print in xTool Studio* opens what the O1 prints on paper or card, on its large board: two scales of 29 numbered line groups, in X and in Y, and three crosses.
+2. **Lines.** Lay the print into the X1 or the C1 as you will lay your prints. *Open the Lines of the X1 in xTool Studio* opens a line beside each printed one, each group at an offset of its own from −2 to +2 mm, and a cross on each printed cross. The X1 scores them, and the C1 kiss cuts them into the top layer.
+3. **Read.** Enter the number of the line group with the greatest overlap, in X and in Y, as xTool Studio's calibration of the C1 asks. *Keep* keeps the offset for the pair.
+
+A second test starts from the offset kept, so it measures what is left and makes it finer. Where a group at the end matched, the offset may be larger still: make the test again. The bar of the steps shows the offset kept, and *Forget* forgets it. Promptline starts no job and contacts no device: each part only opens in xTool Studio. The chat does the same with `measure_device_offset`.
+
 ## X1
 
 The X1 speaks over WebSockets on port 28900 with a certificate of xTool's, which Promptline checks against xTool's root and pins at the pairing ([decision 0217](decisions/0217-promptline-links-to-the-x1-for-its-camera-only.md)). The sheet of the laser takes a photo with the fill light on, finds the material and the zone where objects belong, and aligns the camera with a test cross. Before the photo the camera measures the light that went on, as long as xTool Studio lets it: 3 s when the light goes on in the dark, 2 s when it gets brighter. A photo that still comes out more than 3 % blown to white is taken again, a second later, up to three times, and the least bright of them is kept.

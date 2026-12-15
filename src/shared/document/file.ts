@@ -31,6 +31,8 @@ import {
   type RulerGuide,
   type StyleReference,
   styleReferenceProblem,
+  type Workflow,
+  workflowProblem,
 } from "./model.ts";
 import { applyAll, type Operation } from "./operations.ts";
 
@@ -140,6 +142,14 @@ export function documentFrom(data: unknown): Document {
     operations.push({
       type: "set-style-reference",
       reference: raw.styleReference as StyleReference,
+    });
+  }
+  // How a project on several devices goes from one to the next; one that is wrong only
+  // goes, as it changes nothing that is made.
+  if (raw.workflow !== undefined && !workflowProblem(raw.workflow)) {
+    operations.push({
+      type: "set-workflow",
+      workflow: raw.workflow as Workflow,
     });
   }
   // The bed as the camera of the laser saw it.
