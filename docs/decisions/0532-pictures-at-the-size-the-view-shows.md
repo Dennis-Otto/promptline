@@ -10,7 +10,7 @@ A drawing of an O1 project held 43 pictures at 500 PPI, 62 MB of data URLs. With
 A synthetic drawing of the same kind, 40 JPEGs of 2000 to 4000 pixels on three plates and 30 shapes, 82.5 MB, measured in the built app and profiled with the CPU profiler of the page:
 
 | | before |
-|---|---|
+| --- | --- |
 | open the project | 25.6 s |
 | CanvasKit's memory (WebAssembly heap) | 1191 MB after opening, 1315 MB after a preview |
 | the page's process | 1.3 to 1.9 GB; the GPU process up to 2.8 GB |
@@ -48,7 +48,7 @@ Option 2 (`src/renderer/canvas/picture-cache.ts`, `draw.ts`):
 The same synthetic drawing after the change:
 
 | | before | after |
-|---|---|---|
+| --- | --- | --- |
 | open the project | 25.6 s | 2 to 10 s, all pictures shown 4 s later |
 | CanvasKit's memory | 1191 to 1315 MB | 128 MB, of it 28 MB pictures |
 | the page's process | 1.3 to 1.9 GB | 250 to 560 MB; the GPU process 75 to 130 MB |
