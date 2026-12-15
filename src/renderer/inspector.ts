@@ -141,6 +141,7 @@ import type { Price } from "../shared/document/price.ts";
 import { partsOf } from "../shared/document/refs.ts";
 import { type Repeat, repeatProblem } from "../shared/document/repeat.ts";
 import { nameOf } from "../shared/document/scale.ts";
+import { drawingSheet, sheetName } from "../shared/document/shared-sheet.ts";
 import { objectSharpness, srcPixels } from "../shared/document/sharpness.ts";
 import { backOf } from "../shared/document/sides.ts";
 import {
@@ -316,11 +317,39 @@ export interface Action {
   readonly hint?: string;
 }
 
+/**
+ * The button that nests within one sheet that the O1 and the cutter of the drawing
+ * both take, named with the sheet's size, where the drawing has a plate on the O1's
+ * board; none elsewhere.
+ */
+function sheetActions(document: Document, locale: Locale): Action[] {
+  const boards = Array.from(
+    { length: platesOf(document) },
+    (_, plate) => plateArtboard(document, plate).machine,
+  ).some((machine) => machine === "o1" || machine === "o1-small");
+  if (!boards) {
+    return [];
+  }
+  const sheet = drawingSheet(document);
+  const text = textOf(locale);
+  return [
+    {
+      act: "nest:sheet",
+      label: text("inspector.nestSheet", {
+        machines: sheetName(sheet, text("laser.boardSmall")),
+        width: formatNumber(locale, sheet.width),
+        height: formatNumber(locale, sheet.height),
+      }),
+    },
+  ];
+}
+
 /** What the actions of the inspector do, by their names, as their tooltips say; each action has one here or its own. */
 const ACT_HINTS: Readonly<Record<string, MessageKey>> = {
   swap: "hint.swap",
   nest: "hint.nest",
   "nest:turn": "hint.nestTurn",
+  "nest:sheet": "hint.nestSheet",
   "contour:holes": "hint.contourHoles",
   "fit-text": "hint.fitText",
   "fit-text:lines": "hint.fitTextLines",
@@ -1402,6 +1431,7 @@ function inspectPlain(
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+        ...sheetActions(document, locale),
       ],
     };
   }
@@ -1445,6 +1475,7 @@ function inspectPlain(
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+        ...sheetActions(document, locale),
       ],
     };
   }
@@ -1462,6 +1493,7 @@ function inspectPlain(
         { act: "mechanism:edit", label: text("inspector.mechanismEdit") },
         { act: "nest", label: text("inspector.nest") },
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+        ...sheetActions(document, locale),
       ],
     };
   }
@@ -1540,6 +1572,7 @@ function inspectPlain(
         { act: "nest", label: text("inspector.nest") },
         // Nested with parts turned a quarter where that leaves less over.
         { act: "nest:turn", label: text("inspector.nestTurn"), check: true },
+        ...sheetActions(document, locale),
         ...fitting,
         { act: "outline-stroke", label: text("inspector.outlineStroke") },
       ],
@@ -1876,7 +1909,9 @@ function moreTaskOf(action: Action): MoreTask | null {
     ? "picture"
     : action.act === "outline-stroke"
       ? "shape"
-      : null;
+      : action.act === "nest:sheet"
+        ? "arrange"
+        : null;
 }
 
 /**

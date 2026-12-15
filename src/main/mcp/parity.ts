@@ -137,6 +137,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:save-cell-preset": ["save_preset"],
   "command:act:fits:place": ["count_fits"],
   "command:act:nest": ["nest_objects"],
+  "command:act:nest:sheet": ["nest_objects"],
   ...same(
     ["command:act:repeat:grid", "command:act:repeat:circle"],
     ["repeat_objects"],
@@ -656,6 +657,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "act:letters:bar": ["weld_letters"],
   "act:fit-text:lines": ["fit_text_in_shape"],
   "act:nest:turn": ["nest_objects"],
+  "act:nest:sheet": ["nest_objects"],
   "act:contour:holes": ["add_contour", "make_sticker"],
   ...same(["act:align:*", "act:space:*"], ["align_objects"]),
   ...same(
@@ -845,6 +847,11 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:align-marks": ["align_to_marks"],
   "click:data-step-align": ["align_to_marks", "list_steps"],
   "laser:board-cut": ["cut_scan"],
+  // The series on the O1's board: blanks, cut parts and jigs.
+  "laser:board-blanks": ["place_on_blanks"],
+  "laser:board-parts": ["print_onto_cut_parts"],
+  "laser:board-jig": ["make_jig"],
+  "laser:board-jig-fill": ["fill_jig"],
   "laser:free": ["set_material_zone"],
   "laser:live": ["live_view"],
   "laser:on-material": ["capture_bed", "place_on_material", "open_in_xtool"],

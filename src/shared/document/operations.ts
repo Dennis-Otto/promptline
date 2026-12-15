@@ -10,6 +10,7 @@ import { type BoxSize, boxProblem } from "./box.ts";
 import { type Folding, foldingProblem } from "./folding.ts";
 import { NAME, parameterValues } from "./formula.ts";
 import { inlayPartProblem } from "./inlay-part.ts";
+import { jigProblem } from "./jig-shape.ts";
 import { type Topper, topperProblem } from "./letters.ts";
 import { materialTestProblem } from "./material-test.ts";
 import { type Mechanism, mechanismProblem } from "./mechanism.ts";
@@ -661,10 +662,17 @@ function applyWhole(
         test,
         inlay,
         mechanism,
+        jig,
         marks,
       } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
+      }
+      const jigWrong = jig === undefined ? null : jigProblem(jig);
+      if (jigWrong) {
+        throw new DocumentError(
+          `The jig of the group ${id} is wrong: ${jigWrong}.`,
+        );
       }
       checkBox(id, box);
       checkFolding(id, folding);
@@ -725,6 +733,7 @@ function applyWhole(
               ...(test === undefined ? {} : { test }),
               ...(inlay === undefined ? {} : { inlay }),
               ...(mechanism === undefined ? {} : { mechanism }),
+              ...(jig === undefined ? {} : { jig }),
               ...(marks === undefined ? {} : { marks }),
             },
           },

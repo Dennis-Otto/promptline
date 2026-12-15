@@ -2357,6 +2357,26 @@ describe("mount", () => {
         problem: "no-scan" as const,
         message: "",
       }),
+      blanks: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+      parts: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+      jig: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
+      jigFill: async () => ({
+        ok: false as const,
+        problem: "no-scan" as const,
+        message: "",
+      }),
     },
     onPrinterButton: () => {},
     onScanProgress: () => {},

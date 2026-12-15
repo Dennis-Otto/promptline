@@ -565,6 +565,40 @@ describe("startApp", () => {
     await fake.becomeReady();
     assert.deepEqual(fake.handlers.get("printer-status")?.(), status);
     assert.equal(fake.served[0]?.printer, printer);
+    // A jig for the blank selected, made on a plate of the X1, which each window shows.
+    const drawn = fake.served[0]?.history;
+    drawn?.commit({
+      label: "Draw a tag",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: drawn.document.layers[0]?.id as string,
+          index: 0,
+          object: {
+            id: "tag",
+            kind: "rect",
+            name: "Tag",
+            transform: [1, 0, 0, 1, 400, 100],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 30,
+            height: 50,
+            cornerRadius: 0,
+          },
+        },
+      ],
+    });
+    fake.sent.length = 0;
+    const jig = (await fake.handlers.get("printer-jig")?.(
+      ...([{}, ["tag"]] as never[]),
+    )) as { ok: boolean; value: { plate: number } };
+    assert.equal(jig.ok, true);
+    assert.deepEqual(
+      fake.sent.filter(([channel]) => channel === "plate-shown"),
+      [["plate-shown", jig.value.plate]],
+    );
+    drawn?.undo();
     // A scan new to the drawing shows itself, where the toggle Photo/Scan hid the last.
     const photoShown = () =>
       (
@@ -1209,6 +1243,21 @@ describe("the MCP server of the app", () => {
         .every(([, look]) => (look as { window?: boolean }).window === true),
     );
     assert.deepEqual(looks.at(-1), ["nest-progress", null]);
+    // Within the sheet that the O1 and the X1 share, its corners marked in the same step.
+    const sheeted = (await fake.handlers.get("nest")?.(
+      ...([
+        {},
+        { ids: ["n0", "n1", "n2"], turn: false, sheet: true },
+      ] as never[]),
+    )) as { left: number } | null;
+    assert.equal(sheeted?.left, 0);
+    assert.equal(history.steps.length, steps + 2);
+    assert.ok(
+      Object.values(history.document.groups ?? {}).some((group) =>
+        group.name.startsWith("Sheet "),
+      ),
+    );
+    history.undo();
     // Nothing to nest makes no step, nor does a call without a request.
     assert.equal(await nest("all", true), null);
     assert.equal(

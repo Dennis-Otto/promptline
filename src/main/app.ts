@@ -65,6 +65,10 @@ import type { PersonalResult } from "../shared/document/personal-job.ts";
 import { personalRequest } from "../shared/document/personalize.ts";
 import { nestParts, platesOf } from "../shared/document/plates.ts";
 import { keepAtPpiEdit } from "../shared/document/ppi.ts";
+import {
+  drawingSheet,
+  sheetMarksAfter,
+} from "../shared/document/shared-sheet.ts";
 import { sharedSolver } from "../shared/document/solver.ts";
 import { startDocument } from "../shared/document/start.ts";
 import { templateOf, templateView } from "../shared/document/templates.ts";
@@ -231,6 +235,7 @@ import {
 } from "./nesting.ts";
 import { printerHandlers } from "./o1/ipc.ts";
 import type { Printer } from "./o1/printer.ts";
+import { seriesHandlers } from "./o1/series-ipc.ts";
 import { askPage } from "./page.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { phoneCertificate } from "./phone/certificate.ts";
@@ -2945,6 +2950,23 @@ export function startApp(
         text,
         (move) => dialogs.measure(move),
       );
+      // The series on its board: blanks, parts that the X1 cut, and jigs, each shown
+      // gliding into place on the plate that it then shows.
+      seriesHandlers(
+        ipcMain,
+        printer,
+        history,
+        changed,
+        () => opened.plate,
+        text,
+        showLook,
+        (at) => {
+          opened.plate = at;
+          for (const window of BrowserWindow.getAllWindows()) {
+            window.webContents.send("plate-shown", at);
+          }
+        },
+      );
     }
     // A step by hand: the history checks it, as every step of an agent, and commits it.
     ipcMain.handle("edit", (_event, request: unknown) => {
@@ -2974,16 +2996,22 @@ export function startApp(
     // The nesting of the window's button, beside the main process: each way that it
     // tries shows, its result is one step of the user, and Escape ends it.
     ipcMain.handle("nest", async (_event, request: unknown) => {
-      const { ids, turn } = (request ?? {}) as Record<string, unknown>;
+      const { ids, turn, sheet } = (request ?? {}) as Record<string, unknown>;
       const document = history.document;
       const found = (Array.isArray(ids) ? ids : []).filter(
         (id): id is Id => typeof id === "string" && id in document.objects,
       );
+      // Within the sheet that the O1 and the cutter of the drawing both take.
+      const shared = sheet === true ? drawingSheet(document) : undefined;
       let result: { left: number; plates: number } | null = null;
       await nestShown(
         nesting,
         history,
-        { parts: nestParts(document, found), turn: turn === true },
+        {
+          parts: nestParts(document, found),
+          turn: turn === true,
+          ...(shared ? { sheet: shared } : {}),
+        },
         (look) =>
           showLook(
             look && look.kind === "nesting" ? { ...look, window: true } : look,
@@ -2995,7 +3023,17 @@ export function startApp(
               history.commit({
                 label: made.label,
                 author: { kind: "user" },
-                operations: made.operations,
+                operations: [
+                  ...made.operations,
+                  ...(shared
+                    ? sheetMarksAfter(
+                        document,
+                        made.operations,
+                        shared,
+                        made.placed.map((part) => part.plate),
+                      )
+                    : []),
+                ],
               }),
             );
           }

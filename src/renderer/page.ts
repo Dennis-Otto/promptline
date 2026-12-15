@@ -24,6 +24,7 @@ import type { Pasted } from "../main/clipboard.ts";
 import type { GuideDraft, GuidePictureChoice } from "../main/guide-edit.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
+import type { SeriesCalls } from "../main/o1/series-ipc.ts";
 import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
@@ -116,11 +117,13 @@ export interface AppApi {
   /**
    * Nests objects by their shapes beside the main process, as one step of the user:
    * how many parts no plate took and how many plates the drawing takes; null where it
-   * was ended, or had nothing to nest.
+   * was ended, or had nothing to nest. With sheet, within the sheet that the O1 and the
+   * cutter of the drawing both take, its corners marked.
    */
   nest(
     ids: readonly string[],
     turn: boolean,
+    sheet?: boolean,
   ): Promise<{ left: number; plates: number } | null>;
   /** Ends the nesting that searches, of the window or of an agent; whether one did. */
   nestCancel(): Promise<boolean>;
@@ -527,7 +530,7 @@ export interface AppApi {
   /** Calls the listener when the C1 waits for its button to be pressed. */
   onCutterButton(listener: () => void): void;
   /** The user's O1: found, paired by its button, the board in it, a new scan of its board, and its last scan. */
-  readonly printer: PrinterCalls;
+  readonly printer: PrinterCalls & SeriesCalls;
   /** Calls the listener when the O1 waits for its button to be pressed. */
   onPrinterButton(listener: () => void): void;
   /** Calls the listener at each step of a scan that the O1 or the C1 runs, for the window or the chat. */
@@ -1228,6 +1231,13 @@ export function nestLookText(
     return {
       title: text("combine.look.title"),
       detail: text("combine.look.pairs", { done: look.done, of: look.of }),
+    };
+  }
+  if (look.kind === "glide") {
+    // What the scan of the O1's board found, outlined, and the prints gliding onto it.
+    return {
+      title: text(`o1.look.${look.what}`),
+      detail: text(`o1.look.${look.what}Count`, { count: look.count }),
     };
   }
   if (look.kind === "marks") {
