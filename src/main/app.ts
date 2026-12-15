@@ -201,10 +201,14 @@ import {
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import {
+  GEOMETRY_LONGEST,
+  GEOMETRY_TIMEOUT,
+  PICTURE_TIMEOUT,
   pageCompare,
   pageGeometry,
   pageKerf,
   pagePicture,
+  SHARPEN_TIMEOUT,
 } from "./geometry.ts";
 import { GivenFiles, projectArgs } from "./given-files.ts";
 import {
@@ -1329,14 +1333,26 @@ export function startApp(
     );
     // The window that answers what only it computes: the first, while there is one.
     const pageWindow = () => BrowserWindow.getAllWindows()[0] ?? null;
+    // The document of each request goes to the window as a patch on the last one of the
+    // tab that the window got, not whole with all its pictures: 29 MB at M for each
+    // picture of the agent.
+    const carry = (document: Document) =>
+      feed.carried(pageWindow()?.webContents, document, tabs?.active);
     // The picture of the artboard that the window draws, for the chat and the export,
     // sent with no more of the photo of the bed than it shows.
     const askPicture = trimmedPictures(
-      pagePicture(ipcMain, pageWindow),
+      pagePicture(ipcMain, pageWindow, PICTURE_TIMEOUT, carry),
       photoTrimmer(electron.nativeImage),
     );
     // The geometry that only the window computes, for the chat and for the export.
-    const askGeometry = pageGeometry(ipcMain, pageWindow);
+    const askGeometry = pageGeometry(
+      ipcMain,
+      pageWindow,
+      GEOMETRY_TIMEOUT,
+      GEOMETRY_LONGEST,
+      SHARPEN_TIMEOUT,
+      carry,
+    );
     // A WebP that comes in as the PNG or the JPEG that the window makes of it, as the
     // document keeps those and nativeImage reads no WebP.
     const convertWebp = pageWebp(ipcMain, pageWindow);

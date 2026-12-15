@@ -114,6 +114,7 @@ import {
   stickerGap,
 } from "../shared/document/bleed.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
+import { MISSED_BASE } from "../shared/document/carried.ts";
 import {
   type Finding,
   leanDocument,
@@ -13647,7 +13648,15 @@ function layeredStep(asked: Document, id: string, options: LayeredOptions) {
 
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
-window.app.onGeometry(({ id, request, document: asked }) => {
+// The document of a request comes as a patch on the last one that the page got, else
+// whole; where the page hasn't the one patched, it says so and gets it whole.
+window.app.onGeometry((carried) => {
+  const { id, request } = carried;
+  const asked = documents.carried(carried);
+  if (!asked) {
+    window.app.answerGeometry(id, MISSED_BASE);
+    return;
+  }
   void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
     (answer) => window.app.answerGeometry(id, answer),
   );
@@ -13912,7 +13921,13 @@ async function answerOf(
 }
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit.
-window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
+window.app.onPicture((carried) => {
+  const { id, dpi, look, view } = carried;
+  const asked = documents.carried(carried);
+  if (!asked) {
+    window.app.answerPicture(id, MISSED_BASE);
+    return;
+  }
   window.app.answerPicture(
     id,
     rasterize(

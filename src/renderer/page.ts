@@ -505,7 +505,7 @@ export interface AppApi {
   /** Calls the listener with each request of geometry of the chat. */
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
-  answerGeometry(id: number, answer: GeometryAnswer): void;
+  answerGeometry(id: number, answer: GeometryAnswer | string): void;
   /** Says that the page is still at work on a request of geometry, so that the main process waits on. */
   geometryProgress(id: number): void;
   /** Calls the listener with each ask of the agent of the view of the window. */

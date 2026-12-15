@@ -6,6 +6,10 @@
  */
 import type * as Electron from "electron";
 import {
+  type CarriedDocument,
+  MISSED_BASE,
+} from "../shared/document/carried.ts";
+import {
   type CompareAnswer,
   type CompareRequest,
   compareAnswerProblem,
@@ -19,6 +23,32 @@ import type {
 } from "../shared/geometry-request.ts";
 import { askPage, LATE, TOO_LONG, type Unavailable } from "./page.ts";
 import type { MakeUpForKerf } from "./project.ts";
+
+/**
+ * The document as a request takes it to the window: a patch on the last document of
+ * its tab that the window got, where it got one, else whole.
+ */
+export type Carry = (document: Document) => CarriedDocument;
+
+/**
+ * Asks the window with the document as `carry` takes it, and with it whole where the
+ * window hadn't the document that the patch is on, as after its page loaded again.
+ */
+async function carrying<Answer>(
+  ask: (carried: CarriedDocument) => Promise<Answer | Unavailable>,
+  document: Document,
+  carry: Carry | undefined,
+): Promise<Answer | Unavailable> {
+  const carried = carry?.(document) ?? { document };
+  const answer = await ask(carried);
+  const missed =
+    !("document" in carried) &&
+    answer !== null &&
+    typeof answer === "object" &&
+    "unavailable" in answer &&
+    answer.unavailable === MISSED_BASE;
+  return missed ? ask({ document }) : answer;
+}
 
 /** Asks the window; the step, null where nothing changes, or why the window can't. */
 export type AskGeometry = (
@@ -53,6 +83,7 @@ export function pageGeometry(
   timeout: number = GEOMETRY_TIMEOUT,
   longest: number = GEOMETRY_LONGEST,
   sharpen: number = SHARPEN_TIMEOUT,
+  carry?: Carry,
 ): AskGeometry {
   // A picture made larger and sharp takes the model minutes; everything else seconds.
   const long = (request: GeometryRequest) =>
@@ -61,13 +92,16 @@ export function pageGeometry(
   const allowed = (request: GeometryRequest) =>
     long(request) ? sharpen : timeout;
   const ask = askPage<
-    { request: GeometryRequest; document: Document },
+    { request: GeometryRequest } & CarriedDocument,
     GeometryAnswer
   >(
     ipc,
     window,
     "geometry",
     (answer) => {
+      if (answer === MISSED_BASE) {
+        return { unavailable: MISSED_BASE };
+      }
       // An answer of another shape counts as nothing to change.
       const raw = answer as { label?: unknown; operations?: unknown } | null;
       return raw &&
@@ -80,7 +114,11 @@ export function pageGeometry(
     longest,
   );
   return async (request, document) => {
-    const answer = await ask({ request, document });
+    const answer = await carrying(
+      (carried) => ask({ request, ...carried }),
+      document,
+      carry,
+    );
     // Too long, which says what to do about it.
     const why = answer && "unavailable" in answer ? answer.unavailable : null;
     return why === LATE
@@ -120,9 +158,10 @@ export function pagePicture(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
   timeout: number = PICTURE_TIMEOUT,
+  carry?: Carry,
 ): AskPicture {
   const ask = askPage<
-    { document: Document; dpi: number; look: boolean; view?: PictureView },
+    CarriedDocument & { dpi: number; look: boolean; view?: PictureView },
     Uint8Array
   >(
     ipc,
@@ -140,7 +179,11 @@ export function pagePicture(
     timeout,
   );
   return (document, dpi, look = false, view) =>
-    ask({ document, dpi, look, ...(view ? { view } : {}) });
+    carrying(
+      (carried) => ask({ ...carried, dpi, look, ...(view ? { view } : {}) }),
+      document,
+      carry,
+    );
 }
 
 /**

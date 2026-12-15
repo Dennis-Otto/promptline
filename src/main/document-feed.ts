@@ -5,6 +5,10 @@
  * it, as after its page loaded again and forgot what it had.
  */
 
+import {
+  type CarriedDocument,
+  carriedDocument,
+} from "../shared/document/carried.ts";
 import type { Document } from "../shared/document/model.ts";
 import {
   type DocumentMessage,
@@ -50,6 +54,20 @@ export class DocumentFeed {
           patch: documentPatch(last.document, document),
         }
       : { number: this.#count, ...about, document };
+  }
+
+  /**
+   * The document for a request to a window, such as for a picture: a patch on the last
+   * one of its tab that the window got, else whole, as without a window. The feed
+   * sends nothing by it.
+   */
+  carried(
+    window: object | undefined,
+    document: Document,
+    tab: number | undefined,
+  ): CarriedDocument {
+    const sent = window === undefined ? undefined : this.#sent.get(window);
+    return carriedDocument(document, sent?.of(tab), tab);
   }
 
   /**
