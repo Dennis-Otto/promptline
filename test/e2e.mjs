@@ -802,11 +802,13 @@ async function steps(page, app) {
   // The title bar names the device that the drawing is set up for, and opens the sheet
   // of the xTool devices: with no device paired, it searches the network for the X1
   // and the C1 at once.
-  const deviceButton = (name) =>
+  const deviceButton = (...names) =>
     page.waitForFunction(
-      (name) =>
-        document.querySelector(".device-button-name")?.textContent === name,
-      name,
+      (names) =>
+        names.includes(
+          document.querySelector(".device-button-name")?.textContent,
+        ),
+      names,
       { timeout: 5_000 },
     );
   await deviceButton("xTool X1");
@@ -859,7 +861,9 @@ async function steps(page, app) {
     '#laser-sheet [data-laser="use:o1"][aria-current="true"] .device-used',
     { timeout: 15_000 },
   );
-  await deviceButton("xTool O1");
+  // The O1 only prints: the cuts of the drawing go to the X1, and the button names both
+  // devices of the steps.
+  await deviceButton("xTool O1", "O1 → X1");
   const onO1 = await page.evaluate(
     async () => (await window.app.document()).artboard,
   );
@@ -10947,14 +10951,23 @@ async function multiDeviceSteps(page, app) {
       ),
     );
     await page.waitForSelector("#order-sheet[open]");
-    await waitFor(
-      () =>
-        /TimeO1 \d+ (min|s).* · X1 /.test(
-          document.querySelector("#order-summary")?.textContent ?? "",
-        ),
-      null,
-      "The order didn't give the time of each device",
-    );
+    // One piece: the sheet keeps the count of the order before.
+    await page.fill('#order-form textarea[name="rows"]', "");
+    await page.fill('#order-form input[name="each"]', "1");
+    await page
+      .waitForFunction(
+        () =>
+          /TimeO1 \d+ (h|min|s).* · X1 \d+ (h|min|s)/.test(
+            document.querySelector("#order-summary")?.textContent ?? "",
+          ),
+        null,
+        { timeout: 15_000 },
+      )
+      .catch(async () => {
+        throw new Error(
+          `The order didn't give the time of each device: ${await page.textContent("#order-summary")}`,
+        );
+      });
     await page.click('#order-form [value="cancel"]');
     await page.waitForSelector("#order-sheet", { state: "hidden" });
     // As the chat agent: the steps, opened and set, refused where the print isn't done.
@@ -10981,12 +10994,13 @@ async function multiDeviceSteps(page, app) {
         early.isError && /isn't done yet/.test(earlyText ?? ""),
         `open_step_in_xtool before the print answered ${earlyText}.`,
       );
+      // The offset kept since moves the cut: it goes into a new file of its own.
       await call("set_step", { step: 1, state: "done" });
       const went = await call("open_step_in_xtool", { step: 2 });
       expect(
         went.opened &&
           went.device === "X1" &&
-          (await got(5)) === "Steps – 2 · X1 cuts.xs",
+          (await got(5)) === "Steps – 2 · X1 cuts (2).xs",
         `open_step_in_xtool answered ${JSON.stringify(went)}, and xTool Studio got ${JSON.stringify(opened())}.`,
       );
       const finer = await call("measure_device_offset", {
