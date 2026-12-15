@@ -31,4 +31,5 @@ if (left.length > 0) {
     `The tests left in the temp folder what they must remove (${left.length}): ${left.join(", ")}. A test takes its temp folders from tempFolder() of test/temp.ts, which removes them; a file or folder that the code of the app makes there goes once the test is done with it.`,
   );
 }
-process.exit(left.length > 0 || run.status === null ? 1 : run.status);
+// Set, not process.exit(), so that what was said above reaches a pipe in full.
+process.exitCode = left.length > 0 || run.status === null ? 1 : run.status;
