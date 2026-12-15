@@ -3514,6 +3514,12 @@ const documents = new DocumentStream(
       }),
     );
   },
+  // The very document drawn already, as after a save: its revision and its history,
+  // without drawing a large drawing again for a title that changed.
+  (message) => {
+    shownRevision = message.revision;
+    void showHistory();
+  },
 );
 window.app.onDocumentChanged((message) => documents.take(message));
 
