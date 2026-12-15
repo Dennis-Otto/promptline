@@ -17,6 +17,7 @@ const LARGE = 4;
  * before.
  */
 export const LIMITS = {
+  place: 120_000,
   edit: 15_000,
   decoded: 90_000,
   step: 15_000,
@@ -59,16 +60,40 @@ const shownAll = (page) =>
       () => false,
     );
 
-/** How long the page takes to draw its next frame, in ms: how long it keeps the user waiting. */
-const frameAfter = (page) =>
-  page.evaluate(() => {
-    const started = performance.now();
-    return new Promise((resolve) =>
-      requestAnimationFrame(() =>
-        setTimeout(() => resolve(Math.round(performance.now() - started)), 0),
-      ),
+/**
+ * How long the page keeps the user waiting, in ms: until it answers and draws its next
+ * frame, or a second after it answered where it draws none, as a hidden window.
+ */
+const frameAfter = async (page) => {
+  const started = Date.now();
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => setTimeout(resolve, 0));
+        setTimeout(resolve, 1000);
+      }),
+  );
+  return Date.now() - started;
+};
+
+/**
+ * Waits for a part of the steps, and fails naming it where it takes longer than its
+ * limit, rather than leaving the run to its own timeout.
+ */
+async function within(what, ms, doing) {
+  let late;
+  const timeout = new Promise((_, reject) => {
+    late = setTimeout(
+      () => reject(new Error(`${what} took longer than ${ms} ms.`)),
+      ms,
     );
   });
+  try {
+    return await Promise.race([doing, timeout]);
+  } finally {
+    clearTimeout(late);
+  }
+}
 
 /**
  * Places forty pictures of 3000² and 5000² pixels, as 500 PPI makes them of 152 and
@@ -94,76 +119,107 @@ export async function manyPicturesSteps(
       renewed: document.body.dataset.canvasRenewed,
     }));
   try {
-    const placed = await page.evaluate(
-      async ({ count, large }) => {
-        let seed = 531;
-        const random = () => {
-          seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-          return seed / 0x7fffffff;
-        };
-        const objects = [];
-        for (let at = 0; at < count; at += 1) {
-          const side = at < large ? 5000 : 3000;
-          const paper = new OffscreenCanvas(side, side);
-          const pen = paper.getContext("2d");
-          const shade = pen.createLinearGradient(0, 0, side, side);
-          shade.addColorStop(0, `hsl(${at * 9} 70% 55%)`);
-          shade.addColorStop(1, `hsl(${at * 9 + 120} 70% 45%)`);
-          pen.fillStyle = shade;
-          pen.fillRect(0, 0, side, side);
-          for (let circle = 0; circle < 40; circle += 1) {
-            pen.fillStyle = `hsl(${Math.round(random() * 360)} 80% 50% / 0.6)`;
-            pen.beginPath();
-            pen.arc(
-              random() * side,
-              random() * side,
-              (0.02 + random() * 0.1) * side,
+    const placed = await within(
+      "Making and placing forty pictures",
+      LIMITS.place,
+      page.evaluate(
+        async ({ count, large }) => {
+          // A picture of each size, drawn and encoded once; each of the forty is its own
+          // file all the same, with a comment of its own after the JPEG's start, which
+          // the window decodes as a picture of its own, as it does a picture of the user.
+          const made = performance.now();
+          const drawn = async (side, hue) => {
+            const paper = new OffscreenCanvas(side, side);
+            const pen = paper.getContext("2d");
+            const shade = pen.createLinearGradient(0, 0, side, side);
+            shade.addColorStop(0, `hsl(${hue} 70% 55%)`);
+            shade.addColorStop(1, `hsl(${hue + 120} 70% 45%)`);
+            pen.fillStyle = shade;
+            pen.fillRect(0, 0, side, side);
+            for (let circle = 0; circle < 40; circle += 1) {
+              const at = circle / 40;
+              pen.fillStyle = `hsl(${(hue + circle * 37) % 360} 80% 50% / 0.6)`;
+              pen.beginPath();
+              pen.arc(
+                ((at * 7919) % 1) * side,
+                ((at * 104729) % 1) * side,
+                (0.02 + ((at * 13) % 1) * 0.1) * side,
+                0,
+                Math.PI * 2,
+              );
+              pen.fill();
+            }
+            const blob = await paper.convertToBlob({
+              type: "image/jpeg",
+              quality: 0.85,
+            });
+            return new Uint8Array(await blob.arrayBuffer());
+          };
+          const sources = {
+            5000: await drawn(5000, 30),
+            3000: await drawn(3000, 200),
+          };
+          const urlOf = (bytes, at) => {
+            const note = new TextEncoder().encode(`e2e picture ${at}`);
+            const comment = Uint8Array.from([
+              0xff,
+              0xfe,
               0,
-              Math.PI * 2,
+              note.length + 2,
+              ...note,
+            ]);
+            const blob = new Blob(
+              [bytes.subarray(0, 2), comment, bytes.subarray(2)],
+              { type: "image/jpeg" },
             );
-            pen.fill();
+            return new Promise((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result);
+              reader.readAsDataURL(blob);
+            });
+          };
+          const objects = [];
+          for (let at = 0; at < count; at += 1) {
+            const side = at < large ? 5000 : 3000;
+            const src = await urlOf(sources[side], at);
+            // 500 pixels per inch: 3000 pixels are 152.4 mm, 5000 are 254.
+            const mm = (side / 500) * 25.4;
+            objects.push({
+              id: `e2e-ppi-${at}`,
+              kind: "image",
+              name: `Print ${at + 1}`,
+              transform: [1, 0, 0, 1, (at % 8) * 260, Math.floor(at / 8) * 260],
+              style: { fill: null, stroke: null, strokeWidth: 0 },
+              process: null,
+              width: mm,
+              height: mm,
+              src,
+            });
           }
-          const blob = await paper.convertToBlob({
-            type: "image/jpeg",
-            quality: 0.85,
-          });
-          const src = await new Promise((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.readAsDataURL(blob);
-          });
-          // 500 pixels per inch: 3000 pixels are 152.4 mm, 5000 are 254.
-          const mm = (side / 500) * 25.4;
-          objects.push({
-            id: `e2e-ppi-${at}`,
-            kind: "image",
-            name: `Print ${at + 1}`,
-            transform: [1, 0, 0, 1, (at % 8) * 260, Math.floor(at / 8) * 260],
-            style: { fill: null, stroke: null, strokeWidth: 0 },
-            process: null,
-            width: mm,
-            height: mm,
-            src,
-          });
-        }
-        const shown = await window.app.document();
-        const layer =
-          shown.layers.find((each) => each.visible && !each.locked) ??
-          shown.layers[0];
-        const editing = performance.now();
-        const answer = await window.app.edit(
-          "Place forty pictures at 500 PPI",
-          objects.map((object, index) => ({
-            type: "add-object",
-            layer: layer.id,
-            index,
-            object,
-          })),
-        );
-        return { answer, ms: Math.round(performance.now() - editing) };
-      },
-      { count: PICTURES, large: LARGE },
+          const shown = await window.app.document();
+          const layer =
+            shown.layers.find((each) => each.visible && !each.locked) ??
+            shown.layers[0];
+          const editing = performance.now();
+          const answer = await window.app.edit(
+            "Place forty pictures at 500 PPI",
+            objects.map((object, index) => ({
+              type: "add-object",
+              layer: layer.id,
+              index,
+              object,
+            })),
+          );
+          return {
+            answer,
+            ms: Math.round(performance.now() - editing),
+            made: Math.round(editing - made),
+          };
+        },
+        { count: PICTURES, large: LARGE },
+      ),
     );
+    measured.madeMs = placed.made;
     measured.editMs = placed.ms;
     const placedAt = Date.now();
     expect(
@@ -172,22 +228,14 @@ export async function manyPicturesSteps(
     );
     // The whole drawing in view, as the user looks at it; all shown once the canvas
     // drew that view and has no picture left on its way.
-    const viewBefore = await page.evaluate(
-      () => document.querySelector("#canvas").dataset.view,
-    );
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]?.webContents.send(
         "menu-command",
         "zoom-fit",
       ),
     );
-    await page
-      .waitForFunction(
-        (before) => document.querySelector("#canvas").dataset.view !== before,
-        viewBefore,
-        { timeout: 10_000 },
-      )
-      .catch(() => {});
+    await frameAfter(page);
+    await frameAfter(page);
     const decoded = await shownAll(page);
     measured.decodedMs = Date.now() - placedAt;
     expect(
@@ -215,16 +263,20 @@ export async function manyPicturesSteps(
     );
     // Four changes by the chat, and the window draws them at once.
     let started = Date.now();
-    const changes = await client.callTool({
-      name: "run_tools",
-      arguments: {
-        label: "Move four pictures",
-        calls: [0, 1, 2, 3].map((at) => ({
-          tool: "update_object",
-          args: { id: `e2e-ppi-${at}`, left: 10 + at * 260 },
-        })),
-      },
-    });
+    const changes = await within(
+      "run_tools with forty pictures",
+      LIMITS.step * 4,
+      client.callTool({
+        name: "run_tools",
+        arguments: {
+          label: "Move four pictures",
+          calls: [0, 1, 2, 3].map((at) => ({
+            tool: "update_object",
+            args: { id: `e2e-ppi-${at}`, left: 10 + at * 260 },
+          })),
+        },
+      }),
+    );
     expect(
       !changes.isError,
       `run_tools with forty pictures answered ${JSON.stringify(changes).slice(0, 300)}`,
@@ -237,7 +289,11 @@ export async function manyPicturesSteps(
     );
     // A preview for the chat, at the size that it shows the pictures.
     started = Date.now();
-    const preview = await callTool(client, "render_preview", {});
+    const preview = await within(
+      "render_preview of forty pictures",
+      LIMITS.preview * 4,
+      callTool(client, "render_preview", {}),
+    );
     measured.previewMs = Date.now() - started;
     expect(
       preview.content.some((each) => each.type === "image") &&
@@ -287,11 +343,17 @@ export async function manyPicturesSteps(
       `After a trap of CanvasKit the canvas shows ${shown.objects} objects, says "${note}", and failed with ${shown.failure}.`,
     );
     console.log(
-      `Forty pictures at 500 PPI: placed in ${measured.editMs} ms, all shown ${measured.decodedMs} ms after, CanvasKit ${measured.heapMb} MB (pictures ${measured.pictureMb} MB), busy ${Math.round(measured.idleShare * 100)} % at rest, four changes ${measured.stepMs} ms and drawn ${measured.frameMs} ms later, a preview ${measured.previewMs} ms; the canvas started again after a trap.`,
+      `Forty pictures at 500 PPI: made in ${measured.madeMs} ms, placed in ${measured.editMs} ms, all shown ${measured.decodedMs} ms after, CanvasKit ${measured.heapMb} MB (pictures ${measured.pictureMb} MB), busy ${Math.round(measured.idleShare * 100)} % at rest, four changes ${measured.stepMs} ms and drawn ${measured.frameMs} ms later, a preview ${measured.previewMs} ms; the canvas started again after a trap.`,
     );
     // The four changes, then the pictures.
-    await page.evaluate(() => window.app.undo());
-    await page.evaluate(() => window.app.undo());
+    await within(
+      "Undoing the forty pictures",
+      LIMITS.step * 4,
+      page.evaluate(async () => {
+        await window.app.undo();
+        await window.app.undo();
+      }),
+    );
     return measured;
   } finally {
     await client.close();
