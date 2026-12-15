@@ -43,7 +43,7 @@ The button in the title bar names the device that the drawing is set up for, *xT
 - **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
-- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print* and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Cut around print* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag.
+- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, where the drawing has alignment marks *Align to marks*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print*, where the drawing has alignment marks *Align to marks*, and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Cut around print* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag.
 
 ## X1
 
@@ -146,6 +146,7 @@ The photo lies where xTool Studio puts its own.
 The O1 Omni Printer prints with UV ink, in colour and in white, on its small board, 330 × 122 mm, on its large board, 330 × 420 mm, and round cups on its rotary attachment. It cuts nothing. In Promptline it is three machines, one for each: *xTool O1 · large board*, *xTool O1 · small board* and *xTool O1 · rotary* in the inspector of the artboard, in the setup and in the settings, and `o1`, `o1-small` and `o1-rotary` in the chat.
 
 - **What prints.** A new drawing for the O1 starts with one layer, *Print*. A layer of *Print*, *Engrave* or *Raster* prints, its shapes filled as they are drawn, its pictures as they are; a layer that cuts or scores shows in xTool Studio but stays out of the job, and the check says that the O1 doesn't offer it.
+- **Alignment marks.** Where a plate of the O1 has lines cut after the print, *Open in xTool Studio* adds three marks beside the design, which the O1 prints with it, so that the X1 or the C1 finds the print and cuts its lines onto it: see [Print on the O1, cut on the X1 or the C1](#print-on-the-o1-cut-on-the-x1-or-the-c1).
 - **Open in xTool Studio.** The project opens in xTool Studio's mode *UV print* on the board of the artboard, as xTool's own projects of the O1 do: white under the colour, one layer of each, at 720 dpi. Set white, varnish and the quality there for the material; Studio prints. Lay the board in the O1 that the drawing is made for, as xTool Studio checks it before it prints.
 - **Projects of xTool Studio.** A project of the O1 opens on its board, its prints on a layer of *Print*, its pictures of *Raster*.
 - **DTF and DTG.** xTool Studio offers them only on an O1 that prints on textiles; Promptline doesn't write them.
@@ -228,6 +229,22 @@ The same works on what the X1 and the O1 see:
 - **On the O1.** Scan the board with *Start scan* or in xTool Studio. *Cut around print* in the sheet of the O1, which needs no pairing, fetches the last scan, makes the artboard that board, and draws the lines, as one step; the board's grey is left out as the C1's mat is. The O1 cuts nothing itself: a laser or the C1 cuts the lines.
 - **In the chat.** `cut_scan` takes `from`: `c1` or `o1` fetches that device's last scan, `photo` takes the photo or scan under the drawing. Unless given, it takes the X1's photo under the drawing, the O1's scan where the drawing is the O1's board, and else the C1's scan.
 
+### Print on the O1, cut on the X1 or the C1
+
+xTool Studio's multi-device mode prints a design on the O1 with three marks beside it and cuts its lines on the X1 or the C1 where the marks show the print lies ([decision 0497](decisions/0497-alignment-marks-lay-the-cut-of-the-x1-or-the-c1-onto-the-print-of-the-o1.md)). Promptline does the same with the lines you drew, not lines found again around the print:
+
+- **The marks.** Where a plate of the O1, on its large or its small board, has something printed and lines cut after the print, a layer that cuts or scores such as a sticker's contour, *Open in xTool Studio* and *File › Save xTool Files…* add three marks first, as one step that undo takes back, and the chat of the window says so. Each mark is xTool Studio's bullseye of 10 mm, a black dot and ring on a white disc, on a layer *Alignment marks* that prints, in a group that knows the design it frames. One lies above the middle of the design and two below its left and right edges, 1 mm from the bounds of the print and its cut lines; the top one moves to the left in steps of a mm until no two sides of the triangle are alike, so that a print turned or flipped doesn't match. Marks there already stay; where the design moved or changed, they go and new ones take their place. Where a mark wouldn't lie on the board, nothing is added and the chat says how far to move the design in. *Add › Alignment Marks* adds them by hand, *Remove Alignment Marks* takes them away; `add_alignment_marks` does both in the chat.
+- **The O1's job** prints the design and the marks, and leaves the cut lines out, as always.
+- **Then the cutter.** Lay the printed material on the X1's bed, or its sheet on the C1's mat, anyhow, and make the plate the X1's or the C1's: choose the device in the sheet, or set the plate's machine. Its job leaves the marks and the print out and cuts only the lines.
+- **Align to marks.** The button in the sheet of the X1 or the C1, shown while the drawing has marks, or `align_to_marks` in the chat:
+  - On the X1, it takes a photo of the bed with the overview camera and finds the three marks on it, within a mm or so. Then a window of Promptline asks to photograph each mark with the close camera; the head stops over each, the light on, and goes home, for a precision of about a tenth of a mm. Declined, the overview photo alone counts, which the sheet says.
+  - On the C1, it fetches the last scan of the mat, which lies in mm on the mat already, and finds the marks on it, without moving anything. Start a new scan first where the sheet lies on the mat since the last one.
+  - It turns and moves the marks and the cut lines onto the print, as one step that undo takes back; the canvas rings each mark found as it goes. Locked lines move too, and lose the formulas that would put them back.
+  - Nothing moves where a mark isn't found, the marks lie more than about 1 % farther apart or closer than drawn, which a wrong print, thickness or material does, or they don't lie as drawn, by more than 0.5 mm on the close photos or the scan and 1.5 mm on the overview photo. The sheet says which.
+  - Then *Open in xTool Studio*: leave the material where it lies.
+- **Without marks** *Cut around print* draws new lines around the print instead, as below.
+- **Not yet tested** on an O1, an X1 or a C1: the marks, the search and the fit ran on synthetic photos only, within 0.1 mm on the close photos and the scan and 0.3 mm on the overview photo. The sheet marks *Align to marks* *Experimental*.
+
 ### Kiss cuts and die cuts
 
 On the artboard of the C1, the row of a layer that cuts offers how deep the knife goes, in place of the kerf of a laser:
@@ -283,7 +300,7 @@ Promptline never fires the laser: it lays out a test, xTool Studio lasers it, an
 
 ## A checklist for the first tests
 
-The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height*, *Place on Material*, the detail photo and *Start scan* of the O1 and the C1. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
+The sheet marks what has not run on a device yet as *Experimental*: the measurement by the red dot, *Photo with Height*, *Place on Material*, the detail photo, *Align to marks* on the X1 and the C1, and *Start scan* of the O1 and the C1. Each step below says what to do and what should come out; a step that goes otherwise is worth an issue with what the sheet said. Keep a hand near the X1's stop button and nothing on the bed that the head could hit.
 
 ### X1, with 3 mm plywood on the honeycomb
 
