@@ -4145,6 +4145,10 @@ export function startApp(
             get dirty() {
               return tabbed.dirty;
             },
+            // The same documents and chats as in the copy before need no new one.
+            get parts() {
+              return tabbed.unsavedParts();
+            },
             packed: () => tabbed.packed(version, work),
           }),
         RECOVERY_INTERVAL,

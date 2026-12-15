@@ -258,6 +258,10 @@ describe("the tabs of the documents", () => {
     made.add();
     const one = await made.packed("0.1.0");
     assert.deepEqual(unpackTabs(one), [one]);
+    // What the copy holds: the document and the chat of the one tab with changes.
+    const parts = made.unsavedParts();
+    assert.equal(parts.length, 2);
+    assert.deepEqual(made.unsavedParts(), parts);
     assert.equal(
       unpackProjectFile(one).document.layers.find(
         (layer) => layer.id === "engrave",

@@ -185,6 +185,25 @@ describe("pictures at 500 pixels per inch of their size", () => {
           ? { width: 500, height: 250 }
           : { width: 4, height: 2 };
     assert.deepEqual(ppiStale(document, sizes), ["coarse"]);
+    // Each picture is read once by a reader, as long as it stays the same picture.
+    const read: string[] = [];
+    const counted = (src: string) => {
+      read.push(src);
+      return sizes(src);
+    };
+    assert.deepEqual(ppiStale(document, counted), ["coarse"]);
+    assert.equal(read.length, 4);
+    assert.deepEqual(ppiStale(document, counted), ["coarse"]);
+    assert.equal(read.length, 4);
+    const moved = drawing(
+      ...Object.values(document.objects).map((object) =>
+        object.id === "made"
+          ? ({ ...object, transform: [1, 0, 0, 1, 5, 0] } as DrawObject)
+          : object,
+      ),
+    );
+    assert.deepEqual(ppiStale(moved, counted), ["coarse"]);
+    assert.deepEqual(read.slice(4), [at500]);
   });
 
   it("makes the new pixels of a step what a kept picture is made from", () => {

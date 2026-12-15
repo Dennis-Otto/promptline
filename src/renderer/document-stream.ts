@@ -14,19 +14,27 @@ import {
 export class DocumentStream {
   readonly #whole: () => Promise<DocumentMessage>;
   readonly #show: (document: Document, message: DocumentMessage) => void;
+  readonly #same: ((message: DocumentMessage) => void) | undefined;
   readonly #kept = new KeptDocuments();
   #asking = false;
+  /** The document shown last, and its tab. */
+  #shown: { document: Document; tab: number | undefined } | null = null;
 
   /**
    * @param whole asks the main process for the document whole.
    * @param show shows a document as it came, with its message.
+   * @param same takes the message of the very document of the tab shown last, as after
+   * a save, which changes the title but nothing of the drawing: a large drawing isn't
+   * drawn again for it. Without it, show shows that too.
    */
   constructor(
     whole: () => Promise<DocumentMessage>,
     show: (document: Document, message: DocumentMessage) => void,
+    same?: (message: DocumentMessage) => void,
   ) {
     this.#whole = whole;
     this.#show = show;
+    this.#same = same;
   }
 
   /** Takes a message of the main process, and shows its document. */
@@ -62,6 +70,16 @@ export class DocumentStream {
 
   #take(document: Document, message: DocumentMessage): void {
     this.#kept.keep(message.tab, document, message.number);
+    const shown = this.#shown;
+    this.#shown = { document, tab: message.tab };
+    if (
+      this.#same &&
+      shown?.document === document &&
+      shown.tab === message.tab
+    ) {
+      this.#same(message);
+      return;
+    }
     this.#show(document, message);
   }
 }
