@@ -120,10 +120,12 @@ import {
   FAST_MODEL,
   offeredReplies,
   quickReply,
+  STRONG_MODEL,
 } from "./agents/auto-model.ts";
 import {
   CLAUDE_ENVIRONMENT,
   ClaudeChat,
+  type ClaudeTurn,
   mcpConfig,
   type Spawn,
 } from "./agents/claude.ts";
@@ -2391,6 +2393,40 @@ export function startApp(
       turn?.abort();
     };
     ipcMain.handle("chat-stop", stopTurn);
+    // What a message of the chat asks of Claude Code: its process, session, model and pace.
+    const claudeTurn = (
+      url: string,
+      read: boolean,
+      model: string,
+    ): ClaudeTurn => ({
+      command: settings.claudeCommand,
+      configFile: (agents as AgentHost).configFile(mcpConfig(url, chatToken)),
+      session: sessionOf(chatLog, "claude"),
+      read,
+      model,
+      effort: settings.chatEffort,
+    });
+    // The user starts to write: Claude Code starts for the message ahead of it, as its
+    // start and its tools take seconds that the message would wait for. With files, it
+    // reads them; the model is the one the chat chose, the strong one where it chooses.
+    ipcMain.on("chat-warm", (_event, files: unknown) => {
+      if (!(chatting && settings.chatAgent === "claude") || turn) {
+        return;
+      }
+      void served.then((running) => {
+        if (!(running instanceof Error) && !turn) {
+          chatting.warm(
+            claudeTurn(
+              running.url,
+              files === true,
+              settings.claudeModel === "auto"
+                ? STRONG_MODEL
+                : settings.claudeModel,
+            ),
+          );
+        }
+      });
+    });
     // The try of the turn that runs, which "Try again" ends, for the turn to send its
     // message once more, where the agent hung.
     let attempt: { readonly stop: AbortController; retry: boolean } | null =
@@ -2727,16 +2763,7 @@ export function startApp(
               )
             : (claude as ClaudeChat).turn(
                 message,
-                {
-                  command: settings.claudeCommand,
-                  configFile: agents.configFile(
-                    mcpConfig(running.url, chatToken),
-                  ),
-                  session: sessionOf(chatLog, agent),
-                  read: paths.length > 0,
-                  model,
-                  effort: settings.chatEffort,
-                },
+                claudeTurn(running.url, paths.length > 0, model),
                 text,
                 signal,
                 steers,

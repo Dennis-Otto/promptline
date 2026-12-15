@@ -240,6 +240,7 @@ export interface AppApi {
   ): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
+  warmChat(files: boolean): void;
   /** Ends the try of the turn that hangs, which then sends its message once more. */
   retryChat(): Promise<void>;
   /**
@@ -899,42 +900,44 @@ function linesHtml(lines: readonly string[]): string {
  * that no markup of the agent reaches the page.
  */
 export function markdownHtml(text: string): string {
-  return text
-    .trim()
-    .split(/\n\s*\n/)
-    .map((block) => {
-      const lines = block.split("\n").map((line) => escapeHtml(line));
-      // A block in parts: its tables and headings, and the lines between them.
-      let html = "";
-      let plain: string[] = [];
-      const flush = () => {
-        html += plain.length > 0 ? linesHtml(plain) : "";
-        plain = [];
-      };
-      for (let at = 0; at < lines.length; at += 1) {
-        const line = lines[at] as string;
-        const rule = lines[at + 1] ?? "";
-        if (TABLE_ROW.test(line) && TABLE_RULE.test(rule)) {
-          flush();
-          const rows: string[] = [];
-          at += 2;
-          while (at < lines.length && TABLE_ROW.test(lines[at] as string)) {
-            rows.push(lines[at] as string);
-            at += 1;
-          }
-          at -= 1;
-          html += tableHtml(line, rule, rows);
-        } else if (HEADING.test(line)) {
-          flush();
-          html += `<p class="heading"><strong>${inlineHtml(line.replace(HEADING, ""))}</strong></p>`;
-        } else {
-          plain.push(line);
-        }
-      }
+  return text.trim().split(BLANK_LINE).map(markdownBlockHtml).join("");
+}
+
+/** A blank line between the blocks of a text of an agent. */
+export const BLANK_LINE = /\n\s*\n/;
+
+/** One block of a text of an agent as HTML: a paragraph, a list, headings and tables. */
+export function markdownBlockHtml(block: string): string {
+  const lines = block.split("\n").map((line) => escapeHtml(line));
+  // A block in parts: its tables and headings, and the lines between them.
+  let html = "";
+  let plain: string[] = [];
+  const flush = () => {
+    html += plain.length > 0 ? linesHtml(plain) : "";
+    plain = [];
+  };
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at] as string;
+    const rule = lines[at + 1] ?? "";
+    if (TABLE_ROW.test(line) && TABLE_RULE.test(rule)) {
       flush();
-      return html;
-    })
-    .join("");
+      const rows: string[] = [];
+      at += 2;
+      while (at < lines.length && TABLE_ROW.test(lines[at] as string)) {
+        rows.push(lines[at] as string);
+        at += 1;
+      }
+      at -= 1;
+      html += tableHtml(line, rule, rows);
+    } else if (HEADING.test(line)) {
+      flush();
+      html += `<p class="heading"><strong>${inlineHtml(line.replace(HEADING, ""))}</strong></p>`;
+    } else {
+      plain.push(line);
+    }
+  }
+  flush();
+  return html;
 }
 
 /**

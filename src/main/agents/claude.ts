@@ -414,6 +414,8 @@ interface Live {
   closed: boolean;
   /** How many messages it was given. */
   turns: number;
+  /** Whether it was started ahead of its first message, which it waited for. */
+  readonly warm?: boolean;
 }
 
 /**
@@ -433,6 +435,8 @@ export class ClaudeChat {
   #plain = false;
   /** The turn before, which the next one waits for, so that only one process starts. */
   #queue: Promise<void> = Promise.resolve();
+  /** How many turns run or wait for the one before. */
+  #turning = 0;
 
   /** `wait` is how long a request for another model may take, in ms. */
   constructor(
@@ -500,13 +504,36 @@ export class ClaudeChat {
     const before = this.#queue;
     const { promise, resolve: release } = Promise.withResolvers<void>();
     this.#queue = promise;
-    await before;
+    this.#turning += 1;
     try {
+      await before;
       yield* this.#turn(prompt, turn, text, signal, steering, blocks);
     } finally {
+      this.#turning -= 1;
       steering?.listen(null);
       release();
     }
+  }
+
+  /**
+   * Starts the process for the next message ahead of it, as the user starts to write
+   * one: Claude Code takes seconds to start, to connect to the server of Promptline and
+   * to list its tools, which the first message of a chat waited for, and every message
+   * after a new process, as after the stop button or another tab. Nothing happens while
+   * a turn runs, or where a process that fits waits already; one that doesn't fit, which
+   * the message would end, ends now.
+   */
+  warm(turn: ClaudeTurn): void {
+    if (this.#turning > 0) {
+      return;
+    }
+    const key = keyOf(turn);
+    const live = this.#live;
+    if (live && fits(live, key, turn)) {
+      return;
+    }
+    this.close();
+    this.#start(turn, key, true);
   }
 
   async *#turn(
@@ -522,7 +549,7 @@ export class ClaudeChat {
     const unread: Steer[] = [];
     for (;;) {
       const asked = live;
-      const waited = asked.turns > 0;
+      const waited = asked.turns > 0 || asked.warm === true;
       asked.turns += 1;
       const stop = () => asked.child.kill();
       signal?.addEventListener("abort", stop, { once: true });
@@ -608,21 +635,9 @@ export class ClaudeChat {
 
   /** The process for a message: the one that waits, where it fits, or a new one. */
   async #ready(turn: ClaudeTurn): Promise<Live> {
-    const key = JSON.stringify([
-      turn.command,
-      turn.configFile,
-      turn.read,
-      turn.effort,
-    ]);
+    const key = keyOf(turn);
     let live = this.#live;
-    if (
-      live &&
-      (live.closed ||
-        live.key !== key ||
-        live.session !== turn.session ||
-        // The default of Claude Code has no alias to ask for.
-        (live.model === "") !== (turn.model === ""))
-    ) {
+    if (live && !fits(live, key, turn)) {
       this.close();
       live = null;
     }
@@ -669,8 +684,8 @@ export class ClaudeChat {
     return taken;
   }
 
-  /** Starts Claude Code for the chat, going on with its session, if any. */
-  #start(turn: ClaudeTurn, key: string): Live {
+  /** Starts Claude Code for the chat, going on with its session, if any; `warm` ahead of its message. */
+  #start(turn: ClaudeTurn, key: string, warm = false): Live {
     const child = this.#spawn(
       claudeArgs(
         turn.configFile,
@@ -703,6 +718,7 @@ export class ClaudeChat {
       }),
       closed: false,
       turns: 0,
+      ...(warm ? { warm } : {}),
     };
     void (async () => {
       for await (const line of lines(child.stderr)) {
@@ -712,6 +728,30 @@ export class ClaudeChat {
     this.#live = live;
     return live;
   }
+}
+
+/** What a process of Claude Code is started with that only a new process changes. */
+function keyOf(turn: ClaudeTurn): string {
+  return JSON.stringify([
+    turn.command,
+    turn.configFile,
+    turn.read,
+    turn.effort,
+  ]);
+}
+
+/**
+ * Whether the process that waits takes a message of the turn: it runs, was started so,
+ * goes on with its session, and takes its model by a request where it is another,
+ * which the default of Claude Code, without an alias to ask for, doesn't.
+ */
+function fits(live: Live, key: string, turn: ClaudeTurn): boolean {
+  return (
+    !live.closed &&
+    live.key === key &&
+    live.session === turn.session &&
+    (live.model === "") === (turn.model === "")
+  );
 }
 
 /** Whether a line answers the request of the id, and how; null for any other line. */

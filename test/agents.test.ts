@@ -601,6 +601,58 @@ describe("the chat with Claude Code in one process", () => {
     assert.deepEqual(processes[1]?.written.map(said), ["y"]);
   });
 
+  it("starts the process ahead of the message, which then goes to it at once", async () => {
+    const { chat, started, processes } = chatWith();
+    chat.warm({ ...TURN, session: "session-1", model: "opus" });
+    assert.equal(started.length, 1);
+    assert.equal(chat.running, true);
+    assert.equal(processes[0]?.written.length, 0);
+    const args = started[0]?.args ?? [];
+    assert.equal(args[args.indexOf("--model") + 1], "opus");
+    assert.deepEqual(args.slice(-2), ["--resume", "session-1"]);
+    // Asked again, as the user clicks into the field again: the same process waits.
+    chat.warm({ ...TURN, session: "session-1", model: "opus" });
+    assert.equal(started.length, 1);
+    // The message takes it, another model by a request, without a new process.
+    const events = await collect(
+      chat.turn("y", { ...TURN, session: "session-1", model: "haiku" }),
+    );
+    assert.equal(events.at(-1)?.type, "done");
+    assert.equal(started.length, 1);
+    assert.deepEqual(
+      processes[0]?.written.map((row) => row.type),
+      ["control_request", "user"],
+    );
+    // Another chat, as of another tab, gets a process of its own; the one before ends.
+    chat.warm({ ...TURN, session: "other" });
+    assert.equal(started.length, 2);
+    assert.equal(processes[0]?.state.kills, 1);
+    assert.deepEqual(started[1]?.args.slice(-2), ["--resume", "other"]);
+  });
+
+  it("starts nothing ahead while a turn runs", async () => {
+    const { chat, started } = chatWith();
+    const turn = chat.turn("x", TURN);
+    const first = await turn.next();
+    assert.equal(first.value?.type, "session");
+    chat.warm({ ...TURN, effort: "low" });
+    assert.equal(started.length, 1);
+    await collect(turn);
+    // Once it is done, a turn of another pace starts its process ahead.
+    chat.warm({ ...TURN, session: "session-1", effort: "low" });
+    assert.equal(started.length, 2);
+  });
+
+  it("hands the message to a new process where the one started ahead ended meanwhile", async () => {
+    const { chat, started, processes } = chatWith();
+    chat.warm(TURN);
+    processes[0]?.end(0);
+    const events = await collect(chat.turn("x", TURN));
+    assert.equal(events.at(-1)?.type, "done");
+    assert.equal(started.length, 2);
+    assert.deepEqual(processes[1]?.written.map(said), ["x"]);
+  });
+
   it("starts a new one where a process ends while it is asked for a model", async () => {
     const { chat, started, processes } = chatWith(() => null);
     await collect(

@@ -2429,6 +2429,7 @@ describe("mount", () => {
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
     stopChat: async () => {},
+    warmChat: () => {},
     retryChat: async () => {},
     downloadFile: async () => "saved" as const,
     openFile: async () => true,
