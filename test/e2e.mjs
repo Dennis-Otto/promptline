@@ -66,6 +66,35 @@ function expect(ok, what) {
   }
 }
 
+/** The variables that tmpdir() reads, on Windows and on the other systems. */
+const TEMP_VARIABLES = ["TEMP", "TMP", "TMPDIR"];
+
+/**
+ * The temp folder of this run alone, which test() makes in the system's and gives the
+ * test and the app's main process as theirs: each file that a step or the app puts
+ * into the temp folder lies beside this run's own, never beside those of a run started
+ * at the same time, such as from another session, which a step that lists a folder
+ * would see. It goes once the process ends, after the app closed.
+ */
+let runTemp = "";
+
+/**
+ * Makes the temp folder of this run, and removes it when the process ends: after
+ * e2e-app.mjs closed the app, as Windows removes no file that the app still holds. A
+ * folder that stays all the same doesn't fail the test, which passed or failed before.
+ */
+function makeRunTemp() {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-e2e-run-"));
+  process.once("exit", () => {
+    try {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+    } catch (error) {
+      console.warn(`The temp folder of the run stays: ${error.message}`);
+    }
+  });
+  return folder;
+}
+
 /**
  * Runs the steps in English, whatever language the system has, and switches to German
  * once on the way; the user's own settings come back at the end, whatever happens.
@@ -92,10 +121,21 @@ The page says: ${JSON.stringify(shown)}`);
     });
   // Without motion, so that each step finds the page where it ends.
   await page.emulateMedia({ reducedMotion: "reduce" });
+  // The temp folder of this run, in the test and in the app's main process, which keeps
+  // it until it closes.
+  runTemp = makeRunTemp();
+  const systemTemp = TEMP_VARIABLES.map((name) => [name, process.env[name]]);
+  const ownTemp = Object.fromEntries(
+    TEMP_VARIABLES.map((name) => [name, runTemp]),
+  );
+  Object.assign(process.env, ownTemp);
   // Never the real model that makes pictures sharp: a step gives a tiny one of its own.
-  await app.evaluate((_electron, set) => {
-    Object.assign(process.env, set);
-  }, NO_UPSCALE_MODEL);
+  await app.evaluate(
+    (_electron, set) => {
+      Object.assign(process.env, set);
+    },
+    { ...NO_UPSCALE_MODEL, ...ownTemp },
+  );
   const original = await page.evaluate(() => window.app.settings());
   try {
     await page.evaluate(() => window.app.setSettings({ language: "de" }));
@@ -338,6 +378,13 @@ The page says: ${JSON.stringify(shown)}`);
     await page.click(`[data-panel="${panel}"]`);
     await steps(page, app);
   } finally {
+    for (const [name, value] of systemTemp) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
     await page.evaluate(
       (settings) => window.app.setSettings(settings),
       original,
@@ -9539,19 +9586,25 @@ async function alignMarksSteps(page, app) {
       null,
       { timeout: 15_000 },
     );
-    const until = Date.now() + 15_000;
-    while (!existsSync(opened) && Date.now() < until) {
-      await page.waitForTimeout(50);
-    }
+    const noteSince = () =>
+      page.evaluate(
+        (count) =>
+          [...document.querySelectorAll("#messages .message.note")]
+            .slice(count)
+            .map((each) => each.textContent)
+            .join(" "),
+        notesBefore,
+      );
+    // Opened once xTool Studio's stand-in has the file and the chat has said why: the
+    // main process tells the window only after the file went out, so the note can come
+    // after the file. Where either never comes, the check below says what did.
+    await until(
+      async () => existsSync(opened) && /O1/.test(await noteSince()),
+      15_000,
+      "the O1's file and the note of its marks",
+    ).catch(() => {});
     const placed = await marks();
-    const note = await page.evaluate(
-      (count) =>
-        [...document.querySelectorAll("#messages .message.note")]
-          .slice(count)
-          .map((each) => each.textContent)
-          .join(" "),
-      notesBefore,
-    );
+    const note = await noteSince();
     const xs = existsSync(opened)
       ? readFileSync(opened, "utf8").split("\n").filter(Boolean)
       : [];
@@ -13377,14 +13430,21 @@ async function platesSteps(page, app) {
   const recentFolders = (
     await page.evaluate(() => window.app.recentFiles())
   ).map((each) => each.file);
+  // The files for xTool Studio new since the step began, beside the project saved and
+  // beside each recent project of this run, in its own temp folder: never in a folder
+  // where runs started at the same time put theirs, such as the system's temp folder.
   const { wentOut, asked } = await app.evaluate(
-    ({ dialog }, { since, folder, projects }) => {
+    ({ dialog }, { since, folder, projects, own }) => {
       const fs = process.getBuiltinModule("node:fs");
       const path = process.getBuiltinModule("node:path");
       dialog.showSaveDialog = globalThis.besideKept;
+      const ours = (each) => {
+        const relative = path.relative(own, each);
+        return !relative.startsWith("..") && !path.isAbsolute(relative);
+      };
       const folders = [
         ...new Set([folder, ...projects.map((file) => path.dirname(file))]),
-      ];
+      ].filter(ours);
       return {
         wentOut: folders.flatMap((each) =>
           fs
@@ -13398,7 +13458,12 @@ async function platesSteps(page, app) {
         asked: globalThis.besideAsked,
       };
     },
-    { since: started, folder: besideFolder, projects: recentFolders },
+    {
+      since: started,
+      folder: besideFolder,
+      projects: recentFolders,
+      own: runTemp,
+    },
   );
   expect(
     asked.every((title) => /xTool Studio/.test(title ?? "")),
