@@ -1,0 +1,284 @@
+// The guard of the speed of Promptline with a large project: the project of size M of
+// the benchmark (projects.ts), with 20 pictures at 500 pixels per inch, 2000 paths, 4
+// plates and a chat of 500 entries, made up here and opened as a user opens one. Each
+// operation that the user waits for most has a budget; a change that makes one about
+// three times slower fails. docs/performance.md says how the budgets were measured.
+//
+//   npm run build
+//   npm run bench:guard [-- --mcp-port 47998 --phone-port 47999 --out <folder>]
+//
+// It takes a minute or two, longer than the step App of the check has left, so it runs
+// as a step of its own. performanceGuardSteps runs it in an app already started, such
+// as that of test/e2e.mjs.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fetchElectron } from "../../scripts/fetch-electron.mjs";
+import { benchMcpClient, callBenchTool, launchBenchApp } from "./app.mjs";
+import {
+  calibrate,
+  cdpOf,
+  drawnAfter,
+  drawsNow,
+  idleCpu,
+  installProbes,
+  measure,
+  removeProbes,
+  settled,
+  typingLatency,
+} from "./measure.mjs";
+import { drawBenchPictures } from "./pictures.mjs";
+import {
+  BENCH_SHAPES,
+  benchDocument,
+  benchPictures,
+  benchProject,
+  pictureLooks,
+} from "./projects.ts";
+
+/**
+ * The budgets: about three times what each took on the machine that measured them,
+ * in ms; the idle CPU in cores of the main process, the page and the GPU together; the
+ * bytes that one edit sends the page in KB. A slower machine gets more time, as
+ * calibrate() measures it; never less.
+ */
+export const GUARD_BUDGETS = {
+  /** From asking to open the project until the canvas drew it. */
+  openMs: 12_000,
+  /** From asking to open the project until its chat of 500 entries showed. */
+  openChatMs: 12_000,
+  /** One part moved by the window, until the canvas drew it, the middle of three. */
+  editMs: 3_000,
+  /** What the main process sends the page for that edit: a patch, never the document. */
+  editIpcKb: 64,
+  /** run_tools with ten changes, until the agent has its answer. */
+  runTools10Ms: 4_000,
+  /** run_tools with ten changes, until the window shows the last of them. */
+  runTools10ShownMs: 25_000,
+  /** render_preview of the drawing, the better of two. */
+  renderPreviewMs: 500,
+  /** The chat shown again when its tab is clicked, the middle of three. */
+  chatOpenMs: 400,
+  /** The longest key typed in the chat's field, until the frame after it. */
+  keyMaxMs: 100,
+  /** The main process, the page and the GPU together, while nothing happens. */
+  idleCores: 0.15,
+};
+
+/** What calibrate() took on the machine that measured the budgets, in ms. */
+export const REFERENCE_MS = 190;
+
+/** The budgets that are no time, which a slower machine doesn't change. */
+const FIXED = new Set(["editIpcKb", "idleCores"]);
+
+/** The middle value of a list of numbers. */
+const median = (values) =>
+  [...values].sort((one, other) => one - other)[Math.floor(values.length / 2)];
+
+/** The budgets that the numbers seen went over, each with its budget on this machine. */
+export function overBudgets(seen, factor) {
+  return Object.entries(seen).flatMap(([name, value]) => {
+    if (!(name in GUARD_BUDGETS)) {
+      return [];
+    }
+    const budget = FIXED.has(name)
+      ? GUARD_BUDGETS[name]
+      : Math.round(GUARD_BUDGETS[name] * factor);
+    return value > budget ? [{ name, value, budget }] : [];
+  });
+}
+
+/**
+ * The project of size M opened in a new tab of an app already started, its operations
+ * measured, then its tab closed without saving; the app is as it was before. Returns
+ * the numbers and the budgets they went over.
+ */
+export async function performanceGuardSteps(page, app, { folder }) {
+  const speed = await calibrate(page);
+  const factor = Math.min(4, Math.max(1, speed.ms / REFERENCE_MS));
+  const made = benchPictures(
+    "M",
+    await page.evaluate(drawBenchPictures, pictureLooks()),
+  );
+  const drawing = benchDocument("M", made);
+  const file = path.join(folder, "Guard M.promptline");
+  writeFileSync(file, benchProject("M", made));
+  await installProbes(app, page);
+  const cdp = await cdpOf(page);
+  const probe = { app, page, cdp };
+  const seen = {};
+  let client = null;
+  try {
+    // Opened as a user opens it, from the dialog of the system, which answers here.
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+    await page.click('[data-panel="chat"]');
+    const asked = performance.now();
+    void page.evaluate(() => window.app.project("open"));
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#title")?.textContent === "Guard M" &&
+        Number(document.querySelector("#canvas").dataset.objects) > 0,
+      null,
+      { timeout: 120_000, polling: 20 },
+    );
+    seen.openMs = Math.round(performance.now() - asked);
+    await page.waitForFunction(
+      () => document.querySelector("#messages .message.user") !== null,
+      null,
+      { timeout: 120_000, polling: 20 },
+    );
+    seen.openChatMs = Math.round(performance.now() - asked);
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.decoding === "0",
+      null,
+      { timeout: 120_000, polling: 50 },
+    );
+    await settled(page);
+    // Nothing to do while nothing happens, once the pictures are drawn.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const idle = await idleCpu(probe, 4_000);
+    seen.idleCores =
+      Math.round((idle.mainCores + idle.pageCores + idle.gpuCores) * 100) / 100;
+    // A part moved three times, each step until the canvas drew it; the first counts
+    // the bytes that the main process sends the page.
+    const [a, b, c, d, x, y] = drawing.objects["part-3"].transform;
+    const edits = [];
+    for (let step = 1; step <= 3; step += 1) {
+      const draws = await drawsNow(page);
+      const measured = await measure(probe, async () => {
+        await page.evaluate(
+          (patch) =>
+            window.app.edit("Move Part 3", [
+              { type: "update-object", id: "part-3", patch },
+            ]),
+          { transform: [a, b, c, d, x + step, y] },
+        );
+        await drawnAfter(page, draws, 120_000);
+        await settled(page);
+      });
+      if (step === 1) {
+        seen.editIpcKb = measured.ipcToPageKb;
+      }
+      edits.push(measured.wallMs);
+    }
+    seen.editMs = median(edits);
+    // The agent's ten steps at once, and its look at the drawing, the better of two.
+    client = await benchMcpClient(page, "Performance guard");
+    const calls = Array.from({ length: 10 }, (_, at) => {
+      const id = `part-${10 + at}`;
+      return {
+        tool: "update_object",
+        args: { id, left: drawing.objects[id].transform[4] + 2 },
+      };
+    });
+    const draws = await drawsNow(page);
+    let at = performance.now();
+    await callBenchTool(client, "run_tools", { label: "Ten moves", calls });
+    seen.runTools10Ms = Math.round(performance.now() - at);
+    await drawnAfter(page, draws, 120_000);
+    await settled(page);
+    seen.runTools10ShownMs = Math.round(performance.now() - at);
+    const previews = [];
+    for (let round = 0; round < 2; round += 1) {
+      at = performance.now();
+      await callBenchTool(client, "render_preview", {});
+      previews.push(Math.round(performance.now() - at));
+    }
+    seen.renderPreviewMs = Math.min(...previews);
+    // The chat shown again, the middle of three, and typing in its field.
+    const shown = [];
+    for (let round = 0; round < 3; round += 1) {
+      await page.click('[data-panel="layers"]');
+      await settled(page);
+      at = performance.now();
+      await page.click('[data-panel="chat"]');
+      await page.waitForFunction(
+        () => !document.querySelector("#messages")?.closest("[hidden]"),
+        null,
+        { polling: "raf" },
+      );
+      await settled(page);
+      shown.push(Math.round(performance.now() - at));
+    }
+    seen.chatOpenMs = median(shown);
+    seen.keyMaxMs = (await typingLatency(page, "Make the lid wider")).keyMaxMs;
+  } finally {
+    await client?.close();
+    await cdp.detach().catch(() => {});
+    await removeProbes(app);
+    // The tab goes without its changes, as Don't Save leaves them.
+    const tabs = await page.evaluate(() => window.app.tabs());
+    const guard = tabs.tabs.find((tab) => tab.name === "Guard M");
+    if (guard) {
+      const closed = page.evaluate((id) => window.app.closeTab(id), guard.id);
+      if (guard.dirty) {
+        await page.waitForSelector("#alert[open]", { timeout: 60_000 });
+        await page.click('#alert button[data-answer="1"]');
+      }
+      await closed;
+    }
+    rmSync(file, { force: true });
+  }
+  return {
+    seen,
+    calibrateMs: speed.ms,
+    factor: Math.round(factor * 100) / 100,
+    over: overBudgets(seen, factor),
+  };
+}
+
+/** Runs the guard in an app of its own, and fails where a budget is gone over. */
+async function main(argv) {
+  const one = (name, fallback) => {
+    const at = argv.indexOf(name);
+    return at >= 0 ? argv[at + 1] : fallback;
+  };
+  const out = one("--out", null);
+  const folder = out
+    ? path.resolve(out)
+    : mkdtempSync(path.join(os.tmpdir(), "promptline-guard-"));
+  mkdirSync(folder, { recursive: true });
+  fetchElectron();
+  const started = Date.now();
+  const { app, page } = await launchBenchApp(
+    {
+      mcpPort: one("--mcp-port", "47998"),
+      phonePort: one("--phone-port", "47999"),
+    },
+    folder,
+  );
+  let result;
+  try {
+    result = await performanceGuardSteps(page, app, { folder });
+  } finally {
+    await app.close();
+    if (!out) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+  const shape = BENCH_SHAPES.M;
+  console.log(
+    `The guard of the speed with a project of size M (${shape.pictures} pictures, ${shape.paths} paths) took ${Math.round((Date.now() - started) / 1000)} s; the fixed piece of work took ${result.calibrateMs} ms, so the budgets of time count ${result.factor} times:`,
+  );
+  for (const [name, value] of Object.entries(result.seen)) {
+    console.log(`  ${name}: ${value}`);
+  }
+  if (result.over.length > 0) {
+    console.error(
+      `Promptline got slower with a large project: ${result.over
+        .map(({ name, value, budget }) => `${name} ${value}, budget ${budget}`)
+        .join("; ")}. docs/performance.md says what each measures.`,
+    );
+    process.exitCode = 1;
+  }
+}
+
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
+  await main(process.argv.slice(2));
+}
