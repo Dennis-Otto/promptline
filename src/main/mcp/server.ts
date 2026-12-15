@@ -51,6 +51,8 @@ export interface McpOptions {
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for render_preview. */
   readonly picture?: AskPicture | undefined;
+  /** A smaller JPEG for a PNG of render_preview, where one is. */
+  readonly compact?: Workspace["compact"];
   /** A picture engraved in each raster method by the window, for compare_engraving. */
   readonly compare?: Workspace["compare"];
   /** The bytes of a file sent with the chat, for the tools of files, such as import_svg and read_svg; refused for any other. */
@@ -381,6 +383,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       geometry: options.geometry,
       fonts: options.fonts,
       picture: options.picture,
+      compact: options.compact,
       compare: options.compare,
       attachment: options.attachment,
       said: options.said,

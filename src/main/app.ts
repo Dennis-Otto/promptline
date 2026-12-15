@@ -165,6 +165,8 @@ import {
 import { chatFolders, relocatedChat } from "./chat-files.ts";
 import {
   ChatPictures,
+  type CompactCodec,
+  compacter,
   fileKey,
   type PictureCodec,
   SLIDE_PIXELS,
@@ -357,7 +359,11 @@ export type ElectronApi = Pick<
    * for the phone and cuts the photo of the bed to what a picture of the window shows;
    * none in the tests.
    */
-  nativeImage?: PictureCodec & PhotoCodec & PassCodec & PhonePictureCodec;
+  nativeImage?: PictureCodec &
+    PhotoCodec &
+    PassCodec &
+    PhonePictureCodec &
+    CompactCodec;
 };
 
 export interface AppPaths {
@@ -1815,6 +1821,8 @@ export function startApp(
       drawn: livePause,
       geometry: askGeometry,
       picture: askPicture,
+      // A preview goes to the agent as a smaller JPEG where one is.
+      compact: compacter(electron.nativeImage),
       // The view of the window, which the agent reads and sets as the user's clicks do.
       view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
