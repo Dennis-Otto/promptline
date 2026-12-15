@@ -29,6 +29,7 @@ import { MATERIALS, type Material } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { LiveStatus } from "../../shared/live.ts";
 import { mosaicLook, type NestLook } from "../../shared/nest-look.ts";
+import type { MarksAligned } from "../align-to-marks.ts";
 import type { ScanCut } from "../c1/ipc.ts";
 import type { FoundLaser } from "./discovery.ts";
 import type {
@@ -131,6 +132,16 @@ export interface LaserCalls {
    * white print too, or burns left, as the kinds say.
    */
   cutPrint(kinds?: PrintKinds): Promise<LaserAnswer<ScanCut>>;
+  /**
+   * The cut lines onto a print of the O1 by the three marks that it printed, found by
+   * the X1 or the C1 of the plate shown: the marks of the design of the objects
+   * selected, else of the one that the photo shows; the main process asks before the
+   * head moves, and says in a line what came of it.
+   */
+  alignMarks(
+    thickness: number,
+    selected?: readonly string[],
+  ): Promise<LaserAnswer<MarksAligned & { readonly message: string }>>;
   /**
    * The heights of the material at points of the bed, in mm from the laser's origin,
    * as one step of the history, after the user lets the head move there; null where

@@ -429,7 +429,16 @@ export type HeadMove =
   /** A scan of the board that lies in the O1, which its head runs over. */
   | { readonly kind: "o1-scan"; readonly board: O1Board }
   /** A scan of the mat loaded in the C1, which it pulls through its scanner. */
-  | { readonly kind: "c1-scan" };
+  | { readonly kind: "c1-scan" }
+  /**
+   * Close photos of the alignment marks of a print: at how many places the head stops,
+   * and about how long it takes in s.
+   */
+  | {
+      readonly kind: "marks";
+      readonly stops: number;
+      readonly seconds: number;
+    };
 
 /**
  * What became of a detail photo: taken, from how many photos; not, where the user
@@ -447,6 +456,35 @@ export type MosaicResult =
       readonly done: number;
       readonly of: number;
     };
+
+/** A close photo of an alignment mark: straight around where it should lie, in mm on the bed. */
+export interface MarkShot {
+  /** Where the mark was looked for, in mm on the bed. */
+  readonly at: Point;
+  /** The photo made straight around it, at MARK_SCALE px/mm, its corner at a point of the bed. */
+  readonly image: Rgba;
+  readonly scale: number;
+  readonly corner: Point;
+}
+
+/**
+ * What became of the close photos of the marks: taken, each where the close camera
+ * reached it, null where it reached none; or not, where the user didn't let the head
+ * move.
+ */
+export type MarkShots =
+  | {
+      readonly result: "taken";
+      readonly shots: readonly (MarkShot | null)[];
+    }
+  | { readonly result: "declined" };
+
+/** The side in mm of the square around a mark that its close photo is made straight on. */
+export const MARK_WINDOW = 24;
+/** The pixels per mm of the close photos of the marks, about as fine as the close camera sees with the bed down. */
+export const MARK_SCALE = 16;
+/** About how long the head takes to a mark and its photo, in s. */
+export const SECONDS_PER_MARK = 5;
 
 /**
  * A raw photo of a camera, the close camera's turned as its calibration describes it,
@@ -1468,6 +1506,108 @@ export class Laser {
       camera: "near",
       thickness,
     };
+  }
+
+  /**
+   * Close photos of the alignment marks of a print, at points of the bed in mm, once
+   * `ask` lets the head move: with the lid closed and the fill light on for all of
+   * them, the head stops over each point, so that the close camera looks straight down
+   * on it, where a wrong height of the material moves the mark least, and comes to
+   * rest; its photo is made straight around the point, at the height that the red dot
+   * measured, else for material of a thickness. `progress` hears how many are done. A
+   * point that the close camera can't see from any place of the head gets none. The
+   * head goes home at the end, also where something fails, and the light goes back as
+   * it was. Not yet tried on an X1.
+   */
+  captureMarks(
+    points: readonly Point[],
+    thickness: number,
+    ask: (move: HeadMove) => Promise<boolean>,
+    progress: (done: number, of: number) => void = () => {},
+    height?: number,
+  ): Promise<MarkShots> {
+    return this.#alone(async () => {
+      const of = points.length;
+      if (
+        !(await ask({
+          kind: "marks",
+          stops: of,
+          seconds: of * SECONDS_PER_MARK + LIGHT_SECONDS,
+        }))
+      ) {
+        return { result: "declined" };
+      }
+      return this.#session(async (link, record) => {
+        await lidClosed(link);
+        const camera = await this.#camera(link, record, "near");
+        // Where the camera looks straight down, in its frame from the frame's corner.
+        const [cx, cy] = cameraCentre(camera);
+        const { names, level } = LIGHTS.near;
+        const before = await this.#lights(link, names);
+        const shots: (MarkShot | null)[] = [];
+        let moved = false;
+        try {
+          if (before) {
+            await this.#light(
+              link,
+              names,
+              before.map((was) => Math.max(was, level)),
+            );
+            await this.deps.clock.wait(MOSAIC_LIGHT_WAIT);
+          }
+          progress(0, of);
+          for (const [done, [x, y]] of points.entries()) {
+            const head = (at: number, from: number, end: number) =>
+              round(Math.min(end, Math.max(0, at - from)));
+            moved = true;
+            await move(link, {
+              x: head(x, record.near[0] + cx, WORK.width),
+              y: head(y, record.near[1] + cy, WORK.height),
+            });
+            await this.deps.clock.wait(MOSAIC_SETTLE);
+            const shot = await this.#shoot(link, record, "near");
+            const half = MARK_WINDOW / 2;
+            const [left, top] = [
+              x - shot.corner[0] - half,
+              y - shot.corner[1] - half,
+            ];
+            // The close camera sees the point where its frame holds it.
+            const seen =
+              x - shot.corner[0] >= 0 &&
+              x - shot.corner[0] <= NEAR_FRAME.width &&
+              y - shot.corner[1] >= 0 &&
+              y - shot.corner[1] <= NEAR_FRAME.height;
+            shots.push(
+              seen
+                ? {
+                    at: [x, y],
+                    image: straightened(shot.photo, shot.model, {
+                      left,
+                      top,
+                      width: MARK_WINDOW,
+                      height: MARK_WINDOW,
+                      z: this.#nearDepth(record, thickness, height, shot.bed),
+                      scale: MARK_SCALE,
+                    }),
+                    scale: MARK_SCALE,
+                    corner: [shot.corner[0] + left, shot.corner[1] + top],
+                  }
+                : null,
+            );
+            progress(done + 1, of);
+          }
+        } finally {
+          if (before) {
+            await quietly(() => this.#light(link, names, before));
+          }
+          // The head home, where the overview camera sees the bed free.
+          if (moved) {
+            await quietly(() => move(link, { x: 0, y: 0 }));
+          }
+        }
+        return { result: "taken", shots };
+      });
+    });
   }
 
   /** Ends the detail photo that runs after its photo of the moment; the head goes home. */

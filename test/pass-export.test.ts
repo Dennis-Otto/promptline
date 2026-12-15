@@ -363,12 +363,18 @@ describe("the prints of the passes in xTool Studio", () => {
     assert.match(asked.at(-1) as string, /xTool Studio isn't there/);
   });
 
-  it("opens each print as a step of its own where the X1 cuts the plate out after", async () => {
+  it("opens each print as a step of its own where the X1 cuts the plate out after, the marks with the first", async () => {
     const { fake, asked, folder } = dialogs();
     const opened: string[] = [];
-    // The night light on acrylic: printed in two passes, its outline cut by the X1.
+    // The night light on acrylic: printed in two passes, its outline cut by the X1, the
+    // box within it, so that the alignment marks find room around it.
     const history = new History(
       applyAll(onO1([photo(presetPasses("acrylic"))]), [
+        {
+          type: "update-object",
+          id: "box",
+          patch: { transform: [1, 0, 0, 1, 60, 65] },
+        },
         {
           type: "add-layer",
           index: 1,
@@ -402,9 +408,11 @@ describe("the prints of the passes in xTool Studio", () => {
     const project = opening(history, fake, opened);
     const title = (step: DeviceStep) =>
       `${step.at + 1} · ${step.device}${step.pass === undefined ? "" : ` pass ${step.pass + 1}`}`;
-    // The white alone, with its inks, under the name of its step.
+    // The white alone, with its inks, under the name of its step; opening a print of the
+    // O1 places the alignment marks first, which print with the first print alone.
     assert.deepEqual(await project.openStepInXtool("0:o1:1", {}, title), {
       tab: "Night – 2 · o1 pass 2",
+      marks: { result: "placed", again: false },
     });
     const white = unpacked(readFileSync(opened[0] as string));
     assert.deepEqual(
@@ -414,12 +422,29 @@ describe("the prints of the passes in xTool Studio", () => {
       ]),
       [["W", 0.2]],
     );
-    // The colour with the box, then the cut of the X1 as it was.
-    await project.openStepInXtool("0:o1:0", {}, title);
+    assert.deepEqual(
+      white.displays.map((each) => each.name),
+      ["Night"],
+    );
+    // The colour with the box and the three marks, then the cut of the X1 as it was.
+    assert.deepEqual(await project.openStepInXtool("0:o1:0", {}, title), {
+      tab: "Night – 1 · o1 pass 1",
+    });
     const colour = unpacked(readFileSync(opened[1] as string));
     assert.deepEqual(
       colour.profiles.map((profile) => profile.values.inkMode).sort(),
       ["C", "WC"],
+    );
+    assert.deepEqual(
+      colour.displays.map((each) => each.name),
+      [
+        "Night",
+        "Box",
+        ...[1, 2, 3].flatMap((at) => [
+          `Alignment mark ${at} white`,
+          `Alignment mark ${at}`,
+        ]),
+      ],
     );
     assert.deepEqual(await project.openStepInXtool("0:x1", {}, title), {
       tab: "Night – 3 · x1",

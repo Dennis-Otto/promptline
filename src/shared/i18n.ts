@@ -332,6 +332,8 @@ const EN = {
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
   "chat.tool.cut_scan": "Cut around the print on a scan or photo",
+  "chat.tool.add_alignment_marks": "Add alignment marks for the O1",
+  "chat.tool.align_to_marks": "Align the cut to the marks on the print",
   "chat.tool.set_bed_photo": "Show, hide, keep or remove the photo or scan",
   "chat.tool.add_test_cross": "Add the test cross",
   "chat.tool.align_camera": "Align the camera with the laser",
@@ -1127,6 +1129,8 @@ const EN = {
     "A comb of slots and a tab to cut: the slot that holds the tab tight tells the kerf of the material.",
   "add.hint.registration":
     "Dots in the corners that the camera finds to lay the cut onto a print, for stickers.",
+  "add.hint.align-marks":
+    "Three marks that the O1 prints beside a design, which the X1 or the C1 finds to cut its lines on the print.",
   "add.hint.import":
     "A photo, a drawing or a project of xTool Studio from your computer, to engrave, to cut or to trace.",
   "add.hint.icon":
@@ -2703,6 +2707,8 @@ const EN = {
   "steps.pass": "pass {at}",
   "steps.plate": "plate {at}",
   "steps.open": "Open in xTool Studio: only the job of the {device}",
+  "steps.alignMarks":
+    "Find the three marks that the O1 printed where the print lies in the {device}, and lay the cut lines onto it",
   "steps.done": "Done",
   "steps.doneHint": "Tick it once the {device} made it",
   "steps.state.open": "open",
@@ -3214,6 +3220,65 @@ const EN = {
   "presets.deleteAsk": "Delete the preset “{name}”?",
   "presets.deleteDetail":
     "{material} no longer offers it for {process}. Layers keep their values.",
+  // Alignment marks: the O1 prints them beside a design, the X1 or the C1 finds them
+  // and lays the cut lines onto the print.
+  "marks.layer": "Alignment marks",
+  "marks.mark": "Alignment mark",
+  "marks.placed":
+    "Alignment marks added: the O1 prints three marks beside the design, as its cut lines are cut after the print by the X1 or the C1. There, Align to marks finds them and lays the cut lines onto the print.",
+  "marks.placedAgain":
+    "The alignment marks moved with the design: the O1 prints them where it lies now.",
+  "marks.cannot": "No alignment marks",
+  "marks.nothing":
+    "The plate needs a design that the O1 prints and lines that are cut after it, on a layer that cuts or as a sticker's contour.",
+  "marks.noRoom":
+    "The marks don't fit on the plate beside the design: move it {by} mm further in, or cut around the print with Cut around print instead.",
+  "marks.ask": "Find the marks with the close camera?",
+  "marks.askDetail":
+    "The X1 moves its laser head over the {stops} marks of the print and takes a close photo of each, about {seconds} s in all, then the head goes home. Close the lid and keep your hands out.",
+  "marks.go": "Take Photos",
+  "marks.look.title": "Align to marks",
+  "marks.look.photo": "Taking the photo of the bed or fetching the scan",
+  "marks.look.finding": "Finding the marks",
+  "marks.look.close": "Mark {done} of {of} with the close camera",
+  "marks.aligned":
+    "The cut lines lie on the print: turned {angle}°, moved {x} mm across and {y} mm down; the marks are {error} mm off at most, {how}. Leave the material where it lies, then open the plate in xTool Studio.",
+  "marks.how.near": "found by the close camera",
+  "marks.how.far": "found on the overview photo only",
+  "marks.how.mixed": "found partly on the overview photo only",
+  "marks.how.scan": "found on the scan of the C1",
+  "marks.declined":
+    "The head didn't move, so the overview photo alone counted: check the lines on the photo before you cut.",
+  "marks.offset":
+    "On the canvas, the design lies {x} mm across and {y} mm down short of the print: the offset kept between the O1 and the {device}, which the step of the {device} adds back, so that the cut lands on the print.",
+  "marks.noMarks":
+    "The drawing has no alignment marks, so nothing moved: Cut around print cuts around what is printed instead. The O1's file gets marks when its print has lines to cut, or add them from + › Alignment Marks.",
+  "marks.notCutter":
+    "Show the plate of the O1, the X1 or the C1 first, whose print the X1 or the C1 cuts after the O1.",
+  "marks.noDevice":
+    "Pair the {device} first, or lay a photo or scan of it under the drawing.",
+  "marks.noPhoto":
+    "No photo or scan of the {device} lies under the plate shown.",
+  "marks.missing":
+    "Only {found} of the 3 marks were found, and {candidates} place(s) looked like one: check that all three lie on the material, uncovered and well lit, then try again. Nothing moved.",
+  "marks.several":
+    "The marks of {count} designs were found: select the design to align, then try again. Nothing moved.",
+  "marks.scale":
+    "The marks lie {percent} % farther apart or closer than drawn: the print, the thickness or the material doesn't match. Nothing moved.",
+  "marks.residual":
+    "The marks don't lie as drawn: {error} mm off, more than {limit} mm. Nothing moved.",
+  "laser.alignMarks": "Align to marks",
+  "laser.tipAlignMarks":
+    "Find the three marks that the O1 printed and lay the original cut lines onto the print",
+  "laser.alignMarksHint":
+    "A print of the O1 with marks beside it: lay it on the X1's bed or the C1's mat as it comes. On the X1, this takes a photo of the bed, finds the three marks on it, then photographs each with the close camera once you let the head move; on the C1, it fetches the last scan of the mat. Then it turns and moves the design's own cut lines onto the print, in one step, and says how precise it is. Where a mark is missing or the marks don't lie as drawn, nothing moves.",
+  "laser.alignMarksUntried":
+    "Tried with made-up photos only, not yet on a real print: check the cut lines on the photo before you cut.",
+  "laser.aligningMarks": "Finding the marks …",
+  "menu.alignMarks": "Alignment Marks",
+  "menu.removeAlignMarks": "Remove Alignment Marks",
+  "words.alignMarks":
+    "O1, X1, C1, print then cut, multi-device, marks, align, registration",
   // A failure as the page starts.
   "failure.canvas": "Promptline couldn't start its canvas: {reason}",
   // The tools of the C1, their values, vinyl in colours, iron-on vinyl and bleed.
@@ -3733,6 +3798,8 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
   "chat.tool.cut_scan": "Um den Druck auf Scan oder Foto schneiden",
+  "chat.tool.add_alignment_marks": "Ausrichtmarken für den O1 setzen",
+  "chat.tool.align_to_marks": "Schnitt an den Marken des Drucks ausrichten",
   "chat.tool.set_bed_photo":
     "Foto/Scan ein- oder ausblenden, behalten oder entfernen",
   "chat.tool.add_test_cross": "Testkreuz hinzufügen",
@@ -4536,6 +4603,8 @@ const DE: Record<MessageKey, string> = {
     "Ein Kamm mit Schlitzen und eine Lasche zum Schneiden: Der Schlitz, der die Lasche fest hält, zeigt die Fuge des Materials.",
   "add.hint.registration":
     "Punkte in den Ecken, die die Kamera findet, um den Schnitt genau auf einen Druck zu legen, für Sticker.",
+  "add.hint.align-marks":
+    "Drei Marken, die der O1 neben ein Motiv druckt und die der X1 oder der C1 findet, um seine Linien auf dem Druck zu schneiden.",
   "add.hint.import":
     "Ein Foto, eine Zeichnung oder ein xTool-Studio-Projekt von deinem Computer, zum Gravieren, Schneiden oder Nachzeichnen.",
   "add.hint.icon":
@@ -6137,6 +6206,8 @@ const DE: Record<MessageKey, string> = {
   "steps.pass": "Durchgang {at}",
   "steps.plate": "Platte {at}",
   "steps.open": "In xTool Studio öffnen: nur der Job des {device}",
+  "steps.alignMarks":
+    "Die drei Marken suchen, die der O1 gedruckt hat, wo der Druck im {device} liegt, und die Schnittlinien darauf legen",
   "steps.done": "Erledigt",
   "steps.doneHint": "Abhaken, sobald der {device} ihn gemacht hat",
   "steps.state.open": "offen",
@@ -6656,6 +6727,63 @@ const DE: Record<MessageKey, string> = {
   "presets.deleteAsk": "Preset „{name}“ löschen?",
   "presets.deleteDetail":
     "{material} bietet es für {process} nicht mehr an. Die Ebenen behalten ihre Werte.",
+  "marks.layer": "Ausrichtmarken",
+  "marks.mark": "Ausrichtmarke",
+  "marks.placed":
+    "Ausrichtmarken hinzugefügt: Der O1 druckt drei Marken neben das Motiv, weil der X1 oder der C1 seine Schnittlinien nach dem Druck schneidet. Dort findet An Marken ausrichten sie und legt die Schnittlinien auf den Druck.",
+  "marks.placedAgain":
+    "Die Ausrichtmarken sind mit dem Motiv gewandert: Der O1 druckt sie dort, wo es jetzt liegt.",
+  "marks.cannot": "Keine Ausrichtmarken",
+  "marks.nothing":
+    "Die Platte braucht ein Motiv, das der O1 druckt, und Linien, die danach geschnitten werden, auf einer Schnittebene oder als Kontur eines Stickers.",
+  "marks.noRoom":
+    "Die Marken passen neben dem Motiv nicht auf die Platte: Rücke es {by} mm weiter nach innen, oder schneide den Druck stattdessen mit Druck ausschneiden aus.",
+  "marks.ask": "Marken mit der Nahkamera suchen?",
+  "marks.askDetail":
+    "Der X1 fährt seinen Laserkopf über die {stops} Marken des Drucks und fotografiert jede aus der Nähe, insgesamt etwa {seconds} s, dann fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
+  "marks.go": "Fotos aufnehmen",
+  "marks.look.title": "An Marken ausrichten",
+  "marks.look.photo": "Nimmt das Foto des Betts auf oder holt den Scan",
+  "marks.look.finding": "Sucht die Marken",
+  "marks.look.close": "Marke {done} von {of} mit der Nahkamera",
+  "marks.aligned":
+    "Die Schnittlinien liegen auf dem Druck: um {angle}° gedreht, {x} mm quer und {y} mm nach unten verschoben; die Marken weichen höchstens {error} mm ab, {how}. Lass das Material liegen und öffne dann die Platte in xTool Studio.",
+  "marks.how.near": "gefunden mit der Nahkamera",
+  "marks.how.far": "nur auf dem Übersichtsfoto gefunden",
+  "marks.how.mixed": "teils nur auf dem Übersichtsfoto gefunden",
+  "marks.how.scan": "gefunden auf dem Scan des C1",
+  "marks.declined":
+    "Der Kopf ist nicht gefahren, deshalb zählte nur das Übersichtsfoto: Prüfe die Linien auf dem Foto, bevor du schneidest.",
+  "marks.offset":
+    "Auf der Zeichenfläche liegt das Design um {x} mm quer und {y} mm nach unten neben dem Druck: der gemessene Versatz zwischen dem O1 und dem {device}, den der Schritt des {device} wieder hinzufügt, damit der Schnitt auf dem Druck landet.",
+  "marks.noMarks":
+    "Die Zeichnung hat keine Ausrichtmarken, deshalb hat sich nichts bewegt: Druck ausschneiden schneidet stattdessen um das Gedruckte. Die Datei für den O1 bekommt Marken, wenn sein Druck Linien zum Schneiden hat, oder füge sie über + › Ausrichtmarken hinzu.",
+  "marks.notCutter":
+    "Zeige zuerst die Platte des O1, des X1 oder des C1, deren Druck der X1 oder der C1 nach dem O1 schneidet.",
+  "marks.noDevice":
+    "Kopple zuerst den {device}, oder lege ein Foto oder einen Scan von ihm unter die Zeichnung.",
+  "marks.noPhoto":
+    "Unter der gezeigten Platte liegt kein Foto oder Scan des {device}.",
+  "marks.missing":
+    "Nur {found} der 3 Marken wurden gefunden, und {candidates} Stelle(n) sahen wie eine aus: Prüfe, dass alle drei auf dem Material liegen, frei und gut beleuchtet, und versuche es erneut. Nichts hat sich bewegt.",
+  "marks.several":
+    "Die Marken von {count} Motiven wurden gefunden: Wähle das Motiv aus, das ausgerichtet werden soll, und versuche es erneut. Nichts hat sich bewegt.",
+  "marks.scale":
+    "Die Marken liegen {percent} % weiter auseinander oder näher beieinander als gezeichnet: Der Druck, die Dicke oder das Material passt nicht. Nichts hat sich bewegt.",
+  "marks.residual":
+    "Die Marken liegen nicht wie gezeichnet: {error} mm Abweichung, mehr als {limit} mm. Nichts hat sich bewegt.",
+  "laser.alignMarks": "An Marken ausrichten",
+  "laser.tipAlignMarks":
+    "Die drei Marken finden, die der O1 gedruckt hat, und die ursprünglichen Schnittlinien auf den Druck legen",
+  "laser.alignMarksHint":
+    "Ein Druck des O1 mit Marken daneben: Lege ihn so, wie er kommt, auf das Bett des X1 oder die Matte des C1. Am X1 nimmt dies ein Foto des Betts auf, findet die drei Marken darauf und fotografiert dann jede mit der Nahkamera, sobald du den Kopf fahren lässt; am C1 holt es den letzten Scan der Matte. Dann dreht und verschiebt es die eigenen Schnittlinien des Motivs auf den Druck, in einem Schritt, und sagt, wie genau es ist. Fehlt eine Marke oder liegen die Marken nicht wie gezeichnet, bewegt sich nichts.",
+  "laser.alignMarksUntried":
+    "Nur mit erfundenen Fotos erprobt, noch nicht an einem echten Druck: Prüfe die Schnittlinien auf dem Foto, bevor du schneidest.",
+  "laser.aligningMarks": "Sucht die Marken …",
+  "menu.alignMarks": "Ausrichtmarken",
+  "menu.removeAlignMarks": "Ausrichtmarken entfernen",
+  "words.alignMarks":
+    "O1, X1, C1, drucken und schneiden, Mehrgeräte, Marken, ausrichten, Passermarken",
   "failure.canvas":
     "Promptline konnte seine Zeichenfläche nicht starten: {reason}",
   // Die Werkzeuge des C1, ihre Werte, Folie in Farben, Bügelfolie und Anschnitt.

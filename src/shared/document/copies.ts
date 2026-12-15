@@ -107,7 +107,8 @@ export function copiesEdit(
       members === copied.filter((each) => each.object.group === group).length
     ) {
       made = newId(working, "group");
-      const { id: _id, ...rest } = kept;
+      // A copy of alignment marks frames nothing, as what they frame stays where it is.
+      const { id: _id, marks: _marks, ...rest } = kept;
       const operation: Operation = {
         type: "add-group",
         group: {

@@ -75,6 +75,11 @@ import {
 } from "../shared/document/acknowledge.ts";
 import { type Alignment, alignEdit } from "../shared/document/align.ts";
 import {
+  markGroups,
+  marksEdit,
+  removeMarksEdit,
+} from "../shared/document/align-marks.ts";
+import {
   alongEdit,
   curveOf,
   radiusOf,
@@ -823,7 +828,12 @@ import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { sliderSteps } from "./slider-steps.ts";
 import { startPageHtml } from "./start-page.ts";
-import { nextSheetDevice, stepBarHtml, stepsDeviceText } from "./step-bar.ts";
+import {
+  nextSheetDevice,
+  type StepSaid,
+  stepBarHtml,
+  stepsDeviceText,
+} from "./step-bar.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
   templateFieldsHtml,
@@ -8791,6 +8801,17 @@ async function run(command: MenuCommand) {
         ),
       );
       return;
+    case "align-marks":
+      placeMarks();
+      return;
+    case "remove-align-marks": {
+      const removed = removeMarksEdit(current);
+      if (removed) {
+        selection = [];
+        void commit(removed);
+      }
+      return;
+    }
     case "test-grid":
       // A sheet asks what the test tries: the material, the process, its powers and
       // its speeds.
@@ -15102,6 +15123,7 @@ function showLaser(changes: Partial<LaserSheetState> = {}) {
     library.materials,
     chosen,
     bedView,
+    current ? markGroups(current).length > 0 : false,
   );
   livePanelShown = live ? livePanelHtml(live, locale) : "";
   mountLivePicture();
@@ -15810,6 +15832,24 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (action === "align-marks") {
+    // The cut lines onto the print of the O1 by its marks, on the X1 or the C1 of the
+    // plate shown: the main process asks before the head moves, and the canvas shows
+    // each stage; the marks of the design selected, else of the one that the photo shows.
+    // The X1's photos lie for the thickness of the field; the C1's scan needs none.
+    const thickness =
+      laserState?.device === "x1"
+        ? readThickness(laserFields().thickness ?? "", locale)
+        : 0;
+    if (typeof thickness === "string") {
+      showLaser({ ...laserFields(), message: thickness, failed: true });
+      return;
+    }
+    void laserCall(
+      "laser.aligningMarks",
+      () => window.app.laser.alignMarks(thickness, selection),
+      (aligned) => aligned.message,
+    );
   } else if (action === "cut-print") {
     // The cut lines around the print on the photo of the X1's bed under the drawing.
     void laserCall(
@@ -16773,6 +16813,32 @@ async function buildInSolidcraft() {
           : []),
         ...built.problems,
       ].join("\n"),
+    );
+  }
+}
+
+/**
+ * The alignment marks of the plate shown, beside the print of the O1 whose cut lines
+ * the X1 or the C1 cuts after it, as one step; where it has no such design, or the
+ * marks don't fit on the plate, the page says why.
+ */
+function placeMarks() {
+  if (!current) {
+    return;
+  }
+  const placed = marksEdit(current, plateShown, {
+    layer: text("marks.layer"),
+    mark: text("marks.mark"),
+  });
+  if (placed.result === "placed") {
+    selection = [];
+    void commit(placed);
+  } else if (placed.result === "nothing") {
+    tell(text("marks.cannot"), text("marks.nothing"));
+  } else if (placed.result === "no-room") {
+    tell(
+      text("marks.cannot"),
+      text("marks.noRoom", { by: formatNumber(locale, placed.by) }),
     );
   }
 }
@@ -18510,7 +18576,7 @@ function showSteps() {
     return;
   }
   const html = current
-    ? stepBarHtml(current, settings.deviceOffsets, locale)
+    ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
     : "";
   if (bar.dataset.shown !== html) {
     bar.innerHTML = html;
@@ -18521,12 +18587,54 @@ function showSteps() {
     showOffsetSheet();
   }
 }
+/** What the bar says of its last alignment to marks, until another of its buttons. */
+let stepSaid: StepSaid | undefined;
+/**
+ * Lays the cut of a step onto the print of the O1 by its marks, where it lies in the X1
+ * or the C1, as the sheet of the devices does on the plate of the step, and says on the
+ * bar what came of it. The X1's photo lies for the thickness of the drawing's material.
+ */
+async function alignStep(key: string) {
+  const step = current
+    ? projectSteps(current).find((each) => each.key === key)
+    : undefined;
+  if (!(current && step)) {
+    return;
+  }
+  showPlate(step.plate);
+  stepSaid = { message: text("laser.aligningMarks"), failed: false };
+  showSteps();
+  // The thickness of the drawing's material comes from the module of the generators.
+  await generatorsLoaded();
+  const answer = await window.app.laser.alignMarks(
+    sheetThickness(current),
+    selection,
+  );
+  stepSaid = answer.ok
+    ? { message: answer.value.message, failed: false }
+    : {
+        message: laserProblemText(
+          answer,
+          locale,
+          step.device === "c1" ? "c1" : "x1",
+        ),
+        failed: true,
+      };
+  showSteps();
+}
 const stepBar = document.querySelector("#step-bar") as HTMLElement;
 stepBar.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   const open = target.closest<HTMLElement>("[data-step-open]");
   const offset = target.closest<HTMLElement>("[data-step-offset]");
-  if (open) {
+  const align = target.closest<HTMLElement>("[data-step-align]");
+  if (open || offset) {
+    stepSaid = undefined;
+    showSteps();
+  }
+  if (align) {
+    void alignStep(align.dataset.stepAlign as string);
+  } else if (open) {
     // The main process asks first where a step before it on its material isn't done.
     void window.app.workflow({
       type: "open-step",

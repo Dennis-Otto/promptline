@@ -45,6 +45,11 @@ Option 4.
   - A print's step opens that print alone with its inks; a print's button in the stack opens its step, asking first where the print before isn't done.
   - Each print counts with its own height under the cut: raised ink and a relief by their thickness, the rest by its layers.
   - The ink of the price counts each print's layers of each ink, only where its mask prints. What a mask covers comes from the pixels, which the price can't read at each change, so the main process measures it on a small copy a moment after each step and adds it to that step, keyed by the picture's pixels, its size and the mask. Until a new measure, the last one counts; a mask never measured counts all of the picture.
+- **The alignment marks.** Where the X1 or the C1 cuts the plate out after, the three marks of [decision 0504](0504-alignment-marks-lay-the-cut-of-the-x1-or-the-c1-onto-the-print-of-the-o1.md) print with the first print alone.
+  - The later prints land on the same object at the same place, so the marks of the first print are already there. Printing them again would stack ink on them and blur them for the X1's cameras or the C1's scan.
+  - The marks are objects of the plate, not pictures with passes, and objects other than those pictures print with the first print alone. So the marks need no rule of their own: they go to print 1 at *Open in xTool Studio*, *Save for xTool Studio*, and in the step of print 1.
+  - Opening any print's step places the marks first, as decision 0504 does for the O1's step. They frame the picture, whose place is the same for every print.
+  - A first print that every picture skips still prints the marks, with the plate's other objects.
 - **The window.** The inspector of the picture shows the stack: the presets, a row for each print, and the mask tools of the print being edited. The canvas tints that mask live, or shows all prints *On material* over the board's scan.
 - **Aligning.** *Align to print* finds the print on the board's scan by the edges of the picture: within 3° and 12 mm, coarse then fine, and says the residual of a 3 × 3 grid of parts. It is one step.
 - **The chat.** `list_print_passes`, `add_print_pass`, `update_print_pass`, `set_pass_mask`, `align_print_to_scan`, `preview_print_passes`, `open_in_xtool` with `print`, and `open_step_in_xtool` for a print that is a step; each button of the stack has its tool in the parity.
@@ -56,6 +61,7 @@ Option 4.
 - A night light, a print of colour, white and colour, varnish over a print, raised white, a relief and UV-DTF stickers with gold all come from one picture, and the prints lie on each other by construction.
 - The user prints the files in their order in xTool Studio, the object left in place; between prints, *Align to print* corrects an object that moved.
 - The masks are made three times: small on the canvas, small again in the main process for the ink of the price, and at full size for the files.
+- The marks of the X1 or the C1 are printed once, with the first print. A first print that failed and is printed again must include them, and its step does.
 - The ink of a relief counts its full height all over, the most it may take, as its depth map isn't measured. A picture of 9 megapixels takes about 3 seconds in the work thread.
 - UV-DTF is written as a flat print in the mode *UV print*; xTool Studio's mode for a roll of film and its layered spot printing are not written.
 - The first real prints decide the choke, the defaults of the presets and the threshold of paper white, by the checklist in [the xTool devices](../xtool-devices.md#o1-with-a-card-on-the-small-board).

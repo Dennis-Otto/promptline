@@ -19,6 +19,9 @@ import {
   Laser,
   type LaserRecord,
   LID,
+  MARK_SCALE,
+  MARK_WINDOW,
+  type MarkShot,
   MEASURE,
   MEASURE_CLEAR,
   MEASURE_EVENT,
@@ -35,6 +38,7 @@ import {
   RETAKE_WAIT,
   RETAKES,
   SCALES,
+  SECONDS_PER_MARK,
   STATE_EVENT,
   WORK,
 } from "../src/main/x1/laser.ts";
@@ -2022,6 +2026,99 @@ describe("a measurement of the height by the red dot", () => {
       Math.hypot(x - mark[0], y - mark[1]) < 0.3,
       `The mark lies at ${x}, ${y}.`,
     );
+  });
+
+  it("photographs each alignment mark close once the user lets the head move, the light on for all, and home", async () => {
+    // A mark of a print on 3 mm card on the honeycomb, the bed down.
+    const mark: Point = [210, 100];
+    const { x1, clock, laser, moves } = nearBench(mark, DOT_ZERO_Z - BED_Z + 3);
+    const asked: unknown[] = [];
+    const steps: string[] = [];
+    const made = await passing(
+      clock,
+      MOSAIC_LIGHT_WAIT,
+      laser.captureMarks(
+        [mark, [215, 105]],
+        3,
+        async (move) => {
+          asked.push(move);
+          return true;
+        },
+        (done, of) => steps.push(`${done}/${of}`),
+      ),
+    );
+    assert.deepEqual(asked, [
+      { kind: "marks", stops: 2, seconds: 2 * SECONDS_PER_MARK + 3 },
+    ]);
+    assert.deepEqual(steps, ["0/2", "1/2", "2/2"]);
+    assert.equal(made.result, "taken");
+    const { shots } = made as Extract<typeof made, { result: "taken" }>;
+    const shot = shots[0] as MarkShot;
+    assert.deepEqual(shot.at, mark);
+    assert.equal(shot.scale, MARK_SCALE);
+    assert.equal(shot.image.width, MARK_WINDOW * MARK_SCALE);
+    assert.deepEqual(shot.corner, [
+      mark[0] - MARK_WINDOW / 2,
+      mark[1] - MARK_WINDOW / 2,
+    ]);
+    // The mark lies in the middle of its photo, where the camera looked straight down.
+    const [x, y] = markOn(shot.image, MARK_SCALE, shot.corner);
+    assert.ok(
+      Math.hypot(x - mark[0], y - mark[1]) < 0.2,
+      `The mark lies at ${x}, ${y}.`,
+    );
+    // Two stops, then home; each after the head came to rest; the light back after.
+    assert.equal(moves.length, 3);
+    assert.deepEqual(moves.at(-1), { x: 0, y: 0 });
+    assert.equal(clock.waits.filter((ms) => ms === MOSAIC_SETTLE).length, 2);
+    assert.deepEqual(x1.puts[0], ["near", 200]);
+    assert.deepEqual(x1.puts.at(-1), ["near", 0]);
+    assert.equal(laser.status().busy, false);
+  });
+
+  it("moves nothing for the marks where the user declines or the lid is open, gives none a camera can't see, and goes home when a photo fails", async () => {
+    const { x1, laser, moves } = bench();
+    assert.deepEqual(
+      await laser.captureMarks([[150, 100]], 3, async () => false),
+      { result: "declined" },
+    );
+    x1.answers.set(LID, { code: 0, data: { lidStatus: 1 } });
+    await assert.rejects(
+      laser.captureMarks([[150, 100]], 3, async () => true),
+      problem("lid-open"),
+    );
+    assert.deepEqual(moves, []);
+    // A camera 400 mm right of the head: the head stops at the bed's left edge, and
+    // the frame misses the point; the light of the laser can't be read.
+    const far = bench({ record: { ...PAIRED, near: [400, 0] } });
+    far.x1.answers.set("/v1/project/peripheral/fill-light", {
+      code: 0,
+      data: {},
+    });
+    const missed = await far.laser.captureMarks(
+      [[150, 100]],
+      3,
+      async () => true,
+      undefined,
+      2.5,
+    );
+    assert.deepEqual(missed, { result: "taken", shots: [null] });
+    // The camera fails: the head goes home all the same.
+    const failing = bench();
+    failing.x1.answers.set("/v1/platform/camera/snap", {
+      code: 5,
+      message: "camera busy",
+    });
+    failing.x1.answers.set("/v1/project/peripheral/fill-light", {
+      code: 0,
+      data: {},
+    });
+    await assert.rejects(
+      failing.laser.captureMarks([[150, 100]], 3, async () => true),
+      /camera busy/,
+    );
+    assert.deepEqual(failing.moves.at(-1), { x: 0, y: 0 });
+    assert.equal(failing.laser.status().busy, false);
   });
 
   /**

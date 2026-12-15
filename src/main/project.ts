@@ -9,6 +9,7 @@ import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { withSource } from "../shared/document/acknowledge.ts";
+import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
 import { documentDxf } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
@@ -31,6 +32,7 @@ import {
   type DrawObject,
   MAX_PLATES,
   newId,
+  plateArtboard,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
@@ -53,7 +55,11 @@ import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
-import { documentXs, type PassInks } from "../shared/document/xs.ts";
+import {
+  documentXs,
+  type PassInks,
+  xsMachineOf,
+} from "../shared/document/xs.ts";
 import {
   MAX_XS,
   type XsNames,
@@ -131,7 +137,17 @@ export interface XtoolOpened {
   readonly earlier?: string;
   /** The tabs of each print, where the print passes of the O1 opened several. */
   readonly tabs?: readonly string[];
+  /** The alignment marks placed for the X1 or the C1 that cuts after the O1, else why not. */
+  readonly marks?: MarksPlacedNote;
 }
+
+/**
+ * The alignment marks that a file of the O1 got, as the window and the chat say it:
+ * placed, again where the design changed, or not, where they found no room on the plate.
+ */
+export type MarksPlacedNote =
+  | { readonly result: "placed"; readonly again: boolean }
+  | { readonly result: "no-room"; readonly by: number };
 
 export const PROJECT_COMMANDS = [
   "new",
@@ -740,6 +756,8 @@ export class Project {
       return null;
     }
     await this.settled();
+    // The marks of a print of the O1 that the X1 or the C1 cuts after it, not of a part.
+    const marks = only ? undefined : this.#marked(this.plate);
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
@@ -759,8 +777,28 @@ export class Project {
     const name = only
       ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
       : plateName;
-    const folder = path.dirname(project);
-    const title = plates > 1 || only ? name : this.name;
+    const went = await this.#passesToXtool(
+      path.dirname(project),
+      name,
+      plates > 1 || only ? name : this.name,
+      document,
+      pass,
+    );
+    return went && marks ? { ...went, marks } : went;
+  }
+
+  /**
+   * A plate in xTool Studio under the name and the title: as it is, or, where pictures
+   * on it print in passes on the O1, each print its own project, one after the other,
+   * or the print of the number `pass` alone. Null where nothing opened.
+   */
+  async #passesToXtool(
+    folder: string,
+    name: string,
+    title: string,
+    document: Document,
+    pass?: number,
+  ): Promise<XtoolOpened | null> {
     if (!printsInPasses(document)) {
       return pass
         ? this.#notOpened(this.#text("pass.noPrint", { at: pass + 1 }))
@@ -857,12 +895,20 @@ export class Project {
       return null;
     }
     await this.settled();
-    const whole = this.#history.document;
-    const step = projectSteps(whole).find((each) => each.key === key);
-    if (!step) {
+    const found = projectSteps(this.#history.document).find(
+      (each) => each.key === key,
+    );
+    if (!found) {
       return null;
     }
-    this.plate = step.plate;
+    this.plate = found.plate;
+    // The O1's print of a plate whose lines the X1 or the C1 cuts after it gets its
+    // alignment marks first, which its step then prints.
+    const marks = isO1(found.device) ? this.#marked(found.plate) : undefined;
+    const whole = this.#history.document;
+    const step = projectSteps(whole).find(
+      (each) => each.key === key,
+    ) as DeviceStep;
     const document = await this.#madeUpForKerf(
       withoutHelpers(stepDocument(whole, step, offsets)),
     );
@@ -875,15 +921,16 @@ export class Project {
       this.#sidedNames(whole)?.[step.plate] ?? "",
     )} – ${safeName(title(step, whole))}`;
     const folder = path.dirname(project);
-    if (!isO1(step.device) || !printsInPasses(document)) {
-      return this.#sentToXtool(folder, name, name, document);
-    }
     // A print of the passes of the O1: its pictures as they print, with their inks.
-    const prints = await this.#prints(document, printOfStep(whole, step));
+    const prints =
+      isO1(step.device) && printsInPasses(document)
+        ? await this.#prints(document, printOfStep(whole, step))
+        : [{ document, inks: undefined }];
     const print = prints?.[0];
-    return print
-      ? this.#sentToXtool(folder, name, name, print.document, print.inks)
+    const went = print
+      ? await this.#sentToXtool(folder, name, name, print.document, print.inks)
       : null;
+    return went && marks ? { ...went, marks } : went;
   }
 
   /**
@@ -950,6 +997,40 @@ export class Project {
       tab: path.basename(file, ".xs"),
       ...(earlier ? { earlier: path.basename(earlier, ".xs") } : {}),
     };
+  }
+
+  /** The alignment marks that the last saveXtool placed, or why not, which the window says. */
+  savedMarks: MarksPlacedNote[] = [];
+
+  /**
+   * Places the alignment marks of a plate that the O1 prints, whose lines the X1 or the
+   * C1 cuts after the print, as one step, where they aren't where they belong yet, so
+   * that the O1 prints them with the design; what came of it, or undefined where the
+   * plate wants none or has them already.
+   */
+  #marked(plate: number): MarksPlacedNote | undefined {
+    const document = this.#history.document;
+    const machine = xsMachineOf(plateArtboard(document, plate))?.machine;
+    if (!wantsMarks(document, plate, machine)) {
+      return undefined;
+    }
+    const placed = marksEdit(document, plate, {
+      layer: this.#text("marks.layer"),
+      mark: this.#text("marks.mark"),
+    });
+    if (placed.result === "no-room") {
+      return placed;
+    }
+    if (placed.result !== "placed") {
+      return undefined;
+    }
+    this.#history.commit({
+      label: placed.label,
+      author: { kind: "user" },
+      operations: placed.operations,
+    });
+    this.#changed(this.#history.document);
+    return { result: "placed", again: placed.again };
   }
 
   /**
@@ -1031,6 +1112,11 @@ export class Project {
    * a folder that the user chooses, as savePlates does an order; the files, or null.
    */
   async saveXtool(): Promise<string[] | null> {
+    // The marks of each plate that the O1 prints, as opening it in xTool Studio places them.
+    this.savedMarks = Array.from(
+      { length: platesOf(this.#history.document) },
+      (_, at) => this.#marked(at),
+    ).filter((note) => note !== undefined);
     const document = this.#history.document;
     // The back of a plate of two sides cuts the front's parts, though it may engrave nothing.
     const full = Array.from(
