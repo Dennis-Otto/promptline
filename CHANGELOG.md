@@ -7,6 +7,30 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.30.0](https://github.com/Dennis-Otto/promptline/compare/v1.29.0...v1.30.0) (2026-12-15)
+
+
+### Features
+
+* bundle 5, the leftovers of today's bundles ([#488](https://github.com/Dennis-Otto/promptline/issues/488)) ([e27a1aa](https://github.com/Dennis-Otto/promptline/commit/e27a1aaff4d5d171276f0ab516302565397a3c76))
+* close the gaps of the chat agent, keep groups in booleans and deletes, and steady the flaky tests ([#478](https://github.com/Dennis-Otto/promptline/issues/478)) ([c8eb97c](https://github.com/Dennis-Otto/promptline/commit/c8eb97c10b0128db445750a40cb6a10389f06b33))
+* cut around print on the X1's photo and the O1's scan, build SolidCraft again only where it changed, fewer false findings, thin webs ([#483](https://github.com/Dennis-Otto/promptline/issues/483)) ([e6a5525](https://github.com/Dennis-Otto/promptline/commit/e6a5525930f3ac5e3361616ee4fb292391bac29d))
+* hinge and lock generators, stretched stakes, scaling that keeps slots, and assembly in 3D ([#481](https://github.com/Dennis-Otto/promptline/issues/481)) ([ffac5e5](https://github.com/Dennis-Otto/promptline/commit/ffac5e547ccbc889b1a7dab868b6a2f2c0da0917))
+* plates engraved on both sides as two jobs, each plate on a machine of its own, and the laser modules that suit a material ([#476](https://github.com/Dennis-Otto/promptline/issues/476)) ([8c315c9](https://github.com/Dennis-Otto/promptline/commit/8c315c9e1cf3f0c948ee438294d38f6ce3ebebc3))
+* start a scan of the O1 and the C1 from Promptline ([#496](https://github.com/Dennis-Otto/promptline/issues/496)) ([1c5478e](https://github.com/Dennis-Otto/promptline/commit/1c5478e561fe9bde5426528a5cb89347e2349644))
+
+
+### Bug fixes
+
+* a slider of the adjustments keeps the value let go of last ([#475](https://github.com/Dennis-Otto/promptline/issues/475)) ([77ad2f7](https://github.com/Dennis-Otto/promptline/commit/77ad2f781d878220a7a3c464ecc2d8fe8b4819f6))
+* open each changed state in a new tab of xTool Studio ([#492](https://github.com/Dennis-Otto/promptline/issues/492)) ([950869b](https://github.com/Dennis-Otto/promptline/commit/950869b43e6367515dae6b9eabfbfe7ba2585ef7))
+* **x1:** the detail photo looks like one photo, matched where its photos overlap ([#495](https://github.com/Dennis-Otto/promptline/issues/495)) ([ef39a99](https://github.com/Dennis-Otto/promptline/commit/ef39a995b5821fafff3d06d0499fc638d2625c04))
+
+
+### Performance
+
+* bundle 3, speed and small bugs ([#484](https://github.com/Dennis-Otto/promptline/issues/484)) ([f635f2b](https://github.com/Dennis-Otto/promptline/commit/f635f2b82375f79e0774cd60b975184ae308cf79))
+
 ## [1.29.0](https://github.com/Dennis-Otto/promptline/compare/v1.28.0...v1.29.0) (2026-12-14)
 
 ### Features
