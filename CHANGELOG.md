@@ -7,6 +7,14 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.31.0](https://github.com/Dennis-Otto/promptline/compare/v1.30.0...v1.31.0) (2026-12-15)
+
+
+### Features
+
+* a project on several devices goes step by step ([#503](https://github.com/Dennis-Otto/promptline/issues/503)) ([113221f](https://github.com/Dennis-Otto/promptline/commit/113221f444644e379dc70f8471557c04aed7ca67))
+* **c1:** the tools of the C1, vinyl in colours, iron-on and its templates ([#507](https://github.com/Dennis-Otto/promptline/issues/507)) ([81c08f8](https://github.com/Dennis-Otto/promptline/commit/81c08f80d302dcd1baa4e13a1a37d570a9841250))
+
 ## [1.30.0](https://github.com/Dennis-Otto/promptline/compare/v1.29.0...v1.30.0) (2026-12-15)
 
 ### Features
