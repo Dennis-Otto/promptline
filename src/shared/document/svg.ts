@@ -8,7 +8,14 @@
  */
 
 import { gradientGeometry, sortedStops } from "./gradient.ts";
-import type { Document, DrawObject, Matrix, Process, Style } from "./model.ts";
+import type {
+  Document,
+  DrawObject,
+  Matrix,
+  Picture,
+  Process,
+  Style,
+} from "./model.ts";
 import { tabbedPath } from "./tabs.ts";
 
 /** The SVG, and the names of the objects that it had to leave out. */
@@ -74,18 +81,26 @@ export function gradientElement(object: DrawObject, id: string): string | null {
     : `<radialGradient id="${id}" gradientUnits="userSpaceOnUse" cx="${svgNumber(geometry.centre[0])}" cy="${svgNumber(geometry.centre[1])}" r="${svgNumber(geometry.radius)}">${stops}</radialGradient>`;
 }
 
+/** Where an element of a picture takes it from: its data, or an address that names it. */
+export type PictureHref = (picture: Picture) => string;
+
+/** A picture by its data, as a file of SVG holds it. */
+const OWN_DATA: PictureHref = (picture) => picture.src;
+
 /**
  * The element of an object, or null for one that SVG of now can't hold; a shape with
- * tabs as its fill without a stroke, and its stroke as the outline with the gaps.
+ * tabs as its fill without a stroke, and its stroke as the outline with the gaps. A
+ * picture comes from where `href` says, its data unless it says otherwise.
  */
 export function elementOf(
   object: DrawObject,
   layerProcess: Process,
   gradientId: string | null = null,
+  href: PictureHref = OWN_DATA,
 ): string | null {
   const d = object.tabs ? tabbedPath(object, object.tabs) : null;
   if (!d) {
-    return plainElementOf(object, layerProcess, gradientId);
+    return plainElementOf(object, layerProcess, gradientId, href);
   }
   const { tabs: _tabs, ...shape } = object;
   const filled =
@@ -94,6 +109,7 @@ export function elementOf(
           { ...shape, style: { ...object.style, stroke: null } } as DrawObject,
           layerProcess,
           gradientId,
+          href,
         )
       : null;
   const cut = plainElementOf(
@@ -112,6 +128,7 @@ function plainElementOf(
   object: DrawObject,
   layerProcess: Process,
   gradientId: string | null = null,
+  href: PictureHref = OWN_DATA,
 ): string | null {
   const own =
     object.process !== null && object.process !== layerProcess
@@ -131,15 +148,22 @@ function plainElementOf(
     case "path":
       return `<path${common} d="${escapeXml(object.d)}"/>`;
     case "image":
-      return `<image${common} width="${svgNumber(object.width)}" height="${svgNumber(object.height)}" preserveAspectRatio="none" href="${object.src}"/>`;
+      return `<image${common} width="${svgNumber(object.width)}" height="${svgNumber(object.height)}" preserveAspectRatio="none" href="${href(object)}"/>`;
     case "text":
       // Text goes out as its outline, as a path, which xTool Studio takes.
       return object.d ? `<path${common} d="${escapeXml(object.d)}"/>` : null;
   }
 }
 
-/** The document as an SVG file: hidden layers stay out, as on the canvas. */
-export function documentSvg(document: Document): SvgExport {
+/**
+ * The document as an SVG file: hidden layers stay out, as on the canvas. Each picture
+ * comes with its data, or from the address that `href` gives it, as the phone loads
+ * them one by one (docs/phone.md).
+ */
+export function documentSvg(
+  document: Document,
+  href: PictureHref = OWN_DATA,
+): SvgExport {
   const { width, height } = document.artboard;
   const skipped: string[] = [];
   const gradients: string[] = [];
@@ -164,6 +188,7 @@ export function documentSvg(document: Document): SvgExport {
           object,
           layer.process,
           gradient ? gradientId : null,
+          href,
         );
         if (element === null) {
           skipped.push(object.name);

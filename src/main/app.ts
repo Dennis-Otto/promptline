@@ -87,7 +87,6 @@ import {
   type PhoneLiveAsk,
   type PhoneRun,
   type PhoneWaiting,
-  phoneCanvas,
   turnNote,
 } from "../shared/phone.ts";
 import {
@@ -240,6 +239,10 @@ import { askPage } from "./page.ts";
 import { paperIpc, paperParts } from "./papercraft-ipc.ts";
 import { coverKeeper, coverMeasure } from "./pass-cover.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
+import {
+  type PhonePictureCodec,
+  phoneShrinker,
+} from "./phone/canvas-pictures.ts";
 import { phoneCertificate } from "./phone/certificate.ts";
 import { PhoneControl } from "./phone/control.ts";
 import { PhoneLive, phoneLiveState } from "./phone/live.ts";
@@ -348,10 +351,11 @@ export type ElectronApi = Pick<
 > & {
   autoUpdater: Updater;
   /**
-   * The codec of pictures, which makes the small pictures of the chat for the phone and
-   * cuts the photo of the bed to what a picture of the window shows; none in the tests.
+   * The codec of pictures, which makes the small pictures of the chat and of the canvas
+   * for the phone and cuts the photo of the bed to what a picture of the window shows;
+   * none in the tests.
    */
-  nativeImage?: PictureCodec & PhotoCodec & PassCodec;
+  nativeImage?: PictureCodec & PhotoCodec & PassCodec & PhonePictureCodec;
 };
 
 export interface AppPaths {
@@ -3289,6 +3293,8 @@ export function startApp(
         }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
+        // The pictures of the canvas and the photo of the bed, small for the phone.
+        shrink: phoneShrinker(electron.nativeImage),
         picture: (key, small) => shownPictures.get(key, chatLog, small),
         // A file that the chat offers, such as a guide as a PDF, as the window reads it.
         file: (file) => {
@@ -3428,13 +3434,7 @@ export function startApp(
           openTurn = null;
           return { ok: open !== null };
         },
-        before: () =>
-          openTurn
-            ? phoneCanvas(
-                history.beforeTurn(openTurn.turn),
-                settings.bedPhotoShown,
-              )
-            : null,
+        before: () => (openTurn ? history.beforeTurn(openTurn.turn) : null),
         // The drawing as it looks lasered, as the window draws it for the order.
         look: async () => {
           const document = history.document;

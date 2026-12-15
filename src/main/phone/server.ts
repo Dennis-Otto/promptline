@@ -2,8 +2,9 @@
  * The server of the phone: the page of the phone and what it asks, in the home network
  * only, as guard.ts keeps it. A phone pairs by the code of the QR code of the window,
  * then its browser holds a key in a cookie; with it, the page gets the chat and the
- * canvas as server-sent events, each part as it changes, and the pictures of the chat
- * by their keys, and sends a message to the chat, with photos, stops the agent, and
+ * canvas as server-sent events, the chat first and each part as it changes, and the
+ * pictures of the chat and of the canvas by their keys, those of the canvas small
+ * (canvas-pictures.ts), and sends a message to the chat, with photos, stops the agent, and
  * undoes or redoes a step. A paired phone may hand its pairing to Safari by a link
  * that holds once, as the app on the home screen of an iPhone does for picture-in-
  * picture: the link opens the page, which takes the code by a request of its own.
@@ -47,6 +48,12 @@ import type { SolidModel } from "../../shared/solid/model.ts";
 import { pictureType } from "../chat-pictures.ts";
 import type { ReadGuide } from "../guide-pdf.ts";
 import { MAX_REGION_PROMPT } from "../region-job.ts";
+import {
+  bytesOf,
+  canvasPictureOf,
+  PhonePictures,
+  type PhoneShrink,
+} from "./canvas-pictures.ts";
 import type { PhoneCertificate } from "./certificate.ts";
 import {
   COOKIE,
@@ -213,12 +220,17 @@ export interface PhoneOptions {
   readonly extras: () => PhoneExtras;
   /** Does what the phone asks besides a message. */
   readonly act: (action: PhoneAction) => Promise<PhoneActed> | PhoneActed;
-  /** The canvas before the steps of the last turn of the agent; null where there is no turn. */
-  readonly before: () => PhoneCanvas | null;
+  /** The drawing before the steps of the last turn of the agent; null where there is no turn. */
+  readonly before: () => Document | null;
   /** The drawing as it looks lasered in its material, as a PNG; null where the window draws none. */
   readonly look: () => Promise<Uint8Array | null>;
   /** The design as a 3D model, which the 3D view of the phone turns. */
   readonly model: () => SolidModel;
+  /**
+   * Makes a picture of the canvas or the photo of the bed small for the phone, as the
+   * codec of Electron does (phoneShrinker); without it, each goes as it is.
+   */
+  readonly shrink?: PhoneShrink | undefined;
   /** The X1's live video for the phones; none where there is no X1. */
   readonly live?: PhoneLive | undefined;
   /**
@@ -620,6 +632,20 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     chatFileLink(fileSecret, file, name);
   const listening = new Set<{ phone: PairedPhone; response: ServerResponse }>();
   const photoShown = () => options.photoShown?.() ?? true;
+  // The pictures of the canvas and the photo of the bed, small, as the phone loads them.
+  const pictures = new PhonePictures(options.shrink ?? null);
+  /** The canvas last made, once for each drawing whatever the number of phones. */
+  let made: {
+    document: Document;
+    photo: boolean;
+    canvas: PhoneCanvas;
+  } | null = null;
+  const canvasOf = (document: Document, photo: boolean): PhoneCanvas => {
+    if (made?.document !== document || made.photo !== photo) {
+      made = { document, photo, canvas: phoneCanvas(document, photo) };
+    }
+    return made.canvas;
+  };
   let seen: {
     document?: Document;
     /** Whether the canvas sent showed the photo of the bed. */
@@ -635,8 +661,9 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   let quiet = 0;
   /** Whether the page of each phone is in front, as it last said; in front until it says otherwise. */
   const shown = new Map<string, boolean>();
-  const write = (response: ServerResponse, part: Partial<PhoneState>) =>
-    response.write(`data: ${JSON.stringify(part)}\n\n`);
+  /** A part of what the phone shows as an event, made once for every page. */
+  const eventOf = (part: Partial<PhoneState>) =>
+    `data: ${JSON.stringify(part)}\n\n`;
   /** What changed since the last look, sent to every page that listens. */
   const look = () => {
     const document = options.document();
@@ -647,7 +674,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const shownExtras = JSON.stringify(extras);
     const part: { -readonly [K in keyof PhoneState]?: PhoneState[K] } = {};
     if (document !== seen.document || photo !== seen.photo) {
-      part.canvas = phoneCanvas(document, photo);
+      part.canvas = canvasOf(document, photo);
     }
     if (
       log !== seen.log ||
@@ -673,9 +700,10 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     };
     quiet += every;
     const changed = Object.keys(part).length > 0;
+    const event = changed ? eventOf(part) : "";
     for (const { response } of listening) {
       if (changed) {
-        write(response, part);
+        response.write(event);
       } else if (quiet >= heartbeat) {
         response.write(": still here\n\n");
       }
@@ -694,23 +722,31 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       "cache-control": "no-store",
       connection: "keep-alive",
     });
-    // The whole of it first, then each part as it changes.
+    // The chat first, which the phone shows at once, then the canvas, whose pictures
+    // the phone loads by their keys as it shows them; then each part as it changes.
     const document = options.document();
+    const photo = photoShown();
     const { log, working, waiting, epoch } = options.chat();
     const extras = options.extras();
-    write(response, {
-      build: pageBuild(options.asset),
-      locale: options.locale(),
-      chat: phoneChat(log, working, waiting, fileLink, epoch),
-      canvas: phoneCanvas(document, photoShown()),
-      extras,
+    response.write(
+      eventOf({
+        build: pageBuild(options.asset),
+        locale: options.locale(),
+        chat: phoneChat(log, working, waiting, fileLink, epoch),
+        extras,
+      }),
+    );
+    setImmediate(() => {
+      if (!response.writableEnded) {
+        response.write(eventOf({ canvas: canvasOf(document, photo) }));
+      }
     });
     const listener = { phone, response };
     listening.add(listener);
     if (!timer) {
       seen = {
         document,
-        photo: photoShown(),
+        photo,
         log,
         working,
         locale: options.locale(),
@@ -882,12 +918,31 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       }
       case "GET /api/events":
         return listen(phone, request, response);
-      case "GET /api/photo":
+      // The photo of the bed or the scan under the canvas, small.
+      case "GET /api/photo": {
+        const key = url.searchParams.get("key") ?? "";
         return picture(
           response,
-          options.photo(url.searchParams.get("key") ?? ""),
+          pictures.get(`photo:${key}`, () => options.photo(key)?.data ?? null),
           "photo",
         );
+      }
+      // A picture of the canvas, small, by the key that the canvas names it by: of the
+      // drawing, of that which the phone was sent last, or of that before the turn.
+      case "GET /api/canvas-picture": {
+        const key = url.searchParams.get("key") ?? "";
+        return picture(
+          response,
+          pictures.get(`canvas:${key}`, () => {
+            const src = canvasPictureOf(
+              [options.document(), seen.document, options.before()],
+              key,
+            );
+            return src === null ? null : bytesOf(src);
+          }),
+          "picture",
+        );
+      }
       // A picture of the chat, small in the chat, whole on a tap, and saved by its name.
       case "GET /api/picture":
         return picture(
@@ -994,7 +1049,7 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       case "GET /api/before": {
         const before = options.before();
         return before
-          ? answer(response, 200, before)
+          ? answer(response, 200, phoneCanvas(before, photoShown()))
           : answer(response, 404, { error: "turn" });
       }
       // The drawing as it looks made, which the window draws.
