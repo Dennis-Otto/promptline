@@ -6,6 +6,7 @@ import {
   coverKeeper,
   coverMeasure,
   KNOWN_COVERS,
+  SMALL_PICTURES,
 } from "../src/main/pass-cover.ts";
 import { pictureDecoder } from "../src/main/print-passes.ts";
 import { inlineWork } from "../src/main/work/jobs.ts";
@@ -315,7 +316,7 @@ describe("the measure of a mask", () => {
     });
     assert.ok((sky as number) < 0.6, String(sky));
     assert.equal(decoded, 1);
-    // A picture that can't be read is none; others push the oldest out.
+    // A picture that can't be read is none; others push out the one asked longest ago.
     assert.equal(
       await measure(
         { ...picture, src: "data:image/png;base64,AAAA" },
@@ -323,14 +324,24 @@ describe("the measure of a mask", () => {
       ),
       null,
     );
-    for (let at = 0; at < 4; at += 1) {
+    const others = Array.from({ length: SMALL_PICTURES }, (_, at) => {
       const other = nightPixels();
       other.rgba[0] = at;
-      await measure({ ...picture, src: pngData(other) }, newPass("white"));
+      return { ...picture, src: pngData(other) };
+    });
+    for (const [at, other] of others.entries()) {
+      await measure(other, newPass("white"));
+      if (at === SMALL_PICTURES - 3) {
+        // The first, asked again, is the newest and stays.
+        await measure(picture, newPass("white"));
+      }
     }
-    assert.equal(decoded, 6);
+    assert.equal(decoded, 2 + SMALL_PICTURES);
     await measure(picture, newPass("white"));
-    assert.equal(decoded, 7);
+    assert.equal(decoded, 2 + SMALL_PICTURES);
+    // The one that can't be read went first, then the oldest of the others.
+    await measure(others[0] as Picture, newPass("white"));
+    assert.equal(decoded, 3 + SMALL_PICTURES);
     // The app's decoder gives the thread a PNG unread, which it reads and makes small.
     const app = coverMeasure(pictureDecoder(), inlineWork);
     assert.equal(await app(picture, newPass("color")), 780 / 800);

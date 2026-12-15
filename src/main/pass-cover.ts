@@ -28,8 +28,11 @@ export const COVER_SETTLE = 300;
 /** How many measurements are remembered, by key, so that undo and redo measure nothing again. */
 export const KNOWN_COVERS = 256;
 
-/** How many pictures are kept as their smaller copies, which a mask is measured on. */
-const SMALL_PICTURES = 4;
+/**
+ * How many pictures are kept as their smaller copies, which a mask is measured on, the
+ * one measured last kept longest: those that two plates print, 48 MB at most.
+ */
+export const SMALL_PICTURES = 12;
 
 /** Measures the share of its picture, 0 to 1, that a pass's mask prints on; null where the picture can't be read. */
 export type CoverMeasure = (
@@ -67,7 +70,11 @@ export function coverMeasure(decode: PictureDecoder, work: Work): CoverMeasure {
   const small = new Map<string, Promise<Pixels | null>>();
   return async (picture, pass) => {
     let made = small.get(picture.src);
-    if (made === undefined) {
+    if (made !== undefined) {
+      // Asked again, it is the newest.
+      small.delete(picture.src);
+      small.set(picture.src, made);
+    } else {
       // A PNG is read and made small in the thread, not here.
       const read = (decode.source ?? decode)(picture.src);
       made = read
