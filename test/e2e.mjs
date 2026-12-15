@@ -9081,6 +9081,14 @@ async function o1SeriesSteps(page, app) {
         printed.strangers === 1,
       `print_onto_cut_parts printed ${JSON.stringify(printed)}.`,
     );
+    // The bar of the steps goes on with the board's print: the cut plate's steps are done.
+    const states = await page.evaluate(
+      async () => (await window.app.document()).workflow?.states ?? {},
+    );
+    expect(
+      states["0:o1"] === "done" && states["0:x1"] === "done",
+      `The steps of the cut plate are ${JSON.stringify(states)}.`,
+    );
     await call("undo");
     const mirrored = await call("print_onto_cut_parts", {
       fetch: true,
