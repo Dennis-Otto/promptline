@@ -47,7 +47,10 @@ async function busyShare(page, ms) {
 const shownAll = (page) =>
   page
     .waitForFunction(
-      () => document.querySelector("#canvas").dataset.decoding === "0",
+      () => {
+        const shown = document.querySelector("#canvas").dataset;
+        return shown.decoding === "0" && Number(shown.pictureMb) > 0;
+      },
       null,
       { timeout: LIMITS.decoded },
     )
@@ -167,13 +170,24 @@ export async function manyPicturesSteps(
       !placed.answer && measured.editMs <= LIMITS.edit,
       `Placing forty pictures took ${measured.editMs} ms and answered ${placed.answer}.`,
     );
-    // The whole drawing in view, as the user looks at it.
+    // The whole drawing in view, as the user looks at it; all shown once the canvas
+    // drew that view and has no picture left on its way.
+    const viewBefore = await page.evaluate(
+      () => document.querySelector("#canvas").dataset.view,
+    );
     await app.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]?.webContents.send(
         "menu-command",
         "zoom-fit",
       ),
     );
+    await page
+      .waitForFunction(
+        (before) => document.querySelector("#canvas").dataset.view !== before,
+        viewBefore,
+        { timeout: 10_000 },
+      )
+      .catch(() => {});
     const decoded = await shownAll(page);
     measured.decodedMs = Date.now() - placedAt;
     expect(
