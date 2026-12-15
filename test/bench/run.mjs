@@ -13,10 +13,10 @@
 // app's data and its temp files in <folder> too, and the app's window closes as it
 // ends. Nothing in it is the user's: the projects and their pictures are made here.
 import {
-  existsSync,
   mkdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -124,12 +124,15 @@ const log = (...words) =>
 async function picturesOf(page, size, out) {
   const file = path.join(out, "picture-looks.json");
   let looks;
-  if (existsSync(file)) {
+  try {
     looks = JSON.parse(readFileSync(file, "utf8"));
-  } else {
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
     const started = Date.now();
     looks = await page.evaluate(drawBenchPictures, pictureLooks());
-    writeFileSync(file, JSON.stringify(looks));
+    writeFileSync(file, JSON.stringify(looks), { flag: "wx" });
     log(
       `drew ${looks.length} looks of the pictures in ${Date.now() - started} ms`,
     );
@@ -832,13 +835,15 @@ async function bench(args, size) {
           { transform: moveOf("part-6", 1) },
         );
         const asked = performance.now();
-        while (!existsSync(copy) && performance.now() - asked < 150_000) {
+        let written = statSync(copy, { throwIfNoEntry: false });
+        while (!written && performance.now() - asked < 150_000) {
           await new Promise((resolve) => setTimeout(resolve, 100));
+          written = statSync(copy, { throwIfNoEntry: false });
         }
         return {
           writtenAfterMs: Math.round(performance.now() - asked),
-          copyMb: existsSync(copy)
-            ? Math.round((readFileSync(copy).length / 1048576) * 10) / 10
+          copyMb: written
+            ? Math.round((written.size / 1048576) * 10) / 10
             : null,
         };
       },
