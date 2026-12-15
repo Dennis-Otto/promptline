@@ -93,7 +93,8 @@ export function waitQuestion(
   return step && first
     ? text("steps.waitConfirm", {
         before: first.at + 1,
-        device: deviceName(first.device) || text("steps.noDevice"),
+        // What a step waits for is always a print of the O1.
+        device: deviceName(first.device),
         at: step.at + 1,
       })
     : null;

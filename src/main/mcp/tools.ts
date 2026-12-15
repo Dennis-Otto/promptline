@@ -509,6 +509,7 @@ import {
   onSeveralDevices,
   projectSteps,
   stepStateEdit,
+  stepTitle,
   waitingFor,
 } from "../../shared/document/steps.ts";
 import {
@@ -1103,9 +1104,12 @@ function cutSource(document: Document): "c1" | "o1" | "photo" {
 }
 
 /** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
-/** A step in words, as the agent reads it, such as "step 1, the O1 prints". */
+/**
+ * A step in words, as the agent reads it, such as "step 1, the O1 prints": a step that
+ * waits, or shares its plate with another device, is always on a device of xTool.
+ */
 function stepWords(each: DeviceStep): string {
-  return `step ${each.at + 1}, the ${deviceName(each.device) || "plate's machine"} ${each.role}s`;
+  return `step ${each.at + 1}, the ${deviceName(each.device)} ${each.role}s`;
 }
 
 /** The step of the drawing that the agent names by its number, counted from 1; a DocumentError where it has none. */
@@ -7093,7 +7097,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_steps",
     title: "List the steps of a project on several devices",
     description:
-      "Lists the steps of the drawing in the order that the user makes them, as the bar of the steps in the window shows them: plate by plate, on each plate first what the O1 prints, then what the X1 or the C1 cuts of the same material. Each layer goes to its device by its process: on a plate of the O1, what it engraves or prints and cuts the O1 prints, and what it cuts or scores the plate's cutter cuts, the X1 unless set_step names the C1; on a plate of the X1 or the C1, what it prints and cuts the O1 prints first. Each step is one job of xTool Studio on one device, which open_step_in_xtool opens, with its state: open, opened (in xTool Studio) or done, which the user ticks once the device made it, or set_step sets. Returns whether the drawing takes several devices, the step that comes next, each step (its number, plate, device, what it does, how many objects, its state, the step whose material it takes after, and of a print how high its ink stands in mm), the mat of the C1, and the offset kept for each pair of devices (measure_device_offset).",
+      "Lists the steps of the drawing in the order that the user makes them, as the bar of the steps in the window shows them: plate by plate, on each plate first what the O1 prints, then what the X1 or the C1 cuts of the same material. Each layer goes to its device by its process: on a plate of the O1, what it engraves or prints and cuts the O1 prints, and what it cuts or scores the plate's cutter cuts, the X1 unless set_step names the C1; on a plate of the X1 or the C1, what it prints and cuts the O1 prints first. Each step is one job of xTool Studio on one device, which open_step_in_xtool opens, with its state: open, opened (in xTool Studio) or done, which the user ticks once the device made it, or set_step sets. Returns whether the drawing takes several devices, the step that comes next, each step (its number, its title as the bar shows it, plate, device, what it does, how many objects, its state, the step whose material it takes after, and of a print how high its ink stands in mm), the mat of the C1, and the offset kept for each pair of devices (measure_device_offset).",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -7113,7 +7117,8 @@ export const TOOLS: readonly Tool[] = [
           objects: each.ids.length,
           state: each.state,
           ...(each.after === undefined ? {} : { after: each.after + 1 }),
-          ...(each.pass === undefined ? {} : { pass: each.pass + 1 }),
+          // Its name as the bar of the steps shows it, with its pass and its plate.
+          title: stepTitle(textOf("en"), each, document),
           ...(each.height === undefined ? {} : { printHeight: each.height }),
         })),
         mat: document.workflow?.mat ?? "adhesive-12",

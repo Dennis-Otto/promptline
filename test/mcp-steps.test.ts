@@ -112,6 +112,7 @@ describe("the steps in the chat", () => {
           objects: 1,
           state: "open",
           printHeight: 0.032,
+          title: "1 · O1 prints",
         },
         {
           step: 2,
@@ -122,6 +123,7 @@ describe("the steps in the chat", () => {
           objects: 1,
           state: "open",
           after: 1,
+          title: "2 · X1 cuts",
         },
       ],
       mat: "adhesive-12",
@@ -200,6 +202,11 @@ describe("the steps in the chat", () => {
     await call("set_step", { step: 1, state: "done" });
     const done = await call("set_step", { step: 2, state: "done" });
     assert.equal(done.next, null);
+    // All done, none is next; the mat chosen is listed.
+    await call("set_step", { mat: "electrostatic" });
+    const listed = await call("list_steps");
+    assert.equal(listed.next, null);
+    assert.equal(listed.mat, "electrostatic");
     // Open again, and the same state twice, which changes nothing.
     await call("set_step", { step: 2, state: "open" });
     const before = space.history.document;
@@ -331,6 +338,28 @@ describe("the steps in the chat", () => {
       async () => none.call("open_step_in_xtool", { step: 1 }),
       /Plate 1 names no machine, so step 1 goes to no device/,
     );
+    // set_step names a step of no device so.
+    const set = await none.call("set_step", { step: 1, state: "done" });
+    assert.deepEqual((set.steps as { device: unknown }[])[0]?.device, null);
+    // A machine of the user's own opens by its id.
+    const own = workspace(
+      applyAll(createDocument({ width: 400, height: 300, machine: "own-1" }), [
+        { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: rect("a", 10, 10, 20, 20),
+        },
+      ]).document,
+      { openStep: async () => ({ tab: "Own" }) },
+    );
+    assert.deepEqual(await own.call("open_step_in_xtool", { step: 1 }), {
+      opened: true,
+      step: 1,
+      device: "own-1",
+      tab: "Own",
+    });
   });
 
   it("refuses to open a plate of several devices whole", async () => {
@@ -475,5 +504,32 @@ describe("the offset between devices in the chat", () => {
     const alone = await laser.call("estimate_price");
     assert.equal(alone.devices, undefined);
     assert.equal(alone.inkEach, 0);
+    // A plate of no machine before a plate of the O1 prices a device of no name.
+    const mixed = workspace(
+      applyAll(createDocument({ width: 330, height: 420 }), [
+        { type: "set-plates", plates: 2, machines: ["", "o1"] },
+        { type: "update-layer", id: "layer-1", patch: { process: "cut" } },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: rect("a", 10, 10, 20, 20),
+        },
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 1,
+          object: {
+            ...rect("b", 330 + 20 + 30, 30, 40, 40, true),
+            process: "engrave-raster",
+          },
+        },
+      ]).document,
+    );
+    const both = await mixed.call("estimate_price");
+    assert.deepEqual(
+      (both.devices as { device: string }[]).map((each) => each.device),
+      ["", "O1"],
+    );
   });
 });
