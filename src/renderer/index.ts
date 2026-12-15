@@ -7388,6 +7388,8 @@ function showPendingChat() {
     return;
   }
   pendingChat = null;
+  // Words not drawn yet were of the chat shown before, as its growing row was.
+  undrawnWords = [];
   // The newest block first, the older ones as the chat is read further up.
   chatRows = new ChatRows(log.entries);
   undrawn = null;
