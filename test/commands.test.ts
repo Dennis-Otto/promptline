@@ -72,6 +72,7 @@ describe("the list of commands", () => {
       "test-grid",
       "kerf-test",
       "registration",
+      "align-marks",
     ]);
     assert.deepEqual(addCommands("insert"), ["icon", "template", "import"]);
     assert.equal(

@@ -12,6 +12,7 @@ import {
   stepPairs,
   stepsDeviceText,
 } from "../src/renderer/step-bar.ts";
+import { marksEdit } from "../src/shared/document/align-marks.ts";
 import {
   createDocument,
   type Document,
@@ -246,6 +247,36 @@ describe("the bar of the steps", () => {
       /data-step-open="0:none" title="In xTool Studio öffnen: nur der Job des kein Gerät">1 · kein Gerät schneiden/,
     );
     assert.match(mixedHtml, /Als Nächstes: kein Gerät/);
+  });
+
+  it("lays the cut of a print with alignment marks onto it from the step of the X1 or the C1, and says what came of it", () => {
+    const plain = printThenCut();
+    // Without marks, the steps align nothing.
+    assert.doesNotMatch(stepBarHtml(plain, {}, "en"), /data-step-align/);
+    const placed = marksEdit(plain, 0) as { operations: Operation[] };
+    const marked = applyAll(plain, placed.operations).document;
+    const html = stepBarHtml(marked, {}, "en");
+    // Only the cut of the X1 after the print, not the print.
+    assert.match(
+      html,
+      /<button type="button" class="device-step-align" data-step-align="0:x1" title="Find the three marks that the O1 printed where the print lies in the X1, and lay the cut lines onto it"><svg[\s\S]*?Align to marks<\/button>/,
+    );
+    assert.doesNotMatch(html, /data-step-align="0:o1"/);
+    assert.doesNotMatch(html, /device-step-said/);
+    assert.match(
+      stepBarHtml(marked, {}, "de", {
+        message: "Die Schnittlinien liegen auf dem Druck.",
+        failed: false,
+      }),
+      /<span class="device-step-said" role="status">Die Schnittlinien liegen auf dem Druck\.<\/span>$/,
+    );
+    assert.match(
+      stepBarHtml(marked, {}, "en", {
+        message: "Nothing moved.",
+        failed: true,
+      }),
+      /<span class="device-step-said refusal" role="status">Nothing moved\.<\/span>$/,
+    );
   });
 });
 

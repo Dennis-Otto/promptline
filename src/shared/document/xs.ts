@@ -6,6 +6,7 @@
  * what is here is what xTool Studio writes and opened in a test.
  */
 import { strToU8, zipSync } from "fflate";
+import { printedAlready } from "./align-marks.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { c1ExportType, c1ExportValues } from "./c1-tools.ts";
 import { polylines } from "./dxf.ts";
@@ -546,6 +547,28 @@ function display(
 }
 
 /**
+ * The objects that a job of the X1 or the C1 leaves out, as the O1 printed them before
+ * it: alignment marks and the print that they frame, which the job shows where they lie
+ * but neither lasers nor prints again (align-marks.ts).
+ */
+function leftAsPrinted(
+  document: Document,
+  machine: XsMachine | undefined,
+): ReadonlySet<string> {
+  return machine?.machine === "x1" || machine?.machine === "c1"
+    ? printedAlready(document)
+    : new Set();
+}
+
+/** A display left as printed, without the processing that would make it again. */
+function printedBefore(
+  made: Record<string, unknown> | null,
+  printed: boolean,
+): Record<string, unknown> | null {
+  return made && printed ? { ...made, customData: {} } : made;
+}
+
+/**
  * The document as a project of xTool Studio, zipped, with the names of the objects
  * that it left out, such as pictures; `id` gives each id it needs, `now` the time, and
  * `modules` the module of the X1 for each kind of work where a layer names none.
@@ -597,6 +620,7 @@ export function documentXs(
   const source = c1 ? ironedDocument(document) : document;
   const resources: Record<string, Uint8Array> = {};
   const skipped: string[] = [];
+  const left = leftAsPrinted(document, machine);
   for (const layer of source.layers.filter((each) => each.visible)) {
     for (const objectId of layer.objects) {
       const drawn = source.objects[objectId] as DrawObject;
@@ -638,9 +662,11 @@ export function documentXs(
           modes.set(picture.display.id as string, picture.bitmapMode);
         }
       }
-      const made =
+      const made = printedBefore(
         picture?.display ??
-        display(object, process, displays.length + 1, id(), processing);
+          display(object, process, displays.length + 1, id(), processing),
+        left.has(objectId),
+      );
       if (made) {
         displays.push(made);
         if (layer.laser) {
@@ -654,7 +680,11 @@ export function documentXs(
         }
         // What a machine doesn't do, such as a cut on the O1, which prints only, stays
         // out of the job, as nothing processes it.
-        if (process === "none" || (machine?.data && !processing[process])) {
+        if (
+          process === "none" ||
+          (machine?.data && !processing[process]) ||
+          left.has(objectId)
+        ) {
           ignored.push(made.id as string);
         }
         if (

@@ -59,6 +59,8 @@ export const MENU_COMMANDS = [
   "kerf-test",
   "save-cell-preset",
   "registration",
+  "align-marks",
+  "remove-align-marks",
   "qr-code",
   "barcode",
   "stamp",

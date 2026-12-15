@@ -4,7 +4,7 @@
  * detail photo of the X1 shows itself the same way as it grows.
  */
 import { type BedPhoto, photographedBed } from "./document/bed.ts";
-import type { Document } from "./document/model.ts";
+import type { Document, DrawObject } from "./document/model.ts";
 
 export type NestLook =
   /** A size of the drawings of SVG files, and whether nesting fits them all at it. */
@@ -85,7 +85,75 @@ export type NestLook =
       readonly done: number;
       readonly of: number;
       readonly window?: boolean;
+    }
+  /**
+   * Alignment marks looked for (align-to-marks.ts): the stage, a photo or scan of the
+   * bed, the search, or the close camera at the how-manyth mark of how many; the drawing
+   * with a ring around each mark found so far.
+   */
+  | {
+      readonly kind: "marks";
+      readonly document: Document;
+      readonly stage: "photo" | "finding" | "close";
+      readonly done: number;
+      readonly of: number;
+      readonly window?: boolean;
     };
+
+/** The layer of the look that rings the marks found, above the drawing. */
+export const MARKS_LOOK_LAYER = "marks-look";
+
+/**
+ * The look of marks looked for: the drawing with a red ring around each mark found so
+ * far, in mm on the canvas, on a layer of its own that neither prints nor cuts.
+ */
+export function marksLook(
+  document: Document,
+  found: readonly (readonly [number, number])[],
+  stage: "photo" | "finding" | "close",
+  done: number,
+  of: number,
+  window = false,
+): NestLook {
+  const rings = found.map(
+    (at, index): DrawObject => ({
+      id: `${MARKS_LOOK_LAYER}-${index}`,
+      kind: "ellipse",
+      name: "",
+      transform: [1, 0, 0, 1, at[0], at[1]],
+      style: { fill: null, stroke: "#e5484d", strokeWidth: 0.6 },
+      process: null,
+      helper: true,
+      radiusX: 7,
+      radiusY: 7,
+    }),
+  );
+  return {
+    kind: "marks",
+    document: {
+      ...document,
+      layers: [
+        ...document.layers,
+        {
+          id: MARKS_LOOK_LAYER,
+          name: "",
+          visible: true,
+          locked: true,
+          process: "none",
+          objects: rings.map(({ id }) => id),
+        },
+      ],
+      objects: {
+        ...document.objects,
+        ...Object.fromEntries(rings.map((ring) => [ring.id, ring])),
+      },
+    },
+    stage,
+    done,
+    of,
+    ...(window ? { window } : {}),
+  };
+}
 
 /**
  * The look of a detail photo as it grows: the drawing with the detail photo so far as

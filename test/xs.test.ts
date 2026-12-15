@@ -16,12 +16,14 @@ import {
   openInXtool,
   xtoolProgram,
 } from "../src/main/xtool.ts";
+import { markGroups } from "../src/shared/document/align-marks.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, DEFAULT_STYLE } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { movedBy, plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
+import { stickerDocument } from "./marks-scene.ts";
 
 /** The files of a project of xTool Studio, each read as JSON but the format. */
 function unpack(bytes: Uint8Array): Record<string, unknown> {
@@ -795,6 +797,68 @@ describe("the button Open in xTool Studio", () => {
       path.join(folder, "Box.xs"),
       path.join(folder, "Box.xs"),
     ]);
+  });
+
+  it("adds the alignment marks to a print of the O1 that is cut after it, once, and says so", async () => {
+    const { fake, folder } = dialogs("Sticker");
+    Object.assign(fake as object, { folder: async () => folder });
+    const opened: string[] = [];
+    const history = new History(stickerDocument());
+    const project = opening(history, fake, opened);
+    assert.deepEqual(await project.openInXtool(), {
+      tab: "Sticker",
+      marks: { result: "placed", again: false },
+    });
+    assert.equal(history.steps.at(-1)?.label, "Place the alignment marks");
+    assert.equal(markGroups(history.document).length, 1);
+    // Where they belong already, they stay; a part alone gets none.
+    assert.deepEqual(await project.openInXtool(), { tab: "Sticker" });
+    assert.deepEqual(await project.openInXtool(undefined, ["contour"]), {
+      tab: "Sticker – Contour",
+    });
+    // The design moved: they go and new ones take their place.
+    const move = (x: number, y: number) =>
+      history.commit({
+        label: "Move",
+        author: { kind: "user" },
+        operations: [
+          {
+            type: "update-object",
+            id: "contour",
+            patch: { transform: [1, 0, 0, 1, x, y] },
+          },
+        ],
+      });
+    move(90, 78);
+    assert.deepEqual((await project.openInXtool())?.marks, {
+      result: "placed",
+      again: true,
+    });
+    // At the edge of the board: no room.
+    move(0, 1);
+    assert.deepEqual((await project.openInXtool())?.marks, {
+      result: "no-room",
+      by: 10,
+    });
+    // The files of every plate say the same.
+    await project.saveXtool();
+    assert.deepEqual(project.savedMarks, [{ result: "no-room", by: 10 }]);
+    move(98, 78);
+    await project.saveXtool();
+    assert.deepEqual(project.savedMarks, [{ result: "placed", again: true }]);
+    // The X1's plate gets none.
+    const x1 = new History(
+      applyAll(stickerDocument(), [
+        {
+          type: "set-artboard",
+          artboard: { width: 615, height: 320, machine: "x1" },
+        },
+      ]).document,
+    );
+    assert.equal(
+      (await opening(x1, dialogs("Cut").fake, []).openInXtool())?.marks,
+      undefined,
+    );
   });
 
   it("opens no file where the user doesn't save the project", async () => {
