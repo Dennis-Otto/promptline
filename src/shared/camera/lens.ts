@@ -332,13 +332,17 @@ export interface Rgba {
 export function turnedLeft(image: Rgba): Rgba {
   const { width, height, data } = image;
   const out = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const from = (y * width + x) * 4;
-      const to = ((width - 1 - x) * height + y) * 4;
-      for (let channel = 0; channel < 4; channel += 1) {
-        out[to + channel] = data[from + channel] as number;
-      }
+  // Each row of the pixels becomes a column of the turned ones, from its bottom up.
+  for (let y = 0, from = 0; y < height; y += 1) {
+    for (
+      let to = ((width - 1) * height + y) * 4;
+      to >= 0;
+      to -= height * 4, from += 4
+    ) {
+      out[to] = data[from] as number;
+      out[to + 1] = data[from + 1] as number;
+      out[to + 2] = data[from + 2] as number;
+      out[to + 3] = data[from + 3] as number;
     }
   }
   return { data: out, width: height, height: width };
@@ -383,47 +387,69 @@ export function straightened(photo: Rgba, camera: Camera, view: View): Rgba {
   }
   const out = new Uint8ClampedArray(width * height * 4);
   const { data } = photo;
-  const last = { x: photo.width - 1, y: photo.height - 1 };
-  for (let y = 0; y < height; y += 1) {
+  const [lastX, lastY] = [photo.width - 1, photo.height - 1];
+  const rowBytes = photo.width * 4;
+  // The point of the grid before each column, by its place among the numbers of a
+  // row of the grid, and how far past it, as a part of a step: the same in every row.
+  const before = new Int32Array(width);
+  const parts = new Float64Array(width);
+  for (let x = 0; x < width; x += 1) {
+    const column = Math.floor(x / STEP);
+    before[x] = column * 2;
+    parts[x] = (x - column * STEP) / STEP;
+  }
+  for (let y = 0, to = 0; y < height; y += 1) {
     const row = Math.floor(y / STEP);
     const fy = (y - row * STEP) / STEP;
-    for (let x = 0; x < width; x += 1) {
-      const column = Math.floor(x / STEP);
-      const fx = (x - column * STEP) / STEP;
-      const at = (row * columns + column) * 2;
+    const gridRow = row * columns * 2;
+    for (let x = 0; x < width; x += 1, to += 4) {
+      const fx = parts[x] as number;
+      const at = gridRow + (before[x] as number);
       const below = at + columns * 2;
-      const mix = (offset: number) =>
+      // Between the four points of the grid around the pixel, as near as they are.
+      const u =
         (1 - fy) *
-          ((1 - fx) * (grid[at + offset] as number) +
-            fx * (grid[at + 2 + offset] as number)) +
+          ((1 - fx) * (grid[at] as number) + fx * (grid[at + 2] as number)) +
         fy *
-          ((1 - fx) * (grid[below + offset] as number) +
-            fx * (grid[below + 2 + offset] as number));
-      const u = mix(0);
-      const v = mix(1);
-      const to = (y * width + x) * 4;
-      if (!(u >= 0 && v >= 0 && u <= last.x && v <= last.y)) {
+          ((1 - fx) * (grid[below] as number) +
+            fx * (grid[below + 2] as number));
+      const v =
+        (1 - fy) *
+          ((1 - fx) * (grid[at + 1] as number) +
+            fx * (grid[at + 3] as number)) +
+        fy *
+          ((1 - fx) * (grid[below + 1] as number) +
+            fx * (grid[below + 3] as number));
+      // Within the photo: both from 0 to its last pixel, NaN nowhere.
+      if (!(Math.min(u, v) >= 0 && Math.max(u - lastX, v - lastY) <= 0)) {
         continue;
       }
       out[to + 3] = 255;
-      const [u0, v0] = [
-        Math.min(Math.floor(u), last.x - 1),
-        Math.min(Math.floor(v), last.y - 1),
-      ];
-      const [su, sv] = [u - u0, v - v0];
-      const p00 = (v0 * photo.width + u0) * 4;
-      const p01 = p00 + 4;
-      const p10 = p00 + photo.width * 4;
-      const p11 = p10 + 4;
-      for (let channel = 0; channel < 3; channel += 1) {
-        out[to + channel] =
-          (1 - sv) *
-            ((1 - su) * (data[p00 + channel] as number) +
-              su * (data[p01 + channel] as number)) +
-          sv *
-            ((1 - su) * (data[p10 + channel] as number) +
-              su * (data[p11 + channel] as number));
-      }
+      const u0 = Math.min(Math.floor(u), lastX - 1);
+      const v0 = Math.min(Math.floor(v), lastY - 1);
+      const su = u - u0;
+      const sv = v - v0;
+      const p00 = v0 * rowBytes + u0 * 4;
+      const p10 = p00 + rowBytes;
+      out[to] =
+        (1 - sv) *
+          ((1 - su) * (data[p00] as number) + su * (data[p00 + 4] as number)) +
+        sv *
+          ((1 - su) * (data[p10] as number) + su * (data[p10 + 4] as number));
+      out[to + 1] =
+        (1 - sv) *
+          ((1 - su) * (data[p00 + 1] as number) +
+            su * (data[p00 + 5] as number)) +
+        sv *
+          ((1 - su) * (data[p10 + 1] as number) +
+            su * (data[p10 + 5] as number));
+      out[to + 2] =
+        (1 - sv) *
+          ((1 - su) * (data[p00 + 2] as number) +
+            su * (data[p00 + 6] as number)) +
+        sv *
+          ((1 - su) * (data[p10 + 2] as number) +
+            su * (data[p10 + 6] as number));
     }
   }
   return { data: out, width, height };

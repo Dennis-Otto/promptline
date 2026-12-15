@@ -46,22 +46,30 @@ export function coloursOf(
   const step = scale / to;
   const sums = new Float32Array(width * height * 3);
   const counts = new Uint32Array(width * height);
-  for (let y = 0; y < photo.height; y += 1) {
-    const row = Math.min(height - 1, Math.floor(y / step));
-    for (let x = 0; x < photo.width; x += 1) {
-      const to = row * width + Math.min(width - 1, Math.floor(x / step));
-      const at = (y * photo.width + x) * 4;
-      for (let channel = 0; channel < 3; channel += 1) {
-        sums[to * 3 + channel] =
-          (sums[to * 3 + channel] as number) +
-          (photo.data[at + channel] as number);
-      }
+  // The column of the grid that each column of the photo falls in.
+  const columns = new Int32Array(photo.width);
+  for (let x = 0; x < photo.width; x += 1) {
+    columns[x] = Math.min(width - 1, Math.floor(x / step));
+  }
+  const { data } = photo;
+  for (let y = 0, at = 0; y < photo.height; y += 1) {
+    const row = Math.min(height - 1, Math.floor(y / step)) * width;
+    for (let x = 0; x < photo.width; x += 1, at += 4) {
+      const to = row + (columns[x] as number);
+      const into = to * 3;
+      sums[into] = (sums[into] as number) + (data[at] as number);
+      sums[into + 1] = (sums[into + 1] as number) + (data[at + 1] as number);
+      sums[into + 2] = (sums[into + 2] as number) + (data[at + 2] as number);
       counts[to] = (counts[to] as number) + 1;
     }
   }
-  return sums.map(
-    (sum, at) => sum / Math.max(1, counts[Math.floor(at / 3)] as number),
-  );
+  for (let to = 0, into = 0; to < counts.length; to += 1, into += 3) {
+    const many = Math.max(1, counts[to] as number);
+    sums[into] = (sums[into] as number) / many;
+    sums[into + 1] = (sums[into + 1] as number) / many;
+    sums[into + 2] = (sums[into + 2] as number) / many;
+  }
+  return sums;
 }
 
 /** The middle of numbers. */
@@ -107,16 +115,17 @@ export interface SheetLook {
 function onSheets(photo: Rgba, scale: number, sheet: Mask): Rgba {
   const data = Uint8ClampedArray.from(photo.data);
   const step = scale / MATERIAL_SCALE;
-  for (let y = 0; y < photo.height; y += 1) {
-    const row = Math.min(sheet.height - 1, Math.floor(y / step));
-    for (let x = 0; x < photo.width; x += 1) {
-      if (
-        !sheet.cells[
-          row * sheet.width + Math.min(sheet.width - 1, Math.floor(x / step))
-        ]
-      ) {
-        data[(y * photo.width + x) * 4 + 3] = 0;
-      }
+  const columns = new Int32Array(photo.width);
+  for (let x = 0; x < photo.width; x += 1) {
+    columns[x] = Math.min(sheet.width - 1, Math.floor(x / step));
+  }
+  for (let y = 0, at = 3; y < photo.height; y += 1) {
+    const row = Math.min(sheet.height - 1, Math.floor(y / step)) * sheet.width;
+    for (let x = 0; x < photo.width; x += 1, at += 4) {
+      // Clear off the sheets, as it was on them.
+      data[at] =
+        (data[at] as number) *
+        (1 - Number(!sheet.cells[row + (columns[x] as number)]));
     }
   }
   return { data, width: photo.width, height: photo.height };

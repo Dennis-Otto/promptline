@@ -161,8 +161,10 @@ export function cellsOf(
   // The grey of each pixel, and how the rows and columns near the board's grey lie.
   const grey = new Float32Array(count);
   const bins = 2 * BOARD_NEAR + 1;
-  const rowCounts = new Uint32Array(height * bins);
-  const columnCounts = new Uint32Array(width * bins);
+  // Each with one more count at its end, which takes those of the pixels far from the
+  // board's grey and is read by none.
+  const rowCounts = new Uint32Array(height * bins + 1);
+  const columnCounts = new Uint32Array(width * bins + 1);
   for (let y = 0, at = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1, at += 1) {
       const from = at * 4;
@@ -173,11 +175,11 @@ export function cellsOf(
         3;
       grey[at] = value;
       const bin = Math.round(value - board) + BOARD_NEAR;
-      if (bin >= 0 && bin < bins) {
-        rowCounts[y * bins + bin] = (rowCounts[y * bins + bin] as number) + 1;
-        columnCounts[x * bins + bin] =
-          (columnCounts[x * bins + bin] as number) + 1;
-      }
+      const near = Number(bin >= 0) * Number(bin < bins);
+      const toRow = near * (y * bins + bin) + (1 - near) * height * bins;
+      const toColumn = near * (x * bins + bin) + (1 - near) * width * bins;
+      rowCounts[toRow] = (rowCounts[toRow] as number) + 1;
+      columnCounts[toColumn] = (columnCounts[toColumn] as number) + 1;
     }
   }
   const rows = new Float32Array(height);
@@ -214,16 +216,22 @@ export function cellsOf(
   const pixels = new Uint32Array(cellCount);
   const steepCounts = new Uint32Array(4001);
   let steepTotal = 0;
+  // The column of the cells of each column of pixels.
+  const cellOf = new Int32Array(width);
+  for (let x = 0; x < width; x += 1) {
+    cellOf[x] = Math.floor(x / step);
+  }
   // The rows of the 3 × 3 means as they come: across sums of three rows, and three smoothed rows.
   const sumsAcross = [0, 1, 2].map(() => new Float32Array(width));
   const smooth = [0, 1, 2].map(() => new Float32Array(width));
+  // The pixel before the first and the one after the last are the pixel itself.
   const rowAcross = (y: number, into: Float32Array) => {
     const row = Math.min(height - 1, Math.max(0, y)) * width;
-    for (let x = 0; x < width; x += 1) {
+    for (let x = 0, at = row; x < width; x += 1, at += 1) {
       into[x] =
-        (grey[row + (x > 0 ? x - 1 : x)] as number) +
-        (grey[row + x] as number) +
-        (grey[row + (x < width - 1 ? x + 1 : x)] as number);
+        (grey[at - Number(x > 0)] as number) +
+        (grey[at] as number) +
+        (grey[at + Number(x < width - 1)] as number);
     }
   };
   const rowSmooth = (y: number, into: Float32Array) => {
@@ -258,7 +266,7 @@ export function cellsOf(
     const row = rows[y] as number;
     const sampled = y % 4 === 1;
     for (let x = 0, at = y * width; x < width; x += 1, at += 1) {
-      const cell = cellRow + Math.floor(x / step);
+      const cell = cellRow + (cellOf[x] as number);
       const from = at * 4;
       sums[cell * 3] = (sums[cell * 3] as number) + (data[from] as number);
       sums[cell * 3 + 1] =
@@ -267,9 +275,7 @@ export function cellsOf(
         (sums[cell * 3 + 2] as number) + (data[from + 2] as number);
       offsets[cell] = (offsets[cell] as number) + row + (columns[x] as number);
       pixels[cell] = (pixels[cell] as number) + 1;
-      if (data[from + 3] === 0) {
-        clear[cell] = (clear[cell] as number) + 1;
-      }
+      clear[cell] = (clear[cell] as number) + Number(data[from + 3] === 0);
       const value = here[x] as number;
       if (value < (low[cell] as number)) {
         low[cell] = value;
@@ -280,8 +286,8 @@ export function cellsOf(
       textures[cell] =
         (textures[cell] as number) + Math.abs((grey[at] as number) - value);
       const gx =
-        (here[x < width - 1 ? x + 1 : x] as number) -
-        (here[x > 0 ? x - 1 : x] as number);
+        (here[x + Number(x < width - 1)] as number) -
+        (here[x - Number(x > 0)] as number);
       const gy = (below[x] as number) - (above[x] as number);
       const squared = gx * gx + gy * gy;
       if (squared > (edges[cell] as number)) {
@@ -518,43 +524,51 @@ export function regionsOf(
 ): { readonly labels: Int32Array; readonly count: number } {
   const labels = new Int32Array(blocked.length).fill(-1);
   const stack = new Int32Array(blocked.length);
+  // 1 where a cell is still to be given a region: not blocked and not given one yet.
+  const open = new Uint8Array(blocked.length);
+  for (let at = 0; at < blocked.length; at += 1) {
+    open[at] = Number(!blocked[at]);
+  }
   let count = 0;
   for (let start = 0; start < blocked.length; start += 1) {
-    if (blocked[start] || (labels[start] as number) >= 0) {
+    if (!open[start]) {
       continue;
     }
-    let top = 0;
     labels[start] = count;
-    stack[top] = start;
-    top += 1;
+    open[start] = 0;
+    stack[0] = start;
+    let top = 1;
     while (top > 0) {
       top -= 1;
       const at = stack[top] as number;
       const x = at % width;
-      for (let side = 0; side < 4; side += 1) {
-        const there =
-          side === 0
-            ? x > 0
-              ? at - 1
-              : -1
-            : side === 1
-              ? x < width - 1
-                ? at + 1
-                : -1
-              : side === 2
-                ? at - width
-                : at + width;
-        if (
-          there >= 0 &&
-          there < blocked.length &&
-          !blocked[there] &&
-          (labels[there] as number) < 0
-        ) {
-          labels[there] = count;
-          stack[top] = there;
-          top += 1;
-        }
-      }
+      // The cells left, right, above and below go onto the stack in turn, each where it
+      // is open, with the region's number; one beyond the rows and columns is the cell
+      // itself, which is no longer open.
+      const left = at - Number(x > 0);
+      const takeLeft = open[left] as number;
+      labels[left] = (labels[left] as number) + takeLeft * (count + 1);
+      stack[top] = left;
+      top += takeLeft;
+      open[left] = 0;
+      const right = at + Number(x < width - 1);
+      const takeRight = open[right] as number;
+      labels[right] = (labels[right] as number) + takeRight * (count + 1);
+      stack[top] = right;
+      top += takeRight;
+      open[right] = 0;
+      const above = at - width * Number(at >= width);
+      const takeAbove = open[above] as number;
+      labels[above] = (labels[above] as number) + takeAbove * (count + 1);
+      stack[top] = above;
+      top += takeAbove;
+      open[above] = 0;
+      const below = at + width * Number(at + width < blocked.length);
+      const takeBelow = open[below] as number;
+      labels[below] = (labels[below] as number) + takeBelow * (count + 1);
+      stack[top] = below;
+      top += takeBelow;
+      open[below] = 0;
     }
     count += 1;
   }
@@ -579,32 +593,26 @@ export function edgesShared(
     }
   }
   const meets = new Set<string>();
+  // The cells left, right, above and below of each in turn; one beyond the rows and
+  // columns is the cell itself, which is its own.
+  const sides = new Int32Array(4);
   for (let head = 0; head < end; head += 1) {
     const at = queue[head] as number;
     const own = owner[at] as number;
     const x = at % width;
+    sides[0] = at - Number(x > 0);
+    sides[1] = at + Number(x < width - 1);
+    sides[2] = at - width * Number(at >= width);
+    sides[3] = at + width * Number(at + width < labels.length);
     for (let side = 0; side < 4; side += 1) {
-      const there =
-        side === 0
-          ? x > 0
-            ? at - 1
-            : -1
-          : side === 1
-            ? x < width - 1
-              ? at + 1
-              : -1
-            : side === 2
-              ? at - width
-              : at + width;
-      if (there < 0 || there >= labels.length) {
-        continue;
-      }
+      const there = sides[side] as number;
       const other = owner[there] as number;
-      if (other < 0) {
-        owner[there] = own;
-        queue[end] = there;
-        end += 1;
-      } else if (other !== own) {
+      // Given to the region where it is given to none yet, and queued.
+      const free = Number(other < 0);
+      owner[there] = other + free * (own - other);
+      queue[end] = there;
+      end += free;
+      if (other !== own && other >= 0) {
         meets.add(own < other ? `${own} ${other}` : `${other} ${own}`);
       }
     }

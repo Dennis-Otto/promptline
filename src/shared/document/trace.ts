@@ -50,43 +50,66 @@ export function loopsOf(
   width: number,
   height: number,
 ): Point[][] {
-  const filled = (x: number, y: number) =>
-    x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] === 1;
-  // Each edge from a corner to the next, the shape on its right.
-  const next = new Map<string, Point[]>();
-  const add = (from: Point, to: Point) => {
-    const key = `${from[0]},${from[1]}`;
-    next.set(key, [...(next.get(key) ?? []), to]);
+  // The mask with a border of a pixel all round, which nothing fills: 1 where filled.
+  const across = width + 2;
+  const filled = new Uint8Array(across * (height + 2));
+  for (let y = 0; y < height; y += 1) {
+    for (
+      let from = y * width, at = (y + 1) * across + 1, end = from + width;
+      from < end;
+      from += 1, at += 1
+    ) {
+      filled[at] = Number(mask[from] === 1);
+    }
+  }
+  // Each edge from a corner to the next, the shape on its right, the corners by
+  // their number, x + y * (width + 1); the corners in the order that their first
+  // edge comes, and each corner's edges in the order that they come.
+  const corners = width + 1;
+  const next = new Map<number, number[]>();
+  const add = (from: number, to: number) => {
+    const ends = next.get(from);
+    if (ends) {
+      ends.push(to);
+    } else {
+      next.set(from, [to]);
+    }
   };
   for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      if (!filled(x, y)) {
+    for (
+      let x = 0, at = (y + 1) * across + 1, corner = y * corners;
+      x < width;
+      x += 1, at += 1, corner += 1
+    ) {
+      if (!filled[at]) {
         continue;
       }
-      if (!filled(x, y - 1)) {
-        add([x, y], [x + 1, y]);
+      if (!filled[at - across]) {
+        add(corner, corner + 1);
       }
-      if (!filled(x + 1, y)) {
-        add([x + 1, y], [x + 1, y + 1]);
+      if (!filled[at + 1]) {
+        add(corner + 1, corner + 1 + corners);
       }
-      if (!filled(x, y + 1)) {
-        add([x + 1, y + 1], [x, y + 1]);
+      if (!filled[at + across]) {
+        add(corner + 1 + corners, corner + corners);
       }
-      if (!filled(x - 1, y)) {
-        add([x, y + 1], [x, y]);
+      if (!filled[at - 1]) {
+        add(corner + corners, corner);
       }
     }
   }
+  const pointOf = (corner: number): Point => [
+    corner % corners,
+    Math.floor(corner / corners),
+  ];
   const loops: Point[][] = [];
-  for (const [key, ends] of next) {
+  for (const [start, ends] of next) {
     while (ends.length > 0) {
-      const start = key.split(",").map(Number) as [number, number];
-      const loop: Point[] = [start];
-      let at: Point = ends.shift() as Point;
-      while (at[0] !== start[0] || at[1] !== start[1]) {
-        loop.push(at);
-        const onward = next.get(`${at[0]},${at[1]}`) as Point[];
-        at = onward.shift() as Point;
+      const loop: Point[] = [pointOf(start)];
+      let at = ends.shift() as number;
+      while (at !== start) {
+        loop.push(pointOf(at));
+        at = (next.get(at) as number[]).shift() as number;
       }
       loops.push(loop);
     }

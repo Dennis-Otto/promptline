@@ -104,22 +104,25 @@ export function greyOf(
   const grey = new Float32Array(width * height);
   const counts = new Uint16Array(width * height);
   const seen = new Uint8Array(width * height).fill(1);
-  for (let y = 0; y < photo.height; y += 1) {
-    const row = Math.min(height - 1, Math.floor(y / step));
-    for (let x = 0; x < photo.width; x += 1) {
-      const column = Math.min(width - 1, Math.floor(x / step));
-      const at = (y * photo.width + x) * 4;
-      const to = row * width + column;
+  // The column of the grey that each column of the photo falls in.
+  const columns = new Int32Array(photo.width);
+  for (let x = 0; x < photo.width; x += 1) {
+    columns[x] = Math.min(width - 1, Math.floor(x / step));
+  }
+  const { data } = photo;
+  for (let y = 0, at = 0; y < photo.height; y += 1) {
+    const row = Math.min(height - 1, Math.floor(y / step)) * width;
+    for (let x = 0; x < photo.width; x += 1, at += 4) {
+      const to = row + (columns[x] as number);
       grey[to] =
         (grey[to] as number) +
-        ((photo.data[at] as number) +
-          (photo.data[at + 1] as number) +
-          (photo.data[at + 2] as number)) /
+        ((data[at] as number) +
+          (data[at + 1] as number) +
+          (data[at + 2] as number)) /
           3;
       counts[to] = (counts[to] as number) + 1;
-      if (photo.data[at + 3] === 0) {
-        seen[to] = 0;
-      }
+      // Not seen once a pixel in it is clear.
+      seen[to] = (seen[to] as number) * Number(data[at + 3] !== 0);
     }
   }
   for (let at = 0; at < grey.length; at += 1) {
@@ -151,26 +154,29 @@ export function spreadOf(
     }
   }
   const spread = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const [top, bottom] = [
-      Math.max(0, y - reach),
-      Math.min(height, y + reach + 1),
-    ];
-    for (let x = 0; x < width; x += 1) {
-      const [left, right] = [
-        Math.max(0, x - reach),
-        Math.min(width, x + reach + 1),
-      ];
-      const box = (table: Float64Array) =>
-        (table[bottom * stride + right] as number) -
-        (table[top * stride + right] as number) -
-        (table[bottom * stride + left] as number) +
-        (table[top * stride + left] as number);
-      const count = (bottom - top) * (right - left);
-      const mean = box(sums) / count;
-      spread[y * width + x] = Math.sqrt(
-        Math.max(0, box(squares) / count - mean * mean),
-      );
+  for (let y = 0, at = 0; y < height; y += 1) {
+    const top = Math.max(0, y - reach) * stride;
+    const bottom = Math.min(height, y + reach + 1) * stride;
+    const rows = (bottom - top) / stride;
+    for (let x = 0; x < width; x += 1, at += 1) {
+      const left = Math.max(0, x - reach);
+      const right = Math.min(width, x + reach + 1);
+      const count = rows * (right - left);
+      // The sums of the window from the tables: the corner below right, less those
+      // above and left of it, and the one above left added back.
+      const mean =
+        ((sums[bottom + right] as number) -
+          (sums[top + right] as number) -
+          (sums[bottom + left] as number) +
+          (sums[top + left] as number)) /
+        count;
+      const meanSquare =
+        ((squares[bottom + right] as number) -
+          (squares[top + right] as number) -
+          (squares[bottom + left] as number) +
+          (squares[top + left] as number)) /
+        count;
+      spread[at] = Math.sqrt(Math.max(0, meanSquare - mean * mean));
     }
   }
   return spread;
@@ -185,58 +191,63 @@ export function spreadOf(
 export function insideDistance(mask: Mask): Float32Array {
   const { cells, width, height } = mask;
   const far = 1e9;
-  const distance = new Float32Array(width * height);
-  // Down and to the right, from the neighbours before; beyond the border, none is
-  // nearer than far, as the mask goes on there.
+  // The distances with a border of a pixel all round, infinitely far, which no
+  // pixel's distance takes: beyond the border, none is nearer than far, as the mask
+  // goes on there. A pixel outside the mask stays at 0.
+  const across = width + 2;
+  const distance = new Float32Array(across * (height + 2)).fill(
+    Number.POSITIVE_INFINITY,
+  );
+  // Down and to the right, from the neighbours before.
   for (let y = 0; y < height; y += 1) {
-    for (let x = 0, at = y * width; x < width; x += 1, at += 1) {
-      if (!cells[at]) {
+    for (
+      let x = 0, from = y * width, at = (y + 1) * across + 1;
+      x < width;
+      x += 1, from += 1, at += 1
+    ) {
+      if (!cells[from]) {
+        distance[at] = 0;
         continue;
       }
-      let best = far;
-      if (x > 0) {
-        best = Math.min(best, (distance[at - 1] as number) + 2);
-      }
-      if (y > 0) {
-        const above = at - width;
-        best = Math.min(best, (distance[above] as number) + 2);
-        if (x > 0) {
-          best = Math.min(best, (distance[above - 1] as number) + 3);
-        }
-        if (x < width - 1) {
-          best = Math.min(best, (distance[above + 1] as number) + 3);
-        }
-      }
-      distance[at] = best;
+      const above = at - across;
+      distance[at] = Math.min(
+        far,
+        (distance[at - 1] as number) + 2,
+        (distance[above] as number) + 2,
+        (distance[above - 1] as number) + 3,
+        (distance[above + 1] as number) + 3,
+      );
     }
   }
-  // Up and to the left, from the neighbours after.
+  // Up and to the left, from the neighbours after: a pixel inside the mask lies 2 or
+  // more from the outside, which is 0.
   for (let y = height - 1; y >= 0; y -= 1) {
-    for (let x = width - 1, at = y * width + x; x >= 0; x -= 1, at -= 1) {
-      if (!cells[at]) {
+    for (let at = (y + 1) * across + width; at > (y + 1) * across; at -= 1) {
+      const here = distance[at] as number;
+      if (here === 0) {
         continue;
       }
-      let best = distance[at] as number;
-      if (x < width - 1) {
-        best = Math.min(best, (distance[at + 1] as number) + 2);
-      }
-      if (y < height - 1) {
-        const below = at + width;
-        best = Math.min(best, (distance[below] as number) + 2);
-        if (x < width - 1) {
-          best = Math.min(best, (distance[below + 1] as number) + 3);
-        }
-        if (x > 0) {
-          best = Math.min(best, (distance[below - 1] as number) + 3);
-        }
-      }
-      distance[at] = best;
+      const below = at + across;
+      distance[at] = Math.min(
+        here,
+        (distance[at + 1] as number) + 2,
+        (distance[below] as number) + 2,
+        (distance[below + 1] as number) + 3,
+        (distance[below - 1] as number) + 3,
+      );
     }
   }
-  for (let index = 0; index < distance.length; index += 1) {
-    distance[index] = (distance[index] as number) / 2;
+  const inside = new Float32Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    for (
+      let index = y * width, at = (y + 1) * across + 1;
+      index < (y + 1) * width;
+      index += 1, at += 1
+    ) {
+      inside[index] = (distance[at] as number) / 2;
+    }
   }
-  return distance;
+  return inside;
 }
 
 /** The mask shrunk by a distance in pixels. */
@@ -244,7 +255,7 @@ export function shrunk(mask: Mask, by: number): Mask {
   const distance = insideDistance(mask);
   const cells = new Uint8Array(distance.length);
   for (let at = 0; at < cells.length; at += 1) {
-    cells[at] = (distance[at] as number) > by ? 1 : 0;
+    cells[at] = Number((distance[at] as number) > by);
   }
   return { ...mask, cells };
 }
@@ -293,7 +304,7 @@ export function grownMask(mask: Mask, by: number): Mask {
   const away = insideDistance({ ...mask, cells: outside });
   const cells = new Uint8Array(away.length);
   for (let at = 0; at < cells.length; at += 1) {
-    cells[at] = (away[at] as number) <= by ? 1 : 0;
+    cells[at] = Number((away[at] as number) <= by);
   }
   return { ...mask, cells };
 }
@@ -301,41 +312,46 @@ export function grownMask(mask: Mask, by: number): Mask {
 /** The pieces of a mask that touch along a side, each as the list of its pixels. */
 export function piecesOf(mask: Mask): number[][] {
   const { cells, width } = mask;
-  const seen = new Uint8Array(cells.length);
   // Each pixel goes onto the stack once, as it is seen when it does.
   const stack = new Int32Array(cells.length);
   const pieces: number[][] = [];
+  // 1 where a pixel may still be visited: in the mask and not seen yet.
+  const open = new Uint8Array(cells.length);
+  for (let at = 0; at < cells.length; at += 1) {
+    open[at] = Number(cells[at] !== 0);
+  }
   for (let start = 0; start < cells.length; start += 1) {
-    if (!cells[start] || seen[start]) {
+    if (!open[start]) {
       continue;
     }
     const piece: number[] = [];
-    let top = 0;
-    const visit = (next: number) => {
-      if (cells[next] && !seen[next]) {
-        seen[next] = 1;
-        stack[top] = next;
-        top += 1;
-      }
-    };
-    visit(start);
+    open[start] = 0;
+    stack[0] = start;
+    let top = 1;
     while (top > 0) {
       top -= 1;
       const at = stack[top] as number;
       piece.push(at);
       const x = at % width;
-      if (x > 0) {
-        visit(at - 1);
-      }
-      if (x < width - 1) {
-        visit(at + 1);
-      }
-      if (at >= width) {
-        visit(at - width);
-      }
-      if (at + width < cells.length) {
-        visit(at + width);
-      }
+      // The neighbours left, right, above and below go onto the stack in turn, each
+      // where it is open; one beyond the mask's rows and columns is the pixel itself,
+      // which is no longer open.
+      const left = at - Number(x > 0);
+      stack[top] = left;
+      top += open[left] as number;
+      open[left] = 0;
+      const right = at + Number(x < width - 1);
+      stack[top] = right;
+      top += open[right] as number;
+      open[right] = 0;
+      const above = at - width * Number(at >= width);
+      stack[top] = above;
+      top += open[above] as number;
+      open[above] = 0;
+      const below = at + width * Number(at + width < cells.length);
+      stack[top] = below;
+      top += open[below] as number;
+      open[below] = 0;
     }
     pieces.push(piece);
   }
@@ -345,15 +361,19 @@ export function piecesOf(mask: Mask): number[][] {
 /** The pixels outside a mask that no way along the sides of pixels links to the border: its holes. */
 export function holesOf(mask: Mask): Uint8Array {
   const { cells, width, height } = mask;
-  const outside = new Uint8Array(cells.length);
+  // 1 where a pixel lies outside the mask and no way from the border has reached it
+  // yet: once all ways have gone, the holes.
+  const open = new Uint8Array(cells.length);
+  for (let at = 0; at < cells.length; at += 1) {
+    open[at] = Number(cells[at] === 0);
+  }
   const stack = new Int32Array(cells.length);
   let top = 0;
+  // A pixel goes onto the stack where it is open, and is open no more.
   const reach = (at: number) => {
-    if (!cells[at] && !outside[at]) {
-      outside[at] = 1;
-      stack[top] = at;
-      top += 1;
-    }
+    stack[top] = at;
+    top += open[at] as number;
+    open[at] = 0;
   };
   for (let x = 0; x < width; x += 1) {
     reach(x);
@@ -367,24 +387,27 @@ export function holesOf(mask: Mask): Uint8Array {
     top -= 1;
     const at = stack[top] as number;
     const x = at % width;
-    if (x > 0) {
-      reach(at - 1);
-    }
-    if (x < width - 1) {
-      reach(at + 1);
-    }
-    if (at >= width) {
-      reach(at - width);
-    }
-    if (at + width < cells.length) {
-      reach(at + width);
-    }
+    // Left, right, above and below, as reach takes them, written out as the loop
+    // runs for every pixel; one beyond the mask's rows and columns is the pixel
+    // itself, which is open no more.
+    const left = at - Number(x > 0);
+    stack[top] = left;
+    top += open[left] as number;
+    open[left] = 0;
+    const right = at + Number(x < width - 1);
+    stack[top] = right;
+    top += open[right] as number;
+    open[right] = 0;
+    const above = at - width * Number(at >= width);
+    stack[top] = above;
+    top += open[above] as number;
+    open[above] = 0;
+    const below = at + width * Number(at + width < cells.length);
+    stack[top] = below;
+    top += open[below] as number;
+    open[below] = 0;
   }
-  const holes = new Uint8Array(cells.length);
-  for (let at = 0; at < holes.length; at += 1) {
-    holes[at] = cells[at] || outside[at] ? 0 : 1;
-  }
-  return holes;
+  return open;
 }
 
 /**
@@ -572,28 +595,33 @@ export function grownFrom(mask: Mask, seeds: Uint8Array): number[][] {
       end += 1;
     }
   });
-  const reach = (next: number, own: number) => {
-    if (cells[next] && (owner[next] as number) < 0) {
-      owner[next] = own;
-      queue[end] = next;
-      end += 1;
-    }
-  };
   for (let head = 0; head < end; head += 1) {
     const at = queue[head] as number;
-    const [own, x] = [owner[at] as number, at % width];
-    if (x > 0) {
-      reach(at - 1, own);
-    }
-    if (x < width - 1) {
-      reach(at + 1, own);
-    }
-    if (at >= width) {
-      reach(at - width, own);
-    }
-    if (at + width < cells.length) {
-      reach(at + width, own);
-    }
+    const own = owner[at] as number;
+    const x = at % width;
+    // Left, right, above and below in turn: each of the mask without a seed goes to
+    // this one's (-1 + 1 · (own + 1)) and onto the queue. One beyond the mask's rows
+    // and columns is the pixel itself, which has a seed.
+    const left = at - Number(x > 0);
+    const right = at + Number(x < width - 1);
+    const above = at - width * Number(at >= width);
+    const below = at + width * Number(at + width < cells.length);
+    let taken = Number(cells[left] !== 0) * Number((owner[left] as number) < 0);
+    queue[end] = left;
+    end += taken;
+    owner[left] = (owner[left] as number) + taken * (own + 1);
+    taken = Number(cells[right] !== 0) * Number((owner[right] as number) < 0);
+    queue[end] = right;
+    end += taken;
+    owner[right] = (owner[right] as number) + taken * (own + 1);
+    taken = Number(cells[above] !== 0) * Number((owner[above] as number) < 0);
+    queue[end] = above;
+    end += taken;
+    owner[above] = (owner[above] as number) + taken * (own + 1);
+    taken = Number(cells[below] !== 0) * Number((owner[below] as number) < 0);
+    queue[end] = below;
+    end += taken;
+    owner[below] = (owner[below] as number) + taken * (own + 1);
   }
   const pieces = patches.map((): number[] => []);
   for (let at = 0; at < owner.length; at += 1) {

@@ -239,16 +239,21 @@ function nearest(
 ): { readonly point: Point; readonly distance: number } {
   let best: Point = loop[0] as Point;
   let least = Number.POSITIVE_INFINITY;
-  for (let at = 0; at < loop.length; at += 1) {
-    const [x0, y0] = loop[at] as Point;
-    const [x1, y1] = loop[(at + 1) % loop.length] as Point;
-    const [dx, dy] = [x1 - x0, y1 - y0];
+  const count = loop.length;
+  for (let at = 0; at < count; at += 1) {
+    const from = loop[at] as Point;
+    const to = loop[(at + 1) % count] as Point;
+    const x0 = from[0];
+    const y0 = from[1];
+    const dx = to[0] - x0;
+    const dy = to[1] - y0;
     const length = dx * dx + dy * dy;
     const t =
       length > 0
         ? Math.max(0, Math.min(1, ((px - x0) * dx + (py - y0) * dy) / length))
         : 0;
-    const [x, y] = [x0 + t * dx, y0 + t * dy];
+    const x = x0 + t * dx;
+    const y = y0 + t * dy;
     const distance = Math.hypot(x - px, y - py);
     if (distance < least) {
       least = distance;
