@@ -249,7 +249,7 @@ describe("the menu of the +", () => {
     );
     assert.match(
       html,
-      /data-add="registration"><strong>Passermarken<\/strong><span>[^<]{20,}<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button><\/div><\/div>/,
+      /data-add="registration"><strong>Passermarken<\/strong><span>[^<]{20,}<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button><button type="button" role="menuitem" data-add="align-marks"><strong>Ausrichtmarken<\/strong><span>[^<]{20,}<\/span><svg class="lucide add-icon" [^>]*>.*?<\/svg><\/button><\/div><\/div>/,
     );
     // Each tile has its icon, and the line at the bottom says what one is for.
     assert.equal(

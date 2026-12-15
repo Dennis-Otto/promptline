@@ -8,6 +8,7 @@ import {
 } from "../src/renderer/page.ts";
 import { createDocument } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { MARKS_LOOK_LAYER, marksLook } from "../src/shared/nest-look.ts";
 
 const board = createDocument({ width: 100, height: 100 });
 
@@ -31,6 +32,24 @@ describe("what a nesting tries, in words", () => {
       nestLookText({ kind: "placing", document: board, size: 126.5 }, "en"),
       { title: "Finding the largest size", detail: "Nesting at 126.5 mm" },
     );
+  });
+
+  it("says how far aligning to marks came, and rings the marks found", () => {
+    const look = marksLook(board, [[10, 20]], "close", 1, 3, true);
+    assert.deepEqual(nestLookText(look, "de"), {
+      title: "An Marken ausrichten",
+      detail: "Marke 1 von 3 mit der Nahkamera",
+    });
+    assert.equal(look.kind === "marks" && look.window, true);
+    assert.equal(look.document.layers.at(-1)?.id, MARKS_LOOK_LAYER);
+    assert.equal(look.document.objects[`${MARKS_LOOK_LAYER}-0`]?.helper, true);
+    assert.deepEqual(
+      nestLookText(marksLook(board, [], "photo", 0, 0), "en").detail,
+      "Taking the photo of the bed or fetching the scan",
+    );
+    const finding = marksLook(board, [], "finding", 0, 0);
+    assert.equal("window" in finding, false);
+    assert.equal(nestLookText(finding, "en").detail, "Finding the marks");
   });
 
   it("counts the ways that a nesting tried, none before the first", () => {

@@ -174,9 +174,13 @@ describe("opening the steps in the app", () => {
     // Opened again, it stays opened, and the print opens on the O1.
     assert.ok(await openStep(host, "0:x1"));
     assert.deepEqual(commits.length, 1);
+    // The print of a plate whose cut the X1 makes after it gets its alignment marks
+    // first (docs/decisions/0504-alignment-marks-lay-the-cut-of-the-x1-or-the-c1-onto-the-print-of-the-o1.md).
     assert.deepEqual(await openStep(host, "0:o1"), {
       tab: "Box – 1 · O1 drucken",
+      marks: { result: "placed", again: false },
     });
+    assert.equal(history.steps.at(-2)?.label, "Place the alignment marks");
     assert.equal(deviceOf(opened.at(-1) as string), "DT002");
     // A step that the drawing doesn't have opens nothing, and marks nothing.
     assert.equal(await openStep(host, "3:c1"), null);
@@ -216,7 +220,10 @@ describe("opening the steps in the app", () => {
       await two.openStepInXtool("0:o1", {}, (step, document) =>
         stepTitle(text, step, document, false),
       ),
-      { tab: "Box – plate 1 of 2 – Lid – 1 · O1 drucken" },
+      {
+        tab: "Box – plate 1 of 2 – Lid – 1 · O1 drucken",
+        marks: { result: "placed", again: false },
+      },
     );
   });
 });

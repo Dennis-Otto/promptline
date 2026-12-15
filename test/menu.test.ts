@@ -285,6 +285,7 @@ describe("the menu of the + of the tools", () => {
       "Materialtest …",
       "Fugentest …",
       "Passermarken",
+      "Ausrichtmarken",
       "Icon …",
       "Meine Vorlagen …",
       "Bild importieren …",

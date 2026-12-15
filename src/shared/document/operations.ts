@@ -16,6 +16,7 @@ import { materialTestProblem } from "./material-test.ts";
 import { type Mechanism, mechanismProblem } from "./mechanism.ts";
 import {
   type Artboard,
+  alignMarksProblem,
   type CheckMarks,
   checkArtboard,
   checkLayer,
@@ -662,6 +663,7 @@ function applyWhole(
         inlay,
         mechanism,
         jig,
+        marks,
       } = operation.group;
       if (!id || typeof name !== "string" || !name.trim()) {
         throw new DocumentError("A group needs an id and a name.");
@@ -695,6 +697,12 @@ function applyWhole(
           `The material test of the group ${id} is wrong: ${testWrong}.`,
         );
       }
+      const marksWrong = marks === undefined ? null : alignMarksProblem(marks);
+      if (marksWrong) {
+        throw new DocumentError(
+          `The alignment marks of the group ${id} are wrong: ${marksWrong}.`,
+        );
+      }
       if (
         measures !== undefined &&
         !(
@@ -726,6 +734,7 @@ function applyWhole(
               ...(inlay === undefined ? {} : { inlay }),
               ...(mechanism === undefined ? {} : { mechanism }),
               ...(jig === undefined ? {} : { jig }),
+              ...(marks === undefined ? {} : { marks }),
             },
           },
         },

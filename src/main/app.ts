@@ -151,6 +151,7 @@ import {
   steerPrompt,
 } from "./agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
+import { alignMarksHandlers, marksNoteText } from "./align-to-marks.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -1752,10 +1753,17 @@ export function startApp(
         // A step whose material goes through a step before it that isn't done asks
         // first, as the X1 cuts out what the O1 printed only once it is printed.
         const question = waitQuestion(history.document, ask.key, text);
-        return (async () =>
-          question && !(await dialogs.stepFirst(question))
-            ? null
-            : openStep(stepHost(), ask.key as string))();
+        return (async () => {
+          if (question && !(await dialogs.stepFirst(question))) {
+            return null;
+          }
+          const went = await openStep(stepHost(), ask.key as string);
+          // The alignment marks that the O1's step got, which the chat of the window says.
+          if (went?.marks) {
+            chatNote(marksNoteText(went.marks, locale));
+          }
+          return went;
+        })();
       }
       if (
         ask.type === "offset-test" &&
@@ -2903,6 +2911,33 @@ export function startApp(
         text,
       );
     }
+    // The cut lines onto a print of the O1 by its marks, on the X1's photo or the C1's
+    // scan, as align_to_marks does for the chat.
+    if (laser || cutter) {
+      alignMarksHandlers(
+        ipcMain,
+        {
+          history,
+          commit: (label, operations) => {
+            const document = history.commit({
+              label,
+              author: { kind: "user" },
+              operations,
+            });
+            changed(document);
+            return document;
+          },
+          picture: (src) => cutter?.picture(src) ?? null,
+          laser,
+          cutter,
+          confirm: (move) => dialogs.measure(move),
+          look: showLook,
+          offsets: () => settings.deviceOffsets,
+        },
+        () => opened.plate,
+        () => locale,
+      );
+    }
     // The user's O1: found, paired by its button, the board in it, and the last scan
     // of its board that xTool Studio keeps.
     if (printer) {
@@ -3533,6 +3568,14 @@ export function startApp(
     tabs = tabbed;
     // The drawing that the app starts with, empty, in the tab that shows first.
     photoSeen.tab = tabbed.active;
+    // A note in the chat of the window, as a step of the window explains itself there.
+    const chatNote = (said: string) => {
+      const note = { type: "note" as const, text: said };
+      chatLog = logged(chatLog, note);
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", note);
+      }
+    };
     const runCommand = async (command: AppCommand): Promise<boolean> => {
       if (TAB_COMMANDS.includes(command as TabCommand)) {
         return tabbed.run(command as TabCommand);
@@ -3555,24 +3598,26 @@ export function startApp(
         const went = next
           ? await openStep(stepHost(), next.key)
           : await opened.openInXtool();
+        // The alignment marks that the O1's file got for the X1 or the C1, and why.
+        if (went?.marks) {
+          chatNote(marksNoteText(went.marks, locale));
+        }
         if (went?.earlier) {
-          const note = {
-            type: "note" as const,
-            text: text("xtool.newTab", {
+          chatNote(
+            text("xtool.newTab", {
               tab: went.tab,
               earlier: went.earlier,
             }),
-          };
-          chatLog = logged(chatLog, note);
-          for (const window of BrowserWindow.getAllWindows()) {
-            window.webContents.send("chat-event", note);
-          }
+          );
         }
         return went !== null;
       }
       if (command === "save-xtool") {
         // The folder of the files, shown where they went, as an order's.
         const files = await opened.saveXtool();
+        for (const marks of opened.savedMarks) {
+          chatNote(marksNoteText(marks, locale));
+        }
         if (files) {
           electron.shell.showItemInFolder(files[0] as string);
         }
