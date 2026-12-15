@@ -776,6 +776,13 @@ describe("the chat's tools for alignment marks", () => {
   it("says where marks can't go, and where the plate isn't the O1's", async () => {
     const x1 = await call(workspaceOf(markedOn()), "add_alignment_marks");
     assert.match(String(x1.hint), /not the O1's/);
+    const plain = applyAll(stickerDocument(), [
+      { type: "set-artboard", artboard: { width: 500, height: 500 } },
+    ]).document;
+    assert.match(
+      String((await call(workspaceOf(plain), "add_alignment_marks")).hint),
+      /not the O1's/,
+    );
     const sticker = stickerDocument();
     await assert.rejects(
       call(
@@ -835,6 +842,35 @@ describe("the chat's tools for alignment marks", () => {
     );
     await call(poplar, "align_to_marks");
     assert.equal(poplar.asked[0], "capture far 4 -");
+  });
+
+  it("says what open_in_xtool added, or why it added nothing", async () => {
+    const notes: unknown[] = [];
+    for (const marks of [
+      { result: "placed", again: false },
+      { result: "placed", again: true },
+      { result: "no-room", by: 4.5 },
+    ] as const) {
+      const workspace = {
+        ...workspaceOf(stickerDocument()),
+        openInXtool: async () => ({ tab: "Sticker", marks }),
+      };
+      notes.push((await call(workspace, "open_in_xtool")).marks);
+    }
+    assert.match(String(notes[0]), /^Alignment marks were added/);
+    assert.match(
+      String(notes[1]),
+      /^The alignment marks moved with the design/,
+    );
+    assert.match(String(notes[2]), /Move the design 4\.5 mm further in/);
+  });
+
+  it("finds no picture to align to without a C1 to read it", async () => {
+    const workspace = { ...workspaceOf(markedOn()), cutter: undefined };
+    await assert.rejects(
+      call(workspace, "align_to_marks"),
+      /No photo or scan of the X1 lies under plate 1: take one with capture_bed/,
+    );
   });
 
   it("refuses with the reason where nothing moved", async () => {

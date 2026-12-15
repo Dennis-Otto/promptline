@@ -44,12 +44,13 @@ import { ProviderKeys } from "../src/main/provider-keys.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
-import { markGroups } from "../src/shared/document/align-marks.ts";
+import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { newOwnMachine } from "../src/shared/document/machines.ts";
 import type { Document } from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
@@ -6500,6 +6501,80 @@ describe("Open in xTool Studio", () => {
 });
 
 describe("alignment marks in the app", () => {
+  it("finds no picture to align to without a C1 to read it", async () => {
+    const fake = fakeElectron(false);
+    const status = {
+      paired: false,
+      ip: null,
+      name: null,
+      serial: null,
+      busy: false,
+    };
+    const sticker = stickerDocument();
+    const placed = marksEdit(sticker, 0) as { operations: Operation[] };
+    const document = applyAll(sticker, [
+      ...placed.operations,
+      {
+        type: "set-artboard",
+        artboard: { width: 615, height: 320, machine: "x1" },
+      },
+      {
+        type: "set-bed",
+        bed: {
+          shown: true,
+          kept: false,
+          photo: {
+            src: "data:image/png;base64,ZmFy",
+            x: 0,
+            y: 0,
+            width: 300,
+            height: 200,
+            taken: "2026-12-15T09:00:00.000Z",
+            camera: "far",
+            thickness: 3,
+          },
+        },
+      },
+    ]).document;
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(document),
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      {
+        status: () => status,
+        discover: async () => [],
+        pair: async () => status,
+        forget: () => {},
+        capture: async () => {
+          throw new Error("unused");
+        },
+        alignCamera: async () => {
+          throw new Error("unused");
+        },
+        measureHeights: async () => [],
+        straightAgain: () => null,
+        captureMeasured: async () => {
+          throw new Error("unused");
+        },
+        captureMosaic: async () => {
+          throw new Error("unused");
+        },
+        cancelMosaic: () => {},
+      },
+    );
+    await fake.becomeReady();
+    const refused = (await fake.handlers.get("laser-align-marks")?.(
+      ...([{}, 3, []] as never[]),
+    )) as { ok: boolean; message: string };
+    assert.equal(refused.ok, false);
+    assert.match(refused.message, /No photo or scan of the xTool X1/);
+  });
+
   it("adds them to the O1's file, which the chat of the window says, and lays the cut onto the print on the C1's scan", async () => {
     const folder = mkdtempSync(path.join(tmpdir(), "promptline-marks-"));
     const fake = fakeElectron(false);
@@ -6571,6 +6646,21 @@ describe("alignment marks in the app", () => {
     // Saved for xTool Studio again, the marks stay: the chat hears nothing more.
     await call("project", "save-xtool");
     assert.equal(notes().length, 1);
+    // The design moved: the files move the marks with it, which the chat says.
+    call("edit", {
+      label: "Move",
+      operations: [
+        {
+          type: "update-object",
+          id: "contour",
+          patch: { transform: [1, 0, 0, 1, 90, 78] },
+        },
+      ],
+    });
+    await call("project", "save-xtool");
+    assert.match(notes().at(-1) as string, /moved with the design/);
+    call("undo");
+    call("undo");
     // On the C1: its scan of the print.
     call("edit", {
       label: "C1",
