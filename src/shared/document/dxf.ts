@@ -132,9 +132,10 @@ export function polylines(
 /**
  * How many outlines of path data polylines keeps, by their data: the inspector, the
  * check and the nesting ask for the same paths again and again, and a move or a turn
- * of an object leaves its data as it was. Kept frozen, as each caller shares them.
+ * of an object leaves its data as it was; as many as a large drawing has paths. Kept
+ * frozen, as each caller shares them.
  */
-const KEPT_LINES = 4000;
+const KEPT_LINES = 20_000;
 const keptLines = kept((d) => {
   const lines = pathLines(d);
   return lines
