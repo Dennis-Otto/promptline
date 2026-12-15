@@ -332,6 +332,10 @@ const EN = {
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
   "chat.tool.cut_scan": "Cut around the print on a scan or photo",
+  "chat.tool.place_on_blanks": "Place the design on the blanks",
+  "chat.tool.print_onto_cut_parts": "Print onto the cut parts",
+  "chat.tool.make_jig": "Make a jig",
+  "chat.tool.fill_jig": "Print into the jig",
   "chat.tool.add_alignment_marks": "Add alignment marks for the O1",
   "chat.tool.align_to_marks": "Align the cut to the marks on the print",
   "chat.tool.set_bed_photo": "Show, hide, keep or remove the photo or scan",
@@ -2240,6 +2244,73 @@ const EN = {
     "What the O1 printed: scan the board with Start scan or in xTool Studio, then this fetches the last scan and draws a cut line around each printed shape, 1.5 mm away, in one step. The O1 cuts nothing: a laser or the C1 cuts the lines.",
   "laser.o1CutDone":
     "{count} cut line(s) around the print, on the layer that cuts, where the scan shows it on the board.",
+  // The series on the O1's board: blanks, parts that the X1 cut, and jigs.
+  "laser.o1Blanks": "Place on blanks",
+  "laser.tipO1Blanks":
+    "Fetch the last scan and put the design onto each blank on the board",
+  "laser.o1BlanksHint":
+    "Lay blanks such as keychains or coasters loose on the board, apart from each other, and scan it. This fetches the last scan and puts the selected design onto each blank, turned as the blank lies and made smaller where it doesn't fit, never larger. Placed on one blank first, the design goes onto every blank of the same outline the same way. You print in xTool Studio.",
+  "laser.o1Blanking": "Fetching the scan and finding the blanks …",
+  "laser.o1BlanksDone":
+    "The design lies on {count} blank(s), on plate {plate}.",
+  "laser.o1BlanksSmaller": "{count} of them made smaller to fit.",
+  "laser.o1Parts": "Print onto cut parts",
+  "laser.tipO1Parts":
+    "Fetch the last scan and lay each part's print exactly onto that part",
+  "laser.o1PartsHint":
+    "The X1 cut the parts of your design: lay them loose on the board, any way round, and scan it. This fetches the last scan, tells each part by its outline and lays its print exactly onto it, without marks. A part turned over gets no print: turn it over and scan again. You print in xTool Studio.",
+  "laser.o1Parting": "Fetching the scan and matching the parts …",
+  "laser.o1PartsDone":
+    "Prints lie on {printed} of {parts} part(s), on plate {plate}.",
+  "laser.o1PartsMissing": "Not on the board: part {list}.",
+  "laser.o1PartsTurned":
+    "Turned over: part {list}. Turn it over and scan again.",
+  "laser.o1PartsStrangers": "{count} outline(s) on the board are no part.",
+  "laser.o1Jig": "Make a jig",
+  "laser.tipO1Jig": "Make a jig for the X1 with a pocket for each blank",
+  "laser.o1JigHint":
+    "Select the outline of a blank, or lay one blank on the board and scan it. This makes a jig on a plate of the X1: a pocket for each blank that the board takes, a notch to lift it out, the bottom right corner cut off, and an L-shaped corner stop. Cut both, lay the stop into the top left corner of the board and the jig against it. Save it as a template to use it again.",
+  "laser.o1Jigging": "Making the jig …",
+  "laser.o1JigDone":
+    "A jig of {width} × {height} mm with {count} pocket(s), on plate {plate}: cut it on the X1.",
+  "laser.o1JigFill": "Print into the jig",
+  "laser.tipO1JigFill": "Put the design into every pocket of the jig",
+  "laser.o1JigFillHint":
+    "Lay the blanks into the jig and the jig on the board, against its corner stop, or anywhere where the scan finds it. This puts the selected design into every pocket, one print job for all. You print in xTool Studio.",
+  "laser.o1JigFilling": "Placing the design into the pockets …",
+  "laser.o1JigFillStop":
+    "The design lies in {count} pocket(s), on plate {plate}, the jig against its corner stop.",
+  "laser.o1JigFillScan":
+    "The design lies in {count} pocket(s), on plate {plate}, where the scan found the jig.",
+  "laser.experimentalO1Hint":
+    "Not yet tested on a real O1: check the placement in xTool Studio before you print, and tell whether it works.",
+  "o1.problemNoBlanks":
+    "The scan finds no blanks on the board: lay them on it, apart from each other, and scan again.",
+  "o1.problemNoDesign": "Select the design first.",
+  "o1.problemNoParts":
+    "The drawing has no parts that the X1 cuts: closed shapes on a layer that cuts.",
+  "o1.problemNoPrints":
+    "Nothing is printed on the parts: put a print that the O1 prints onto each part.",
+  "o1.problemNoneFound":
+    "The scan finds no parts on the board: lay them on it and scan again.",
+  "o1.problemNoJig":
+    "The drawing has no jig: make one with Make a jig, or insert one kept as a template.",
+  "o1.problemNoBlank":
+    "Select the outline of a blank, or lay a blank on the board and scan it.",
+  "o1.problemTooLarge": "The blank is too large for a jig on the O1's board.",
+  "o1.problemNoPlate": "The drawing takes no plate more: remove one first.",
+  "o1.look.blanks": "Placing on the blanks",
+  "o1.look.blanksCount": "{count} blank(s)",
+  "o1.look.parts": "Printing onto the cut parts",
+  "o1.look.partsCount": "{count} part(s)",
+  "o1.look.jig": "Printing into the jig",
+  "o1.look.jigCount": "{count} pocket(s)",
+  "inspector.nestSheet":
+    "Nest on One Sheet: {machines} ({width} × {height} mm)",
+  "hint.nestSheet":
+    "Nest the selection within one sheet that both machines take, from the top left corner of each plate, its corners marked: the O1 prints and the cutter cuts the same layout. Turn parts counts here too",
+  "command.nestSheet": "Nest on One Sheet for Print and Cut",
+  "words.nestSheet": "sheet, print and cut, shared layout, O1, X1, C1, nest",
   "laser.cutting": "Fetching the scan and finding the print …",
   "laser.cutDone":
     "{count} cut line(s) around the print, on the layer that cuts. Leave the sheet on the mat as it was scanned.",
@@ -3798,6 +3869,10 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
   "chat.tool.cut_scan": "Um den Druck auf Scan oder Foto schneiden",
+  "chat.tool.place_on_blanks": "Design auf die Rohlinge setzen",
+  "chat.tool.print_onto_cut_parts": "Auf die geschnittenen Teile drucken",
+  "chat.tool.make_jig": "Schablone erstellen",
+  "chat.tool.fill_jig": "In die Schablone drucken",
   "chat.tool.add_alignment_marks": "Ausrichtmarken für den O1 setzen",
   "chat.tool.align_to_marks": "Schnitt an den Marken des Drucks ausrichten",
   "chat.tool.set_bed_photo":
@@ -5730,6 +5805,78 @@ const DE: Record<MessageKey, string> = {
     "Was der O1 gedruckt hat: Scanne die Platte mit „Scan starten“ oder in xTool Studio, dann holt dies den letzten Scan und zieht um jede gedruckte Form eine Schnittlinie mit 1,5 mm Abstand, in einem Schritt. Der O1 schneidet nichts: Ein Laser oder der C1 schneidet die Linien.",
   "laser.o1CutDone":
     "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet, dort, wo der Scan ihn auf der Platte zeigt.",
+  // Die Serien auf der Platte des O1: Rohlinge, Teile, die der X1 schnitt, und Schablonen.
+  "laser.o1Blanks": "Auf Rohlinge setzen",
+  "laser.tipO1Blanks":
+    "Letzten Scan holen und das Design auf jeden Rohling auf der Platte setzen",
+  "laser.o1BlanksHint":
+    "Leg Rohlinge wie Schlüsselanhänger oder Untersetzer lose und mit Abstand auf die Platte und scanne sie. Das holt den letzten Scan und setzt das gewählte Design auf jeden Rohling, gedreht, wie er liegt, und kleiner, wo es nicht passt, nie größer. Liegt das Design schon auf einem Rohling, kommt es auf jeden Rohling derselben Form genauso. Gedruckt wird in xTool Studio.",
+  "laser.o1Blanking": "Hole den Scan und suche die Rohlinge …",
+  "laser.o1BlanksDone":
+    "Das Design liegt auf {count} Rohling(en), auf Platte {plate}.",
+  "laser.o1BlanksSmaller": "{count} davon kleiner, damit es passt.",
+  "laser.o1Parts": "Auf geschnittene Teile drucken",
+  "laser.tipO1Parts":
+    "Letzten Scan holen und den Druck jedes Teils genau auf dieses Teil legen",
+  "laser.o1PartsHint":
+    "Der X1 hat die Teile deines Designs geschnitten: Leg sie lose und beliebig gedreht auf die Platte und scanne sie. Das holt den letzten Scan, erkennt jedes Teil an seiner Form und legt seinen Druck genau darauf, ohne Marken. Ein umgedrehtes Teil bekommt keinen Druck: Dreh es um und scanne noch einmal. Gedruckt wird in xTool Studio.",
+  "laser.o1Parting": "Hole den Scan und ordne die Teile zu …",
+  "laser.o1PartsDone":
+    "Drucke liegen auf {printed} von {parts} Teil(en), auf Platte {plate}.",
+  "laser.o1PartsMissing": "Nicht auf der Platte: Teil {list}.",
+  "laser.o1PartsTurned":
+    "Umgedreht: Teil {list}. Dreh es um und scanne noch einmal.",
+  "laser.o1PartsStrangers":
+    "{count} Umriss(e) auf der Platte gehören zu keinem Teil.",
+  "laser.o1Jig": "Schablone erstellen",
+  "laser.tipO1Jig":
+    "Eine Schablone für den X1 mit einer Aussparung je Rohling erstellen",
+  "laser.o1JigHint":
+    "Wähle den Umriss eines Rohlings, oder leg einen Rohling auf die Platte und scanne sie. Das erstellt eine Schablone auf einer Platte des X1: eine Aussparung für jeden Rohling, den die Platte fasst, eine Kerbe zum Herausnehmen, die Ecke unten rechts abgeschnitten, und einen L-förmigen Eckanschlag. Schneide beides, leg den Anschlag in die Ecke oben links der Platte und die Schablone daran. Als Vorlage gespeichert, nutzt du sie wieder.",
+  "laser.o1Jigging": "Erstelle die Schablone …",
+  "laser.o1JigDone":
+    "Eine Schablone von {width} × {height} mm mit {count} Aussparung(en), auf Platte {plate}: Schneide sie am X1.",
+  "laser.o1JigFill": "In die Schablone drucken",
+  "laser.tipO1JigFill": "Das Design in jede Aussparung der Schablone setzen",
+  "laser.o1JigFillHint":
+    "Leg die Rohlinge in die Schablone und die Schablone auf die Platte, an ihren Eckanschlag oder irgendwohin, wo der Scan sie findet. Das setzt das gewählte Design in jede Aussparung, ein Druckauftrag für alle. Gedruckt wird in xTool Studio.",
+  "laser.o1JigFilling": "Setze das Design in die Aussparungen …",
+  "laser.o1JigFillStop":
+    "Das Design liegt in {count} Aussparung(en), auf Platte {plate}, die Schablone am Eckanschlag.",
+  "laser.o1JigFillScan":
+    "Das Design liegt in {count} Aussparung(en), auf Platte {plate}, dort, wo der Scan die Schablone fand.",
+  "laser.experimentalO1Hint":
+    "Noch nicht an einem echten O1 getestet: Prüf die Lage in xTool Studio vor dem Druck und sag Bescheid, ob es klappt.",
+  "o1.problemNoBlanks":
+    "Der Scan findet keine Rohlinge auf der Platte: Leg sie mit Abstand darauf und scanne noch einmal.",
+  "o1.problemNoDesign": "Wähle zuerst das Design.",
+  "o1.problemNoParts":
+    "Die Zeichnung hat keine Teile, die der X1 schneidet: geschlossene Formen auf einer Ebene, die schneidet.",
+  "o1.problemNoPrints":
+    "Auf den Teilen liegt kein Druck: Leg auf jedes Teil etwas, das der O1 druckt.",
+  "o1.problemNoneFound":
+    "Der Scan findet keine Teile auf der Platte: Leg sie darauf und scanne noch einmal.",
+  "o1.problemNoJig":
+    "Die Zeichnung hat keine Schablone: Erstelle eine mit Schablone erstellen, oder füge eine als Vorlage gespeicherte ein.",
+  "o1.problemNoBlank":
+    "Wähle den Umriss eines Rohlings, oder leg einen Rohling auf die Platte und scanne sie.",
+  "o1.problemTooLarge":
+    "Der Rohling ist zu groß für eine Schablone auf der Platte des O1.",
+  "o1.problemNoPlate":
+    "Die Zeichnung fasst keine Platte mehr: Entferne zuerst eine.",
+  "o1.look.blanks": "Setzt auf die Rohlinge",
+  "o1.look.blanksCount": "{count} Rohling(e)",
+  "o1.look.parts": "Druck auf die geschnittenen Teile",
+  "o1.look.partsCount": "{count} Teil(e)",
+  "o1.look.jig": "Druck in die Schablone",
+  "o1.look.jigCount": "{count} Aussparung(en)",
+  "inspector.nestSheet":
+    "Auf einem Bogen verschachteln: {machines} ({width} × {height} mm)",
+  "hint.nestSheet":
+    "Die Auswahl auf einem Bogen verschachteln, den beide Maschinen fassen, jeweils ab der Ecke oben links der Platte, seine Ecken markiert: Der O1 druckt und der Schneider schneidet dasselbe Layout. Teile drehen gilt auch hier",
+  "command.nestSheet": "Auf einem Bogen für Druck und Schnitt verschachteln",
+  "words.nestSheet":
+    "Bogen, Druck und Schnitt, gemeinsames Layout, O1, X1, C1, verschachteln",
   "laser.cutting": "Hole den Scan und suche den Druck …",
   "laser.cutDone":
     "{count} Schnittlinie(n) um den Druck, auf der Ebene, die schneidet. Lass den Bogen so auf der Matte, wie er gescannt wurde.",

@@ -75,6 +75,20 @@ export type NestLook =
       readonly window?: boolean;
     }
   /**
+   * What a scan of the O1's board found, outlined, and the prints gliding onto it: onto
+   * loose blanks, onto the parts that the X1 cut, or into the pockets of a jig, and how
+   * many; the frame shown, of how many; `window` where the window's own sheet started it.
+   */
+  | {
+      readonly kind: "glide";
+      readonly document: Document;
+      readonly what: "blanks" | "parts" | "jig";
+      readonly count: number;
+      readonly done: number;
+      readonly of: number;
+      readonly window?: boolean;
+    }
+  /**
    * Alignment marks looked for (align-to-marks.ts): the stage, a photo or scan of the
    * bed, the search, or the close camera at the how-manyth mark of how many; the drawing
    * with a ring around each mark found so far.

@@ -43,7 +43,7 @@ The button in the title bar names the device that the drawing is set up for, *xT
 - **Pairing.** *Pair a device* searches the network for all three kinds at once, the X1 and the O1 by their broadcast and the C1 by mDNS, and lists what answers. An IP address can be typed in as well: Promptline asks a C1 and an O1 there first, then takes it for an X1. The device then waits for its button, and once paired, the drawing uses it.
 - **Removing.** The bin in a row forgets the pairing and the key it keeps; to link the device again, pair it again.
 - **The material.** Under the device, the sheet shows the drawing's material in the same menu as the layers panel, and the thickness beside it. Choosing one there makes it the drawing's, with the values of its layers, as one step that undo takes back; both menus always show the same material, and the thickness follows it.
-- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, where the drawing has alignment marks *Align to marks*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print*, where the drawing has alignment marks *Align to marks*, and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Cut around print* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag.
+- **What the device does.** A short list of buttons, in the order they are used: on the X1 *Take photo*, *Photo with Height*, *Place on Material*, *Measure Height* with *Several Points*, *Detail Photo (Close Camera)*, where the drawing has alignment marks *Align to marks*, under a photo of the X1 *Cut around print*, and *Align the camera* with *Add test cross*; on the C1 *Start scan*, *Fetch last scan*, *Cut around print*, where the drawing has alignment marks *Align to marks*, and, under a scan, *Find free area*; on the O1 *Start scan*, *Fetch last scan*, *Place on blanks*, *Print onto cut parts*, *Make a jig*, *Print into the jig*, *Cut around print* and, once paired, *Take the board in the O1*. Each says what it does in its tooltip, and its *?* opens the explanation below it. What hasn't run on a real device yet has a small *Experimental* tag.
 
 ## A project on several devices
 
@@ -225,6 +225,31 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
 - **White is a print, never a shape.** xTool Studio prints a shape filled white on the O1 as an outline, so the chat may not draw one there: `add_shape` or `update_object` with a white fill on a layer that prints on the O1 is refused, naming the print passes.
 - **The chat** does the same with `add_print_pass`, `update_print_pass`, `set_pass_mask`, `align_print_to_scan`, `preview_print_passes`, `list_print_passes` and `open_in_xtool` with `print`, or `open_step_in_xtool` with the step that `list_print_passes` names where a cut follows ([the tools](mcp.md#the-tools)).
 - **Not written.** UV-DTF prints on the flatbed in the mode *UV print*, as the presets are flat; xTool Studio's mode for a roll of film and its layered spot printing are not written.
+
+### Series on the board
+
+*Experimental*: none of this has run on a real O1 yet. Check where the prints lie in xTool Studio before printing ([decision 0509](decisions/0509-series-on-the-o1s-board-are-placed-by-the-shapes-that-its-scan-finds.md)). Each action of the O1's sheet fetches the newest scan of the board, xTool Studio's or Promptline's own. It lays the scan under a plate made on that board, a new one where the drawing has none, and the artboard stays. The canvas outlines what the scan found and shows each print gliding onto its place, and the sheet steps aside meanwhile. It all is one step, which undo takes back. Nothing prints: *Open in xTool Studio* hands the plate over, and Studio prints. The scan finds nothing smaller than a coin: a blank or a part needs about 26 mm across, and a thin one more.
+
+- **Place on blanks.** Lay blanks such as keychains, coasters or tags loose on the board, apart from each other, and scan it.
+  - The selected design, else what the plate shown draws, goes onto each blank: in its middle, turned as the blank lies, smaller where it doesn't fit, never larger.
+  - Place and size the design on one blank first, and every blank of the same outline takes it the same way, its hole and its corners where they are, as xTool Studio's batch fill does.
+  - `place_on_blanks` does the same in the chat.
+- **Print onto cut parts.** First the X1 cuts the parts of a design, then the user lays them loose on the board, any way round, and scans it.
+  - Promptline tells each part by its outline and lays its print exactly onto it, with no marks and no burnt printed edges.
+  - It finds a part turned or touching another part.
+  - A part turned over gets no print, as its back lies up: the sheet says which one, to turn it over and scan again.
+  - The parts are the closed shapes that the X1 cuts. A print is what the O1 prints that lies on a part.
+  - The sheet says the parts not on the board and the outlines that are no part, such as an offcut.
+  - The bar of the steps then counts the steps of the cut plate as done, its print included, as the parts lie cut on the board and their prints go onto the board's plate. It goes on with the board's print, and no print step of the cut plate adds alignment marks.
+  - `print_onto_cut_parts` does the same in the chat, and with `mirrored` it prints onto the back of a part turned over.
+- **Make a jig.** Select the outline of a blank, or lay one blank on the board and scan it.
+  - On a new plate of the X1, Promptline draws a jig with a pocket for each blank that the board takes. Each pocket has 0.3 mm of room round the blank and a notch at its top to lift the blank out. The jig's bottom right corner is cut off, so it lies only one way round.
+  - An L-shaped corner stop comes with it.
+  - The X1 cuts both. Lay the stop into the top left corner of the board and the jig against it.
+  - Save the jig as a template to use it again: it stays a jig.
+  - `make_jig` does the same in the chat, with the number of pockets, the room, the board and the stop.
+- **Print into the jig.** Lay the blanks into the jig and the jig onto the board. The selected design goes into every pocket, for one print job. The jig lies where the scan finds it, else against its corner stop. `fill_jig` does the same in the chat.
+- **One sheet for print and cut.** *Nest on One Sheet: O1 + X1 (330 × 320 mm)* under *More › Arrange* in the inspector, there where the drawing has a plate on the O1's board, or `nest_objects` with `sheet` in the chat, nests within the sheet that both machines take. Each plate is used from its top left corner, and its corners are marked. The same layout then prints on the O1 and cuts on the X1, or on the C1 with its 304.8 mm mat, laid into the corner that each counts from.
 
 ### Round a cup
 
@@ -458,6 +483,9 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 5. **Compared.** Show the board in xTool Studio afterwards, then *Fetch last scan*: Studio's newer scan should lie on the same spot as Promptline's, within half a millimetre.
 6. **Prints on top of each other.** A picture on a square of clear acrylic, the preset *Acrylic from behind*, the sky taken off the white with the picker: *Open in xTool Studio* gives two projects. *Print 1* in Studio shows the colour mirrored, with no white; print it. Without moving the acrylic, *Print 2* shows white alone where the mask is; print it. Seen from the front, the white should lie behind the colour within 0.2 mm all round, and nowhere in the sky.
 7. **Aligned.** Lift the acrylic and lay it back a little off, *Start scan*, *Align to print*: the picture should lie on the print within 0.3 mm, and a third print of varnish land on it.
+8. **Blanks.** Three keychains on the board, one lying across, a logo selected, *Place on blanks*. Each keychain takes the logo in its middle, turned with it. In xTool Studio, the preview should show each print on its keychain.
+9. **Cut parts.** Cut a few parts of a design on the X1, lay them on the board turned and one turned over, scan, *Print onto cut parts*. Each part takes its print except the one turned over, which the sheet names. Print a test on paper laid over the parts first.
+10. **Jig.** Cut a jig and its corner stop on the X1, lay the stop into the top left corner of the board and the jig against it, blanks in it, *Print into the jig*. Each pocket should take the design within half a millimetre.
 
 ## What the first tests decide
 
@@ -466,4 +494,5 @@ The sheet marks what has not run on a device yet as *Experimental*: the measurem
 - Whether the mat lies in the same place in each scan of the C1: one scan has been compared with xTool Studio so far, with a card on it, and none of a mat of 24 inches.
 - Whether the last scan stays on each device after a restart.
 - Whether the O1 and the C1 answer *Start scan* as they answered xTool Studio in its logs: the O1's events of each move and measurement and its report of its mode, the C1's answer to `Scan` and the result of a scan that failed.
+- Whether the O1's scan outlines cut plywood and acrylic closely enough for the series on its board: how well the parts that the X1 cut match their designs, and whether the corner stop puts a jig where the scan sees it.
 - Whether xTool Studio runs the kiss cuts of a sticker sheet first, as the first layer of its project, and how deep a half and a full cut of the C1 go into sticker paper: none has been cut yet.

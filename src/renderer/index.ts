@@ -623,6 +623,7 @@ import {
 import {
   alignedText,
   bedToggled,
+  blanksText,
   boardEdit,
   boardScannedText,
   boardText,
@@ -638,6 +639,8 @@ import {
   freedText,
   heightMarks,
   helpToggled,
+  jigFillText,
+  jigText,
   type LaserSheetState,
   laserProblemText,
   laserSheetHtml,
@@ -649,6 +652,7 @@ import {
   mosaicRequest,
   mosaicText,
   openingDevice,
+  partsText,
   plateDeviceEdit,
   readThickness,
   type SheetDevice,
@@ -3241,7 +3245,7 @@ function stopLook(): Promise<unknown> {
  * it tries on the canvas (onNestProgress) and makes the best one step; the button then
  * says what didn't fit, or onto how many plates it went.
  */
-async function nestLive(turn: boolean) {
+async function nestLive(turn: boolean, sheet = false) {
   if (nesting || !current) {
     return;
   }
@@ -3250,7 +3254,11 @@ async function nestLive(turn: boolean) {
   const start = current;
   const selected = selection.join(" ");
   try {
-    const made = await window.app.nest(stillThere(start, selection), turn);
+    const made = await window.app.nest(
+      stillThere(start, selection),
+      turn,
+      sheet,
+    );
     const said =
       made && made.left > 0
         ? text("inspector.nestLeft", { count: made.left })
@@ -3425,7 +3433,11 @@ window.app.onNestProgress((look) => {
   looking = look?.document ?? null;
   nestSearching = look?.kind === "nesting" || look?.kind === "series";
   mosaicGrowing = look?.kind === "mosaic";
-  if (look?.kind === "mosaic" && look.window && laserSheet.open) {
+  if (
+    (look?.kind === "mosaic" || look?.kind === "glide") &&
+    look.window &&
+    laserSheet.open
+  ) {
     laserSheet.close();
     sheetAfterMosaic = true;
   }
@@ -3434,7 +3446,8 @@ window.app.onNestProgress((look) => {
     !(
       (look?.kind === "nesting" ||
         look?.kind === "series" ||
-        look?.kind === "mosaic") &&
+        look?.kind === "mosaic" ||
+        look?.kind === "glide") &&
       look.window
     ),
   );
@@ -9737,12 +9750,13 @@ inspector.addEventListener("click", (event) => {
           }
         });
       }
-    } else if (what === "nest") {
-      // By their shapes, interlocked; turned by the degree where the box beside it says.
+    } else if (what === "nest" || what === "nest:sheet") {
+      // By their shapes, interlocked; turned by the degree where the box beside it
+      // says; on one sheet, within the sheet that the O1 and the cutter both take.
       const turn =
         inspector.querySelector<HTMLInputElement>('input[data-act="nest:turn"]')
           ?.checked === true;
-      void nestLive(turn);
+      void nestLive(turn, what === "nest:sheet");
     } else if (what.startsWith("repeat:")) {
       const repeat = readRepeat(
         repeatFields,
@@ -15195,6 +15209,49 @@ async function laserCall<T>(
   );
   return answer.ok ? answer.value : null;
 }
+/**
+ * A series on the O1's board from its sheet, with the newest scan and the selection:
+ * the design onto the blanks, the prints onto the parts that the X1 cut, a jig made
+ * from the outline selected or the blank scanned, or the design into the jig. The
+ * sheet gives way to the canvas while the prints glide into place, then says what
+ * came of it.
+ */
+async function seriesAction(
+  action: "board-blanks" | "board-parts" | "board-jig" | "board-jig-fill",
+) {
+  const ids = current ? stillThere(current, selection) : [];
+  const { printer } = window.app;
+  if (action === "board-blanks") {
+    await laserCall(
+      "laser.o1Blanking",
+      () => printer.blanks(ids),
+      (placed) => blanksText(placed, locale),
+    );
+  } else if (action === "board-parts") {
+    await laserCall(
+      "laser.o1Parting",
+      () => printer.parts(),
+      (printed) => partsText(printed, locale),
+    );
+  } else if (action === "board-jig") {
+    await laserCall(
+      "laser.o1Jigging",
+      () => printer.jig(ids),
+      (made) => jigText(made, locale),
+    );
+  } else {
+    await laserCall(
+      "laser.o1JigFilling",
+      () => printer.jigFill(ids),
+      (filled) => jigFillText(filled, locale),
+    );
+  }
+  // The sheet, out of the way while the prints glided, says what came of them.
+  if (sheetAfterMosaic && laserState && !laserSheet.open) {
+    laserSheet.showModal();
+  }
+  sheetAfterMosaic = false;
+}
 /** Both devices searched for in the network, and at the address typed. */
 async function searchDevices() {
   const address = laserFields().address?.trim();
@@ -15872,6 +15929,13 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (
+    action === "board-blanks" ||
+    action === "board-parts" ||
+    action === "board-jig" ||
+    action === "board-jig-fill"
+  ) {
+    void seriesAction(action);
   } else if (action === "board-start-scan") {
     // The O1 scans its board once the user agreed: the view shows all of the board.
     void laserCall(
