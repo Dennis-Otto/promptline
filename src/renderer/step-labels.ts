@@ -360,6 +360,38 @@ const PATTERNS: readonly [RegExp, (...parts: string[]) => string][] = [
     /^Cut (.+) as the material says$/,
     (a) => `${a} schneiden, wie das Material sagt`,
   ],
+  // The tools of the C1, vinyl, iron-on and the bleed of a print.
+  [
+    /^Run (.+) with the first tool of the C1$/,
+    (a) => `${a} mit dem ersten Werkzeug des C1 bearbeiten`,
+  ],
+  [
+    /^Run (.+) with the (.+) of the C1$/,
+    (a, b) => `${a} mit ${b} des C1 bearbeiten`,
+  ],
+  [/^Make (.+) of no material ironed on$/, (a) => `${a} ohne Bügelmaterial`],
+  [/^Make (.+) of heat transfer vinyl$/, (a) => `${a} aus Flexfolie`],
+  [
+    /^Make (.+) of transfer paper for light fabric$/,
+    (a) => `${a} aus Transferpapier für helle Stoffe`,
+  ],
+  [
+    /^Make (.+) of transfer paper for dark fabric$/,
+    (a) => `${a} aus Transferpapier für dunkle Stoffe`,
+  ],
+  [
+    // The count is German already.
+    /^Cut (\d+) Objekt\(e\) in vinyl of (\d+) colour\(s\)$/,
+    (a, b) => `${a} Objekt(e) in Folie in ${b} Farbe(n) schneiden`,
+  ],
+  [
+    /^Let (\d+) picture\(s\) bleed$/,
+    (a) => `${a} Bild(er) mit Beschnitt versehen`,
+  ],
+  [
+    /^Add (\d+) iron-on template\(s\)$/,
+    (a) => `${a} Bügelschablone(n) hinzufügen`,
+  ],
   [
     /^Fill a sticker sheet with (\d+) stickers?$/,
     (a) => `Stickerbogen mit ${a} ${a === "1" ? "Sticker" : "Stickern"} füllen`,
