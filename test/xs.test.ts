@@ -1,12 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { strFromU8, unzipSync } from "fflate";
@@ -24,6 +17,7 @@ import { movedBy, plateLeft, plateTop } from "../src/shared/document/plates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { stickerDocument } from "./marks-scene.ts";
+import { tempFolder } from "./temp.ts";
 
 /** The files of a project of xTool Studio, each read as JSON but the format. */
 function unpack(bytes: Uint8Array): Record<string, unknown> {
@@ -716,7 +710,7 @@ describe("xTool Studio", () => {
   it("gives the file of a test to its stand-in, a line each, and starts no xTool Studio", () => {
     const launched: string[] = [];
     const standIn = path.join(
-      mkdtempSync(path.join(tmpdir(), "promptline-xtool-stand-in-")),
+      tempFolder("promptline-xtool-stand-in-"),
       "opened.txt",
     );
     const env = {
@@ -746,7 +740,7 @@ describe("the button Open in xTool Studio", () => {
   /** Fake dialogs: what they were asked, and where a save goes, a folder of its own each time. */
   const dialogs = (named = "Box") => {
     const asked: string[] = [];
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-beside-"));
+    const folder = tempFolder("promptline-beside-");
     const fake = {
       save: async (suggested: string, why?: string) => {
         asked.push(`save ${suggested} ${why ?? ""}`);
@@ -1015,9 +1009,7 @@ describe("the button Open in xTool Studio", () => {
 
   it("opens a plate of a drawing of several alone, and saves a file for each that holds something", async () => {
     const { fake, folder } = dialogs();
-    let into: string | null = mkdtempSync(
-      path.join(tmpdir(), "promptline-each-"),
-    );
+    let into: string | null = tempFolder("promptline-each-");
     Object.assign(fake as object, { folder: async () => into });
     const start = welcomeDocument();
     const moved = Object.keys(start.objects)[0] as string;
@@ -1068,7 +1060,7 @@ describe("the button Open in xTool Studio", () => {
 
   it("names the files of the plates after the names of the plates", async () => {
     const { fake, folder } = dialogs();
-    const into = mkdtempSync(path.join(tmpdir(), "promptline-named-"));
+    const into = tempFolder("promptline-named-");
     Object.assign(fake as object, { folder: async () => into });
     const start = welcomeDocument();
     const moved = Object.keys(start.objects)[0] as string;
@@ -1095,7 +1087,7 @@ describe("the button Open in xTool Studio", () => {
 
   it("saves the plates of an order, saying what they left out", async () => {
     const { fake, asked } = dialogs();
-    const into = mkdtempSync(path.join(tmpdir(), "promptline-left-"));
+    const into = tempFolder("promptline-left-");
     Object.assign(fake as object, { folder: async () => into });
     const project = new Project(new History(onX1()), fake, "0.1.0", () => {});
     const files = await project.savePlates([onX1()]);

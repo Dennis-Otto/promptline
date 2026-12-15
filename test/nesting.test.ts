@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { build } from "esbuild";
@@ -35,6 +34,7 @@ import { nestParts } from "../src/shared/document/plates.ts";
 import { FONT_FAMILY, textOutline } from "../src/shared/document/text.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
 import { drawing, rectangle } from "./nest-fixtures.ts";
+import { tempFolder } from "./temp.ts";
 
 /** Squares to nest, and the request that nests them. */
 function squares(count = 6, turn = false): NestRequest {
@@ -406,7 +406,7 @@ describe("the nesting beside the main process", () => {
   });
 
   it("runs the bundle of the worker in a thread of its own", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-nest-"));
+    const folder = tempFolder("promptline-nest-");
     try {
       const file = path.join(folder, "nest-worker.cjs");
       await build({

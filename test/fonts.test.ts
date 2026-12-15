@@ -4,7 +4,6 @@ import {
   copyFileSync,
   fstatSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
@@ -13,7 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -42,6 +40,7 @@ import { packProject, unpackProject } from "../src/shared/document/file.ts";
 import { DocumentError, fontProblem } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { tempFolder } from "./temp.ts";
 
 const resolve = createRequire(import.meta.url).resolve;
 const REGULAR = resolve("@fontsource/inter/files/inter-latin-400-normal.woff");
@@ -92,7 +91,7 @@ describe("the fonts of the system", () => {
     });
     assert.equal(named({ fontFamily: " " }), null);
     assert.equal(named({}), null);
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-fonts-"));
+    const folder = tempFolder("promptline-fonts-");
     mkdirSync(path.join(folder, "nested"));
     copyFileSync(BOLD, path.join(folder, "a-bold.woff"));
     copyFileSync(REGULAR, path.join(folder, "nested", "b-regular.woff"));
@@ -145,18 +144,15 @@ describe("the fonts of the system", () => {
     rmSync(path.join(folder, "c-again.woff"));
     assert.equal(await library.bytes("Inter"), null);
     // Without their own pause and reader, a file at a time as the app does it.
-    const one = mkdtempSync(path.join(tmpdir(), "promptline-fonts-"));
+    const one = tempFolder("promptline-fonts-");
     copyFileSync(REGULAR, path.join(one, "inter.woff"));
     assert.equal((await systemFonts([one])).length, 1);
     assert.equal((await fontLibrary(() => [one]).families()).length, 1);
   });
 
   it("keep their names between the starts, and read only the files that came or changed", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-fonts-"));
-    const cache = path.join(
-      mkdtempSync(path.join(tmpdir(), "promptline-cache-")),
-      "font-cache.json",
-    );
+    const folder = tempFolder("promptline-fonts-");
+    const cache = path.join(tempFolder("promptline-cache-"), "font-cache.json");
     copyFileSync(REGULAR, path.join(folder, "regular.woff"));
     copyFileSync(BOLD, path.join(folder, "bold.woff"));
     writeFileSync(path.join(folder, "broken.ttf"), "no font");
@@ -246,7 +242,7 @@ describe("the fonts of the system", () => {
   });
 
   it("look at each file once, read again what changed or couldn't be read, and leave out what went", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-fonts-"));
+    const folder = tempFolder("promptline-fonts-");
     copyFileSync(REGULAR, path.join(folder, "regular.woff"));
     const file = path.join(folder, "regular.woff");
     const { size, mtimeMs } = statSync(file);

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { strFromU8, unzipSync } from "fflate";
@@ -32,6 +31,7 @@ import {
   pngData,
   printOnScan,
 } from "./pass-fixtures.ts";
+import { tempFolder } from "./temp.ts";
 
 const NIGHT = nightPicture().src;
 
@@ -233,7 +233,7 @@ describe("the pictures of the print passes", () => {
 describe("the prints of the passes in xTool Studio", () => {
   const dialogs = () => {
     const asked: string[] = [];
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-passes-"));
+    const folder = tempFolder("promptline-passes-");
     const fake = {
       save: async () => path.join(folder, "Night"),
       folder: async () => folder,

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { TOOLS } from "../src/main/mcp/tools.ts";
@@ -42,6 +41,7 @@ import {
   recipesFrom,
   withRecipe,
 } from "../src/shared/recipes.ts";
+import { tempFolder } from "./temp.ts";
 
 const plate: Recipe = {
   id: "r1",
@@ -363,10 +363,7 @@ describe("the recipes", () => {
   });
 
   it("live in a file of their own", () => {
-    const file = path.join(
-      mkdtempSync(path.join(tmpdir(), "promptline-recipes-")),
-      "recipes.json",
-    );
+    const file = path.join(tempFolder("promptline-recipes-"), "recipes.json");
     assert.deepEqual(readRecipes(file), []);
     writeRecipes(file, [plate]);
     assert.deepEqual(readRecipes(file), [plate]);

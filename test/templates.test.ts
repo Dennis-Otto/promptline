@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import {
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
@@ -36,6 +34,7 @@ import {
   templateView,
 } from "../src/shared/document/templates.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { tempFolder } from "./temp.ts";
 
 /**
  * The welcome drawing as a sign: the frame as wide as the parameter Breite and as far
@@ -498,10 +497,7 @@ describe("putting a template in", () => {
 
 describe("the library of templates", () => {
   it("keeps each template in a file of its own, by its name, which another of the name replaces", () => {
-    const folder = path.join(
-      mkdtempSync(path.join(tmpdir(), "promptline-templates-")),
-      "templates",
-    );
+    const folder = path.join(tempFolder("promptline-templates-"), "templates");
     let count = 0;
     const library = new TemplateLibrary(folder, () => `t${++count}`);
     assert.deepEqual(library.list(), []);
@@ -536,7 +532,7 @@ describe("the library of templates", () => {
   });
 
   it("renames a template to a name that no other has, and deletes it", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-templates-"));
+    const folder = tempFolder("promptline-templates-");
     let count = 0;
     const library = new TemplateLibrary(folder, () => `t${++count}`);
     library.save("Stern", templateOf(sign(), ["star"]));
@@ -562,7 +558,7 @@ describe("the library of templates", () => {
   });
 
   it("passes over files that are broken, of another kind or not of JSON", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-templates-"));
+    const folder = tempFolder("promptline-templates-");
     const good = templateOf(sign(), ["star"]);
     const write = (name: string, data: unknown) =>
       writeFileSync(

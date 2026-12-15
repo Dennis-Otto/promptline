@@ -97,6 +97,34 @@ function makeRunTemp() {
 }
 
 /**
+ * Removes the app's data of this run when the process ends, after e2e-app.mjs closed
+ * the app: the folder `promptline-e2e-data-XXXXXX` that e2e-app.mjs of the blueprint
+ * makes in the system's temp folder for PROMPTLINE_USER_DATA and leaves there, some
+ * 10 MB a run. Only a folder of that name directly in the system's temp folder, never
+ * the user's own data. A folder that stays all the same doesn't fail the test.
+ */
+function removeRunData(folder, systemTemp) {
+  const same = (one, other) =>
+    process.platform === "win32"
+      ? one.toLowerCase() === other.toLowerCase()
+      : one === other;
+  const resolved = path.resolve(folder);
+  if (
+    !path.basename(resolved).startsWith("promptline-e2e-data-") ||
+    !same(path.dirname(resolved), path.resolve(systemTemp))
+  ) {
+    return;
+  }
+  process.once("exit", () => {
+    try {
+      rmSync(resolved, { recursive: true, force: true, maxRetries: 5 });
+    } catch (error) {
+      console.warn(`The app's data of the run stays: ${error.message}`);
+    }
+  });
+}
+
+/**
  * Runs the steps in English, whatever language the system has, and switches to German
  * once on the way; the user's own settings come back at the end, whatever happens.
  */
@@ -125,6 +153,10 @@ The page says: ${JSON.stringify(shown)}`);
   // The temp folder of this run, in the test and in the app's main process, which keeps
   // it until it closes.
   runTemp = makeRunTemp();
+  removeRunData(
+    await app.evaluate(({ app }) => app.getPath("userData")),
+    path.dirname(runTemp),
+  );
   const systemTemp = TEMP_VARIABLES.map((name) => [name, process.env[name]]);
   const ownTemp = Object.fromEntries(
     TEMP_VARIABLES.map((name) => [name, runTemp]),

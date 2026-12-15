@@ -1,12 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { boardScanOperations, printerHandlers } from "../src/main/o1/ipc.ts";
@@ -33,6 +26,7 @@ import { foundAgain, onBoard } from "../src/shared/camera/found.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument } from "../src/shared/document/model.ts";
+import { tempFolder } from "./temp.ts";
 import { FakeClock, FakeX1, settle } from "./x1-fakes.ts";
 
 /**
@@ -373,7 +367,7 @@ describe("xTool Studio's scans of the O1's board", () => {
   });
 
   it("are the newest that Studio showed, of the O1 of a serial number where it has one", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "promptline-studio-"));
+    const root = tempFolder("promptline-studio-");
     try {
       assert.equal(studioScan(root, null), null);
       const shown = (

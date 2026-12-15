@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { type Dialogs, Project } from "../src/main/project.ts";
@@ -14,6 +13,7 @@ import { History } from "../src/shared/document/history.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { tempFolder } from "./temp.ts";
 
 const welcome = welcomeDocument();
 const object = (id: string) => welcome.objects[id] as DrawObject;
@@ -103,7 +103,7 @@ describe("the export of DXF", () => {
   });
 
   it("goes to a file whose name ends in .dxf, from the menu File", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-dxf-"));
+    const folder = tempFolder("promptline-dxf-");
     const asked: string[] = [];
     const dialogs = {
       exportTo: async () => path.join(folder, "Plate.dxf"),

@@ -2,14 +2,12 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
@@ -25,10 +23,11 @@ import {
 } from "../src/main/chat-files.ts";
 import { keptView } from "../src/main/solidcraft/views.ts";
 import type { ChatLog } from "../src/shared/chat-log.ts";
+import { tempFolder } from "./temp.ts";
 
 /** A temporary folder as the system has one, and the app's data beside it. */
 function places() {
-  const base = mkdtempSync(path.join(tmpdir(), "promptline-chat-files-test-"));
+  const base = tempFolder("promptline-chat-files-test-");
   const temp = path.join(base, "temp");
   const root = path.join(base, "data", "chat-files");
   mkdirSync(temp, { recursive: true });

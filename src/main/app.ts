@@ -9,9 +9,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
@@ -385,9 +385,9 @@ export interface AppPaths {
   /**
    * The folder of the files that the chat makes for itself, the assembly guides, the
    * pictures of the tools, the files exported for the user, the views of the 3D model
-   * and the new pictures; without it, a temporary folder of this run.
+   * and the new pictures, in the app's data; never a temporary folder of the system.
    */
-  chatFiles?: string;
+  chatFiles: string;
   /** The sample project, which the menu File opens as a copy; without it, the menu offers none. */
   sample?: string;
   /** The file of the phones paired and whether they may reach the app; without it, they stay in memory. */
@@ -1331,10 +1331,7 @@ export function startApp(
     // The guides, the pictures of the tools, the exports, the views and the new pictures
     // in the app's data, where they stay after a start; those of temporary folders of
     // before are copied there when named.
-    const folders = chatFolders(
-      paths.chatFiles ??
-        mkdtempSync(path.join(tmpdir(), "promptline-chat-files-")),
-    );
+    const folders = chatFolders(paths.chatFiles);
     // The files sent with the chat, which the tools of files, such as import_svg and read_svg, alone may read.
     const attached = attachedFiles(undefined, folders.toolPictures, folders);
     // A guide of the chat with what it is made of beside its PDF: its guide.json and the

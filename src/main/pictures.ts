@@ -6,8 +6,7 @@
  * request to the API each, and each shows as soon as it is there, so that the
  * slideshow grows; a job that is cancelled ends its runs and its requests.
  */
-import { copyFileSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { clearedBackground } from "../shared/document/background.ts";
 import type { Framed } from "../shared/document/clip.ts";
@@ -190,8 +189,12 @@ export interface PictureHost {
    * slideshow of the job that they belong to, which grows as they come.
    */
   show(pictures: readonly ShownPicture[], job?: string): void;
-  /** A new folder for the pictures that the request starts from. */
-  folder?(): string;
+  /**
+   * A new folder for a request: the pictures that it starts from and the new ones, in
+   * the app's data, as the user chooses of them and places them later, after a start
+   * too; never in a temporary folder of the system.
+   */
+  folder(): string;
   /** Makes a new picture of WebP the PNG or the JPEG that the window makes of it. */
   readonly convert?: ConvertWebp | undefined;
 }
@@ -364,8 +367,7 @@ export async function chatPictures(
     };
   }
   const spawn = host.spawn;
-  const folder =
-    host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+  const folder = host.folder();
   // The pictures that the new ones start from, as files that Codex is given; for an
   // edit of a region, the picture and the picture with the region marked, as image_gen
   // takes no mask.
@@ -411,8 +413,7 @@ export async function keyPictures(
       why: "No key of the OpenAI API is saved: the user adds one in the settings, under Pictures.",
     };
   }
-  const folder =
-    host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+  const folder = host.folder();
   const region = request.region;
   // An edit of a region goes with its mask, which the API takes with its alpha.
   const mask = region
@@ -461,8 +462,7 @@ export async function standInPictures(
   request: PictureRequest,
   run?: JobRun,
 ): Promise<Made> {
-  const folder =
-    host.folder?.() ?? mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+  const folder = host.folder();
   referenceFiles(folder, sources(request, true));
   writeFileSync(
     path.join(folder, "request.json"),

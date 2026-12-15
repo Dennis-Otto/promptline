@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import {
@@ -17,8 +16,9 @@ import {
   type LibraryView,
 } from "../src/shared/document/material-library.ts";
 import { MATERIALS } from "../src/shared/document/materials.ts";
+import { tempFolder } from "./temp.ts";
 
-const folder = mkdtempSync(path.join(tmpdir(), "promptline-materials-"));
+const folder = tempFolder("promptline-materials-");
 after(() => rmSync(folder, { recursive: true, force: true }));
 
 /** A picture of green felt, its grey changing a little from pixel to pixel. */
