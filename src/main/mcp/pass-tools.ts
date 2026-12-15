@@ -8,6 +8,7 @@
  * shape filled white there is refused, naming the passes (refusedWhite).
  */
 import { z } from "zod";
+import { markGroups } from "../../shared/document/align-marks.ts";
 import { isO1 } from "../../shared/document/machines.ts";
 import {
   type Document,
@@ -245,7 +246,8 @@ function isWhite(fill: string | null | undefined): boolean {
 
 /**
  * Why a step is refused that fills a shape white where the O1 prints it, as white goes
- * onto a picture as a print of its own there; null for one that doesn't.
+ * onto a picture as a print of its own there; null for one that doesn't. The white
+ * under an alignment mark, as xTool Studio's marks have it, is part of the mark.
  */
 export function refusedWhite(
   document: Document,
@@ -268,9 +270,10 @@ export function refusedWhite(
     return null;
   }
   const after = applyAll(document, operations as Operation[]).document;
+  const marks = new Set(markGroups(after).flatMap((group) => group.objects));
   const printed = whitened.filter((id) => {
     const object = after.objects[id];
-    if (!object || object.kind === "image") {
+    if (!object || object.kind === "image" || marks.has(id)) {
       return false;
     }
     const [, , , , e, f] = object.transform;

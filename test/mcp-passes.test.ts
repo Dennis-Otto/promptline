@@ -619,6 +619,63 @@ describe("white on the O1", () => {
     );
   });
 
+  it("is fine as the white under the alignment marks for the X1 that cuts after the O1", async () => {
+    // The box within the picture's bounds, the outline cut after the print around both.
+    const { call, space } = workspace(
+      drawing("o1", [
+        {
+          type: "update-object",
+          id: "box",
+          patch: { transform: [1, 0, 0, 1, 60, 65] },
+        },
+        {
+          type: "add-layer",
+          index: 1,
+          layer: {
+            id: "cuts",
+            name: "Cuts",
+            visible: true,
+            locked: false,
+            process: "cut",
+            objects: [],
+          },
+        },
+        {
+          type: "add-object",
+          layer: "cuts",
+          index: 0,
+          object: {
+            id: "outline",
+            kind: "rect",
+            name: "Outline",
+            transform: [1, 0, 0, 1, 45, 55],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 50,
+            height: 30,
+            cornerRadius: 0,
+          },
+        },
+      ]),
+    );
+    const placed = (await call("add_alignment_marks")) as {
+      marks: unknown[];
+    };
+    assert.equal(placed.marks.length, 3);
+    const document = space.history.document;
+    assert.equal(
+      Object.values(document.objects).filter(
+        (object) => object.style.fill === "#ffffff",
+      ).length,
+      3,
+    );
+    // A white shape beside them is refused all the same.
+    assert.match(
+      refusedWhite(document, [add(rect("w", 5, "#ffffff"))]) ?? "",
+      /print passes instead/,
+    );
+  });
+
   it("is fine elsewhere: off the O1, where it cuts, as another colour, and for a picture", () => {
     const document = drawing();
     assert.equal(refusedWhite(document, [add(rect("r", 5, "#fffffe"))]), null);
