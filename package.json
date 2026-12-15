@@ -24,6 +24,8 @@
     "typecheck": "tsc --project tsconfig.json",
     "test": "node scripts/unit-tests.mjs --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-exclude=\"src/**/index.ts\" --test-coverage-exclude=\"src/**/*.cts\" --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=lcov.info \"test/**/*.test.ts\"",
     "e2e": "node scripts/e2e-app.mjs",
+    "bench": "node test/bench/run.mjs",
+    "bench:guard": "node test/bench/guard.mjs",
     "installers": "bash scripts/build-installers.sh"
   },
   "dependencies": {
