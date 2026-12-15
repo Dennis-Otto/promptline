@@ -17,9 +17,10 @@ const LARGE = 4;
  * before.
  */
 export const LIMITS = {
-  place: 120_000,
+  page: 30_000,
+  place: 90_000,
   edit: 15_000,
-  decoded: 90_000,
+  decoded: 60_000,
   step: 15_000,
   frame: 3000,
   preview: 15_000,
@@ -83,10 +84,13 @@ const frameAfter = async (page) => {
 async function within(what, ms, doing) {
   let late;
   const timeout = new Promise((_, reject) => {
-    late = setTimeout(
-      () => reject(new Error(`${what} took longer than ${ms} ms.`)),
-      ms,
-    );
+    late = setTimeout(() => {
+      const error = new Error(`${what} took longer than ${ms} ms.`);
+      // At once: the run tells its error only after it closed the app, which a page
+      // that stands still keeps from closing.
+      console.log(`Forty pictures at 500 PPI: ${error.message}`);
+      reject(error);
+    }, ms);
   });
   try {
     return await Promise.race([doing, timeout]);
@@ -107,7 +111,11 @@ export async function manyPicturesSteps(
   app,
   { expect, mcpClient, callTool },
 ) {
-  const client = await mcpClient(page, "e2e-many-pictures");
+  const client = await within(
+    "Connecting the chat",
+    LIMITS.page,
+    mcpClient(page, "e2e-many-pictures"),
+  );
   if (!client) {
     return null;
   }
@@ -228,21 +236,27 @@ export async function manyPicturesSteps(
     );
     // The whole drawing in view, as the user looks at it; all shown once the canvas
     // drew that view and has no picture left on its way.
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]?.webContents.send(
-        "menu-command",
-        "zoom-fit",
-      ),
+    await within(
+      "Fitting the view",
+      LIMITS.page,
+      (async () => {
+        await app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows()[0]?.webContents.send(
+            "menu-command",
+            "zoom-fit",
+          ),
+        );
+        await frameAfter(page);
+        await frameAfter(page);
+      })(),
     );
-    await frameAfter(page);
-    await frameAfter(page);
     const decoded = await shownAll(page);
     measured.decodedMs = Date.now() - placedAt;
     expect(
       decoded,
       `The window didn't show all forty pictures within ${LIMITS.decoded} ms.`,
     );
-    let shown = await data();
+    let shown = await within("Reading the canvas", LIMITS.page, data());
     expect(
       shown.failure === undefined,
       `The canvas failed with forty pictures: ${shown.failure}`,
@@ -256,7 +270,11 @@ export async function manyPicturesSteps(
     );
     // At rest, the window does nothing.
     await page.waitForTimeout(1000);
-    measured.idleShare = await busyShare(page, 4000);
+    measured.idleShare = await within(
+      "Measuring the window at rest",
+      LIMITS.page,
+      busyShare(page, 4000),
+    );
     expect(
       measured.idleShare <= LIMITS.idleShare,
       `The window was busy ${Math.round(measured.idleShare * 100)} % of the time at rest with forty pictures.`,
@@ -282,7 +300,11 @@ export async function manyPicturesSteps(
       `run_tools with forty pictures answered ${JSON.stringify(changes).slice(0, 300)}`,
     );
     measured.stepMs = Date.now() - started;
-    measured.frameMs = await frameAfter(page);
+    measured.frameMs = await within(
+      "Waiting for the window after four changes",
+      LIMITS.page,
+      frameAfter(page),
+    );
     expect(
       measured.stepMs <= LIMITS.step && measured.frameMs <= LIMITS.frame,
       `Four changes took ${measured.stepMs} ms, and the window drew them ${measured.frameMs} ms later.`,
@@ -303,17 +325,21 @@ export async function manyPicturesSteps(
     // A trap of CanvasKit's WebAssembly, as when its memory ran out: the canvas starts
     // again, says so once, and draws the pictures again, rather than the window saying
     // that its canvas couldn't start and staying dead.
-    await page.evaluate(async () => {
-      // (module (memory 1) (func (export "f") (drop (i32.load (i32.const 70000)))))
-      const bytes = Uint8Array.from([
-        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60,
-        0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07,
-        0x05, 0x01, 0x01, 0x66, 0x00, 0x00, 0x0a, 0x0c, 0x01, 0x0a, 0x00, 0x41,
-        0xf0, 0xa2, 0x04, 0x28, 0x02, 0x00, 0x1a, 0x0b,
-      ]);
-      const { instance } = await WebAssembly.instantiate(bytes);
-      setTimeout(() => instance.exports.f(), 0);
-    });
+    await within(
+      "A trap of WebAssembly",
+      LIMITS.page,
+      page.evaluate(async () => {
+        // (module (memory 1) (func (export "f") (drop (i32.load (i32.const 70000)))))
+        const bytes = Uint8Array.from([
+          0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01,
+          0x60, 0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00,
+          0x01, 0x07, 0x05, 0x01, 0x01, 0x66, 0x00, 0x00, 0x0a, 0x0c, 0x01,
+          0x0a, 0x00, 0x41, 0xf0, 0xa2, 0x04, 0x28, 0x02, 0x00, 0x1a, 0x0b,
+        ]);
+        const { instance } = await WebAssembly.instantiate(bytes);
+        setTimeout(() => instance.exports.f(), 0);
+      }),
+    );
     const renewed = await page
       .waitForFunction(
         () =>
@@ -331,7 +357,7 @@ export async function manyPicturesSteps(
       await shownAll(page),
       "The canvas didn't show the pictures again after a trap of CanvasKit.",
     );
-    shown = await data();
+    shown = await within("Reading the canvas again", LIMITS.page, data());
     const note = await page
       .locator(".canvas-renewed")
       .textContent({ timeout: 5000 })
@@ -355,7 +381,11 @@ export async function manyPicturesSteps(
       }),
     );
     return measured;
+  } catch (error) {
+    // At once, as above.
+    console.log(`Forty pictures at 500 PPI failed: ${error.message}`);
+    throw error;
   } finally {
-    await client.close();
+    await within("Closing the chat", LIMITS.page, client.close());
   }
 }
