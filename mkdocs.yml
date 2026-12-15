@@ -51,6 +51,7 @@ nav:
   - Releases and installers: releases.md
   - Roadmap: roadmap.md
   - Security design: security.md
+  - Performance: performance.md
   - automation.md
   - Decisions: decisions/README.md
 
