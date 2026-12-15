@@ -538,7 +538,7 @@ describe("startApp", () => {
         await confirm("o1-small");
         return null;
       },
-      lastScan: () => ({
+      lastScan: async () => ({
         photo: {
           src: "data:image/png;base64,AAAA",
           x: 0,

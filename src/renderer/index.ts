@@ -661,6 +661,7 @@ import {
   sheetFields,
   shotText,
   takenSuggestion,
+  tracedText,
   unpaired,
 } from "./laser-sheet.ts";
 import { later } from "./later.ts";
@@ -3442,7 +3443,9 @@ window.app.onNestProgress((look) => {
   nestSearching = look?.kind === "nesting" || look?.kind === "series";
   mosaicGrowing = look?.kind === "mosaic";
   if (
-    (look?.kind === "mosaic" || look?.kind === "glide") &&
+    (look?.kind === "mosaic" ||
+      look?.kind === "glide" ||
+      look?.kind === "trace") &&
     look.window &&
     laserSheet.open
   ) {
@@ -3456,7 +3459,8 @@ window.app.onNestProgress((look) => {
         look?.kind === "series" ||
         look?.kind === "mosaic" ||
         look?.kind === "unfolding" ||
-        look?.kind === "glide") &&
+        look?.kind === "glide" ||
+        look?.kind === "trace") &&
       look.window
     ),
   );
@@ -4280,7 +4284,11 @@ addEventListener("keydown", (event) => {
   }
   // While a side, a curve or an object is chosen, Escape gives that up alone.
   const picking =
-    followPicking || centrePicking || alongPicking || arcFromPicking;
+    followPicking ||
+    centrePicking ||
+    alongPicking ||
+    arcFromPicking ||
+    tracePicking;
   if (event.key === "Escape" && !picking && (gesture || selection.length > 0)) {
     // Escape cancels a drag first, then empties the selection.
     if (gesture) {
@@ -9187,6 +9195,39 @@ addEventListener("keydown", (event) => {
     pickHover = null;
     showPickHint(null);
     repaint();
+  }
+});
+
+// The click on a blank on the scan under the drawing that Trace blank waits for: the
+// blank is traced exactly along its rim, the canvas showing it grow, and the sheet
+// says what came of it.
+let tracePicking = false;
+canvas.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (!(tracePicking && view && event.button === 0)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const [x, y] = pointIn(event, view);
+    tracePicking = false;
+    showPickHint(null);
+    void laserCall(
+      "laser.o1Tracing",
+      () => window.app.printer.trace([x, y]),
+      (traced) => tracedText(traced, locale),
+    ).then(() => {
+      sheetAfterMosaic = true;
+      sheetAgain();
+    });
+  },
+  true,
+);
+addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && tracePicking) {
+    tracePicking = false;
+    showPickHint(null);
   }
 });
 
@@ -15264,6 +15305,13 @@ async function seriesAction(
   }
   sheetAfterMosaic = false;
 }
+/** The sheet again, where it gave way to the canvas while blanks were found on a scan. */
+function sheetAgain() {
+  if (sheetAfterMosaic && laserState && !laserSheet.open) {
+    laserSheet.showModal();
+  }
+  sheetAfterMosaic = false;
+}
 /** Both devices searched for in the network, and at the address typed. */
 async function searchDevices() {
   const address = laserFields().address?.trim();
@@ -15959,6 +16007,7 @@ laserForm.addEventListener("click", (event) => {
           : text("laser.scanDeclined"),
       { device: DEVICE_NAMES.o1 },
     ).then((scanned) => {
+      sheetAgain();
       if (scanned) {
         fitArtboard();
       }
@@ -15976,6 +16025,12 @@ laserForm.addEventListener("click", (event) => {
         fitArtboard();
       }
     });
+  } else if (action === "board-trace") {
+    // The next click on a blank on the scan under the drawing traces it exactly; the
+    // sheet gives way to the canvas until then.
+    laserSheet.close();
+    tracePicking = true;
+    showPickHint(text("laser.o1TraceClick"));
   } else if (action === "board-scan") {
     // The scan of the O1's board from xTool Studio: the view shows all of the board.
     void laserCall(
@@ -15983,6 +16038,7 @@ laserForm.addEventListener("click", (event) => {
       () => window.app.printer.scan(),
       (scanned) => boardScannedText(scanned, locale),
     ).then((scanned) => {
+      sheetAgain();
       if (scanned) {
         fitArtboard();
       }

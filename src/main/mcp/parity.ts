@@ -865,6 +865,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:align": ["align_camera"],
   "laser:board": ["fetch_o1_scan", "set_artboard"],
   "laser:board-scan": ["fetch_o1_scan"],
+  "laser:board-trace": ["trace_blank"],
   "laser:board-start-scan": ["fetch_o1_scan"],
   ...same(["laser:capture", "laser:capture-measured"], ["capture_bed"]),
   "laser:capture-mosaic": ["capture_detail_photo"],

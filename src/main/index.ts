@@ -247,6 +247,11 @@ const laser = marksLaser(
   x1Laser(app.getPath("userData"), () => materials.list()),
   marksStandIn,
 );
+// The long work, such as packing a large project, in a thread of its own, which loads
+// from the app's archive as the main process does.
+const work = new WorkThread(
+  () => new Worker(new URL("./work/index.js", import.meta.url)),
+);
 
 startApp(
   {
@@ -316,15 +321,14 @@ startApp(
     marksStandIn,
   ),
   problems,
-  // The long work, such as packing a large project, in a thread of its own, which
-  // loads from the app's archive as the main process does.
-  new WorkThread(() => new Worker(new URL("./work/index.js", import.meta.url))),
+  work,
   materials,
   x1Live(laser),
   // The projects that a double click on their files gives the app to open.
   process.argv,
   process.cwd(),
-  o1Printer(app.getPath("userData"), codec),
+  // The O1, whose scans have their blanks found in the same thread.
+  o1Printer(app.getPath("userData"), codec, work),
   // SolidCraft, which builds the design in 3D; the outlines go through a folder of their own.
   // PROMPTLINE_SOLIDCRAFT_PORT names another port of its window, as for the tests.
   solidcraftHost(

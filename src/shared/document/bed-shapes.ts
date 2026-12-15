@@ -92,7 +92,7 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
  * The operations that add objects to the end of a layer, one after the other, each made
  * by its id, which no object of the document nor one made before has.
  */
-function added(
+export function added(
   document: Document,
   layer: Layer,
   prefix: string,
@@ -118,7 +118,7 @@ function added(
 }
 
 /** The layer that a step adds to: the one named, else the top one that isn't locked. */
-function layerOf(document: Document, layer: Id | undefined): Layer {
+export function layerOf(document: Document, layer: Id | undefined): Layer {
   const found = layer
     ? document.layers.find((each) => each.id === layer)
     : [...document.layers].reverse().find((each) => !each.locked);

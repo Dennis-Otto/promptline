@@ -299,22 +299,22 @@ describe("the O1 of the user", () => {
     await assert.rejects(printer.board(), problem("pairing"));
   });
 
-  it("fetches xTool Studio's last scan of its board, paired or not, cut to the board with the material on it", () => {
+  it("fetches xTool Studio's last scan of its board, paired or not, cut to the board with the material on it", async () => {
     const { printer, pictures, setScan, asked, encoded } = service();
-    assert.throws(() => printer.lastScan(), problem("no-scan"));
+    await assert.rejects(() => printer.lastScan(), problem("no-scan"));
     assert.deepEqual(asked, [null]);
     setScan({
       bytes: new Uint8Array([7]),
       taken: new Date("2026-12-12T10:00:00Z"),
     });
-    assert.throws(() => printer.lastScan(), problem("transfer"));
+    await assert.rejects(() => printer.lastScan(), problem("transfer"));
     pictures.set(7, { ...boardPicture(122), height: 8 });
-    assert.throws(() => printer.lastScan(), problem("transfer"));
+    await assert.rejects(() => printer.lastScan(), problem("transfer"));
     pictures.set(
       7,
       boardPicture(122, { x: 132, y: 26, width: 50, height: 70 }),
     );
-    const scan = printer.lastScan();
+    const scan = await printer.lastScan();
     assert.equal(scan.board, "o1-small");
     assert.deepEqual(scan.photo, {
       src: "data:image/jpeg;base64,/9j/",
@@ -328,6 +328,10 @@ describe("the O1 of the user", () => {
     });
     assert.equal(scan.pieces.length, 1);
     assert.equal(scan.zone.length, 1);
+    assert.equal(scan.blanks?.length, 1);
+    assert.equal(typeof scan.time, "number");
+    // The same scan of Studio again takes no new search.
+    assert.equal(await printer.lastScan(), scan);
     assert.deepEqual([encoded[0]?.width, encoded[0]?.height], [660, 244]);
     assert.equal(printer.picture(scan.photo.src), null);
     assert.equal(printer.picture("no data URL"), null);
@@ -335,7 +339,7 @@ describe("the O1 of the user", () => {
     const paired = service(PAIRED);
     paired.setScan({ bytes: new Uint8Array([1]), taken: new Date(0) });
     paired.pictures.set(1, boardPicture(420));
-    assert.equal(paired.printer.lastScan().board, "o1");
+    assert.equal((await paired.printer.lastScan()).board, "o1");
     assert.deepEqual(paired.asked, ["O1-SERIAL"]);
   });
 });
@@ -479,7 +483,7 @@ describe("the calls of the window to the O1", () => {
         },
         forget: () => undefined,
         board: async () => board,
-        lastScan: () => scan,
+        lastScan: async () => scan,
         picture: () => null,
         scanBoard: async () => null,
       },
@@ -513,6 +517,7 @@ describe("the calls of the window to the O1", () => {
         loops: 1,
         area: 1000,
         board: "o1-small",
+        unsure: 0,
       },
     });
     assert.equal(changes.length, 1);
@@ -545,7 +550,7 @@ describe("the calls of the window to the O1", () => {
         forget: () => undefined,
         board: async () => null,
         scanBoard: async () => null,
-        lastScan: () => {
+        lastScan: async () => {
           throw Object.assign(new Error("none"), { problem: "no-scan" });
         },
         picture: () => null,

@@ -332,6 +332,7 @@ const EN = {
   "chat.tool.read_bed": "Read the bed",
   "chat.tool.set_material_zone": "Set where the material lies",
   "chat.tool.cut_scan": "Cut around the print on a scan or photo",
+  "chat.tool.trace_blank": "Trace the blank",
   "chat.tool.place_on_blanks": "Place the design on the blanks",
   "chat.tool.print_onto_cut_parts": "Print onto the cut parts",
   "chat.tool.make_jig": "Make a jig",
@@ -2284,6 +2285,25 @@ const EN = {
     "The design lies in {count} pocket(s), on plate {plate}, where the scan found the jig.",
   "laser.experimentalO1Hint":
     "Not yet tested on a real O1: check the placement in xTool Studio before you print, and tell whether it works.",
+  // A blank traced exactly on the scan under the drawing by a click on it.
+  "laser.o1Trace": "Trace blank",
+  "laser.tipO1Trace":
+    "Click on a blank on the scan: its outline follows the rim exactly",
+  "laser.o1TraceHint":
+    "Every scan finds the blanks on its own, also clear acrylic by its rim. Where one is missing or not quite right, click this, then on the blank on the scan: its outline follows the rim exactly, with lines, arcs and smooth curves, as a helper that pictures and series go onto.",
+  "laser.o1TraceClick": "Click on the blank on the scan. Esc ends without one.",
+  "laser.o1Tracing": "Tracing the blank …",
+  "laser.o1TraceDone":
+    "Blank traced: {lines} line(s), {arcs} arc(s) and {curves} curve(s); its rim lies {rms} mm from the outline on average, {max} mm at most.",
+  "laser.o1TraceUnsure":
+    "The rim didn't show everywhere: check the outline on the scan.",
+  "laser.boardUnsure":
+    "{count} of them not sure: Trace blank and a click on it follows its rim.",
+  "trace.look.title": "Finding the blanks",
+  "trace.look.rough": "Found roughly: {of}",
+  "trace.look.rim": "Following the rims: {done} of {of}",
+  "trace.look.fitted": "Shapes fitted: {of}",
+  "trace.blankName": "Blank",
   "o1.problemNoBlanks":
     "The scan finds no blanks on the board: lay them on it, apart from each other, and scan again.",
   "o1.problemNoDesign": "Select the design first.",
@@ -3962,6 +3982,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.read_bed": "Bett lesen",
   "chat.tool.set_material_zone": "Materialbereich setzen",
   "chat.tool.cut_scan": "Um den Druck auf Scan oder Foto schneiden",
+  "chat.tool.trace_blank": "Rohling erfassen",
   "chat.tool.place_on_blanks": "Design auf die Rohlinge setzen",
   "chat.tool.print_onto_cut_parts": "Auf die geschnittenen Teile drucken",
   "chat.tool.make_jig": "Schablone erstellen",
@@ -5940,6 +5961,24 @@ const DE: Record<MessageKey, string> = {
     "Das Design liegt in {count} Aussparung(en), auf Platte {plate}, dort, wo der Scan die Schablone fand.",
   "laser.experimentalO1Hint":
     "Noch nicht an einem echten O1 getestet: Prüf die Lage in xTool Studio vor dem Druck und sag Bescheid, ob es klappt.",
+  "laser.o1Trace": "Rohling erfassen",
+  "laser.tipO1Trace":
+    "Auf einen Rohling im Scan klicken: seine Kontur folgt exakt der Kante",
+  "laser.o1TraceHint":
+    "Jeder Scan findet die Rohlinge von selbst, auch klares Acryl an seiner Kante. Fehlt einer oder sitzt er nicht genau, klick hierauf und dann auf den Rohling im Scan: Seine Kontur folgt exakt der Kante, aus Linien, Bögen und glatten Kurven, als Hilfsobjekt, auf das Bilder und Serien gehen.",
+  "laser.o1TraceClick": "Klick auf den Rohling im Scan. Esc beendet ohne.",
+  "laser.o1Tracing": "Erfasse den Rohling …",
+  "laser.o1TraceDone":
+    "Rohling erfasst: {lines} Linie(n), {arcs} Bogen/Bögen und {curves} Kurve(n); seine Kante liegt im Mittel {rms} mm von der Kontur, höchstens {max} mm.",
+  "laser.o1TraceUnsure":
+    "Die Kante war nicht überall zu sehen: Prüf die Kontur auf dem Scan.",
+  "laser.boardUnsure":
+    "{count} davon unsicher: Rohling erfassen und ein Klick darauf folgt seiner Kante.",
+  "trace.look.title": "Rohlinge erfassen",
+  "trace.look.rough": "Grob gefunden: {of}",
+  "trace.look.rim": "Kanten folgen: {done} von {of}",
+  "trace.look.fitted": "Formen angepasst: {of}",
+  "trace.blankName": "Rohling",
   "o1.problemNoBlanks":
     "Der Scan findet keine Rohlinge auf der Platte: Leg sie mit Abstand darauf und scanne noch einmal.",
   "o1.problemNoDesign": "Wähle zuerst das Design.",

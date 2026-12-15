@@ -1386,7 +1386,7 @@ function fakePrinter(
       serial: paired ? "O" : null,
       busy: false,
     }),
-    lastScan: () => ({
+    lastScan: async () => ({
       photo: {
         ...PHOTO,
         width: 330,
@@ -1410,7 +1410,7 @@ function fakePrinter(
     // A new scan asks for its board, says a step, and gives the scan once the user agreed.
     scanBoard: async (confirm, progress) => {
       progress({ step: "home", done: 0, of: 5 });
-      return (await confirm(board)) ? printer.lastScan() : null;
+      return (await confirm(board)) ? await printer.lastScan() : null;
     },
   };
   return printer;

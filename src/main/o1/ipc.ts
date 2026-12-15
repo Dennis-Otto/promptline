@@ -29,6 +29,9 @@ import {
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
 import { type Text, textOf } from "../../shared/i18n.ts";
+import type { NestLook } from "../../shared/nest-look.ts";
+import { traceLook } from "../../shared/trace-look.ts";
+import { type Traced, traceBlanks } from "../blank-trace.ts";
 import type { ScanCut } from "../c1/ipc.ts";
 import type { FoundLaser } from "../x1/discovery.ts";
 import {
@@ -40,7 +43,12 @@ import {
   type Shot,
 } from "../x1/ipc.ts";
 import type { HeadMove, LaserStatus } from "../x1/laser.ts";
-import type { BoardScan, Printer } from "./printer.ts";
+import {
+  type BlankLook,
+  type BoardScan,
+  blanksHere,
+  type Printer,
+} from "./printer.ts";
 
 /** What the last scan put under the drawing and the material found on it, as the window says it. */
 export interface BoardScanned extends Shot {
@@ -49,6 +57,8 @@ export interface BoardScanned extends Shot {
   readonly taken: string;
   /** The board that it is of, which the artboard became. */
   readonly board: BoardScan["board"];
+  /** How many of its blanks the search wasn't sure of, which a click traces better. */
+  readonly unsure: number;
 }
 
 /** The window's calls of the O1, as the preload gives them the page. */
@@ -62,6 +72,8 @@ export interface PrinterCalls {
   startScan(): Promise<LaserAnswer<BoardScanned | null>>;
   scan(): Promise<LaserAnswer<BoardScanned>>;
   cut(): Promise<LaserAnswer<ScanCut>>;
+  /** The blank at a point of the canvas in mm on the scan under the drawing, traced exactly. */
+  trace(point: readonly [number, number]): Promise<LaserAnswer<Traced>>;
 }
 
 /**
@@ -148,7 +160,8 @@ export function printerHandlers(
     | "lastScan"
     | "picture"
     | "scanBoard"
-  >,
+  > &
+    Partial<Pick<Printer, "blanks">>,
   history: History,
   changed: (document: Document) => void,
   // The plate that the window shows, which a new scan lies under.
@@ -156,7 +169,12 @@ export function printerHandlers(
   text: Text = textOf("en"),
   // Asks the user whether the O1 may scan, in a window of the app's own (0231).
   confirm: (move: HeadMove) => Promise<boolean> = async () => false,
+  // Shows the blanks of a scan on the canvas as they are found.
+  show: (look: NestLook | null) => void = () => {},
 ): void {
+  // The blanks of a new scan as they are found, over the drawing, the scan under it.
+  const look: BlankLook = (photo, stage) =>
+    show(traceLook(history.document, photo, stage, shown(), true));
   // The scan under the drawing, as one step, and what the window says of it.
   const put = (scan: BoardScan, label: string): BoardScanned => {
     changed(
@@ -166,6 +184,7 @@ export function printerHandlers(
         operations: boardScanOperations(history.document, scan, shown()),
       }),
     );
+    show(null);
     const { photo, zone, pieces, board } = scan;
     return {
       width: photo.width,
@@ -175,6 +194,7 @@ export function printerHandlers(
       loops: zone.length,
       area: Math.round(zoneArea(zone)),
       board,
+      unsure: (scan.blanks ?? []).filter((blank) => !blank.sure).length,
     };
   };
   ipcMain.handle("printer-status", () => printer.status());
@@ -195,7 +215,12 @@ export function printerHandlers(
   });
   ipcMain.handle("printer-board", () => answered(() => printer.board()));
   ipcMain.handle("printer-scan", () =>
-    answered(() => put(printer.lastScan(), "Fetch the scan of the O1's board")),
+    answered(async () =>
+      put(
+        await printer.lastScan(look).finally(() => show(null)),
+        "Fetch the scan of the O1's board",
+      ),
+    ),
   );
   // The O1 scans its board once the user agreed; the window hears each step.
   ipcMain.handle("printer-start-scan", (event) =>
@@ -203,16 +228,19 @@ export function printerHandlers(
       const say = (progress: ScanProgress | null) =>
         event.sender.send("scan-progress", "o1", progress);
       const scan = await printer
-        .scanBoard((board) => confirm({ kind: "o1-scan", board }), say)
-        .finally(() => say(null));
+        .scanBoard((board) => confirm({ kind: "o1-scan", board }), say, look)
+        .finally(() => {
+          say(null);
+          show(null);
+        });
       return scan ? put(scan, "Scan the O1's board") : null;
     }),
   );
   // Print on the O1, scan the board in xTool Studio, and one step puts the last scan
   // under the drawing with a cut line around each printed shape, where it lies.
   ipcMain.handle("printer-cut", () =>
-    answered((): ScanCut => {
-      const scan = printer.lastScan();
+    answered(async (): Promise<ScanCut> => {
+      const scan = await printer.lastScan();
       const edit = boardCutEdit(
         history.document,
         scan,
@@ -239,6 +267,40 @@ export function printerHandlers(
         taken: photo.taken,
         shapes: edit.ids.length,
       };
+    }),
+  );
+  // A click on a blank on the scan under the drawing traces it exactly, as one step.
+  ipcMain.handle("printer-trace", (_event, point) =>
+    answered(() => {
+      if (
+        !(
+          Array.isArray(point) &&
+          point.length === 2 &&
+          point.every(
+            (value) => typeof value === "number" && Number.isFinite(value),
+          )
+        )
+      ) {
+        throw new Error("A point on the canvas in mm is two numbers.");
+      }
+      return traceBlanks(
+        {
+          document: () => history.document,
+          pixels: (src) => printer.picture(src),
+          search: (search, progress) =>
+            printer.blanks
+              ? printer.blanks(search, progress)
+              : blanksHere(search, progress),
+          commit: (label, operations) =>
+            changed(
+              history.commit({ label, author: { kind: "user" }, operations }),
+            ),
+          show,
+          window: true,
+          names: { blank: text("trace.blankName") },
+        },
+        [point[0], point[1]],
+      );
     }),
   );
 }

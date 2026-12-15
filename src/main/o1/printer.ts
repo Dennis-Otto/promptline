@@ -6,15 +6,21 @@
  * also scans the board itself, as Studio does (scan.ts): the only thing of the O1 that
  * it moves. It prints nothing; xTool Studio does that.
  */
+import type { BlankStage, BlanksFound } from "../../shared/camera/blank.ts";
+import {
+  type BlankFacts,
+  blanksOnBed,
+  factsOf,
+} from "../../shared/camera/blank-bed.ts";
 import {
   BOARD_HEIGHTS,
   BOARD_WIDTH,
+  boardColour,
   boardCrop,
   boardOf,
   boardScale,
   type O1Board,
 } from "../../shared/camera/board.ts";
-import { onBoard } from "../../shared/camera/found.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   BOARD_SCALE,
@@ -24,6 +30,8 @@ import {
   toneTable,
 } from "../../shared/camera/stitch.ts";
 import type { ScanProgress } from "../../shared/device-scan.ts";
+import type { BedPhoto } from "../../shared/document/bed.ts";
+import { type BlankSearch, inlineWork } from "../work/jobs.ts";
 import { discover, type FoundLaser, type Udp } from "../x1/discovery.ts";
 import type { Capture, Codec, LaserStatus } from "../x1/laser.ts";
 import { type Clock, FILE_TYPE, LaserError, type X1Link } from "../x1/link.ts";
@@ -92,17 +100,43 @@ export interface PrinterDeps {
    * where Studio knows it, else of any O1; null for none.
    */
   studioScan(serial: string | null): StudioScan | null;
+  /**
+   * Finds the blanks on a scan exactly, each stage as it is done: in a thread of its
+   * own in the app, here where none is given.
+   */
+  blanks?:
+    | ((
+        search: BlankSearch,
+        progress?: (stage: BlankStage) => void,
+      ) => Promise<BlanksFound>)
+    | undefined;
 }
 
-/** The last scan of a board, under the drawing, with the board that it is of. */
+/**
+ * The last scan of a board, under the drawing, with the board that it is of, how
+ * exactly each blank was found, in the order of its pieces, and how long that took, in ms.
+ */
 export interface BoardScan extends Capture {
   readonly board: O1Board;
+  readonly blanks?: readonly BlankFacts[] | undefined;
+  readonly time?: number | undefined;
 }
+
+/** Shows the blanks of a scan as they are found: the scan, and what the stage found. */
+export type BlankLook = (photo: BedPhoto, stage: BlankStage) => void;
+
+/** Finds the blanks on a scan in the main process itself, as the tests do. */
+export const blanksHere = (
+  search: BlankSearch,
+  progress?: (stage: BlankStage) => void,
+): Promise<BlanksFound> => inlineWork.run("findBlanks", search, progress);
 
 export class Printer {
   #busy = false;
   /** The last scan that Promptline itself made of the board, while the app runs. */
   #own: BoardScan | null = null;
+  /** The last of xTool Studio's scans read, by when it was made, so that it is read once. */
+  #studio: { readonly taken: number; readonly scan: BoardScan } | null = null;
 
   private readonly deps: PrinterDeps;
 
@@ -220,6 +254,7 @@ export class Printer {
   async scanBoard(
     confirm: (board: O1Board) => Promise<boolean>,
     progress: (progress: ScanProgress) => void = () => {},
+    look?: BlankLook,
   ): Promise<BoardScan | null> {
     return this.#linked(async (link) => {
       progress({ step: "check", done: 0, of: 1 });
@@ -263,36 +298,57 @@ export class Printer {
           "The strips of the O1's scan are no pictures that Promptline stitches.",
         );
       }
-      const scan = this.#onBoard(
+      const scan = await this.#onBoard(
         toned(image, TONE),
         BOARD_SCALE,
         board,
         new Date(this.deps.clock.now()),
+        look,
       );
       this.#own = scan;
       return scan;
     });
   }
 
-  /** A scan cut to a board, with the material found on it, as the photo of the bed. */
-  #onBoard(image: Rgba, scale: number, board: O1Board, taken: Date): BoardScan {
-    const { zone, pieces, outlines } = onBoard(image, scale);
+  /**
+   * A scan cut to a board, as the photo of the bed, with the blanks found on it exactly,
+   * each stage shown by `look` as it is done.
+   */
+  async #onBoard(
+    image: Rgba,
+    scale: number,
+    board: O1Board,
+    taken: Date,
+    look?: BlankLook,
+  ): Promise<BoardScan> {
     const jpeg = this.deps.codec.jpeg(image);
+    const photo: BedPhoto = {
+      src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
+      x: 0,
+      y: 0,
+      width: BOARD_WIDTH,
+      height: BOARD_HEIGHTS[board],
+      taken: taken.toISOString(),
+      camera: "board",
+      thickness: 0,
+    };
+    const found = await this.blanks(
+      { photo: image, scale, board: boardColour(image, scale) },
+      look && ((stage) => look(photo, stage)),
+    );
+    const { zone, pieces, outlines, blanks } = blanksOnBed(
+      found,
+      { width: photo.width, height: photo.height },
+      [0, 0],
+    );
     return {
-      photo: {
-        src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
-        x: 0,
-        y: 0,
-        width: BOARD_WIDTH,
-        height: BOARD_HEIGHTS[board],
-        taken: taken.toISOString(),
-        camera: "board",
-        thickness: 0,
-      },
+      photo,
       zone,
       pieces,
       outlines,
       board,
+      blanks: blanks.map(factsOf),
+      time: Math.round(found.times.total),
     };
   }
 
@@ -302,7 +358,7 @@ export class Printer {
    * corner, with the material found on it: no new scan, and nothing moves. For
    * Studio's, the O1 itself has no part in it, so that it needn't be paired.
    */
-  lastScan(): BoardScan {
+  async lastScan(look?: BlankLook): Promise<BoardScan> {
     const scan = this.deps.studioScan(this.deps.store.read()?.serial ?? null);
     const own = this.#own;
     if (own && !(scan && scan.taken.getTime() > Date.parse(own.photo.taken))) {
@@ -323,7 +379,30 @@ export class Printer {
       );
     }
     // The large board's scan is more than three times as long as the small one's.
-    return this.#onBoard(image, boardScale(raw), boardOf(raw), scan.taken);
+    const read = this.#studio;
+    if (read && read.taken === scan.taken.getTime()) {
+      return read.scan;
+    }
+    const found = await this.#onBoard(
+      image,
+      boardScale(raw),
+      boardOf(raw),
+      scan.taken,
+      look,
+    );
+    this.#studio = { taken: scan.taken.getTime(), scan: found };
+    return found;
+  }
+
+  /**
+   * The blanks on a scan found exactly, each stage as it is done: in the thread of the
+   * work in the app, here where none was given.
+   */
+  blanks(
+    search: BlankSearch,
+    progress?: (stage: BlankStage) => void,
+  ): Promise<BlanksFound> {
+    return (this.deps.blanks ?? blanksHere)(search, progress);
   }
 
   /** The pixels of a picture that a data URL of base64 holds, such as the scan under the drawing. */

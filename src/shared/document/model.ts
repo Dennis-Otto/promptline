@@ -104,6 +104,12 @@ interface Common {
    * that the check and the nesting treat as taken, such as a clamp or a placeholder.
    */
   readonly reserved?: boolean | undefined;
+  /**
+   * Whether trace_blank or the window's Trace blank made the object from the rim of a
+   * blank on a scan of the O1's board or the C1's mat, so that it follows the blank
+   * exactly; an outline drawn by hand on a scan has none.
+   */
+  readonly traced?: boolean | undefined;
   /** Gaps in the cut of its closed outlines, which keep it in the material. */
   readonly tabs?: Tabs | undefined;
   /** The formulas of its fields, by the key of the field, without their =. */
@@ -1490,6 +1496,11 @@ export function checkObject(object: DrawObject): void {
   if (object.reserved !== undefined && typeof object.reserved !== "boolean") {
     throw new DocumentError(
       `Whether ${what} keeps an area free is true or false.`,
+    );
+  }
+  if (object.traced !== undefined && typeof object.traced !== "boolean") {
+    throw new DocumentError(
+      `Whether ${what} was traced from a scan is true or false.`,
     );
   }
   if (object.reserved === true && object.helper !== true) {

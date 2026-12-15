@@ -2380,6 +2380,11 @@ describe("mount", () => {
         problem: "no-scan" as const,
         message: "",
       }),
+      trace: async () => ({
+        ok: false as const,
+        problem: "failed" as const,
+        message: "",
+      }),
     },
     onPrinterButton: () => {},
     onScanProgress: () => {},

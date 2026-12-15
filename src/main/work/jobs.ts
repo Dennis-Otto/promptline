@@ -5,6 +5,12 @@
  * them (thread.ts), while the window keeps answering, and the tests run them here.
  */
 import { strToU8, zipSync } from "fflate";
+import {
+  type BlankStage,
+  type BlanksFound,
+  findBlanks,
+} from "../../shared/camera/blank.ts";
+import type { Rgba } from "../../shared/camera/lens.ts";
 import type { ChatLog } from "../../shared/chat-log.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
@@ -145,7 +151,18 @@ export function packTabs(tabs: readonly Packed[], app: string): Uint8Array {
       );
 }
 
-/** The jobs, by their name, each of one argument. */
+/** What findBlanks looks at: a scan at a scale in pixels per mm, and how to look. */
+export interface BlankSearch {
+  readonly photo: Rgba;
+  readonly scale: number;
+  readonly board: readonly [number, number, number];
+  readonly point?: readonly [number, number] | undefined;
+}
+
+/**
+ * The jobs, by their name, each of one argument; a job that says how far it is hears
+ * a second, which the main process hears each step by.
+ */
 export const JOBS = {
   /** The project file of a document and its chat. */
   pack: ({ document, chat, app }: Packed & { readonly app: string }) =>
@@ -244,6 +261,14 @@ export const JOBS = {
     size: { width: number; height: number };
     mask: PassMask;
   }): number => maskShare(passMask(pixels, size, mask)),
+  /**
+   * The exact outlines of the blanks on a scan, or of the one at a point, as findBlanks
+   * finds them, each stage as it is done.
+   */
+  findBlanks: (
+    { photo, scale, board, point }: BlankSearch,
+    progress?: (stage: BlankStage) => void,
+  ): BlanksFound => findBlanks(photo, scale, { board, point, progress }),
   /** Where a picture lies best on its print on the scan of the board, as registerOnScan. */
   registerPrint: ({
     source,
@@ -265,16 +290,29 @@ export type JobName = keyof Jobs;
 export type JobInput<Name extends JobName> = Parameters<Jobs[Name]>[0];
 export type JobOutput<Name extends JobName> = ReturnType<Jobs[Name]>;
 
+/** What a job says of how far it is, for the jobs that say it. */
+export type JobProgress<Name extends JobName> = Parameters<
+  Jobs[Name]
+>[1] extends ((value: infer Value) => void) | undefined
+  ? Value
+  : never;
+
 /** Who runs the jobs: a thread of its own in the app, or the main process itself. */
 export interface Work {
   run<Name extends JobName>(
     job: Name,
     input: JobInput<Name>,
+    progress?: (value: JobProgress<Name>) => void,
   ): Promise<JobOutput<Name>>;
 }
 
 /** The jobs run in the main process itself, as the tests and a failed thread do. */
 export const inlineWork: Work = {
-  run: async (job, input) =>
-    (JOBS[job] as (input: unknown) => JobOutput<typeof job>)(input),
+  run: async (job, input, progress) =>
+    (
+      JOBS[job] as (
+        input: unknown,
+        progress?: (value: unknown) => void,
+      ) => JobOutput<typeof job>
+    )(input, progress as ((value: unknown) => void) | undefined),
 };

@@ -1,0 +1,319 @@
+/**
+ * The exact outline of each blank on a scan of the O1's board, whatever its material:
+ * found roughly by its colour or its rim (blank-find.ts), its rim then followed across
+ * at full resolution to a fraction of a pixel (blank-edge.ts), and its shape fitted by
+ * lines, arcs and smooth curves (blank-fit.ts), with how far the rim lies from it. A
+ * click on a blank that the search missed or wasn't sure of finds it by its rim closed
+ * round the click. Each stage says what it found as it goes, so that the canvas shows
+ * the outlines growing exact. Plain functions, so that the tests run them without a
+ * window, and a thread of its own runs them in the app.
+ */
+
+import { loopsOf, turning } from "../document/trace.ts";
+import {
+  colourOf,
+  type Rim,
+  rimAlong,
+  rimNear,
+  type Stripes,
+  type Way,
+} from "./blank-edge.ts";
+import {
+  type BoardLook,
+  blankAt,
+  type Cells,
+  cellsOf,
+  type RoughBlank,
+  roughBlanks,
+} from "./blank-find.ts";
+import { fitLoop, type Primitive } from "./blank-fit.ts";
+import type { Rgba } from "./lens.ts";
+
+/** A point in mm from the corner of the scan. */
+export type Point = readonly [number, number];
+
+/** A blank found, in mm from the corner of the scan. */
+export interface Blank {
+  /** Its outline and its holes, as points no more than 0.01 mm from the shape, outline first. */
+  readonly loops: Point[][];
+  /** The same as path data: lines, arcs and curves. */
+  readonly d: string;
+  /** The parts of each loop: lines, arcs and smooth curves. */
+  readonly parts: readonly (readonly Primitive[])[];
+  /** How far the rim's points lie from the shape, in mm: the root of their mean square, and the largest. */
+  readonly rms: number;
+  readonly max: number;
+  /** Its area in mm², its holes left out. */
+  readonly area: number;
+  readonly box: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  /** Its grey from 0 to 255. */
+  readonly grey: number;
+  /** Whether it shows the board through it and was found by its rim, as clear acrylic and glass are. */
+  readonly clear: boolean;
+  /** Whether its rim showed all round and its shape fits it closely; else a click finds it better. */
+  readonly sure: boolean;
+}
+
+/** What a stage of the search found so far: the outlines of each blank, rough or exact. */
+export interface BlankStage {
+  readonly stage: "rough" | "rim" | "fitted";
+  readonly loops: readonly (readonly (readonly Point[])[])[];
+  /** The blanks followed exactly so far, of how many. */
+  readonly done: number;
+  readonly of: number;
+}
+
+/** How long each stage took, in ms. */
+export interface BlankTimes {
+  readonly rough: number;
+  readonly rim: number;
+  readonly fit: number;
+  readonly total: number;
+}
+
+/** What the search gives: the blanks, largest first, and its times. */
+export interface BlanksFound {
+  readonly blanks: Blank[];
+  readonly times: BlankTimes;
+}
+
+/** How the blanks are looked for. */
+export interface BlankOptions {
+  /** The colour of the bare board, as board.ts measures it. */
+  readonly board: readonly [number, number, number];
+  /** A point in mm on the blank that the user clicked, which is the only one looked for. */
+  readonly point?: Point | undefined;
+  /** Hears each stage as it is done. */
+  readonly progress?: ((stage: BlankStage) => void) | undefined;
+  /** The time in ms, for the times of the stages. */
+  readonly now?: (() => number) | undefined;
+}
+
+/** A blank's rim showed along this share of its outline at least to be sure of it. */
+const SURE_SUPPORT = 0.85;
+/** …and its shape lies this near its rim, in mm. */
+const SURE_RMS = 0.15;
+const SURE_MAX = 1.2;
+/** A colour this far from the board's, in steps of RGB, is read along its own way; nearer, as grey. */
+const OWN_COLOUR = 20;
+
+/** The loops of a rough blank in mm, its material on their right, y down, outline first. */
+function roughLoops(blank: RoughBlank, cells: Cells): Point[][] {
+  const mask = new Uint8Array(cells.width * cells.height);
+  for (const at of blank.cells) {
+    mask[at] = 1;
+  }
+  const size = cells.step / cells.scale;
+  return loopsOf(mask, cells.width, cells.height)
+    .map((loop) => loop.map(([x, y]): Point => [x * size, y * size]))
+    .sort((one, two) => Math.abs(turning(two)) - Math.abs(turning(one)));
+}
+
+/** The mean colour of some cells. */
+function meanColour(
+  cells: Cells,
+  list: readonly number[],
+): [number, number, number] {
+  const sums = [0, 0, 0];
+  for (const at of list) {
+    for (let channel = 0; channel < 3; channel += 1) {
+      sums[channel] =
+        (sums[channel] as number) + (cells.rgb[at * 3 + channel] as number);
+    }
+  }
+  return sums.map((sum) => sum / Math.max(1, list.length)) as [
+    number,
+    number,
+    number,
+  ];
+}
+
+/** How far from grey a cell's colour lies, the board's taken off, at which it is colourful. */
+const COLOURFUL = 30;
+/** The share of a blank's cells that, colourful, make the blank colourful. */
+const COLOURFUL_SHARE = 0.05;
+
+/**
+ * How a blank's rim is read: along the difference of its colour from the board's, or
+ * grey where that is small, and how colourful it is where enough of its cells are, as
+ * on coloured material or print.
+ */
+function wayOf(
+  cells: Cells,
+  list: readonly number[],
+  colour: readonly number[],
+  board: readonly number[],
+): Way {
+  const difference = [0, 1, 2].map(
+    (channel) => (colour[channel] as number) - (board[channel] as number),
+  ) as [number, number, number];
+  const length = Math.hypot(...difference);
+  const along =
+    length >= OWN_COLOUR
+      ? (difference.map((value) => value / length) as [number, number, number])
+      : ([1 / 3, 1 / 3, 1 / 3] as [number, number, number]);
+  const colourful = colourOf(board as [number, number, number]);
+  let many = 0;
+  for (const at of list) {
+    const rgb = cells.rgb;
+    if (
+      colourful(
+        rgb[at * 3] as number,
+        rgb[at * 3 + 1] as number,
+        rgb[at * 3 + 2] as number,
+      ) >= COLOURFUL
+    ) {
+      many += 1;
+    }
+  }
+  return {
+    along,
+    board: board as [number, number, number],
+    colourful: many >= COLOURFUL_SHARE * list.length,
+  };
+}
+
+/** The area of a loop, whichever way it runs. */
+function areaOf(loop: readonly Point[]): number {
+  return Math.abs(turning(loop)) / 2;
+}
+
+/**
+ * The blanks on a scan at a scale of pixels per mm: each found roughly, its rim then
+ * followed exactly and its shape fitted; only the one under `point` where given.
+ */
+export function findBlanks(
+  photo: Rgba,
+  scale: number,
+  options: BlankOptions,
+): BlanksFound {
+  const now = options.now ?? (() => performance.now());
+  const started = now();
+  const { cells, look } = cellsOf(photo, scale, options.board);
+  const found = options.point
+    ? [blankAt(cells, look, options.point)].filter((each) => each !== null)
+    : roughBlanks(cells, look);
+  const rough = found.map((blank) => ({
+    loops: roughLoops(blank, cells),
+    colour: meanColour(cells, blank.cells),
+    inside: blank.cells,
+    clear: blank.clear,
+  }));
+  const roughDone = now();
+  options.progress?.({
+    stage: "rough",
+    loops: rough.map((each) => each.loops),
+    done: 0,
+    of: rough.length,
+  });
+  const stripes: Stripes = { rows: look.rows, columns: look.columns };
+  const rims: Rim[][] = [];
+  const ways = rough.map((each) =>
+    wayOf(cells, each.inside, each.colour, look.colour),
+  );
+  rough.forEach((each, index) => {
+    const way = ways[index] as Way;
+    rims.push(
+      each.loops.map((loop) => rimAlong(photo, scale, loop, way, stripes)),
+    );
+    options.progress?.({
+      stage: "rim",
+      loops: [
+        ...rims.map((loops) => loops.map((rim) => rim.points)),
+        ...rough.slice(index + 1).map((other) => other.loops),
+      ],
+      done: index + 1,
+      of: rough.length,
+    });
+  });
+  const rimDone = now();
+  const blanks = rough.flatMap((each, index): Blank[] => {
+    const loops = (rims[index] as Rim[]).filter(
+      (rim) => rim.points.length >= 12,
+    );
+    if (loops.length === 0) {
+      return [];
+    }
+    // Fitted, then read once more along the shape so found, and fitted again.
+    const way = ways[index] as Way;
+    const finals = loops.map((rim) => {
+      const first = fitLoop(rim.points);
+      const again = rimNear(photo, scale, first.polygon, way, stripes);
+      // The rim read again, unless it shows too little of it there.
+      const read = [again, rim].find((each) => each.points.length >= 12) as Rim;
+      return {
+        fit: fitLoop(read.points),
+        count: read.points.length,
+        support: read.support,
+      };
+    });
+    const fitted = finals.map((each) => each.fit);
+    const outline = fitted[0]?.polygon as Point[];
+    const count = finals.reduce((sum, each) => sum + each.count, 0);
+    const rms = Math.sqrt(
+      finals.reduce(
+        (sum, each) => sum + each.fit.rms * each.fit.rms * each.count,
+        0,
+      ) / count,
+    );
+    const max = Math.max(...fitted.map((fit) => fit.max));
+    // The share of the places along all its loops where the rim showed, a small hole's
+    // few places weighing little.
+    const support =
+      count / finals.reduce((sum, each) => sum + each.count / each.support, 0);
+    const xs = outline.map(([x]) => x);
+    const ys = outline.map(([, y]) => y);
+    const [left, top] = [Math.min(...xs), Math.min(...ys)];
+    const colour = each.colour;
+    return [
+      {
+        loops: fitted.map((fit) => fit.polygon),
+        d: fitted.map((fit) => fit.d).join(" "),
+        parts: fitted.map((fit) => fit.parts),
+        rms,
+        max,
+        area:
+          areaOf(outline) -
+          fitted.slice(1).reduce((sum, fit) => sum + areaOf(fit.polygon), 0),
+        box: {
+          x: left,
+          y: top,
+          width: Math.max(...xs) - left,
+          height: Math.max(...ys) - top,
+        },
+        grey: Math.round(
+          ((colour[0] as number) +
+            (colour[1] as number) +
+            (colour[2] as number)) /
+            3,
+        ),
+        clear: each.clear,
+        sure: support >= SURE_SUPPORT && rms <= SURE_RMS && max <= SURE_MAX,
+      },
+    ];
+  });
+  blanks.sort((one, two) => two.area - one.area);
+  const fitDone = now();
+  options.progress?.({
+    stage: "fitted",
+    loops: blanks.map((blank) => blank.loops),
+    done: blanks.length,
+    of: blanks.length,
+  });
+  return {
+    blanks,
+    times: {
+      rough: roughDone - started,
+      rim: rimDone - roughDone,
+      fit: fitDone - rimDone,
+      total: fitDone - started,
+    },
+  };
+}
+
+export type { BoardLook };

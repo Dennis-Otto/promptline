@@ -32,6 +32,7 @@ import { startVariantsEdit } from "../src/shared/document/variants.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
+import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
@@ -934,7 +935,7 @@ async function steps(page, app) {
   );
   expect(
     printerCalls ===
-      "blanks,board,cut,discover,forget,jig,jigFill,pair,parts,scan,startScan,status",
+      "blanks,board,cut,discover,forget,jig,jigFill,pair,parts,scan,startScan,status,trace",
     `The page reaches more of the O1 than its calls: ${printerCalls}`,
   );
   await page.click('#laser-sheet [data-laser="use:o1"]');
@@ -5964,6 +5965,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await thinWebSteps(page);
   await printCutSteps(page, app);
   await o1SeriesSteps(page, app);
+  await traceBlankSteps(page, app, { expect, mcpClient, callTool });
   await startScanSteps(page, app);
   await alignMarksSteps(page, app);
   await standByPlaceSteps(page);

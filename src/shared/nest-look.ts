@@ -101,6 +101,19 @@ export type NestLook =
       readonly window?: boolean;
     }
   /**
+   * The blanks on a scan of the O1's board or the C1's mat as they are found exactly
+   * (trace-look.ts): the stage, found roughly, their rims followed, or their shapes
+   * fitted, the blanks followed of how many; `window` where the window started it.
+   */
+  | {
+      readonly kind: "trace";
+      readonly document: Document;
+      readonly stage: "rough" | "rim" | "fitted";
+      readonly done: number;
+      readonly of: number;
+      readonly window?: boolean;
+    }
+  /**
    * Alignment marks looked for (align-to-marks.ts): the stage, a photo or scan of the
    * bed, the search, or the close camera at the how-manyth mark of how many; the drawing
    * with a ring around each mark found so far.

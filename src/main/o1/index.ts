@@ -4,10 +4,12 @@
  * Studio's folder, or from the folder that the end-to-end test names in
  * PROMPTLINE_STUDIO_STAND_IN, and from its own scans. While the test names its words
  * in PROMPTLINE_O1_STAND_IN, a stand-in that is paired already answers in its place,
- * so that a scan runs without an O1 (stand-in.ts).
+ * so that a scan runs without an O1 (stand-in.ts). The blanks on a scan are found in
+ * the thread of the long work, which tells each stage as it is done.
  */
 import { homedir } from "node:os";
 import path from "node:path";
+import type { WorkThread } from "../work/thread.ts";
 import { clock, link, store, udp } from "../x1/index.ts";
 import type { Codec } from "../x1/laser.ts";
 import { Printer, type PrinterRecord } from "./printer.ts";
@@ -17,6 +19,7 @@ import { studioRoot, studioScan } from "./studio.ts";
 export function o1Printer(
   userData: string,
   codec: Pick<Codec, "decode" | "jpeg">,
+  work?: Pick<WorkThread, "run">,
 ): Printer {
   const kept = store<PrinterRecord>(path.join(userData, "o1.json"));
   const standIn = () => process.env.PROMPTLINE_O1_STAND_IN;
@@ -47,5 +50,11 @@ export function o1Printer(
           studioRoot(process.platform, homedir(), process.env.APPDATA),
         serial,
       ),
+    ...(work
+      ? {
+          blanks: (search, progress) =>
+            work.run("findBlanks", search, progress),
+        }
+      : {}),
   });
 }
