@@ -19,7 +19,6 @@ import {
   type Group,
   type Id,
   type Layer,
-  layerHolding,
   type Matrix,
   newId,
   type Process,
@@ -216,7 +215,8 @@ function markObjects(document: Document): Set<Id> {
 
 /**
  * The layer that holds each object, as layerHolding finds it, found once for all of
- * them rather than by a search of every layer for each.
+ * them rather than by a search of every layer for each; a layer holds every object of a
+ * document that checkDocument let in.
  */
 function layersOf(document: Document): (id: Id) => Layer {
   const holding = new Map<Id, Layer>();
@@ -227,7 +227,7 @@ function layersOf(document: Document): (id: Id) => Layer {
       }
     }
   }
-  return (id) => holding.get(id) ?? layerHolding(document, id);
+  return (id) => holding.get(id) as Layer;
 }
 
 /**

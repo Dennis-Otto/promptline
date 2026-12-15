@@ -980,6 +980,17 @@ describe("the plates of an order, saved", () => {
     assert.ok(
       lost.asked.includes("failed The files of the order couldn't be saved."),
     );
+    // A plate that can't be written after one that was takes that one away again: a
+    // name longer than any system lets a file have.
+    const half = project({ folder });
+    assert.equal(
+      await half.opened.savePlates([plate, plate], ["", "x".repeat(300)]),
+      null,
+    );
+    assert.equal(readdirSync(folder).length, 5);
+    assert.ok(
+      half.asked.includes("failed The files of the order couldn't be saved."),
+    );
     // A cut whose kerf the window can't make up for stops the files, and says why.
     const kerfed = applyAll(plate, [
       { type: "update-layer", id: "layer-1", patch: { kerf: 0.1 } },
