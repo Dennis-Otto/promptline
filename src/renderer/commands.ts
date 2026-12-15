@@ -207,6 +207,11 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.folding-box",
   }),
+  menu("papercraft", "menu.papercraft", "add", {
+    add: "paper",
+    always: true,
+    words: "words.papercraft",
+  }),
   menu("test-grid", "menu.testGrid", "add", {
     add: "test",
     always: true,

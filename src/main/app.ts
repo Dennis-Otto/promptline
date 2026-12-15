@@ -237,6 +237,7 @@ import { printerHandlers } from "./o1/ipc.ts";
 import type { Printer } from "./o1/printer.ts";
 import { seriesHandlers } from "./o1/series-ipc.ts";
 import { askPage } from "./page.ts";
+import { paperIpc, paperParts } from "./papercraft-ipc.ts";
 import { coverKeeper, coverMeasure } from "./pass-cover.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { phoneCertificate } from "./phone/certificate.ts";
@@ -1792,6 +1793,14 @@ export function startApp(
       }
       return null;
     });
+    // What papercraft takes from the app: SolidCraft's bodies, the 3D view and the
+    // pictures that only Electron reads, for the chat and the window alike.
+    const papercraft = paperParts({
+      solid,
+      codec: electron.nativeImage,
+      history,
+      materials,
+    });
     // A server that can't start leaves the app running, and the chat says why.
     const served = mcp({
       history,
@@ -1824,6 +1833,7 @@ export function startApp(
       // Each window and the phone show what a nesting tries, until its step comes.
       progress: showLook,
       nesting,
+      papercraft,
       // No pictures where the chat says so.
       generate,
       pictureJobs,
@@ -3062,6 +3072,19 @@ export function startApp(
       return result;
     });
     ipcMain.handle("nest-cancel", () => nesting.cancel());
+    // The window's papercraft: a model unfolded into paper, its pieces shown as they
+    // come and nested beside the main process, one step of the user.
+    paperIpc({
+      ipcMain,
+      dialog,
+      BrowserWindow,
+      history,
+      changed,
+      work,
+      nesting,
+      show: showLook,
+      parts: papercraft,
+    });
     // The inlay of the window's sheet: the step that the page made, its inserts nested
     // beside the main process with each way shown, and all of it one step of the user,
     // which Escape keeps without the nesting.

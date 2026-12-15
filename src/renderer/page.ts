@@ -92,6 +92,7 @@ import type { TabList } from "./doc-tabs.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg, kindIcon, layerRows } from "./layers.ts";
 import type { MenuCommand, MenuItem } from "./menu.ts";
+import type { PaperMadeShown } from "./papercraft-sheet.ts";
 import type { AgentReadiness } from "./setup-sheet.ts";
 
 /** What the main process tells the page about the system. */
@@ -199,6 +200,16 @@ export interface AppApi {
     | { error: string }
     | null
   >;
+  /** Asks for a file of STL or OBJ for papercraft, which the main process keeps: its name; null where none was chosen. */
+  papercraftFile(): Promise<{ name: string } | null>;
+  /**
+   * Unfolds a model into paper beside the main process, its pieces shown as they come,
+   * as one step of the user: what it made; null where the drawing changed meanwhile,
+   * or why it made none.
+   */
+  papercraft(
+    ask: Record<string, unknown>,
+  ): Promise<{ made: PaperMadeShown } | { refused: string } | null>;
   /**
    * Sends a message to the agent of the chat, with the files that go with it, and once
    * its turn ended, the ids of the messages written meanwhile that it didn't read; none
@@ -1246,6 +1257,12 @@ export function nestLookText(
     return {
       title: text("combine.look.title"),
       detail: text("combine.look.pairs", { done: look.done, of: look.of }),
+    };
+  }
+  if (look.kind === "unfolding") {
+    return {
+      title: text("papercraft.look.title"),
+      detail: text("papercraft.look.pieces", { laid: look.laid, of: look.of }),
     };
   }
   if (look.kind === "glide") {

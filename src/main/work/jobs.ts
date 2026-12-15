@@ -31,6 +31,10 @@ import {
 } from "../../shared/document/personalize.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
 import type { PassInk, PassMask } from "../../shared/document/print-passes.ts";
+import {
+  type UnfoldModel,
+  unfoldModel,
+} from "../../shared/papercraft/model.ts";
 import { encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
@@ -206,6 +210,8 @@ export const JOBS = {
     machines: readonly Machine[];
     told: readonly string[];
   }) => newProblems(before, after, machines, new Set(told)),
+  /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
+  unfold: (request: UnfoldModel) => unfoldModel(request),
   /**
    * The picture of a print pass as xTool Studio prints it, as a PNG: its mask, made on
    * the picture's own pixels from its recipe, in the alpha, mirrored where the stack

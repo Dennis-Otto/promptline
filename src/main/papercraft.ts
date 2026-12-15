@@ -1,0 +1,430 @@
+/**
+ * Papercraft as the window and the chat make it: a model, of a shape, a file of STL or
+ * OBJ, a body of SolidCraft or the drawing's own 3D view, unfolded in the work thread,
+ * its pieces laid onto the drawing one by one as the canvas shows them, nested onto
+ * sheets, and the whole as one step. The same for the window and for the chat.
+ */
+import {
+  type Document,
+  DocumentError,
+  type Id,
+} from "../shared/document/model.ts";
+import { NEST_GAP, NEST_MARGIN } from "../shared/document/nest.ts";
+import { lookOf, type NestProgress } from "../shared/document/nest-job.ts";
+import { applyAll, type Operation } from "../shared/document/operations.ts";
+import type { NestLook } from "../shared/nest-look.ts";
+import {
+  modelFormat,
+  type ObjMaterial,
+  objLibraries,
+  readMtl,
+  readObj,
+  readStl,
+} from "../shared/papercraft/formats.ts";
+import { convexHull3d, plateMesh } from "../shared/papercraft/hull.ts";
+import type { Mesh, Vec3 } from "../shared/papercraft/mesh.ts";
+import type { Unfolding } from "../shared/papercraft/model.ts";
+import {
+  DEFAULT_SHEETS,
+  type FoldLines,
+  PAPER_NAMES,
+  type PaperMachine,
+  type PaperNames,
+  type PaperSheet,
+  type Print,
+  paperEdit,
+  paperProblem,
+  sheetArtboard,
+} from "../shared/papercraft/paper.ts";
+import {
+  type Shape,
+  shapeMesh,
+  shapeName,
+} from "../shared/papercraft/shapes.ts";
+import { decodePng, type Pixels } from "../shared/png.ts";
+import type { SolidModel } from "../shared/solid/model.ts";
+import type { Nesting } from "./nesting.ts";
+import type { Work } from "./work/jobs.ts";
+
+/** Where the model comes from. */
+export type PaperSource =
+  | { readonly kind: "shape"; readonly shape: Shape }
+  | { readonly kind: "file"; readonly file: string }
+  | { readonly kind: "solidcraft"; readonly body?: string | undefined }
+  | { readonly kind: "design"; readonly part?: string | undefined };
+
+/** What papercraft is asked, from the window or the chat. */
+export interface PaperAsk {
+  readonly source: PaperSource;
+  readonly machine?: PaperMachine | undefined;
+  readonly sheet?: PaperSheet | undefined;
+  readonly folds?: FoldLines | undefined;
+  readonly print?: Print | undefined;
+  readonly color?: string | undefined;
+  readonly tabs?: boolean | undefined;
+  readonly numbers?: boolean | undefined;
+  /** The model's longest side in mm. */
+  readonly size?: number | undefined;
+  /** As large as the sheet takes it. */
+  readonly fit?: boolean | undefined;
+  /** The most triangles a detailed model keeps. */
+  readonly faces?: number | undefined;
+  readonly name?: string | undefined;
+  /** The names of the objects, the layers and the step, in the language of the window; English unless given. */
+  readonly names?: PaperNames | undefined;
+}
+
+/** The colour of faces that the model gives none: a light blue. */
+export const PAPER_COLOR = "#74c0fc";
+
+/** How long each piece shows alone before the next comes, in ms, so that the user sees them come. */
+export const PIECE_PAUSE = 120;
+
+/** What papercraft takes from the app. */
+export interface PaperHost {
+  readonly history: { readonly document: Document };
+  /** Commits the step of the paper. */
+  commit(label: string, operations: Operation[]): void;
+  /** The bytes of a file of the model, and of a file beside it by its name, such as its MTL; null for one that isn't there. */
+  readonly file?:
+    | {
+        read(file: string): Uint8Array;
+        beside(file: string, name: string): Uint8Array | null;
+      }
+    | undefined;
+  /** The model of a body that SolidCraft has open, by its name; the only one where none is named. */
+  readonly solidcraft?:
+    | ((body: string | undefined) => Promise<Mesh>)
+    | undefined;
+  /** The drawing's 3D view, of its parts. */
+  readonly model?: (() => SolidModel) | undefined;
+  /** The pixels of a picture other than a PNG, such as a JPEG; null where it can't read it. */
+  readonly pixels?: ((bytes: Uint8Array) => Pixels | null) | undefined;
+  readonly work: Work;
+  readonly nesting: Nesting;
+  /** Shows the window what comes, until the step; null when it ends. */
+  readonly show: (look: NestLook | null) => void;
+  /** Whether the window's own sheet asked, which the chat then doesn't show. */
+  readonly window?: boolean | undefined;
+  /** How long each piece shows alone; PIECE_PAUSE unless given. */
+  readonly pause?: number | undefined;
+}
+
+/** What papercraft made, as the chat and the window tell it. */
+export interface PaperMade {
+  readonly groups: Id[];
+  readonly name: string;
+  readonly machine: PaperMachine;
+  readonly sheet: PaperSheet;
+  /** How many sheets the paper takes. */
+  readonly sheets: number;
+  /** The first sheet it lies on, counted from 0: after the sheets that the drawing fills already. */
+  readonly plate: number;
+  readonly report: Unfolding["report"];
+  /** Whether a picture was asked that the paper doesn't print, as the model has none or was simplified. */
+  readonly pictureLost: boolean;
+  /** Whether the nesting was stopped, which leaves the pieces in a row. */
+  readonly stopped: boolean;
+  /** What the user should know, such as a model simplified or a picture left out. */
+  readonly notes: string[];
+}
+
+/** A model of a file of STL or OBJ, with the pictures that an OBJ's materials name. */
+export function fileModel(
+  file: string,
+  bytes: Uint8Array,
+  beside: (name: string) => Uint8Array | null,
+  pixels?: (bytes: Uint8Array) => Pixels | null,
+): { mesh: Mesh; pictures: (Pixels | null)[] } {
+  const format = modelFormat(file);
+  if (format === null) {
+    throw new DocumentError("Papercraft reads files of STL and OBJ.");
+  }
+  try {
+    if (format === "stl") {
+      return { mesh: readStl(bytes), pictures: [] };
+    }
+    const text = new TextDecoder().decode(bytes);
+    const materials = new Map<string, ObjMaterial>();
+    for (const library of objLibraries(text)) {
+      const found = beside(library);
+      for (const [name, material] of found
+        ? readMtl(new TextDecoder().decode(found))
+        : []) {
+        materials.set(name, material);
+      }
+    }
+    const mesh = readObj(text, materials);
+    const pictures = (mesh.textures ?? []).map((name) => {
+      const found = beside(name);
+      return found ? (decodePng(found) ?? pixels?.(found) ?? null) : null;
+    });
+    return { mesh, pictures };
+  } catch (error) {
+    throw new DocumentError((error as Error).message);
+  }
+}
+
+/** A model of the drawing's 3D view: the hull round all its parts, or one part as a plate. */
+export function designModel(model: SolidModel, part?: string): Mesh {
+  if (part !== undefined) {
+    const found = model.parts.find(
+      (each) => each.id === part || each.name === part,
+    );
+    if (!found) {
+      throw new DocumentError(
+        `The 3D view has no part ${part}: ${model.parts.map((each) => each.name).join(", ") || "none"}.`,
+      );
+    }
+    return plateMesh(found.outline, model.thickness, found.frame);
+  }
+  if (!model.assembled || model.parts.length === 0) {
+    throw new DocumentError(
+      "The parts of the drawing aren't put together in 3D: place_parts puts them together first, or name one part.",
+    );
+  }
+  const points = model.parts.flatMap((each) =>
+    [0, model.thickness].flatMap((depth) =>
+      each.outline.map(
+        ([x, y]) =>
+          [0, 1, 2].map(
+            (axis) =>
+              (each.frame.origin[axis] as number) +
+              (each.frame.x[axis] as number) * x +
+              (each.frame.down[axis] as number) * y -
+              (each.frame.normal[axis] as number) * depth,
+          ) as unknown as Vec3,
+      ),
+    ),
+  );
+  try {
+    return convexHull3d(points);
+  } catch (error) {
+    throw new DocumentError((error as Error).message);
+  }
+}
+
+/** The name of a group that the drawing doesn't have yet: the name, else with a number after it. */
+export function freeTitle(document: Document, name: string): string {
+  const taken = new Set(
+    Object.values(document.groups ?? {}).map((group) => group.name),
+  );
+  // The pieces of a paper are named after it: Ball piece 1.
+  const used = (title: string) =>
+    [...taken].some((each) => each === title || each.startsWith(`${title} `));
+  let title = name;
+  for (let number = 2; used(title); number += 1) {
+    title = `${name} ${number}`;
+  }
+  return title;
+}
+
+const wait = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * Makes the paper of a model: unfolds it in the work thread, lays its pieces onto the
+ * drawing one by one, as the window shows them, on the sheet of the machine, nests them
+ * onto as many sheets as they take, and commits all as one step. A DocumentError where
+ * the ask makes none; null where the drawing changed meanwhile, as the step would then
+ * undo what the user did.
+ */
+export async function makePaper(
+  host: PaperHost,
+  ask: PaperAsk,
+): Promise<PaperMade | null> {
+  const machine = ask.machine ?? "c1";
+  const sheet = ask.sheet ?? DEFAULT_SHEETS[machine];
+  const options = {
+    machine,
+    sheet,
+    folds: ask.folds ?? "score",
+    print: ask.print ?? "none",
+    color: ask.color ?? PAPER_COLOR,
+  } as const;
+  const problem = paperProblem(options);
+  if (problem) {
+    throw new DocumentError(problem);
+  }
+  const notes: string[] = [];
+  const source = ask.source;
+  let mesh: Mesh;
+  let pictures: (Pixels | null)[] = [];
+  let name: string;
+  if (source.kind === "shape") {
+    try {
+      mesh = shapeMesh(source.shape);
+    } catch (error) {
+      throw new DocumentError((error as Error).message);
+    }
+    name = shapeName(source.shape.kind);
+  } else if (source.kind === "file") {
+    const files = host.file;
+    if (!files) {
+      throw new DocumentError("This client reads no files.");
+    }
+    ({ mesh, pictures } = fileModel(
+      source.file,
+      files.read(source.file),
+      (other) => files.beside(source.file, other),
+      host.pixels,
+    ));
+    name = (source.file.split(/[\\/]/).pop() as string).replace(/\.[^.]*$/, "");
+  } else if (source.kind === "solidcraft") {
+    if (!host.solidcraft) {
+      throw new DocumentError("This client has no SolidCraft.");
+    }
+    mesh = await host.solidcraft(source.body);
+    name = source.body ?? "SolidCraft";
+  } else {
+    if (!host.model) {
+      throw new DocumentError("This client has no 3D view.");
+    }
+    mesh = designModel(host.model(), source.part);
+    name = source.part ?? "Model";
+  }
+  const start = host.history.document;
+  const artboard = sheetArtboard(machine, sheet);
+  const room = {
+    width: artboard.width - 2 * NEST_MARGIN,
+    height: artboard.height - 2 * NEST_MARGIN,
+  };
+  let made: Unfolding;
+  try {
+    made = await host.work.run("unfold", {
+      mesh,
+      faces: ask.faces,
+      size: ask.size,
+      fit: ask.fit,
+      room,
+      tabs: ask.tabs ?? true,
+      numbers: ask.numbers ?? true,
+    });
+  } catch (error) {
+    throw new DocumentError((error as Error).message);
+  }
+  if (made.report.simplified !== null) {
+    notes.push(
+      `The model was simplified from ${made.report.triangles} to ${made.report.simplified} triangles.`,
+    );
+  }
+  const pictureLost =
+    options.print === "picture" &&
+    (made.report.simplified !== null || !pictures.some(Boolean));
+  if (pictureLost) {
+    notes.push(
+      "The model keeps no picture that Promptline reads: its faces are printed in colours.",
+    );
+  }
+  if (made.report.open > 0) {
+    notes.push(
+      `The model is open: ${made.report.open} edges border no other face and get no tab.`,
+    );
+  }
+  if (made.report.crowded > 0) {
+    notes.push(
+      `${made.report.crowded} tabs found no room of their own and touch another part: cut them shorter by hand.`,
+    );
+  }
+  const title = freeTitle(start, ask.name ?? name);
+  const names = ask.names ?? PAPER_NAMES;
+  // The sheet first, so that the pieces lie on it and the nesting lays them onto it.
+  const sized: Operation[] =
+    start.artboard.width === artboard.width &&
+    start.artboard.height === artboard.height &&
+    start.artboard.machine === artboard.machine
+      ? []
+      : [
+          {
+            type: "set-artboard",
+            artboard: { ...start.artboard, ...artboard },
+          },
+        ];
+  const onSheet = applyAll(start, sized).document;
+  const laid: Document[] = [];
+  const paper = paperEdit(
+    onSheet,
+    made.solid,
+    made.net,
+    {
+      ...options,
+      title,
+      at: [NEST_MARGIN, NEST_MARGIN],
+      room,
+      pictures: made.report.simplified === null ? pictures : [],
+      names,
+    },
+    (_, drawing) => laid.push(drawing),
+  );
+  const window = host.window ? { window: true } : {};
+  try {
+    for (const [index, drawing] of laid.entries()) {
+      if (host.history.document !== start) {
+        return null;
+      }
+      host.show({
+        kind: "unfolding",
+        document: drawing,
+        laid: index + 1,
+        of: laid.length,
+        ...window,
+      });
+      await wait(host.pause ?? PIECE_PAUSE);
+    }
+    const pieces = laid[laid.length - 1] as Document;
+    const nested = await host.nesting.run(
+      {
+        document: pieces,
+        parts: paper.parts,
+        gap: NEST_GAP,
+        margin: NEST_MARGIN,
+        // Each piece lies turned as it fits the sheet best already: half turns only,
+        // which nest a piece in a second rather than in ten.
+        turn: false,
+      },
+      (told) => {
+        const look = lookOf(pieces, told as NestProgress);
+        host.show({ ...look, ...window });
+      },
+    );
+    if (host.history.document !== start) {
+      return null;
+    }
+    const result = nested.kind === "done" ? nested.result : null;
+    if (nested.kind === "cancelled") {
+      notes.push("The nesting was stopped: the pieces lie in a row.");
+    }
+    // The sheets of the paper alone, which may come after those the drawing fills.
+    const plates = [
+      ...new Set(result?.placed.map((placed) => placed.plate)),
+    ].sort((a, b) => a - b);
+    const plate = plates[0] ?? 0;
+    if (plate > 0) {
+      notes.push(
+        `The paper lies from sheet ${plate + 1} on, after the sheets that the drawing fills; the window shows it.`,
+      );
+    }
+    const operations = [
+      ...sized,
+      ...paper.operations,
+      ...(result ? result.operations : []),
+    ];
+    host.commit(names.step.replace("{name}", title), operations);
+    return {
+      groups: paper.groups,
+      name: title,
+      machine,
+      sheet,
+      sheets: Math.max(1, plates.length),
+      plate,
+      report: made.report,
+      pictureLost,
+      stopped: nested.kind === "cancelled",
+      notes,
+    };
+  } finally {
+    host.show(null);
+  }
+}
