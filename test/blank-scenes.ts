@@ -499,6 +499,13 @@ function segmentGrid(shape: Shape, reach: number) {
       segments.push({ x0, y0, x1, y1 });
     });
   }
+  // Each segment as five numbers, its start, its run across and down, and the square of
+  // its length, as `nearest` reads them in its loop.
+  const flat = new Float64Array(segments.length * 5);
+  segments.forEach(({ x0, y0, x1, y1 }, index) => {
+    const [dx, dy] = [x1 - x0, y1 - y0];
+    flat.set([x0, y0, dx, dy, dx * dx + dy * dy], index * 5);
+  });
   const cells = new Map<number, number[]>();
   segments.forEach((segment, index) => {
     const [left, right] = [
@@ -521,7 +528,105 @@ function segmentGrid(shape: Shape, reach: number) {
       }
     }
   });
-  return { segments, cells };
+  // The segments that can be nearest to a point of a block, by the block, for each size
+  // of BLOCKS, as `nearest` keeps them.
+  const blocks = BLOCKS.map(() => new Map<number, Int32Array>());
+  return { segments, flat, cells, blocks };
+}
+
+/**
+ * The sides of the blocks in mm, each half the one before, the first half a cell: the
+ * points of a block share the segments that can be nearest to them.
+ */
+const BLOCKS = [0.5, 0.25];
+
+/**
+ * The nearest of some segments to a point: its distance and the point on it, the first
+ * of two as near. Written out without calls, as it runs for each pixel round a blank and
+ * each segment near it.
+ */
+function nearestOf(
+  flat: Float64Array,
+  list: ArrayLike<number>,
+  x: number,
+  y: number,
+): { distance: number; px: number; py: number } {
+  let [distance, px, py] = [Number.POSITIVE_INFINITY, 0, 0];
+  for (let each = 0; each < list.length; each += 1) {
+    const from = (list[each] as number) * 5;
+    const [x0, y0, dx, dy, length] = [
+      flat[from] as number,
+      flat[from + 1] as number,
+      flat[from + 2] as number,
+      flat[from + 3] as number,
+      flat[from + 4] as number,
+    ];
+    const share =
+      length === 0
+        ? 0
+        : Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / length));
+    const [nx, ny] = [x0 + share * dx, y0 + share * dy];
+    const away = Math.hypot(x - nx, y - ny);
+    if (away < distance) {
+      [distance, px, py] = [away, nx, ny];
+    }
+  }
+  return { distance, px, py };
+}
+
+/**
+ * The segments of a list that can be nearest to some point of a block: none farther
+ * from the block's middle than the nearest one is, and the block's diagonal, as no point
+ * of the block lies nearer to those than to that one. The order of the list stays, so
+ * that of two as near the first is still taken.
+ */
+function blockList(
+  grid: ReturnType<typeof segmentGrid>,
+  list: ArrayLike<number>,
+  level: number,
+  x: number,
+  y: number,
+): Int32Array {
+  const size = BLOCKS[level] as number;
+  const [column, row] = [Math.floor(x / size), Math.floor(y / size)];
+  const blocks = grid.blocks[level] as Map<number, Int32Array>;
+  const key = row * 1_000_000 + column;
+  const known = blocks.get(key);
+  if (known) {
+    return known;
+  }
+  const [cx, cy] = [(column + 0.5) * size, (row + 0.5) * size];
+  const { flat } = grid;
+  const distances = new Float64Array(list.length);
+  let least = Number.POSITIVE_INFINITY;
+  for (let each = 0; each < list.length; each += 1) {
+    const from = (list[each] as number) * 5;
+    const [x0, y0, dx, dy, length] = [
+      flat[from] as number,
+      flat[from + 1] as number,
+      flat[from + 2] as number,
+      flat[from + 3] as number,
+      flat[from + 4] as number,
+    ];
+    const share =
+      length === 0
+        ? 0
+        : Math.max(0, Math.min(1, ((cx - x0) * dx + (cy - y0) * dy) / length));
+    const away = Math.hypot(cx - x0 - share * dx, cy - y0 - share * dy);
+    distances[each] = away;
+    least = Math.min(least, away);
+  }
+  // A little more than the bound, against the rounding of the distances.
+  const limit = least + size * Math.SQRT2 + 1e-9;
+  const kept: number[] = [];
+  for (let each = 0; each < list.length; each += 1) {
+    if ((distances[each] as number) <= limit) {
+      kept.push(list[each] as number);
+    }
+  }
+  const made = Int32Array.from(kept);
+  blocks.set(key, made);
+  return made;
 }
 
 /** The nearest segment to a point, its distance, and the point on it. */
@@ -534,22 +639,12 @@ function nearest(
   if (!list) {
     return null;
   }
-  let best: { distance: number; px: number; py: number } | null = null;
-  for (const index of list) {
-    const { x0, y0, x1, y1 } = grid.segments[index] as Segment;
-    const [dx, dy] = [x1 - x0, y1 - y0];
-    const length = dx * dx + dy * dy;
-    const share =
-      length === 0
-        ? 0
-        : Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / length));
-    const [px, py] = [x0 + share * dx, y0 + share * dy];
-    const distance = Math.hypot(x - px, y - py);
-    if (!best || distance < best.distance) {
-      best = { distance, px, py };
-    }
+  // Only the segments that can be nearest to a point of its block, block by block.
+  let kept: ArrayLike<number> = list;
+  for (let level = 0; level < BLOCKS.length; level += 1) {
+    kept = blockList(grid, kept, level, x, y);
   }
-  return best;
+  return nearestOf(grid.flat, kept, x, y);
 }
 
 /** Which pixels of a row lie inside a shape, by the even and odd crossings of its loops. */
@@ -581,6 +676,33 @@ function insideRow(shape: Shape, y: number, width: number): Uint8Array {
   return row;
 }
 
+/**
+ * The sum of the weights times the values from an index on, added in order as a loop
+ * adds them; written out for the seven of the blur of a scan, which runs for each of
+ * its pixels, as a loop costs more there where the tests count every step of it.
+ */
+function weighed(
+  weights: Float64Array,
+  values: Float64Array,
+  from: number,
+): number {
+  let sum = 0;
+  if (weights.length === 7) {
+    sum += (weights[0] as number) * (values[from] as number);
+    sum += (weights[1] as number) * (values[from + 1] as number);
+    sum += (weights[2] as number) * (values[from + 2] as number);
+    sum += (weights[3] as number) * (values[from + 3] as number);
+    sum += (weights[4] as number) * (values[from + 4] as number);
+    sum += (weights[5] as number) * (values[from + 5] as number);
+    sum += (weights[6] as number) * (values[from + 6] as number);
+    return sum;
+  }
+  for (let at = 0; at < weights.length; at += 1) {
+    sum += (weights[at] as number) * (values[from + at] as number);
+  }
+  return sum;
+}
+
 /** A plane blurred by a Gaussian of a spread in pixels, along rows then columns. */
 function blurred(
   plane: Float32Array,
@@ -596,32 +718,32 @@ function blurred(
     Math.exp(-((at - reach) ** 2) / (2 * spread * spread)),
   );
   const total = weights.reduce((sum, weight) => sum + weight, 0);
-  const across = new Float32Array(plane.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      let sum = 0;
-      for (let at = -reach; at <= reach; at += 1) {
-        const column = Math.min(width - 1, Math.max(0, x + at));
-        sum +=
-          (weights[at + reach] as number) *
-          (plane[y * width + column] as number);
+  // Each row, then each column, copied with its edge pixels repeated beyond it, so that
+  // the sums take the same values in the same order, the same to the bit as clamped.
+  const kernel = Float64Array.from(weights);
+  const pass = (
+    from: Float32Array,
+    lines: number,
+    length: number,
+    step: number,
+    stride: number,
+  ): Float32Array => {
+    const to = new Float32Array(from.length);
+    const padded = new Float64Array(length + 2 * reach);
+    for (let line = 0; line < lines; line += 1) {
+      const start = line * stride;
+      for (let at = 0; at < padded.length; at += 1) {
+        const along = Math.min(length - 1, Math.max(0, at - reach));
+        padded[at] = from[start + along * step] as number;
       }
-      across[y * width + x] = sum / total;
-    }
-  }
-  const out = new Float32Array(plane.length);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      let sum = 0;
-      for (let at = -reach; at <= reach; at += 1) {
-        const row = Math.min(height - 1, Math.max(0, y + at));
-        sum +=
-          (weights[at + reach] as number) * (across[row * width + x] as number);
+      for (let at = 0; at < length; at += 1) {
+        to[start + at * step] = weighed(kernel, padded, at) / total;
       }
-      out[y * width + x] = sum / total;
     }
-  }
-  return out;
+    return to;
+  };
+  const across = pass(plane, height, width, 1, width);
+  return pass(across, width, height, width, 1);
 }
 
 /** The standard tables of JPEG, luminance and chrominance. */
@@ -667,6 +789,30 @@ const CHROMA = [
   ...Array.from({ length: 32 }, () => 99),
 ];
 
+/**
+ * The sum of eight products of two arrays, each from an index in steps of its own, added
+ * in order as a loop adds them, written out so that the many blocks of a scan go fast.
+ */
+function dot8(
+  one: Float64Array,
+  from: number,
+  step: number,
+  two: Float64Array,
+  start: number,
+  stride: number,
+): number {
+  let sum = 0;
+  sum += (one[from] as number) * (two[start] as number);
+  sum += (one[from + step] as number) * (two[start + stride] as number);
+  sum += (one[from + 2 * step] as number) * (two[start + 2 * stride] as number);
+  sum += (one[from + 3 * step] as number) * (two[start + 3 * stride] as number);
+  sum += (one[from + 4 * step] as number) * (two[start + 4 * stride] as number);
+  sum += (one[from + 5 * step] as number) * (two[start + 5 * stride] as number);
+  sum += (one[from + 6 * step] as number) * (two[start + 6 * stride] as number);
+  sum += (one[from + 7 * step] as number) * (two[start + 7 * stride] as number);
+  return sum;
+}
+
 /** A plane's 8 × 8 blocks quantized as JPEG does at a quality, in place. */
 function quantized(
   plane: Float32Array,
@@ -679,7 +825,7 @@ function quantized(
   const steps = table.map((value) =>
     Math.max(1, Math.floor((value * factor + 50) / 100)),
   );
-  const cos = Array.from({ length: 64 }, (_, at) => {
+  const cos = Float64Array.from({ length: 64 }, (_, at) => {
     const [k, n] = [Math.floor(at / 8), at % 8];
     return (
       (k === 0 ? Math.SQRT1_2 : 1) *
@@ -703,19 +849,12 @@ function quantized(
       // Forward: rows, then columns.
       for (let y = 0; y < 8; y += 1) {
         for (let k = 0; k < 8; k += 1) {
-          let sum = 0;
-          for (let n = 0; n < 8; n += 1) {
-            sum += (cos[k * 8 + n] as number) * (block[y * 8 + n] as number);
-          }
-          temp[y * 8 + k] = sum;
+          temp[y * 8 + k] = dot8(cos, k * 8, 1, block, y * 8, 1);
         }
       }
       for (let x = 0; x < 8; x += 1) {
         for (let k = 0; k < 8; k += 1) {
-          let sum = 0;
-          for (let n = 0; n < 8; n += 1) {
-            sum += (cos[k * 8 + n] as number) * (temp[n * 8 + x] as number);
-          }
+          const sum = dot8(cos, k * 8, 1, temp, x, 8);
           const step = steps[k * 8 + x] as number;
           block[k * 8 + x] = Math.round(sum / step) * step;
         }
@@ -723,19 +862,12 @@ function quantized(
       // Back: columns, then rows.
       for (let x = 0; x < 8; x += 1) {
         for (let n = 0; n < 8; n += 1) {
-          let sum = 0;
-          for (let k = 0; k < 8; k += 1) {
-            sum += (cos[k * 8 + n] as number) * (block[k * 8 + x] as number);
-          }
-          temp[n * 8 + x] = sum;
+          temp[n * 8 + x] = dot8(cos, n, 8, block, x, 8);
         }
       }
       for (let y = 0; y < 8; y += 1) {
         for (let n = 0; n < 8; n += 1) {
-          let sum = 0;
-          for (let k = 0; k < 8; k += 1) {
-            sum += (cos[k * 8 + n] as number) * (temp[y * 8 + k] as number);
-          }
+          const sum = dot8(cos, n, 8, temp, y * 8, 1);
           const [px, py] = [bx + n, by + y];
           if (px < width && py < height) {
             plane[py * width + px] = sum + 128;
@@ -821,8 +953,25 @@ function jpegged(
 /** How far a rim's effects reach on either side, in mm. */
 const REACH = 4;
 
-/** A synthetic scan of a scene, at SCALE pixels per mm. */
+/** The scans made so far in this process, by their scene, as each takes a while to make. */
+const scans = new Map<string, Rgba>();
+
+/**
+ * A synthetic scan of a scene, at SCALE pixels per mm: a copy of the one made before for
+ * the same scene, as a scene always makes the same scan.
+ */
 export function renderScene(scene: Scene): Rgba {
+  const key = JSON.stringify(scene);
+  let made = scans.get(key);
+  if (!made) {
+    made = drawScene(scene);
+    scans.set(key, made);
+  }
+  return { ...made, data: made.data.slice() };
+}
+
+/** A synthetic scan of a scene, at SCALE pixels per mm, as renderScene gives it. */
+function drawScene(scene: Scene): Rgba {
   const width = Math.round(scene.width * SCALE);
   const height = Math.round(scene.height * SCALE);
   const count = width * height;
