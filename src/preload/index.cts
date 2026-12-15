@@ -134,6 +134,10 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("region-edit", ask),
     styleReference: (change: unknown): Promise<boolean> =>
         ipcRenderer.invoke("style-reference", change),
+    // A project made on several devices: a step, or a part of the offset test, opened
+    // in xTool Studio.
+    workflow: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("workflow", ask),
     // A file of the chat, such as a guide or a picture, saved where the user chooses.
     downloadFile: (asked: {
         file?: string;

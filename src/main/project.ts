@@ -9,6 +9,7 @@ import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { withSource } from "../shared/document/acknowledge.ts";
+import type { Offsets } from "../shared/document/device-offset.ts";
 import { documentDxf } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
 import { EXTENSION } from "../shared/document/file.ts";
@@ -46,6 +47,8 @@ import {
   platesOf,
 } from "../shared/document/plates.ts";
 import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
+import { stepDocument } from "../shared/document/step-job.ts";
+import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
@@ -759,7 +762,7 @@ export class Project {
     if (!printsInPasses(document)) {
       return pass
         ? this.#notOpened(this.#text("pass.noPrint", { at: pass + 1 }))
-        : this.#openDesign(folder, name, title, document);
+        : this.#sentToXtool(folder, name, title, document);
     }
     // Each print of the passes of the O1 its own project, one after the other.
     const prints = await this.#prints(document, pass);
@@ -770,7 +773,7 @@ export class Project {
     let opened: XtoolOpened | null = null;
     for (const print of prints) {
       const printName = this.#printName(print);
-      opened = await this.#openDesign(
+      opened = await this.#sentToXtool(
         folder,
         `${name} – ${printName}`,
         `${title} – ${printName}`,
@@ -835,11 +838,50 @@ export class Project {
   }
 
   /**
-   * Opens a design in xTool Studio under a name in a folder: the file of the same design
-   * opened before, where it still is, else a new one; what it opened, or null after
-   * saying why it didn't.
+   * Opens one step of a project on several devices in xTool Studio, as Open in xTool
+   * Studio does its plate: the step's objects alone on the working area of its device,
+   * moved by the offset kept for the device that printed before it, under the name of
+   * the plate and the step, such as "Box – 2 · X1 schneiden". Null where the user
+   * cancelled, the drawing has no such step, or it couldn't be opened, which the user
+   * is told.
    */
-  async #openDesign(
+  async openStepInXtool(
+    key: string,
+    offsets: Offsets,
+    title: (step: DeviceStep, document: Document) => string,
+  ): Promise<XtoolOpened | null> {
+    const project = await this.saveFirst(this.#text("xtool.saveFirst"));
+    if (!project) {
+      return null;
+    }
+    await this.settled();
+    const whole = this.#history.document;
+    const step = projectSteps(whole).find((each) => each.key === key);
+    if (!step) {
+      return null;
+    }
+    this.plate = step.plate;
+    const document = await this.#madeUpForKerf(
+      withoutHelpers(stepDocument(whole, step, offsets)),
+    );
+    if (!document) {
+      return null;
+    }
+    const name = `${this.#plateName(
+      step.plate,
+      platesOf(whole),
+      this.#sidedNames(whole)?.[step.plate] ?? "",
+    )} – ${safeName(title(step, whole))}`;
+    return this.#sentToXtool(path.dirname(project), name, name, document);
+  }
+
+  /**
+   * Writes a job for xTool Studio into the folder of the project under its name and
+   * opens it there: the file sent before of the same design again, where it still is,
+   * else a new one, numbered after those of the name. Null where it couldn't be written
+   * or opened, which the user is told.
+   */
+  async #sentToXtool(
     folder: string,
     name: string,
     title: string,

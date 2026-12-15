@@ -91,7 +91,7 @@ describe("the sheet of the settings", () => {
       /<p class="hint">On this computer only; a restart takes it up.<\/p>/,
     );
     assert.match(html, /<option value="x1" selected>xTool X1<\/option>/);
-    assert.equal(html.match(/class="refusal" hidden/g)?.length, 23);
+    assert.equal(html.match(/class="refusal" hidden/g)?.length, 27);
   });
 
   it("reads a switch as on or off, and every other control as its text", () => {

@@ -2120,6 +2120,7 @@ describe("mount", () => {
     cancelPictures: async () => false,
     regionEdit: async () => ({ problem: "gone" as const }),
     styleReference: async () => false,
+    workflow: async () => null,
     inlay: async () => null,
     personalizePlan: async () => ({ lines: [] }),
     personalize: async () => null,

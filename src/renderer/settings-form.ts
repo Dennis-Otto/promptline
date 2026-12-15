@@ -168,6 +168,26 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         control: { kind: "amount", unit: "€/m²" },
       },
       { key: "margin", control: { kind: "amount", unit: "%" } },
+      {
+        key: "colorInkPrice",
+        hint: "settings.colorInkPrice.hint",
+        control: { kind: "amount", unit: "€" },
+      },
+      {
+        key: "whiteInkPrice",
+        hint: "settings.whiteInkPrice.hint",
+        control: { kind: "amount", unit: "€" },
+      },
+      {
+        key: "flexibleWhiteInkPrice",
+        hint: "settings.whiteInkPrice.hint",
+        control: { kind: "amount", unit: "€" },
+      },
+      {
+        key: "varnishInkPrice",
+        hint: "settings.colorInkPrice.hint",
+        control: { kind: "amount", unit: "€" },
+      },
     ],
   },
   {
