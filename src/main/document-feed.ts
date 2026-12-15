@@ -8,6 +8,7 @@
 import type { Document } from "../shared/document/model.ts";
 import {
   type DocumentMessage,
+  type DocumentPatch,
   documentPatch,
   KeptDocuments,
 } from "../shared/document/patch.ts";
@@ -50,6 +51,33 @@ export class DocumentFeed {
           patch: documentPatch(last.document, document),
         }
       : { number: this.#count, ...about, document };
+  }
+
+  /**
+   * A drawing that isn't a step of the history, such as a try of a nesting, for a window:
+   * what it changes in the last document of its tab that the window got, by that one's
+   * number, else whole. Nothing is kept of it: the next step patches the last document
+   * sent, as before.
+   */
+  shown(
+    window: object,
+    document: Document,
+    about: DocumentAbout = {},
+  ):
+    | { readonly document: Document }
+    | {
+        readonly tab?: number | undefined;
+        readonly base: number;
+        readonly patch: DocumentPatch;
+      } {
+    const last = this.#sent.get(window)?.of(about.tab);
+    return last
+      ? {
+          tab: about.tab,
+          base: last.number,
+          patch: documentPatch(last.document, document),
+        }
+      : { document };
   }
 
   /**

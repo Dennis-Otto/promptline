@@ -25712,15 +25712,21 @@ async function inlaySteps(page, app) {
   await page.waitForFunction(
     () => !document.querySelector("#inlay-form .inlay-corners").hidden,
   );
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     globalThis.inlayLooks = [];
+    // A look comes as what it changes in the document that the window has.
+    const plates = (await window.app.document()).plates ?? 1;
     window.app.onNestProgress((look) =>
       globalThis.inlayLooks.push(
         look?.kind === "nesting"
           ? {
               tries: look.tries,
               window: look.window === true,
-              plates: look.document.plates ?? 1,
+              plates: look.document
+                ? (look.document.plates ?? 1)
+                : look.patch.keys.includes("plates")
+                  ? (look.patch.fields.plates ?? plates)
+                  : 1,
             }
           : null,
       ),
@@ -25987,8 +25993,17 @@ async function personalizeSteps(page, app) {
     !widthShown && /Maximiliane-Sophie\d+%/.test(inBall),
     `In the ball the plan said ${inBall}, the width ${widthShown ? "shown" : "hidden"}.`,
   );
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     globalThis.seriesLooks = [];
+    // A look comes as what it changes in the document that the window has.
+    const ids = new Set(Object.keys((await window.app.document()).objects));
+    const countOf = (look) =>
+      look.document
+        ? Object.keys(look.document.objects).length
+        : (look.patch.order?.length ??
+          ids.size +
+            look.patch.objects.filter(([id]) => !ids.has(id)).length -
+            look.patch.removed.length);
     window.app.onNestProgress((look) =>
       globalThis.seriesLooks.push(
         look
@@ -25997,7 +26012,7 @@ async function personalizeSteps(page, app) {
               made: look.made,
               window: look.window === true,
               stop: !document.querySelector("#nest-look .nest-stop")?.hidden,
-              objects: Object.keys(look.document.objects).length,
+              objects: countOf(look),
             }
           : null,
       ),

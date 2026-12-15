@@ -17,6 +17,11 @@ import {
   KeptDocuments,
   patched,
 } from "../src/shared/document/patch.ts";
+import {
+  type NestLook,
+  receivedLook,
+  type SentLook,
+} from "../src/shared/nest-look.ts";
 
 function rect(id: string, x = 0): DrawObject {
   return {
@@ -414,5 +419,96 @@ describe("DocumentStream", () => {
     assert.deepEqual(asked, [0]);
     await settled();
     assert.equal(shown.length, 2);
+  });
+});
+
+describe("looks sent as patches", () => {
+  it("sends a window a try of a nesting as what it moves in the document that the window has", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const start = withObjects("a", "b");
+    // A window that has no document of the tab gets the look whole.
+    assert.deepEqual(feed.shown(window, start, { tab: 1 }), {
+      document: start,
+    });
+    const { stream, shown } = (() => {
+      const shown: Document[] = [];
+      const stream = new DocumentStream(
+        async () => {
+          throw new Error("never asked");
+        },
+        (document) => shown.push(document),
+      );
+      return { stream, shown };
+    })();
+    stream.take(feed.message(window, start, { tab: 1, revision: 3 }));
+    const tried = after(start, {
+      type: "update-object",
+      id: "a",
+      patch: { transform: [1, 0, 0, 1, 40, 0] },
+    } as Operation);
+    const sent = feed.shown(window, tried, { tab: 1, revision: 3 });
+    assert.ok("patch" in sent);
+    assert.deepEqual(sent.patch.objects, [["a", tried.objects.a]]);
+    assert.equal(sent.tab, 1);
+    // The window makes the try of the document that it has, the parts left alone the same.
+    const made = stream.patchedOf(1, sent.base, sent.patch) as Document;
+    assert.deepEqual(made, tried);
+    assert.equal(made.objects.b, shown[0]?.objects.b);
+    // A patch on another document, or of another tab, makes nothing.
+    assert.equal(stream.patchedOf(1, sent.base + 1, sent.patch), null);
+    assert.equal(stream.patchedOf(2, sent.base, sent.patch), null);
+    // The look is kept nowhere: the next step patches the last document sent.
+    const next = feed.message(window, tried, { tab: 1 });
+    assert.ok("patch" in next);
+    assert.equal(next.base, sent.base);
+  });
+
+  it("gives the page the look as the main process made it, its drawing whole or patched", () => {
+    const start = withObjects("a");
+    const moved = after(start, {
+      type: "update-object",
+      id: "a",
+      patch: { transform: [1, 0, 0, 1, 9, 0] },
+    } as Operation);
+    const whole: SentLook = {
+      kind: "nesting",
+      tries: 2,
+      of: 8,
+      document: moved,
+    };
+    assert.equal(
+      receivedLook(whole, () => {
+        throw new Error("never patched");
+      }),
+      whole,
+    );
+    const asked: [number | undefined, number][] = [];
+    const sent: SentLook = {
+      kind: "series",
+      made: 1,
+      of: 4,
+      window: true,
+      tab: 2,
+      base: 7,
+      patch: documentPatch(start, moved),
+    };
+    const look = receivedLook(sent, (tab, base, patch) => {
+      asked.push([tab, base]);
+      return patched(start, patch);
+    });
+    assert.deepEqual(asked, [[2, 7]]);
+    assert.deepEqual(look, {
+      kind: "series",
+      made: 1,
+      of: 4,
+      window: true,
+      document: moved,
+    } satisfies NestLook);
+    // A look on a document that the page hasn't got is none.
+    assert.equal(
+      receivedLook(sent, () => null),
+      null,
+    );
   });
 });
