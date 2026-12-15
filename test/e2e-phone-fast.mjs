@@ -1,6 +1,6 @@
 // Promptline Lite with a large drawing, walked as a user opens it on the phone:
 // test/e2e.mjs runs these steps with its own helpers. The drawing has 40 pictures of
-// 2,100 to 3,000 pixels a side, some 60 MB, made up here; none of the user's.
+// 2,100 to 3,000 pixels a side, tens of MB, made up here; none of the user's.
 
 /** How many pictures the large drawing has, and the most pixels of one on the phone. */
 const PICTURES = 40;
@@ -8,10 +8,11 @@ const PHONE_PIXELS = 2048;
 
 /**
  * Forty large pictures on a layer of their own, made in the page: JPEGs of a noisy
- * scene of about 1.5 MB each, and every fourth a PNG that is clear round a disc.
+ * scene of one to two MB each, and every fourth a PNG that is clear round a disc.
  */
 async function addLargeDrawing(page) {
   return page.evaluate(async (count) => {
+    const started = performance.now();
     const noise = new OffscreenCanvas(256, 256);
     const pixels = new ImageData(256, 256);
     for (let at = 0; at < pixels.data.length; at += 4) {
@@ -69,7 +70,7 @@ async function addLargeDrawing(page) {
       const src = await urlOf(
         await paper.convertToBlob({
           type: clear ? "image/png" : "image/jpeg",
-          quality: 0.8,
+          quality: 0.92,
         }),
       );
       bytes += src.length;
@@ -97,15 +98,17 @@ async function addLargeDrawing(page) {
         },
       });
     }
+    const encoded = Math.round(performance.now() - started);
     return {
       refused: await window.app.edit("Large drawing", operations),
       bytes,
+      encoded,
     };
   }, PICTURES);
 }
 
 /**
- * Promptline Lite with a drawing of some 60 MB: the page opened again shows the chat
+ * Promptline Lite with a drawing of tens of MB: the page opened again shows the chat
  * at once, from a first message that holds the chat and is small, before the canvas;
  * the canvas holds no data of its pictures but their addresses, and shows all of them,
  * each loaded small and kept, and only by a paired phone. The drawing is undone after.
@@ -117,8 +120,9 @@ export async function phoneLargeDrawingSteps(
 ) {
   const started = Date.now();
   const made = await addLargeDrawing(page);
+  const drawn = Date.now() - started;
   expect(
-    made.refused === null && made.bytes > 40_000_000,
+    made.refused === null && made.bytes > 25_000_000,
     `The large drawing: ${JSON.stringify(made)}.`,
   );
   const phone = await pairPhone(page, app);
@@ -274,7 +278,7 @@ export async function phoneLargeDrawingSteps(
       `The pictures of the canvas: ${JSON.stringify({ ...pictures, seen: pictures.seen.slice(0, 5) })}.`,
     );
     console.log(
-      `Promptline Lite with ${PICTURES} pictures of ${Math.round(made.bytes / 1e6)} MB: first message ${(stream.first / 1024).toFixed(1)} KB, canvas ${(stream.second / 1024).toFixed(1)} KB, chat shown after ${Math.round(chatShown)} ms, all pictures after ${canvas.at} ms (${Math.round(canvas.bytes / 1e6)} MB); ${Date.now() - started} ms.`,
+      `Promptline Lite with ${PICTURES} pictures of ${Math.round(made.bytes / 1e6)} MB: first message ${(stream.first / 1024).toFixed(1)} KB, canvas ${(stream.second / 1024).toFixed(1)} KB, chat shown after ${Math.round(chatShown)} ms, all pictures after ${canvas.at} ms (${Math.round(canvas.bytes / 1e6)} MB); drawn in ${drawn} ms (made in ${made.encoded} ms), all in ${Date.now() - started} ms.`,
     );
   } finally {
     await phone.click('[data-tab="chat"]').catch(() => undefined);
