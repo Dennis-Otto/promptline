@@ -494,4 +494,16 @@ describe("the question before a device scans", () => {
       buttons: ["Scan", "Cancel"],
     });
   });
+
+  it("says how many marks the X1's head stops over, and for how long", () => {
+    assert.deepEqual(
+      moveQuestion({ kind: "marks", stops: 3, seconds: 18 }, textOf("de")),
+      {
+        message: "Marken mit der Nahkamera suchen?",
+        detail:
+          "Der X1 fährt seinen Laserkopf über die 3 Marken des Drucks und fotografiert jede aus der Nähe, insgesamt etwa 18 s, dann fährt der Kopf zurück. Schließe den Deckel und halte die Hände fern.",
+        buttons: ["Fotos aufnehmen", "Abbrechen"],
+      },
+    );
+  });
 });

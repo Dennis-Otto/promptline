@@ -42,7 +42,9 @@ import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
+import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
+import { markGroups } from "../src/shared/document/align-marks.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
@@ -55,6 +57,7 @@ import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
@@ -6493,6 +6496,108 @@ describe("Open in xTool Studio", () => {
       earlier: "Box (2)",
     });
     assert.equal(notes().length, 1);
+  });
+});
+
+describe("alignment marks in the app", () => {
+  it("adds them to the O1's file, which the chat of the window says, and lays the cut onto the print on the C1's scan", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-marks-"));
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Sticker.promptline"),
+      });
+    (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
+      async () => ({ canceled: false, filePaths: [folder] });
+    const history = new History(stickerDocument());
+    // The C1's scan of the print, turned by 5° and moved, at 8 px/mm.
+    const scan = {
+      src: "data:image/png;base64,c2Nhbg==",
+      x: 80,
+      y: 50,
+      width: 160,
+      height: 140,
+      taken: "2026-12-15T09:00:00.000Z",
+      camera: "scan" as const,
+      thickness: 0,
+    };
+    const status = {
+      paired: true,
+      ip: "192.0.2.40",
+      name: "C1",
+      serial: null,
+      busy: false,
+    };
+    let picture: Rgba | null = null;
+    const cutter = {
+      status: () => status,
+      discover: async () => [],
+      pair: async () => status,
+      forget: () => {},
+      scan: async () => null,
+      lastScan: async () => ({ photo: scan, zone: [], pieces: [] }),
+      picture: (src: string) => (src === scan.src ? picture : null),
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_XTOOL_STAND_IN: path.join(folder, "opened.txt") },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cutter,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const notes = () =>
+      fake.sent
+        .filter(
+          ([channel, event]) =>
+            channel === "chat-event" &&
+            (event as { type: string }).type === "note",
+        )
+        .map(([, event]) => (event as { text: string }).text);
+    // The marks are a step of the drawing, which the title says.
+    assert.equal(await call("project", "open-in-xtool"), "Sticker — Edited");
+    assert.match(notes().at(-1) as string, /^Alignment marks added/);
+    const [group] = markGroups(history.document);
+    assert.ok(group);
+    // Saved for xTool Studio again, the marks stay: the chat hears nothing more.
+    await call("project", "save-xtool");
+    assert.equal(notes().length, 1);
+    // On the C1: its scan of the print.
+    call("edit", {
+      label: "C1",
+      operations: [
+        {
+          type: "set-artboard",
+          artboard: { width: 304.8, height: 304.8, machine: "c1" },
+        },
+      ],
+    });
+    const truth = turnedBy(5, [130, 100], [8, -6]);
+    picture = marksPhoto(
+      { ...scan, scale: 8 },
+      group.centres.map((point) => moved(truth, point)),
+    );
+    const aligned = (await call("laser-align-marks", 0, ["contour"])) as {
+      ok: boolean;
+      value: { result: string; device: string; message: string };
+    };
+    assert.equal(aligned.ok, true);
+    assert.equal(aligned.value.device, "c1");
+    assert.match(aligned.value.message, /scan of the C1/);
+    const [, , , , e, f] = (
+      history.document.objects.contour as { transform: readonly number[] }
+    ).transform as [number, number, number, number, number, number];
+    const [x, y] = moved(truth, [98, 78]);
+    assert.ok(Math.hypot(e - x, f - y) < 0.1);
   });
 });
 

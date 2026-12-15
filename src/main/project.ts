@@ -9,6 +9,7 @@ import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { withSource } from "../shared/document/acknowledge.ts";
+import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
 import { documentDxf } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
 import { EXTENSION } from "../shared/document/file.ts";
@@ -29,6 +30,7 @@ import {
   type DrawObject,
   MAX_PLATES,
   newId,
+  plateArtboard,
   withOnly,
   withoutHelpers,
 } from "../shared/document/model.ts";
@@ -49,7 +51,7 @@ import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
-import { documentXs } from "../shared/document/xs.ts";
+import { documentXs, xsMachineOf } from "../shared/document/xs.ts";
 import {
   MAX_XS,
   type XsNames,
@@ -117,7 +119,17 @@ export interface XtoolOpened {
    * as it was, so the old file would show the old state again.
    */
   readonly earlier?: string;
+  /** The alignment marks placed for the X1 or the C1 that cuts after the O1, else why not. */
+  readonly marks?: MarksPlacedNote;
 }
+
+/**
+ * The alignment marks that a file of the O1 got, as the window and the chat say it:
+ * placed, again where the design changed, or not, where they found no room on the plate.
+ */
+export type MarksPlacedNote =
+  | { readonly result: "placed"; readonly again: boolean }
+  | { readonly result: "no-room"; readonly by: number };
 
 export const PROJECT_COMMANDS = [
   "new",
@@ -723,6 +735,8 @@ export class Project {
       return null;
     }
     await this.settled();
+    // The marks of a print of the O1 that the X1 or the C1 cuts after it, not of a part.
+    const marks = only ? undefined : this.#marked(this.plate);
     const whole = this.#history.document;
     const plates = platesOf(whole);
     const shown = this.plate;
@@ -792,7 +806,42 @@ export class Project {
     return {
       tab: path.basename(file, ".xs"),
       ...(earlier ? { earlier: path.basename(earlier, ".xs") } : {}),
+      ...(marks ? { marks } : {}),
     };
+  }
+
+  /** The alignment marks that the last saveXtool placed, or why not, which the window says. */
+  savedMarks: MarksPlacedNote[] = [];
+
+  /**
+   * Places the alignment marks of a plate that the O1 prints, whose lines the X1 or the
+   * C1 cuts after the print, as one step, where they aren't where they belong yet, so
+   * that the O1 prints them with the design; what came of it, or undefined where the
+   * plate wants none or has them already.
+   */
+  #marked(plate: number): MarksPlacedNote | undefined {
+    const document = this.#history.document;
+    const machine = xsMachineOf(plateArtboard(document, plate))?.machine;
+    if (!wantsMarks(document, plate, machine)) {
+      return undefined;
+    }
+    const placed = marksEdit(document, plate, {
+      layer: this.#text("marks.layer"),
+      mark: this.#text("marks.mark"),
+    });
+    if (placed.result === "no-room") {
+      return placed;
+    }
+    if (placed.result !== "placed") {
+      return undefined;
+    }
+    this.#history.commit({
+      label: placed.label,
+      author: { kind: "user" },
+      operations: placed.operations,
+    });
+    this.#changed(this.#history.document);
+    return { result: "placed", again: placed.again };
   }
 
   /**
@@ -858,6 +907,11 @@ export class Project {
    * a folder that the user chooses, as savePlates does an order; the files, or null.
    */
   saveXtool(): Promise<string[] | null> {
+    // The marks of each plate that the O1 prints, as opening it in xTool Studio places them.
+    this.savedMarks = Array.from(
+      { length: platesOf(this.#history.document) },
+      (_, at) => this.#marked(at),
+    ).filter((note) => note !== undefined);
     const document = this.#history.document;
     // The back of a plate of two sides cuts the front's parts, though it may engrave nothing.
     const full = Array.from(

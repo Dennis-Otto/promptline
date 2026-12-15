@@ -115,6 +115,10 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:test-grid": ["make_material_test"],
   "command:kerf-test": ["make_kerf_test"],
   "command:registration": ["add_registration_marks"],
+  ...same(
+    ["command:align-marks", "command:remove-align-marks"],
+    ["add_alignment_marks"],
+  ),
   "command:icon": ["search_icons", "add_icon"],
   "command:template": TEMPLATES,
   "command:import": IMPORT,
@@ -832,6 +836,7 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:cross": ["add_test_cross"],
   "laser:cut-scan": ["cut_scan"],
   "laser:cut-print": ["cut_scan"],
+  "laser:align-marks": ["align_to_marks"],
   "laser:board-cut": ["cut_scan"],
   "laser:free": ["set_material_zone"],
   "laser:live": ["live_view"],

@@ -43,6 +43,13 @@ import {
   DISTRIBUTIONS,
 } from "../../shared/document/align.ts";
 import {
+  type MarkGroup,
+  markGroups,
+  marksEdit,
+  marksOn,
+  removeMarksEdit,
+} from "../../shared/document/align-marks.ts";
+import {
   alongEdit,
   straightLayout,
   takenArc,
@@ -692,6 +699,11 @@ import {
   ORBIT_SECONDS,
   STEP_SECONDS,
 } from "../../shared/solid/views.ts";
+import {
+  alignToMarks,
+  cutterOf,
+  type MarksAligned,
+} from "../align-to-marks.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
@@ -700,6 +712,7 @@ import { boardCutEdit, boardScanOperations } from "../o1/ipc.ts";
 import type { BoardScan } from "../o1/printer.ts";
 import { LATE } from "../page.ts";
 import { isX1Photo } from "../photo-cut.ts";
+import type { MarksPlacedNote } from "../project.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
 import {
   type BuildResult,
@@ -709,11 +722,13 @@ import {
   type ViewAsk,
 } from "../solidcraft/build.ts";
 import type { CapturedView } from "../solidcraft/views.ts";
+import { DEFAULT_THICKNESS } from "../x1/ipc.ts";
 import type {
   Alignment,
   Capture,
   HeadMove,
   LaserStatus,
+  MarkShots,
   MeasuredCapture,
   MosaicResult,
 } from "../x1/laser.ts";
@@ -748,7 +763,12 @@ export interface Workspace {
     | ((
         plate: number,
         ids?: readonly string[],
-      ) => Promise<{ readonly tab: string; readonly earlier?: string } | null>)
+      ) => Promise<{
+        readonly tab: string;
+        readonly earlier?: string;
+        /** The alignment marks that a plate of the O1 got for the X1 or the C1, else why not. */
+        readonly marks?: MarksPlacedNote;
+      } | null>)
     | undefined;
   /**
    * The plate, counted from 0, that the window shows, which a new photo of the bed lies
@@ -1054,6 +1074,33 @@ function shownPlate(workspace: Workspace): number {
     workspace.shownPlate?.() ?? 0,
     platesOf(workspace.history.document) - 1,
   );
+}
+
+/** Why align_to_marks moved nothing, as the agent reads it. */
+export function marksRefusal(
+  outcome: Exclude<MarksAligned, { result: "aligned" }>,
+  plate: number,
+): string {
+  const device =
+    "device" in outcome ? (outcome.device === "x1" ? "X1" : "C1") : "";
+  switch (outcome.result) {
+    case "no-marks":
+      return "The drawing has no alignment marks, so nothing moved: cut_scan cuts around what is printed instead. Marks come with open_in_xtool on the O1's plate, or add_alignment_marks, before the O1 prints.";
+    case "not-cutter":
+      return `Plate ${plate + 1} is for the ${outcome.machine ?? "machine of its artboard"}, not the X1 or the C1 that cuts after the O1: show_plate the plate of the X1 or the C1, or name it, or set_plate_machine.`;
+    case "no-device":
+      return `The ${device} isn't paired, and no photo or scan of it lies under plate ${plate + 1}: the user pairs it in the window first.`;
+    case "no-photo":
+      return `No photo or scan of the ${device} lies under plate ${plate + 1}${device === "X1" ? ": take one with capture_bed" : ": fetch one with fetch_c1_scan"}, or leave under out.`;
+    case "missing":
+      return `Only ${outcome.found} of the 3 marks were found on the ${device === "X1" ? "photo" : "scan"}, where ${outcome.candidates} place(s) looked like a mark: ask the user to check that all three lie on the material, uncovered and well lit, then try again. Nothing moved.`;
+    case "several":
+      return `The marks of ${outcome.groups.length} designs were found (groups ${outcome.groups.join(", ")}): name one with group. Nothing moved.`;
+    case "scale":
+      return `The marks lie ${Math.round(Math.abs(outcome.scale - 1) * 1000) / 10} % farther apart or closer than drawn, more than 1 %: the print, the thickness or the material doesn't match. Nothing moved.`;
+    case "residual":
+      return `The marks don't lie as drawn: ${outcome.error} mm off, more than ${outcome.limit} mm. Nothing moved.`;
+  }
 }
 
 /**
@@ -2237,6 +2284,17 @@ export interface BedLaser {
     height?: number,
   ): Promise<MosaicResult>;
   alignCamera(thickness: number): Promise<Alignment>;
+  /**
+   * Close photos of the alignment marks of a print at points of the bed, once `ask`
+   * lets the head move; without it, align_to_marks counts the overview photo alone.
+   */
+  captureMarks?(
+    points: readonly BedPoint[],
+    thickness: number,
+    ask: (move: HeadMove) => Promise<boolean>,
+    progress?: (done: number, of: number) => void,
+    height?: number,
+  ): Promise<MarkShots>;
 }
 
 /** The user's C1, as the tools use it: its last scan of the mat. */
@@ -6843,7 +6901,7 @@ export const TOOLS: readonly Tool[] = [
     name: "open_in_xtool",
     title: "Open a plate in xTool Studio",
     description:
-      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that the new state is in the new tab and that they may close the tab of the state before: note says which. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, and a note where it is a new tab beside the one of the state before.',
+      'Opens the drawing in xTool Studio, where the user starts the laser: a drawing of several plates one plate at a time, the plate that the window shows unless another is named, as each plate is a job of its own, and the window then shows the plate opened, as show_plate does; for the next plate, open it after the user lasered this one. With ids, only those objects open, such as one part of a job, named after the first of them; they lie on one plate, and objects on a hidden layer are refused. The file for xTool Studio goes beside the project, named as it is; a project without a file asks the user first where to save it, and opens nothing where they cancel. The same design opened again opens its file again, as xTool Studio or the user left it, never a copy each time, and xTool Studio shows its tab. xTool Studio only brings the tab of a file that it has open to the front, as it was, and never reads that file again, so a changed design goes into a new file, its name with the next number after it, such as "Box (2)", which opens in a new tab; the files before stay, as their tabs may still show them. Then tell the user, once, that the new state is in the new tab and that they may close the tab of the state before: note says which. On a plate of the O1 whose print has lines cut after it by the X1 or the C1 (a layer that cuts or scores, or the contour of a sticker), it first adds the three alignment marks of add_alignment_marks as one step, which the O1 prints and align_to_marks finds after; marks says so. Promptline sends no job to the machine itself. It opens nothing while a holder that the photo of the bed found, such as a clamp, is not kept free (reserve_area with holders: true), or while a part lies on an area kept free or nearer to it than the gap. Returns whether xTool Studio opened it, which plate, the tab of xTool Studio that shows it, and a note where it is a new tab beside the one of the state before.',
     input: {
       plate: z
         .number()
@@ -6913,6 +6971,14 @@ export const TOOLS: readonly Tool[] = [
         ...(went?.earlier
           ? {
               note: `xTool Studio only brings the tab of a file that it has open to the front, as it was, so this state went into a new file, which opened in a new tab, "${went.tab}". Tell the user once that the new state is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before, where it is still open.`,
+            }
+          : {}),
+        ...(went?.marks
+          ? {
+              marks:
+                went.marks.result === "no-room"
+                  ? `No alignment marks: they don't fit on the plate beside the design, which has lines cut after the print. Move the design ${went.marks.by} mm further in and open it again, or cut around the print with cut_scan after printing.`
+                  : `${went.marks.again ? "The alignment marks moved with the design" : "Alignment marks were added"} (add_alignment_marks), as the plate's lines are cut after the print by the X1 or the C1: the O1 prints them beside the design and leaves the cut lines out. Tell the user so. After printing, align_to_marks on the X1's or the C1's plate lays the cut lines onto the print.`,
             }
           : {}),
       };
@@ -9211,6 +9277,182 @@ export const TOOLS: readonly Tool[] = [
             lines: [],
             note: `Nothing on the ${kind} is printed clearly darker or more colourful than its material, in shapes of 4 mm² or more. The ${kind} lies under the drawing: look at it with read_bed.`,
           };
+    },
+  }),
+  tool({
+    name: "add_alignment_marks",
+    title: "Add or remove alignment marks",
+    description:
+      "Adds the three alignment marks of xTool Studio's multi-device mode beside a design that the O1 prints and the X1 or the C1 cuts after it: bullseyes of 10 mm, one above the middle and two below the left and right edges, 1 mm from the bounds of the print and its cut lines, on a layer of their own that prints, in a group that knows the design they frame. The O1's job prints them with the design and leaves the cut lines out; the X1's or the C1's job leaves the marks and the print out and cuts only the lines, after align_to_marks laid them onto the print. open_in_xtool on a plate of the O1 adds them itself where the plate has lines cut after the print (a layer that cuts or scores, or a sticker's contour); this is for doing it by hand, or remove true takes them away. Marks there already stay where they belong, else they go and new ones take their place. Refused where the plate has nothing that the O1 prints, or no lines cut after it, or the marks wouldn't fit on the plate. Returns the group and the centres of the marks in mm.",
+    input: {
+      plate: plateInput
+        .optional()
+        .describe(
+          "The plate, by its number from 1 or its name, the one that the window shows unless given",
+        ),
+      remove: z
+        .boolean()
+        .optional()
+        .describe(
+          "Take the alignment marks away: of the plate named, else all of them",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { plate, remove }) => {
+      const document = workspace.history.document;
+      const at =
+        plate === undefined
+          ? shownPlate(workspace)
+          : plateNamed(document, plate);
+      if (remove) {
+        const groups =
+          plate === undefined
+            ? undefined
+            : markGroups(document)
+                .filter((marks) => marks.plate === at)
+                .map((marks) => marks.id);
+        const removed = removeMarksEdit(document, groups);
+        if (!removed) {
+          throw new DocumentError(
+            `The drawing has no alignment marks${plate === undefined ? "" : ` on plate ${at + 1}`} to remove.`,
+          );
+        }
+        step(workspace, removed.label, removed.operations);
+        return { removed: removed.removed };
+      }
+      const placed = marksEdit(document, at);
+      if (placed.result === "nothing") {
+        throw new DocumentError(
+          `Plate ${at + 1} has no design for alignment marks: they need objects that the O1 prints (engrave or print-and-cut) and lines that are cut after it (a layer that cuts or scores, such as make_sticker's contour), on layers that show.`,
+        );
+      }
+      if (placed.result === "no-room") {
+        throw new DocumentError(
+          `The marks don't fit on plate ${at + 1} beside the design, 11 mm above and below it: move the design ${placed.by} mm further in, or cut around the print with cut_scan instead.`,
+        );
+      }
+      if (placed.result === "placed") {
+        step(workspace, placed.label, placed.operations);
+      }
+      const marks = marksOn(workspace.history.document, at) as MarkGroup;
+      const machine = cutterOf(workspace.history.document, at);
+      return {
+        group: marks.id,
+        marks: marks.centres,
+        frames: marks.frames.length,
+        ...(placed.result === "kept"
+          ? { note: "The marks lay where they belong already." }
+          : placed.again
+            ? { note: "The marks before went, as the design changed." }
+            : {}),
+        ...(isO1(machine ?? undefined)
+          ? {}
+          : {
+              hint: `Plate ${at + 1} is not the O1's: the O1 prints the marks only where its plate or artboard is for the O1.`,
+            }),
+      };
+    },
+  }),
+  tool({
+    name: "align_to_marks",
+    title: "Align the cut to the marks on the print",
+    description:
+      "Lays the original cut lines of a design onto its print of the O1, as xTool Studio's multi-device mode does: finds the three alignment marks that the O1 printed beside it (add_alignment_marks, or open_in_xtool on the O1's plate) where the print lies, on the plate shown or named, which must be the X1's or the C1's, and turns and moves the marks and the design they frame onto it, as one step, which the window shows as it goes. On the X1: takes a photo of the bed by the overview camera (or with under true, the photo under the drawing), finds the marks on it, then, unless near is false, photographs each mark with the close camera, once the user lets the head move in a window of Promptline, for a precision of a few tenths of a mm; where the user doesn't, the overview photo alone counts, which the answer says. On the C1: fetches the last scan of its mat (or with under true, the scan under the drawing) and finds the marks on it; start a new scan first with fetch_c1_scan start true where the user asks. Never cuts wrong in silence: refused, and nothing moves, where the drawing has no marks (then cut_scan cuts around the print instead), a mark isn't found, the marks lie farther apart or closer than drawn by more than about 1 %, or they don't lie as drawn. Returns the turn in degrees, the shift of the design's middle in mm, the largest error of a mark in mm after the fit, and how the marks were found. Then open the X1's or the C1's plate with open_in_xtool: its job cuts only the lines.",
+    input: {
+      plate: plateInput
+        .optional()
+        .describe(
+          "The plate of the X1 or the C1, by its number from 1 or its name, the one that the window shows unless given",
+        ),
+      group: z
+        .string()
+        .optional()
+        .describe(
+          "The group of the marks, where the drawing has several designs with marks; else the design whose marks the photo shows",
+        ),
+      near: z
+        .boolean()
+        .optional()
+        .describe(
+          "X1 only: false finds the marks on the overview photo alone, without moving the head",
+        ),
+      under: z
+        .boolean()
+        .optional()
+        .describe(
+          "Take the photo or scan already under the drawing, never a new one",
+        ),
+      thickness: z
+        .number()
+        .min(0)
+        .max(60)
+        .optional()
+        .describe(
+          "X1 only: the thickness of the material in mm, which its photos lie at where the red dot measured no height; the document's material, else 3 mm, unless given",
+        ),
+      material: z
+        .string()
+        .optional()
+        .describe(
+          "X1 only: a material preset, as list_materials names it, whose thickness counts where none is given",
+        ),
+    },
+    readOnly: false,
+    run: async (
+      workspace,
+      { plate, group, near, under, thickness, material },
+    ) => {
+      const document = workspace.history.document;
+      const at =
+        plate === undefined
+          ? shownPlate(workspace)
+          : plateNamed(document, plate);
+      if (plate !== undefined) {
+        showPlateIn(workspace, at);
+      }
+      const library = libraryOf(workspace);
+      const own = document.material
+        ? materialOf(document.material.id, library)?.thickness
+        : undefined;
+      const outcome = await alignToMarks(
+        {
+          history: workspace.history,
+          commit: (label, operations) => step(workspace, label, operations),
+          picture: (src) => workspace.cutter?.picture(src) ?? null,
+          plate: at,
+          laser: workspace.laser,
+          cutter: workspace.cutter,
+          confirm: (move) =>
+            workspace.confirmMove?.(move) ?? Promise.resolve(false),
+          look: (look) => workspace.progress?.(look),
+        },
+        {
+          group,
+          near,
+          under,
+          thickness:
+            thickness ??
+            (material ? thicknessOf(undefined, material, library) : own) ??
+            DEFAULT_THICKNESS,
+        },
+      );
+      if (outcome.result !== "aligned") {
+        throw new DocumentError(marksRefusal(outcome, at));
+      }
+      return {
+        ...outcome,
+        note: [
+          `The marks and the ${outcome.moved - 6} object(s) that they frame lie on the print now.`,
+          outcome.declined
+            ? "The user didn't let the head move, so the overview photo alone counted: ask them to check the lines on the photo (read_bed) before cutting."
+            : outcome.precision === "far"
+              ? "The overview photo alone counted: check the lines on the photo (read_bed) before cutting."
+              : "",
+          "Leave the material where it lies, then open_in_xtool the plate.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      };
     },
   }),
   tool({
@@ -13806,7 +14048,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()

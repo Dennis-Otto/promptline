@@ -20,6 +20,7 @@ import {
   Crosshair,
   Focus,
   type IconNode,
+  LocateFixed,
   Plus,
   Printer,
   RectangleHorizontal,
@@ -690,6 +691,32 @@ const X1_ACTIONS: readonly LaserAction[] = [
 ];
 
 /**
+ * The alignment of the original cut lines onto a print of the O1 by the three marks
+ * that it printed beside it, for the X1 and the C1 alike, where the drawing has them.
+ */
+const MARKS_ACTION: LaserAction = {
+  action: "align-marks",
+  label: "laser.alignMarks",
+  icon: LocateFixed,
+  tip: "laser.tipAlignMarks",
+  hint: "laser.alignMarksHint",
+  untried: "laser.alignMarksUntried",
+};
+
+/** The actions of a device, the alignment to the marks after the cut around the print. */
+function withMarks(
+  actions: readonly LaserAction[],
+  marks: boolean,
+  after: string,
+): readonly LaserAction[] {
+  if (!marks) {
+    return actions;
+  }
+  const at = actions.findIndex((each) => each.action === after) + 1;
+  return [...actions.slice(0, at), MARKS_ACTION, ...actions.slice(at)];
+}
+
+/**
  * What the C1 does: a new scan of its mat, its last scan, the cut around a print, and
  * the free area of a scan under the drawing.
  */
@@ -824,6 +851,9 @@ export function laserSheetHtml(
   library: readonly Material[] = MATERIALS,
   chosen?: ChosenMaterial | null,
   view: BedView = BED_SHOWN,
+  // Whether the drawing has alignment marks that the O1 printed, which the X1 and the
+  // C1 align to.
+  marks = false,
 ): string {
   const text = textOf(locale);
   const say = (key: MessageKey, values = {}) => escapeHtml(text(key, values));
@@ -932,8 +962,12 @@ export function laserSheetHtml(
   }
   if (state.device === "c1") {
     // The free area only of a scan under the drawing, a sheet used before.
-    const actions = C1_ACTIONS.filter(
-      (each) => each.action !== "free" || bed?.photo?.camera === "scan",
+    const actions = withMarks(
+      C1_ACTIONS.filter(
+        (each) => each.action !== "free" || bed?.photo?.camera === "scan",
+      ),
+      marks,
+      "cut-scan",
     );
     return (
       list +
@@ -981,7 +1015,11 @@ export function laserSheetHtml(
     suggestionHtml(state, locale) +
     actionsHtml(
       // The cut around the print only on a photo of the X1 under the drawing.
-      X1_ACTIONS.filter((each) => each.action !== "cut-print" || onPhoto),
+      withMarks(
+        X1_ACTIONS.filter((each) => each.action !== "cut-print" || onPhoto),
+        marks,
+        "capture-mosaic",
+      ),
       state,
       locale,
     ) +

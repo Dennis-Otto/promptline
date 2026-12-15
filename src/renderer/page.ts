@@ -1216,6 +1216,19 @@ export function nestLookText(
       detail: text("combine.look.pairs", { done: look.done, of: look.of }),
     };
   }
+  if (look.kind === "marks") {
+    return {
+      title: text("marks.look.title"),
+      detail:
+        look.stage === "close"
+          ? text("marks.look.close", { done: look.done, of: look.of })
+          : text(
+              look.stage === "photo"
+                ? "marks.look.photo"
+                : "marks.look.finding",
+            ),
+    };
+  }
   if (look.kind === "mosaic") {
     // Once the last photo is taken, they are matched and joined.
     return {

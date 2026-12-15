@@ -2268,6 +2268,11 @@ describe("mount", () => {
         problem: "input" as const,
         message: "",
       }),
+      alignMarks: async () => ({
+        ok: false as const,
+        problem: "input" as const,
+        message: "",
+      }),
     },
     onLaserButton: () => {},
     onMosaicProgress: () => {},

@@ -29,6 +29,7 @@ import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
 import { startApp } from "./app.ts";
 import { c1Cutter } from "./c1/index.ts";
+import { marksCutter, marksLaser, type StandInHost } from "./marks-stand-in.ts";
 import { MaterialStore } from "./material-store.ts";
 import { o1Printer } from "./o1/index.ts";
 import { Problems } from "./problems.ts";
@@ -232,7 +233,20 @@ const materials = new MaterialStore(
 );
 
 // The user's X1, and the live video of its cameras.
-const laser = x1Laser(app.getPath("userData"), () => materials.list());
+// While the end-to-end test names photos in PROMPTLINE_MARKS_STAND_IN, they stand in
+// for the X1's cameras and the C1's scan when aligning to marks (marks-stand-in.ts).
+const marksStandIn: StandInHost = {
+  named: () => process.env.PROMPTLINE_MARKS_STAND_IN || undefined,
+  read: (file) => readFileSync(file, "utf8"),
+  decode: (src) =>
+    codec.decode(
+      new Uint8Array(Buffer.from(src.slice(src.indexOf(",") + 1), "base64")),
+    ),
+};
+const laser = marksLaser(
+  x1Laser(app.getPath("userData"), () => materials.list()),
+  marksStandIn,
+);
 
 startApp(
   {
@@ -288,16 +302,19 @@ startApp(
     safeStorage,
   ),
   // The token of the C1's pairing, sealed by the system's keychain, else not kept.
-  c1Cutter(app.getPath("userData"), codec, {
-    seal: (token) =>
-      safeStorage.isEncryptionAvailable()
-        ? safeStorage.encryptString(token).toString("base64")
-        : null,
-    open: (sealed) =>
-      safeStorage.isEncryptionAvailable()
-        ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
-        : "",
-  }),
+  marksCutter(
+    c1Cutter(app.getPath("userData"), codec, {
+      seal: (token) =>
+        safeStorage.isEncryptionAvailable()
+          ? safeStorage.encryptString(token).toString("base64")
+          : null,
+      open: (sealed) =>
+        safeStorage.isEncryptionAvailable()
+          ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
+          : "",
+    }),
+    marksStandIn,
+  ),
   problems,
   // The long work, such as packing a large project, in a thread of its own, which
   // loads from the app's archive as the main process does.

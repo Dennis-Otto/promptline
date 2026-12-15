@@ -371,6 +371,13 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("laser-cancel-mosaic"),
         align: (thickness: number): Promise<unknown> =>
             ipcRenderer.invoke("laser-align", thickness),
+        // The cut lines onto a print of the O1 by its marks, on the X1 or the C1 of the
+        // plate shown; the main process asks before the head moves.
+        alignMarks: (
+            thickness: number,
+            selected?: readonly string[],
+        ): Promise<unknown> =>
+            ipcRenderer.invoke("laser-align-marks", thickness, selected ?? []),
         cutPrint: (kinds?: {
             light?: boolean;
             burns?: boolean;

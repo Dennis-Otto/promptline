@@ -51,6 +51,15 @@ export function moveQuestion(
         }),
         buttons: [text("laser.mosaicGo"), cancel],
       };
+    case "marks":
+      return {
+        message: text("marks.ask"),
+        detail: text("marks.askDetail", {
+          stops: move.stops,
+          seconds: Math.round(move.seconds),
+        }),
+        buttons: [text("marks.go"), cancel],
+      };
     case "o1-scan":
       return {
         message: text("laser.o1StartAsk"),
