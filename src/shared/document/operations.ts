@@ -1026,6 +1026,7 @@ class Draft {
           (key === "original" ||
             key === "raster" ||
             key === "clip" ||
+            key === "passes" ||
             key === "unscaled" ||
             key === "bleed") &&
           object.kind === "image"

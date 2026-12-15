@@ -382,7 +382,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -5872,6 +5872,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await multiDeviceSteps(page, app);
   await laserModulesSteps(page);
   await o1PrintSteps(page);
+  await o1PassesSteps(page, app);
   await plateMachinesSteps(page);
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
@@ -10573,6 +10574,505 @@ async function thinWebSteps(page) {
  * and list_parts finds no part in them; on the C1, which cuts round its prints, the
  * check names them. Everything is put back as it was.
  */
+/**
+ * The prints of a picture on the O1, as the user makes a night light of clear acrylic
+ * printed from behind: a synthetic night sky over the sea, with stars of a white middle
+ * and a boat, on a plate of the O1. In the inspector the preset Acrylic from behind gives
+ * it a print of colour and one of white, both mirrored; the colour picker of the mask
+ * takes the sky and the sea off the white, whose stars keep their middles as the holes
+ * are filled, and the canvas shows the mask as it changes. Open all gives xTool Studio a
+ * project for each print, through the stand-in, no dialog and no xTool Studio: the second
+ * holds white ink alone, over the picture with the sky and the sea clear. Then the chat
+ * does the same on a second picture in three calls, and a shape filled white is refused,
+ * naming the passes.
+ */
+async function o1PassesSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-o1-passes-"));
+  const standIn = path.join(folder, "opened.txt");
+  const opened = () =>
+    existsSync(standIn)
+      ? readFileSync(standIn, "utf8").split("\n").filter(Boolean)
+      : [];
+  const got = async (count) => {
+    const until = Date.now() + 30_000;
+    while (opened().length < count && Date.now() < until) {
+      await page.waitForTimeout(50);
+    }
+    expect(
+      opened().length === count,
+      `xTool Studio got ${JSON.stringify(opened())}, not ${count} file(s).`,
+    );
+    return opened().slice(-count);
+  };
+  /** The profiles and the pictures of a project of xTool Studio. */
+  const xsOf = (file) => {
+    const files = unzipSync(readFileSync(file));
+    const json = (name) =>
+      JSON.parse(Buffer.from(files[name]).toString("utf8"));
+    const canvas = json("project.json").activeCanvasId;
+    const { displays } = json(`canvases/${canvas}/displays-0.json`);
+    return {
+      inks: Object.values(json("profiles.json").profiles).map(
+        (profile) => profile.values.inkMode,
+      ),
+      // The alignment marks that the file prints, each its white and its black.
+      marks: displays.filter((display) =>
+        /^(Alignment mark|Ausrichtmarke)/.test(display.name),
+      ).length,
+      pictures: displays
+        .filter((display) => display.resourcePath)
+        .map(
+          (display) =>
+            `data:image/png;base64,${Buffer.from(files[display.resourcePath]).toString("base64")}`,
+        ),
+    };
+  };
+  /** How clear a picture is at points given as shares of its width and height. */
+  const alphasAt = (src, points) =>
+    page.evaluate(
+      async ({ src, points }) => {
+        // The page may fetch no data URL: its bytes, decoded as a PNG.
+        const bytes = Uint8Array.from(
+          atob(src.slice(src.indexOf(",") + 1)),
+          (character) => character.charCodeAt(0),
+        );
+        const bitmap = await createImageBitmap(
+          new Blob([bytes], { type: "image/png" }),
+        );
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d");
+        context.drawImage(bitmap, 0, 0);
+        return points.map(([x, y]) => {
+          const data = context.getImageData(
+            Math.floor(x * bitmap.width),
+            Math.floor(y * bitmap.height),
+            1,
+            1,
+          ).data;
+          return data[3];
+        });
+      },
+      {
+        src: src.startsWith("data:") ? src : `data:image/png;base64,${src}`,
+        points,
+      },
+    );
+  await page.evaluate(() => window.app.project("new-tab"));
+  const { active: tab } = await page.evaluate(() => window.app.tabs());
+  const before = await app.evaluate(
+    ({ dialog }, { standIn, project }) => {
+      globalThis.o1PassesSave = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: project,
+      });
+      const was = process.env.PROMPTLINE_XTOOL_STAND_IN ?? null;
+      process.env.PROMPTLINE_XTOOL_STAND_IN = standIn;
+      return was;
+    },
+    { standIn, project: path.join(folder, "Night light.promptline") },
+  );
+  const client = await mcpClient(page, "e2e-o1-passes");
+  try {
+    // The night sky, 400 × 200 pixels for 40 × 20 mm, each colour a box of whole
+    // pixels: sky, sea, two stars of yellow round a middle of paper white, a boat.
+    const refused = await page.evaluate(async () => {
+      const night = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 400;
+        canvas.height = 200;
+        const context = canvas.getContext("2d");
+        const box = (colour, x, y, width, height) => {
+          context.fillStyle = colour;
+          context.fillRect(x, y, width, height);
+        };
+        box("#0f1446", 0, 0, 400, 100);
+        box("#0a3c78", 0, 100, 400, 100);
+        box("#f0d25a", 90, 40, 20, 20);
+        box("#fafaeb", 96, 46, 8, 8);
+        box("#f0d25a", 290, 20, 16, 16);
+        box("#fafaeb", 295, 25, 6, 6);
+        box("#e6781e", 220, 115, 100, 30);
+        return canvas.toDataURL("image/png");
+      };
+      const shown = await window.app.document();
+      const picture = (id, x) => ({
+        id,
+        kind: "image",
+        name: id,
+        transform: [1, 0, 0, 1, x, 60],
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+        process: null,
+        width: 40,
+        height: 20,
+        src: night(),
+      });
+      return window.app.edit("A night light for the O1", [
+        {
+          type: "set-artboard",
+          artboard: {
+            ...shown.artboard,
+            machine: "o1",
+            width: 330,
+            height: 420,
+          },
+        },
+        {
+          type: "add-layer",
+          layer: {
+            ...shown.layers[0],
+            id: "night-print",
+            name: "Night print",
+            process: "print-and-cut",
+            objects: [],
+            visible: true,
+            locked: false,
+          },
+          index: 0,
+        },
+        {
+          type: "add-object",
+          layer: "night-print",
+          index: 0,
+          object: picture("night-window", 50),
+        },
+        {
+          type: "add-object",
+          layer: "night-print",
+          index: 1,
+          object: picture("night-chat", 150),
+        },
+      ]);
+    });
+    expect(!refused, `The night light was refused: ${refused}.`);
+    // As the user: the picture chosen, the preset gives it its two prints.
+    await page.click('[data-panel="layers"]');
+    await page.click('#layers .node[data-object="night-window"]');
+    await page.click('[data-panel="inspector"]');
+    await page.click('#panel-inspector [data-act="pass:preset:acrylic"]');
+    const passesOf = (id) =>
+      page.evaluate(
+        async (id) => (await window.app.document()).objects[id].passes,
+        id,
+      );
+    // The mask of the white, on the canvas: where the picture isn't paper white, and
+    // the small holes of the stars' white middles filled by the preset: all of it.
+    await page.waitForFunction(
+      () => document.querySelector("#canvas")?.dataset.passShare === "100",
+      undefined,
+      { timeout: 15_000 },
+    );
+    const preset = await passesOf("night-window");
+    expect(
+      preset?.mirror === true &&
+        preset.passes.map((pass) => pass.ink).join() === "color,white",
+      `The preset gave ${JSON.stringify(preset)}.`,
+    );
+    // The picker takes the sky and the sea off, a click on each.
+    await page.click('#panel-inspector [data-act="pass:tool:pick"]');
+    const at = async ([x, y]) => {
+      const box = await page.locator("#canvas").boundingBox();
+      const [scale, offsetX, offsetY] = (
+        await page.$eval("#canvas", (canvas) => canvas.dataset.view)
+      )
+        .split(",")
+        .map(Number);
+      return [box.x + offsetX + x * scale, box.y + offsetY + y * scale];
+    };
+    for (const [count, point] of [
+      [1, [70, 62]],
+      [2, [60, 77]],
+    ]) {
+      const [x, y] = await at(point);
+      await page.mouse.click(x, y);
+      await page.waitForFunction(
+        async (count) =>
+          (
+            (await window.app.document()).objects["night-window"].passes
+              .passes[1].mask.picks ?? []
+          ).length === count,
+        count,
+        { timeout: 15_000 },
+      );
+    }
+    // The holes of the stars filled up to 5 mm² rather than 3, in the field of the mask.
+    await page.fill('#panel-inspector [data-pass-field="fillHoles"]', "5");
+    await page.press('#panel-inspector [data-pass-field="fillHoles"]', "Tab");
+    await page.waitForFunction(
+      async () =>
+        (await window.app.document()).objects["night-window"].passes.passes[1]
+          .mask.fillHoles === 5,
+      undefined,
+      { timeout: 15_000 },
+    );
+    // The stars, their middles and the boat: 3656 of 80000 pixels.
+    await page.waitForFunction(
+      () => document.querySelector("#canvas")?.dataset.passShare === "4.6",
+      undefined,
+      { timeout: 15_000 },
+    );
+    const mask = (await passesOf("night-window")).passes[1].mask;
+    expect(
+      mask.picks.length === 2 && mask.picks.every((pick) => !pick.keep),
+      `The picks of the white are ${JSON.stringify(mask.picks)}.`,
+    );
+    await page.click('#panel-inspector [data-act="pass:tool:pick"]');
+    // On the material, with the white; then back to the mask.
+    await page.click('#panel-inspector [data-act="pass:look:white"]');
+    await page.waitForFunction(
+      () => document.querySelector("#canvas")?.dataset.passes === "white",
+    );
+    await page.click('#panel-inspector [data-act="pass:look:white"]');
+    // Open all: a project for each print, saved beside the project, no dialog.
+    await page.click('#panel-inspector [data-act="pass:open-all"]');
+    const [colour, white] = await got(2);
+    expect(
+      /– (Print|Druck) 1 \((Colour|Farbe)\)\.xs$/.test(colour) &&
+        /– (Print|Druck) 2 \((White|Weiß)\)\.xs$/.test(white),
+      `xTool Studio got ${JSON.stringify(opened())}.`,
+    );
+    const colourXs = xsOf(colour);
+    const whiteXs = xsOf(white);
+    // The first print has both pictures, the one without passes as it always prints;
+    // the second the white alone, of the picture with passes.
+    expect(
+      colourXs.inks.includes("C") &&
+        colourXs.pictures.length === 2 &&
+        whiteXs.inks.join() === "W",
+      `The inks of the prints are ${JSON.stringify([colourXs.inks, whiteXs.inks])}.`,
+    );
+    // The white's picture, mirrored: clear sky and sea, the boat and a star's middle
+    // white ink.
+    const [sky, sea, boat, middle] = await alphasAt(whiteXs.pictures[0], [
+      [0.5, 0.1],
+      [0.75, 0.85],
+      [1 - 0.675, 0.65],
+      [1 - 0.25, 0.25],
+    ]);
+    expect(
+      whiteXs.pictures.length === 1 &&
+        sky === 0 &&
+        sea === 0 &&
+        boat === 255 &&
+        middle === 255,
+      `The white print is clear at ${[sky, sea, boat, middle]} (sky, sea, boat, star).`,
+    );
+    // As the chat agent: the same on the other picture in three calls.
+    if (client) {
+      const call = (name, input) => callTool(client, name, input);
+      const made = await call("add_print_pass", {
+        id: "night-chat",
+        preset: "acrylic",
+      });
+      const masked = await call("set_pass_mask", {
+        id: "night-chat",
+        print: 2,
+        take_off: [
+          [170, 62],
+          [160, 77],
+        ],
+        fill_holes: 5,
+      });
+      expect(
+        made.passes.length === 2 && masked.passes[1].printsOnPercent === 4.6,
+        `The chat's white prints on ${JSON.stringify(masked.passes)}.`,
+      );
+      const went = await call("open_in_xtool", { print: 2 });
+      const again = (await got(3)).at(-1);
+      const chatXs = xsOf(again);
+      // Both pictures print their white now, each with the sky and the sea clear.
+      const clear = await Promise.all(
+        chatXs.pictures.map((picture) =>
+          alphasAt(picture, [
+            [0.5, 0.1],
+            [1 - 0.675, 0.65],
+          ]),
+        ),
+      );
+      expect(
+        went.opened &&
+          went.print === 2 &&
+          chatXs.inks.join() === "W" &&
+          clear.length === 2 &&
+          clear.every(([sky, boat]) => sky === 0 && boat === 255),
+        `open_in_xtool print 2 answered ${JSON.stringify(went)}, its file ${again} is clear at ${JSON.stringify(clear)} (sky, boat).`,
+      );
+      // White on the O1 is a print of its own: a shape filled white is refused.
+      const whiteShape = await client.callTool({
+        name: "add_shape",
+        arguments: {
+          kind: "rect",
+          x: 150,
+          y: 60,
+          width: 10,
+          height: 10,
+          fill: "#ffffff",
+          layer: "night-print",
+        },
+      });
+      const said = whiteShape.content.find(
+        (each) => each.type === "text",
+      )?.text;
+      expect(
+        whiteShape.isError && /add_print_pass/.test(said ?? ""),
+        `A shape filled white on the O1 answered ${said}.`,
+      );
+    } else {
+      console.log(
+        "The print passes from the chat go untested here: another Promptline holds the port of MCP.",
+      );
+    }
+    // What the white's mask covers, measured a moment after the change for the ink.
+    await page.waitForFunction(
+      async () => {
+        const covers = (await window.app.document()).objects["night-window"]
+          .passes.passes[1].covers;
+        return covers && Math.round(covers.share * 1000) / 10 === 4.6;
+      },
+      undefined,
+      { timeout: 15_000 },
+    );
+    // The X1 cuts the night light out after: each print becomes a step of its own.
+    const outlined = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("The outline of the night light", [
+        {
+          type: "add-layer",
+          layer: {
+            ...shown.layers[0],
+            id: "night-cut",
+            name: "Night cut",
+            process: "cut",
+            objects: [],
+            visible: true,
+            locked: false,
+          },
+          index: 0,
+        },
+        {
+          type: "add-object",
+          layer: "night-cut",
+          index: 0,
+          object: {
+            id: "night-outline",
+            kind: "rect",
+            name: "Outline",
+            transform: [1, 0, 0, 1, 45, 55],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 150,
+            height: 30,
+            cornerRadius: 0,
+          },
+        },
+      ]);
+    });
+    expect(!outlined, `The outline was refused: ${outlined}.`);
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("#step-bar").hidden &&
+        document.querySelectorAll("#step-bar .device-step-chip").length === 3,
+      undefined,
+      { timeout: 15_000 },
+    );
+    const stepBar = await page.textContent("#step-bar");
+    expect(
+      /1 · O1 (prints|drucken) (pass|Durchgang) 1/.test(stepBar) &&
+        /2 · O1 (prints|drucken) (pass|Durchgang) 2/.test(stepBar) &&
+        /3 · X1 (cuts|schneiden)/.test(stepBar),
+      `The bar of the steps says "${stepBar}".`,
+    );
+    // The white's own button opens its step: it asks first, as the colour isn't done.
+    const files = opened().length;
+    await page.click('#panel-inspector [data-act="pass:open:1"]');
+    await page.waitForSelector("#alert[open]");
+    await page.click('#alert button[data-answer="0"]');
+    const [whiteStep] = await got(files + 1).then((all) => all.slice(-1));
+    const whiteStepXs = xsOf(whiteStep);
+    expect(
+      /– 2 · O1 (prints|drucken) (pass|Durchgang) 2\.xs$/.test(whiteStep) &&
+        whiteStepXs.inks.every((ink) => ink === "W") &&
+        whiteStepXs.marks === 0,
+      `The white's step gave xTool Studio ${whiteStep} with ${JSON.stringify(whiteStepXs.inks)} and ${whiteStepXs.marks} parts of alignment marks.`,
+    );
+    // Opening it placed the alignment marks for the X1, which print with the first print alone.
+    const placedMarks = await page.evaluate(
+      async () =>
+        Object.values((await window.app.document()).objects).filter((each) =>
+          /^(Alignment mark|Ausrichtmarke)/.test(each.name),
+        ).length,
+    );
+    expect(
+      placedMarks === 6,
+      `The plate holds ${placedMarks} parts of alignment marks.`,
+    );
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('#step-bar [data-step="0:o1:1"]')
+          ?.classList.contains("state-opened"),
+      undefined,
+      { timeout: 15_000 },
+    );
+    // The colour's step from the bar opens without a question.
+    await page.click('#step-bar [data-step-open="0:o1:0"]');
+    const [colourStep] = (await got(files + 2)).slice(-1);
+    const colourStepXs = xsOf(colourStep);
+    expect(
+      /– 1 · O1 (prints|drucken) (pass|Durchgang) 1\.xs$/.test(colourStep) &&
+        colourStepXs.inks.includes("C") &&
+        colourStepXs.marks === 6,
+      `The colour's step gave xTool Studio ${colourStep} with ${colourStepXs.marks} parts of alignment marks.`,
+    );
+    if (client) {
+      // The chat names the step of each print, and opens the plate step by step.
+      const listed = await callTool(client, "list_print_passes", {
+        id: "night-window",
+      });
+      const whole = await client.callTool({
+        name: "open_in_xtool",
+        arguments: { print: 2 },
+      });
+      const refusal = whole.content.find((each) => each.type === "text")?.text;
+      expect(
+        listed.pictures[0].passes.map((pass) => pass.step).join() === "1,2" &&
+          whole.isError &&
+          /open_step_in_xtool/.test(refusal ?? ""),
+        `list_print_passes says ${JSON.stringify(listed.pictures[0].passes.map((pass) => pass.step))}, open_in_xtool print 2 answered ${refusal}.`,
+      );
+    }
+  } finally {
+    await app.evaluate(({ dialog }, was) => {
+      dialog.showSaveDialog = globalThis.o1PassesSave;
+      if (was === null) {
+        delete process.env.PROMPTLINE_XTOOL_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_XTOOL_STAND_IN = was;
+      }
+    }, before);
+    await client?.close();
+    await page.evaluate((id) => {
+      void window.app.closeTab(id);
+    }, tab);
+    await page.waitForFunction(
+      (id) =>
+        !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
+        document.querySelector("#alert")?.open,
+      tab,
+      { timeout: 15_000 },
+    );
+    if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
+      await page.click('#alert button[data-answer="1"]');
+    }
+    await page.waitForFunction(
+      (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+      tab,
+      { timeout: 15_000 },
+    );
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
 async function o1PrintSteps(page) {
   const client = await mcpClient(page, "e2e-o1-print");
   if (!client) {
