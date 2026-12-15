@@ -653,6 +653,22 @@ describe("the chat with Claude Code in one process", () => {
     assert.deepEqual(processes[1]?.written.map(said), ["x"]);
   });
 
+  it("starts none ahead again where the one started ahead ended before its message", async () => {
+    const { chat, started, processes } = chatWith();
+    chat.warm(TURN);
+    processes[0]?.end(1);
+    await new Promise((resolve) => setImmediate(resolve));
+    // Asked again ahead, as where Claude Code isn't installed: no new one.
+    chat.warm(TURN);
+    assert.equal(started.length, 1);
+    // Another pace starts one ahead all the same, and the message one of its own.
+    chat.warm({ ...TURN, effort: "low" });
+    assert.equal(started.length, 2);
+    const events = await collect(chat.turn("x", TURN));
+    assert.equal(events.at(-1)?.type, "done");
+    assert.equal(started.length, 3);
+  });
+
   it("starts a new one where a process ends while it is asked for a model", async () => {
     const { chat, started, processes } = chatWith(() => null);
     await collect(

@@ -11404,9 +11404,12 @@ export const TOOLS: readonly Tool[] = [
         mode && mode !== "drawing"
           ? `, as ${mode}${bed && !document.bed?.photo ? " without a photo of the bed, which capture_bed takes" : ""}`
           : "";
-      // As a smaller JPEG where one is, but as lasered, whose dots show as they are.
+      // As a smaller JPEG where one is, but as lasered, whose dots show as they are,
+      // and as outlines, whose hairlines would lose their colour in a JPEG.
       const small =
-        mode === "as-lasered" ? null : (workspace.compact?.(picture) ?? null);
+        mode === "as-lasered" || mode === "outline"
+          ? null
+          : (workspace.compact?.(picture) ?? null);
       return {
         image: small?.image ?? picture,
         ...(small ? { type: small.type } : {}),

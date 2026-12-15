@@ -215,7 +215,7 @@ A finding that a file or a template brought is marked as such (`source`), and th
 
 ### Previews
 
-`render_preview` draws a picture for the agent, 768 pixels on its longer side unless `pixels` asks for 128 to 1600, as a JPEG of high quality where that weighs much less than the PNG, but as lasered, whose dots show as they are: each picture goes with every request of the agent after it, so its bytes slow each of them, and the previews of the chats were half as large so:
+`render_preview` draws a picture for the agent, 768 pixels on its longer side unless `pixels` asks for 128 to 1600, as a JPEG of high quality where that weighs much less than the PNG, but as lasered, whose dots show as they are, and as outlines, whose hairlines would lose their colour: each picture goes with every request of the agent after it, so its bytes slow each of them, and the previews of the chats were half as large so:
 
 - **Where:** the artboard; some objects or groups alone (`ids`); with `zoom`, only their box with a small margin, at the full size of the picture; or a region in mm (`region`), such as 30 mm around a place of the check, at up to 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How** (`mode`): as the window draws it (`drawing`); as the hairlines of the outlines in the colour of their process, without fills, so that holes and the openings of letters show as the laser follows them (`outline`: cut red, score blue, engrave black, a picture grey, no process light grey); over the photo of the bed, which `capture_bed` takes (`material`); or as it looks burnt into its material (`as-lasered`).

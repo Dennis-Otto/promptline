@@ -171,6 +171,11 @@ The page says: ${JSON.stringify(shown)}`);
     { ...NO_UPSCALE_MODEL, ...ownTemp },
   );
   const original = await page.evaluate(() => window.app.settings());
+  // A command that no system has keeps Claude Code out of the test, as the field of the
+  // chat starts it ahead once it has the focus; the steps of the chat give stand-ins.
+  await page.evaluate(() =>
+    window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+  );
   try {
     await page.evaluate(() => window.app.setSettings({ language: "de" }));
     await page.waitForFunction(

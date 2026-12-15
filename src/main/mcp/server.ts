@@ -216,10 +216,8 @@ export function keptLine(files: readonly string[]): string {
   return `${files.length === 1 ? "The picture is" : "The pictures are"} kept as ${files.length === 1 ? "a file" : "files"} of the chat, which generate_pictures takes in from as the picture to start from, and show_pictures, add_picture and put_picture_on_part take as well: ${files.join(", ")}`;
 }
 
-/** A server of MCP with the tools of Promptline, each answered by `call`. */
-function toolServer(
-  call: (tool: Tool, args: Record<string, unknown>) => Promise<CallToolResult>,
-): McpServer {
+/** A server of MCP with the tools of Promptline, for the workspace; null only to list them. */
+function toolServer(workspace: Workspace | null): McpServer {
   const server = new McpServer(
     { name: "promptline", version: "0.1.0" },
     { instructions: `${INSTRUCTIONS}\n\n${PICTURE_INSTRUCTIONS}` },
@@ -233,7 +231,8 @@ function toolServer(
         inputSchema: tool.input,
         annotations: { readOnlyHint: tool.readOnly, destructiveHint: false },
       },
-      (args: Record<string, unknown>) => call(tool, args),
+      (args: Record<string, unknown>) =>
+        called(workspace as Workspace, tool, args),
     );
   }
   return server;
@@ -250,7 +249,7 @@ let listed: Promise<ListToolsResult> | null = null;
  */
 export function toolList(): Promise<ListToolsResult> {
   listed ??= (async () => {
-    const server = toolServer(async () => ({ content: [] }));
+    const server = toolServer(null);
     const [ours, theirs] = InMemoryTransport.createLinkedPair();
     const { promise, resolve } = Promise.withResolvers<JSONRPCMessage>();
     ours.onmessage = resolve;
@@ -272,7 +271,7 @@ export function toolList(): Promise<ListToolsResult> {
 
 /** A server of MCP with the tools of Promptline, for one client. */
 export function mcpServer(workspace: Workspace): McpServer {
-  const server = toolServer((tool, args) => called(workspace, tool, args));
+  const server = toolServer(workspace);
   server.server.setRequestHandler(ListToolsRequestSchema, toolList);
   return server;
 }

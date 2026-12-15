@@ -117,7 +117,7 @@ describe("a preview of the canvas for the agent", () => {
     assert.match(await run({ zoom: true }), /^The artboard of 210 × 297 mm/);
   });
 
-  it("goes as a smaller JPEG where one is, but as lasered, whose dots show as they are", async () => {
+  it("goes as a smaller JPEG where one is, but as lasered or as outlines", async () => {
     assert.ok(preview);
     const JPEG = new Uint8Array([0xff, 0xd8]);
     const compacted: Uint8Array[] = [];
@@ -142,8 +142,12 @@ describe("a preview of the canvas for the agent", () => {
     assert.equal(lasered.image, PNG);
     assert.equal(lasered.type, undefined);
     assert.equal(compacted.length, 1);
+    const outlined = await preview.run(space, { mode: "outline" } as never);
+    assert.ok(isToolImage(outlined));
+    assert.equal(outlined.type, undefined);
+    assert.equal(compacted.length, 1);
     smaller = false;
-    const kept = await preview.run(space, { mode: "outline" } as never);
+    const kept = await preview.run(space, { mode: "material" } as never);
     assert.ok(isToolImage(kept));
     assert.equal(kept.image, PNG);
     assert.equal(kept.type, undefined);

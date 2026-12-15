@@ -2418,11 +2418,13 @@ export function startApp(
     // start and its tools take seconds that the message would wait for. With files, it
     // reads them; the model is the one the chat chose, the strong one where it chooses.
     ipcMain.on("chat-warm", (_event, files: unknown) => {
-      if (!(chatting && settings.chatAgent === "claude") || turn) {
-        return;
-      }
       void served.then((running) => {
-        if (!(running instanceof Error) && !turn) {
+        if (
+          chatting &&
+          settings.chatAgent === "claude" &&
+          !turn &&
+          !(running instanceof Error)
+        ) {
           chatting.warm(
             claudeTurn(
               running.url,

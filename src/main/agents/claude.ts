@@ -532,6 +532,17 @@ export class ClaudeChat {
     if (live && fits(live, key, turn)) {
       return;
     }
+    // One started ahead that ended before its message, as where Claude Code isn't
+    // installed, starts no other ahead: the message starts one, and says why.
+    if (
+      live?.closed &&
+      live.warm &&
+      live.turns === 0 &&
+      live.key === key &&
+      live.session === turn.session
+    ) {
+      return;
+    }
     this.close();
     this.#start(turn, key, true);
   }
