@@ -123,6 +123,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "command:inlay": ["make_inlay"],
   "command:act:sticker": ["make_sticker", "sticker_from_picture"],
   "command:act:weeding": ["add_weeding"],
+  "command:act:vinyl": ["make_vinyl"],
+  "command:act:iron-template": ["add_iron_on_template"],
   "command:act:sticker-sheet": ["add_sticker_sheet"],
   "command:peel-tabs": ["add_peel_tabs"],
   "command:act:letters:stencil": ["add_stencil_bridges"],
@@ -482,6 +484,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "sheet:stamp-sheet": ["make_stamp"],
   "sheet:region-sheet": ["change_picture_region"],
   "sheet:weeding-sheet": ["add_weeding"],
+  "sheet:vinyl-sheet": ["make_vinyl"],
+  "sheet:iron-template-sheet": ["add_iron_on_template"],
   "sheet:sticker-sheet": ["make_sticker", "add_sticker_sheet"],
   "sheet:folding-sheet": ["add_folding", "update_folding"],
   "sheet:icon-sheet": ["search_icons", "add_icon"],
@@ -710,6 +714,8 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ],
     ["update_layer"],
   ),
+  // The tool of the C1 on a layer, its values, and iron-on vinyl.
+  ...same(["act:c1-tool", "act:c1-*", "act:iron-on"], ["update_layer"]),
   "act:remove": ["remove_layer"],
   "act:test:kerf:*": ["update_material"],
 

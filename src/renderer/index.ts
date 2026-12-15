@@ -99,6 +99,15 @@ import {
   pieceAt,
   pieceOutlinesEdit,
 } from "../shared/document/bed-shapes.ts";
+import {
+  bledPatch,
+  bleedEdit,
+  bleedPixels,
+  bleedReach,
+  bleeds,
+  DEFAULT_BLEED,
+  stickerGap,
+} from "../shared/document/bleed.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
 import {
   type Finding,
@@ -381,6 +390,7 @@ import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
 import { alertHtml } from "./alert.ts";
 import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
+import { typedC1 } from "./c1-row.ts";
 import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
 import {
   DISTANCE_COLOR,
@@ -973,7 +983,9 @@ let {
   kerfEdit,
   foldingSheetHtml,
   readFoldingSheet,
-  foldingEdit,
+  foldingWithTextEdit,
+  readFoldingText,
+  foldingTextNamesOf,
   layeredSheetHtml,
   readLayeredSheet,
   LAYERED_DEFAULTS,
@@ -982,6 +994,14 @@ let {
   readWeedingSheet,
   weedingSheetHtml,
   weedingEdit,
+  readVinylSheet,
+  vinylNamesOf,
+  vinylSheetHtml,
+  vinylEdit,
+  ironTemplateEdit,
+  ironTemplateNamesOf,
+  ironTemplateSheetHtml,
+  readIronTemplateSheet,
   readTopperSheet,
   topperSheetHtml,
   readStickerSheet,
@@ -1057,7 +1077,9 @@ const sheetsLoaded = later(
       kerfEdit,
       foldingSheetHtml,
       readFoldingSheet,
-      foldingEdit,
+      foldingWithTextEdit,
+      readFoldingText,
+      foldingTextNamesOf,
       layeredSheetHtml,
       readLayeredSheet,
       LAYERED_DEFAULTS,
@@ -1066,6 +1088,14 @@ const sheetsLoaded = later(
       readWeedingSheet,
       weedingSheetHtml,
       weedingEdit,
+      readVinylSheet,
+      vinylNamesOf,
+      vinylSheetHtml,
+      vinylEdit,
+      ironTemplateEdit,
+      ironTemplateNamesOf,
+      ironTemplateSheetHtml,
+      readIronTemplateSheet,
       readTopperSheet,
       topperSheetHtml,
       readStickerSheet,
@@ -4409,6 +4439,36 @@ function backgroundStep(
       )
     : null;
   return backgroundEdit(shown, id, cleared.src, engraved);
+}
+/**
+ * The step that lets the printed pictures of a sticker bleed: their edge pixels carried
+ * outward by the reach in mm, beyond what each shows, on pictures grown by as much;
+ * null where none takes a bleed, or CanvasKit can't read one.
+ */
+function bleedStep(
+  shown: Document,
+  ids: readonly string[],
+  reach: number,
+): Edit | null {
+  const patches = new Map<string, ReturnType<typeof bledPatch>>();
+  for (const id of ids) {
+    const picture = shown.objects[id];
+    const own =
+      picture?.kind === "image" && bleeds(picture)
+        ? ownPixels(kit, picture)
+        : null;
+    if (picture?.kind === "image" && own) {
+      const pixels = bleedReach(picture, own.width, reach);
+      const src = pixelsUrl(
+        kit,
+        bleedPixels(own.rgba, own.width, own.height, pixels),
+      );
+      if (src) {
+        patches.set(id, bledPatch(picture, own, pixels, src));
+      }
+    }
+  }
+  return bleedEdit(shown, patches);
 }
 /**
  * The step that cuts a picture to the outlines of a part or a shape, engraved again
@@ -9926,6 +9986,12 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "weeding") {
       // A sheet asks for the margin and which way the lines run.
       openWeedingSheet();
+    } else if (what === "vinyl") {
+      // A sheet asks how the colours meet, the weeding and whether it irons on.
+      openVinylSheet();
+    } else if (what === "iron-template") {
+      // A sheet asks what the design goes on, where, and what the template is of.
+      openIronTemplateSheet();
     } else if (what === "inlay") {
       // A sheet asks for the materials, their kerfs and the fit.
       openInlaySheet();
@@ -9944,20 +10010,28 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
-      void commit(
-        stickerEdit(
+      const made = stickerEdit(
+        current,
+        ids,
+        offsetEdit(
           current,
           ids,
-          offsetEdit(
-            current,
-            ids,
-            typed,
-            tracing,
-            (name) => text("inspector.contourOf", { name }),
-            contourHoles(),
-          ),
-          text("sticker.layer"),
+          typed,
+          tracing,
+          (name) => text("inspector.contourOf", { name }),
+          contourHoles(),
         ),
+        text("sticker.layer"),
+      );
+      // Its pictures bleed beyond the cut, in the same step.
+      const bled = made && bleedStep(current, ids, typed + DEFAULT_BLEED);
+      void commit(
+        made && bled
+          ? {
+              label: made.label,
+              operations: [...bled.operations, ...made.operations],
+            }
+          : made,
       );
     } else if (what.startsWith("contour:")) {
       const typed = parseMm(contourDistance);
@@ -10815,6 +10889,24 @@ layerList.addEventListener("click", (event) => {
 layerList.addEventListener("change", (event) => {
   const select = event.target as HTMLSelectElement;
   const id = layerIdOf(select);
+  // The tool of the C1 that runs the layer and its values, and iron-on vinyl.
+  const act = select.dataset.act ?? "";
+  if (current && id && (act.startsWith("c1-") || act === "iron-on")) {
+    const field = select as unknown as HTMLInputElement;
+    const patch = typedC1(
+      current.layers.find(
+        (layer) => layer.id === id,
+      ) as Document["layers"][number],
+      act,
+      field.type === "checkbox" ? field.checked : field.value,
+    );
+    if (!patch) {
+      select.setAttribute("aria-invalid", "true");
+      return;
+    }
+    void commit(layerPatchEdit(current, id, patch));
+    return;
+  }
   // What the laser does on the layer: the values shown together, over those that its
   // module doesn't show, or none where all are empty.
   if (current && id && select.dataset.act?.startsWith("laser-")) {
@@ -13463,6 +13555,8 @@ async function answerOf(
   let edit: Edit | null;
   if (request.kind === "combine") {
     edit = await combineShown(asked, request.ids, request.op, true, alive);
+  } else if (request.kind === "bleed") {
+    edit = bleedStep(asked, request.ids, request.reach);
   } else if (request.kind === "contour") {
     edit = offsetEdit(
       asked,
@@ -16266,6 +16360,149 @@ weedingForm.addEventListener("submit", (event) => {
   sheetDone(weedingSheet, weedingForm, weedingMade(), (made) => made.ids);
 });
 
+// The sheet that cuts the selection in vinyl: each colour a layer and a plate of its
+// own with the same marks or frame, and its weeding lines, in one step.
+const vinylSheet = document.querySelector("#vinyl-sheet") as HTMLDialogElement;
+const vinylForm = document.querySelector("#vinyl-form") as HTMLFormElement;
+async function openVinylSheet() {
+  await sheetsLoaded();
+  vinylForm.innerHTML = vinylSheetHtml(locale);
+  vinylSheet.showModal();
+  vinylForm.querySelector<HTMLSelectElement>('select[name="align"]')?.focus();
+  showVinylPreview();
+}
+vinylForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-vinyl="cancel"]')) {
+    vinylSheet.close();
+  }
+});
+/** The layers and the plates of the colours that the sheet makes, or why it can't. */
+function vinylMade(): ReturnType<typeof vinylEdit> | string | null {
+  if (!current) {
+    return null;
+  }
+  const values: Record<string, string | boolean> = {};
+  for (const field of vinylForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] =
+      field instanceof HTMLInputElement && field.type === "checkbox"
+        ? field.checked
+        : field.value;
+  }
+  const vinyl = readVinylSheet(values, locale);
+  try {
+    return typeof vinyl === "string"
+      ? vinyl
+      : vinylEdit(
+          current,
+          stillThere(current, selection),
+          vinyl,
+          vinylNamesOf(locale),
+        );
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showVinylPreview = previewSheet(vinylSheet, vinylForm, vinylMade);
+vinylForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(vinylSheet, vinylForm, vinylMade(), (made) =>
+    made.colors.flatMap((color) => color.ids),
+  );
+});
+
+// The sheet of the iron-on template: a template for each layer ironed on, each on a
+// plate of its own, with a window for each piece, in one step.
+const ironTemplateSheet = document.querySelector(
+  "#iron-template-sheet",
+) as HTMLDialogElement;
+const ironTemplateForm = document.querySelector(
+  "#iron-template-form",
+) as HTMLFormElement;
+/** The values of the form by the names of its fields. */
+function ironTemplateValues(): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const field of ironTemplateForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] = field.value;
+  }
+  return values;
+}
+async function openIronTemplateSheet() {
+  await sheetsLoaded();
+  ironTemplateForm.innerHTML = ironTemplateSheetHtml(locale);
+  ironTemplateSheet.showModal();
+  ironTemplateForm
+    .querySelector<HTMLSelectElement>('select[name="garment"]')
+    ?.focus();
+  showIronTemplatePreview();
+}
+ironTemplateForm.addEventListener("click", (event) => {
+  if ((event.target as HTMLElement).closest('[data-iron-template="cancel"]')) {
+    ironTemplateSheet.close();
+  }
+});
+// Another garment brings its own sizes, and the places of a T-shirt only for one.
+ironTemplateForm.addEventListener("change", (event) => {
+  const field = event.target as HTMLSelectElement;
+  if (field.name !== "garment") {
+    return;
+  }
+  const kept = readIronTemplateSheet({
+    ...ironTemplateValues(),
+    size: "",
+    distance: "",
+    width: "",
+  });
+  // A number typed wrong goes with the garment before.
+  const chosen =
+    typeof kept === "string"
+      ? readIronTemplateSheet({ garment: field.value })
+      : kept;
+  if (typeof chosen !== "string") {
+    ironTemplateForm.innerHTML = ironTemplateSheetHtml(locale, chosen);
+    ironTemplateForm
+      .querySelector<HTMLSelectElement>('select[name="garment"]')
+      ?.focus();
+  }
+});
+/** The templates that the sheet makes, or why it can't. */
+function ironTemplateMade():
+  | ReturnType<typeof ironTemplateEdit>
+  | string
+  | null {
+  if (!current) {
+    return null;
+  }
+  const template = readIronTemplateSheet(ironTemplateValues());
+  try {
+    return typeof template === "string"
+      ? template
+      : ironTemplateEdit(current, template, ironTemplateNamesOf(locale));
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+const showIronTemplatePreview = previewSheet(
+  ironTemplateSheet,
+  ironTemplateForm,
+  ironTemplateMade,
+);
+ironTemplateForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  sheetDone(ironTemplateSheet, ironTemplateForm, ironTemplateMade(), (made) => {
+    const groups = new Set(made.templates.map((each) => each.group));
+    return made.operations.flatMap((operation) =>
+      operation.type === "add-object" &&
+      groups.has(operation.object.group ?? "")
+        ? [operation.object.id]
+        : [],
+    );
+  });
+});
+
 // The sheet that makes a rubber stamp of the selection: the canvas shows the stamp as
 // the margin and the notch change, and its button makes it in one step, with the
 // rubber of the library as the material of the drawing; a library without one gets it.
@@ -16553,6 +16790,30 @@ stickerSheetForm.addEventListener("click", (event) => {
     stickerSheetDialog.close();
   }
 });
+/** The bleed of the pictures of the sticker of a sheet, kept for its document, as each change of the sheet shows it again. */
+let stickerBled: {
+  readonly document: Document;
+  readonly ids: string;
+  readonly edit: Edit | null;
+} | null = null;
+function stickerBleed(
+  shown: Document,
+  sticker: { readonly objects: string[]; readonly contours: string[] },
+): Edit | null {
+  const ids = sticker.objects.join(" ");
+  if (stickerBled?.document !== shown || stickerBled.ids !== ids) {
+    stickerBled = {
+      document: shown,
+      ids,
+      edit: bleedStep(
+        shown,
+        sticker.objects,
+        stickerGap(shown, sticker) + DEFAULT_BLEED,
+      ),
+    };
+  }
+  return stickerBled.edit;
+}
 /** The sticker sheet that the sheet makes, or why it can't. */
 function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
   if (!current) {
@@ -16579,8 +16840,10 @@ function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
           }
         }
       }
-      made = stickerSheetEdit(
-        current,
+      // The pictures of the sticker bleed beyond its cut first, where they don't yet.
+      const bled = stickerBleed(current, stickerOf(current, ids));
+      const sheetMade = stickerSheetEdit(
+        bled ? applyAll(current, bled.operations).document : current,
         ids,
         sheet,
         {
@@ -16592,6 +16855,12 @@ function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
         },
         borders,
       );
+      made = bled
+        ? {
+            ...sheetMade,
+            operations: [...bled.operations, ...sheetMade.operations],
+          }
+        : sheetMade;
     }
   } catch (error) {
     made = (error as Error).message;
@@ -16849,32 +17118,39 @@ foldingForm.addEventListener("click", (event) => {
   }
 });
 /** The box, card or envelope that the sheet makes, or why it can't. */
-function foldingMade(): ReturnType<typeof foldingEdit> | string | null {
+function foldingMade(): ReturnType<typeof foldingWithTextEdit> | string | null {
   if (!current) {
     return null;
   }
   const values: Record<string, string> = {};
   for (const field of foldingForm.querySelectorAll<
-    HTMLInputElement | HTMLSelectElement
-  >("input, select")) {
+    HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+  >("input, select, textarea")) {
     values[field.name] = field.value;
   }
   const folding = readFoldingSheet(foldingKind, values, locale);
   if (typeof folding === "string") {
     return folding;
   }
-  return foldingEdit(
-    current,
-    folding,
-    { x: foldingAt[0], y: foldingAt[1] },
-    {
-      title: text(`folding.${foldingKind}`),
-      outline: text("folding.outline"),
-      folds: text("folding.folds"),
-      cutLayer: text("sticker.layer"),
-      scoreLayer: text("folding.scoreLayer"),
-    },
-  );
+  // The words that the C1 draws on a card or an envelope, in the same step.
+  try {
+    return foldingWithTextEdit(
+      current,
+      folding,
+      { x: foldingAt[0], y: foldingAt[1] },
+      readFoldingText(foldingKind, values),
+      {
+        title: text(`folding.${foldingKind}`),
+        outline: text("folding.outline"),
+        folds: text("folding.folds"),
+        cutLayer: text("sticker.layer"),
+        scoreLayer: text("folding.scoreLayer"),
+      },
+      foldingTextNamesOf(locale),
+    );
+  } catch (error) {
+    return (error as Error).message;
+  }
 }
 const showFoldingPreview = previewSheet(foldingSheet, foldingForm, foldingMade);
 foldingForm.addEventListener("submit", (event) => {
