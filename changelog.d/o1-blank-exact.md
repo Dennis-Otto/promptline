@@ -1,3 +1,0 @@
-### Features
-
-- **The exact outline of every blank on the O1's board** *(experimental)*. Each scan of the board, fetched or started, finds each blank along its rim at the scan's full 10 pixels per mm, to a fraction of a pixel, whatever lies there: wood, card of every colour, grey near the board's, metal, mirror, frosted and clear acrylic, glass, film with bubbles, leather, cork, slate, printed material and material with holes. Its shape is fitted by lines, arcs and smooth curves; on thick material it is the edge of the top face. On synthetic scans the outline lies within 0.1 mm of the true one on nearly every material, and on a real scan of a clear acrylic night light within 0.04 mm of its rim. The series on the board take these outlines.
