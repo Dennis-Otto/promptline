@@ -20,6 +20,7 @@ import {
   pictureMm,
   pictureSize,
 } from "../shared/document/image.ts";
+import { isO1 } from "../shared/document/machines.ts";
 import {
   DEFAULT_MODULES,
   type ProcessModules,
@@ -68,6 +69,7 @@ import {
   type PictureDecoder,
   passPrints,
   pictureDecoder,
+  printOfStep,
   printsInPasses,
 } from "./print-passes.ts";
 import type { ConvertWebp } from "./webp.ts";
@@ -872,7 +874,16 @@ export class Project {
       platesOf(whole),
       this.#sidedNames(whole)?.[step.plate] ?? "",
     )} – ${safeName(title(step, whole))}`;
-    return this.#sentToXtool(path.dirname(project), name, name, document);
+    const folder = path.dirname(project);
+    if (!isO1(step.device) || !printsInPasses(document)) {
+      return this.#sentToXtool(folder, name, name, document);
+    }
+    // A print of the passes of the O1: its pictures as they print, with their inks.
+    const prints = await this.#prints(document, printOfStep(whole, step));
+    const print = prints?.[0];
+    return print
+      ? this.#sentToXtool(folder, name, name, print.document, print.inks)
+      : null;
   }
 
   /**

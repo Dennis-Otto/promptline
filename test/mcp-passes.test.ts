@@ -507,6 +507,83 @@ describe("the print passes from the chat", () => {
     assert.deepEqual([second.print, second.tab], [2, "Night – Print 2"]);
     assert.deepEqual(asked, [undefined, 1]);
   });
+
+  it("names the step of each print where the X1 cuts the plate out after, which opens on its own", async () => {
+    const cut: Operation[] = [
+      {
+        type: "add-layer",
+        index: 1,
+        layer: {
+          id: "cuts",
+          name: "Cuts",
+          visible: true,
+          locked: false,
+          process: "cut",
+          objects: [],
+        },
+      },
+      {
+        type: "add-object",
+        layer: "cuts",
+        index: 0,
+        object: rect("edge", 40, null),
+      },
+    ];
+    const opened: string[] = [];
+    const { call, space } = workspace(drawing("o1", cut), {
+      openInXtool: async () => ({ tab: "Plate" }),
+      openStep: async (key) => {
+        opened.push(key);
+        return { tab: key };
+      },
+    });
+    await call("add_print_pass", { id: "night", preset: "acrylic" });
+    // What the app measured of a mask stays out of what the tools say.
+    space.history.commit({
+      label: "Measured",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "update-object",
+          id: "night",
+          patch: {
+            passes: {
+              ...(space.history.document.objects.night as Picture).passes,
+              passes: (
+                space.history.document.objects.night as Picture
+              ).passes?.passes.map((pass) => ({
+                ...pass,
+                covers: { share: 0.5, key: "measured" },
+              })),
+            },
+          },
+        },
+      ],
+    });
+    const listed = (await call("list_print_passes")) as {
+      pictures: { passes: Record<string, unknown>[] }[];
+    };
+    assert.deepEqual(
+      listed.pictures[0]?.passes.map((pass) => [
+        pass.print,
+        pass.step,
+        "covers" in pass,
+      ]),
+      [
+        [1, 1, false],
+        [2, 2, false],
+      ],
+    );
+    // The plate opens step by step; the white is step 2, after the colour.
+    await assert.rejects(
+      async () => call("open_in_xtool", { print: 2 }),
+      /made on several devices: step 1, the O1 prints, then step 2, the O1 prints, then step 3, the X1 cuts\. Open each step on its own with open_step_in_xtool/,
+    );
+    await call("set_step", { step: 1, state: "done" });
+    const went = await call("open_step_in_xtool", { step: 2 });
+    assert.deepEqual([went.opened, went.device], [true, "O1"]);
+    assert.deepEqual(opened, ["0:o1:1"]);
+  });
 });
 
 describe("white on the O1", () => {

@@ -20,7 +20,12 @@ import { outlineLength } from "./length.ts";
 import { isO1 } from "./machines.ts";
 import type { Document, DrawObject } from "./model.ts";
 import { stepDocument } from "./step-job.ts";
-import { type DeviceStep, type PrintInks, projectSteps } from "./steps.ts";
+import {
+  type DeviceStep,
+  type InkLayers,
+  type PrintInks,
+  projectSteps,
+} from "./steps.ts";
 
 /** The prices of the inks of the O1 in € a bottle, as xTool Studio's sheet of costs asks them. */
 export interface InkPrices {
@@ -119,8 +124,15 @@ export function coveredArea(object: DrawObject): number {
   return Math.abs(signed) * scale;
 }
 
-/** The ink of a print over objects, in ml: the area they cover times the layers of each ink. */
+/**
+ * The ink of a print over objects, in ml: the area they cover times the layers of each
+ * ink; of a print of passes, each object's area times its own layers, as much of it as
+ * its mask covers (step-prints.ts).
+ */
 export function printInk(objects: readonly DrawObject[], inks: PrintInks): Ink {
+  if (inks.byObject) {
+    return passInk(objects, inks, inks.byObject);
+  }
   const area = objects.reduce((sum, object) => sum + coveredArea(object), 0);
   const white = area * INK_PER_MM2.white * inks.white;
   return {
@@ -128,6 +140,30 @@ export function printInk(objects: readonly DrawObject[], inks: PrintInks): Ink {
     white: inks.flexible ? 0 : white,
     flexible: inks.flexible ? white : 0,
     varnish: area * INK_PER_MM2.white * inks.varnish,
+  };
+}
+
+/** The ink of a print of passes over objects, in ml, each object by its own layers, those of the print where it has none. */
+function passInk(
+  objects: readonly DrawObject[],
+  inks: PrintInks,
+  byObject: Readonly<Record<string, InkLayers>>,
+): Ink {
+  let colour = 0;
+  let white = 0;
+  let varnish = 0;
+  for (const object of objects) {
+    const area = coveredArea(object);
+    const layers = byObject[object.id] ?? inks;
+    colour += area * layers.colour;
+    white += area * layers.white;
+    varnish += area * layers.varnish;
+  }
+  return {
+    colour: colour * INK_PER_MM2.colour,
+    white: inks.flexible ? 0 : white * INK_PER_MM2.white,
+    flexible: inks.flexible ? white * INK_PER_MM2.white : 0,
+    varnish: varnish * INK_PER_MM2.white,
   };
 }
 

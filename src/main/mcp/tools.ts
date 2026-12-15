@@ -7050,7 +7050,7 @@ export const TOOLS: readonly Tool[] = [
         .max(8)
         .optional()
         .describe(
-          'On a plate of the O1 whose pictures have print passes (list_print_passes): only this print, counted from 1, each a project of its own on the same place, named as "Box – Print 2 (White)", its inks set so that the user changes nothing in xTool Studio; without it every print opens, each in a tab of its own, in the order they print',
+          'On a plate of the O1 whose pictures have print passes (list_print_passes): only this print, counted from 1, each a project of its own on the same place, named as "Box – Print 2 (White)", its inks set so that the user changes nothing in xTool Studio; without it every print opens, each in a tab of its own, in the order they print. On a plate that several devices make, each print is a step of its own, which open_step_in_xtool opens',
         ),
     },
     readOnly: false,

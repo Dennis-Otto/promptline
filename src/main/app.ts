@@ -231,6 +231,7 @@ import {
 import { printerHandlers } from "./o1/ipc.ts";
 import type { Printer } from "./o1/printer.ts";
 import { askPage } from "./page.ts";
+import { coverKeeper, coverMeasure } from "./pass-cover.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { phoneCertificate } from "./phone/certificate.ts";
 import { PhoneControl } from "./phone/control.ts";
@@ -261,6 +262,7 @@ import {
   alignedToScan,
   type PassCodec,
   pictureDecoder,
+  stepOfPrint,
 } from "./print-passes.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
 import {
@@ -1682,7 +1684,17 @@ export function startApp(
       showDepth,
       changed,
     });
-    history.committed = (step) => ppi.committed(step);
+    // What the masks of the print passes cover, measured after each step that changes
+    // them, for the ink of the price.
+    const covers = coverKeeper({
+      history,
+      measure: coverMeasure(pictureDecoder(electron.nativeImage), work),
+      changed,
+    });
+    history.committed = (step) => {
+      ppi.committed(step);
+      covers.committed();
+    };
     // A picture brought to 500 pixels per inch by the button of the inspector, as one
     // step of the user: its pixels as they are now become what it is made from.
     ipcMain.handle("picture-ppi", (_event, id: unknown) => {
@@ -3531,7 +3543,24 @@ export function startApp(
           request.pass >= 0
             ? request.pass
             : undefined;
-        const went = await opened.openInXtool(undefined, undefined, pass);
+        // On a plate that several devices make, each print is a step of its own, which
+        // opens as the bar of the steps opens it; all of them, the plate's next step.
+        const document = history.document;
+        const next = nextOfPlate(document, opened.plate);
+        const step =
+          next && pass !== undefined
+            ? stepOfPrint(document, opened.plate, pass)
+            : next;
+        if (next && !step) {
+          return false;
+        }
+        const question = step ? waitQuestion(document, step.key, text) : null;
+        if (question && !(await dialogs.stepFirst(question))) {
+          return false;
+        }
+        const went = step
+          ? await openStep(stepHost(), step.key)
+          : await opened.openInXtool(undefined, undefined, pass);
         sayNewTab(went);
         return went !== null;
       }

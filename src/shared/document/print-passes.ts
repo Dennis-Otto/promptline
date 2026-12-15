@@ -82,6 +82,16 @@ export interface PassMask {
   readonly smooth?: number;
 }
 
+/**
+ * How much of its picture a pass's mask was last measured to print on, for the ink of the
+ * price: the share of the picture, 0 to 1, and the key of the picture and the mask that
+ * it was measured for, which goes stale once either changes (step-prints.ts).
+ */
+export interface PassCover {
+  readonly share: number;
+  readonly key: string;
+}
+
 /** One print of a picture: its ink, its mask, and what the ink takes. */
 export interface PrintPass {
   readonly ink: PassInk;
@@ -96,6 +106,8 @@ export interface PrintPass {
   readonly choke?: number;
   /** How high a raised print or a relief stands, in mm. */
   readonly thickness?: number;
+  /** How much of the picture its mask prints on, as the app measured it last. */
+  readonly covers?: PassCover;
 }
 
 /** The passes of a picture, printed one after the other, and whether all are mirrored. */
@@ -105,6 +117,8 @@ export interface PrintPasses {
   readonly mirror?: true;
 }
 
+/** The longest key of a measured cover. */
+export const MAX_COVER_KEY = 64;
 /** The most passes of one picture. */
 export const MAX_PASSES = 8;
 /** The most picks and strokes of one mask, and the most points of a stroke. */
@@ -290,7 +304,18 @@ export function passProblem(pass: unknown): string | null {
       return `only what is raised or a relief has a thickness, ${THICKNESS_LIMITS[0]} to ${THICKNESS_LIMITS[1]} mm`;
     }
   }
-  return null;
+  return raw.covers === undefined ? null : coverProblem(raw.covers);
+}
+
+/** Why a measured cover is wrong, or null for one that is right. */
+function coverProblem(cover: unknown): string | null {
+  const raw = (cover ?? {}) as Record<string, unknown>;
+  return share(raw.share) &&
+    typeof raw.key === "string" &&
+    raw.key.length > 0 &&
+    raw.key.length <= MAX_COVER_KEY
+    ? null
+    : `what its mask covers is a share from 0 to 1 and a key of 1 to ${MAX_COVER_KEY} characters`;
 }
 
 /** Why the passes of a picture are wrong, or null for ones that are right. */
@@ -442,6 +467,8 @@ export function inkedPass(pass: PrintPass, ink: PassInk): PrintPass {
     thickness: HIGH_INKS.includes(ink)
       ? (pass.thickness ?? fresh.thickness)
       : undefined,
+    // The mask stays, and so does what it covers.
+    covers: pass.covers,
   });
 }
 

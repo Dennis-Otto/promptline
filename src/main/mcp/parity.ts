@@ -712,7 +712,11 @@ export const PARITY: Readonly<Record<string, Way>> = {
     ["set_pass_mask"],
   ),
   "act:pass:select:*": ["list_print_passes"],
-  ...same(["act:pass:open:*", "act:pass:open-all"], ["open_in_xtool"]),
+  // On a plate that several devices make, each print opens as its step.
+  ...same(
+    ["act:pass:open:*", "act:pass:open-all"],
+    ["open_in_xtool", "open_step_in_xtool"],
+  ),
   "act:pass:align": ["align_print_to_scan", "fetch_o1_scan"],
   "act:pass:look:*": ["preview_print_passes"],
   "click:data-pass-field": ["update_print_pass", "set_pass_mask"],

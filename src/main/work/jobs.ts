@@ -18,7 +18,11 @@ import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { Box, Placed } from "../../shared/document/pass-look.ts";
-import { passMask, passPixels } from "../../shared/document/pass-mask.ts";
+import {
+  maskShare,
+  passMask,
+  passPixels,
+} from "../../shared/document/pass-mask.ts";
 import { registerOnScan } from "../../shared/document/pass-register.ts";
 import { jobFonts } from "../../shared/document/personal-job.ts";
 import {
@@ -224,6 +228,16 @@ export const JOBS = {
       passPixels(pixels, passMask(pixels, size, mask), ink, mirror),
       true,
     ),
+  /** The share of a picture, 0 to 1, that the mask of a pass prints on, as passMask makes it (pass-cover.ts). */
+  passShare: ({
+    pixels,
+    size,
+    mask,
+  }: {
+    pixels: Pixels;
+    size: { width: number; height: number };
+    mask: PassMask;
+  }): number => maskShare(passMask(pixels, size, mask)),
   /** Where a picture lies best on its print on the scan of the board, as registerOnScan. */
   registerPrint: ({
     source,

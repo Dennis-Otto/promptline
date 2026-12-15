@@ -5,19 +5,30 @@
  * the inks that xTool Studio prints it by (xs-inks.ts). Where the O1 printed a pass
  * before, the next one lies on it by the scan of the board (pass-register.ts).
  */
-import type { Document, Id, Picture } from "../shared/document/model.ts";
+import { isO1 } from "../shared/document/machines.ts";
+import {
+  type Document,
+  type Id,
+  type Picture,
+  withoutHelpers,
+} from "../shared/document/model.ts";
 import { placedSize, shrunkPixels } from "../shared/document/pass-look.ts";
 import { smallerSize } from "../shared/document/pass-mask.ts";
 import type { Registered } from "../shared/document/pass-register.ts";
 import {
   depthMapOf,
   hasPasses,
-  isO1,
   type PlatePass,
   passDocument,
   platePasses,
 } from "../shared/document/plate-passes.ts";
 import type { PrintPass } from "../shared/document/print-passes.ts";
+import { stepPrints } from "../shared/document/step-prints.ts";
+import {
+  type DeviceStep,
+  INK_LAYER,
+  projectSteps,
+} from "../shared/document/steps.ts";
 import type { PassInks } from "../shared/document/xs.ts";
 import { decodePng, type Pixels } from "../shared/png.ts";
 import type { Work } from "./work/jobs.ts";
@@ -160,6 +171,37 @@ async function madePrint(
     }
   }
   return { pictures, inks: { passes, depths } };
+}
+
+/**
+ * The print of the passes that a step of the O1 makes, counted from 0 as the passes
+ * number them, which a print that nothing prints in leaves out of the steps; 0 for a
+ * step without passes.
+ */
+export function printOfStep(document: Document, step: DeviceStep): number {
+  const ids = projectSteps(document)
+    .filter((each) => each.plate === step.plate && each.device === step.device)
+    .flatMap((each) => each.ids);
+  return (
+    stepPrints(withoutHelpers(document), ids, INK_LAYER)?.[step.pass ?? 0]
+      ?.at ?? 0
+  );
+}
+
+/** The step of the O1 that makes a print of the passes of a plate, both counted from 0; null where none does. */
+export function stepOfPrint(
+  document: Document,
+  plate: number,
+  at: number,
+): DeviceStep | null {
+  return (
+    projectSteps(document).find(
+      (each) =>
+        each.plate === plate &&
+        isO1(each.device) &&
+        printOfStep(document, each) === at,
+    ) ?? null
+  );
 }
 
 /** A PNG as a data URL. */

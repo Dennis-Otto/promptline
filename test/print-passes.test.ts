@@ -11,7 +11,6 @@ import { applyAll } from "../src/shared/document/operations.ts";
 import {
   depthMapOf,
   hasPasses,
-  isO1,
   onO1Plate,
   passDocument,
   passesOf,
@@ -147,9 +146,23 @@ describe("the passes of a picture", () => {
         hidden: true,
         choke: 0.1,
         thickness: 1,
+        covers: { share: 0.4, key: "123-0a0b0c0d" },
       }),
       null,
     );
+    // What the app measured of its mask: a share and a key, nothing else.
+    for (const covers of [
+      null,
+      { share: 2, key: "k" },
+      { share: 0.5, key: "" },
+      { share: 0.5, key: "k".repeat(65) },
+      { share: 0.5 },
+    ]) {
+      assert.match(
+        passProblem({ ...newPass("white"), covers }) as string,
+        /what its mask covers/,
+      );
+    }
   });
 
   it("checks the picks, the strokes and the numbers of a mask", () => {
@@ -299,6 +312,12 @@ describe("the passes of a picture", () => {
       3,
     );
     assert.equal(inkedPass(white, "white").choke, ACRYLIC_CHOKE);
+    // The mask stays, and what it covers with it.
+    assert.deepEqual(
+      inkedPass({ ...white, covers: { share: 0.3, key: "k" } }, "varnish")
+        .covers,
+      { share: 0.3, key: "k" },
+    );
     assert.deepEqual(
       tidyPass({ ink: "color", mask: { start: "all" }, name: undefined }),
       {
@@ -363,12 +382,7 @@ describe("the passes of a picture", () => {
 });
 
 describe("the passes of the pictures of a document", () => {
-  it("know the O1 by its machines and its plates", () => {
-    assert.equal(isO1("o1"), true);
-    assert.equal(isO1("o1-small"), true);
-    assert.equal(isO1("o1-rotary"), true);
-    assert.equal(isO1("x1"), false);
-    assert.equal(isO1(undefined), false);
+  it("know the O1 by its plates", () => {
     const document = onO1([picture("photo")]);
     assert.equal(onO1Plate(document, document.objects.photo as Picture), true);
     const onX1 = {

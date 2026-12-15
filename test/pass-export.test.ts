@@ -24,6 +24,7 @@ import {
   type PrintPasses,
   presetPasses,
 } from "../src/shared/document/print-passes.ts";
+import type { DeviceStep } from "../src/shared/document/steps.ts";
 import { decodePng, type Pixels } from "../src/shared/png.ts";
 import {
   boardScan,
@@ -360,6 +361,74 @@ describe("the prints of the passes in xTool Studio", () => {
     );
     assert.equal(await refusing.openInXtool(), null);
     assert.match(asked.at(-1) as string, /xTool Studio isn't there/);
+  });
+
+  it("opens each print as a step of its own where the X1 cuts the plate out after", async () => {
+    const { fake, asked, folder } = dialogs();
+    const opened: string[] = [];
+    // The night light on acrylic: printed in two passes, its outline cut by the X1.
+    const history = new History(
+      applyAll(onO1([photo(presetPasses("acrylic"))]), [
+        {
+          type: "add-layer",
+          index: 1,
+          layer: {
+            id: "cuts",
+            name: "Cuts",
+            visible: true,
+            locked: false,
+            process: "cut",
+            objects: [],
+          },
+        },
+        {
+          type: "add-object",
+          layer: "cuts",
+          index: 0,
+          object: {
+            id: "outline",
+            kind: "rect",
+            name: "Outline",
+            transform: [1, 0, 0, 1, 45, 55],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 50,
+            height: 30,
+            cornerRadius: 0,
+          },
+        },
+      ]).document,
+    );
+    const project = opening(history, fake, opened);
+    const title = (step: DeviceStep) =>
+      `${step.at + 1} · ${step.device}${step.pass === undefined ? "" : ` pass ${step.pass + 1}`}`;
+    // The white alone, with its inks, under the name of its step.
+    assert.deepEqual(await project.openStepInXtool("0:o1:1", {}, title), {
+      tab: "Night – 2 · o1 pass 2",
+    });
+    const white = unpacked(readFileSync(opened[0] as string));
+    assert.deepEqual(
+      white.profiles.map((profile) => [
+        profile.values.inkMode,
+        profile.values.whiteEdgeReduction,
+      ]),
+      [["W", 0.2]],
+    );
+    // The colour with the box, then the cut of the X1 as it was.
+    await project.openStepInXtool("0:o1:0", {}, title);
+    const colour = unpacked(readFileSync(opened[1] as string));
+    assert.deepEqual(
+      colour.profiles.map((profile) => profile.values.inkMode).sort(),
+      ["C", "WC"],
+    );
+    assert.deepEqual(await project.openStepInXtool("0:x1", {}, title), {
+      tab: "Night – 3 · x1",
+    });
+    assert.equal(opened.at(-1), path.join(folder, "Night – 3 · x1.xs"));
+    // A picture that can't be read opens no print, and says so.
+    project.decodePicture = () => null;
+    assert.equal(await project.openStepInXtool("0:o1:1", {}, title), null);
+    assert.match(String(asked.at(-1)), /The picture Night couldn't be read/);
   });
 
   it("saves a file for each print beside those of the other plates", async () => {

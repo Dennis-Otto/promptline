@@ -3,6 +3,7 @@
  * prints of a plate one after the other, and the document of each print, as the export
  * opens each in xTool Studio of its own (print-passes.ts has the passes themselves).
  */
+import { isO1 } from "./machines.ts";
 import {
   type Document,
   DocumentError,
@@ -20,11 +21,6 @@ export function passesOf(
   object: DrawObject | undefined,
 ): PrintPasses | undefined {
   return object?.kind === "image" ? object.passes : undefined;
-}
-
-/** Whether a machine of an artboard is one of the O1's. */
-export function isO1(machine: string | undefined): boolean {
-  return machine === "o1" || machine === "o1-small" || machine === "o1-rotary";
 }
 
 /** The middle of an object's box on the canvas, by its transform. */

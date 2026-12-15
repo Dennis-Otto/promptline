@@ -26,6 +26,7 @@ import {
 } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { plateOf } from "./plate-objects.ts";
+import { stepPrints } from "./step-prints.ts";
 
 /** What a step does, which names it: print, as the O1 and the C1 with its ink do, cut, engrave or score. */
 export type StepRole = "print" | "cut" | "engrave" | "score";
@@ -62,7 +63,16 @@ export interface PrintInks {
   readonly varnish: number;
   /** Whether the white is the flexible one, for leather and fabric, rather than the rigid one. */
   readonly flexible?: boolean;
+  /**
+   * Of a print of print passes, the layers of each ink that each object takes, times
+   * the share of it that its mask covers (step-prints.ts); an object not named takes
+   * the layers above on all of it.
+   */
+  readonly byObject?: Readonly<Record<Id, InkLayers>>;
 }
+
+/** The layers of each ink that a print lays, or an object takes of it. */
+export type InkLayers = Pick<PrintInks, "colour" | "white" | "varnish">;
 
 /** One print of the O1 over objects of a plate: which, with what inks, and how high it stands. */
 export interface PrintPass {
@@ -81,21 +91,24 @@ export const INK_LAYER = 0.016;
 /**
  * The prints of the O1 that objects of a plate take, in their order. Promptline
  * exports a print as one layer of rigid white under one of colour (xs.ts), so that is
- * one pass, two layers high. Bundle P's print passes come in here: each print of a
- * picture over the same place becomes a pass, and so a step of its own.
+ * one pass, two layers high. Where pictures among them print in passes, each print of
+ * the passes over the same place is a pass, and so a step of its own, with the inks
+ * and the height of its passes (step-prints.ts).
  */
 export function printPassesOf(
-  _document: Document,
+  document: Document,
   _plate: number,
   ids: readonly Id[],
 ): PrintPass[] {
-  return [
-    {
-      ids,
-      inks: { colour: 1, white: 1, varnish: 0 },
-      height: 2 * INK_LAYER,
-    },
-  ];
+  return (
+    stepPrints(document, ids, INK_LAYER) ?? [
+      {
+        ids,
+        inks: { colour: 1, white: 1, varnish: 0 },
+        height: 2 * INK_LAYER,
+      },
+    ]
+  );
 }
 
 /** What a step of objects of these processes does on a device. */

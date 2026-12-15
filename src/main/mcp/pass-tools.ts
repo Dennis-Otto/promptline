@@ -8,6 +8,7 @@
  * shape filled white there is refused, naming the passes (refusedWhite).
  */
 import { z } from "zod";
+import { isO1 } from "../../shared/document/machines.ts";
 import {
   type Document,
   DocumentError,
@@ -36,11 +37,8 @@ import {
   passPixels,
   smallerSize,
 } from "../../shared/document/pass-mask.ts";
-import {
-  isO1,
-  onO1Plate,
-  passPicture,
-} from "../../shared/document/plate-passes.ts";
+import { plateOf } from "../../shared/document/plate-objects.ts";
+import { onO1Plate, passPicture } from "../../shared/document/plate-passes.ts";
 import {
   type ColorPick,
   FINISHES,
@@ -68,7 +66,8 @@ import {
   withPass,
 } from "../../shared/document/print-passes.ts";
 import { encodePng, type Pixels } from "../../shared/png.ts";
-import { alignedToScan, pictureDecoder } from "../print-passes.ts";
+import { nextOfPlate } from "../device-steps.ts";
+import { alignedToScan, pictureDecoder, stepOfPrint } from "../print-passes.ts";
 import { inlineWork } from "../work/jobs.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
@@ -80,9 +79,10 @@ const EXPERIMENTAL =
 const INK_WORDS =
   "color (colour alone, nothing white under it), color-white (colour on white, as a picture prints without passes), white (white alone, where its mask is), varnish (clear varnish with a finish), raised-white and raised-varnish (built up in layers to a height), relief (a relief from the depth map of the picture, make_depth_map)";
 
-/** A pass as the tools write it: its print number from 1 and what it has. */
+/** A pass as the tools write it: its print number from 1 and what it has, but what the app measured of its mask. */
 function passEntry(pass: PrintPass, at: number) {
-  return { print: at + 1, ...pass };
+  const { covers: _covers, ...shown } = pass;
+  return { print: at + 1, ...shown };
 }
 
 /** The picture of a call, by its id, its name, or a group that holds one picture. */
@@ -182,17 +182,28 @@ function printedShares(
   );
 }
 
-/** The stack of a picture as the tools say it, with the share each pass prints on. */
+/**
+ * The stack of a picture as the tools say it, with the share each pass prints on, and
+ * on a plate that several devices make the step of each print, which
+ * open_step_in_xtool opens.
+ */
 function stackEntry(workspace: Workspace, picture: Picture) {
   const shares = printedShares(workspace, picture);
+  const document = workspace.history.document;
+  const plate = plateOf(document, picture.id);
+  const several = nextOfPlate(document, plate) !== null;
   return {
     id: picture.id,
     name: picture.name,
     mirror: picture.passes?.mirror === true,
-    passes: (picture.passes?.passes ?? []).map((pass, at) => ({
-      ...passEntry(pass, at),
-      ...(shares[at] === null ? {} : { printsOnPercent: shares[at] }),
-    })),
+    passes: (picture.passes?.passes ?? []).map((pass, at) => {
+      const step = several ? stepOfPrint(document, plate, at) : null;
+      return {
+        ...passEntry(pass, at),
+        ...(shares[at] === null ? {} : { printsOnPercent: shares[at] }),
+        ...(step ? { step: step.at + 1 } : {}),
+      };
+    }),
   };
 }
 
@@ -277,7 +288,7 @@ export const PASS_TOOLS: readonly Tool[] = [
   {
     name: "list_print_passes",
     title: "List the print passes of pictures on the O1",
-    description: `Lists the print passes of the pictures on plates of the O1, or of one picture: each pass is a print of its own on the same object at the same place, "Print 1, Print 2 …", in the order that the O1 prints them, with its ink, its mask (where it prints, as a recipe on the picture's own pixels) and on how many % of the picture it prints. A picture without passes prints once, colour on white. ${EXPERIMENTAL}`,
+    description: `Lists the print passes of the pictures on plates of the O1, or of one picture: each pass is a print of its own on the same object at the same place, "Print 1, Print 2 …", in the order that the O1 prints them, with its ink, its mask (where it prints, as a recipe on the picture's own pixels), on how many % of the picture it prints, and on a plate that several devices make, such as a print that the X1 cuts out after, the step of each print, which open_step_in_xtool opens. A picture without passes prints once, colour on white. ${EXPERIMENTAL}`,
     input: { id: idInput.optional() },
     readOnly: true,
     run: (workspace: Workspace, { id }: { id?: string }) => {
@@ -299,7 +310,7 @@ export const PASS_TOOLS: readonly Tool[] = [
   {
     name: "add_print_pass",
     title: "Add a print pass to a picture on the O1",
-    description: `Adds a print of the picture on the O1, on the same object at the same place as its others, all made from the one picture, so that they lie exactly on each other; or gives it the passes of a preset, replacing those it had: acrylic (printed from behind on clear acrylic, as a night light: Print 1 colour mirrored, nothing white under it; Print 2 white, mirrored too, where the picture isn't paper white, its small holes filled and its white 0.2 mm smaller; then take the sky and the water off the white with set_pass_mask take_off), color-white-color (colour, white, colour, for clear material seen from both sides), transfer (a UV-DTF sticker: colour on white, then glossy varnish), transfer-gold (a UV-DTF sticker with gold foil: colour on white, then the varnish that the foil sticks to, where set_pass_mask take_on says). Inks: ${INK_WORDS}. White and varnish start on what isn't paper white, colour on all of the picture. Never draw white shapes for white on the O1, and never trace a picture to make the white of it: the passes do it on the picture's own pixels. Then set where each prints with set_pass_mask, check with list_print_passes or preview_print_passes, and open each print with open_in_xtool print. ${EXPERIMENTAL}`,
+    description: `Adds a print of the picture on the O1, on the same object at the same place as its others, all made from the one picture, so that they lie exactly on each other; or gives it the passes of a preset, replacing those it had: acrylic (printed from behind on clear acrylic, as a night light: Print 1 colour mirrored, nothing white under it; Print 2 white, mirrored too, where the picture isn't paper white, its small holes filled and its white 0.2 mm smaller; then take the sky and the water off the white with set_pass_mask take_off), color-white-color (colour, white, colour, for clear material seen from both sides), transfer (a UV-DTF sticker: colour on white, then glossy varnish), transfer-gold (a UV-DTF sticker with gold foil: colour on white, then the varnish that the foil sticks to, where set_pass_mask take_on says). Inks: ${INK_WORDS}. White and varnish start on what isn't paper white, colour on all of the picture. Never draw white shapes for white on the O1, and never trace a picture to make the white of it: the passes do it on the picture's own pixels. Then set where each prints with set_pass_mask, check with list_print_passes or preview_print_passes, and open each print with open_in_xtool print, or on a plate that several devices make, where each print is a step of its own, with open_step_in_xtool. ${EXPERIMENTAL}`,
     input: {
       id: idInput,
       preset: z
