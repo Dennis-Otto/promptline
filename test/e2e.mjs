@@ -4664,14 +4664,17 @@ async function steps(page, app) {
       { timeout: 5_000 },
     );
     const src = await page.evaluate(async () => {
-      // Noise, which no zip packs smaller.
+      // Noise, which no zip packs smaller, so that its data URL is long enough to
+      // be an entry of its own.
       const canvas = document.createElement("canvas");
-      canvas.width = 48;
-      canvas.height = 48;
+      canvas.width = 64;
+      canvas.height = 64;
       const context = canvas.getContext("2d");
-      const noise = context.createImageData(48, 48);
+      const noise = context.createImageData(64, 64);
+      let state = 12345;
       for (let at = 0; at < noise.data.length; at += 1) {
-        noise.data[at] = at % 4 === 3 ? 255 : (at * 7919) % 251;
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        noise.data[at] = at % 4 === 3 ? 255 : state >>> 24;
       }
       context.putImageData(noise, 0, 0);
       const url = canvas.toDataURL("image/png");
@@ -4694,8 +4697,12 @@ async function steps(page, app) {
           },
         },
       ]);
-      return url;
+      return (await window.app.document()).objects["saved-picture"]?.src;
     });
+    expect(
+      typeof src === "string" && src.length > 4096,
+      `The new tab took no picture long enough to be an entry: ${String(src).length} characters.`,
+    );
     const pictureName = pictured
       .split(/[\\/]/)
       .pop()
