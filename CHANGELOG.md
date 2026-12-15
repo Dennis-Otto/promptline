@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.0](https://github.com/Dennis-Otto/promptline/compare/v1.31.0...v1.32.0) (2026-12-15)
+
+
+### Features
+
+* **x1:** align the cut to the O1's print by alignment marks, on the X1 and the C1 ([#504](https://github.com/Dennis-Otto/promptline/issues/504)) ([8ef604a](https://github.com/Dennis-Otto/promptline/commit/8ef604ab8fa0d08cb2c6f527685e096781f7a798))
+
 ## [1.31.0](https://github.com/Dennis-Otto/promptline/compare/v1.30.0...v1.31.0) (2026-12-15)
 
 ### Features
