@@ -462,6 +462,31 @@ export function sketchSvg(
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${x} ${y} ${frame.width} ${frame.height}"><style>[stroke]:not([stroke="none"]){vector-effect:non-scaling-stroke;stroke-width:1.5px}</style><rect${x === 0 && y === 0 ? "" : ` x="${x}" y="${y}"`} width="${frame.width}" height="${frame.height}" fill="#ffffff"/><g>${canvas.svg}</g></svg>`;
 }
 
+/** Where a picture of the canvas is named by its address, as phoneCanvas writes it. */
+const CANVAS_PICTURE = /href="(\/api\/canvas-picture\?key=[\w-]+)"/g;
+
+/** The addresses of the pictures of an SVG of the canvas, each once. */
+export function canvasPictureAddresses(svg: string): string[] {
+  return [
+    ...new Set([...svg.matchAll(CANVAS_PICTURE)].map((found) => found[1])),
+  ] as string[];
+}
+
+/**
+ * An SVG of the canvas whose pictures come with their data, as a data URL of `urls`
+ * by their addresses, for an SVG drawn as a picture, which loads nothing of its own:
+ * a picture whose data didn't come stays as it was.
+ */
+export function withPictureData(
+  svg: string,
+  urls: ReadonlyMap<string, string>,
+): string {
+  return svg.replace(CANVAS_PICTURE, (whole, address: string) => {
+    const url = urls.get(address);
+    return url === undefined ? whole : `href="${url}"`;
+  });
+}
+
 /** The plate, counted from 0, that a plate of the canvas is, as a frame of the sketch. */
 export function plateFrame(canvas: PhoneCanvas, at: number): SketchFrame {
   const [x, y] = plateCorner(canvas, at);

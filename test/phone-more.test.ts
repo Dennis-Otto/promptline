@@ -645,14 +645,14 @@ describe("the steps of the last turn on the phone", () => {
     try {
       const cookie = await pair();
       const page = await listen(running.port, cookie);
-      await page.next(1);
+      await page.next(2);
       assert.deepEqual(
         (page.parts[0] as { extras: unknown }).extras,
         NO_EXTRAS,
       );
       set.extras({ ...NO_EXTRAS, turn: { turn: "turn-a", count: 2 } });
-      await page.next(2);
-      assert.deepEqual(page.parts[1], {
+      await page.next(3);
+      assert.deepEqual(page.parts[2], {
         extras: { ...NO_EXTRAS, turn: { turn: "turn-a", count: 2 } },
       });
       const act = (body: string) =>
@@ -666,7 +666,7 @@ describe("the steps of the last turn on the phone", () => {
       const before = () =>
         call(running.port, "GET", "/api/before", { headers: { cookie } });
       assert.equal((await before()).status, 404);
-      set.before(phoneCanvas(startDocument()));
+      set.before(startDocument());
       const shown = await before();
       assert.equal(shown.status, 200);
       assert.equal(

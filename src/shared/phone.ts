@@ -486,9 +486,43 @@ export function photoKey(src: string, taken: string): string {
   return `${taken.replace(/[^0-9A-Za-z]/g, "")}-${src.length}-${hash.toString(36)}`;
 }
 
+/** How many characters of a picture its key reads, spread over all of it. */
+const KEY_READS = 4096;
+
+/**
+ * The key of a picture of the canvas by its data URL, as the phone loads it: its length
+ * and two hashes of some KEY_READS characters spread over it and of its last ones,
+ * quick for a large one. It reads more of it than the key of a picture of the chat
+ * does, as the agent changes the pictures of the drawing again and again.
+ */
+export function canvasPictureKey(src: string): string {
+  const step = Math.max(1, Math.floor(src.length / KEY_READS));
+  let first = 2166136261;
+  let second = 5381;
+  const read = (at: number) => {
+    const code = src.charCodeAt(at);
+    first = Math.imul(first ^ code, 16777619) >>> 0;
+    second = (Math.imul(second, 33) + code) >>> 0;
+  };
+  for (let at = 0; at < src.length; at += step) {
+    read(at);
+  }
+  for (let at = Math.max(0, src.length - 64); at < src.length; at += 1) {
+    read(at);
+  }
+  return `${src.length.toString(36)}-${first.toString(36)}-${second.toString(36)}`;
+}
+
+/** The address of a picture of the canvas on the server of the phone, by its key. */
+export function canvasPictureAddress(key: string): string {
+  return `/api/canvas-picture?key=${encodeURIComponent(key)}`;
+}
+
 /**
  * The canvas of a document for the phone, with the photo of the bed where the window
- * shows it, as the toggle Photo/Scan of its status bar says.
+ * shows it, as the toggle Photo/Scan of its status bar says. Each picture comes by an
+ * address that names it by its content, never with its data: the phone loads it small,
+ * once, as it shows it, and keeps it (docs/phone.md).
  */
 export function phoneCanvas(
   document: Document,
@@ -496,7 +530,9 @@ export function phoneCanvas(
 ): PhoneCanvas {
   // The place of each plate, and the size of each where they differ.
   const { width, height } = plateSlot(document);
-  const { svg } = documentSvg(document);
+  const { svg } = documentSvg(document, (picture) =>
+    canvasPictureAddress(canvasPictureKey(picture.src)),
+  );
   const inside = svg.slice(
     svg.indexOf(">", svg.indexOf("<svg")) + 1,
     svg.lastIndexOf("</svg>"),
@@ -577,11 +613,25 @@ export function phoneOlder(
   };
 }
 
-/** An entry of the chat for the phone: a picture by its key, a file by its link. */
+/**
+ * An entry of the chat for the phone: a picture by its key, a file by its link, and a
+ * call of a tool with no more of what it was given than the phone shows, the label of
+ * a batch, as that can be a whole drawing.
+ */
 function phoneEntryOf(
   entry: ChatEntry,
   link: (file: string, name: string) => string,
 ): PhoneEntry {
+  if (entry.type === "tool") {
+    const label = (entry.input as { label?: unknown } | null | undefined)
+      ?.label;
+    return {
+      type: "tool",
+      id: entry.id,
+      name: entry.name,
+      input: typeof label === "string" ? { label } : null,
+    };
+  }
   if (entry.type === "download") {
     return { type: "download", ...downloadOf(entry, link) };
   }
