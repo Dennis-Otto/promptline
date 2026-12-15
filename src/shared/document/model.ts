@@ -22,6 +22,7 @@ import type { Folding } from "./folding.ts";
 import { type Generator, generatorProblem } from "./generator.ts";
 import { type Gradient, gradientProblem } from "./gradient.ts";
 import type { InlayPart } from "./inlay-part.ts";
+import type { Jig } from "./jig-shape.ts";
 import type { Topper } from "./letters.ts";
 import { MACHINES, machineIdProblem } from "./machines.ts";
 import type { MaterialTest } from "./material-test.ts";
@@ -212,6 +213,8 @@ export interface Group {
   readonly inlay?: InlayPart;
   /** The numbers of a hinge, a latch or a number lock whose parts the group holds. */
   readonly mechanism?: Mechanism;
+  /** The jig for a series of blanks whose outline, pockets and corner stop the group holds. */
+  readonly jig?: Jig;
   /**
    * The design that the group's alignment marks frame, where it holds the three marks
    * that the O1 prints for the X1 or the C1 to find, which then lays its cut onto the

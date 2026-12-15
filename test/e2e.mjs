@@ -854,7 +854,8 @@ async function steps(page, app) {
     Object.keys(globalThis.app.printer).sort().join(),
   );
   expect(
-    printerCalls === "board,cut,discover,forget,pair,scan,startScan,status",
+    printerCalls ===
+      "blanks,board,cut,discover,forget,jig,jigFill,pair,parts,scan,startScan,status",
     `The page reaches more of the O1 than its calls: ${printerCalls}`,
   );
   await page.click('#laser-sheet [data-laser="use:o1"]');
@@ -5882,6 +5883,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await reviewSteps(page);
   await thinWebSteps(page);
   await printCutSteps(page, app);
+  await o1SeriesSteps(page, app);
   await startScanSteps(page, app);
   await alignMarksSteps(page, app);
   await standByPlaceSteps(page);
@@ -8681,6 +8683,647 @@ async function printCutSteps(page, app) {
     after === before.json,
     "Undo didn't bring the drawing back from the print cut.",
   );
+}
+
+/**
+ * The series on the O1's board, on xTool Studio's last scan of the small board, made up
+ * here (PROMPTLINE_STUDIO_STAND_IN): a design onto four loose blanks, one of them
+ * turned and one round; the prints of three parts that the X1 cut onto those that lie
+ * on the board, one turned, one turned over, one missing and a disc of offcut beside
+ * them; a jig made from a blank selected, kept as a template, brought back and filled;
+ * and a nesting within the sheet that the O1 and the X1 share. Each from the window's
+ * O1 sheet or inspector and from the chat, the prints gliding onto their places on the
+ * canvas, and each one step that undo takes back. No device is reached.
+ */
+async function o1SeriesSteps(page, app) {
+  const client = await mcpClient(page, "e2e-o1-series");
+  if (!client) {
+    return;
+  }
+  const started = Date.now();
+  const call = (name, input = {}) => callTool(client, name, input);
+  const refusal = async (name, input = {}) => {
+    const answer = await client.callTool({ name, arguments: input });
+    return answer.isError
+      ? (answer.content.find((each) => each.type === "text")?.text ?? "")
+      : null;
+  };
+  const before = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    const { groups, ...rest } = shown;
+    const json = JSON.stringify(
+      Object.keys(groups ?? {}).length > 0 ? { ...rest, groups } : rest,
+    );
+    const steps = (await window.app.history()).done.length;
+    return { json, steps };
+  });
+  const refused = await page.evaluate(async () => {
+    const shown = await window.app.document();
+    // Two layers, one that the X1 cuts and one that the O1 prints, and a logo on it.
+    const square = (id, name, x, y, size) => ({
+      type: "add-object",
+      layer: "series-print",
+      index: 0,
+      object: {
+        id,
+        kind: "rect",
+        name,
+        transform: [1, 0, 0, 1, x, y],
+        style: { fill: "#1c7ed6", stroke: null, strokeWidth: 0 },
+        process: null,
+        width: size,
+        height: size,
+        cornerRadius: 0,
+      },
+    });
+    const layer = (id, name, process) => ({
+      type: "add-layer",
+      layer: { id, name, visible: true, locked: false, process, objects: [] },
+      index: 0,
+    });
+    return window.app.edit("Layers for the O1's series", [
+      ...Object.keys(shown.objects).map((id) => ({
+        type: "remove-object",
+        id,
+      })),
+      ...(shown.bed ? [{ type: "set-bed", bed: null }] : []),
+      ...(shown.plates ? [{ type: "set-plates", plates: 1 }] : []),
+      {
+        type: "set-artboard",
+        artboard: { width: 615, height: 320, machine: "x1" },
+      },
+      layer("series-cut", "Series cut", "cut"),
+      layer("series-print", "Series print", "print-and-cut"),
+      // Within the O1's large board too, which the O1 chosen in its sheet makes of it.
+      square("series-logo", "Logo", 150, 200, 10),
+    ]);
+  });
+  expect(!refused, `The parts of the O1's series were refused: ${refused}.`);
+  const german =
+    (await page.evaluate(() => document.documentElement.lang)) === "de";
+  const status = () =>
+    page.evaluate(
+      () =>
+        document.querySelector('#laser-sheet [role="status"]')?.textContent ??
+        "",
+    );
+  const undo = () => page.evaluate(() => window.app.undo());
+  // The looks of the glides, with whether the O1's sheet gave way to the canvas.
+  await page.evaluate(() => {
+    globalThis.seriesLooks = [];
+    window.app.onNestProgress((look) =>
+      globalThis.seriesLooks.push(
+        look?.kind === "glide"
+          ? {
+              what: look.what,
+              done: look.done,
+              of: look.of,
+              window: look.window === true,
+              sheet: document.querySelector("#laser-sheet")?.open === true,
+              title: document.querySelector("#nest-look")?.textContent ?? "",
+            }
+          : null,
+      ),
+    );
+  });
+  const glides = () => page.evaluate(() => globalThis.seriesLooks);
+  /** Three parts that the X1 cuts on the plate shown, a print on each. */
+  const drawParts = () =>
+    page.evaluate(() => {
+      const path = (id, name, d, x, y) => ({
+        type: "add-object",
+        layer: "series-cut",
+        index: 0,
+        object: {
+          id,
+          kind: "path",
+          name,
+          d,
+          transform: [1, 0, 0, 1, x, y],
+          style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+          process: null,
+        },
+      });
+      const square = (id, name, x, y, size) => ({
+        type: "add-object",
+        layer: "series-print",
+        index: 0,
+        object: {
+          id,
+          kind: "rect",
+          name,
+          transform: [1, 0, 0, 1, x, y],
+          style: { fill: "#1c7ed6", stroke: null, strokeWidth: 0 },
+          process: null,
+          width: size,
+          height: size,
+          cornerRadius: 0,
+        },
+      });
+      return window.app.edit("Parts that the X1 cut", [
+        path(
+          "series-ell",
+          "Ell",
+          "M0 0 L80 0 L80 24 L28 24 L28 68 L0 68 Z",
+          20,
+          20,
+        ),
+        path("series-flag", "Flag", "M0 0 L72 12 L60 44 L16 60 Z", 120, 20),
+        path(
+          "series-boot",
+          "Boot",
+          "M0 0 L36 0 L36 52 L88 52 L88 80 L0 80 Z",
+          220,
+          20,
+        ),
+        square("series-ell-print", "Ell print", 24, 24, 8),
+        square("series-flag-print", "Flag print", 140, 40, 8),
+        square("series-boot-print", "Boot print", 228, 80, 8),
+      ]);
+    });
+  const studio = mkdtempSync(path.join(tmpdir(), "promptline-o1-series-"));
+  const scanFolder = path.join(
+    studio,
+    "DT002/diagnostic/O1/backup/board-background/small-board/UV_PRINT/02_UV_PRINT_getACBSImage/output",
+  );
+  mkdirSync(scanFolder, { recursive: true });
+  /**
+   * Writes xTool Studio's last scan of the small board, 2 pixels per mm and 5 mm
+   * beyond its edges: its grey, and white shapes on it, each a polygon or a disc in mm.
+   */
+  const writeScan = async (shapes) => {
+    const jpeg = await app.evaluate(({ nativeImage }, shapes) => {
+      const [width, height] = [680, 264];
+      const inside = (shape, u, v) => {
+        if (shape.disc) {
+          const [x, y, radius] = shape.disc;
+          return (u - x) ** 2 + (v - y) ** 2 <= radius * radius;
+        }
+        let odd = false;
+        const points = shape.polygon;
+        for (
+          let at = 0, back = points.length - 1;
+          at < points.length;
+          back = at++
+        ) {
+          const [x0, y0] = points[at];
+          const [x1, y1] = points[back];
+          if (
+            y0 > v !== y1 > v &&
+            u < ((x1 - x0) * (v - y0)) / (y1 - y0) + x0
+          ) {
+            odd = !odd;
+          }
+        }
+        return odd;
+      };
+      const bitmap = Buffer.alloc(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const [u, v] = [(x + 0.5) / 2 - 5, (y + 0.5) / 2 - 5];
+          const onBoard = u >= 0 && v >= 0 && u < 330 && v < 122;
+          const [red, green, blue] = !onBoard
+            ? [20, 20, 20]
+            : shapes.some((shape) => inside(shape, u, v))
+              ? [235, 235, 232]
+              : [84, 84, 84];
+          bitmap.writeUInt32LE(
+            ((255 << 24) | (red << 16) | (green << 8) | blue) >>> 0,
+            (y * width + x) * 4,
+          );
+        }
+      }
+      return nativeImage
+        .createFromBitmap(bitmap, { width, height })
+        .toJPEG(95)
+        .toString("base64");
+    }, shapes);
+    writeFileSync(path.join(scanFolder, "1.jpeg"), Buffer.from(jpeg, "base64"));
+  };
+  /** Points turned by degrees about the origin, turned over first where flipped, their box's corner at x, y. */
+  const laidOut = (points, turn, flip, x, y) => {
+    const angle = (turn * Math.PI) / 180;
+    const turned = points.map(([px, py]) => {
+      const u = flip ? -px : px;
+      return [
+        Math.cos(angle) * u - Math.sin(angle) * py,
+        Math.sin(angle) * u + Math.cos(angle) * py,
+      ];
+    });
+    const left = Math.min(...turned.map(([px]) => px));
+    const top = Math.min(...turned.map(([, py]) => py));
+    return turned.map(([px, py]) => [px - left + x, py - top + y]);
+  };
+  const tag = [
+    [0, 0],
+    [30, 0],
+    [30, 50],
+    [0, 50],
+  ];
+  const openO1Sheet = async () => {
+    await page.click('[data-command="laser"]');
+    await page.waitForSelector(
+      '#laser-sheet[open] [data-laser="use:o1"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+    await page.click('#laser-sheet [data-laser="use:o1"]');
+    await page.waitForSelector(
+      '#laser-sheet [data-laser="board-blanks"]:not([disabled])',
+      { timeout: 15_000 },
+    );
+  };
+  /** Clicks a series of the O1's sheet and waits until its sheet says what came of it. */
+  const series = async (action, said) => {
+    await page.evaluate(() => {
+      globalThis.seriesLooks = [];
+    });
+    const steps = (await page.evaluate(() => window.app.history())).done.length;
+    await page.click(`#laser-sheet [data-laser="${action}"]`);
+    await page
+      .waitForFunction(
+        (said) =>
+          new RegExp(said).test(
+            document.querySelector('#laser-sheet [role="status"]')
+              ?.textContent ?? "",
+          ) && document.querySelector("#laser-sheet")?.open,
+        said.source,
+        { timeout: 30_000 },
+      )
+      .catch(() => {});
+    const text = await status();
+    const after = (await page.evaluate(() => window.app.history())).done.length;
+    expect(
+      said.test(text) && after === steps + 1,
+      `The O1's ${action} said "${text}", ${after - steps} step(s).`,
+    );
+  };
+  try {
+    await app.evaluate((_, folder) => {
+      process.env.PROMPTLINE_STUDIO_STAND_IN = folder;
+    }, studio);
+
+    // 1. A design onto loose blanks: four on the small board, the second lying across,
+    // the third turned by 30°, the fourth round.
+    await writeScan([
+      { polygon: laidOut(tag, 0, false, 20, 30) },
+      { polygon: laidOut(tag, 90, false, 75, 45) },
+      { polygon: laidOut(tag, 30, false, 160, 32) },
+      { disc: [270, 61, 22] },
+    ]);
+    // The logo alone on the plate shown is the design, nothing selected.
+    await call("select_objects", { none: true });
+    await openO1Sheet();
+    const blanksSaid = german
+      ? /Das Design liegt auf 4 Rohling\(en\), auf Platte 2\./
+      : /The design lies on 4 blank\(s\), on plate 2\./;
+    await series("board-blanks", blanksSaid);
+    const blanksLooks = await glides();
+    const onBlanks = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return {
+        copies: Object.values(shown.objects).filter((object) =>
+          /^Logo \d$/.test(object.name),
+        ).length,
+        machine: shown.plateMachines?.[1],
+        camera: shown.bed?.photo?.camera,
+      };
+    });
+    const frames = blanksLooks.filter((look) => look);
+    expect(
+      onBlanks.copies === 4 &&
+        onBlanks.machine === "o1-small" &&
+        onBlanks.camera === "board" &&
+        frames.length === 11 &&
+        frames.every(
+          (look, at) =>
+            look.what === "blanks" &&
+            look.window &&
+            !look.sheet &&
+            look.done === at &&
+            look.title.length > 0,
+        ) &&
+        blanksLooks.at(-1) === null,
+      `The design didn't glide onto the blanks: ${JSON.stringify({ onBlanks, blanksLooks })}`,
+    );
+    await undo();
+    await page.click('#laser-sheet [data-laser="close"]');
+    // The chat, the same: the newest scan fetched, and one step.
+    const placed = await call("place_on_blanks", {
+      ids: ["series-logo"],
+      fetch: true,
+    });
+    expect(
+      placed.blanks === 4 && placed.plate === 2 && placed.copies.length === 4,
+      `place_on_blanks placed ${JSON.stringify(placed)}.`,
+    );
+    await call("undo");
+
+    // 2. The prints onto the parts that the X1 cut: the ell turned by 33°, the flag
+    // turned over, the boot missing, and a disc of offcut beside them, each larger than
+    // a coin, below which the scan finds no material.
+    await drawParts();
+    await writeScan([
+      {
+        polygon: laidOut(
+          [
+            [0, 0],
+            [80, 0],
+            [80, 24],
+            [28, 24],
+            [28, 68],
+            [0, 68],
+          ],
+          33,
+          false,
+          12,
+          8,
+        ),
+      },
+      {
+        polygon: laidOut(
+          [
+            [0, 0],
+            [72, 12],
+            [60, 44],
+            [16, 60],
+          ],
+          -70,
+          true,
+          140,
+          20,
+        ),
+      },
+      { disc: [290, 60, 16] },
+    ]);
+    // Without a scan under the drawing, the chat is told how to get one.
+    const noScan = await refusal("print_onto_cut_parts");
+    expect(
+      /fetch_o1_scan puts the newest under it/.test(noScan ?? ""),
+      `print_onto_cut_parts without a scan said ${noScan}.`,
+    );
+    await openO1Sheet();
+    const partsSaid = german
+      ? /Drucke liegen auf 1 von 3 Teil\(en\), auf Platte 2\. Nicht auf der Platte: Teil 3\. Umgedreht: Teil 2\./
+      : /Prints lie on 1 of 3 part\(s\), on plate 2\. Not on the board: part 3\. Turned over: part 2\./;
+    await series("board-parts", partsSaid);
+    const partsLooks = (await glides()).filter((look) => look);
+    expect(
+      partsLooks.length === 11 &&
+        partsLooks.every((look) => look.what === "parts" && !look.sheet),
+      `The prints didn't glide onto the parts: ${JSON.stringify(partsLooks)}`,
+    );
+    await undo();
+    await page.click('#laser-sheet [data-laser="close"]');
+    const printed = await call("print_onto_cut_parts", { fetch: true });
+    expect(
+      printed.parts === 3 &&
+        printed.printed === 1 &&
+        JSON.stringify(printed.missing) === "[3]" &&
+        JSON.stringify(printed.turned) === "[2]" &&
+        printed.strangers === 1,
+      `print_onto_cut_parts printed ${JSON.stringify(printed)}.`,
+    );
+    // The bar of the steps goes on with the board's print: the cut plate's steps are done.
+    const states = await page.evaluate(
+      async () => (await window.app.document()).workflow?.states ?? {},
+    );
+    expect(
+      states["0:o1"] === "done" && states["0:x1"] === "done",
+      `The steps of the cut plate are ${JSON.stringify(states)}.`,
+    );
+    await call("undo");
+    const mirrored = await call("print_onto_cut_parts", {
+      fetch: true,
+      mirrored: true,
+    });
+    expect(
+      mirrored.printed === 2,
+      `print_onto_cut_parts mirrored printed ${JSON.stringify(mirrored)}.`,
+    );
+    await call("undo");
+    await undo();
+
+    // 3. A jig: from the tag selected in the window, then filled with the logo where
+    // it lies against its corner stop, the scan not showing it.
+    await page.evaluate(() =>
+      window.app.edit("The tag", [
+        {
+          type: "add-object",
+          layer: "series-cut",
+          index: 0,
+          object: {
+            id: "series-tag",
+            kind: "rect",
+            name: "Tag",
+            transform: [1, 0, 0, 1, 240, 150],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 30,
+            height: 50,
+            cornerRadius: 0,
+          },
+        },
+      ]),
+    );
+    await call("select_objects", { ids: ["series-tag"] });
+    await openO1Sheet();
+    const jigSaid = german
+      ? /Eine Schablone von [\d,]+ × [\d,]+ mm mit \d+ Aussparung\(en\), auf Platte 2/
+      : /A jig of [\d.]+ × [\d.]+ mm with \d+ pocket\(s\), on plate 2/;
+    await series("board-jig", jigSaid);
+    const jigged = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      const jig = Object.values(shown.groups ?? {}).find((group) => group.jig);
+      return {
+        pockets: jig?.jig?.pockets.length ?? 0,
+        board: jig?.jig?.board,
+        name: jig?.name,
+      };
+    });
+    expect(
+      jigged.pockets >= 4 &&
+        jigged.board === "o1-small" &&
+        /^Jig for \d+ blanks$/.test(jigged.name ?? ""),
+      `The window's jig is ${JSON.stringify(jigged)}.`,
+    );
+    await call("select_objects", { ids: ["series-logo"] });
+    const fillSaid = german
+      ? /Das Design liegt in \d+ Aussparung\(en\), auf Platte 3, die Schablone am Eckanschlag\./
+      : /The design lies in \d+ pocket\(s\), on plate 3, the jig against its corner stop\./;
+    await series("board-jig-fill", fillSaid);
+    const jigLooks = (await glides()).filter((look) => look);
+    expect(
+      jigLooks.length === 11 && jigLooks.every((look) => look.what === "jig"),
+      `The logo didn't glide into the pockets: ${JSON.stringify(jigLooks)}`,
+    );
+    await undo();
+    await undo();
+    await page.click('#laser-sheet [data-laser="close"]');
+    // The chat: a jig of four pockets, kept as a template, brought back and filled.
+    const made = await call("make_jig", { ids: ["series-tag"], count: 4 });
+    expect(
+      made.pockets === 4 && made.board === "o1",
+      `make_jig made ${JSON.stringify(made)}.`,
+    );
+    const jigIds = await page.evaluate(async (group) => {
+      const shown = await window.app.document();
+      return Object.values(shown.objects)
+        .filter((object) => object.group === group)
+        .map((object) => object.id);
+    }, made.group);
+    await call("save_template", { name: "E2E jig", ids: jigIds });
+    await call("undo");
+    await call("insert_template", { name: "E2E jig" });
+    const filled = await call("fill_jig", {
+      ids: ["series-logo"],
+      by: "stop",
+    });
+    expect(
+      filled.pockets === 4 &&
+        filled.by === "stop" &&
+        filled.copies.length === 4,
+      `fill_jig from the template filled ${JSON.stringify(filled)}.`,
+    );
+    await page.evaluate(async () => {
+      const kept = (await window.app.templates()).find(
+        (template) => template.name === "E2E jig",
+      );
+      if (kept) {
+        await window.app.deleteTemplate(kept.id);
+      }
+    });
+    await call("undo");
+    await call("undo");
+
+    // 4. Ten parts of 100 mm nested within the sheet that the O1 and the X1 share,
+    // a plate of the O1's large board beside the X1's: nine to a plate of 330 × 320
+    // mm, its corners marked.
+    await page.evaluate(() =>
+      window.app.edit("Parts for one sheet", [
+        // The first plate on the X1 again, which the O1 chosen in its sheet changed.
+        {
+          type: "set-artboard",
+          artboard: { width: 615, height: 320, machine: "x1" },
+        },
+        { type: "set-plates", plates: 2, machines: ["", "o1"] },
+        ...Array.from({ length: 10 }, (_, at) => ({
+          type: "add-object",
+          layer: "series-cut",
+          index: 0,
+          object: {
+            id: `series-square-${at}`,
+            kind: "rect",
+            name: `Square ${at + 1}`,
+            transform: [1, 0, 0, 1, 3000 + at * 120, 3000],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 100,
+            height: 100,
+            cornerRadius: 0,
+          },
+        })),
+      ]),
+    );
+    const squares = Array.from(
+      { length: 10 },
+      (_, at) => `series-square-${at}`,
+    );
+    const onSheet = async () =>
+      page.evaluate(async () => {
+        const shown = await window.app.document();
+        return {
+          plates: shown.plates ?? 1,
+          marks: Object.values(shown.groups ?? {}).filter((group) =>
+            /^(Sheet|Bogen) 330 × 320/.test(group.name),
+          ).length,
+        };
+      });
+    const nested = await call("nest_objects", {
+      ids: squares,
+      sheet: ["o1", "x1"],
+    });
+    const chatSheet = await onSheet();
+    expect(
+      nested.left === 0 &&
+        nested.plates === 2 &&
+        nested.sheet?.width === 330 &&
+        nested.sheet?.height === 320 &&
+        chatSheet.marks === 2,
+      `nest_objects on the shared sheet: ${JSON.stringify({ nested, chatSheet })}`,
+    );
+    await call("undo");
+    // The window: the squares selected, More, Nest on One Sheet.
+    await call("select_objects", { ids: squares });
+    await page.click('[data-panel="inspector"]');
+    if (
+      (await page.$('#panel-inspector [data-more][aria-expanded="false"]')) !==
+      null
+    ) {
+      await page.click("#panel-inspector [data-more]");
+    }
+    const sheetButton = '#panel-inspector [data-act="nest:sheet"]';
+    await page.waitForSelector(sheetButton);
+    const buttonLabel = await page.textContent(sheetButton);
+    expect(
+      /O1 \+ X1 \(330 × 320 mm\)/.test(buttonLabel ?? ""),
+      `The button of the sheet says "${buttonLabel}".`,
+    );
+    await page.click(sheetButton);
+    // The nesting runs beside the main process: its step comes once it ends.
+    for (let tries = 0; tries < 600; tries += 1) {
+      const last = await page.evaluate(
+        async () => (await window.app.history()).done.at(-1)?.label ?? "",
+      );
+      if (/^Nest \d+ part/.test(last)) {
+        break;
+      }
+      await page.waitForTimeout(100);
+    }
+    const windowSheet = await onSheet();
+    const nestedBy = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return {
+        steps: (await window.app.history()).done
+          .slice(-3)
+          .map((step) => step.label),
+        groups: Object.values(shown.groups ?? {}).map((group) => group.name),
+        machines: shown.plateMachines,
+        artboard: shown.artboard,
+        selected: document.querySelector("#canvas")?.dataset.selected,
+      };
+    });
+    expect(
+      windowSheet.marks === 2 && windowSheet.plates === 2,
+      `The window's nesting on the shared sheet: ${JSON.stringify({ ...windowSheet, ...nestedBy })}`,
+    );
+    await undo();
+  } finally {
+    await app.evaluate(() => {
+      delete process.env.PROMPTLINE_STUDIO_STAND_IN;
+    });
+    rmSync(studio, { recursive: true, force: true });
+    await page.evaluate(() => {
+      document.querySelector("#laser-sheet")?.close();
+    });
+    // Undo, step by step, to before the parts were drawn.
+    const done = async () =>
+      (await page.evaluate(() => window.app.history())).done.length;
+    for (let left = 40; left > 0 && (await done()) > before.steps; left -= 1) {
+      await undo();
+    }
+    await client.close();
+  }
+  const after = await page.evaluate(async () => {
+    const { groups, ...rest } = await window.app.document();
+    return JSON.stringify(
+      Object.keys(groups ?? {}).length > 0 ? { ...rest, groups } : rest,
+    );
+  });
+  expect(
+    after === before.json,
+    "Undo didn't bring the drawing back from the O1's series.",
+  );
+  console.log(`The O1's series checked in ${Date.now() - started} ms.`);
 }
 
 /**

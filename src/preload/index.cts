@@ -23,8 +23,11 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.on("nest-progress", (_event, look) => listener(look));
     },
     // Nests objects beside the main process, and ends the nesting that searches.
-    nest: (ids: readonly string[], turn: boolean): Promise<unknown> =>
-        ipcRenderer.invoke("nest", { ids, turn }),
+    nest: (
+        ids: readonly string[],
+        turn: boolean,
+        sheet = false,
+    ): Promise<unknown> => ipcRenderer.invoke("nest", { ids, turn, sheet }),
     nestCancel: (): Promise<unknown> => ipcRenderer.invoke("nest-cancel"),
     // How a depth map comes along, which the page shows above the canvas.
     onDepthProgress: (listener: (look: unknown) => void): void => {
@@ -462,6 +465,14 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("printer-start-scan"),
         scan: (): Promise<unknown> => ipcRenderer.invoke("printer-scan"),
         cut: (): Promise<unknown> => ipcRenderer.invoke("printer-cut"),
+        // The series on its board: blanks, parts that the X1 cut, and jigs.
+        blanks: (ids: readonly string[]): Promise<unknown> =>
+            ipcRenderer.invoke("printer-blanks", ids),
+        parts: (): Promise<unknown> => ipcRenderer.invoke("printer-parts"),
+        jig: (ids: readonly string[]): Promise<unknown> =>
+            ipcRenderer.invoke("printer-jig", ids),
+        jigFill: (ids: readonly string[]): Promise<unknown> =>
+            ipcRenderer.invoke("printer-jig-fill", ids),
     },
     onPrinterButton: (listener: () => void): void => {
         ipcRenderer.on("printer-button", () => listener());
