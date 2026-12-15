@@ -18,9 +18,10 @@ import {
   guideRefusals,
   partsPicture,
 } from "../../shared/assembly-guide.ts";
-import type { O1Board } from "../../shared/camera/board.ts";
+import { blanksOnBed } from "../../shared/camera/blank-bed.ts";
+import { boardColour, type O1Board } from "../../shared/camera/board.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
-import { foundAgain } from "../../shared/camera/found.ts";
+import { foundAgain, type OnBed } from "../../shared/camera/found.ts";
 import { scanFreeZone } from "../../shared/camera/free.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
@@ -85,6 +86,10 @@ import {
   keepHoldersFreeEdit,
   pieceOutlinesEdit,
 } from "../../shared/document/bed-shapes.ts";
+import {
+  handDrawnOnScan,
+  handDrawnRefusal,
+} from "../../shared/document/blank-trace.ts";
 import {
   bleeds,
   DEFAULT_BLEED,
@@ -663,6 +668,7 @@ import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
 import { GRID_CHOICES } from "../../shared/settings.ts";
+import { traceLook } from "../../shared/trace-look.ts";
 import {
   type NoView,
   type WindowAsk,
@@ -805,12 +811,13 @@ import {
   cutterOf,
   type MarksAligned,
 } from "../align-to-marks.ts";
+import { type BlankSearcher, traceBlanks } from "../blank-trace.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
 import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
 import { boardCutEdit, boardScanOperations } from "../o1/ipc.ts";
-import type { BoardScan } from "../o1/printer.ts";
+import { type BlankLook, type BoardScan, blanksHere } from "../o1/printer.ts";
 import {
   fillJig,
   makeJig,
@@ -1402,13 +1409,30 @@ function seriesDeps(workspace: Workspace): SeriesDeps {
   return {
     document: () => workspace.history.document,
     shown: () => shownPlate(workspace),
-    lastScan: printer ? () => printer.lastScan() : undefined,
+    lastScan: printer ? () => printer.lastScan(scanLook(workspace)) : undefined,
     commit: (label, operations) => {
       step(workspace, label, operations);
     },
     show: workspace.progress,
     showPlate: workspace.showPlate,
   };
+}
+
+/** Shows the blanks of a scan as they are found, over the drawing, where the window shows progress. */
+function scanLook(workspace: Workspace): BlankLook | undefined {
+  const { progress } = workspace;
+  return (
+    progress &&
+    ((photo, stage) =>
+      progress(
+        traceLook(
+          workspace.history.document,
+          photo,
+          stage,
+          shownPlate(workspace),
+        ),
+      ))
+  );
 }
 
 /**
@@ -2564,12 +2588,18 @@ export interface BedCutter {
 /** The O1 as the tools reach it: its status, and the last scan of its board that xTool Studio keeps. */
 export interface BedPrinter {
   status(): LaserStatus;
-  lastScan(): BoardScan;
+  /** The newest scan of the board, its blanks shown to `look` as they are found. */
+  lastScan(look?: BlankLook): Promise<BoardScan>;
   /** A new scan of the board once `confirm` agreed for it, else null; its steps go to `progress`. */
   scanBoard(
     confirm: (board: O1Board) => Promise<boolean>,
     progress: (progress: ScanProgress) => void,
+    look?: BlankLook,
   ): Promise<BoardScan | null>;
+  /** The blanks on a scan found exactly, in the thread of the work, each stage as it is done. */
+  blanks?: BlankSearcher | undefined;
+  /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
+  picture?: ((src: string) => Rgba | null) | undefined;
 }
 
 /** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
@@ -3093,6 +3123,80 @@ function shapeNamed(document: Document, ref: string): ClipShape | null {
     );
   }
   return shape;
+}
+
+/**
+ * What the photo or the scan under the drawing shows, found again from its pixels: on a
+ * scan of the O1's board, its blanks exactly; else as foundAgain finds it. Null where
+ * its pixels can't be read.
+ */
+async function foundOnBed(
+  workspace: Workspace,
+  photo: BedPhoto,
+  pixels: (src: string) => Rgba | null,
+): Promise<OnBed | null> {
+  if (photo.camera !== "board") {
+    return foundAgain(photo, pixels, MACHINES[0] as Machine);
+  }
+  const image = pixels(photo.src);
+  if (!image) {
+    return null;
+  }
+  const scale = image.width / photo.width;
+  const { printer } = workspace;
+  const found = await (printer?.blanks?.bind(printer) ?? blanksHere)({
+    photo: image,
+    scale,
+    board: boardColour(image, scale),
+  });
+  return blanksOnBed(found, photo, [photo.x, photo.y]);
+}
+
+/**
+ * The material, its pieces and its holders found again on the photo or the scan under
+ * the drawing, the bed less its zone given, as one step; the bed after it.
+ */
+async function materialFoundAgain(
+  workspace: Workspace,
+  rest: Omit<Bed, "zone">,
+): Promise<ReturnType<typeof bedSummary>> {
+  const photo = rest.photo;
+  // The codec of the window reads the photo, which the C1's link shares.
+  const cutter = workspace.cutter;
+  const again =
+    photo && cutter
+      ? await foundOnBed(workspace, photo, (src) => cutter.picture(src))
+      : null;
+  if (!again) {
+    throw new DocumentError(
+      "The drawing has no photo of the bed under it that Promptline reads: capture_bed takes one.",
+    );
+  }
+  const { pieces: _pieces, holders: _holders, ...bed } = rest;
+  step(workspace, "Find the material on the photo", [
+    {
+      type: "set-bed",
+      bed: {
+        ...bed,
+        ...(again.zone.length > 0 ? { zone: again.zone } : {}),
+        ...(again.outlines.pieces.length > 0
+          ? { pieces: again.outlines.pieces }
+          : {}),
+        ...(again.outlines.holders.length > 0
+          ? { holders: again.outlines.holders }
+          : {}),
+      },
+    },
+  ]);
+  return bedSummary(workspace);
+}
+
+/** Refuses an outline drawn by hand on the scan under the drawing, which trace_blank traces exactly instead. */
+function noHandDrawnOutline(document: Document, ids: readonly string[]): void {
+  const drawn = ids.find((id) => handDrawnOnScan(document, id));
+  if (drawn) {
+    throw handDrawnRefusal(document.objects[drawn]?.name || drawn);
+  }
 }
 
 /** The objects of the drawing that lie on a shape, within its box, and those that draw it. */
@@ -9704,7 +9808,7 @@ export const TOOLS: readonly Tool[] = [
     name: "fetch_o1_scan",
     title: "Fetch the scan of the O1's board",
     description:
-      "Fetches the last scan of the board of the user's xTool O1, the board seen from above, and puts it under the drawing as one step, the artboard the board that it is of (o1 the large one, o1-small the small one), so that prints can be placed on the material that lies on it. With start, the O1 first scans the board that lies in it, as the window's Start scan does: it goes home, measures how high the board stands and runs its scanner over it, 1 to 2 minutes, so start only where the user asked for a new scan; a window of Promptline asks the user first, and the O1 must be paired, idle, its lid closed, with its large or small board in it. Without start, the newest of the scans that xTool Studio keeps and the scans that start made; nothing moves. Nothing is ever printed: the user prints in xTool Studio. Finds the material on the board and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone, or that the user didn't let the O1 scan. Material of the board's own grey isn't found: then ask the user where it lies and set it with set_material_zone.",
+      "Fetches the last scan of the board of the user's xTool O1, the board seen from above, and puts it under the drawing as one step, the artboard the board that it is of (o1 the large one, o1-small the small one), so that prints can be placed on the material that lies on it. With start, the O1 first scans the board that lies in it, as the window's Start scan does: it goes home, measures how high the board stands and runs its scanner over it, 1 to 2 minutes, so start only where the user asked for a new scan; a window of Promptline asks the user first, and the O1 must be paired, idle, its lid closed, with its large or small board in it. Without start, the newest of the scans that xTool Studio keeps and the scans that start made; nothing moves. Nothing is ever printed: the user prints in xTool Studio. Finds each blank on the board exactly along its rim at the scan's full resolution, whatever its material, clear acrylic and glass by their rims too, its outline fitted by lines, arcs and smooth curves, and the zone where objects belong, 3 mm clear of their edges, which nest_objects then fills; the canvas shows the outlines growing exact. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes, and its outline: how far the rim lies from it in mm, rms and max, its lines, arcs and curves, and whether the search was sure of it), how long the search took, and the zone, or that the user didn't let the O1 scan. Where a blank is missing or not sure, trace_blank with a point on it follows its rim.",
     input: {
       start: z
         .boolean()
@@ -9726,16 +9830,23 @@ export const TOOLS: readonly Tool[] = [
           "No O1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
         );
       }
-      const scan = start
-        ? await printer
+      const look = scanLook(workspace);
+      const scan = await (start
+        ? printer
             .scanBoard(
               (board) =>
                 workspace.confirmMove?.({ kind: "o1-scan", board }) ??
                 Promise.resolve(false),
               (progress) => workspace.scanProgress?.("o1", progress),
+              look,
             )
             .finally(() => workspace.scanProgress?.("o1", null))
-        : printer.lastScan();
+        : printer.lastScan(look)
+      ).finally(() => {
+        if (look) {
+          workspace.progress?.(null);
+        }
+      });
       if (!scan) {
         return {
           scanned: false,
@@ -9752,15 +9863,66 @@ export const TOOLS: readonly Tool[] = [
         ),
       );
       const { photo, zone, pieces, board } = scan;
+      // Each piece with how exactly its outline follows its rim.
+      const found = pieces.map((piece, at) => {
+        const outline = scan.blanks?.[at];
+        return outline ? { ...piece, outline } : piece;
+      });
+      const unsure = (scan.blanks ?? []).filter((blank) => !blank.sure).length;
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
         text: `The ${board === "o1" ? "large" : "small"} board of the O1 (machine ${board}), ${photo.width} × ${photo.height} mm from 0, 0, scanned at ${photo.taken}. ${
           pieces.length === 0
-            ? "No material found: the board is bare, or the material has its grey; ask the user where it lies."
-            : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
-        }`,
+            ? "No material found: the board is bare, or the search missed it; ask the user where it lies, then trace_blank with a point on it."
+            : `Material found: ${JSON.stringify(found)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).${unsure > 0 ? ` ${unsure} piece(s) not sure: trace_blank with a point on each follows its rim.` : ""}`
+        }${scan.time === undefined ? "" : ` The blanks took ${scan.time} ms to find.`}`,
       } satisfies ToolImage;
+    },
+  }),
+  tool({
+    name: "trace_blank",
+    title: "Trace a blank on the scan",
+    description:
+      "Traces the exact outline of a blank on the scan under the drawing, the O1's board (fetch_o1_scan) or the C1's mat (fetch_c1_scan), as the window's Trace blank and a click on it do: its rim followed across at the scan's full resolution to a fraction of a pixel, whatever its material, clear acrylic and glass too, and its shape fitted by lines, arcs where it is round, corners where they meet, and smooth curves where it is free; of a thick blank its top face. With x and y, a point in mm on the canvas on the blank or within 1.5 mm of its rim, it finds that blank by its rim closed round the point, also one that fetch_o1_scan missed or wasn't sure of; without them, every blank on the scan. Adds each outline as a helper path marked traced, which put_picture_on_part and the series take as the blank, and makes it a piece of the bed in place of what was found there, as one step; the canvas shows it growing exact. An outline drawn by hand on a scan is refused there: trace the blank instead. Returns each blank's id, box and area, how far its rim lies from the outline in mm (rms and max), its lines, arcs and curves, whether it was sure, whether it was found by its rim as clear material is, and how long it took in ms.",
+    input: {
+      x: mm("Across, of a point on the blank on the canvas").optional(),
+      y: mm("Down, of a point on the blank on the canvas").optional(),
+      layer: z
+        .string()
+        .optional()
+        .describe(
+          "The id of the layer that takes the outlines; the top one that isn't locked unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { x, y, layer }) => {
+      if ((x === undefined) !== (y === undefined)) {
+        throw new DocumentError(
+          "A point on the blank takes both x and y; leave both out for every blank on the scan.",
+        );
+      }
+      const { printer, cutter } = workspace;
+      const pixels =
+        printer?.picture?.bind(printer) ?? cutter?.picture.bind(cutter);
+      if (!pixels) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which reads the scans.",
+        );
+      }
+      return traceBlanks(
+        {
+          document: () => workspace.history.document,
+          pixels,
+          search: printer?.blanks?.bind(printer) ?? blanksHere,
+          commit: (label, operations) => {
+            step(workspace, label, operations);
+          },
+          show: workspace.progress,
+          layer,
+        },
+        x === undefined || y === undefined ? undefined : [x, y],
+      );
     },
   }),
   // The series on the O1's board: a design onto loose blanks, the prints onto the parts
@@ -9889,9 +10051,12 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: false,
     run: async (workspace, { ids, ...options }) => {
+      const document = workspace.history.document;
+      const outline = ids ? idsOf(document, ids) : undefined;
+      noHandDrawnOutline(document, outline ?? []);
       const made = await makeJig(seriesDeps(workspace), {
         ...options,
-        ids: ids ? idsOf(workspace.history.document, ids) : undefined,
+        ids: outline,
       });
       return { ...made, plate: made.plate + 1 };
     },
@@ -10034,39 +10199,7 @@ export const TOOLS: readonly Tool[] = [
         kept: false,
       };
       if (find) {
-        const photo = rest.photo;
-        // The codec of the window reads the photo, which the C1's link shares.
-        const cutter = workspace.cutter;
-        const again =
-          photo && cutter
-            ? foundAgain(
-                photo,
-                (src) => cutter.picture(src),
-                MACHINES[0] as Machine,
-              )
-            : null;
-        if (!again) {
-          throw new DocumentError(
-            "The drawing has no photo of the bed under it that Promptline reads: capture_bed takes one.",
-          );
-        }
-        const { pieces: _pieces, holders: _holders, ...bed } = rest;
-        step(workspace, "Find the material on the photo", [
-          {
-            type: "set-bed",
-            bed: {
-              ...bed,
-              ...(again.zone.length > 0 ? { zone: again.zone } : {}),
-              ...(again.outlines.pieces.length > 0
-                ? { pieces: again.outlines.pieces }
-                : {}),
-              ...(again.outlines.holders.length > 0
-                ? { holders: again.outlines.holders }
-                : {}),
-            },
-          },
-        ]);
-        return bedSummary(workspace);
+        return materialFoundAgain(workspace, rest);
       }
       if (clear) {
         step(workspace, "Clear the material zone", [
@@ -10204,7 +10337,7 @@ export const TOOLS: readonly Tool[] = [
             "This takes the window of Promptline, which reads xTool Studio's scans of the O1.",
           );
         }
-        const scan = printer.lastScan();
+        const scan = await printer.lastScan();
         photo = scan.photo;
         edit = boardCutEdit(
           document,
@@ -13101,6 +13234,7 @@ export const TOOLS: readonly Tool[] = [
           `There is no part or shape ${part}: list_parts names the parts by their ids.`,
         );
       }
+      noHandDrawnOutline(document, shape.objects);
       if (!workspace.geometry) {
         throw new DocumentError(
           "This takes the window of Promptline, which cuts the picture.",
