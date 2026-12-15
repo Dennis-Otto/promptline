@@ -597,7 +597,13 @@ export function benchProject(
   made: readonly MadePicture[],
   app = "0.0.0",
 ): Uint8Array {
-  return packProject(benchDocument(size, made), app, benchChat(size, made));
+  // A fixed time, so that the same numbers make the same bytes.
+  return packProject(
+    benchDocument(size, made),
+    app,
+    benchChat(size, made),
+    new Date(2026, 0, 1),
+  );
 }
 
 /** How many bytes of data URLs a document holds in its pictures. */
