@@ -150,7 +150,7 @@ function closeByForce(app) {
 }
 
 /**
- * Tells how the app stands after a trap that the canvas didn't answer: whether the
+ * Tells how the app stands where the canvas didn't answer, as after a trap: whether the
  * main process and the page answer, where the page stands still, and what the page
  * said meanwhile; and closes the app by force where it stands still, so that the run
  * ends with its error rather than at its timeout.
@@ -166,7 +166,7 @@ async function toldAfterTrap(page, app, debug, said) {
       seen: document.visibilityState,
     })),
   );
-  const stuck = shown === "nothing" ? await stuckAt(debug) : "";
+  const stuck = shown === "nothing" && debug ? await stuckAt(debug) : "";
   console.log(
     `Forty pictures at 500 PPI: after the trap, the main process gave ${main}, the page gave ${shown}${stuck ? `, and stands still at ${stuck}` : ""}; the page said: ${said.join(" | ") || "nothing"}`,
   );
@@ -202,6 +202,9 @@ export async function manyPicturesSteps(
       failure: document.body.dataset.failure,
       renewed: document.body.dataset.canvasRenewed,
     }));
+  // What the page said around the trap, and a session of the debugger meanwhile.
+  const said = [];
+  let debug = null;
   try {
     const placed = await within(
       "Making and placing forty pictures",
@@ -401,7 +404,6 @@ export async function manyPicturesSteps(
     // A trap of CanvasKit's WebAssembly, as when its memory ran out: the canvas starts
     // again, says so once, and draws the pictures again, rather than the window saying
     // that its canvas couldn't start and staying dead.
-    const said = [];
     const heard = (message) => said.push(String(message).slice(0, 300));
     const onConsole = (message) =>
       heard(`${message.type()}: ${message.text()}`);
@@ -410,7 +412,7 @@ export async function manyPicturesSteps(
     page.on("pageerror", onError);
     // A session of the debugger, opened while the page answers, which can pause it
     // where it stands still after the trap.
-    const debug = await within(
+    debug = await within(
       "Opening the debugger",
       LIMITS.page,
       page.context().newCDPSession(page),
@@ -436,7 +438,8 @@ export async function manyPicturesSteps(
           0x0a, 0x00, 0x41, 0xf0, 0xa2, 0x04, 0x28, 0x02, 0x00, 0x1a, 0x0b,
         ]);
         const { instance } = await WebAssembly.instantiate(bytes);
-        setTimeout(() => instance.exports.f(), 0);
+        // A moment after this call answered.
+        setTimeout(() => instance.exports.f(), 100);
       }),
     );
     const renewed = await page
@@ -457,6 +460,7 @@ export async function manyPicturesSteps(
       await toldAfterTrap(page, app, debug, said);
     }
     void debug.detach().catch(() => {});
+    debug = null;
     expect(renewed, "The canvas said nothing after a trap of CanvasKit.");
     expect(
       await shownAll(page),
@@ -491,7 +495,7 @@ export async function manyPicturesSteps(
     // that the run ends with this error.
     console.log(`Forty pictures at 500 PPI failed: ${error.message}`);
     if ((await answerOf(page.evaluate(() => true))) === "nothing") {
-      closeByForce(app);
+      await toldAfterTrap(page, app, debug, said);
     }
     throw error;
   } finally {
