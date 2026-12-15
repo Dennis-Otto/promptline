@@ -9,10 +9,12 @@ requests when there is none.
 
 ## [1.34.0](https://github.com/Dennis-Otto/promptline/compare/v1.33.0...v1.34.0) (2026-12-15)
 
-
 ### Features
 
-* **o1:** trace each blank on the O1's board exactly along its rim, by every scan, a click or the chat ([#522](https://github.com/Dennis-Otto/promptline/issues/522)) ([13c1f31](https://github.com/Dennis-Otto/promptline/commit/13c1f3174a55d5f218d2ce3ebc4cf369d5db1d03))
+- **The chat traces blanks too.** `trace_blank` traces a blank on the scan of the O1's board or the C1's mat, at a point in mm or every blank, and returns its outline, its lines, arcs and curves and how far its rim lies from it in mm. `fetch_o1_scan` tells the same of each blank. `put_picture_on_part` and `make_jig` refuse an outline drawn by hand on a scan and name `trace_blank`.
+- **The exact outline of every blank on the O1's board** *(experimental)*. Each scan of the board, fetched or started, finds each blank along its rim at the scan's full 10 pixels per mm, to a fraction of a pixel, whatever lies there: wood, card of every colour, grey near the board's, metal, mirror, frosted and clear acrylic, glass, film with bubbles, leather, cork, slate, printed material and material with holes. Its shape is fitted by lines, arcs and smooth curves; on thick material it is the edge of the top face. On synthetic scans the outline lies within 0.1 mm of the true one on nearly every material, and on a real scan of a clear acrylic night light within 0.04 mm of its rim. The series on the board take these outlines.
+- **Blanks grow exact on the canvas.** While a scan is searched, the canvas shows each blank's outline orange as found roughly, blue as its rim is followed and green once fitted. The search runs in a thread of its own, about 2 s for the large board, and says how long it took.
+- **Trace blank with one click** *(experimental)*. Where the scan missed a blank or isn't sure of it, as the sheet of the O1 says, *Trace blank* and a click on the blank, or on its rim, follow its rim round that point alone. Its outline comes as a green helper marked as traced, and the blank becomes a piece of the bed for the series, as one step that undo takes back.
 
 ## [1.33.0](https://github.com/Dennis-Otto/promptline/compare/v1.32.0...v1.33.0) (2026-12-15)
 
