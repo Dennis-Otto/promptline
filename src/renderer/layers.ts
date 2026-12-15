@@ -24,6 +24,7 @@ import {
   Trash2,
   Type,
 } from "lucide";
+import { c1ToolOf, IRON_ON_LABELS } from "../shared/document/c1-tools.ts";
 import { layerCopyEdit } from "../shared/document/copies.ts";
 import {
   deleteLayerEdit,
@@ -65,6 +66,7 @@ import {
 } from "../shared/document/model.ts";
 import type { LayerPatch } from "../shared/document/operations.ts";
 import { type Text, textOf } from "../shared/i18n.ts";
+import { c1RowHtml } from "./c1-row.ts";
 import { escapeHtml } from "./html.ts";
 import { parseMm } from "./inspector.ts";
 import type { Edit } from "./tools/shapes.ts";
@@ -260,6 +262,7 @@ export function layerRows(
   const last = document.layers.length === 1;
   // The X1 runs each layer on one of its modules, which a select chooses.
   const x1 = document.artboard.machine === "x1";
+  const c1 = document.artboard.machine === "c1";
   const printer = isO1(machineOf(document.artboard)?.id);
   const material = chosenMaterial(document, library)?.material ?? null;
   return [...document.layers]
@@ -286,7 +289,7 @@ export function layerRows(
         "</select>" +
         // How the knife of the C1 cuts a layer that cuts: a kiss cut or through the
         // backing too; the kerf of a laser's, which the export makes up for.
-        (layer.process === "cut" && document.artboard.machine === "c1"
+        (layer.process === "cut" && c1 && c1ToolOf(layer) === "fine-cut"
           ? `<select class="cut-mode" data-act="cut-mode" aria-label="${escapeHtml(text("layers.cutModeOf", { name: layer.name }))}" title="${escapeHtml(text("layers.cutModeHint"))}">` +
             ([undefined, ...CUT_MODES] as const)
               .map(
@@ -295,7 +298,7 @@ export function layerRows(
               )
               .join("") +
             "</select>"
-          : layer.process === "cut"
+          : layer.process === "cut" && !c1
             ? `<label class="kerf" title="${escapeHtml(text("layers.kerfHint"))}"><input class="kerf-input" data-act="kerf" name="kerf" value="${layer.kerf ?? ""}" placeholder="${escapeHtml(text("layers.kerf"))}" spellcheck="false" autocomplete="off" inputmode="decimal" aria-label="${escapeHtml(text("layers.kerfOf", { name: layer.name }))}"><span class="unit">mm</span></label>`
             : "") +
         `<span class="count" aria-label="${escapeHtml(text("layers.objects", { count: layer.objects.length }))}">${layer.objects.length}</span>` +
@@ -319,16 +322,19 @@ export function layerRows(
                 ).join("") +
                 "</select>"
               : "") +
-            (x1
-              ? laserFields(
-                  layer.process,
-                  moduleOf(layer, modules),
-                  layer.laser?.beam,
+            // On the C1, its tool and the tool's values in their place.
+            (c1
+              ? c1RowHtml(layer, text)
+              : (x1
+                  ? laserFields(
+                      layer.process,
+                      moduleOf(layer, modules),
+                      layer.laser?.beam,
+                    )
+                  : (["power", "speed", "passes"] as const)
                 )
-              : (["power", "speed", "passes"] as const)
-            )
-              .map((key) => laserFieldHtml(layer, key, text))
-              .join("") +
+                  .map((key) => laserFieldHtml(layer, key, text))
+                  .join("")) +
             "</span>") +
         `<button type="button" data-act="remove"${last ? " disabled" : ""} aria-label="${escapeHtml(text("layers.delete", { name: layer.name }))}" title="${escapeHtml(text("layers.delete", { name: layer.name }))}">${iconSvg(Trash2)}</button>` +
         "</li>" +
@@ -449,6 +455,12 @@ export function layerPatchEdit(
     cutMode: patch.cutMode
       ? `Set the cut of ${layer.name} to ${patch.cutMode === "kiss" ? "a kiss cut" : "through the backing"}`
       : `Cut ${layer.name} as the material says`,
+    c1: patch.c1
+      ? `Run ${layer.name} with the ${patch.c1.tool} of the C1`
+      : `Run ${layer.name} with the first tool of the C1`,
+    ironOn: patch.ironOn
+      ? `Make ${layer.name} of ${IRON_ON_LABELS[patch.ironOn]}`
+      : `Make ${layer.name} of no material ironed on`,
   };
   return {
     label: labels[key as keyof LayerPatch],

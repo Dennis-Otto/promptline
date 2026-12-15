@@ -2100,6 +2100,8 @@ export function inspectorHtml(
       button("sticker", "inspector.sticker", "inspector.stickerHint"),
       // Vinyl: a frame and lines between the parts, so that the waste peels off.
       button("weeding", "inspector.weeding", "inspector.weedingHint"),
+      // Vinyl of several colours, or iron-on: a layer and a plate for each colour.
+      button("vinyl", "inspector.vinyl", "inspector.vinylHint"),
       // Wood: pockets of a base plate and the inserts of another material.
       ...(inspection.inlay
         ? [button("inlay", "inspector.inlay", "hint.inlay")]
@@ -2113,6 +2115,12 @@ export function inspectorHtml(
               "inspector.stickerSheetHint",
             ),
             button("peel-tabs", "inspector.peelTabs", "inspector.peelTabsHint"),
+            // Iron-on: a template with a window for each piece, for a garment.
+            button(
+              "iron-template",
+              "inspector.ironTemplate",
+              "inspector.ironTemplateHint",
+            ),
           ]
         : []),
     );
