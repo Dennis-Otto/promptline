@@ -195,6 +195,16 @@
         data-i18n-label="plates.title"
       ></div>
     </div>
+    <!-- The steps of a project made on several devices, in their order, each opening only
+         its device's job in xTool Studio, with its state and the box that ticks it done. -->
+    <div
+      id="step-bar"
+      class="glass"
+      role="toolbar"
+      aria-label="Steps"
+      data-i18n-label="steps.title"
+      hidden
+    ></div>
     <!-- The live video of the canvas: how it stands, its camera, and its button that stops it. -->
     <div
       id="live-bar"
@@ -1149,6 +1159,14 @@
       <form method="dialog" class="sheet-buttons phone-done">
         <button type="submit" class="primary" data-i18n="phone.done">Done</button>
       </form>
+    </dialog>
+    <!-- The offset between two devices, measured once: the O1 prints a test, the X1 or the
+         C1 makes its lines beside, and the user enters the groups that overlap best. -->
+    <dialog id="offset-sheet" class="glass sheet" aria-labelledby="offset-title">
+      <header>
+        <h2 id="offset-title" data-i18n="offset.title">Offset between Devices</h2>
+      </header>
+      <form id="offset-form" method="dialog"></form>
     </dialog>
     <dialog id="order-sheet" class="glass sheet" aria-labelledby="order-title">
       <header>

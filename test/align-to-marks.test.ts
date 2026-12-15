@@ -5,10 +5,12 @@ import {
   alignedText,
   alignMarksHandlers,
   alignToMarks,
+  cutOffset,
   cutterOf,
   MAX_SPREAD,
   type MarksAligned,
   type MarksAligner,
+  marksDeviceOf,
   marksNoteText,
   PHOTO_LABEL,
   SCAN_LABEL,
@@ -40,6 +42,13 @@ import {
   plateTop,
 } from "../src/shared/document/model.ts";
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
+import { stepDocument } from "../src/shared/document/step-job.ts";
+import {
+  cutterEdit,
+  type DeviceStep,
+  projectSteps,
+  type WorkflowEdit,
+} from "../src/shared/document/steps.ts";
 import type { NestLook } from "../src/shared/nest-look.ts";
 import {
   type Frame,
@@ -370,10 +379,6 @@ describe("aligning to marks", () => {
       }),
       { result: "no-marks" },
     );
-    assert.deepEqual(await alignToMarks(scene(markedOn("o1")).aligner, ASKED), {
-      result: "not-cutter",
-      machine: "o1",
-    });
     const odd = applyAll(markedOn(), [
       { type: "set-artboard", artboard: { width: 500, height: 500 } },
     ]).document;
@@ -506,6 +511,53 @@ describe("aligning to marks", () => {
     );
   });
 
+  it("on the O1's plate, aligns for the device that cuts its print, short of the print by the offset that its step adds back", async () => {
+    const o1 = markedOn("o1");
+    assert.equal(marksDeviceOf(o1, 0), "x1");
+    const kept = { "o1>x1": { x: 0.5, y: -0.25 } };
+    const { aligner, history } = scene(o1);
+    const aligned = await alignToMarks(
+      { ...aligner, offsets: () => kept },
+      ASKED,
+    );
+    assert.ok(aligned.result === "aligned");
+    assert.equal(aligned.device, "x1");
+    assert.deepEqual(aligned.offset, [0.5, -0.25]);
+    const less: Matrix = [
+      TRUTH[0],
+      TRUTH[1],
+      TRUTH[2],
+      TRUTH[3],
+      TRUTH[4] - 0.5,
+      TRUTH[5] + 0.25,
+    ];
+    assert.ok(contourOff(history.document, less) < 0.05);
+    // The X1's step moves the cut by the offset, onto the print.
+    const step = projectSteps(history.document).find(
+      (each) => each.device === "x1",
+    ) as DeviceStep;
+    assert.ok(contourOff(stepDocument(history.document, step, kept)) < 0.05);
+    assert.match(alignedText(aligned, "en"), /0\.5 mm across and -0\.25 mm/);
+    // The C1, where the steps name it, by its scan; it has no offset kept.
+    const c1 = applyAll(
+      o1,
+      (cutterEdit(o1, 0, "c1") as WorkflowEdit).operations,
+    ).document;
+    assert.equal(marksDeviceOf(c1, 0), "c1");
+    const scanned = scene(c1);
+    const onC1 = await alignToMarks(
+      { ...scanned.aligner, offsets: () => kept },
+      ASKED,
+    );
+    assert.ok(onC1.result === "aligned");
+    assert.equal(onC1.device, "c1");
+    assert.equal(onC1.offset, undefined);
+    assert.ok(contourOff(scanned.history.document) < 0.1);
+    // An offset of nothing moves nothing.
+    assert.equal(cutOffset(o1, 0, "x1", { "o1>x1": { x: 0, y: 0 } }), null);
+    assert.equal(cutOffset(o1, 0, "c1", kept), null);
+  });
+
   it("moves the design of the O1's plate onto the X1's plate shown, where the photo lies", async () => {
     const sticker = stickerDocument();
     const placed = marksEdit(sticker, 0) as { operations: Operation[] };
@@ -590,6 +642,17 @@ describe("aligning to marks, as the window says it", () => {
       "en",
     );
     assert.match(declined, /overview photo only.*The head didn't move/);
+    assert.match(
+      alignedText(
+        {
+          ...(outcomes[0] as Extract<MarksAligned, { result: "aligned" }>),
+          device: "c1",
+          offset: [1.25, 0],
+        },
+        "de",
+      ),
+      /um 1,25 mm quer .* zwischen dem O1 und dem xTool C1/,
+    );
     for (const precision of ["mixed", "scan"] as const) {
       assert.match(
         alignedText(
@@ -811,13 +874,29 @@ describe("the chat's tools for alignment marks", () => {
     assert.equal(aligned.precision, "near");
     assert.equal(
       aligned.note,
-      "The marks and the 2 object(s) that they frame lie on the print now. Leave the material where it lies, then open_in_xtool the plate.",
+      "The marks and the 2 object(s) that they frame lie on the print now. Leave the material where it lies, then open the cut in xTool Studio: open_step_in_xtool its step where the project goes step by step (list_steps), else open_in_xtool the plate.",
     );
     assert.deepEqual(workspace.shown, [0]);
     assert.equal(workspace.asked[0], "capture far 3 -");
     assert.ok(workspace.looks.length > 2);
     assert.equal(workspace.looks.at(-1), null);
     assert.ok(contourOff(workspace.history.document) < 0.05);
+    // On the O1's plate, for the X1 that cuts its print after it: short of the print by
+    // the offset kept, which its step adds back.
+    const o1 = {
+      ...workspaceOf(markedOn("o1")),
+      deviceOffsets: {
+        get: () => ({ "o1>x1": { x: 0.4, y: 0 } }),
+        set: () => {},
+      },
+    };
+    const short = await call(o1, "align_to_marks");
+    assert.equal(short.device, "x1");
+    assert.deepEqual(short.offset, [0.4, 0]);
+    assert.match(
+      String(short.note),
+      /0\.4 mm across and 0 mm down short of the print .* the X1, which the step of the X1 adds back/,
+    );
     // Without a window to ask, the head never moves.
     const alone = workspaceOf(markedOn(), { ask: false });
     const far = await call(alone, "align_to_marks", { material: "poplar-6" });
@@ -851,8 +930,9 @@ describe("the chat's tools for alignment marks", () => {
       { result: "placed", again: true },
       { result: "no-room", by: 4.5 },
     ] as const) {
+      // A plate of one device opens whole; the C1's prints and cuts by itself.
       const workspace = {
-        ...workspaceOf(stickerDocument()),
+        ...workspaceOf(markedOn("c1")),
         openInXtool: async () => ({ tab: "Sticker", marks }),
       };
       notes.push((await call(workspace, "open_in_xtool")).marks);
@@ -863,6 +943,25 @@ describe("the chat's tools for alignment marks", () => {
       /^The alignment marks moved with the design/,
     );
     assert.match(String(notes[2]), /Move the design 4\.5 mm further in/);
+    // The O1's step of a plate that the X1 cuts after it, as the bar of the steps opens it.
+    const keys: string[] = [];
+    const stepped = await call(
+      {
+        ...workspaceOf(stickerDocument()),
+        openStep: async (key: string) => {
+          keys.push(key);
+          return {
+            tab: "Sticker – 1 · O1 prints",
+            marks: { result: "placed" as const, again: false },
+          };
+        },
+      },
+      "open_step_in_xtool",
+      { step: 1 },
+    );
+    assert.deepEqual(keys, ["0:o1"]);
+    assert.match(String(stepped.marks), /^Alignment marks were added/);
+    assert.match(String(stepped.marks), /open_step_in_xtool|align_to_marks/);
   });
 
   it("finds no picture to align to without a C1 to read it", async () => {

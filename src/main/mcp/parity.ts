@@ -837,12 +837,33 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "laser:cut-scan": ["cut_scan"],
   "laser:cut-print": ["cut_scan"],
   "laser:align-marks": ["align_to_marks"],
+  "click:data-step-align": ["align_to_marks", "list_steps"],
   "laser:board-cut": ["cut_scan"],
   "laser:free": ["set_material_zone"],
   "laser:live": ["live_view"],
   "laser:on-material": ["capture_bed", "place_on_material", "open_in_xtool"],
   "laser:scan": ["fetch_c1_scan"],
   "laser:start-scan": ["fetch_c1_scan"],
+  // A project made on several devices: the bar of its steps and the sheet of the offset
+  // between the devices (docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md).
+  "click:data-step-open": ["open_step_in_xtool", "list_steps"],
+  ...same(
+    ["click:data-step-done", "click:data-step-cutter", "click:data-step-mat"],
+    ["set_step", "list_steps"],
+  ),
+  ...same(
+    [
+      "command:device-offset",
+      "sheet:offset-sheet",
+      "laser:device-offset",
+      "click:data-step-offset",
+      "click:data-offset-open",
+      "click:data-offset-keep",
+      "click:data-offset-forget",
+    ],
+    ["measure_device_offset"],
+  ),
+  "click:data-offset-close": "window",
 };
 
 /**

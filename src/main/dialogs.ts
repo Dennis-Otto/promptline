@@ -143,6 +143,11 @@ export function electronDialogs(
    * for a detail photo, for how long.
    */
   measure(move?: HeadMove): Promise<boolean>;
+  /**
+   * Asks whether a step of a project on several devices opens before the step that its
+   * material goes through first, which isn't done: the question says which.
+   */
+  stepFirst(question: string): Promise<boolean>;
 } {
   // The kind of file in the language of the moment, as the settings may change it.
   const filters = () => [{ name: text("file.kind"), extensions: [EXTENSION] }];
@@ -175,6 +180,15 @@ export function electronDialogs(
     return answered ?? system(request);
   };
   return {
+    stepFirst: async (question) =>
+      (await ask({
+        kind: "warning",
+        message: question,
+        detail: text("steps.waitDetail"),
+        buttons: [text("steps.anyway"), text("steps.cancel")],
+        defaultId: 1,
+        cancelId: 1,
+      })) === 0,
     measure: async (move = { kind: "measure" }) =>
       (await outside({
         kind: "warning",

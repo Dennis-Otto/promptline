@@ -2,18 +2,40 @@
  * The price of a job: the material that its parts take, the box around them on the
  * sheet, the time that the laser runs at the rate of an hour of the machine, the
  * setup once per order, and a markup on all of it, for one piece and for a quantity.
+ * Where the O1 prints or the C1 cuts any of it, the time is that of each step on its
+ * device, and the ink of the O1 counts as well (device-cost.ts).
  */
 import { DEFAULT_SETTINGS } from "../settings.ts";
+import {
+  bySteps,
+  DEFAULT_INK_PRICES,
+  type InkPrices,
+  stepCosts,
+} from "./device-cost.ts";
 import { boxAround } from "./dimension.ts";
 import { jobTime } from "./job.ts";
 import { type Document, withoutHelpers } from "./model.ts";
 
-/** What a job costs: an hour of the machine, the setup of an order, a m² of material, all in €, and the markup in percent. */
-export interface Rates {
+/**
+ * What a job costs: an hour of the machine, the setup of an order, a m² of material, all
+ * in €, and the markup in percent; the prices of the inks of the O1 where they are
+ * given, else those that xTool Studio starts with.
+ */
+export interface Rates extends Partial<InkPrices> {
   readonly hourlyRate: number;
   readonly setupCost: number;
   readonly materialPrice: number;
   readonly margin: number;
+}
+
+/** What one device takes of a piece: its time in seconds and what it costs in €, its ink included. */
+export interface DevicePrice {
+  /** The device, by the id of its machine, such as o1, x1 or c1. */
+  readonly device: string;
+  readonly seconds: number;
+  /** What its time and its ink cost, and its ink alone. */
+  readonly cost: number;
+  readonly ink: number;
 }
 
 /** The rates as a new installation starts with them, for a small workshop. */
@@ -22,7 +44,20 @@ export const DEFAULT_RATES: Rates = {
   setupCost: DEFAULT_SETTINGS.setupCost,
   materialPrice: DEFAULT_SETTINGS.materialPrice,
   margin: DEFAULT_SETTINGS.margin,
+  ...DEFAULT_INK_PRICES,
 };
+
+/** The prices of the inks of rates: those given, else those that xTool Studio starts with. */
+export function inkPrices(rates: Partial<InkPrices>): InkPrices {
+  return {
+    colorInkPrice: rates.colorInkPrice ?? DEFAULT_INK_PRICES.colorInkPrice,
+    whiteInkPrice: rates.whiteInkPrice ?? DEFAULT_INK_PRICES.whiteInkPrice,
+    flexibleWhiteInkPrice:
+      rates.flexibleWhiteInkPrice ?? DEFAULT_INK_PRICES.flexibleWhiteInkPrice,
+    varnishInkPrice:
+      rates.varnishInkPrice ?? DEFAULT_INK_PRICES.varnishInkPrice,
+  };
+}
 
 /** The most pieces that a price is reckoned for. */
 export const MAX_QUANTITY = 100_000;
@@ -33,10 +68,17 @@ export interface Price {
   /** The area of the box around the parts, in mm², and the time of the laser of a piece, in seconds. */
   readonly area: number;
   readonly seconds: number;
-  /** What a piece costs in material and in time of the laser, and the setup of the order. */
+  /** What a piece costs in material and in time of the laser, or of all its devices, and the setup of the order. */
   readonly material: number;
   readonly laser: number;
   readonly setup: number;
+  /** What the ink of the O1 costs of a piece; 0 where nothing is printed. */
+  readonly ink: number;
+  /**
+   * What each device takes of a piece, in the order that they first make something,
+   * where the O1 or the C1 makes any of it; none where a laser makes all.
+   */
+  readonly devices?: readonly DevicePrice[];
   /** All of it with the markup, and that of a piece. */
   readonly total: number;
   readonly each: number;
@@ -71,10 +113,14 @@ export function priceOf(
   }
   const pieces = Math.min(MAX_QUANTITY, Math.max(1, Math.round(quantity)));
   const area = box.width * box.height;
-  const seconds = jobTime(document).seconds;
+  const devices = bySteps(document) ? devicePrices(document, rates) : undefined;
+  const seconds = devices
+    ? devices.reduce((sum, device) => sum + device.seconds, 0)
+    : jobTime(document).seconds;
   const material = (area / 1_000_000) * rates.materialPrice;
   const laser = (seconds / 3600) * rates.hourlyRate;
-  const cost = rates.setupCost + pieces * (material + laser);
+  const ink = (devices ?? []).reduce((sum, device) => sum + device.ink, 0);
+  const cost = rates.setupCost + pieces * (material + laser + ink);
   const total = cost * (1 + rates.margin / 100);
   return {
     quantity: pieces,
@@ -83,7 +129,26 @@ export function priceOf(
     material,
     laser,
     setup: rates.setupCost,
+    ink,
+    ...(devices ? { devices } : {}),
     total,
     each: total / pieces,
   };
+}
+
+/** What each device takes of a piece, its steps together, in the order that they first make something. */
+function devicePrices(document: Document, rates: Rates): DevicePrice[] {
+  const prices = inkPrices(rates);
+  const by = new Map<string, DevicePrice>();
+  for (const step of stepCosts(document, rates.hourlyRate, prices)) {
+    const { device } = step.step;
+    const known = by.get(device) ?? { device, seconds: 0, cost: 0, ink: 0 };
+    by.set(device, {
+      device,
+      seconds: known.seconds + step.seconds,
+      cost: known.cost + step.time + step.inkCost,
+      ink: known.ink + step.inkCost,
+    });
+  }
+  return [...by.values()];
 }

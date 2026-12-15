@@ -21,6 +21,11 @@ const PLACE_COUNTED: readonly FindingKind[] = [
   "thin-web",
   "pin-tight",
   "pin-loose",
+  // The findings across devices by their steps.
+  "print-height",
+  "print-limit",
+  "too-thick",
+  "step-order",
 ];
 
 /** The worst severity of the findings, or "ok" without any that count. */

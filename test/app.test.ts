@@ -6501,6 +6501,128 @@ describe("Open in xTool Studio", () => {
   });
 });
 
+describe("a project on several devices in the app", () => {
+  /** A print of the O1 and the cut of the X1 round it, on one plate. */
+  const printThenCut = (): Document => {
+    const welcome = welcomeDocument();
+    const shape = (id: string, filled: boolean) => ({
+      id,
+      kind: "rect",
+      name: id,
+      transform: [1, 0, 0, 1, filled ? 20 : 15, filled ? 20 : 15],
+      style: filled
+        ? { fill: "#ff0000", stroke: null, strokeWidth: 0 }
+        : { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+      process: filled ? "engrave-raster" : "cut",
+      width: filled ? 100 : 110,
+      height: filled ? 80 : 90,
+      cornerRadius: 0,
+    });
+    return {
+      ...welcome,
+      artboard: { width: 330, height: 420, machine: "o1" },
+      layers: [
+        {
+          id: "layer-1",
+          name: "Layer",
+          visible: true,
+          locked: false,
+          process: "cut",
+          objects: ["art", "outline"],
+        },
+      ],
+      objects: {
+        art: shape("art", true),
+        outline: shape("outline", false),
+      } as unknown as Document["objects"],
+    };
+  };
+
+  it("opens each step alone, asking first where the print isn't done, and the parts of the offset test", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-steps-"));
+    const standIn = path.join(folder, "opened.txt");
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Box.promptline"),
+      });
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(printThenCut()),
+      fake.mcp,
+      { PROMPTLINE_XTOOL_STAND_IN: standIn },
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const opened = () => readFileSync(standIn, "utf8").split("\n");
+    const states = () => (call("document") as Document).workflow?.states ?? {};
+    // The cut before the print asks, and the user cancels: nothing opens.
+    fake.answer(1);
+    assert.equal(
+      await call("workflow", { type: "open-step", key: "0:x1" }),
+      null,
+    );
+    assert.equal(existsSync(standIn), false);
+    // Anyway: it opens alone on the X1, and is marked opened.
+    fake.answer(0);
+    assert.deepEqual(
+      await call("workflow", { type: "open-step", key: "0:x1" }),
+      { tab: "Box – 2 · X1 cuts" },
+    );
+    assert.deepEqual(opened(), [path.join(folder, "Box – 2 · X1 cuts.xs"), ""]);
+    assert.deepEqual(states(), { "0:x1": "opened" });
+    // The title bar's button opens the plate's next step, the print; the states of
+    // the steps are the project's, which changed.
+    assert.equal(await call("project", "open-in-xtool"), "Box — Edited");
+    assert.equal(opened().at(-2), path.join(folder, "Box – 1 · O1 prints.xs"));
+    assert.deepEqual(states(), { "0:o1": "opened", "0:x1": "opened" });
+    // The parts of the offset test, into the folder of the chat's files.
+    const print = (await call("workflow", {
+      type: "offset-test",
+      pair: "o1>x1",
+      part: "print",
+    })) as { file: string };
+    assert.match(print.file, /Offset test O1-X1 – print\.xs$/);
+    assert.equal(opened().at(-2), print.file);
+    assert.equal(
+      await call("workflow", {
+        type: "offset-test",
+        pair: "x1>o1",
+        part: "print",
+      }),
+      null,
+    );
+    assert.equal(
+      await call("workflow", {
+        type: "offset-test",
+        pair: "o1>x1",
+        part: "all",
+      }),
+      null,
+    );
+    assert.equal(await call("workflow", { type: "open-step" }), null);
+    assert.equal(await call("workflow", null), null);
+    // The chat's: the steps, the offsets in the settings, and the test.
+    const served = fake.served[0] as McpOptions;
+    assert.deepEqual(await served.openStep?.("0:o1"), {
+      tab: "Box – 1 · O1 prints",
+    });
+    assert.deepEqual(served.deviceOffsets?.get(), {});
+    served.deviceOffsets?.set({ "o1>c1": { x: 0.5, y: 0 } });
+    assert.deepEqual(served.deviceOffsets?.get(), {
+      "o1>c1": { x: 0.5, y: 0 },
+    });
+    const cut = (await served.openOffsetTest?.("o1>c1", "cut")) as {
+      file: string;
+    };
+    assert.match(cut.file, /Offset test O1-C1 – lines\.xs$/);
+  });
+});
+
 describe("alignment marks in the app", () => {
   it("asks in the app's window before the X1's head moves to the marks", async () => {
     const fake = fakeElectron(false);
@@ -6661,6 +6783,34 @@ describe("alignment marks in the app", () => {
     )) as { ok: boolean; message: string };
     assert.equal(refused.ok, false);
     assert.match(refused.message, /No photo or scan of the xTool X1/);
+  });
+
+  it("adds them when the bar of the steps opens the O1's print, which the chat of the window says", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-marks-step-"));
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Sticker.promptline"),
+      });
+    const history = new History(stickerDocument());
+    startApp(fake.electron, paths, "linux", history, fake.mcp, {
+      PROMPTLINE_XTOOL_STAND_IN: path.join(folder, "opened.txt"),
+    });
+    await fake.becomeReady();
+    const went = (await fake.handlers.get("workflow")?.(
+      ...([{}, { type: "open-step", key: "0:o1" }] as never[]),
+    )) as { tab: string; marks?: unknown };
+    assert.deepEqual(went.marks, { result: "placed", again: false });
+    assert.equal(markGroups(history.document).length, 1);
+    const said = fake.sent.filter(
+      ([channel, event]) =>
+        channel === "chat-event" && (event as { type: string }).type === "note",
+    );
+    assert.match(
+      (said.at(-1)?.[1] as { text: string }).text,
+      /^Alignment marks added/,
+    );
   });
 
   it("adds them to the O1's file, which the chat of the window says, and lays the cut onto the print on the C1's scan", async () => {

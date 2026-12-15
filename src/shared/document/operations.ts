@@ -43,6 +43,8 @@ import {
   type RulerGuide,
   type StyleReference,
   styleReferenceProblem,
+  type Workflow,
+  workflowProblem,
 } from "./model.ts";
 import { keptPixels } from "./ppi.ts";
 import { weedingProblem } from "./weeding.ts";
@@ -133,6 +135,11 @@ export type Operation =
       /** The style reference of the pictures of the project, or none. */
       readonly type: "set-style-reference";
       readonly reference: StyleReference | null;
+    }
+  | {
+      /** How a project on several devices goes from one to the next, all of it at once, or none. */
+      readonly type: "set-workflow";
+      readonly workflow: Workflow | null;
     }
   | {
       /** A font that the document keeps, or none of the family. */
@@ -541,6 +548,23 @@ function applyWhole(
           type: "set-style-reference",
           reference: document.styleReference ?? null,
         },
+      };
+    }
+    case "set-workflow": {
+      const problem =
+        operation.workflow === null
+          ? null
+          : workflowProblem(operation.workflow);
+      if (problem) {
+        throw new DocumentError(`The workflow is wrong: ${problem}.`);
+      }
+      const { workflow: _workflow, ...rest } = document;
+      return {
+        document:
+          operation.workflow === null
+            ? rest
+            : { ...rest, workflow: operation.workflow },
+        inverse: { type: "set-workflow", workflow: document.workflow ?? null },
       };
     }
     case "set-bed": {

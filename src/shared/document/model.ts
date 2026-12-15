@@ -601,6 +601,13 @@ export interface Document {
    * docs/decisions/0476-each-plate-is-made-on-a-machine-of-its-own-and-turns-over-for-its-back-in-two-jobs.md
    */
   readonly plateBacks?: readonly PlateBack[];
+  /**
+   * How a project made on several devices goes from one to the next: which device cuts
+   * what the O1 printed on a plate, the mat of the C1, and how far the user got with
+   * each step; none where nothing was chosen or done yet.
+   * docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+   */
+  readonly workflow?: Workflow;
   /** What the check of the design keeps with it; a document of an older Promptline has none. */
   readonly check?: CheckMarks;
   /**
@@ -963,6 +970,72 @@ export function plateBacksProblem(backs: unknown): string | null {
     }
   }
   return null;
+}
+
+/** The devices that cut what the O1 printed on a plate: the X1 by its laser, the C1 by its blade. */
+export const STEP_CUTTERS = ["x1", "c1"] as const;
+export type StepCutter = (typeof STEP_CUTTERS)[number];
+
+/**
+ * The mats of the C1 that a print of the O1 is cut on, as xTool Studio names them: the
+ * adhesive one of 12 inches, which holds material up to 3 mm, and the electrostatic one,
+ * up to 2 mm.
+ */
+export const C1_MATS = ["adhesive-12", "electrostatic"] as const;
+export type C1Mat = (typeof C1_MATS)[number];
+
+/** How far the user got with a step of a project on several devices: opened in xTool Studio, or done. */
+export const STEP_STATES = ["opened", "done"] as const;
+export type StepState = "open" | (typeof STEP_STATES)[number];
+
+/** The most steps whose state a project keeps. */
+export const MAX_STEP_STATES = 400;
+
+/** What the key of a step looks like: its plate, its device and, for a print of several, its pass. */
+export const STEP_KEY = /^\d{1,2}:[a-z0-9-]{1,64}(?::\d{1,2})?$/;
+
+/**
+ * How a project made on several devices goes from one to the next, as the user chose
+ * and got along: none of it changes what is made, only who makes it and when.
+ */
+export interface Workflow {
+  /**
+   * The device that cuts what the O1 printed on a plate, by the plate counted from 0:
+   * "c1", or "" for the X1, which cuts unless told; none after the last that has one.
+   */
+  readonly cutters?: readonly string[];
+  /** The mat of the C1 that it cuts on: the adhesive one of 12 inches unless given. */
+  readonly mat?: C1Mat;
+  /** How far the user got with each step, by its key; a step without one is open. */
+  readonly states?: Readonly<Record<string, Exclude<StepState, "open">>>;
+}
+
+/** Why the workflow of a project is wrong, or null for one that is right. */
+export function workflowProblem(workflow: unknown): string | null {
+  const raw = (workflow ?? {}) as Record<string, unknown>;
+  const states = (raw.states ?? {}) as Record<string, unknown>;
+  const right =
+    workflow !== null &&
+    typeof workflow === "object" &&
+    (raw.cutters === undefined ||
+      (Array.isArray(raw.cutters) &&
+        raw.cutters.length <= MAX_PLATES &&
+        raw.cutters.every((cutter) => cutter === "" || cutter === "c1"))) &&
+    (raw.mat === undefined ||
+      (C1_MATS as readonly unknown[]).includes(raw.mat)) &&
+    (raw.states === undefined ||
+      (typeof raw.states === "object" &&
+        raw.states !== null &&
+        !Array.isArray(raw.states) &&
+        Object.keys(states).length <= MAX_STEP_STATES &&
+        Object.entries(states).every(
+          ([key, state]) =>
+            STEP_KEY.test(key) &&
+            (STEP_STATES as readonly unknown[]).includes(state),
+        )));
+  return right
+    ? null
+    : `it has cutters, c1 or "" for the X1 by plate, a mat, ${C1_MATS.join(" or ")}, and states, ${STEP_STATES.join(" or ")} by the key of a step, at most ${MAX_STEP_STATES}`;
 }
 
 /** The back that a plate holds, counted from 0; undefined for a plate that is no back. */

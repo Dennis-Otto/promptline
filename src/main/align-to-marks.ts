@@ -29,7 +29,10 @@ import {
   meanHeight,
   photographedBed,
 } from "../shared/document/bed.ts";
+import type { Offset, Offsets } from "../shared/document/device-offset.ts";
+import { cutterOf as stepCutterOf } from "../shared/document/device-route.ts";
 import type { History } from "../shared/document/history.ts";
+import { isO1 } from "../shared/document/machines.ts";
 import {
   bedPlate,
   type Document,
@@ -39,6 +42,8 @@ import {
   plateTop,
 } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
+import { stepOffset } from "../shared/document/step-job.ts";
+import { projectSteps } from "../shared/document/steps.ts";
 import { xsMachineOf } from "../shared/document/xs.ts";
 import {
   formatNumber,
@@ -100,6 +105,11 @@ export type MarksAligned =
       readonly declined: boolean;
       /** Whether a new photo or scan was fetched for it, else the one under the drawing counted. */
       readonly fetched: boolean;
+      /**
+       * The offset kept for the O1 and the device, in mm, that the design lies short of
+       * the print, as the device's step adds it back; none where nothing adds one.
+       */
+      readonly offset?: MarkPoint;
     }
   /** The drawing has no alignment marks: Cut around print (cut_scan) cuts around the print instead. */
   | { readonly result: "no-marks" }
@@ -171,6 +181,8 @@ export interface MarksAligner {
   readonly look: (look: NestLook | null) => void;
   /** Whether the window's own button started it, which the chat then doesn't show. */
   readonly window?: boolean;
+  /** The offsets kept between the devices, which the steps of the cut add; without it, none. */
+  readonly offsets?: () => Offsets;
 }
 
 /** What the window or the chat asks for. */
@@ -195,6 +207,36 @@ export function cutterOf(
   plate: number,
 ): MarksDevice | string | null {
   return xsMachineOf(plateArtboard(document, plate))?.machine ?? null;
+}
+
+/**
+ * The device that finds the marks on a plate and cuts after the O1: the X1 or the C1 of
+ * its own plate, or on a plate of the O1 the device that cuts its print, the X1 unless
+ * the workflow names the C1; else the plate's machine, which cuts nothing after it.
+ */
+export function marksDeviceOf(
+  document: Document,
+  plate: number,
+): MarksDevice | string | null {
+  const machine = cutterOf(document, plate);
+  return isO1(machine ?? undefined) ? stepCutterOf(document, plate) : machine;
+}
+
+/**
+ * The offset that the step of the device adds to the cut of a plate, as the print of the
+ * O1 came before it: the one kept for the pair; null where the step adds none.
+ */
+export function cutOffset(
+  document: Document,
+  plate: number,
+  device: MarksDevice,
+  offsets: Offsets,
+): Offset | null {
+  const step = projectSteps(document).find(
+    (each) => each.plate === plate && each.device === device,
+  );
+  const offset = step ? stepOffset(document, step, offsets) : null;
+  return offset && (offset.x !== 0 || offset.y !== 0) ? offset : null;
 }
 
 /** Whether a photo under the drawing is of the device: the X1's cameras or the C1's scan. */
@@ -238,7 +280,7 @@ async function aligning(
   if (groups.length === 0) {
     return { result: "no-marks" };
   }
-  const machine = cutterOf(history.document, plate);
+  const machine = marksDeviceOf(history.document, plate);
   if (machine !== "x1" && machine !== "c1") {
     return { result: "not-cutter", machine };
   }
@@ -353,7 +395,7 @@ async function aligning(
   if (checked) {
     return checked;
   }
-  return aligned(aligner, marks, fit, {
+  return aligned(aligner, plate, marks, fit, {
     device,
     precision,
     declined: close?.declined === true,
@@ -425,6 +467,7 @@ function checkedFit(
 /** The step that lays the design onto the print, and what it came to. */
 function aligned(
   aligner: MarksAligner,
+  plate: number,
   marks: MarkGroup,
   fit: MarksFit,
   how: {
@@ -439,17 +482,32 @@ function aligned(
   const now = markGroups(document).find(
     (each) => each.id === marks.id,
   ) as MarkGroup;
-  const edit = alignedEdit(document, now, fit.matrix);
-  const [x, y] = framedMiddle(now);
+  // The step of the device moves the cut by the offset kept after a print of the O1, so
+  // the design lies short of the print by it, and the cut lands on it.
+  const less = cutOffset(
+    document,
+    plate,
+    how.device,
+    aligner.offsets?.() ?? {},
+  );
   const [a, b, c, d, e, f] = fit.matrix;
+  const matrix: typeof fit.matrix = less
+    ? [a, b, c, d, e - less.x, f - less.y]
+    : fit.matrix;
+  const edit = alignedEdit(document, now, matrix);
+  const [x, y] = framedMiddle(now);
   aligner.commit(ALIGN_LABEL, edit.operations);
   return {
     result: "aligned",
     ...how,
+    ...(less ? { offset: [hundredth(less.x), hundredth(less.y)] } : {}),
     group: marks.id,
     moved: edit.moved.length,
     angle: turned(fit.angle),
-    shift: [hundredth(a * x + c * y + e - x), hundredth(b * x + d * y + f - y)],
+    shift: [
+      hundredth(a * x + c * y + (matrix[4] as number) - x),
+      hundredth(b * x + d * y + (matrix[5] as number) - y),
+    ],
     error: hundredth(fit.max),
     residuals: fit.residuals.map(hundredth),
     scale: Math.round(fit.scale * 10_000) / 10_000,
@@ -485,7 +543,15 @@ export function alignedText(
           y: number(outcome.shift[1]),
           error: number(outcome.error),
           how: text(`marks.how.${outcome.precision}`),
-        }) + (outcome.declined ? ` ${text("marks.declined")}` : "")
+        }) +
+        (outcome.offset
+          ? ` ${text("marks.offset", {
+              x: number(outcome.offset[0]),
+              y: number(outcome.offset[1]),
+              device: NAMES[outcome.device],
+            })}`
+          : "") +
+        (outcome.declined ? ` ${text("marks.declined")}` : "")
       );
     case "no-marks":
       return text("marks.noMarks");
