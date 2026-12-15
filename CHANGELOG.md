@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.3](https://github.com/Dennis-Otto/promptline/compare/v1.34.2...v1.34.3) (2026-12-15)
+
+
+### Bug fixes
+
+* **perf:** keep the window fast with many large pictures, and start the canvas again where CanvasKit traps ([#532](https://github.com/Dennis-Otto/promptline/issues/532)) ([b650dfa](https://github.com/Dennis-Otto/promptline/commit/b650dfa75f43e32ea681b2b41bc350c7d77d5a3d))
+
+
+### Performance
+
+* steps in a large drawing look only at what they changed ([#542](https://github.com/Dennis-Otto/promptline/issues/542)) ([16aa4c7](https://github.com/Dennis-Otto/promptline/commit/16aa4c76f31863568cc94105947bdc3f5683bd6b))
+
 ## [1.34.2](https://github.com/Dennis-Otto/promptline/compare/v1.34.1...v1.34.2) (2026-12-15)
 
 ### Performance
