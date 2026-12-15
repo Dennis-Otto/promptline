@@ -6,14 +6,22 @@
 // the same. A test takes its temp folders from tempFolder() of test/temp.ts, which
 // removes each once the process of its test file ends.
 //
+// The test files run on every core of the machine, unless the arguments say how many
+// at once: Node runs one fewer by itself, for the process of the runner, which mostly
+// waits for them; on the four cores of the CI's runner that leaves a quarter of it idle.
+//
 //   node scripts/unit-tests.mjs --test "test/**/*.test.ts"
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 
+const given = process.argv.slice(2);
+const concurrency = given.some((arg) => arg.startsWith("--test-concurrency"))
+  ? []
+  : [`--test-concurrency=${availableParallelism()}`];
 const folder = mkdtempSync(path.join(tmpdir(), "promptline-unit-tests-"));
-const run = spawnSync(process.execPath, process.argv.slice(2), {
+const run = spawnSync(process.execPath, [...concurrency, ...given], {
   stdio: "inherit",
   env: { ...process.env, TEMP: folder, TMP: folder, TMPDIR: folder },
 });

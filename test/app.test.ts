@@ -2578,6 +2578,16 @@ describe("the chat of the app", () => {
         null,
       ] as never[]),
     );
+    // Then it asks for the other picture placed, which it can't bring there either:
+    // answered, so that no question waits for the window's minute after the test.
+    await until(() => ppi().length === 2);
+    fake.ipcListeners.get("geometry-answer")?.(
+      ...([
+        { sender: window.webContents },
+        (ppi()[1] as Asked)[1].id,
+        null,
+      ] as never[]),
+    );
     const onPart = options?.history.document.objects[request.ids[0] as string];
     assert.equal(onPart?.kind === "image" && onPart.clip, "frame");
     assert.match(options?.history.steps.at(-1)?.label ?? "", / on Frame$/);

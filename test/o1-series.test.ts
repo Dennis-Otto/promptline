@@ -613,7 +613,9 @@ describe("a jig for a series", () => {
   });
 
   it("refuses a blank too large or without an outline", () => {
-    assert.throws(() => jigLayout(rectangle(0, 0, 400, 400)), /too large/);
+    // Longer than the sheet either way. A strip, as a pocket is drawn 4000 pixels
+    // across whatever its size: a square of 400 mm took sixteen million of them.
+    assert.throws(() => jigLayout(rectangle(0, 0, 400, 20)), /too large/);
     assert.throws(
       () =>
         jigLayout([

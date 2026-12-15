@@ -23,11 +23,17 @@ export type RunAgent = (
 /** How long an answer may take before the agent counts as not there, in ms. */
 export const READINESS_WAIT = 15_000;
 
+/**
+ * The time that a process has, which doesn't keep Node running by itself: the process
+ * does while it runs, and one that ended leaves nothing to wait for.
+ */
+const giveUp = (done: () => void, ms: number) => setTimeout(done, ms).unref();
+
 /** What a process wrote and how it ended; null where it didn't start or took too long. */
 export async function finished(
   child: AgentProcess,
   most: number = READINESS_WAIT,
-  wait: (done: () => void, ms: number) => unknown = setTimeout,
+  wait: (done: () => void, ms: number) => unknown = giveUp,
 ): Promise<{ readonly code: number | null; readonly out: string } | null> {
   child.stdin.end("");
   let out = "";
