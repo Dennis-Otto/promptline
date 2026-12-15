@@ -464,6 +464,68 @@ describe("looks sent as patches", () => {
     assert.equal(next.base, sent.base);
   });
 
+  it("sends a try of a large drawing in a few kilobytes, whatever its pictures weigh", () => {
+    // 45 pictures of a megabyte each and 2,000 parts; a try moves two of them.
+    const pixels = `data:image/png;base64,${"A".repeat(1_000_000)}`;
+    const objects: DrawObject[] = [
+      ...Array.from({ length: 2000 }, (_, at) => rect(`part-${at}`, at)),
+      ...Array.from(
+        { length: 45 },
+        (_, at) =>
+          ({
+            id: `picture-${at}`,
+            kind: "image",
+            name: `Picture ${at}`,
+            transform: [1, 0, 0, 1, at, 0],
+            style: DEFAULT_STYLE,
+            process: null,
+            width: 10,
+            height: 10,
+            src: pixels,
+          }) as DrawObject,
+      ),
+    ];
+    const empty = createDocument();
+    const start: Document = {
+      ...empty,
+      objects: Object.fromEntries(objects.map((object) => [object.id, object])),
+      layers: [
+        {
+          ...(empty.layers[0] as Document["layers"][number]),
+          objects: objects.map((object) => object.id),
+        },
+        ...empty.layers.slice(1),
+      ],
+    };
+    const feed = new DocumentFeed();
+    const window = {};
+    feed.message(window, start, { tab: 1 });
+    const tried = after(
+      start,
+      ...["part-7", "picture-3"].map(
+        (id): Operation => ({
+          type: "update-object",
+          id,
+          patch: { transform: [1, 0, 0, 1, 99, 99] },
+        }),
+      ),
+    );
+    const sent = feed.shown(window, tried, { tab: 1 });
+    assert.ok("patch" in sent);
+    // The moved picture goes with its pixels; the 44 others and the parts stay home.
+    assert.ok(JSON.stringify(sent).length < pixels.length + 4_000);
+    const without = feed.shown(
+      window,
+      after(start, {
+        type: "update-object",
+        id: "part-7",
+        patch: { transform: [1, 0, 0, 1, 99, 99] },
+      }),
+      { tab: 1 },
+    );
+    assert.ok(JSON.stringify(without).length < 4_000);
+  });
+
   it("gives the page the look as the main process made it, its drawing whole or patched", () => {
     const start = withObjects("a");
     const moved = after(start, {

@@ -27,12 +27,17 @@ import type { Machine } from "../../shared/document/machines.ts";
 import type { ProcessModules } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
 import {
+  BOARD_GREY,
   type Box,
+  type LookPrint,
+  materialLook,
   type Placed,
+  scanUnder,
   shrunkPixels,
 } from "../../shared/document/pass-look.ts";
 import {
   maskShare,
+  PREVIEW_SIDE,
   passMask,
   passPixels,
   smallerSize,
@@ -44,7 +49,11 @@ import {
   personalPlan,
 } from "../../shared/document/personalize.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
-import type { PassInk, PassMask } from "../../shared/document/print-passes.ts";
+import type {
+  Finish,
+  PassInk,
+  PassMask,
+} from "../../shared/document/print-passes.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
 import {
   type UnfoldModel,
@@ -302,7 +311,7 @@ export const JOBS = {
     ink: PassInk;
     mirror: boolean;
   }): Uint8Array | null => {
-    const pixels = "png" in source ? decodePng(source.png) : source;
+    const pixels = readSource(source);
     return (
       pixels &&
       encodePng(
@@ -321,13 +330,66 @@ export const JOBS = {
   }: {
     pixels: PassSource;
     side: number;
-  }): Pixels | null => {
-    const pixels = "png" in source ? decodePng(source.png) : source;
-    if (!pixels) {
+  }): Pixels | null => smallOf(source, side),
+  /**
+   * The share of the picture, in % to a tenth, that each mask prints on, measured on its
+   * small copy as the window shows the mask; nulls where it can't be read (pass-tools.ts).
+   */
+  passShares: ({
+    pixels: source,
+    size,
+    masks,
+  }: {
+    pixels: PassSource;
+    size: { width: number; height: number };
+    masks: readonly PassMask[];
+  }): (number | null)[] => {
+    const pixels = smallOf(source, PREVIEW_SIDE);
+    return pixels
+      ? masks.map(
+          (mask) =>
+            Math.round(maskShare(passMask(pixels, size, mask)) * 1000) / 10,
+        )
+      : masks.map(() => null);
+  },
+  /**
+   * The prints of a picture on the material, as preview_print_passes shows them: on the
+   * scan of the board under it where it can be read, else on grey, as a PNG of the
+   * picture's small copy; null where the picture can't be read.
+   */
+  passPreview: (ask: PassPreview): PassPreviewMade | null => {
+    const source = smallOf(ask.pixels, PREVIEW_SIDE);
+    if (!source) {
       return null;
     }
-    const size = smallerSize(pixels.width, pixels.height, side);
-    return shrunkPixels(pixels, size.width, size.height);
+    const { width, height } = source;
+    const scan = ask.scan && readSource(ask.scan);
+    const material =
+      scan && ask.box
+        ? scanUnder(scan, ask.box, ask.picture, false, width, height)
+        : {
+            width,
+            height,
+            rgba: Uint8Array.from({ length: width * height * 4 }, (_, at) =>
+              at % 4 === 3 ? 255 : (BOARD_GREY[at % 4] as number),
+            ),
+          };
+    const prints: LookPrint[] = ask.prints.map((pass) => ({
+      ink: pass.ink,
+      finish: pass.finish,
+      pixels: passPixels(
+        source,
+        passMask(source, ask.size, pass.mask),
+        pass.ink,
+        ask.mirror,
+      ),
+    }));
+    return {
+      png: encodePng(materialLook(material, prints, ask.white)),
+      width,
+      height,
+      onScan: scan !== null,
+    };
   },
   /** The share of a picture, 0 to 1, that the mask of a pass prints on, as passMask makes it (pass-cover.ts). */
   passShare: ({
@@ -378,6 +440,51 @@ export type JobProgress<Name extends JobName> = Parameters<
 /** Who runs the jobs: a thread of its own in the app, or the main process itself. */
 /** The pixels of a picture, or the bytes of a PNG that the thread reads itself. */
 export type PassSource = Pixels | { readonly png: Uint8Array };
+
+/** The pixels of a source, a PNG read; null where it can't be read. */
+function readSource(source: PassSource): Pixels | null {
+  return "png" in source ? decodePng(source.png) : source;
+}
+
+/** A source read and made at most `side` pixels on its longer side; null where unread. */
+function smallOf(source: PassSource, side: number): Pixels | null {
+  const pixels = readSource(source);
+  if (!pixels) {
+    return null;
+  }
+  const size = smallerSize(pixels.width, pixels.height, side);
+  return shrunkPixels(pixels, size.width, size.height);
+}
+
+/** What preview_print_passes asks of the thread (pass-tools.ts). */
+export interface PassPreview {
+  /** The picture. */
+  readonly pixels: PassSource;
+  /** The scan of the board, where the bed has one. */
+  readonly scan: PassSource | null;
+  /** Where the scan lies on the canvas, in mm. */
+  readonly box: Box | null;
+  readonly picture: Placed;
+  /** The picture's size as placed, in mm. */
+  readonly size: { readonly width: number; readonly height: number };
+  /** The passes that show, in their order. */
+  readonly prints: readonly {
+    readonly ink: PassInk;
+    readonly finish?: Finish | undefined;
+    readonly mask: PassMask;
+  }[];
+  readonly mirror: boolean;
+  /** Whether the white shows. */
+  readonly white: boolean;
+}
+
+/** The preview as a PNG, its size in pixels, and whether it lies on the scan. */
+export interface PassPreviewMade {
+  readonly png: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly onScan: boolean;
+}
 
 export interface Work {
   run<Name extends JobName>(

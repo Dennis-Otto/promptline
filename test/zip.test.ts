@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Worker } from "node:worker_threads";
 import { crc32 } from "node:zlib";
 import fc from "fast-check";
 import { deflateSync, unzipSync, type Zippable, zipSync } from "fflate";
 import { inlineWork, type Work } from "../src/main/work/jobs.ts";
+import { WorkPool } from "../src/main/work/thread.ts";
 import { ON_THREAD, packedFile, zipFiles } from "../src/main/zip-pack.ts";
 import { dosTime, type PackedFile, zipPacked } from "../src/shared/zip.ts";
 
@@ -142,5 +144,39 @@ describe("zipping files side by side in threads", () => {
       await zipFiles({ a: noise(10, 4), b: noise(ON_THREAD, 5) }, TIME, work),
       zipSync({ a: noise(10, 4), b: noise(ON_THREAD, 5) }, { mtime: TIME }),
     );
+  });
+
+  it("keeps this thread free while the pictures of a plate are deflated, the budget", async () => {
+    const pool = new WorkPool(
+      () => new Worker(new URL("../src/main/work/index.ts", import.meta.url)),
+    );
+    try {
+      // Six pictures of a megabyte, which zipSync deflated here for about a second.
+      const files = Object.fromEntries(
+        Array.from({ length: 6 }, (_, at) => [
+          `resources/${at}.png`,
+          noise(1_000_000, at + 10),
+        ]),
+      );
+      // The threads started first, as after the first export.
+      await pool.run("deflate", noise(ON_THREAD, 9));
+      let last = performance.now();
+      let worst = 0;
+      const timer = setInterval(() => {
+        const now = performance.now();
+        worst = Math.max(worst, now - last);
+        last = now;
+      }, 5);
+      const zipped = await zipFiles(files, TIME, pool);
+      clearInterval(timer);
+      assert.deepEqual(
+        unzipSync(zipped)["resources/5.png"],
+        files["resources/5.png"],
+      );
+      // The longest this thread didn't answer, under a quarter of a second.
+      assert.ok(worst < 250, `blocked ${Math.round(worst)} ms`);
+    } finally {
+      await pool.close();
+    }
   });
 });
