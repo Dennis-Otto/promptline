@@ -146,7 +146,7 @@ describe("the passes of a picture", () => {
         hidden: true,
         choke: 0.1,
         thickness: 1,
-        covers: { share: 0.4, key: "123-0a0b0c0d" },
+        covers: { share: 0.4, key: "measured-once" },
       }),
       null,
     );
