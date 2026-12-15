@@ -166,6 +166,23 @@ export async function papercraftSteps(
       ball.strokes[`${say.ball} ${say.mountain}`] === "#e8590c",
     `The ball's paper is ${JSON.stringify({ artboard: shown.artboard, ball })}.`,
   );
+  // The C1 embosses the folds (DQ_PRESS_LINE) and prints the numbers in ink: the
+  // tool of their layers, or none, which is the first tool of the layer's process.
+  const toolOf = (name) => {
+    const layer = shown.layers.find((each) =>
+      each.objects.some((id) => shown.objects[id]?.name === name),
+    );
+    return layer?.c1?.tool ?? (layer ? `${layer.process} first` : "none");
+  };
+  const tools = [
+    toolOf(`${say.ball} ${say.mountain}`),
+    toolOf(`${say.ball} ${say.numbers}`),
+  ];
+  expect(
+    ["emboss-line", "score first"].includes(tools[0]) &&
+      ["print", "engrave-vector first"].includes(tools[1]),
+    `The C1 runs the ball's folds and numbers with ${tools.join(" and ")}.`,
+  );
   // Every object of it on the mat.
   const outside = await page.evaluate(async () => {
     const document = await window.app.document();
