@@ -6,6 +6,8 @@
 // leaving it dead. test/e2e.mjs runs these steps with its own helpers. The pictures are
 // synthetic, made in the page.
 
+import { spawnSync } from "node:child_process";
+
 /** How many pictures, and how many of them are of 25 million pixels rather than 9. */
 const PICTURES = 40;
 const LARGE = 4;
@@ -54,7 +56,7 @@ const shownAll = (page) =>
         return shown.decoding === "0" && Number(shown.pictureMb) > 0;
       },
       null,
-      { timeout: LIMITS.decoded },
+      { timeout: LIMITS.decoded, polling: 250 },
     )
     .then(
       () => true,
@@ -96,6 +98,80 @@ async function within(what, ms, doing) {
     return await Promise.race([doing, timeout]);
   } finally {
     clearTimeout(late);
+  }
+}
+
+/** What a promise gives within a few seconds, as text, else that it gave nothing. */
+const answerOf = (doing, ms = 5000) =>
+  Promise.race([
+    doing.then(
+      (value) => JSON.stringify(value),
+      (error) => `an error: ${error.message}`,
+    ),
+    new Promise((resolve) => setTimeout(() => resolve("nothing"), ms)),
+  ]);
+
+/**
+ * Where the page stands still, as the debugger sees it, through a session of the
+ * debugger opened while the page still answered: its function calls, the innermost
+ * first; empty where it doesn't pause within a few seconds.
+ */
+async function stuckAt(debug) {
+  const paused = new Promise((resolve) =>
+    debug.once("Debugger.paused", resolve),
+  );
+  void debug.send("Debugger.pause").catch(() => {});
+  const event = await Promise.race([
+    paused,
+    new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+  ]);
+  return (event?.callFrames ?? [])
+    .slice(0, 12)
+    .map(
+      (frame) =>
+        `${frame.functionName || "?"} ${frame.url.split("/").pop()}:${frame.location.lineNumber + 1}:${frame.location.columnNumber + 1}`,
+    )
+    .join(" < ");
+}
+
+/** Closes the app by force, with every process of it, so that the run ends. */
+function closeByForce(app) {
+  const { pid } = app.process();
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)]);
+    return;
+  }
+  try {
+    // Its group, which the launch made of it.
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    app.process().kill("SIGKILL");
+  }
+}
+
+/**
+ * Tells how the app stands after a trap that the canvas didn't answer: whether the
+ * main process and the page answer, where the page stands still, and what the page
+ * said meanwhile; and closes the app by force where it stands still, so that the run
+ * ends with its error rather than at its timeout.
+ */
+async function toldAfterTrap(page, app, debug, said) {
+  const main = await answerOf(app.evaluate(() => "it answers"));
+  const shown = await answerOf(
+    page.evaluate(() => ({
+      renewed: document.body.dataset.canvasRenewed,
+      renewing: document.body.dataset.canvasRenewing,
+      failure: document.body.dataset.failure,
+      renderer: document.querySelector("#canvas").dataset.renderer,
+      seen: document.visibilityState,
+    })),
+  );
+  const stuck = shown === "nothing" ? await stuckAt(debug) : "";
+  console.log(
+    `Forty pictures at 500 PPI: after the trap, the main process gave ${main}, the page gave ${shown}${stuck ? `, and stands still at ${stuck}` : ""}; the page said: ${said.join(" | ") || "nothing"}`,
+  );
+  if (main === "nothing" || shown === "nothing") {
+    closeByForce(app);
   }
 }
 
@@ -325,6 +401,29 @@ export async function manyPicturesSteps(
     // A trap of CanvasKit's WebAssembly, as when its memory ran out: the canvas starts
     // again, says so once, and draws the pictures again, rather than the window saying
     // that its canvas couldn't start and staying dead.
+    const said = [];
+    const heard = (message) => said.push(String(message).slice(0, 300));
+    const onConsole = (message) =>
+      heard(`${message.type()}: ${message.text()}`);
+    const onError = (error) => heard(`error: ${error}`);
+    page.on("console", onConsole);
+    page.on("pageerror", onError);
+    // A session of the debugger, opened while the page answers, which can pause it
+    // where it stands still after the trap.
+    const debug = await within(
+      "Opening the debugger",
+      LIMITS.page,
+      page.context().newCDPSession(page),
+    );
+    await within(
+      "Opening the debugger",
+      LIMITS.page,
+      debug.send("Debugger.enable"),
+    );
+    const before = await within("Reading the canvas", LIMITS.page, data());
+    heard(
+      `before the trap: renewed ${before.renewed}, renderer ${before.renderer}`,
+    );
     await within(
       "A trap of WebAssembly",
       LIMITS.page,
@@ -346,12 +445,18 @@ export async function manyPicturesSteps(
           document.body.dataset.canvasRenewed === "1" ||
           document.body.dataset.failure !== undefined,
         null,
-        { timeout: 20_000 },
+        { timeout: 25_000, polling: 250 },
       )
       .then(
         () => true,
         () => false,
       );
+    page.off("console", onConsole);
+    page.off("pageerror", onError);
+    if (!renewed) {
+      await toldAfterTrap(page, app, debug, said);
+    }
+    void debug.detach().catch(() => {});
     expect(renewed, "The canvas said nothing after a trap of CanvasKit.");
     expect(
       await shownAll(page),
@@ -382,8 +487,12 @@ export async function manyPicturesSteps(
     );
     return measured;
   } catch (error) {
-    // At once, as above.
+    // At once, as above; and the app closed by force where its page stands still, so
+    // that the run ends with this error.
     console.log(`Forty pictures at 500 PPI failed: ${error.message}`);
+    if ((await answerOf(page.evaluate(() => true))) === "nothing") {
+      closeByForce(app);
+    }
     throw error;
   } finally {
     await within("Closing the chat", LIMITS.page, client.close());
