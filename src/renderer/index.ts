@@ -67,6 +67,7 @@ import {
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
+import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
 import {
   acknowledgeEdit,
   keysOf as findingKeys,
@@ -609,6 +610,7 @@ import {
   readThickness,
   type SheetDevice,
   scannedText,
+  scanProgressText,
   sheetFields,
   shotText,
   takenSuggestion,
@@ -15459,6 +15461,37 @@ void window.app.laser.status().then((status) => {
   showLiveControls();
 });
 
+/**
+ * A scan that the O1 or the C1 runs shows on the canvas, step by step, whether the
+ * window's button or the chat started it, until it ends.
+ */
+function showScanLook(device: ScanDevice, progress: ScanProgress | null) {
+  let bar = document.querySelector<HTMLElement>("#scan-look");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "scan-look";
+    bar.setAttribute("role", "status");
+    bar.innerHTML = `<span class="ring" aria-hidden="true"></span><span class="title"></span><progress max="1"></progress>`;
+    canvas.parentElement?.append(bar);
+  }
+  bar.hidden = progress === null;
+  if (progress) {
+    (bar.querySelector(".title") as HTMLElement).textContent = scanProgressText(
+      progress,
+      locale,
+      device,
+    );
+    (bar.querySelector("progress") as HTMLProgressElement).value =
+      progress.done / Math.max(1, progress.of);
+  }
+}
+// A scan says each step on the canvas, and in the sheet where it waits for it.
+window.app.onScanProgress((device, progress) => {
+  showScanLook(device, progress);
+  if (progress && laserState?.busy) {
+    showLaser({ message: scanProgressText(progress, locale, device) });
+  }
+});
 // The detail photo says how far it is after each photo, while it runs.
 window.app.onMosaicProgress((done, of) => {
   if (laserState?.busy) {
@@ -15605,6 +15638,34 @@ laserForm.addEventListener("click", (event) => {
       (cut) => cutText(cut, locale, "o1"),
     ).then((cut) => {
       if (cut) {
+        fitArtboard();
+      }
+    });
+  } else if (action === "board-start-scan") {
+    // The O1 scans its board once the user agreed: the view shows all of the board.
+    void laserCall(
+      "laser.startScanning",
+      () => window.app.printer.startScan(),
+      (scanned) =>
+        scanned
+          ? boardScannedText(scanned, locale)
+          : text("laser.scanDeclined"),
+      { device: DEVICE_NAMES.o1 },
+    ).then((scanned) => {
+      if (scanned) {
+        fitArtboard();
+      }
+    });
+  } else if (action === "start-scan") {
+    // The C1 scans its mat once the user agreed: the view shows all of the mat.
+    void laserCall(
+      "laser.startScanning",
+      () => window.app.cutter.startScan(),
+      (scanned) =>
+        scanned ? scannedText(scanned, locale) : text("laser.scanDeclined"),
+      { device: DEVICE_NAMES.c1 },
+    ).then((scanned) => {
+      if (scanned) {
         fitArtboard();
       }
     });

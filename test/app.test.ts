@@ -486,6 +486,11 @@ describe("startApp", () => {
       discover: async () => [],
       pair: async () => status,
       forget: () => {},
+      // A new scan asks in the app's window, and the user here says no.
+      scan: async (confirm: () => Promise<boolean>) => {
+        await confirm();
+        return null;
+      },
       lastScan: async () => ({
         photo: {
           src: "data:image/png;base64,AAAA",
@@ -509,6 +514,12 @@ describe("startApp", () => {
       pair: async () => status,
       forget: () => {},
       board: async () => "o1-small" as const,
+      scanBoard: async (
+        confirm: (board: "o1" | "o1-small") => Promise<boolean>,
+      ) => {
+        await confirm("o1-small");
+        return null;
+      },
       lastScan: () => ({
         photo: {
           src: "data:image/png;base64,AAAA",
@@ -641,6 +652,26 @@ describe("startApp", () => {
       }),
       true,
     );
+    // A scan of the O1's board or the C1's mat asks in the same window, from the window
+    // or from the agent, and the agent's shows its steps in each window.
+    fake.answer(0);
+    assert.equal(
+      await fake.served[0]?.confirmMove?.({ kind: "o1-scan", board: "o1" }),
+      true,
+    );
+    fake.answer(1);
+    const scanEvent = { sender: { send: () => {} } };
+    for (const channel of ["printer-start-scan", "cutter-start-scan"]) {
+      assert.deepEqual(
+        await fake.handlers.get(channel)?.(...([scanEvent] as never[])),
+        { ok: true, value: null },
+      );
+    }
+    fake.sent.length = 0;
+    fake.served[0]?.scanProgress?.("c1", { step: "scan", done: 1, of: 3 });
+    assert.deepEqual(fake.sent, [
+      ["scan-progress", "c1", { step: "scan", done: 1, of: 3 }],
+    ]);
     // Without an X1, the window has no calls of it.
     const bare = fakeElectron(false);
     startApp(bare.electron, paths, "linux", undefined, bare.mcp);

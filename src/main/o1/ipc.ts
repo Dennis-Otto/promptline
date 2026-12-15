@@ -1,10 +1,11 @@
 /**
  * The calls of the window to the user's O1: its status, the O1s in the network, the
- * pairing by its button, the board that lies in it, and the last scan of a board that
- * xTool Studio keeps, which becomes the photo of the bed under the drawing as one step
- * of the history, the artboard that board, with the zone of the material found on it,
- * or with cut lines around what is printed on it. Each call that can fail answers why,
- * as the calls of the X1 do.
+ * pairing by its button, the board that lies in it, a new scan of the board, which the
+ * user agrees to first and whose steps the window hears, and the last scan of a board,
+ * Promptline's own or the one that xTool Studio keeps. A scan becomes the photo of the
+ * bed under the drawing as one step of the history, the artboard that board, with the
+ * zone of the material found on it, or with cut lines around what is printed on it.
+ * Each call that can fail answers why, as the calls of the X1 do.
  */
 import { BOARD_HEIGHTS, BOARD_WIDTH } from "../../shared/camera/board.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
@@ -14,6 +15,7 @@ import {
   scanCutEdit,
   scanLoops,
 } from "../../shared/camera/scan-cut.ts";
+import type { ScanProgress } from "../../shared/device-scan.ts";
 import {
   movedLoops,
   photographedBed,
@@ -37,7 +39,7 @@ import {
   type LaserIpc,
   type Shot,
 } from "../x1/ipc.ts";
-import type { LaserStatus } from "../x1/laser.ts";
+import type { HeadMove, LaserStatus } from "../x1/laser.ts";
 import type { BoardScan, Printer } from "./printer.ts";
 
 /** What the last scan put under the drawing and the material found on it, as the window says it. */
@@ -56,6 +58,8 @@ export interface PrinterCalls {
   pair(o1: FoundLaser): Promise<LaserAnswer<LaserStatus>>;
   forget(): Promise<LaserStatus>;
   board(): Promise<LaserAnswer<BoardScan["board"] | null>>;
+  /** A new scan of the board, or null where the user didn't agree; its steps come by onScanProgress. */
+  startScan(): Promise<LaserAnswer<BoardScanned | null>>;
   scan(): Promise<LaserAnswer<BoardScanned>>;
   cut(): Promise<LaserAnswer<ScanCut>>;
 }
@@ -136,14 +140,43 @@ export function printerHandlers(
   ipcMain: LaserIpc,
   printer: Pick<
     Printer,
-    "status" | "discover" | "pair" | "forget" | "board" | "lastScan" | "picture"
+    | "status"
+    | "discover"
+    | "pair"
+    | "forget"
+    | "board"
+    | "lastScan"
+    | "picture"
+    | "scanBoard"
   >,
   history: History,
   changed: (document: Document) => void,
   // The plate that the window shows, which a new scan lies under.
   shown: () => number = () => 0,
   text: Text = textOf("en"),
+  // Asks the user whether the O1 may scan, in a window of the app's own (0231).
+  confirm: (move: HeadMove) => Promise<boolean> = async () => false,
 ): void {
+  // The scan under the drawing, as one step, and what the window says of it.
+  const put = (scan: BoardScan, label: string): BoardScanned => {
+    changed(
+      history.commit({
+        label,
+        author: { kind: "user" },
+        operations: boardScanOperations(history.document, scan, shown()),
+      }),
+    );
+    const { photo, zone, pieces, board } = scan;
+    return {
+      width: photo.width,
+      height: photo.height,
+      taken: photo.taken,
+      pieces,
+      loops: zone.length,
+      area: Math.round(zoneArea(zone)),
+      board,
+    };
+  };
   ipcMain.handle("printer-status", () => printer.status());
   ipcMain.handle("printer-discover", (_event, addresses) =>
     answered(() => printer.discover(addressesOf(addresses))),
@@ -162,25 +195,17 @@ export function printerHandlers(
   });
   ipcMain.handle("printer-board", () => answered(() => printer.board()));
   ipcMain.handle("printer-scan", () =>
-    answered((): BoardScanned => {
-      const scan = printer.lastScan();
-      changed(
-        history.commit({
-          label: "Fetch the scan of the O1's board",
-          author: { kind: "user" },
-          operations: boardScanOperations(history.document, scan, shown()),
-        }),
-      );
-      const { photo, zone, pieces, board } = scan;
-      return {
-        width: photo.width,
-        height: photo.height,
-        taken: photo.taken,
-        pieces,
-        loops: zone.length,
-        area: Math.round(zoneArea(zone)),
-        board,
-      };
+    answered(() => put(printer.lastScan(), "Fetch the scan of the O1's board")),
+  );
+  // The O1 scans its board once the user agreed; the window hears each step.
+  ipcMain.handle("printer-start-scan", (event) =>
+    answered(async (): Promise<BoardScanned | null> => {
+      const say = (progress: ScanProgress | null) =>
+        event.sender.send("scan-progress", "o1", progress);
+      const scan = await printer
+        .scanBoard((board) => confirm({ kind: "o1-scan", board }), say)
+        .finally(() => say(null));
+      return scan ? put(scan, "Scan the O1's board") : null;
     }),
   );
   // Print on the O1, scan the board in xTool Studio, and one step puts the last scan

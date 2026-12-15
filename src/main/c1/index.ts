@@ -18,6 +18,7 @@ import {
   type UcpLink,
   xtoolHost,
 } from "./cutter.ts";
+import { c1StandInOptions, STAND_IN_C1, StandInC1 } from "./stand-in.ts";
 import { UCP_PORT } from "./ucp.ts";
 
 /** How long a call may take, and a stream such as the pairing, which waits for the button. */
@@ -195,7 +196,11 @@ function store(file: string, sealing: Sealing): CutterStore {
   };
 }
 
-/** The C1 of the user, its record in the folder of the app's data. */
+/**
+ * The C1 of the user, its record in the folder of the app's data; while the end-to-end
+ * test names its words in PROMPTLINE_C1_STAND_IN, a stand-in that is paired already,
+ * whose scans the C1 itself never makes (stand-in.ts).
+ */
 export function c1Cutter(
   userData: string,
   codec: {
@@ -204,8 +209,24 @@ export function c1Cutter(
   },
   sealing: Sealing,
 ): Cutter {
+  const kept = store(path.join(userData, "c1.json"), sealing);
+  const standIn = () => process.env.PROMPTLINE_C1_STAND_IN;
+  let device: { words: string; c1: StandInC1 } | null = null;
+  // One stand-in for its words, so that its scans stay from one link to the next.
+  const standInC1 = (words: string) => {
+    if (device?.words !== words) {
+      device = {
+        words,
+        c1: new StandInC1(codec.jpeg, c1StandInOptions(words)),
+      };
+    }
+    return device.c1;
+  };
   return new Cutter({
-    link: ucpLink,
+    link: (ip, pinned) => {
+      const words = standIn();
+      return words ? standInC1(words).link() : ucpLink(ip, pinned);
+    },
     udp,
     clock: {
       wait: (ms) =>
@@ -213,7 +234,14 @@ export function c1Cutter(
           setTimeout(resolve, ms).unref();
         }),
     },
-    store: store(path.join(userData, "c1.json"), sealing),
+    store: {
+      read: () => (standIn() ? STAND_IN_C1 : kept.read()),
+      write: (record) => {
+        if (!standIn()) {
+          kept.write(record);
+        }
+      },
+    },
     codec,
     now: () => new Date(),
   });

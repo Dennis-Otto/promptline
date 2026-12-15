@@ -1,8 +1,10 @@
 /**
  * The user's O1 Omni Printer: found in the network as the X1 is, paired by its button,
- * and only read, never moved: which board lies in it, and the last scan of a board that
- * xTool Studio keeps, as the photo of the bed under the drawing with the material found
- * on it. Promptline starts no scan and prints nothing; xTool Studio does both.
+ * and read: which board lies in it, and the last scan of a board that xTool Studio
+ * keeps, as the photo of the bed under the drawing with the material found on it. On
+ * the user's click, or where the agent is asked to and the user agrees, Promptline
+ * also scans the board itself, as Studio does (scan.ts): the only thing of the O1 that
+ * it moves. It prints nothing; xTool Studio does that.
  */
 import {
   BOARD_HEIGHTS,
@@ -14,9 +16,24 @@ import {
 } from "../../shared/camera/board.ts";
 import { onBoard } from "../../shared/camera/found.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
+import {
+  BOARD_SCALE,
+  STUDIO_TONE,
+  stitchBoard,
+  toned,
+  toneTable,
+} from "../../shared/camera/stitch.ts";
+import type { ScanProgress } from "../../shared/device-scan.ts";
 import { discover, type FoundLaser, type Udp } from "../x1/discovery.ts";
 import type { Capture, Codec, LaserStatus } from "../x1/laser.ts";
-import { type Clock, LaserError, type X1Link } from "../x1/link.ts";
+import { type Clock, FILE_TYPE, LaserError, type X1Link } from "../x1/link.ts";
+import {
+  boardPlan,
+  CALIBRATION_FILE,
+  freeForScan,
+  scanConfig,
+  scanStrips,
+} from "./scan.ts";
 
 /** The kind that the O1 names itself by in the network. */
 export const O1_CODE = "DT002";
@@ -26,6 +43,15 @@ export const PERIPHERALS = "/v1/project/device/peripheral-status";
 
 /** The boards that the O1 says lie in it, by its number for each; 3 is the board for textiles. */
 const PALLETS: Readonly<Record<number, O1Board>> = { 1: "o1", 2: "o1-small" };
+
+/** The curve by which xTool Studio makes its stitched scans brighter. */
+const TONE = toneTable(STUDIO_TONE);
+
+/** What of the link to the O1 the printer uses, so that a stand-in can take its place. */
+export type PrinterLink = Pick<
+  X1Link,
+  "connect" | "request" | "nextEvent" | "download" | "close"
+>;
 
 /** What the app keeps of the paired O1. */
 export interface PrinterRecord {
@@ -56,7 +82,7 @@ export interface PrinterDeps {
   link(
     ip: string,
     pinned: string | null,
-  ): { link: X1Link; fingerprint(): string | null };
+  ): { link: PrinterLink; fingerprint(): string | null };
   udp(): Udp;
   readonly clock: Clock;
   readonly store: PrinterStore;
@@ -75,6 +101,8 @@ export interface BoardScan extends Capture {
 
 export class Printer {
   #busy = false;
+  /** The last scan that Promptline itself made of the board, while the app runs. */
+  #own: BoardScan | null = null;
 
   private readonly deps: PrinterDeps;
 
@@ -143,17 +171,18 @@ export class Printer {
     this.deps.store.write(null);
   }
 
-  /**
-   * The board that lies in the paired O1, as it says it, or null where it says none
-   * that Promptline knows, such as the board for textiles. Only read: nothing moves.
-   */
-  board(): Promise<O1Board | null> {
+  /** The paired O1's record; a LaserError where none is paired. */
+  #record(): PrinterRecord {
     const record = this.deps.store.read();
     if (!record) {
-      return Promise.reject(
-        new LaserError("pairing", "No O1 is paired with Promptline yet."),
-      );
+      throw new LaserError("pairing", "No O1 is paired with Promptline yet.");
     }
+    return record;
+  }
+
+  /** A link to the paired O1 for some work, by the token of its pairing, closed afterwards. */
+  #linked<T>(work: (link: PrinterLink) => Promise<T>): Promise<T> {
+    const record = this.#record();
     return this.#alone(async () => {
       const { link } = this.deps.link(record.ip, record.fingerprint);
       try {
@@ -161,8 +190,7 @@ export class Printer {
         if (token !== record.token) {
           this.deps.store.write({ ...record, token });
         }
-        const { pallet } = await link.request("GET", PERIPHERALS);
-        return PALLETS[Number(pallet)] ?? null;
+        return await work(link);
       } finally {
         link.close();
       }
@@ -170,12 +198,116 @@ export class Printer {
   }
 
   /**
-   * The last scan of a board that xTool Studio keeps, cut to the board and laid on it
-   * in mm from its corner, with the material found on it: no new scan, and nothing
-   * moves. The O1 itself has no part in it, so that it needn't be paired.
+   * The board that lies in the paired O1, as it says it, or null where it says none
+   * that Promptline knows, such as the board for textiles. Only read: nothing moves.
+   */
+  async board(): Promise<O1Board | null> {
+    return this.#linked(async (link) => {
+      const { pallet } = await link.request("GET", PERIPHERALS);
+      return PALLETS[Number(pallet)] ?? null;
+    });
+  }
+
+  /**
+   * Scans the board that lies in the paired O1, as xTool Studio does, and gives it as
+   * the last scan does: cut to the board, laid on it in mm from its corner, with the
+   * material found on it. First the O1 is asked, which moves nothing: whether its lid
+   * is closed, which board lies in it, whether it does something else, and how its
+   * scanner is calibrated; then `confirm` asks the user with the board, and only on a
+   * yes does the head move. Null where the user said no. Each step of the scan says
+   * itself to `progress`. The scan is kept as the last one, newer than Studio's.
+   */
+  async scanBoard(
+    confirm: (board: O1Board) => Promise<boolean>,
+    progress: (progress: ScanProgress) => void = () => {},
+  ): Promise<BoardScan | null> {
+    return this.#linked(async (link) => {
+      progress({ step: "check", done: 0, of: 1 });
+      const said = await link.request("GET", PERIPHERALS);
+      if (said.lid === true) {
+        throw new LaserError(
+          "lid-open",
+          "The lid of the O1 is open: close it first.",
+        );
+      }
+      const board = PALLETS[Number(said.pallet)];
+      if (!board) {
+        throw new LaserError(
+          "wrong-board",
+          "No board lies in the O1 that it scans: put in its large or its small board.",
+        );
+      }
+      await freeForScan(link);
+      const file = await link.download(FILE_TYPE.config, CALIBRATION_FILE);
+      let calibration: unknown = null;
+      try {
+        calibration = JSON.parse(new TextDecoder().decode(file));
+      } catch {
+        // A calibration that isn't JSON plans no scan, as below.
+      }
+      const plan = boardPlan(calibration, board);
+      const config = await scanConfig(link);
+      if (!(await confirm(board))) {
+        return null;
+      }
+      const strips = (await scanStrips(link, plan, config, progress)).map(
+        (bytes) => this.deps.codec.decode(bytes),
+      );
+      const size = { width: BOARD_WIDTH, height: BOARD_HEIGHTS[board] };
+      const image = strips.every((strip) => strip !== null)
+        ? stitchBoard(strips as Rgba[], plan.geometry, size)
+        : null;
+      if (!image) {
+        throw new LaserError(
+          "transfer",
+          "The strips of the O1's scan are no pictures that Promptline stitches.",
+        );
+      }
+      const scan = this.#onBoard(
+        toned(image, TONE),
+        BOARD_SCALE,
+        board,
+        new Date(this.deps.clock.now()),
+      );
+      this.#own = scan;
+      return scan;
+    });
+  }
+
+  /** A scan cut to a board, with the material found on it, as the photo of the bed. */
+  #onBoard(image: Rgba, scale: number, board: O1Board, taken: Date): BoardScan {
+    const { zone, pieces, outlines } = onBoard(image, scale);
+    const jpeg = this.deps.codec.jpeg(image);
+    return {
+      photo: {
+        src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
+        x: 0,
+        y: 0,
+        width: BOARD_WIDTH,
+        height: BOARD_HEIGHTS[board],
+        taken: taken.toISOString(),
+        camera: "board",
+        thickness: 0,
+      },
+      zone,
+      pieces,
+      outlines,
+      board,
+    };
+  }
+
+  /**
+   * The last scan of the board: Promptline's own where it is newer than the last that
+   * xTool Studio keeps, else Studio's, cut to the board and laid on it in mm from its
+   * corner, with the material found on it: no new scan, and nothing moves. For
+   * Studio's, the O1 itself has no part in it, so that it needn't be paired.
    */
   lastScan(): BoardScan {
     const scan = this.deps.studioScan(this.deps.store.read()?.serial ?? null);
+    const own = this.#own;
+    if (own && !(scan && scan.taken.getTime() > Date.parse(own.photo.taken))) {
+      return own;
+    }
     if (!scan) {
       throw new LaserError(
         "no-scan",
@@ -191,25 +323,7 @@ export class Printer {
       );
     }
     // The large board's scan is more than three times as long as the small one's.
-    const board = boardOf(raw);
-    const { zone, pieces, outlines } = onBoard(image, boardScale(raw));
-    const jpeg = this.deps.codec.jpeg(image);
-    return {
-      photo: {
-        src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
-        x: 0,
-        y: 0,
-        width: BOARD_WIDTH,
-        height: BOARD_HEIGHTS[board],
-        taken: scan.taken.toISOString(),
-        camera: "board",
-        thickness: 0,
-      },
-      zone,
-      pieces,
-      outlines,
-      board,
-    };
+    return this.#onBoard(image, boardScale(raw), boardOf(raw), scan.taken);
   }
 
   /** The pixels of a picture that a data URL of base64 holds, such as the scan under the drawing. */

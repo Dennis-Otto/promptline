@@ -1,8 +1,9 @@
 /**
  * The user's C1, as Promptline uses it: found in the network by mDNS or at its address,
  * paired once by its button, then asked for its last scan, which comes back made
- * straight onto the mat in mm by the calibration that the C1 keeps. Promptline starts
- * no scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool
+ * straight onto the mat in mm by the calibration that the C1 keeps. A new scan pulls
+ * the loaded mat through the C1: Promptline starts one on the user's click, or where
+ * the agent is asked to and the user agrees, else the user scans at the C1 or in xTool
  * Studio. The material on the scan is found as on a photo of the X1, once the bare mat
  * is left out by its colour beside its grid. Its certificate is of Let's Encrypt for the name of the C1 itself, which the
  * pairing pins. The token of the pairing is kept sealed where the store keeps it. Jobs
@@ -21,11 +22,17 @@ import {
   matScan,
   withoutMat,
 } from "../../shared/camera/scan.ts";
+import type { ScanProgress } from "../../shared/device-scan.ts";
 import type { FoundLaser, Udp } from "../x1/discovery.ts";
 import type { Capture, LaserStatus } from "../x1/laser.ts";
 import { type Clock, LaserError } from "../x1/link.ts";
 import { C1_CODE, findC1s } from "./mdns.ts";
-import { UcpClient, type UcpSession, type UcpTransport } from "./ucp.ts";
+import {
+  type C1Scan,
+  UcpClient,
+  type UcpSession,
+  type UcpTransport,
+} from "./ucp.ts";
 
 /** The domain under which xTool names each of its devices in its certificate. */
 export const XTOOL_DOMAIN = "xtooldevice.com";
@@ -87,6 +94,27 @@ export interface CutterDeps {
 
 /** The last scan of the C1 on the mat, with the material found on it and its zone. */
 export type MatScan = Capture;
+
+/** How often Promptline asks whether the C1's new scan is there, in ms. */
+export const SCAN_POLL = 1500;
+/** How long a new scan may take, in ms, before Promptline gives up waiting for it. */
+export const SCAN_LIMIT = 180_000;
+/**
+ * The modes, and what the C1 does in them, in which it does something else and starts
+ * no scan, as xTool Studio's button of the scan holds back for them.
+ */
+const BUSY_MODES = new Set(["running", "busy", "initializing"]);
+const BUSY_SUB_MODES = new Set([
+  "scanning",
+  "processing",
+  "calibrating",
+  "feeding",
+  "homing",
+  "retracting",
+  "recovering",
+]);
+/** A mode as xTool Studio compares them: small letters, and _ for -. */
+const modeOf = (mode: string) => mode.toLowerCase().replace(/-/g, "_");
 
 export class Cutter {
   #busy = false;
@@ -250,60 +278,134 @@ export class Cutter {
       this.#session(async (client, session) => {
         const device = await client.device(session);
         const scan = await client.lastScan(session, device.id);
-        const calibration = await client.calibration(session, device.id);
-        const affine = c1Affine(calibration);
-        if (!affine) {
-          throw new LaserError(
-            "transfer",
-            "The C1 keeps no calibration of its scanner: calibrate it in xTool Studio first.",
-          );
-        }
-        const raw = this.deps.codec.decode(scan.bytes);
-        if (!raw) {
-          throw new LaserError(
-            "transfer",
-            "The scan of the C1 is no picture that Promptline reads.",
-          );
-        }
-        // The calibration maps mm to the pixels of a scan at 600 dpi; the C1 keeps its
-        // last scan at 300 dpi, 3888 pixels across, unless it says otherwise.
-        const dpi = scan.dpi ?? (raw.width > 6000 ? 600 : 300);
-        const size = { width: C1_MAT.width, height: matLength(raw, dpi) };
-        const image = matScan(
-          raw,
-          affine,
-          dpi / CALIBRATED_DPI,
-          matOrigin(calibration),
-          size,
-          MAT_SCALE,
-        );
-        // The bare mat is no material; where the grid shows nowhere, a sheet covers it.
-        const colour = matColour(image, MAT_SCALE);
-        // A scan shows no frame of a bed, and nothing holds the sheets down on the mat.
-        const { zone, pieces, outlines } = onBed(
-          colour ? withoutMat(image, colour) : image,
-          MAT_SCALE,
-          [0, 0],
-          undefined,
-          { bed: false },
-        );
-        const jpeg = this.deps.codec.jpeg(image);
-        return {
-          photo: {
-            src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
-            x: 0,
-            y: 0,
-            width: size.width,
-            height: size.height,
-            taken: this.deps.now().toISOString(),
-            camera: "scan",
-            thickness: 0,
-          },
-          zone,
-          pieces,
-          outlines,
-        };
+        return this.#onMat(client, session, device.id, scan);
       }),
     );
+  }
+
+  /**
+   * A new scan of the mat loaded in the C1, as xTool Studio's button of the scan starts
+   * one, made straight onto the mat as the last scan is. First the C1 is asked, which
+   * moves nothing: whether a mat is loaded and whether it does something else; then
+   * `confirm` asks the user, and only on a yes does the C1 pull the mat through. It
+   * runs the scan by itself; Promptline asks until it keeps a scan of another id, for
+   * three minutes at most. Null where the user said no. Each step says itself to
+   * `progress`.
+   */
+  scan(
+    confirm: () => Promise<boolean>,
+    progress: (progress: ScanProgress) => void = () => {},
+  ): Promise<MatScan | null> {
+    return this.#alone(() =>
+      this.#session(async (client, session) => {
+        progress({ step: "check", done: 0, of: 3 });
+        const device = await client.device(session);
+        const status = await client.status(session, device.id);
+        if (status.loaded === false || status.subMode === "unloaded") {
+          throw new LaserError(
+            "no-material",
+            "No mat is loaded in the C1: load the mat with the material first.",
+          );
+        }
+        if (
+          BUSY_MODES.has(modeOf(status.mode)) ||
+          BUSY_SUB_MODES.has(modeOf(status.subMode))
+        ) {
+          throw new LaserError(
+            "busy",
+            `The C1 is busy: ${[status.mode, status.subMode].filter(Boolean).join(", ")}.`,
+          );
+        }
+        const before = await client
+          .result(session, device.id)
+          .then((result) => result.ref);
+        if (!(await confirm())) {
+          return null;
+        }
+        progress({ step: "scan", done: 1, of: 3 });
+        await client.startScan(session, device.id);
+        for (let waited = 0; waited < SCAN_LIMIT; waited += SCAN_POLL) {
+          await this.deps.clock.wait(SCAN_POLL);
+          const result = await client.result(session, device.id);
+          if (result.ref && result.ref !== before) {
+            if (result.failed) {
+              throw new LaserError(
+                "scan-failed",
+                "The C1's scan failed or was cancelled.",
+              );
+            }
+            progress({ step: "fetch", done: 2, of: 3 });
+            const scan = await client.scan(session, result.ref, result.answer);
+            return this.#onMat(client, session, device.id, scan);
+          }
+        }
+        throw new LaserError(
+          "timeout",
+          "The C1 finished no scan within three minutes.",
+        );
+      }),
+    );
+  }
+
+  /** A scan of the C1 made straight onto the mat by its calibration, with the material found on it. */
+  async #onMat(
+    client: UcpClient,
+    session: UcpSession,
+    device: string,
+    scan: C1Scan,
+  ): Promise<MatScan> {
+    const calibration = await client.calibration(session, device);
+    const affine = c1Affine(calibration);
+    if (!affine) {
+      throw new LaserError(
+        "transfer",
+        "The C1 keeps no calibration of its scanner: calibrate it in xTool Studio first.",
+      );
+    }
+    const raw = this.deps.codec.decode(scan.bytes);
+    if (!raw) {
+      throw new LaserError(
+        "transfer",
+        "The scan of the C1 is no picture that Promptline reads.",
+      );
+    }
+    // The calibration maps mm to the pixels of a scan at 600 dpi; the C1 keeps its
+    // last scan at 300 dpi, 3888 pixels across, unless it says otherwise.
+    const dpi = scan.dpi ?? (raw.width > 6000 ? 600 : 300);
+    const size = { width: C1_MAT.width, height: matLength(raw, dpi) };
+    const image = matScan(
+      raw,
+      affine,
+      dpi / CALIBRATED_DPI,
+      matOrigin(calibration),
+      size,
+      MAT_SCALE,
+    );
+    // The bare mat is no material; where the grid shows nowhere, a sheet covers it.
+    const colour = matColour(image, MAT_SCALE);
+    // A scan shows no frame of a bed, and nothing holds the sheets down on the mat.
+    const { zone, pieces, outlines } = onBed(
+      colour ? withoutMat(image, colour) : image,
+      MAT_SCALE,
+      [0, 0],
+      undefined,
+      { bed: false },
+    );
+    const jpeg = this.deps.codec.jpeg(image);
+    return {
+      photo: {
+        src: `data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`,
+        x: 0,
+        y: 0,
+        width: size.width,
+        height: size.height,
+        taken: this.deps.now().toISOString(),
+        camera: "scan",
+        thickness: 0,
+      },
+      zone,
+      pieces,
+      outlines,
+    };
   }
 }

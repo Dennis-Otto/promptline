@@ -16,6 +16,7 @@
  * Studio.
  */
 
+import type { O1Board } from "../../shared/camera/board.ts";
 import { CROSSES, crossNear, fitted } from "../../shared/camera/cross.ts";
 import { type FoundPiece, onBed } from "../../shared/camera/found.ts";
 import {
@@ -424,7 +425,11 @@ export type HeadMove =
       readonly kind: "mosaic";
       readonly stops: number;
       readonly seconds: number;
-    };
+    }
+  /** A scan of the board that lies in the O1, which its head runs over. */
+  | { readonly kind: "o1-scan"; readonly board: O1Board }
+  /** A scan of the mat loaded in the C1, which it pulls through its scanner. */
+  | { readonly kind: "c1-scan" };
 
 /**
  * What became of a detail photo: taken, from how many photos; not, where the user

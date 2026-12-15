@@ -1148,6 +1148,7 @@ body.thinking .working {
   .tool:not([data-ok]) .state,
   #nest-look .ring,
   #depth-look .ring,
+  #scan-look .ring,
   .thought[data-live] summary {
     animation: none;
   }
@@ -3871,8 +3872,10 @@ body.resizing-sidebar {
 
 /* How a depth map comes along, in the place and the look of the bar of a nesting: the
    download of the model with a bar, then the map with the button that makes it the
-   other way. The bar takes clicks only on its buttons. */
-#depth-look {
+   other way. The bar takes clicks only on its buttons. A scan of the O1 or the C1
+   shows its steps in the same look, a little lower. */
+#depth-look,
+#scan-look {
   position: absolute;
   top: 36px;
   left: 50%;
@@ -3892,12 +3895,18 @@ body.resizing-sidebar {
   pointer-events: none;
 }
 
+#scan-look {
+  top: 72px;
+}
+
 #depth-look[hidden],
-#depth-look [hidden] {
+#depth-look [hidden],
+#scan-look[hidden] {
   display: none;
 }
 
-#depth-look .ring {
+#depth-look .ring,
+#scan-look .ring {
   flex: none;
   width: 10px;
   height: 10px;
@@ -3918,7 +3927,8 @@ body.resizing-sidebar {
   display: none;
 }
 
-#depth-look progress {
+#depth-look progress,
+#scan-look progress {
   flex: none;
   width: 96px;
   height: 4px;
@@ -3929,11 +3939,13 @@ body.resizing-sidebar {
   overflow: hidden;
 }
 
-#depth-look progress::-webkit-progress-bar {
+#depth-look progress::-webkit-progress-bar,
+#scan-look progress::-webkit-progress-bar {
   background: transparent;
 }
 
-#depth-look progress::-webkit-progress-value {
+#depth-look progress::-webkit-progress-value,
+#scan-look progress::-webkit-progress-value {
   border-radius: 2px;
   background: white;
 }

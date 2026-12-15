@@ -102,6 +102,8 @@ export interface McpOptions {
   readonly solidcraft?: Workspace["solidcraft"];
   /** Whether the user lets the X1 move its head for a tool, asked in a message box. */
   readonly confirmMove?: Workspace["confirmMove"];
+  /** Shows the windows each step of a scan that the agent started on the O1 or the C1. */
+  readonly scanProgress?: Workspace["scanProgress"];
   /** The live video of the X1 on the canvas of the window, for live_view. */
   readonly liveView?: Workspace["liveView"];
   readonly cutter?: Workspace["cutter"];
@@ -342,6 +344,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       laser: options.laser,
       solidcraft: options.solidcraft,
       confirmMove: options.confirmMove,
+      scanProgress: options.scanProgress,
       liveView: options.liveView,
       cutter: options.cutter,
       printer: options.printer,

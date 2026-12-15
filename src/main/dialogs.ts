@@ -26,6 +26,52 @@ export type Alert = (
 ) => Promise<number | null>;
 
 /**
+ * The question before a device moves, in the language of the moment: the red dot's
+ * measurement, a detail photo with its stops and minutes, or a scan of the O1's board
+ * or of the C1's mat, with what it does and how long it takes.
+ */
+export function moveQuestion(
+  move: HeadMove,
+  text: Text,
+): { message: string; detail: string; buttons: string[] } {
+  const cancel = text("file.cancel");
+  switch (move.kind) {
+    case "measure":
+      return {
+        message: text("laser.measureAsk"),
+        detail: text("laser.measureDetail"),
+        buttons: [text("laser.measureGo"), cancel],
+      };
+    case "mosaic":
+      return {
+        message: text("laser.mosaicAsk"),
+        detail: text("laser.mosaicDetail", {
+          stops: move.stops,
+          minutes: Math.max(1, Math.round(move.seconds / 60)),
+        }),
+        buttons: [text("laser.mosaicGo"), cancel],
+      };
+    case "o1-scan":
+      return {
+        message: text("laser.o1StartAsk"),
+        detail: text("laser.o1StartDetail", {
+          board: text(
+            move.board === "o1" ? "laser.boardLarge" : "laser.boardSmall",
+          ),
+          minutes: move.board === "o1" ? 2 : 1,
+        }),
+        buttons: [text("laser.startScanGo"), cancel],
+      };
+    default:
+      return {
+        message: text("laser.c1StartAsk"),
+        detail: text("laser.c1StartDetail"),
+        buttons: [text("laser.startScanGo"), cancel],
+      };
+  }
+}
+
+/**
  * Alerts as sheets of the page: the window gets the alert on the channel "alert",
  * and its page answers on "alert-answer" with the number of the alert and of its
  * button. A window that closes or whose page is gone answers null, so that the
@@ -123,20 +169,7 @@ export function electronDialogs(
     measure: async (move = { kind: "measure" }) =>
       (await outside({
         kind: "warning",
-        ...(move.kind === "measure"
-          ? {
-              message: text("laser.measureAsk"),
-              detail: text("laser.measureDetail"),
-              buttons: [text("laser.measureGo"), text("file.cancel")],
-            }
-          : {
-              message: text("laser.mosaicAsk"),
-              detail: text("laser.mosaicDetail", {
-                stops: move.stops,
-                minutes: Math.max(1, Math.round(move.seconds / 60)),
-              }),
-              buttons: [text("laser.mosaicGo"), text("file.cancel")],
-            }),
+        ...moveQuestion(move, text),
         defaultId: 0,
         cancelId: 1,
       })) === 0,

@@ -422,6 +422,8 @@ contextBridge.exposeInMainWorld("app", {
         pair: (c1: unknown): Promise<unknown> =>
             ipcRenderer.invoke("cutter-pair", c1),
         forget: (): Promise<unknown> => ipcRenderer.invoke("cutter-forget"),
+        startScan: (): Promise<unknown> =>
+            ipcRenderer.invoke("cutter-start-scan"),
         scan: (): Promise<unknown> => ipcRenderer.invoke("cutter-scan"),
         free: (): Promise<unknown> => ipcRenderer.invoke("cutter-free"),
         cut: (): Promise<unknown> => ipcRenderer.invoke("cutter-cut"),
@@ -429,8 +431,8 @@ contextBridge.exposeInMainWorld("app", {
     onCutterButton: (listener: () => void): void => {
         ipcRenderer.on("cutter-button", () => listener());
     },
-    // The user's O1: found, paired by its button, the board in it, and the last scan
-    // of its board that xTool Studio keeps. Nothing of it moves or prints.
+    // The user's O1: found, paired by its button, the board in it, a new scan of its
+    // board, which the user agrees to first, and its last scan. Nothing prints.
     printer: {
         status: (): Promise<unknown> => ipcRenderer.invoke("printer-status"),
         discover: (addresses: readonly string[]): Promise<unknown> =>
@@ -439,11 +441,21 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("printer-pair", o1),
         forget: (): Promise<unknown> => ipcRenderer.invoke("printer-forget"),
         board: (): Promise<unknown> => ipcRenderer.invoke("printer-board"),
+        startScan: (): Promise<unknown> =>
+            ipcRenderer.invoke("printer-start-scan"),
         scan: (): Promise<unknown> => ipcRenderer.invoke("printer-scan"),
         cut: (): Promise<unknown> => ipcRenderer.invoke("printer-cut"),
     },
     onPrinterButton: (listener: () => void): void => {
         ipcRenderer.on("printer-button", () => listener());
+    },
+    // Each step of a scan that the O1 or the C1 runs, for the window or the chat.
+    onScanProgress: (
+        listener: (device: unknown, progress: unknown) => void,
+    ): void => {
+        ipcRenderer.on("scan-progress", (_event, device, progress) =>
+            listener(device, progress),
+        );
     },
 });
 

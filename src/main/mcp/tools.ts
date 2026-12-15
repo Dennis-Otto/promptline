@@ -18,6 +18,7 @@ import {
   guideRefusals,
   partsPicture,
 } from "../../shared/assembly-guide.ts";
+import type { O1Board } from "../../shared/camera/board.ts";
 import { testCrossEdit } from "../../shared/camera/cross.ts";
 import { foundAgain } from "../../shared/camera/found.ts";
 import { scanFreeZone } from "../../shared/camera/free.ts";
@@ -30,6 +31,7 @@ import {
   scanCutEdit,
   scanLoops,
 } from "../../shared/camera/scan-cut.ts";
+import type { ScanDevice, ScanProgress } from "../../shared/device-scan.ts";
 import {
   acknowledgeEdit,
   restoreEdit,
@@ -951,9 +953,13 @@ export interface Workspace {
    * head never moves.
    */
   readonly confirmMove?: ((move: HeadMove) => Promise<boolean>) | undefined;
+  /** Shows the windows each step of a scan that the agent started on the O1 or the C1. */
+  readonly scanProgress?:
+    | ((device: ScanDevice, progress: ScanProgress | null) => void)
+    | undefined;
   /** The user's C1, for the scans of its mat; without it, the client fetches none. */
   readonly cutter?: BedCutter | undefined;
-  /** The user's O1, for xTool Studio's scans of its board; without it, the client fetches none. */
+  /** The user's O1, for the scans of its board; without it, the client fetches none. */
   readonly printer?: BedPrinter | undefined;
   /**
    * The pictures that are made in the background, so that generate_pictures answers
@@ -2237,6 +2243,11 @@ export interface BedLaser {
 export interface BedCutter {
   status(): LaserStatus;
   lastScan(): Promise<MatScan>;
+  /** A new scan of the mat once `confirm` agreed, else null; its steps go to `progress`. */
+  scan(
+    confirm: () => Promise<boolean>,
+    progress: (progress: ScanProgress) => void,
+  ): Promise<MatScan | null>;
   /** The pixels of a picture that a data URL holds, such as the scan under the drawing. */
   picture(src: string): Rgba | null;
 }
@@ -2245,6 +2256,11 @@ export interface BedCutter {
 export interface BedPrinter {
   status(): LaserStatus;
   lastScan(): BoardScan;
+  /** A new scan of the board once `confirm` agreed for it, else null; its steps go to `progress`. */
+  scanBoard(
+    confirm: (board: O1Board) => Promise<boolean>,
+    progress: (progress: ScanProgress) => void,
+  ): Promise<BoardScan | null>;
 }
 
 /** The longer side of a picture of the chat as the agent sees it, in pixels: enough to tell drafts apart, few tokens. */
@@ -8732,10 +8748,17 @@ export const TOOLS: readonly Tool[] = [
     name: "fetch_c1_scan",
     title: "Fetch the scan of the C1",
     description:
-      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. Starts no new scan, as a scan pulls the mat through the C1: the user scans at the C1 or in xTool Studio first. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. For the rest of a sheet used before, set_material_zone with scan then finds what of it is still free. The user pairs the C1 in the window first.",
-    input: {},
+      "Fetches the last scan that the user's xTool C1 keeps of its mat, made straight onto the artboard in mm by the calibration of the C1, and puts it under the drawing as one step, so that designs can be placed on the material that lies on the mat. With start, the C1 first scans the mat loaded in it, as the window's Start scan does: it pulls the mat through its scanner, so start only where the user asked for a new scan; a window of Promptline asks the user first, and the C1 must be idle with a mat loaded. Without start, the last scan, made at the C1, in xTool Studio or by start. Finds the material on the mat and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone, or that the user didn't let the C1 scan. Material of the mat's own colour isn't found: then ask the user where it lies and set it with set_material_zone. For the rest of a sheet used before, set_material_zone with scan then finds what of it is still free. The user pairs the C1 in the window first.",
+    input: {
+      start: z
+        .boolean()
+        .optional()
+        .describe(
+          "Scan the loaded mat anew first, only where the user asked for a new scan",
+        ),
+    },
     readOnly: false,
-    run: async (workspace) => {
+    run: async (workspace, { start }) => {
       if (!workspace.cutter) {
         throw new DocumentError(
           "This takes the window of Promptline, which links to the C1.",
@@ -8746,25 +8769,45 @@ export const TOOLS: readonly Tool[] = [
           "No C1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
         );
       }
-      const { photo, zone, pieces, outlines } =
-        await workspace.cutter.lastScan();
-      step(workspace, "Fetch the scan of the C1", [
-        {
-          type: "set-bed",
-          bed: photographedBed(
-            workspace.history.document.bed,
-            photo,
-            zone,
-            undefined,
-            outlines,
-            shownPlate(workspace),
-          ),
-        },
-      ]);
+      const { cutter } = workspace;
+      const scan = start
+        ? await cutter
+            .scan(
+              () =>
+                workspace.confirmMove?.({ kind: "c1-scan" }) ??
+                Promise.resolve(false),
+              (progress) => workspace.scanProgress?.("c1", progress),
+            )
+            .finally(() => workspace.scanProgress?.("c1", null))
+        : await cutter.lastScan();
+      if (!scan) {
+        return {
+          scanned: false,
+          why: "The user didn't let the C1 scan: the scan under the drawing stays as it was.",
+        };
+      }
+      const { photo, zone, pieces, outlines } = scan;
+      step(
+        workspace,
+        start ? "Scan the mat of the C1" : "Fetch the scan of the C1",
+        [
+          {
+            type: "set-bed",
+            bed: photographedBed(
+              workspace.history.document.bed,
+              photo,
+              zone,
+              undefined,
+              outlines,
+              shownPlate(workspace),
+            ),
+          },
+        ],
+      );
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The mat of the C1, ${photo.width} × ${photo.height} mm from 0, 0, scanned before ${photo.taken}. ${
+        text: `The mat of the C1, ${photo.width} × ${photo.height} mm from 0, 0, ${start ? "scanned just now" : "scanned before"} ${photo.taken}. ${
           pieces.length === 0
             ? "No material found: the mat is bare, or the material has its colour; ask the user where it lies."
             : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
@@ -8776,19 +8819,47 @@ export const TOOLS: readonly Tool[] = [
     name: "fetch_o1_scan",
     title: "Fetch the scan of the O1's board",
     description:
-      "Fetches the last scan of the board of the user's xTool O1 that xTool Studio keeps, the board seen from above, and puts it under the drawing as one step, the artboard the board that it is of (o1 the large one, o1-small the small one), so that prints can be placed on the material that lies on it. Starts no scan and moves nothing: the user scans the board in xTool Studio first, where they start the print too. Finds the material on the board and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone. Material of the board's own grey isn't found: then ask the user where it lies and set it with set_material_zone.",
-    input: {},
+      "Fetches the last scan of the board of the user's xTool O1, the board seen from above, and puts it under the drawing as one step, the artboard the board that it is of (o1 the large one, o1-small the small one), so that prints can be placed on the material that lies on it. With start, the O1 first scans the board that lies in it, as the window's Start scan does: it goes home, measures how high the board stands and runs its scanner over it, 1 to 2 minutes, so start only where the user asked for a new scan; a window of Promptline asks the user first, and the O1 must be paired, idle, its lid closed, with its large or small board in it. Without start, the newest of the scans that xTool Studio keeps and the scans that start made; nothing moves. Nothing is ever printed: the user prints in xTool Studio. Finds the material on the board and the zone where objects belong, 3 mm clear of its edges, which nest_objects then fills. Returns the scan, the pieces of material found (box in mm, area in mm², grey from 0 dark to 255 light, holes) and the zone, or that the user didn't let the O1 scan. Material of the board's own grey isn't found: then ask the user where it lies and set it with set_material_zone.",
+    input: {
+      start: z
+        .boolean()
+        .optional()
+        .describe(
+          "Scan the board in the O1 anew first, only where the user asked for a new scan",
+        ),
+    },
     readOnly: false,
-    run: (workspace) => {
+    run: async (workspace, { start }) => {
       if (!workspace.printer) {
         throw new DocumentError(
           "This takes the window of Promptline, which reads xTool Studio's scans of the O1.",
         );
       }
-      const scan = workspace.printer.lastScan();
+      const { printer } = workspace;
+      if (start && !printer.status().paired) {
+        throw new DocumentError(
+          "No O1 is paired yet: the user pairs it in the window, by the button xTool of the toolbar.",
+        );
+      }
+      const scan = start
+        ? await printer
+            .scanBoard(
+              (board) =>
+                workspace.confirmMove?.({ kind: "o1-scan", board }) ??
+                Promise.resolve(false),
+              (progress) => workspace.scanProgress?.("o1", progress),
+            )
+            .finally(() => workspace.scanProgress?.("o1", null))
+        : printer.lastScan();
+      if (!scan) {
+        return {
+          scanned: false,
+          why: "The user didn't let the O1 scan its board: the scan under the drawing stays as it was.",
+        };
+      }
       step(
         workspace,
-        "Fetch the scan of the O1's board",
+        start ? "Scan the O1's board" : "Fetch the scan of the O1's board",
         boardScanOperations(
           workspace.history.document,
           scan,
@@ -8799,7 +8870,7 @@ export const TOOLS: readonly Tool[] = [
       return {
         image: dataBytes(photo.src),
         type: "image/jpeg",
-        text: `The ${board === "o1" ? "large" : "small"} board of the O1 (machine ${board}), ${photo.width} × ${photo.height} mm from 0, 0, scanned in xTool Studio at ${photo.taken}. ${
+        text: `The ${board === "o1" ? "large" : "small"} board of the O1 (machine ${board}), ${photo.width} × ${photo.height} mm from 0, 0, scanned at ${photo.taken}. ${
           pieces.length === 0
             ? "No material found: the board is bare, or the material has its grey; ask the user where it lies."
             : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
@@ -9007,7 +9078,7 @@ export const TOOLS: readonly Tool[] = [
     name: "cut_scan",
     title: "Cut around the print on a scan or photo",
     description:
-      "Cuts out what is printed in one step: finds what is printed on the material, clearly darker or more colourful than it, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. from says on what: c1 fetches the last scan of the user's xTool C1 and puts it under the drawing; o1 fetches the last scan of the O1's board that xTool Studio keeps and puts it under the drawing, the artboard that board, as fetch_o1_scan does; photo takes the photo or scan already under the drawing, such as the photo of the X1's bed by capture_bed or a detail photo by capture_detail_photo, which the camera's calibration lays in mm on the bed. Unless given: photo where a photo of the X1 lies under the drawing, o1 where the drawing is the O1's board or a scan of it lies under it, else c1. fetch false is from photo. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut; on a photo of the X1, print at the edge of the material is cut around too, while a hole that shows the honeycomb, a holder lighter than the material and a clamp that reaches over its edge are no print. The photo can't tell white print from a white magnet, nor black print from a burn of an earlier job: light true cuts around print lighter than the material too, magnets on it as well, so the user takes them off first; burns true leaves black and brown marks darker than a light material uncut, black print as well. Ask the user which where the material may have either. The scan or photo lies in mm where it was taken, so the lines lie on the print while the material stays there. Starts no new scan or photo: the user scans at the C1 or in xTool Studio first, and the agent takes the photo of the X1 first. The O1 cuts nothing: a laser or the C1 cuts the lines. Returns the group and the ids of the lines.",
+      "Cuts out what is printed in one step: finds what is printed on the material, clearly darker or more colourful than it, and draws a cut line around each shape at a margin (1.5 mm unless given) on the first layer that cuts, as a group. from says on what: c1 fetches the last scan of the user's xTool C1 and puts it under the drawing; o1 fetches the last scan of the O1's board, the newest of xTool Studio's and those that fetch_o1_scan with start made, and puts it under the drawing, the artboard that board, as fetch_o1_scan does; photo takes the photo or scan already under the drawing, such as the photo of the X1's bed by capture_bed or a detail photo by capture_detail_photo, which the camera's calibration lays in mm on the bed. Unless given: photo where a photo of the X1 lies under the drawing, o1 where the drawing is the O1's board or a scan of it lies under it, else c1. fetch false is from photo. Specks under 4 mm² are left out, shapes closer than twice the margin share one line, and holes inside a shape stay uncut; on a photo of the X1, print at the edge of the material is cut around too, while a hole that shows the honeycomb, a holder lighter than the material and a clamp that reaches over its edge are no print. The photo can't tell white print from a white magnet, nor black print from a burn of an earlier job: light true cuts around print lighter than the material too, magnets on it as well, so the user takes them off first; burns true leaves black and brown marks darker than a light material uncut, black print as well. Ask the user which where the material may have either. The scan or photo lies in mm where it was taken, so the lines lie on the print while the material stays there. Starts no new scan or photo: where the user asks for a new scan, fetch_c1_scan or fetch_o1_scan with start scans first, else the user scans at the C1 or in xTool Studio; the agent takes the photo of the X1 first. The O1 cuts nothing: a laser or the C1 cuts the lines. Returns the group and the ids of the lines.",
     input: {
       margin: z
         .number()
@@ -13735,7 +13806,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, cut_scan unless from is photo or fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
