@@ -1,14 +1,14 @@
 /**
  * Base64 into bytes, fast: a picture of a few megabytes as a data URL took the window
  * most of a second as `Uint8Array.from(atob(…), (c) => c.charCodeAt(0))`, which calls a
- * function for every character; Chromium and Node decode it natively, and where they
- * can't, a plain loop over the characters is still ten times faster.
+ * function for every character; Chromium and Node from 25 decode it natively, and where
+ * they can't, as Node 24, a plain loop over the characters is still ten times faster.
  */
 
 /** How the engine decodes base64 itself, where it can. */
 type FromBase64 = (text: string) => Uint8Array;
 
-/** The decoding of base64 that a kind of array has itself, as Uint8Array in Chromium and Node; null for none. */
+/** The decoding of base64 that a kind of array has itself, as Uint8Array in Chromium; null for none. */
 export function nativeFromBase64(kind: object = Uint8Array): FromBase64 | null {
   const from = (kind as { fromBase64?: FromBase64 }).fromBase64;
   return from ? from.bind(kind) : null;

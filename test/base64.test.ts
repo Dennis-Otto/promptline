@@ -4,8 +4,6 @@ import {
   base64Bytes,
   bytesBase64,
   dataUrlBytes,
-  NATIVE_BASE64,
-  NATIVE_TO_BASE64,
   nativeFromBase64,
   nativeToBase64,
 } from "../src/shared/base64.ts";
@@ -16,7 +14,17 @@ const text = Buffer.from(bytes).toString("base64");
 
 describe("base64, fast", () => {
   it("decodes by the engine where it can, and by a loop where it can't", () => {
-    assert.equal(typeof NATIVE_BASE64, "function");
+    // An engine that has it, as Chromium and Node from 25, called on its kind of array;
+    // Node 24 has none.
+    const engine = {
+      fromBase64(this: object, given: string) {
+        assert.equal(this, engine);
+        return new Uint8Array(Buffer.from(given, "base64"));
+      },
+    };
+    const native = nativeFromBase64(engine);
+    assert.ok(native);
+    assert.deepEqual(base64Bytes(text, native), bytes);
     assert.equal(nativeFromBase64({}), null);
     assert.deepEqual(base64Bytes(text), bytes);
     assert.deepEqual(base64Bytes(text, null), bytes);
@@ -31,7 +39,13 @@ describe("base64, fast", () => {
   });
 
   it("encodes by the engine where it can, and in pieces where it can't", () => {
-    assert.equal(typeof NATIVE_TO_BASE64, "function");
+    const native = nativeToBase64({
+      toBase64(this: Uint8Array) {
+        return Buffer.from(this).toString("base64");
+      },
+    });
+    assert.ok(native);
+    assert.equal(bytesBase64(bytes, native), text);
     assert.equal(nativeToBase64({}), null);
     assert.equal(bytesBase64(bytes), text);
     assert.equal(bytesBase64(bytes, null), text);
