@@ -1195,19 +1195,8 @@ const CLICK_TRIES: readonly (readonly [number, number])[] = [
 /** How far round a click, in mm, the blank under it is looked for: a click on its rim finds it too. */
 const CLICK_NEAR = 1.5;
 
-/**
- * The blank under a point in mm, by its rim closed round it: the region of cells that
- * no edge parts from the point, the edges looked for ever finer and their gaps closed
- * ever wider until the region no longer comes near the scan's edges nor covers most
- * of it, grown back to the middle of the rim. A point on the rim takes the region
- * nearest it within CLICK_NEAR that closes. Null where the point lies off the scan or
- * none closes round it.
- */
-export function blankAround(
-  cells: Cells,
-  look: BoardLook,
-  point: Point,
-): RoughBlank | null {
+/** The cell of a point in mm and those within CLICK_NEAR of it, nearest first; null off the scan. */
+function cellsNear(cells: Cells, point: Point): number[] | null {
   const { width, height, scale, step } = cells;
   const [x, y] = [
     Math.floor((point[0] * scale) / step),
@@ -1216,9 +1205,8 @@ export function blankAround(
   if (x < 0 || y < 0 || x >= width || y >= height) {
     return null;
   }
-  // The cell of the point first, then those round it, nearest first.
   const reach = Math.ceil(CLICK_NEAR * FIND_SCALE);
-  const starts: { at: number; distance: number }[] = [];
+  const near: { at: number; distance: number }[] = [];
   for (
     let dy = Math.max(-reach, -y);
     dy <= Math.min(reach, height - 1 - y);
@@ -1229,21 +1217,67 @@ export function blankAround(
       dx <= Math.min(reach, width - 1 - x);
       dx += 1
     ) {
-      starts.push({
+      near.push({
         at: (y + dy) * width + x + dx,
         distance: Math.hypot(dx, dy),
       });
     }
   }
-  starts.sort((one, two) => one.distance - two.distance);
+  return near
+    .filter(({ distance }) => distance <= reach)
+    .sort((one, two) => one.distance - two.distance)
+    .map(({ at }) => at);
+}
+
+/**
+ * The blank under a point in mm, or within CLICK_NEAR of it: the one that the search
+ * of the whole scan finds there, else the one that its rim closes round. Null where
+ * the point lies off the scan or none is there.
+ */
+export function blankAt(
+  cells: Cells,
+  look: BoardLook,
+  point: Point,
+): RoughBlank | null {
+  const starts = cellsNear(cells, point);
+  if (!starts) {
+    return null;
+  }
+  const all = roughBlanks(cells, look);
+  const owner = new Int32Array(cells.width * cells.height).fill(-1);
+  all.forEach((blank, index) => {
+    for (const at of blank.cells) {
+      owner[at] = index;
+    }
+  });
+  const hit = starts.find((at) => (owner[at] as number) >= 0);
+  return hit === undefined
+    ? blankAround(cells, look, starts)
+    : (all[owner[hit] as number] as RoughBlank);
+}
+
+/**
+ * The blank that its rim closes round some cells, the first of them nearest the
+ * point: the region of cells that no edge parts from them, the edges looked for ever
+ * finer and their gaps closed ever wider until the region no longer comes near the
+ * scan's edges nor covers most of it, grown back to the middle of the rim, its small
+ * holes, specks that the fine edges left, filled. Null where none closes round them.
+ */
+export function blankAround(
+  cells: Cells,
+  look: BoardLook,
+  starts: readonly number[],
+): RoughBlank | null {
+  const { width, height } = cells;
   const near = Math.ceil(2 * FIND_SCALE);
+  const smallest = MIN_BLANK_HOLE * FIND_SCALE * FIND_SCALE;
   for (const [share, grow] of CLICK_TRIES) {
     const blocked = edgeCells(cells, look.edge * share, grow);
     const { labels } = regionsOf(blocked, width);
     const tried = new Set<number>([-1]);
-    for (const { at: start, distance } of starts) {
+    for (const start of starts) {
       const label = labels[start] as number;
-      if (distance > reach || tried.has(label)) {
+      if (tried.has(label)) {
         continue;
       }
       tried.add(label);
@@ -1263,6 +1297,12 @@ export function blankAround(
       }
       // Back out to the middle of the rim, which the grown edges took from it.
       const grown = grownMask({ cells: mask, width, height }, grow);
+      const holes = holesOf(grown);
+      for (const hole of piecesOf({ ...grown, cells: holes })) {
+        for (const at of hole.length < smallest ? hole : []) {
+          grown.cells[at] = 1;
+        }
+      }
       const piece: number[] = [];
       grown.cells.forEach((on, at) => {
         if (on) {

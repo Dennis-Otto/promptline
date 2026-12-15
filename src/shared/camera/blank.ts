@@ -20,7 +20,7 @@ import {
 } from "./blank-edge.ts";
 import {
   type BoardLook,
-  blankAround,
+  blankAt,
   type Cells,
   cellsOf,
   type RoughBlank,
@@ -196,7 +196,7 @@ export function findBlanks(
   const started = now();
   const { cells, look } = cellsOf(photo, scale, options.board);
   const found = options.point
-    ? [blankAround(cells, look, options.point)].filter((each) => each !== null)
+    ? [blankAt(cells, look, options.point)].filter((each) => each !== null)
     : roughBlanks(cells, look);
   const rough = found.map((blank) => ({
     loops: roughLoops(blank, cells),

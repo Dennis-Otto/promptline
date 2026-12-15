@@ -171,6 +171,30 @@ describe("findBlanks", () => {
     assert.ok(error.rms <= 0.05, `${error.rms}`);
   });
 
+  it("finds by a click a clear blank whose rim shows faintly, which the whole search misses", () => {
+    // The clear blank's rim at a third of its contrast over the same board.
+    const shape = { outline: roundedRect(14, 20, 48, 34, 5), holes: [] };
+    const scene = { width: 76, height: 76, seed: 5 };
+    const photo = renderScene({
+      ...scene,
+      blanks: [{ shape, material: "clear" }],
+    });
+    const bare = renderScene({ ...scene, blanks: [] });
+    const data = Uint8ClampedArray.from(
+      photo.data,
+      (value, at) =>
+        (bare.data[at] as number) + 0.35 * (value - (bare.data[at] as number)),
+    );
+    const faint = { ...photo, data };
+    const board = [84, 84, 84] as const;
+    assert.deepEqual(findBlanks(faint, SCALE, { board }).blanks, []);
+    const { blanks } = findBlanks(faint, SCALE, { board, point: [40, 30] });
+    assert.equal(blanks.length, 1);
+    const { box, sure } = blanks[0] as (typeof blanks)[number];
+    assert.ok(Math.abs(box.x - 14) < 0.2 && Math.abs(box.width - 48) < 0.3);
+    assert.equal(sure, false);
+  });
+
   it("leaves out a patch that shows no rim anywhere", () => {
     // A light disc that fades into the board over 16 mm, with no edge to follow.
     const [width, height] = [600, 600];
