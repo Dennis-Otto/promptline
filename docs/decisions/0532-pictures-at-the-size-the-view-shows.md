@@ -50,12 +50,12 @@ The same synthetic drawing after the change:
 | | before | after |
 | --- | --- | --- |
 | open the project | 25.6 s | 2 to 10 s, all pictures shown 4 s later |
-| CanvasKit's memory | 1191 to 1315 MB | 128 MB, of it 28 MB pictures |
+| CanvasKit's memory | 1191 to 1321 MB | 128 to 218 MB, of it 11 to 43 MB pictures |
 | the page's process | 1.3 to 1.9 GB | 250 to 560 MB; the GPU process 75 to 130 MB |
-| at rest | 0.05 cores | below 0.02 cores |
-| `run_tools` with 4 changes | 1.8 s, then more than a minute of drawing | 0.2 s, drawn at once |
+| at rest | 0.05 cores; with the pictures of the e2e step busy 101 % of the time, decoding without end | below 0.02 cores, busy 0 % |
+| `run_tools` with 4 changes | 0.3 to 1.8 s, then 33 s to more than a minute of drawing | 0.16 to 0.25 s, drawn within 6 ms |
 | a key pressed meanwhile | 76 s | 60 to 130 ms |
-| `render_preview` | 17.3 s | 0.4 to 1.5 s |
+| `render_preview` | 17.3 to 20 s | 0.13 to 1.5 s |
 
 An e2e step (`test/e2e-many-pictures.mjs`) places forty pictures of 9 and 25 million pixels and checks generous limits for the time until all show, CanvasKit's memory, the page at rest, four changes of the chat, a preview, and that a real trap of WebAssembly starts the canvas again. Before the change, the same step on v1.34.0 failed each of them.
 
