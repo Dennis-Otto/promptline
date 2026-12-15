@@ -24,6 +24,7 @@ import {
   type DrawObject,
   type Group,
   type Id,
+  type Layer,
   type Matrix,
   newId,
   plateArtboard,
@@ -120,9 +121,8 @@ export function pocketOf(blank: readonly Point[], clearance: number): Point[] {
       .slice(0, -1)
       .map(([x, y]): Point => [left + x * cell, top + y * cell]),
   );
-  return loops.reduce((best, loop) =>
-    areaOf(loop) > areaOf(best) ? loop : best,
-  );
+  // The outer loop comes first, the holes that the growing closed after it.
+  return loops[0] as Point[];
 }
 
 /** The outline of a jig from its top left corner: a rectangle, its bottom right corner cut off. */
@@ -346,7 +346,7 @@ export function makeJigEdit(
     add({
       type: "add-object",
       layer: layer.id,
-      index: into?.objects.length ?? 0,
+      index: (into as Layer).objects.length,
       object: {
         id: newId(working, "path"),
         kind: "path",
@@ -520,7 +520,7 @@ export function fillJigEdit(
       add({
         type: "add-object",
         layer: layer.id,
-        index: into?.objects.length ?? 0,
+        index: (into as Layer).objects.length,
         object,
       });
     });

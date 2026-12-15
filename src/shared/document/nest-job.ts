@@ -49,6 +49,27 @@ export interface NestRequest {
   readonly from?: number | undefined;
   /** The longest that it searches, in ms; NEST_BUDGET unless given. */
   readonly budget?: number | undefined;
+  /**
+   * A sheet that two machines share, such as the O1's board and the X1, in mm from
+   * each plate's corner: the parts lie within it as well as within the plate.
+   */
+  readonly sheet?:
+    | { readonly width: number; readonly height: number }
+    | undefined;
+}
+
+/** A plate's drawing as a nesting sees it, its artboard no larger than a sheet. */
+export function onSheet(view: Document, sheet: NestRequest["sheet"]): Document {
+  return sheet
+    ? {
+        ...view,
+        artboard: {
+          ...view.artboard,
+          width: Math.min(view.artboard.width, sheet.width),
+          height: Math.min(view.artboard.height, sheet.height),
+        },
+      }
+    : view;
 }
 
 /**
@@ -189,7 +210,7 @@ export function* nestJob(
     parts,
     (view, ids, at, around, onward) =>
       shapeNestSteps(
-        view,
+        onSheet(view, request.sheet),
         ids,
         boxOf,
         gap,

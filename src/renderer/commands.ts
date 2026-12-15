@@ -272,6 +272,9 @@ export const COMMANDS: readonly Command[] = [
     words: "words.fits",
   }),
   act("nest", "inspector.nest", "arrange", { words: "words.nest" }),
+  act("nest:sheet", "command.nestSheet", "arrange", {
+    words: "words.nestSheet",
+  }),
   act("repeat:grid", "command.repeatGrid", "arrange", {
     words: "words.repeat-grid",
   }),

@@ -502,6 +502,32 @@ describe("prints onto the parts that the X1 cut", () => {
     });
     assert.deepEqual(edit.missing, [1]);
     assert.equal(edit.printed, 1);
+    // A print that draws nothing lies on no part.
+    const empty = applyAll(board, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: {
+          id: "blank print",
+          kind: "text",
+          name: "Blank print",
+          transform: [1, 0, 0, 1, 30, 30],
+          style: { fill: "#000000", stroke: null, strokeWidth: 0 },
+          process: null,
+          text: "",
+          fontFamily: "Inter",
+          fontSize: 8,
+        } as never,
+      },
+    ]).document;
+    assert.equal(
+      ontoPartsEdit(empty, {
+        plate: 0,
+        ids: ["ell", "flag", "flag print", "blank print"],
+      }).printed,
+      1,
+    );
   });
 
   it("refuses without a scan, parts, prints or anything found", () => {
@@ -674,6 +700,16 @@ describe("a jig for a series", () => {
       (object) => object.helper && plateOf(after, object.id) === plate,
     );
     assert.equal(helpers.length, 3);
+    // A design larger than a blank goes in smaller.
+    const large = applyAll(withJig, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: rectOf("poster", 400, 150, 80, 80),
+      },
+    ]).document;
+    assert.equal(fillJigEdit(large, ["poster"], 0).smaller, 2);
     const again = fillJigEdit(after, ["logo"], plate, {
       group: made.group,
       by: "stop",
@@ -795,5 +831,128 @@ describe("a sheet that both machines take", () => {
       { type: "update-layer", id: "engrave", patch: { locked: true } },
     ] as Operation[]).document;
     assert.equal(sheetMarksEdit(locked, sheet, 0).group, null);
+  });
+});
+
+describe("the series with designs of several objects", () => {
+  it("groups each copy of a design of two objects on the blanks", () => {
+    const board = scanned(
+      drawing([rectOf("logo", 20, 20, 10, 10), rectOf("dot", 35, 20, 4, 4)]),
+      [keychain(20, 20), keychain(100, 20)],
+    );
+    const edit = onBlanksEdit(board, ["logo", "dot"]);
+    const after = applyAll(board, edit.operations).document;
+    const names = Object.values(after.groups ?? {})
+      .map((group) => group.name)
+      .sort();
+    assert.deepEqual(names, ["Blank 1", "Blank 2"]);
+  });
+
+  it("gives a part its two prints, each the part it lies on, and finds parts that touch", () => {
+    // Two plates cut on the X1, the small one lying inside the hole of the large one.
+    const nested = drawing([
+      pathOf(
+        "frame",
+        [rectangle(20, 20, 60, 60), rectangle(30, 30, 40, 40).reverse()],
+        "cut",
+      ),
+      pathOf("inner", [rectangle(35, 35, 30, 30)], "cut"),
+      rectOf("inner print", 45, 45, 4, 4),
+      rectOf("frame print", 22, 22, 4, 4),
+      rectOf("frame print 2", 70, 72, 4, 4),
+    ]);
+    const parts = designParts(nested, 0);
+    assert.deepEqual(
+      parts.map((part) => [...part.prints].sort()),
+      [["frame print", "frame print 2"], ["inner print"]],
+    );
+    // A bar and a slab cut on the X1, touching on the board by a corner.
+    const design = drawing([
+      pathOf("bar", [rectangle(20, 20, 30, 20)], "cut"),
+      pathOf("slab", [rectangle(100, 20, 30, 40)], "cut"),
+      rectOf("bar print", 25, 25, 4, 4),
+      rectOf("bar print 2", 40, 25, 4, 4),
+      rectOf("slab print", 105, 25, 4, 4),
+    ]);
+    const touching: Point[] = [
+      [100, 100],
+      [130, 100],
+      [130, 115],
+      [159, 115],
+      [159, 155],
+      [129, 155],
+      [129, 120],
+      [100, 120],
+    ];
+    const board = scanned(design, [[touching]]);
+    const edit = ontoPartsEdit(board);
+    assert.equal(edit.parts, 2);
+    assert.deepEqual(edit.touching, [1, 2]);
+    assert.equal(edit.printed, 2);
+    const after = applyAll(board, edit.operations).document;
+    assert.ok(
+      Object.values(after.groups ?? {}).some(
+        (group) => group.name === "Print on part 1",
+      ),
+    );
+  });
+
+  it("fills a jig of one pocket, a design of two objects, the design on the board already", () => {
+    const base = drawing([
+      rectOf("logo", 400, 100, 10, 10),
+      rectOf("dot", 415, 100, 4, 4),
+    ]);
+    const made = makeJigEdit(base, rectangle(0, 0, 30, 50), 0, { count: 1 });
+    const withJig = applyAll(base, made.operations).document;
+    const filled = fillJigEdit(withJig, ["logo", "dot"], 0);
+    assert.equal(filled.label, "Print into the jig's pocket");
+    const after = applyAll(withJig, filled.operations).document;
+    assert.ok(
+      Object.values(after.groups ?? {}).some(
+        (group) => group.name === "Pocket 1",
+      ),
+    );
+    // Filled again, with a sticker of its own on the board: the helpers come once.
+    const onBoard = applyAll(after, [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: rectOf(
+          "sticker",
+          plateLeft(after, filled.plate) + 300,
+          300,
+          10,
+          10,
+        ),
+      },
+    ]).document;
+    const again = fillJigEdit(onBoard, ["logo"], filled.plate);
+    assert.equal(again.pockets, 1);
+    assert.ok(
+      again.operations.every(
+        (operation) =>
+          operation.type !== "add-group" || operation.group.name !== ON_BOARD,
+      ),
+    );
+  });
+
+  it("finds the jig on a scan that shows two, the closer one", () => {
+    const base = drawing([rectOf("logo", 400, 100, 10, 10)]);
+    const made = makeJigEdit(base, rectangle(0, 0, 30, 50), 0, {
+      count: 2,
+      stop: false,
+    });
+    const withJig = applyAll(base, made.operations).document;
+    const jig = withJig.groups?.[made.group]?.jig;
+    assert.ok(jig);
+    const board = scanned(withJig, [
+      laid([jigOutline(jig.width, jig.height)], 0, false, 20, 20),
+      laid([jigOutline(jig.width, jig.height)], 0, false, 20, 200),
+      // A board as large, which is no jig.
+      [circle(220, 320, 50)],
+    ]);
+    const plate = boardScanned(board)?.plate as number;
+    assert.equal(fillJigEdit(board, ["logo"], plate).by, "scan");
   });
 });

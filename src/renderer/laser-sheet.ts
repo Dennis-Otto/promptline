@@ -19,13 +19,17 @@ import {
   CircleQuestionMark,
   Crosshair,
   Focus,
+  Grid2x2,
   type IconNode,
+  LayoutGrid,
   Plus,
   Printer,
+  Puzzle,
   RectangleHorizontal,
   ScanLine,
   Scissors,
   SquareDashed,
+  Stamp,
   Target,
   Trash2,
   Video,
@@ -480,6 +484,95 @@ export function boardScannedText(
   );
 }
 
+/** What placing a design onto the blanks on the O1's board did, in a line. */
+export function blanksText(
+  placed: {
+    readonly plate: number;
+    readonly blanks: number;
+    readonly smaller: number;
+  },
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return [
+    text("laser.o1BlanksDone", {
+      count: placed.blanks,
+      plate: placed.plate + 1,
+    }),
+    ...(placed.smaller > 0
+      ? [text("laser.o1BlanksSmaller", { count: placed.smaller })]
+      : []),
+  ].join(" ");
+}
+
+/**
+ * What printing onto the parts that the X1 cut did, in a line: how many took their
+ * print, and the parts not found, turned over, and the outlines that are no part.
+ */
+export function partsText(
+  printed: {
+    readonly plate: number;
+    readonly parts: number;
+    readonly printed: number;
+    readonly missing: readonly number[];
+    readonly turned: readonly number[];
+    readonly strangers: number;
+  },
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  const list = (parts: readonly number[]) => parts.join(", ");
+  return [
+    text("laser.o1PartsDone", {
+      printed: printed.printed,
+      parts: printed.parts,
+      plate: printed.plate + 1,
+    }),
+    ...(printed.missing.length > 0
+      ? [text("laser.o1PartsMissing", { list: list(printed.missing) })]
+      : []),
+    ...(printed.turned.length > 0
+      ? [text("laser.o1PartsTurned", { list: list(printed.turned) })]
+      : []),
+    ...(printed.strangers > 0
+      ? [text("laser.o1PartsStrangers", { count: printed.strangers })]
+      : []),
+  ].join(" ");
+}
+
+/** What making a jig did, in a line. */
+export function jigText(
+  made: {
+    readonly plate: number;
+    readonly pockets: number;
+    readonly width: number;
+    readonly height: number;
+  },
+  locale: Locale = "en",
+): string {
+  return textOf(locale)("laser.o1JigDone", {
+    width: formatNumber(locale, made.width),
+    height: formatNumber(locale, made.height),
+    count: made.pockets,
+    plate: made.plate + 1,
+  });
+}
+
+/** What filling a jig did, in a line: where the jig lies, by its stop or by the scan. */
+export function jigFillText(
+  filled: {
+    readonly plate: number;
+    readonly pockets: number;
+    readonly by: string;
+  },
+  locale: Locale = "en",
+): string {
+  return textOf(locale)(
+    filled.by === "scan" ? "laser.o1JigFillScan" : "laser.o1JigFillStop",
+    { count: filled.pockets, plate: filled.plate + 1 },
+  );
+}
+
 /** What the O1 said lies in it, in a line: the board, or none that Promptline knows. */
 export function boardText(board: string | null, locale: Locale = "en"): string {
   const text = textOf(locale);
@@ -746,6 +839,38 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: ScanLine,
     tip: "laser.tipO1Scan",
     hint: "laser.o1ScanHint",
+  },
+  {
+    action: "board-blanks",
+    label: "laser.o1Blanks",
+    icon: Stamp,
+    tip: "laser.tipO1Blanks",
+    hint: "laser.o1BlanksHint",
+    untried: "laser.experimentalO1Hint",
+  },
+  {
+    action: "board-parts",
+    label: "laser.o1Parts",
+    icon: Puzzle,
+    tip: "laser.tipO1Parts",
+    hint: "laser.o1PartsHint",
+    untried: "laser.experimentalO1Hint",
+  },
+  {
+    action: "board-jig",
+    label: "laser.o1Jig",
+    icon: Grid2x2,
+    tip: "laser.tipO1Jig",
+    hint: "laser.o1JigHint",
+    untried: "laser.experimentalO1Hint",
+  },
+  {
+    action: "board-jig-fill",
+    label: "laser.o1JigFill",
+    icon: LayoutGrid,
+    tip: "laser.tipO1JigFill",
+    hint: "laser.o1JigFillHint",
+    untried: "laser.experimentalO1Hint",
   },
   {
     action: "board-cut",

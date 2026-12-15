@@ -73,6 +73,20 @@ export type NestLook =
       readonly done: number;
       readonly of: number;
       readonly window?: boolean;
+    }
+  /**
+   * What a scan of the O1's board found, outlined, and the prints gliding onto it: onto
+   * loose blanks, onto the parts that the X1 cut, or into the pockets of a jig, and how
+   * many; the frame shown, of how many; `window` where the window's own sheet started it.
+   */
+  | {
+      readonly kind: "glide";
+      readonly document: Document;
+      readonly what: "blanks" | "parts" | "jig";
+      readonly count: number;
+      readonly done: number;
+      readonly of: number;
+      readonly window?: boolean;
     };
 
 /**

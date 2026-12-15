@@ -216,6 +216,8 @@ import {
   inlaySide,
   MAX_FIT,
 } from "../../shared/document/inlay.ts";
+import { JIG_CLEARANCE, JIG_WEB } from "../../shared/document/jig.ts";
+import { MAX_POCKETS } from "../../shared/document/jig-shape.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit, worldParts } from "../../shared/document/join.ts";
 import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
@@ -460,6 +462,11 @@ import {
   seriesRows,
 } from "../../shared/document/series.ts";
 import {
+  SHEET_MACHINES,
+  sharedSheet,
+  sheetMarksAfter,
+} from "../../shared/document/shared-sheet.ts";
+import {
   axisOf,
   backOf,
   blankOf,
@@ -698,6 +705,13 @@ import type { AskCompare, AskGeometry, AskPicture } from "../geometry.ts";
 import type { MaterialStore } from "../material-store.ts";
 import { boardCutEdit, boardScanOperations } from "../o1/ipc.ts";
 import type { BoardScan } from "../o1/printer.ts";
+import {
+  fillJig,
+  makeJig,
+  placeOnBlanks,
+  printOntoCutParts,
+  type SeriesDeps,
+} from "../o1/series.ts";
 import { LATE } from "../page.ts";
 import { isX1Photo } from "../photo-cut.ts";
 import type { ReadBack } from "../solidcraft/back.ts";
@@ -1111,6 +1125,25 @@ function showPlateIn(workspace: Workspace, at: number): void {
     ]);
   }
   workspace.showPlate?.(at);
+}
+
+/**
+ * What the series on the O1's board take from the workspace of an agent: the drawing,
+ * the plate shown, the newest scan of the board, the step, the look and the plate
+ * that the window then shows.
+ */
+function seriesDeps(workspace: Workspace): SeriesDeps {
+  const { printer } = workspace;
+  return {
+    document: () => workspace.history.document,
+    shown: () => shownPlate(workspace),
+    lastScan: printer ? () => printer.lastScan() : undefined,
+    commit: (label, operations) => {
+      step(workspace, label, operations);
+    },
+    show: workspace.progress,
+    showPlate: workspace.showPlate,
+  };
 }
 
 /**
@@ -6436,7 +6469,7 @@ export const TOOLS: readonly Tool[] = [
     name: "nest_objects",
     title: "Nest objects onto the plates",
     description:
-      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
+      "Nests objects onto the artboard, the material of the laser, by their real shapes, not their boxes, with the gap between them: the points of a star reach into the gaps of the next, an L lies into the next L, and small parts lie in the holes that the laser cuts out of a large one, so that as little material as possible is lost between the parts. Of the layouts that leave out the fewest parts on the fewest plates, it keeps the one whose largest free rectangle, the rest for the next job, is the largest. It tries a fixed set of orders, widths and rows, so the same parts give the same layout. A part may lie half round, which keeps the grain of wood; with turn, at any whole degree, so that a rectangle drawn askew lies flat. Name a group by its id or name to move it as one, as a sign with its holes and text; objects named one by one move with their group, unless all are of one group; the panels of a box are always nested each on its own and stay in their group, so the box keeps its numbers: don't ungroup it. The parts keep at least a margin from the edges of the artboard, and their gap from what lies there already and isn't nested, helpers included, which keep a place of the material free. What doesn't fit goes onto the next plate, a sheet of the size of the artboard beside it to the right, and on, with as many new plates as it takes, each a job of its own for the laser: each plate takes as much of the parts by their area as it can, from all of them still to lay, whichever plate they lay on before, so that the large parts fill the first plates and the small ones that they leave fill the gaps of the next, and plates at the end that the nesting emptied go; with plates false, it stays where it is, and the plate takes as many parts as fit. With plate, it nests onto that plate, and with plates true onto the plates after it, while the plates before it stay as they are, such as to lay one plate anew without touching the others. With sheet, the machines that one sheet goes into, such as o1 and x1, the parts lie within the sheet that all of them take, from the top left corner of each plate, and open corner marks show it: the O1's large board and the X1 share 330 × 320 mm, its small board 330 × 122, with the C1 304.8 × 304.8, so that the O1 prints and the X1 or the C1 cuts the same layout on one sheet, laid into the corner that each counts from; a plate opens in xTool Studio for each machine, which leaves out what it doesn't do. Where the bed has a material zone, from capture_bed or set_material_zone, the parts on the first plate go only inside it, on the material, clear of its edges, holes and burns, and the margin doesn't count there. The search runs beside the app, which stays responsive and shows each layout as it tries it; the user may end it with Escape, and then nothing moves. Returns the ids that moved, how many parts no plate took, how many turned, how many plates the drawing takes, where each part went (the id of its group or object, its plate counted from 1, x and y of the corner of its box on that plate, in mm, and the degrees it turned clockwise), and the largest free rectangle of the last plate (its plate, x, y, width and height in mm, and its share of the room for parts in percent).",
     input: {
       ids: z
         .array(z.string())
@@ -6470,9 +6503,20 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "The plate to nest onto, by its number counted from 1 or its name, the plates before it left as they are; the first unless given",
         ),
+      sheet: z
+        .array(z.enum(SHEET_MACHINES))
+        .min(1)
+        .max(4)
+        .optional()
+        .describe(
+          "The machines that one sheet goes into, such as o1 and x1: the parts lie within the sheet that all of them take, from each plate's top left corner, and corner marks show it",
+        ),
     },
     readOnly: false,
-    run: async (workspace, { ids, gap, margin, turn, plates, plate }) => {
+    run: async (
+      workspace,
+      { ids, gap, margin, turn, plates, plate, sheet },
+    ) => {
       const document = workspace.history.document;
       const from =
         plate === undefined ? undefined : plateNamed(document, plate);
@@ -6486,6 +6530,7 @@ export const TOOLS: readonly Tool[] = [
           return group ? [group.id] : [];
         }),
       );
+      const shared = sheet ? sharedSheet(sheet) : undefined;
       const ask: NestAsk = {
         parts: nestParts(document, found, whole),
         gap,
@@ -6493,10 +6538,21 @@ export const TOOLS: readonly Tool[] = [
         turn,
         limit: plates === false ? (from ?? 0) + 1 : undefined,
         from,
+        ...(shared ? { sheet: shared } : {}),
       };
       const commit = (made: NestResult) => {
         if (made.operations.length > 0) {
-          step(workspace, made.label, made.operations);
+          step(workspace, made.label, [
+            ...made.operations,
+            ...(shared
+              ? sheetMarksAfter(
+                  document,
+                  made.operations,
+                  shared,
+                  made.placed.map((part) => part.plate),
+                )
+              : []),
+          ]);
         }
       };
       const outcome = await nestShown(
@@ -6530,6 +6586,15 @@ export const TOOLS: readonly Tool[] = [
         turned: made.turned,
         plates: platesOf(after),
         parts: made.placed.map((part) => ({ ...part, plate: part.plate + 1 })),
+        ...(shared
+          ? {
+              sheet: {
+                width: shared.width,
+                height: shared.height,
+                machines: shared.machines,
+              },
+            }
+          : {}),
         remnant: rest
           ? {
               plate: restPlate + 1,
@@ -8876,6 +8941,190 @@ export const TOOLS: readonly Tool[] = [
             : `Material found: ${JSON.stringify(pieces)}. The zone where objects belong: ${Math.round(zoneArea(zone))} mm² in ${zone.length} outline(s).`
         }`,
       } satisfies ToolImage;
+    },
+  }),
+  // The series on the O1's board: a design onto loose blanks, the prints onto the parts
+  // that the X1 cut, and a jig for a series, made and filled.
+  tool({
+    name: "place_on_blanks",
+    title: "Place a design onto loose blanks",
+    description:
+      "Puts a design onto each blank that the scan of the O1's board under the drawing found, such as keychains, coasters or tags laid loose on the board, as one step: xTool Studio's batch fill. Where the design lies on one blank already, as the user placed and sized it there, every blank of the same outline takes it the same way, turned and moved as that blank lies, its holes and corners where they are; every other blank takes it in its middle, turned as the blank lies and made smaller where it doesn't fit, never larger, and the blanks of its outline after it alike. A design on the plate of the scan goes onto the first blank itself; one on another plate stays, and every blank takes a copy, each copy of several objects a group. The canvas shows the blanks outlined and each copy gliding onto its blank. With fetch, the newest scan of the board, from xTool Studio or Promptline, is put under the plate made on that board first, a new plate where none is, the artboard staying; without it, the scan must lie under the drawing already (fetch_o1_scan). Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how many blanks, the blank that the design lay on (from, counted from 1), how many copies were made smaller, and the ids on each blank.",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          `${GROUPED}: the design; the drawn objects of the plate shown, else of the first plate with any, unless given`,
+        ),
+      margin: mm(
+        "How far the design keeps from the edges of each blank, 2 unless given",
+      )
+        .nonnegative()
+        .optional(),
+      fetch: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to put the newest scan of the O1's board under the drawing first; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, margin, fetch }) => {
+      const placed = await placeOnBlanks(seriesDeps(workspace), {
+        ids: ids ? idsOf(workspace.history.document, ids) : undefined,
+        margin,
+        fetch,
+      });
+      return { ...placed, plate: placed.plate + 1 };
+    },
+  }),
+  tool({
+    name: "print_onto_cut_parts",
+    title: "Print onto the parts that the X1 cut",
+    description:
+      "Cut first, then print: the X1 cut the parts of a design, the user laid them loose on the O1's board and scanned it. Tells each outline that the scan under the drawing found by its shape as the part of the design that it is, wherever it lies and however it lies turned, also turned over and touching another part, and lays that part's print exactly onto it, as one step: no marks, no burnt printed edges. The parts are the closed shapes that the X1 cuts (process cut) on the design's plate, the first plate other than the scan's that cuts unless plate says; a part's print is each object of the O1's processes (engrave or print-and-cut) whose middle lies on it, the smallest part it lies on. A part turned over takes no print unless mirrored is true, as its back lies up: tell the user to turn it over and scan again. The canvas shows the outlines found, blue those that took a print, orange the others, and each print gliding onto its part. Refuses without a scan of the O1's board under the drawing: fetch_o1_scan puts the newest under it (start: true scans anew), or pass fetch. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate of the scan counted from 1, how many parts the design has and how many took their print, the parts not found (missing), turned over (turned) and touching another, counted from 1 in the order that a reader goes, how many outlines found are no part (strangers, such as an offcut), and the ids of each print by its part.",
+    input: {
+      plate: z
+        .union([z.number().int().min(1), z.string().min(1)])
+        .optional()
+        .describe(
+          "The plate of the design that the X1 cut, by its number from 1 or its name",
+        ),
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          `${GROUPED}: the design's cut lines and prints; all of its plate unless given`,
+        ),
+      mirrored: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether a part turned over takes its print mirrored, onto its back; false unless given",
+        ),
+      fetch: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to put the newest scan of the O1's board under the drawing first; false unless given",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { plate, ids, mirrored, fetch }) => {
+      const document = workspace.history.document;
+      const printed = await printOntoCutParts(seriesDeps(workspace), {
+        plate: plate === undefined ? undefined : plateNamed(document, plate),
+        ids: ids ? idsOf(document, ids) : undefined,
+        mirrored,
+        fetch,
+      });
+      return { ...printed, plate: printed.plate + 1 };
+    },
+  }),
+  tool({
+    name: "make_jig",
+    title: "Make a jig for a series",
+    description: `Makes a jig for a series of blanks, as one step: a sheet that the X1 cuts from plywood or acrylic with a pocket for each blank, its outline and a clearance round it (${JIG_CLEARANCE} mm unless given), a notch at the top of each to lift the blank out, ${JIG_WEB} mm between the pockets, the jig's bottom right corner cut off so that it lies only one way round, and an L-shaped corner stop (stop, true unless false), which lies in the top left corner of the O1's board with the jig against it. As many pockets as fit a sheet that both the X1 and the board take (count fewer), the blank turned where more fit. On a plate of the X1, the one shown where it is empty and made on the X1, else a new one; one group that keeps the jig, so that fill_jig fills it, and save_template keeps it for later. The blank is the largest closed outline of the objects given (ids), else the blank of the scan of the O1's board numbered piece (1 unless given), with fetch the newest scan put under the drawing first. Untried on a real O1. Returns the group, the plate counted from 1, the pockets, the jig's size in mm, where its corner lies on the board against the stop and the clearance.`,
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(`${GROUPED}: the outline of a blank`),
+      piece: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "The blank of the scan of the O1's board by its number from 1, in the order that a reader goes, where no ids are given",
+        ),
+      count: z
+        .number()
+        .int()
+        .min(1)
+        .max(MAX_POCKETS)
+        .optional()
+        .describe("How many pockets at most; as many as fit unless given"),
+      clearance: mm("The room round each blank in its pocket")
+        .nonnegative()
+        .max(5)
+        .optional(),
+      board: z
+        .enum(["o1", "o1-small"])
+        .optional()
+        .describe(
+          "The board of the O1 that the jig lies on: o1 the large one unless given, or that of the scan",
+        ),
+      stop: z
+        .boolean()
+        .optional()
+        .describe("Whether the corner stop is cut with it; true unless given"),
+      fetch: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to put the newest scan of the O1's board under the drawing first, for its blank",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, ...options }) => {
+      const made = await makeJig(seriesDeps(workspace), {
+        ...options,
+        ids: ids ? idsOf(workspace.history.document, ids) : undefined,
+      });
+      return { ...made, plate: made.plate + 1 };
+    },
+  }),
+  tool({
+    name: "fill_jig",
+    title: "Print into a jig",
+    description:
+      "Puts a design into every pocket of a jig on the O1's board, as one step, so that the O1 prints them all in one job: on the plate made on the jig's board, the one shown where it is, else a new one; the jig's outline and blanks there as helpers, which nothing prints, where the scan of the board under the drawing finds the jig (by scan) or where its corner stop puts it (by stop), the scan first where it finds it unless by says; the design in the middle of the blank in each pocket, turned as the blank lies and made smaller where it doesn't fit, never larger. A design on that plate goes into the first pocket itself, one elsewhere stays. The canvas shows the jig outlined and each copy gliding into its pocket. The jig is that of make_jig or one that insert_template brought back, the newest unless jig names it. Nothing is printed: the user prints in xTool Studio. Untried on a real O1. Returns the plate counted from 1, how the jig was placed (by), the pockets, how many copies were made smaller, and the ids in each pocket.",
+    input: {
+      ids: z
+        .array(z.string())
+        .optional()
+        .describe(
+          `${GROUPED}: the design; the drawn objects of the plate shown, else of the first plate with any, unless given`,
+        ),
+      jig: z
+        .string()
+        .optional()
+        .describe(
+          "The group of the jig by its id or name; the newest unless given",
+        ),
+      by: z
+        .enum(["stop", "scan"])
+        .optional()
+        .describe(
+          "Where the jig lies: against its corner stop, or where the scan finds it; the scan where it finds it unless given",
+        ),
+      margin: mm(
+        "How far the design keeps from the edges of each blank, 2 unless given",
+      )
+        .nonnegative()
+        .optional(),
+      fetch: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether to put the newest scan of the O1's board under the drawing first, to find the jig on it",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { ids, jig, ...options }) => {
+      const document = workspace.history.document;
+      const group = jig === undefined ? undefined : groupNamed(document, jig);
+      if (jig !== undefined && !group) {
+        throw new DocumentError(`No group is named ${jig}.`);
+      }
+      const filled = await fillJig(seriesDeps(workspace), {
+        ...options,
+        ids: ids ? idsOf(document, ids) : undefined,
+        group: group?.id,
+      });
+      return { ...filled, plate: filled.plate + 1 };
     },
   }),
   tool({

@@ -11,6 +11,7 @@ import {
   type Document,
   DocumentError,
   type Id,
+  type Layer,
   newId,
   plateArtboard,
   plateLeft,
@@ -18,7 +19,7 @@ import {
   plateTop,
   topOpenLayer,
 } from "./model.ts";
-import { apply, type Operation } from "./operations.ts";
+import { apply, applyAll, type Operation } from "./operations.ts";
 import { plateObjects } from "./plate-objects.ts";
 
 /** The machines that a shared sheet is of: the O1 on either board, and the cutters. */
@@ -67,10 +68,16 @@ export function drawingSheet(document: Document): SharedSheet {
   return sharedSheet([board, cutter]);
 }
 
-/** The names of machines as a sheet says them, such as "O1 + X1". */
-export function sheetName(sheet: SharedSheet): string {
+/**
+ * The names of machines as a sheet says them, such as "O1 + X1", the O1's small board
+ * by the name given.
+ */
+export function sheetName(
+  sheet: SharedSheet,
+  smallBoard = "small board",
+): string {
   return sheet.machines
-    .map((id) => (id === "o1-small" ? "O1 small board" : id.toUpperCase()))
+    .map((id) => (id === "o1-small" ? `O1 ${smallBoard}` : id.toUpperCase()))
     .join(" + ");
 }
 
@@ -118,7 +125,7 @@ export function sheetMarksEdit(
     add({
       type: "add-object",
       layer: layer.id,
-      index: target?.objects.length ?? 0,
+      index: (target as Layer).objects.length,
       object: {
         id: newId(working, "path"),
         kind: "path",
@@ -133,4 +140,24 @@ export function sheetMarksEdit(
     });
   });
   return { label: "Mark the sheet", operations, group };
+}
+
+/**
+ * The operations that mark a shared sheet on each plate given, counted from 0, after
+ * the operations of a step, such as a nesting onto it.
+ */
+export function sheetMarksAfter(
+  document: Document,
+  operations: readonly Operation[],
+  sheet: SharedSheet,
+  plates: readonly number[],
+): Operation[] {
+  let working = applyAll(document, operations).document;
+  const marks: Operation[] = [];
+  for (const plate of [...new Set(plates)].sort((one, two) => one - two)) {
+    const edit = sheetMarksEdit(working, sheet, plate);
+    working = applyAll(working, edit.operations).document;
+    marks.push(...edit.operations);
+  }
+  return marks;
 }

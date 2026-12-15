@@ -38,7 +38,7 @@ export const MIN_PART_AREA = 25;
 /** A part of a design that the X1 cuts: its loops on the canvas, its outline first, and what is printed on it. */
 export interface DesignPart {
   readonly loops: Loops;
-  /** The objects printed on it, each whose middle lies on it and on no smaller part. */
+  /** The objects printed on it, each whose middle lies on it. */
   readonly prints: readonly Id[];
   readonly bounds: Bounds;
 }
@@ -80,7 +80,8 @@ export function designParts(
       };
     })
     .filter((part) => part.area >= MIN_PART_AREA);
-  // Each print goes with the smallest part that its middle lies on.
+  // Each print goes with the part that its middle lies on: the parts, made by the rule
+  // of even and odd, never overlap, so it lies on one at most.
   const prints = chosen.filter((id) => printed(document, id));
   const owner = new Map<Id, number>();
   for (const id of prints) {
@@ -91,17 +92,9 @@ export function designParts(
       continue;
     }
     const middle: Point = [box.x + box.width / 2, box.y + box.height / 2];
-    let best = -1;
-    parts.forEach((part, at) => {
-      if (
-        inZone(part.loops, middle) &&
-        (best < 0 || part.area < (parts[best]?.area as number))
-      ) {
-        best = at;
-      }
-    });
-    if (best >= 0) {
-      owner.set(id, best);
+    const on = parts.findIndex((part) => inZone(part.loops, middle));
+    if (on >= 0) {
+      owner.set(id, on);
     }
   }
   return readingOrder(
@@ -205,7 +198,7 @@ export function ontoPartsEdit(
   );
   const laying = assignment.matched.filter(
     (each) =>
-      (parts[each.part]?.prints.length ?? 0) > 0 &&
+      (parts[each.part] as DesignPart).prints.length > 0 &&
       (!each.match.flipped || options.mirrored === true),
   );
   // One copy of each print for each part found, in the order of the parts found.
