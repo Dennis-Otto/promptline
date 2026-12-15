@@ -234,10 +234,15 @@ describe("outlines drawn by hand on a scan", () => {
     );
   });
 
-  it("aren't the blank of a jig", async () => {
+  it("aren't the blank of a jig, named by their id where they have no name", async () => {
     const { space } = workspace(scanned(drawing([hand])));
     await assert.rejects(
       run(space, "make_jig", { ids: ["hand"] }),
+      /hand is an outline drawn by hand on the scan.*trace_blank/,
+    );
+    const unnamed = workspace(scanned(drawing([{ ...hand, name: "" }])));
+    await assert.rejects(
+      run(unnamed.space, "make_jig", { ids: ["hand"] }),
       /hand is an outline drawn by hand on the scan.*trace_blank/,
     );
   });
