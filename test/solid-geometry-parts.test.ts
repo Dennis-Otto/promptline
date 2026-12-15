@@ -534,6 +534,14 @@ describe("the pieces of loops", () => {
       ];
     }
     assert.deepEqual(pieceLoops(many), eachAgainstEach(many));
+    // A frame whose corner lies where no other loop is, round small loops far from it.
+    const corner = [
+      square(0, 0, 1000),
+      ...Array.from({ length: 80 }, (_, at) =>
+        square(900 + (at % 9) * 10, 900 + Math.floor(at / 9) * 10, 5),
+      ),
+    ];
+    assert.deepEqual(pieceLoops(corner), eachAgainstEach(corner));
     assert.deepEqual(
       pieceLoops(many.slice(0, 1)),
       eachAgainstEach(many.slice(0, 1)),
