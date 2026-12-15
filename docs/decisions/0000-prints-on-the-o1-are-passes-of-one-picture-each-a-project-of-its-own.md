@@ -41,9 +41,13 @@ Option 4.
   - The xs export writes the ink of the pass into the picture's profile: `C`, `WC`, `W`, `V`, `isRaised` with `printThickness`, `glossType` with gold's `isDilateGoldStampingEdge`, `whiteEdgeReduction`, and `BITMAP_RELIEF_PRINT` with the depth picture.
   - The files are named "Name – Print 2 (White)". A changed state goes to a new numbered file, as every file of Promptline for xTool Studio does, since xTool Studio only brings the tab of a file that it has open to the front.
   - Mirroring is done on the pixels, so the picture on the canvas stays as the user drew it, and `imagePrinting` stays off.
+- **The steps.** Where the X1 or the C1 cuts the plate out after, each print is a step of its own ([decision 0503](0503-a-project-on-several-devices-goes-step-by-step.md)): `printPassesOf` returns the prints, so the bar, the chat, the checks and the price take the same ones.
+  - A print's step opens that print alone with its inks; a print's button in the stack opens its step, asking first where the print before isn't done.
+  - Each print counts with its own height under the cut: raised ink and a relief by their thickness, the rest by its layers.
+  - The ink of the price counts each print's layers of each ink, only where its mask prints. What a mask covers comes from the pixels, which the price can't read at each change, so the main process measures it on a small copy a moment after each step and adds it to that step, keyed by the picture's pixels, its size and the mask. Until a new measure, the last one counts; a mask never measured counts all of the picture.
 - **The window.** The inspector of the picture shows the stack: the presets, a row for each print, and the mask tools of the print being edited. The canvas tints that mask live, or shows all prints *On material* over the board's scan.
 - **Aligning.** *Align to print* finds the print on the board's scan by the edges of the picture: within 3° and 12 mm, coarse then fine, and says the residual of a 3 × 3 grid of parts. It is one step.
-- **The chat.** `list_print_passes`, `add_print_pass`, `update_print_pass`, `set_pass_mask`, `align_print_to_scan`, `preview_print_passes`, and `open_in_xtool` with `print`; each button of the stack has its tool in the parity.
+- **The chat.** `list_print_passes`, `add_print_pass`, `update_print_pass`, `set_pass_mask`, `align_print_to_scan`, `preview_print_passes`, `open_in_xtool` with `print`, and `open_step_in_xtool` for a print that is a step; each button of the stack has its tool in the parity.
 - **White is never a shape.** A step of the agent that fills a shape white on a layer that prints on the O1 is refused, naming the passes, as agents don't follow descriptions alone.
 - **Experimental.** No real O1 printed passes yet. The stack, the tools and the docs say so.
 
@@ -51,6 +55,7 @@ Option 4.
 
 - A night light, a print of colour, white and colour, varnish over a print, raised white, a relief and UV-DTF stickers with gold all come from one picture, and the prints lie on each other by construction.
 - The user prints the files in their order in xTool Studio, the object left in place; between prints, *Align to print* corrects an object that moved.
-- The masks are made twice: small on the canvas, at full size for the files. A picture of 9 megapixels takes about 3 seconds in the work thread.
+- The masks are made three times: small on the canvas, small again in the main process for the ink of the price, and at full size for the files.
+- The ink of a relief counts its full height all over, the most it may take, as its depth map isn't measured. A picture of 9 megapixels takes about 3 seconds in the work thread.
 - UV-DTF is written as a flat print in the mode *UV print*; xTool Studio's mode for a roll of film and its layered spot printing are not written.
 - The first real prints decide the choke, the defaults of the presets and the threshold of paper white, by the checklist in [the xTool devices](../xtool-devices.md#o1-with-a-card-on-the-small-board).

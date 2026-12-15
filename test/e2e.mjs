@@ -9698,6 +9698,111 @@ async function o1PassesSteps(page, app) {
         "The print passes from the chat go untested here: another Promptline holds the port of MCP.",
       );
     }
+    // What the white's mask covers, measured a moment after the change for the ink.
+    await page.waitForFunction(
+      async () => {
+        const covers = (await window.app.document()).objects["night-window"]
+          .passes.passes[1].covers;
+        return covers && Math.round(covers.share * 1000) / 10 === 4.6;
+      },
+      undefined,
+      { timeout: 15_000 },
+    );
+    // The X1 cuts the night light out after: each print becomes a step of its own.
+    const outlined = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return window.app.edit("The outline of the night light", [
+        {
+          type: "add-layer",
+          layer: {
+            ...shown.layers[0],
+            id: "night-cut",
+            name: "Night cut",
+            process: "cut",
+            objects: [],
+            visible: true,
+            locked: false,
+          },
+          index: 0,
+        },
+        {
+          type: "add-object",
+          layer: "night-cut",
+          index: 0,
+          object: {
+            id: "night-outline",
+            kind: "rect",
+            name: "Outline",
+            transform: [1, 0, 0, 1, 45, 55],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            width: 150,
+            height: 30,
+            cornerRadius: 0,
+          },
+        },
+      ]);
+    });
+    expect(!outlined, `The outline was refused: ${outlined}.`);
+    await page.waitForFunction(
+      () =>
+        !document.querySelector("#step-bar").hidden &&
+        document.querySelectorAll("#step-bar .device-step-chip").length === 3,
+      undefined,
+      { timeout: 15_000 },
+    );
+    const stepBar = await page.textContent("#step-bar");
+    expect(
+      /1 · O1 (prints|drucken) (pass|Durchgang) 1/.test(stepBar) &&
+        /2 · O1 (prints|drucken) (pass|Durchgang) 2/.test(stepBar) &&
+        /3 · X1 (cuts|schneiden)/.test(stepBar),
+      `The bar of the steps says "${stepBar}".`,
+    );
+    // The white's own button opens its step: it asks first, as the colour isn't done.
+    const files = opened().length;
+    await page.click('#panel-inspector [data-act="pass:open:1"]');
+    await page.waitForSelector("#alert[open]");
+    await page.click('#alert button[data-answer="0"]');
+    const [whiteStep] = await got(files + 1).then((all) => all.slice(-1));
+    const whiteStepXs = xsOf(whiteStep);
+    expect(
+      /– 2 · O1 (prints|drucken) (pass|Durchgang) 2\.xs$/.test(whiteStep) &&
+        whiteStepXs.inks.every((ink) => ink === "W"),
+      `The white's step gave xTool Studio ${whiteStep} with ${JSON.stringify(whiteStepXs.inks)}.`,
+    );
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('#step-bar [data-step="0:o1:1"]')
+          ?.classList.contains("state-opened"),
+      undefined,
+      { timeout: 15_000 },
+    );
+    // The colour's step from the bar opens without a question.
+    await page.click('#step-bar [data-step-open="0:o1:0"]');
+    const [colourStep] = (await got(files + 2)).slice(-1);
+    expect(
+      /– 1 · O1 (prints|drucken) (pass|Durchgang) 1\.xs$/.test(colourStep) &&
+        xsOf(colourStep).inks.includes("C"),
+      `The colour's step gave xTool Studio ${colourStep}.`,
+    );
+    if (client) {
+      // The chat names the step of each print, and opens the plate step by step.
+      const listed = await callTool(client, "list_print_passes", {
+        id: "night-window",
+      });
+      const whole = await client.callTool({
+        name: "open_in_xtool",
+        arguments: { print: 2 },
+      });
+      const refusal = whole.content.find((each) => each.type === "text")?.text;
+      expect(
+        listed.pictures[0].passes.map((pass) => pass.step).join() === "1,2" &&
+          whole.isError &&
+          /open_step_in_xtool/.test(refusal ?? ""),
+        `list_print_passes says ${JSON.stringify(listed.pictures[0].passes.map((pass) => pass.step))}, open_in_xtool print 2 answered ${refusal}.`,
+      );
+    }
   } finally {
     await app.evaluate(({ dialog }, was) => {
       dialog.showSaveDialog = globalThis.o1PassesSave;
