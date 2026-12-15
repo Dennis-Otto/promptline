@@ -16,6 +16,8 @@ import { pinFits } from "../solid/fit.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
 import { inZone, type Point } from "./bed.ts";
 import { c1Items } from "./c1-check.ts";
+import { deviceFindings } from "./device-check.ts";
+import { type Made, madeBy } from "./device-route.ts";
 import { polylines } from "./dxf.ts";
 import {
   type Approach,
@@ -28,7 +30,7 @@ import {
   webSpots,
 } from "./fabrication.ts";
 import { pictureSize } from "./image.ts";
-import { isO1, type Machine, machineOf } from "./machines.ts";
+import { isO1, MACHINES, type Machine, machineOf } from "./machines.ts";
 import { MATERIALS } from "./materials.ts";
 import type {
   AcceptedPlace,
@@ -51,6 +53,7 @@ import {
 } from "./model.ts";
 import { pictureSharpness, sharpnessPixels, srcPixels } from "./sharpness.ts";
 import { offBlank } from "./sides.ts";
+import { deviceName, projectSteps } from "./steps.ts";
 import { WEB_LEAST, WEB_SHARE, webWidth } from "./web.ts";
 
 /** The rule of the webs that hold, which the kits that Promptline draws keep as well. */
@@ -86,6 +89,10 @@ export const FINDINGS = [
   "tool-unlisted",
   "iron-on",
   "iron-on-picture",
+  "print-height",
+  "print-limit",
+  "too-thick",
+  "step-order",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -150,6 +157,10 @@ const SEVERITY: Record<FindingKind, Severity> = {
   "tool-unlisted": "warning",
   "iron-on": "info",
   "iron-on-picture": "warning",
+  "print-height": "warning",
+  "print-limit": "error",
+  "too-thick": "error",
+  "step-order": "warning",
 };
 
 /**
@@ -737,12 +748,22 @@ export function checkReport(
           box.y + box.height / 2,
         );
       }
-      const { width, height, machine } = boardOf(plate);
+      const board = boardOf(plate);
+      const { width, height } = board;
+      // What another device makes of the plate's material, as the X1 cuts out what the
+      // O1 printed, that device's working area and processes hold to: the last device
+      // that makes it, as the cutter of a print, by the process that it applies.
+      const last = madeBy(document, plate, process).at(-1) as Made;
+      const applied = last.process;
+      const machine =
+        MACHINES.find(
+          (each) => each.id === last.device && each.id !== board.machine?.id,
+        ) ?? board.machine;
       const named = machine ? { machine: machine.name } : {};
       const lines = lineProcesses(machine);
       // A part is a group, or an object to cut alone; an engraving or a score of no
       // group lies on whatever it lies on, as the lines of a dial do.
-      const cuts = lines.cutting.includes(process);
+      const cuts = lines.cutting.includes(applied);
       if (cuts) {
         cut.add(object.id);
       }
@@ -777,10 +798,10 @@ export function checkReport(
           add("beyond-machine", [object.id], centre(box), named);
         }
       }
-      if (machine && !machine.processes.includes(process)) {
+      if (machine && !machine.processes.includes(applied)) {
         add("not-offered", [object.id], boxed(object), { ...named, process });
       }
-      if (lines.following.includes(process)) {
+      if (lines.following.includes(applied)) {
         following.push(...placed);
       }
       if (cuts) {
@@ -905,6 +926,21 @@ export function checkReport(
     add(item.kind, item.ids, item.kind === "iron-on" ? null : at, {
       layer: item.layer,
     });
+  }
+  // Across the devices of a project made on several, as xTool Studio checks them.
+  const known =
+    document.assembly?.thickness ?? materialThickness(document, MATERIALS);
+  for (const found of deviceFindings(document, projectSteps(drawn), known)) {
+    add(
+      found.kind,
+      found.ids,
+      boxed(document.objects[found.ids[0] as Id] as DrawObject),
+      {
+        machine: deviceName(found.device),
+        ...(found.size === undefined ? {} : { size: found.size }),
+      },
+      [found.step],
+    );
   }
   items.push(...later);
   return report(items, drawn);

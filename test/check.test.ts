@@ -224,7 +224,8 @@ describe("the check for the machine", () => {
     );
     const html = checkListHtml(findings, x1, textOf("de"), "de");
     assert.match(html, /über den Arbeitsbereich des xTool X1 hinaus/);
-    // The X1 prints nothing; outside the artboard is said first.
+    // What the X1 prints and cuts, the O1 prints first and the X1 cuts out after it:
+    // outside the artboard is said, and no process the X1 doesn't offer.
     const laser = on(
       plate("print-and-cut", [
         rect("part", 10, 10),
@@ -236,28 +237,21 @@ describe("the check for the machine", () => {
         machine: "x1",
       },
     );
-    const offered = checkDocument(laser);
     assert.deepEqual(
-      offered.map(({ kind, ids, process }) => [kind, ids, process]),
-      [
-        ["outside", ["wide"], undefined],
-        ["not-offered", ["part", "wide"], "print-and-cut"],
-      ],
+      checkDocument(laser).map(({ kind, ids, process }) => [
+        kind,
+        ids,
+        process,
+      ]),
+      [["outside", ["wide"], undefined]],
     );
-    assert.match(
-      checkListHtml(offered, laser, textOf("en")),
-      /the process Print &amp; cut, which the xTool X1 doesn&#39;t offer/,
-    );
-    // The O1 prints and cuts nothing.
+    // What the O1 cuts, the X1 cuts after its print.
     const printed = on(plate("cut", [rect("part", 10, 10)]), {
       width: 330,
       height: 420,
       machine: "o1",
     });
-    assert.deepEqual(
-      checkDocument(printed).map(({ kind, process }) => [kind, process]),
-      [["not-offered", "cut"]],
-    );
+    assert.deepEqual(checkDocument(printed), []);
     // On the O1 a layer of print and cut only prints: an open line, two shapes printed
     // over each other and a thin stroke are no cut gone wrong, as they are on the C1.
     const prints = [
@@ -315,6 +309,21 @@ describe("the check for the machine", () => {
     assert.match(
       checkListHtml(tooFine, fine, textOf("de"), "de"),
       /unter 2 mm/,
+    );
+    // A process that the machine doesn't offer.
+    const scored = on(plate("score", [rect("part", 10, 10)]), {
+      width: 100,
+      height: 100,
+      machine: "own-1",
+    });
+    const offered = checkDocument(scored, own);
+    assert.deepEqual(
+      offered.map(({ kind, ids, process }) => [kind, ids, process]),
+      [["not-offered", ["part"], "score"]],
+    );
+    assert.match(
+      checkListHtml(offered, scored, textOf("en")),
+      /the process Score, which the Blade doesn&#39;t offer/,
     );
     const kerfed = applyAll(fine, [
       { type: "update-layer", id: "layer-1", patch: { kerf: 0.5 } },
