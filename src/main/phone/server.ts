@@ -27,6 +27,7 @@ import { type ChatLog, pictureKeyOf } from "../../shared/chat-log.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { Locale } from "../../shared/i18n.ts";
 import {
+  canvasChange,
   type PairedPhone,
   type PhoneActed,
   type PhoneAction,
@@ -37,10 +38,13 @@ import {
   type PhoneWaiting,
   phoneCanvas,
   phoneChat,
+  phoneChatChange,
   phoneGuide,
   phoneMedia,
   phoneOlder,
+  phonePictureSize,
   photoKey,
+  writingChange,
 } from "../../shared/phone.ts";
 import { isPictureStyle } from "../../shared/picture-styles.ts";
 import { sketchNoteOf } from "../../shared/sketch.ts";
@@ -166,6 +170,17 @@ export const MAX_OBJECTS = 50;
 const MAX_ID = 100;
 /** How often a page that listens hears from the server, so that no proxy or phone drops it, in ms. */
 export const HEARTBEAT = 25_000;
+/**
+ * How long the server gathers what changes after it heard of a change, before it sends
+ * it, in ms: a few frames, so that the words of an agent come along as it writes them,
+ * and a burst of changes goes as one message.
+ */
+export const GATHER = 50;
+/** How soon a browser tries again where the stream broke off, as a phone that woke up: in ms. */
+export const RETRY = 1000;
+
+/** The heartbeat as the page hears it, an event named beat. */
+export const BEAT = ": still here\nevent: beat\ndata: 1\n\n";
 /** How many ports after the first the server tries, where another program has one. */
 export const PORT_TRIES = 10;
 
@@ -189,6 +204,8 @@ export interface PhoneOptions {
     readonly working: boolean;
     readonly waiting?: readonly PhoneWaiting[];
     readonly epoch?: number;
+    /** The words that the agent writes now, as they stream, before their entry comes; "" for none. */
+    readonly writing?: string;
   };
   readonly locale: () => Locale;
   /** The photo of the bed by its key, as the canvas of the phone asks for it. */
@@ -240,8 +257,13 @@ export interface PhoneOptions {
   readonly certificate?: PhoneCertificate | undefined;
   /** Called as a phone pairs, opens the page or closes it, so that the window shows it. */
   readonly changed?: () => void;
-  /** How often the server looks for changes while a phone listens, in ms. */
+  /**
+   * How often the server looks for changes while a phone listens, in ms, besides at
+   * once where the app tells it of a change (RunningPhone.changed).
+   */
   readonly every?: number;
+  /** How long it gathers changes that the app told it of before it sends them, in ms. */
+  readonly gather?: number;
   /** How long a page that listens hears nothing before the server says it is still there, in ms. */
   readonly heartbeat?: number;
 }
@@ -256,6 +278,11 @@ export interface RunningPhone {
   watching(): boolean;
   /** Ends the pages of a phone that was taken off the list. */
   drop(id: string): void;
+  /**
+   * Tells the server that the chat or the drawing changed: what changed goes to the
+   * phones a moment later (GATHER), not at the next look.
+   */
+  changed(): void;
   close(): Promise<void>;
 }
 
@@ -626,62 +653,129 @@ export function photoOf(
 export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   const every = options.every ?? 400;
   const heartbeat = options.heartbeat ?? HEARTBEAT;
+  const gather = options.gather ?? GATHER;
   // The key of the links to the files of the chat, new at each start of the app.
   const fileSecret = randomBytes(32);
   const fileLink = (file: string, name: string) =>
     chatFileLink(fileSecret, file, name);
+  // The files of the page, each read and packed once, and the build of them: they stay
+  // as they are while the app runs.
+  const files = new Map<
+    string,
+    { readonly data: Uint8Array; packed: Buffer | null } | null
+  >();
+  const fileOf = (name: string) => {
+    if (!files.has(name)) {
+      const data = options.asset(name);
+      files.set(name, data ? { data, packed: null } : null);
+    }
+    return files.get(name) ?? null;
+  };
+  let built: string | null = null;
+  const build = () => {
+    built ??= pageBuild((name) => fileOf(name)?.data ?? null);
+    return built;
+  };
   const listening = new Set<{ phone: PairedPhone; response: ServerResponse }>();
   const photoShown = () => options.photoShown?.() ?? true;
   // The pictures of the canvas and the photo of the bed, small, as the phone loads them.
   const pictures = new PhonePictures(options.shrink ?? null);
-  /** The canvas last made, once for each drawing whatever the number of phones. */
-  let made: {
-    document: Document;
-    photo: boolean;
-    canvas: PhoneCanvas;
-  } | null = null;
-  const canvasOf = (document: Document, photo: boolean): PhoneCanvas => {
+  /**
+   * The canvas last made, once for each drawing whatever the number of phones, with
+   * its version, counted from a number of chance, so that a phone that kept a canvas of
+   * the app before it started again doesn't take it as the same; and the lines of its
+   * SVG, as a change is made from them.
+   */
+  interface Made {
+    readonly document: Document;
+    readonly photo: boolean;
+    readonly canvas: PhoneCanvas;
+    lines?: readonly string[];
+  }
+  let made: Made | null = null;
+  let versions = randomBytes(4).readUInt32BE(0);
+  const canvasOf = (document: Document, photo: boolean): Made => {
     if (made?.document !== document || made.photo !== photo) {
-      made = { document, photo, canvas: phoneCanvas(document, photo) };
+      versions += 1;
+      made = {
+        document,
+        photo,
+        canvas: { ...phoneCanvas(document, photo), version: versions },
+      };
     }
-    return made.canvas;
+    return made;
   };
+  const linesOf = (canvas: Made) => {
+    canvas.lines ??= canvas.canvas.svg.split("\n");
+    return { canvas: canvas.canvas, lines: canvas.lines };
+  };
+  /** The canvas that the pages that listen have, which the next change is made from. */
+  let sent: Made | null = null;
   let seen: {
     document?: Document;
     /** Whether the canvas sent showed the photo of the bed. */
     photo?: boolean;
     log?: ChatLog;
+    /** The chat that the log sent is of, as another tab's takes its place. */
+    epoch?: number;
     working?: boolean;
     waiting?: readonly PhoneWaiting[] | undefined;
+    /** The words that the agent wrote as the phones last heard. */
+    writing?: string;
     locale?: Locale;
     /** The extras as JSON, which change as a whole. */
     extras?: string;
   } = {};
   let timer: NodeJS.Timeout | null = null;
-  let quiet = 0;
+  /** The look that the app asked for as something changed, which waits a moment (GATHER). */
+  let soon: NodeJS.Timeout | null = null;
+  /** When the server last wrote to the pages, for the heartbeat. */
+  let wrote = Date.now();
   /** Whether the page of each phone is in front, as it last said; in front until it says otherwise. */
   const shown = new Map<string, boolean>();
   /** A part of what the phone shows as an event, made once for every page. */
   const eventOf = (part: Partial<PhoneState>) =>
     `data: ${JSON.stringify(part)}\n\n`;
-  /** What changed since the last look, sent to every page that listens. */
+  /**
+   * What changed since the last look, sent to every page that listens: of the chat only
+   * its entries that changed, and of the words that the agent writes only the new ones.
+   */
   const look = () => {
     const document = options.document();
     const photo = photoShown();
-    const { log, working, waiting, epoch } = options.chat();
+    const { log, working, waiting, epoch = 0, writing = "" } = options.chat();
     const locale = options.locale();
     const extras = options.extras();
     const shownExtras = JSON.stringify(extras);
     const part: { -readonly [K in keyof PhoneState]?: PhoneState[K] } = {};
     if (document !== seen.document || photo !== seen.photo) {
-      part.canvas = canvasOf(document, photo);
+      const after = canvasOf(document, photo);
+      const change = sent ? canvasChange(linesOf(sent), linesOf(after)) : null;
+      if (change) {
+        part.canvasChange = change;
+      } else {
+        part.canvas = after.canvas;
+      }
+      sent = after;
     }
     if (
       log !== seen.log ||
+      epoch !== seen.epoch ||
       working !== seen.working ||
       waiting !== seen.waiting
     ) {
-      part.chat = phoneChat(log, working, waiting, fileLink, epoch);
+      part.chat = phoneChatChange(
+        seen.log,
+        seen.epoch,
+        log,
+        working,
+        waiting,
+        fileLink,
+        epoch,
+      );
+    }
+    if (writing !== seen.writing) {
+      part.writing = writingChange(seen.writing ?? "", writing);
     }
     if (locale !== seen.locale) {
       part.locale = locale;
@@ -693,23 +787,38 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       document,
       photo,
       log,
+      epoch,
       working,
       waiting,
+      writing,
       locale,
       extras: shownExtras,
     };
-    quiet += every;
     const changed = Object.keys(part).length > 0;
+    const beat = Date.now() - wrote >= heartbeat;
     const event = changed ? eventOf(part) : "";
     for (const { response } of listening) {
       if (changed) {
         response.write(event);
-      } else if (quiet >= heartbeat) {
-        response.write(": still here\n\n");
+      } else if (beat) {
+        // An event of its own, which the page hears: one that heard none for long
+        // listens anew as it wakes (BEAT).
+        response.write(BEAT);
       }
     }
-    if (changed || quiet >= heartbeat) {
-      quiet = 0;
+    if (changed || beat) {
+      wrote = Date.now();
+    }
+  };
+  /** A look a moment after the app told of a change, while a page listens. */
+  const changedNow = () => {
+    if (listening.size > 0 && !soon) {
+      soon = setTimeout(() => {
+        soon = null;
+        if (listening.size > 0) {
+          look();
+        }
+      }, gather);
     }
   };
   const listen = (
@@ -723,22 +832,34 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       connection: "keep-alive",
     });
     // The chat first, which the phone shows at once, then the canvas, whose pictures
-    // the phone loads by their keys as it shows them; then each part as it changes.
+    // the phone loads by their keys as it shows them; then each part as it changes. A
+    // browser whose stream breaks off, as a phone that slept, tries again soon. The
+    // pages that listen get what changed first, so that this one starts from the same
+    // canvas as they do; a phone that has it already, by its version, gets it not again.
+    if (timer) {
+      look();
+    }
+    const has = Number(
+      new URL(request.url as string, "http://phone").searchParams.get("canvas"),
+    );
     const document = options.document();
     const photo = photoShown();
-    const { log, working, waiting, epoch } = options.chat();
+    const { log, working, waiting, epoch = 0, writing = "" } = options.chat();
     const extras = options.extras();
+    response.write(`retry: ${RETRY}\n\n`);
     response.write(
       eventOf({
-        build: pageBuild(options.asset),
+        build: build(),
         locale: options.locale(),
         chat: phoneChat(log, working, waiting, fileLink, epoch),
+        ...(writing ? { writing: writingChange("", writing) } : {}),
         extras,
       }),
     );
+    const shown = canvasOf(document, photo);
     setImmediate(() => {
-      if (!response.writableEnded) {
-        response.write(eventOf({ canvas: canvasOf(document, photo) }));
+      if (!response.writableEnded && shown.canvas.version !== has) {
+        response.write(eventOf({ canvas: shown.canvas }));
       }
     });
     const listener = { phone, response };
@@ -748,10 +869,15 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
         document,
         photo,
         log,
+        epoch,
         working,
+        waiting,
+        writing,
         locale: options.locale(),
         extras: JSON.stringify(extras),
       };
+      sent = shown;
+      wrote = Date.now();
       timer = setInterval(look, every);
     }
     options.changed?.();
@@ -789,31 +915,39 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     const handover = url.pathname === "/handover";
     const asset = handover ? "phone.html" : ASSETS[url.pathname];
     if (request.method === "GET" && asset) {
-      const read = options.asset(asset);
+      const read = fileOf(asset);
       if (!read) {
         return answer(response, 404, { error: "missing" });
       }
-      const build = pageBuild(options.asset);
-      const data =
-        asset === "phone.html"
-          ? Buffer.from(builtPage(Buffer.from(read).toString("utf8"), build))
-          : read;
       // Text packed where the browser takes it, as all of them do: a third of the
-      // bytes. A PNG is packed already.
+      // bytes, packed once. A PNG is packed already.
       const packed =
         !asset.endsWith(".png") &&
         /\bgzip\b/.test(String(request.headers["accept-encoding"] ?? ""));
+      if (packed) {
+        read.packed ??= gzipSync(
+          asset === "phone.html"
+            ? builtPage(Buffer.from(read.data).toString("utf8"), build())
+            : read.data,
+        );
+      }
       response
         .writeHead(200, {
           ...PAGE_HEADERS,
           "content-type": TYPES[asset.split(".").pop() as string] as string,
           "cache-control": handover
             ? "no-store"
-            : keptFor(asset, url.searchParams.get("v"), build),
+            : keptFor(asset, url.searchParams.get("v"), build()),
           vary: "accept-encoding",
           ...(packed ? { "content-encoding": "gzip" } : {}),
         })
-        .end(packed ? gzipSync(data) : data);
+        .end(
+          packed
+            ? read.packed
+            : asset === "phone.html"
+              ? builtPage(Buffer.from(read.data).toString("utf8"), build())
+              : read.data,
+        );
       return;
     }
     // A file of the chat by its link, which holds without the cookie of the page, so
@@ -929,17 +1063,25 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
       }
       // A picture of the canvas, small, by the key that the canvas names it by: of the
       // drawing, of that which the phone was sent last, or of that before the turn.
+      // As large as the phone shows it, of PHONE_PICTURE_SIZES, the largest unasked.
       case "GET /api/canvas-picture": {
         const key = url.searchParams.get("key") ?? "";
+        const size = phonePictureSize(
+          Number(url.searchParams.get("px")) || Number.POSITIVE_INFINITY,
+        );
         return picture(
           response,
-          pictures.get(`canvas:${key}`, () => {
-            const src = canvasPictureOf(
-              [options.document(), seen.document, options.before()],
-              key,
-            );
-            return src === null ? null : bytesOf(src);
-          }),
+          pictures.get(
+            `canvas:${key}:${size}`,
+            () => {
+              const src = canvasPictureOf(
+                [options.document(), seen.document, options.before()],
+                key,
+              );
+              return src === null ? null : bytesOf(src);
+            },
+            size,
+          ),
           "picture",
         );
       }
@@ -1180,12 +1322,17 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
     watching: () =>
       [...listening].some(({ phone }) => shown.get(phone.id) !== false),
     drop,
+    changed: changedNow,
     close: () =>
       new Promise<void>((done) => {
         options.live?.close();
         if (timer) {
           clearInterval(timer);
           timer = null;
+        }
+        if (soon) {
+          clearTimeout(soon);
+          soon = null;
         }
         for (const { response } of listening) {
           response.end();

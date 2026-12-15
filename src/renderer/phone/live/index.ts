@@ -186,6 +186,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   let failed = false;
   /** Whether a picture shows, and when the pictures showed, for the pictures a second. */
   let playing = false;
+  /** The timer of the pictures per second shown, while the video plays. */
+  let fpsTimer: number | undefined;
   let shownAt: number[] = [];
   /** The camera that this page asked for, so that only another's choice is told. */
   let asking: BedCamera | null = null;
@@ -289,6 +291,8 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
   /** Stops playing and forgets the watch. */
   const leave = () => {
     window.clearInterval(beatTimer);
+    window.clearInterval(fpsTimer);
+    fpsTimer = undefined;
     window.clearTimeout(againTimer);
     detach?.();
     detach = null;
@@ -328,6 +332,13 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
     if (!playing) {
       playing = true;
       show();
+      // The pictures per second under the video, while it plays: no timer wakes the
+      // phone while none plays.
+      fpsTimer ??= window.setInterval(() => {
+        if (playing && !badge.hidden) {
+          showFps();
+        }
+      }, 500);
     }
     shownAt.push(performance.now());
     if (shownAt.length > 60) {
@@ -721,11 +732,6 @@ export function phoneLiveView(host: LiveHost): PhoneLiveView {
       fps: picturesPerSecond(shownAt, performance.now()),
     });
   };
-  window.setInterval(() => {
-    if (playing && !badge.hidden) {
-      showFps();
-    }
-  }, 500);
 
   for (const button of cameraButtons) {
     button.addEventListener("click", () => {

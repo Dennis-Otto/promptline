@@ -82,6 +82,106 @@ export interface PhoneCanvas {
     readonly width: number;
     readonly height: number;
   } | null;
+  /** Which canvas the server sent, counted, which a change after it names (PhoneCanvasChange). */
+  readonly version?: number;
+}
+
+/**
+ * A change of the canvas that the phone has, by the lines of its SVG, one for each
+ * object, as phoneCanvas writes them: a change of a few objects in a drawing of
+ * thousands sends those alone, which the phone draws alone. All else of the canvas
+ * comes whole, as it is small.
+ */
+export interface PhoneCanvasChange {
+  /** The canvas that it changes, by its version, and the version that it makes. */
+  readonly base: number;
+  readonly version: number;
+  /** The runs of lines that changed, in their order, each between lines that stay. */
+  readonly hunks: readonly CanvasHunk[];
+  readonly canvas: Omit<PhoneCanvas, "svg" | "version">;
+}
+
+/** A run of lines that changed: where it starts in the lines before, how many went, and those that came. */
+export interface CanvasHunk {
+  readonly from: number;
+  readonly drop: number;
+  readonly lines: readonly string[];
+}
+
+/**
+ * The change from one canvas to the next, where the lines that changed are fewer than
+ * half of them; null where the phone draws it whole sooner, or where either has no
+ * version. Both are lists of the lines of their SVGs, split once by the caller. After a
+ * line that differs, the next line of the new SVG that the old one has once, further
+ * on, takes up the two again: the objects that changed in several places of a drawing
+ * of thousands go alone, each where it is.
+ */
+export function canvasChange(
+  before: { readonly canvas: PhoneCanvas; readonly lines: readonly string[] },
+  after: { readonly canvas: PhoneCanvas; readonly lines: readonly string[] },
+): PhoneCanvasChange | null {
+  const old = before.lines;
+  const now = after.lines;
+  const { svg: _svg, version, ...canvas } = after.canvas;
+  if (before.canvas.version === undefined || version === undefined) {
+    return null;
+  }
+  // Where each line of the old SVG is, of those that it has once.
+  const places = new Map<string, number>();
+  for (const [at, line] of old.entries()) {
+    places.set(line, places.has(line) ? -1 : at);
+  }
+  const hunks: CanvasHunk[] = [];
+  let changed = 0;
+  let at = 0;
+  let to = 0;
+  while (at < old.length || to < now.length) {
+    if (old[at] === now[to]) {
+      at += 1;
+      to += 1;
+      continue;
+    }
+    let next = to;
+    let place = -1;
+    while (next < now.length && place < at) {
+      // The line where the old SVG goes on, even one that it has more than once, as
+      // the end of a layer after an object added last.
+      place =
+        now[next] === old[at] ? at : (places.get(now[next] as string) ?? -1);
+      next += place < at ? 1 : 0;
+    }
+    if (place < at) {
+      place = old.length;
+    }
+    // The lines before where they go on again that both have, as the end of a layer
+    // after objects gone, stay.
+    while (next > to && place > at && now[next - 1] === old[place - 1]) {
+      next -= 1;
+      place -= 1;
+    }
+    hunks.push({ from: at, drop: place - at, lines: now.slice(to, next) });
+    changed += next - to;
+    at = place;
+    to = next;
+  }
+  return changed * 2 > now.length
+    ? null
+    : { base: before.canvas.version, version, hunks, canvas };
+}
+
+/** The lines of the SVG of a canvas after a change of them. */
+export function changedLines(
+  lines: readonly string[],
+  change: PhoneCanvasChange,
+): string[] {
+  const changed: string[] = [];
+  let at = 0;
+  for (const hunk of change.hunks) {
+    changed.push(...lines.slice(at, hunk.from), ...hunk.lines);
+    at = hunk.from + hunk.drop;
+  }
+  changed.push(...lines.slice(at));
+  return changed;
 }
 
 /** A file that the chat offers, such as a guide as a PDF, by a link of its own, not its path. */
@@ -208,6 +308,22 @@ export interface PhoneChat {
    */
   readonly start: number;
   readonly first: number;
+  /**
+   * Whether this is only what changed since the chat that the phone got last: its
+   * entries take the place of those that the phone has from `start` on, and those
+   * before stay (phoneChatChange), so that a new entry carries only itself.
+   */
+  readonly patch?: true;
+}
+
+/**
+ * The words that the agent writes now, as they stream, before their entry of the chat
+ * comes: `text` goes at the place `at` of the words that the phone has, which it cuts
+ * there first, so that each message carries only the words that are new.
+ */
+export interface PhoneWriting {
+  readonly at: number;
+  readonly text: string;
 }
 
 /** A block of older entries of the chat, which the phone loads as it is scrolled up. */
@@ -330,7 +446,11 @@ export interface PhoneState {
   readonly build?: string;
   readonly locale: Locale;
   readonly chat: PhoneChat;
+  /** The words that the agent writes now; null once their entry came, or where it writes none. */
+  readonly writing: PhoneWriting | null;
   readonly canvas: PhoneCanvas;
+  /** A change of the canvas that the phone has, in its place where it is small. */
+  readonly canvasChange: PhoneCanvasChange;
   readonly extras: PhoneExtras;
 }
 
@@ -514,6 +634,19 @@ export function canvasPictureKey(src: string): string {
 }
 
 /** The address of a picture of the canvas on the server of the phone, by its key. */
+/**
+ * The sizes that the phone asks a picture of the canvas in, by the pixels of its longer
+ * side: the smallest that is as large as the picture shows on its screen, so that a
+ * canvas of many pictures loads a few small ones first, and a picture zoomed into
+ * comes larger.
+ */
+export const PHONE_PICTURE_SIZES = [256, 512, 1024, 2048] as const;
+
+/** The size that the phone asks for that the pixels fit in, of PHONE_PICTURE_SIZES; the largest where none is as large. */
+export function phonePictureSize(pixels: number): number {
+  return PHONE_PICTURE_SIZES.find((size) => size >= pixels) ?? 2048;
+}
+
 export function canvasPictureAddress(key: string): string {
   return `/api/canvas-picture?key=${encodeURIComponent(key)}`;
 }
@@ -589,6 +722,88 @@ export function phoneChat(
     start: first + from,
     first,
   };
+}
+
+/**
+ * The chat for the phone as it changed since `before`, the log that the phones got
+ * last, of the chat `beforeChat`: only the entries from the first that is new or
+ * changed on, as a patch, where the phone has those before it; the newest entries
+ * whole for another chat, or where the change lies before them.
+ */
+export function phoneChatChange(
+  before: ChatLog | undefined,
+  beforeChat: number | undefined,
+  log: ChatLog,
+  working: boolean,
+  waiting: readonly PhoneWaiting[] = [],
+  link: (file: string, name: string) => string = () => "",
+  chat = 0,
+): PhoneChat {
+  const first = log.dropped ?? 0;
+  const shownFrom = first + Math.max(0, log.entries.length - PHONE_ENTRIES);
+  const beforeFirst = before?.dropped ?? 0;
+  const beforeShown =
+    beforeFirst + Math.max(0, (before?.entries.length ?? 0) - PHONE_ENTRIES);
+  // Another chat, or one that the phone has not from where it starts now: whole.
+  if (!before || beforeChat !== chat || shownFrom < beforeShown) {
+    return phoneChat(log, working, waiting, link, chat);
+  }
+  // The phone has the entries from beforeShown on: the first that differs from them.
+  let place = shownFrom;
+  const end = Math.min(
+    first + log.entries.length,
+    beforeFirst + before.entries.length,
+  );
+  while (
+    place < end &&
+    log.entries[place - first] === before.entries[place - beforeFirst]
+  ) {
+    place += 1;
+  }
+  return {
+    entries: log.entries
+      .slice(place - first)
+      .map((entry) => phoneEntryOf(entry, link)),
+    working,
+    ...(waiting.length > 0 ? { waiting } : {}),
+    chat,
+    start: place,
+    first,
+    patch: true,
+  };
+}
+
+/**
+ * The words written now for the phone that has `before` of them: those after it, or
+ * all where they are others; null where none are written.
+ */
+export function writingChange(
+  before: string,
+  after: string,
+): PhoneWriting | null {
+  if (!after) {
+    return null;
+  }
+  return after.startsWith(before)
+    ? { at: before.length, text: after.slice(before.length) }
+    : { at: 0, text: after };
+}
+
+/**
+ * The words that the agent writes now, after an event of its turn: a piece of its
+ * answer goes on them, a piece of a thought leaves them as they are, and anything else,
+ * such as their entry of the chat or a tool, ends them.
+ */
+export function writingAfter(writing: string, event: unknown): string {
+  const { type, kind, text } = (event ?? {}) as {
+    type?: unknown;
+    kind?: unknown;
+    text?: unknown;
+  };
+  if (type !== "delta") {
+    return "";
+  }
+  return kind === "text" && typeof text === "string" ? writing + text : writing;
 }
 
 /**
