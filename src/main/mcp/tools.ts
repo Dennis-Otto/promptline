@@ -592,11 +592,13 @@ import {
 import type { JobRun, Made, PictureJobs } from "../picture-jobs.ts";
 import { PPI_EXPORT_WAIT, type PpiKeeper } from "../picture-ppi.ts";
 import type { PictureOptions } from "../pictures.ts";
+import type { PictureDecoder } from "../print-passes.ts";
 import { REGION_PROBLEMS } from "../region-job.ts";
 import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
+import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
   ANSWER_CHARS,
   DETAIL_PAGE,
@@ -748,8 +750,18 @@ export interface Workspace {
     | ((
         plate: number,
         ids?: readonly string[],
-      ) => Promise<{ readonly tab: string; readonly earlier?: string } | null>)
+        print?: number,
+      ) => Promise<{
+        readonly tab: string;
+        readonly earlier?: string;
+        readonly tabs?: readonly string[];
+      } | null>)
     | undefined;
+  /**
+   * Reads the pixels of a picture by its data URL, for the masks of the print passes of
+   * the O1: a JPEG too, by Electron's codec, in the app; a PNG alone without it.
+   */
+  readonly decodePicture?: PictureDecoder | undefined;
   /**
    * The plate, counted from 0, that the window shows, which a new photo of the bed lies
    * under. Without it, the first.
@@ -2992,6 +3004,11 @@ function step(
     author: { kind: "agent", client: workspace.client },
     operations,
   };
+  // White on the O1 is a print of its own on a picture, never a shape filled white.
+  const white = refusedWhite(workspace.history.document, operations);
+  if (white) {
+    throw new DocumentError(white);
+  }
   const emptied = emptiedByStep(workspace.history, transaction);
   for (const id of emptied) {
     workspace.emptied?.add(id);
@@ -6860,9 +6877,18 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Only these objects, groups or layers of one plate, such as a part of a job, which opens on the plate that they lie on",
         ),
+      print: z
+        .number()
+        .int()
+        .min(1)
+        .max(8)
+        .optional()
+        .describe(
+          'On a plate of the O1 whose pictures have print passes (list_print_passes): only this print, counted from 1, each a project of its own on the same place, named as "Box – Print 2 (White)", its inks set so that the user changes nothing in xTool Studio; without it every print opens, each in a tab of its own, in the order they print',
+        ),
     },
     readOnly: false,
-    run: async (workspace, { plate, ids: refs }) => {
+    run: async (workspace, { plate, ids: refs, print }) => {
       const open = workspace.openInXtool;
       if (!open) {
         throw new DocumentError(
@@ -6903,13 +6929,19 @@ export const TOOLS: readonly Tool[] = [
       }
       await noPartsOnHolders(workspace);
       showPlateIn(workspace, at);
-      const went = await open(at, ids);
+      const went = await open(
+        at,
+        ids,
+        print === undefined ? undefined : print - 1,
+      );
       return {
         opened: went !== null,
         plate: at + 1,
         plates,
         ...(ids ? { objects: ids.length } : {}),
+        ...(print ? { print } : {}),
         ...(went ? { tab: went.tab } : {}),
+        ...(went?.tabs ? { tabs: went.tabs } : {}),
         ...(went?.earlier
           ? {
               note: `xTool Studio only brings the tab of a file that it has open to the front, as it was, so this state went into a new file, which opened in a new tab, "${went.tab}". Tell the user once that the new state is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before, where it is still open.`,
@@ -13837,6 +13869,8 @@ export const TOOLS: readonly Tool[] = [
     run: (workspace, request) =>
       runTools(workspace, request, TOOLS, isToolImage),
   }),
+  // The print passes of a picture on the O1 (pass-tools.ts).
+  ...PASS_TOOLS,
 ];
 
 /**
