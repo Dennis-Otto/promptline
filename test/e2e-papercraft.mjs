@@ -155,6 +155,8 @@ export async function papercraftSteps(
     "the ball's paper",
   );
   const ball = paperOf(shown, say.ball);
+  // The groups of the papers, which undo takes back at the end.
+  const papers = [groupNamed(shown, say.ball).id];
   expect(
     shown.artboard.width === 304.8 &&
       shown.artboard.machine === "c1" &&
@@ -227,6 +229,7 @@ export async function papercraftSteps(
       "the crate's paper",
     );
     const crate = paperOf(shown, "Crate");
+    papers.push(groupNamed(shown, "Crate").id);
     expect(
       crate.processes.join() === "cut,engrave-vector,score",
       `The crate's paper is ${JSON.stringify(crate)}.`,
@@ -251,15 +254,17 @@ export async function papercraftSteps(
         sheet: "mat",
         print: "colors",
       });
+      // Named Box, or Box 2 where an earlier step left a group of that name.
       expect(
-        made.name === "Box" &&
+        /^Box( \d+)?$/.test(made.name) &&
           made.report.pieces >= 1 &&
           made.report.crowded === 0 &&
           made.sheets >= 1,
         `unfold_model made ${JSON.stringify(made)}.`,
       );
       shown = await read();
-      const box = paperOf(shown, "Box");
+      const box = paperOf(shown, made.name);
+      papers.push(...made.groups);
       expect(
         box.processes.join() === "cut,engrave-vector,print-and-cut,score",
         `The chat's box is ${JSON.stringify(box)}.`,
@@ -282,10 +287,7 @@ export async function papercraftSteps(
     await page.evaluate(() => window.app.undo());
   }
   shown = await until(
-    (document) =>
-      !groupNamed(document, say.ball) &&
-      !groupNamed(document, "Crate") &&
-      !groupNamed(document, "Box"),
+    (document) => papers.every((id) => !(id in (document.groups ?? {}))),
     "undo of the paper",
     10_000,
   );
