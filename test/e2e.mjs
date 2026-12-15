@@ -381,7 +381,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -5862,6 +5862,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await xtoolAgainSteps(page, app);
+  await multiDeviceSteps(page, app);
   await laserModulesSteps(page);
   await o1PrintSteps(page);
   await plateMachinesSteps(page);
@@ -10642,6 +10643,402 @@ async function xtoolAgainSteps(page, app) {
     }, before);
     await client?.close();
     // The tab goes again, its changes since the save with it.
+    await page.evaluate((id) => {
+      void window.app.closeTab(id);
+    }, tab);
+    await page.waitForFunction(
+      (id) =>
+        !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
+        document.querySelector("#alert")?.open,
+      tab,
+      { timeout: 15_000 },
+    );
+    if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
+      await page.click('#alert button[data-answer="1"]');
+    }
+    await page.waitForFunction(
+      (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+      tab,
+      { timeout: 15_000 },
+    );
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
+ * A project made on several devices, as the user and the chat agent go: an O1 prints a
+ * picture and the X1 cuts round it, on one plate. The bar of the steps names both in
+ * their order; the X1's step asks before it opens while the print isn't done, and the
+ * check finds it opened too early; each step opens alone in xTool Studio, on its device;
+ * the user ticks the print done; the C1 cuts it on its electrostatic mat, which material
+ * of 2.5 mm is too thick for; the offset between the O1 and the X1 is measured once, its
+ * print and its lines opened in xTool Studio; the price and the order give the time of
+ * each device and the ink. The agent lists, sets and opens the steps and reads the
+ * groups of the offset, refused where the print isn't done. A stand-in notes each file
+ * that xTool Studio would get: no xTool Studio starts, and no device is contacted.
+ * docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+ */
+async function multiDeviceSteps(page, app) {
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-steps-"));
+  const standIn = path.join(folder, "opened.txt");
+  /** The files that xTool Studio got, in order. */
+  const opened = () =>
+    existsSync(standIn)
+      ? readFileSync(standIn, "utf8").split("\n").filter(Boolean)
+      : [];
+  const got = async (count) => {
+    const until = Date.now() + 15_000;
+    while (opened().length < count && Date.now() < until) {
+      await page.waitForTimeout(50);
+    }
+    expect(
+      opened().length === count,
+      `xTool Studio got ${JSON.stringify(opened())}, not ${count} file(s).`,
+    );
+    return path.basename(opened().at(-1) ?? "");
+  };
+  const waitFor = (test, arg, what) =>
+    page.waitForFunction(test, arg, { timeout: 15_000 }).catch(async () => {
+      throw new Error(
+        `${what}: ${await page.evaluate(() => document.querySelector("#step-bar")?.textContent)}`,
+      );
+    });
+  const bar = () => page.textContent("#step-bar");
+  await page.evaluate(() => window.app.project("new-tab"));
+  const { active: tab } = await page.evaluate(() => window.app.tabs());
+  const before = await app.evaluate(
+    ({ dialog }, { standIn, project }) => {
+      globalThis.stepsSave = dialog.showSaveDialog;
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: project,
+      });
+      const was = process.env.PROMPTLINE_XTOOL_STAND_IN ?? null;
+      process.env.PROMPTLINE_XTOOL_STAND_IN = standIn;
+      return was;
+    },
+    { standIn, project: path.join(folder, "Steps.promptline") },
+  );
+  const client = await mcpClient(page, "e2e-steps");
+  try {
+    const refused = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      const [cut, print] = shown.layers;
+      const rect = (id, x, y, width, height, fill) => ({
+        id,
+        kind: "rect",
+        name: id,
+        transform: [1, 0, 0, 1, x, y],
+        style: fill
+          ? { fill, stroke: null, strokeWidth: 0 }
+          : { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+        process: null,
+        width,
+        height,
+        cornerRadius: 0,
+      });
+      return window.app.edit("A print and its cut", [
+        ...Object.keys(shown.objects).map((id) => ({
+          type: "remove-object",
+          id,
+        })),
+        {
+          type: "set-artboard",
+          artboard: { width: 330, height: 420, machine: "o1" },
+        },
+        { type: "update-layer", id: cut.id, patch: { process: "cut" } },
+        {
+          type: "update-layer",
+          id: print.id,
+          patch: { process: "print-and-cut", visible: true },
+        },
+        {
+          type: "add-object",
+          layer: print.id,
+          index: 0,
+          object: rect("steps-art", 40, 40, 100, 80, "#d03030"),
+        },
+        {
+          type: "add-object",
+          layer: cut.id,
+          index: 0,
+          object: rect("steps-outline", 35, 35, 110, 90),
+        },
+      ]);
+    });
+    expect(!refused, `The print and its cut were refused: ${refused}.`);
+    // As the user: the bar names both steps in their order, and the O1 next.
+    await waitFor(
+      () =>
+        !document.querySelector("#step-bar").hidden &&
+        document.querySelectorAll("#step-bar .device-step-chip").length === 2,
+      null,
+      "The bar of the steps didn't show two steps",
+    );
+    const shownBar = await bar();
+    expect(
+      /1 · O1 prints/.test(shownBar) &&
+        /2 · X1 cuts/.test(shownBar) &&
+        /Next: O1/.test(shownBar) &&
+        /Measure the offset O1 → X1/.test(shownBar),
+      `The bar of the steps says "${shownBar}".`,
+    );
+    // The X1's step before the print asks first: cancelled, nothing opens.
+    await page.click('#step-bar [data-step-open="0:x1"]');
+    await page.waitForSelector("#alert[open]");
+    const asked = await page.textContent("#alert");
+    expect(
+      /Step 1 isn't done yet: its material goes through the O1 first\. Open step 2 anyway\?/.test(
+        asked,
+      ),
+      `Opening the cut first asked "${asked}".`,
+    );
+    await page.click('#alert button[data-answer="1"]');
+    await page.waitForSelector("#alert", { state: "hidden" });
+    await page.waitForTimeout(300);
+    expect(opened().length === 0, `It opened ${JSON.stringify(opened())}.`);
+    // Anyway: it opens alone on the X1, and the check finds it opened too early.
+    await page.click('#step-bar [data-step-open="0:x1"]');
+    await page.waitForSelector("#alert[open]");
+    await page.click('#alert button[data-answer="0"]');
+    expect(
+      (await got(1)) === "Steps – 2 · X1 cuts.xs",
+      `The cut gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    await waitFor(
+      () =>
+        document
+          .querySelector('#step-bar [data-step="0:x1"]')
+          ?.classList.contains("state-opened") &&
+        document.querySelector("#check")?.className === "warning",
+      null,
+      "The cut wasn't marked opened, or the check found nothing",
+    );
+    await page.click("#check");
+    await page.waitForSelector("#check-list:not([hidden]) .finding.warning");
+    const early = await page.textContent("#check-list .finding");
+    expect(
+      /1 step\(s\) were opened or done before the step that their material goes through first/.test(
+        early,
+      ),
+      `The check lists "${early}".`,
+    );
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("#check-list", { state: "hidden" });
+    // The print opens alone on the O1 without a question; the user ticks it done.
+    await page.click('#step-bar [data-step-open="0:o1"]');
+    expect(
+      (await got(2)) === "Steps – 1 · O1 prints.xs",
+      `The print gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    await page.check('#step-bar [data-step-done="0:o1"]');
+    await waitFor(
+      () =>
+        document
+          .querySelector('#step-bar [data-step="0:o1"]')
+          ?.classList.contains("state-done") &&
+        /Next: X1/.test(document.querySelector("#step-bar").textContent) &&
+        document.querySelector("#check")?.className === "ok",
+      null,
+      "The print wasn't done, or the check still finds the order",
+    );
+    // The C1 cuts it on its electrostatic mat, which card of 2.5 mm is too thick for.
+    await page.selectOption('#step-bar [data-step-cutter="0"]', "c1");
+    await page.waitForSelector("#step-bar [data-step-mat]");
+    await page.selectOption("#step-bar [data-step-mat]", "electrostatic");
+    await page.evaluate(() =>
+      window.app.edit("Card", [
+        {
+          type: "set-material",
+          material: { id: "steps-card", name: "Card 2.5 mm" },
+        },
+      ]),
+    );
+    await waitFor(
+      () => document.querySelector("#check")?.className === "error",
+      null,
+      "The card wasn't too thick for the electrostatic mat",
+    );
+    await page.click("#check");
+    await page.waitForSelector("#check-list:not([hidden]) .finding.error");
+    const thick = await page.textContent("#check-list .finding.error");
+    expect(
+      /1 step\(s\) of the C1 take material thicker than the 2 mm it takes/.test(
+        thick,
+      ),
+      `The check lists "${thick}".`,
+    );
+    await page.keyboard.press("Escape");
+    for (let undo = 0; undo < 3; undo += 1) {
+      await page.evaluate(() => window.app.undo());
+    }
+    await waitFor(
+      async () => {
+        const shown = await window.app.document();
+        return (
+          shown.workflow?.cutters === undefined &&
+          shown.material === undefined &&
+          document.querySelector("#check")?.className === "ok"
+        );
+      },
+      null,
+      "Undo didn't bring the X1 back",
+    );
+    // The offset between the O1 and the X1, measured once: its print and its lines
+    // open in xTool Studio, and the groups that the user read make the offset.
+    await page.click('#step-bar [data-step-offset="o1>x1"]');
+    await page.waitForSelector("#offset-sheet[open]");
+    await page.click('#offset-form [data-offset-open="print"]');
+    expect(
+      (await got(3)) === "Offset test O1-X1 – print.xs",
+      `The print of the test gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    await page.click('#offset-form [data-offset-open="cut"]');
+    expect(
+      (await got(4)) === "Offset test O1-X1 – lines.xs",
+      `The lines of the test gave xTool Studio ${JSON.stringify(opened())}.`,
+    );
+    await page.waitForSelector("#offset-form .offset-message");
+    await page.fill('#offset-form input[name="x"]', "40");
+    await page.fill('#offset-form input[name="y"]', "12");
+    await page.click("#offset-form [data-offset-keep]");
+    await page.waitForSelector("#offset-form .offset-message.failed");
+    const wrong = await page.textContent("#offset-form .offset-message");
+    expect(
+      wrong === "Enter an integer between 1 and 29.",
+      `A group of 40 said "${wrong}".`,
+    );
+    await page.fill('#offset-form input[name="x"]', "17");
+    await page.click("#offset-form [data-offset-keep]");
+    await waitFor(
+      () =>
+        /Offset O1 → X1: X 0\.2, Y -0\.3 mm/.test(
+          document.querySelector("#step-bar").textContent,
+        ) &&
+        /Kept: X 0\.2 mm, Y -0\.3 mm\./.test(
+          document.querySelector("#offset-form .offset-message")?.textContent ??
+            "",
+        ),
+      null,
+      "The offset read wasn't kept",
+    );
+    await page.click("#offset-form [data-offset-close]");
+    await page.waitForSelector("#offset-sheet", { state: "hidden" });
+    // The price of a piece: the time of each device and the ink of the O1.
+    await page.click('[data-panel="inspector"]');
+    await waitFor(
+      () => {
+        const price =
+          document.querySelector("#panel-inspector .price")?.textContent ?? "";
+        return (
+          /O1 time \(/.test(price) &&
+          /X1 time \(/.test(price) &&
+          /Ink of the O1/.test(price)
+        );
+      },
+      null,
+      "The price didn't give the time of each device and the ink",
+    );
+    // The order: the time of each device.
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.send(
+        "menu-command",
+        "prepare-order",
+      ),
+    );
+    await page.waitForSelector("#order-sheet[open]");
+    await waitFor(
+      () =>
+        /TimeO1 \d+ (min|s).* · X1 /.test(
+          document.querySelector("#order-summary")?.textContent ?? "",
+        ),
+      null,
+      "The order didn't give the time of each device",
+    );
+    await page.click('#order-form [value="cancel"]');
+    await page.waitForSelector("#order-sheet", { state: "hidden" });
+    // As the chat agent: the steps, opened and set, refused where the print isn't done.
+    if (client) {
+      const call = (name, input) => callTool(client, name, input);
+      const listed = await call("list_steps");
+      expect(
+        listed.severalDevices &&
+          listed.next === 2 &&
+          listed.steps[0].state === "done" &&
+          listed.steps[1].state === "opened" &&
+          listed.offsets[0].offset?.x === 0.2,
+        `list_steps answered ${JSON.stringify(listed)}.`,
+      );
+      await call("set_step", { step: 1, state: "open" });
+      const early = await client.callTool({
+        name: "open_step_in_xtool",
+        arguments: { step: 2 },
+      });
+      const earlyText = early.content.find(
+        (each) => each.type === "text",
+      )?.text;
+      expect(
+        early.isError && /isn't done yet/.test(earlyText ?? ""),
+        `open_step_in_xtool before the print answered ${earlyText}.`,
+      );
+      await call("set_step", { step: 1, state: "done" });
+      const went = await call("open_step_in_xtool", { step: 2 });
+      expect(
+        went.opened &&
+          went.device === "X1" &&
+          (await got(5)) === "Steps – 2 · X1 cuts.xs",
+        `open_step_in_xtool answered ${JSON.stringify(went)}, and xTool Studio got ${JSON.stringify(opened())}.`,
+      );
+      const finer = await call("measure_device_offset", {
+        pair: "o1>x1",
+        groupX: 16,
+        groupY: 15,
+      });
+      expect(
+        finer.offset.x === 0.3 && finer.offset.y === -0.3,
+        `measure_device_offset answered ${JSON.stringify(finer)}.`,
+      );
+      await waitFor(
+        () =>
+          /Offset O1 → X1: X 0\.3, Y -0\.3 mm/.test(
+            document.querySelector("#step-bar").textContent,
+          ),
+        null,
+        "The bar didn't show the agent's offset",
+      );
+      const price = await call("estimate_price");
+      expect(
+        price.devices?.map((each) => each.device).join() === "O1,X1" &&
+          price.inkEach >= 0,
+        `estimate_price answered ${JSON.stringify(price)}.`,
+      );
+      const whole = await client.callTool({
+        name: "open_in_xtool",
+        arguments: {},
+      });
+      expect(
+        whole.isError &&
+          /made on several devices/.test(
+            whole.content.find((each) => each.type === "text")?.text ?? "",
+          ),
+        `open_in_xtool of the plate of two devices answered ${JSON.stringify(whole.content)}.`,
+      );
+    } else {
+      console.log(
+        "The steps of the chat go untested here: another Promptline holds the port of MCP.",
+      );
+    }
+  } finally {
+    await page.evaluate(() => window.app.setSettings({ deviceOffsets: {} }));
+    await app.evaluate(({ dialog }, was) => {
+      dialog.showSaveDialog = globalThis.stepsSave;
+      if (was === null) {
+        delete process.env.PROMPTLINE_XTOOL_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_XTOOL_STAND_IN = was;
+      }
+    }, before);
+    await client?.close();
     await page.evaluate((id) => {
       void window.app.closeTab(id);
     }, tab);
