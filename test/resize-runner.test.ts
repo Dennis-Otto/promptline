@@ -7,7 +7,6 @@ import {
   type ResizeReply,
   type ResizeWorker,
   resizeRunner,
-  smallSize,
 } from "../src/renderer/resize-runner.ts";
 import type { Pixels } from "../src/shared/png.ts";
 
@@ -104,11 +103,16 @@ describe("the worker's answer to a picture", () => {
     );
   });
 
-  it("decodes a picture of a data URL by the browser, whole and small", async () => {
+  it("decodes a picture of a data URL by the browser, at the size asked", async () => {
     const asked: unknown[] = [];
-    const decoded = { whole: pixels(4, 2), small: pixels(2, 1) };
-    const decode = async (bytes: Uint8Array, type: string, side: number) => {
-      asked.push([Buffer.from(bytes).toString(), type, side]);
+    const decoded = pixels(4, 2);
+    const decode = async (
+      bytes: Uint8Array,
+      type: string,
+      width: number,
+      height: number,
+    ) => {
+      asked.push([Buffer.from(bytes).toString(), type, width, height]);
       return decoded;
     };
     assert.deepEqual(
@@ -117,19 +121,20 @@ describe("the worker's answer to a picture", () => {
           type: "decode",
           id: 8,
           src: `data:image/jpeg;base64,${Buffer.from("jpeg").toString("base64")}`,
-          small: 2048,
+          width: 4,
+          height: 2,
         },
         encode,
         decode,
       ),
-      { id: 8, decoded },
+      { id: 8, pixels: decoded },
     );
-    assert.deepEqual(asked, [["jpeg", "image/jpeg", 2048]]);
+    assert.deepEqual(asked, [["jpeg", "image/jpeg", 4, 2]]);
     // Nothing but a data URL, and nothing without a way to decode.
     for (const src of ["data:,plain", "image.png", "data:image/png"]) {
       assert.deepEqual(
         await answerResize(
-          { type: "decode", id: 9, src, small: 64 },
+          { type: "decode", id: 9, src, width: 1, height: 1 },
           encode,
           decode,
         ),
@@ -142,22 +147,13 @@ describe("the worker's answer to a picture", () => {
           type: "decode",
           id: 10,
           src: "data:image/png;base64,AAAA",
-          small: 64,
+          width: 1,
+          height: 1,
         },
         encode,
       ),
       { id: 10, error: "This worker decodes no pictures" },
     );
-  });
-
-  it("makes the small copy of a picture its longer side at most so long, never larger", () => {
-    assert.deepEqual(smallSize(5906, 2953, 2048), {
-      width: 2048,
-      height: 1024,
-    });
-    assert.deepEqual(smallSize(1000, 4000, 2048), { width: 512, height: 2048 });
-    assert.deepEqual(smallSize(100, 50, 2048), { width: 100, height: 50 });
-    assert.deepEqual(smallSize(100_000, 1, 2048), { width: 2048, height: 1 });
   });
 
   it("says why it couldn't", async () => {
@@ -213,15 +209,15 @@ describe("pictures made another size off the page", () => {
   it("decodes a picture in the same worker, moving nothing to it, and gives null where it said why not", async () => {
     const { resizer, workers } = harness();
     const src = "data:image/png;base64,AAAA";
-    const first = resizer.decode(src, 2048);
-    const second = resizer.decode(src, 64);
+    const first = resizer.decode(src, 2048, 1024);
+    const second = resizer.decode(src, 64, 32);
     const worker = workers[0] as FakeWorker;
     assert.deepEqual(worker.posted[0], {
-      message: { type: "decode", src, small: 2048, id: 1 },
+      message: { type: "decode", src, width: 2048, height: 1024, id: 1 },
       transfer: [],
     });
-    const decoded = { whole: pixels(4, 2), small: pixels(2, 1) };
-    worker.reply({ id: 1, decoded });
+    const decoded = pixels(4, 2);
+    worker.reply({ id: 1, pixels: decoded });
     worker.reply({ id: 2, error: "broken" });
     assert.equal(await first, decoded);
     assert.equal(await second, null);

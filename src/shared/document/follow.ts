@@ -8,6 +8,7 @@
  */
 import { boxOf } from "./check.ts";
 import { nextPoint, pointsOf } from "./constraints.ts";
+import { objectIndex } from "./lineage.ts";
 import type { Centre, Document, DrawObject, Follow } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Point, parsePath } from "./path-data.ts";
@@ -223,42 +224,57 @@ export function centrePoint(document: Document, centre: Centre): Point | null {
  * its box centred on the point; none for one that is there, or whose side is gone.
  */
 export function followOperations(document: Document): Operation[] {
-  return Object.values(document.objects).flatMap((object): Operation[] => {
-    const follows = object.follows;
-    const target = follows
-      ? followPoint(document, follows)
-      : object.centres
-        ? centrePoint(document, object.centres)
-        : null;
-    // One that turns with its side first takes the angle of the side and its own.
-    const turned =
-      follows && target
-        ? turnedTransform(document, object, follows)
-        : target && object.transform;
-    const box = turned
-      ? boxOf({ ...object, transform: turned } as DrawObject)
+  // Each step asks, and most objects follow nothing: only those that follow are looked at.
+  const operations: Operation[] = [];
+  for (const id of followers(document.objects)) {
+    operations.push(
+      ...followMove(document, document.objects[id] as DrawObject),
+    );
+  }
+  return operations;
+}
+
+/** The ids of the objects that follow a side or keep their centre on another. */
+const followers = objectIndex((object) =>
+  Boolean(object.follows || object.centres),
+);
+
+/** The move that brings an object that follows or keeps its centre to where it belongs, if any. */
+function followMove(document: Document, object: DrawObject): Operation[] {
+  const follows = object.follows;
+  const target = follows
+    ? followPoint(document, follows)
+    : object.centres
+      ? centrePoint(document, object.centres)
       : null;
-    if (!(target && turned && box)) {
-      return [];
-    }
-    const dx = target[0] - (box.x + box.width / 2);
-    const dy = target[1] - (box.y + box.height / 2);
-    if (
-      Math.abs(dx) < 1e-6 &&
-      Math.abs(dy) < 1e-6 &&
-      turned === object.transform
-    ) {
-      return [];
-    }
-    const [a, b, c, d, e, f] = turned;
-    return [
-      {
-        type: "update-object",
-        id: object.id,
-        patch: { transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)] },
-      },
-    ];
-  });
+  // One that turns with its side first takes the angle of the side and its own.
+  const turned =
+    follows && target
+      ? turnedTransform(document, object, follows)
+      : target && object.transform;
+  const box = turned
+    ? boxOf({ ...object, transform: turned } as DrawObject)
+    : null;
+  if (!(target && turned && box)) {
+    return [];
+  }
+  const dx = target[0] - (box.x + box.width / 2);
+  const dy = target[1] - (box.y + box.height / 2);
+  if (
+    Math.abs(dx) < 1e-6 &&
+    Math.abs(dy) < 1e-6 &&
+    turned === object.transform
+  ) {
+    return [];
+  }
+  const [a, b, c, d, e, f] = turned;
+  return [
+    {
+      type: "update-object",
+      id: object.id,
+      patch: { transform: [a, b, c, d, tidy(e + dx), tidy(f + dy)] },
+    },
+  ];
 }
 
 /**

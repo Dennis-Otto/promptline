@@ -125,8 +125,13 @@ function fakeElectron(
     size?: [number, number];
     /** Whether its page still loads, which leaves the alerts to the system. */
     loading = true;
+    /** How often its page loaded again after it broke down. */
+    reloads = 0;
     webContents = {
       id: ++pages,
+      reload: () => {
+        this.reloads += 1;
+      },
       send: (...args: unknown[]) => sent.push(args),
       on: (event: string, listener: Listener) =>
         this.contentsListeners.set(event, listener),
@@ -6322,9 +6327,22 @@ describe("the report of a problem", () => {
         details: { reason: string },
       ) => void
     )({}, { reason: "crashed" });
+    // It loads again, but not after it closed as it should.
+    assert.equal(window.reloads, 1);
+    (
+      window.contentsListeners.get("render-process-gone") as (
+        event: unknown,
+        details: { reason: string },
+      ) => void
+    )({}, { reason: "clean-exit" });
+    assert.equal(window.reloads, 1);
     const report = (await call("problem-report")) as string;
-    assert.match(report, /3 recent errors, the newest first:/);
-    assert.match(report, /· window · The page went away: crashed/);
+    assert.match(report, /4 recent errors, the newest first:/);
+    assert.match(
+      report,
+      /· window · The page went away: crashed; it loads again/,
+    );
+    assert.match(report, /· window · The page went away: clean-exit\n/);
     assert.match(report, /· page · TypeError: open '<path>' at <ip>/);
     assert.match(report, /at f \(…\/index\.js:1:2\)/);
     assert.doesNotMatch(report, /anna|Kunde|10\.0\.0\.7/);

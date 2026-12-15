@@ -34,6 +34,7 @@ import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
+import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
@@ -6084,6 +6085,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
   await largePictureSteps(page);
+  await manyPicturesSteps(page, app, { expect, mcpClient, callTool });
   await largePathSteps(page);
   await reviewSteps(page);
   await thinWebSteps(page);

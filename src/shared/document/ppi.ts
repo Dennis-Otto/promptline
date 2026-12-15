@@ -7,6 +7,7 @@
  * alone. Plain functions on pixels in RGBA, for the window, the main process and the
  * tests; the window runs the heavy ones in a worker.
  */
+import { bytesBase64 } from "../base64.ts";
 import type { Pixels } from "../png.ts";
 import type { Document, DrawObject, Id, Picture } from "./model.ts";
 import type { Operation } from "./operations.ts";
@@ -90,20 +91,38 @@ export function keptAtPpi(object: DrawObject | undefined): boolean {
   return object?.kind === "image" && object.unscaled !== undefined;
 }
 
+/** Pixels of a picture, as a reader of a data URL gives them. */
+type PixelsOf = (src: string) => { width: number; height: number } | null;
+
+/**
+ * The pixels that ppiStale read of each picture, by the picture and the reader: the
+ * main process asks after every step, which leaves all but a few pictures as they were,
+ * and reading the head of forty pictures of 500 PPI took it a tenth of a second each time.
+ */
+const stalePixels = new WeakMap<
+  DrawObject,
+  {
+    readonly pixels: PixelsOf;
+    readonly own: { width: number; height: number } | null;
+  }
+>();
+
 /**
  * The pictures of a document that keep 500 pixels per inch and have other pixels now,
  * as after a step that made one larger, by their ids; `pixels` reads the pixels of a
  * data URL, null where it can't.
  */
-export function ppiStale(
-  document: Document,
-  pixels: (src: string) => { width: number; height: number } | null,
-): Id[] {
+export function ppiStale(document: Document, pixels: PixelsOf): Id[] {
   return Object.values(document.objects).flatMap((object) => {
     if (object.kind !== "image" || object.unscaled === undefined) {
       return [];
     }
-    const own = pixels(object.original ?? object.src);
+    let known = stalePixels.get(object);
+    if (known?.pixels !== pixels) {
+      known = { pixels, own: pixels(object.original ?? object.src) };
+      stalePixels.set(object, known);
+    }
+    const own = known.own;
     return own && !atPpi(object, own) ? [object.id] : [];
   });
 }
@@ -135,6 +154,23 @@ export function keptPixels(
 
 /** How a picture becomes the pixels of 500 pixels per inch: by the model, larger by Lanczos, smaller by Lanczos, or as it is. */
 export type PpiWay = "model" | "larger" | "smaller" | "same";
+
+/**
+ * Whether the model is worth making a picture sharp: not where its print passes on the
+ * O1 print no colour, only white, varnish or a relief, whose masks Lanczos makes as
+ * well, while the model took a core for minutes on each such picture.
+ */
+export function modelWorth(picture: Picture): boolean {
+  const passes = picture.passes?.passes;
+  return (
+    passes === undefined ||
+    passes.some(
+      (pass) =>
+        pass.hidden !== true &&
+        (pass.ink === "color" || pass.ink === "color-white"),
+    )
+  );
+}
 
 /** How pixels become others: by the model where they grow by more than a twentieth, else by Lanczos. */
 export function ppiWay(
@@ -291,13 +327,9 @@ export function keepAtPpiEdit(
   };
 }
 
-/** Encoded bytes as a data URL, in pieces, so that a large picture doesn't overflow the arguments of a call. */
+/** Encoded bytes as a data URL. */
 export function encodedUrl(bytes: Uint8Array, type: string): string {
-  let binary = "";
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return `data:${type};base64,${btoa(binary)}`;
+  return `data:${type};base64,${bytesBase64(bytes)}`;
 }
 
 /**

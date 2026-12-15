@@ -6,6 +6,7 @@
  * of a picture that is too coarse and offers to bring it to 500 pixels per inch, and
  * the check of the design lists it.
  */
+import { base64Bytes } from "../base64.ts";
 import { pictureSize } from "./image.ts";
 import { isO1, MACHINES } from "./machines.ts";
 import { type Document, type Picture, processOf } from "./model.ts";
@@ -46,8 +47,7 @@ export function srcPixels(
   // The header of a PNG lies in its first bytes, that of a JPEG mostly in its first
   // tens of kilobytes; the whole picture where it lies further.
   const head = src.slice(comma + 1, comma + 1 + 96_000);
-  const read = (data: string) =>
-    size(Uint8Array.from(atob(data), (char) => char.charCodeAt(0)));
+  const read = (data: string) => size(base64Bytes(data));
   return (
     read(head.slice(0, head.length - (head.length % 4))) ??
     read(src.slice(comma + 1))

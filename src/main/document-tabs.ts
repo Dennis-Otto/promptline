@@ -317,13 +317,9 @@ export class Tabs {
     return true;
   }
 
-  /**
-   * The projects with changes, for the copy after a crash, packed by the work given:
-   * one is its project file, several are files of an archive of their own, which
-   * restore takes apart.
-   */
-  packed(app: string, work: Work = inlineWork): Promise<Uint8Array> {
-    const tabs = this.#ids.flatMap((id) => {
+  /** The projects with changes, each its document and its chat, in the order of the tabs. */
+  unsaved(): { document: Document; chat: ChatLog }[] {
+    return this.#ids.flatMap((id) => {
       const parked = this.#parked.get(id);
       if (!parked) {
         return this.#project.dirty
@@ -335,7 +331,23 @@ export class Tabs {
         ? [{ document: parked.history.document, chat: parked.chat }]
         : [];
     });
-    return work.run("packTabs", { tabs, app });
+  }
+
+  /**
+   * What the copy after a crash holds, the document and the chat of each project with
+   * changes in turn, which stay the same values as long as nothing changes them.
+   */
+  unsavedParts(): unknown[] {
+    return this.unsaved().flatMap(({ document, chat }) => [document, chat]);
+  }
+
+  /**
+   * The projects with changes, for the copy after a crash, packed by the work given:
+   * one is its project file, several are files of an archive of their own, which
+   * restore takes apart.
+   */
+  packed(app: string, work: Work = inlineWork): Promise<Uint8Array> {
+    return work.run("packTabs", { tabs: this.unsaved(), app });
   }
 }
 

@@ -5,6 +5,7 @@
  * picture as it came, so that Original brings it back.
  */
 
+import { bytesBase64, dataUrlBytes } from "../../shared/base64.ts";
 import { clearedBackground } from "../../shared/document/background.ts";
 import { clipPixels, pictureLoops } from "../../shared/document/clip.ts";
 import {
@@ -63,18 +64,8 @@ import type { Dither } from "./ditherer.ts";
 import type { Kit } from "./kit.ts";
 import { drawSmooth, withMipmaps } from "./smooth.ts";
 
-function bytesOf(url: string): Uint8Array {
-  const base64 = url.slice(url.indexOf(",") + 1);
-  return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
-}
-
 function urlOf(bytes: Uint8Array): string {
-  let binary = "";
-  // In pieces, so that a large picture doesn't overflow the arguments of a call.
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return `data:image/png;base64,${btoa(binary)}`;
+  return `data:image/png;base64,${bytesBase64(bytes)}`;
 }
 
 /**
@@ -95,7 +86,7 @@ function picturePixels(
   area?: Area,
 ): Uint8Array | null {
   const decoded = kit.MakeImageFromEncoded(
-    bytesOf(picture.original ?? picture.src),
+    dataUrlBytes(picture.original ?? picture.src),
   );
   if (!decoded) {
     return null;
@@ -168,7 +159,7 @@ export function croppedPicture(
   area: { x: number; y: number; width: number; height: number },
 ): string | null {
   const image = kit.MakeImageFromEncoded(
-    bytesOf(picture.original ?? picture.src),
+    dataUrlBytes(picture.original ?? picture.src),
   );
   if (!image) {
     return null;
@@ -374,7 +365,7 @@ export async function depthMade(
   raster: Raster,
   machineLines = DOTS_PER_MM,
 ): Promise<MadeDepth | null> {
-  const own = pictureSize(bytesOf(picture.original ?? picture.src));
+  const own = pictureSize(dataUrlBytes(picture.original ?? picture.src));
   if (!own) {
     return null;
   }
