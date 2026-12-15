@@ -1,0 +1,210 @@
+/**
+ * findBlanks on synthetic scans of the O1's board: shapes of lines, arcs and free
+ * curves, holes, pieces that touch, the bare board, the user's click, and the stages
+ * that it tells as it goes.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { type BlankStage, findBlanks } from "../src/shared/camera/blank.ts";
+import { boardColour } from "../src/shared/camera/board.ts";
+import {
+  arch,
+  blob,
+  circle,
+  type MaterialKind,
+  outlineError,
+  renderScene,
+  roundedRect,
+  SCALE,
+  type Shape,
+} from "./blank-scenes.ts";
+
+/** The blanks found on a scene of some shapes of a material, and the scene's photo. */
+function found(
+  shapes: readonly Shape[],
+  material: MaterialKind,
+  options: { point?: readonly [number, number]; size?: number } = {},
+) {
+  const size = options.size ?? 76;
+  const photo = renderScene({
+    width: size,
+    height: size,
+    blanks: shapes.map((shape) => ({ shape, material })),
+    seed: 5,
+  });
+  const stages: BlankStage[] = [];
+  let time = 0;
+  const result = findBlanks(photo, SCALE, {
+    board: boardColour(photo, SCALE),
+    point: options.point,
+    progress: (stage) => stages.push(stage),
+    now: () => {
+      time += 1;
+      return time;
+    },
+  });
+  return { ...result, stages };
+}
+
+/** Each blank's parts, by the first letter of their kinds. */
+const kinds = (blank: {
+  readonly parts: readonly (readonly { kind: string }[])[];
+}) => blank.parts.map((loop) => loop.map((part) => part.kind[0]).join(""));
+
+describe("findBlanks", () => {
+  it("follows a rounded rectangle of clear acrylic with a hole in it", () => {
+    const shape = {
+      outline: roundedRect(14, 20, 48, 34, 5),
+      holes: [circle(26, 37, 3.5)],
+    };
+    const { blanks, stages, times } = found([shape], "clear");
+    assert.equal(blanks.length, 1);
+    const blank = blanks[0];
+    assert.ok(blank);
+    assert.equal(blank.loops.length, 2);
+    const error = outlineError([shape.outline, ...shape.holes], blank.loops);
+    assert.ok(error.rms <= 0.1, `rms ${error.rms}`);
+    assert.ok(error.max <= 0.3, `max ${error.max}`);
+    // The hole is a whole circle.
+    assert.equal(kinds(blank)[1], "a");
+    assert.ok(blank.sure);
+    assert.ok(
+      Math.abs(
+        blank.area - (48 * 34 - (4 - Math.PI) * 25 - Math.PI * 3.5 ** 2),
+      ) < 5,
+    );
+    assert.deepEqual(
+      stages.map((stage) => stage.stage),
+      ["rough", "rim", "fitted"],
+    );
+    assert.deepEqual(times, { rough: 1, rim: 1, fit: 1, total: 3 });
+  });
+
+  it("sees the board through a hole in red card, whose rim is no step of grey", () => {
+    const shape = {
+      outline: roundedRect(14, 20, 48, 34, 5),
+      holes: [circle(38, 37, 6)],
+    };
+    const { blanks } = found([shape], "red-card");
+    const blank = blanks[0];
+    assert.ok(blank);
+    assert.equal(blank.loops.length, 2);
+    const error = outlineError([shape.outline, ...shape.holes], blank.loops);
+    assert.ok(error.rms <= 0.1, `rms ${error.rms}`);
+  });
+
+  it("fits a disc of glass as one circle", () => {
+    const shape = { outline: circle(38, 38, 22), holes: [] };
+    const { blanks } = found([shape], "glass");
+    const blank = blanks[0];
+    assert.ok(blank);
+    assert.deepEqual(kinds(blank), ["a"]);
+    const part = blank.parts[0]?.[0];
+    assert.ok(part?.kind === "arc");
+    assert.ok(Math.abs(part.radius - 22) < 0.15);
+    assert.match(blank.d, /^M[^M]+A[^M]+A[^M]+Z$/);
+  });
+
+  it("follows a free form of mirror acrylic", () => {
+    const shape = {
+      outline: blob(38, 38, 19, [
+        [3, 2.4, 0.4],
+        [5, 1.2, 1.1],
+        [2, 1.5, 2],
+      ]),
+      holes: [],
+    };
+    const { blanks } = found([shape], "mirror");
+    const blank = blanks[0];
+    assert.ok(blank);
+    const error = outlineError([shape.outline], blank.loops);
+    assert.ok(error.rms <= 0.25, `rms ${error.rms}`);
+    assert.ok(error.max <= 1.5, `max ${error.max}`);
+  });
+
+  it("tells pieces of wood apart that a thin gap parts", () => {
+    const shapes = [
+      { outline: roundedRect(8, 16, 28, 40, 0), holes: [] },
+      { outline: roundedRect(36.4, 16, 30, 40, 0), holes: [] },
+    ];
+    const { blanks } = found(shapes, "wood");
+    assert.equal(blanks.length, 2);
+  });
+
+  it("finds nothing on the bare board", () => {
+    const { blanks, stages } = found([], "wood", { size: 50 });
+    assert.deepEqual(blanks, []);
+    assert.equal(stages.length, 2);
+  });
+
+  it("finds a blank on a scan that shows nothing round it, by the board's colour given", () => {
+    // A margin of 14 mm without picture all round: no ring of the board to measure.
+    const shape = {
+      outline: arch(20, 20, 22, 22, { width: 14, height: 4 }),
+      holes: [],
+    };
+    const photo = renderScene({
+      width: 62,
+      height: 62,
+      blanks: [{ shape, material: "wood" }],
+      seed: 3,
+    });
+    const data = new Uint8ClampedArray(photo.data);
+    for (let y = 0; y < photo.height; y += 1) {
+      for (let x = 0; x < photo.width; x += 1) {
+        const margin = Math.min(
+          x,
+          y,
+          photo.width - 1 - x,
+          photo.height - 1 - y,
+        );
+        if (margin < 14 * SCALE) {
+          data.set([0, 0, 0, 0], (y * photo.width + x) * 4);
+        }
+      }
+    }
+    const { blanks } = findBlanks({ ...photo, data }, SCALE, {
+      board: [84, 84, 84],
+    });
+    assert.equal(blanks.length, 1);
+    const error = outlineError([shape.outline], blanks[0]?.loops ?? []);
+    assert.ok(error.rms <= 0.05, `${error.rms}`);
+  });
+
+  it("leaves out a patch that shows no rim anywhere", () => {
+    // A light disc that fades into the board over 16 mm, with no edge to follow.
+    const [width, height] = [600, 600];
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const r = Math.hypot(x - 300, y - 300) / 10;
+        const value = 84 + 70 * Math.min(1, Math.max(0, (22 - r) / 16));
+        data.set([value, value, value, 255], (y * width + x) * 4);
+      }
+    }
+    const stages: string[] = [];
+    const { blanks } = findBlanks({ data, width, height }, SCALE, {
+      board: [84, 84, 84],
+      progress: (stage) => stages.push(stage.stage),
+    });
+    assert.deepEqual(blanks, []);
+    assert.deepEqual(stages, ["rough", "rim", "fitted"]);
+  });
+
+  it("finds only the blank that the user clicked on", () => {
+    const shapes = [
+      { outline: roundedRect(8, 16, 24, 30, 3), holes: [] },
+      { outline: roundedRect(42, 16, 24, 30, 3), holes: [] },
+    ];
+    const clicked = found(shapes, "clear", { point: [54, 31] });
+    assert.equal(clicked.blanks.length, 1);
+    assert.ok((clicked.blanks[0]?.box.x ?? 0) > 40);
+    const beside = found(shapes, "clear", { point: [38, 60] });
+    assert.deepEqual(beside.blanks, []);
+    // A click right on the rim finds the blank too; one off the scan, none.
+    const onRim = found(shapes, "clear", { point: [42, 31] });
+    assert.equal(onRim.blanks.length, 1);
+    assert.ok(Math.abs((onRim.blanks[0]?.box.x ?? 0) - 42) < 0.1);
+    assert.deepEqual(found(shapes, "clear", { point: [-5, 10] }).blanks, []);
+  });
+});
