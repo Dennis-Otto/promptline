@@ -3101,8 +3101,15 @@ const EN = {
     "Mountain folds are orange, valley folds blue; the same number marks the edges that glue together.",
   "papercraft.make": "Unfold",
   "papercraft.refused": "{field} is a number from {least} to {most}.",
-  "papercraft.made":
-    "{name}: {pieces} pieces with {seams} glued edges on {sheets} sheets.",
+  "papercraft.made": "{name}: {pieces} with {seams} on {sheets}.",
+  "papercraft.pieceOne": "1 piece",
+  "papercraft.pieces": "{count} pieces",
+  "papercraft.seamOne": "1 glued edge",
+  "papercraft.seams": "{count} glued edges",
+  "papercraft.sheetOne": "1 sheet",
+  "papercraft.sheets": "{count} sheets",
+  "papercraft.onSheet":
+    "It lies from sheet {at} on, after the sheets that the drawing fills.",
   "papercraft.simplified":
     "The model was simplified from {from} to {to} triangles.",
   "papercraft.pictureLost":
@@ -6264,8 +6271,15 @@ const DE: Record<MessageKey, string> = {
     "Bergfalze sind orange, Talfalze blau; dieselbe Nummer zeigt die Kanten, die zusammengeklebt werden.",
   "papercraft.make": "Auffalten",
   "papercraft.refused": "{field} ist eine Zahl von {least} bis {most}.",
-  "papercraft.made":
-    "{name}: {pieces} Teile mit {seams} Klebekanten auf {sheets} Bögen.",
+  "papercraft.made": "{name}: {pieces} mit {seams} auf {sheets}.",
+  "papercraft.pieceOne": "1 Teil",
+  "papercraft.pieces": "{count} Teile",
+  "papercraft.seamOne": "1 Klebekante",
+  "papercraft.seams": "{count} Klebekanten",
+  "papercraft.sheetOne": "1 Bogen",
+  "papercraft.sheets": "{count} Bögen",
+  "papercraft.onSheet":
+    "Es liegt ab Bogen {at}, nach den Bögen, die die Zeichnung schon füllt.",
   "papercraft.simplified":
     "Das Modell wurde von {from} auf {to} Dreiecke vereinfacht.",
   "papercraft.pictureLost":

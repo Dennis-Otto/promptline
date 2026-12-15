@@ -16986,6 +16986,14 @@ papercraftForm.addEventListener("submit", async (event) => {
     for (const line of papercraft.paperMadeLines(answer.made, locale)) {
       show(chatEventHtml({ type: "note", text: line }, text) as string);
     }
+    // Paper that lies after the sheets the drawing fills shows there, once its step came.
+    if (answer.made.plate > 0) {
+      if (current && answer.made.plate < platesOf(current)) {
+        showPlate(answer.made.plate);
+      } else {
+        plateComing = answer.made.plate;
+      }
+    }
   }
 });
 

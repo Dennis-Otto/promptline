@@ -13416,6 +13416,10 @@ export const TOOLS: readonly Tool[] = [
           "The drawing changed while the model unfolded, so nothing was added: ask again.",
         );
       }
+      // Where the paper lies after the sheets that the drawing fills, the user watches it there.
+      if (made.plate > 0) {
+        showPlateIn(workspace, made.plate);
+      }
       return made;
     },
   }),

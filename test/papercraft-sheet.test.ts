@@ -254,6 +254,7 @@ describe("the sheet of papercraft", () => {
     const made: PaperMadeShown = {
       name: "Ball",
       sheets: 2,
+      plate: 0,
       stopped: false,
       pictureLost: false,
       report: {
@@ -278,6 +279,22 @@ describe("the sheet of papercraft", () => {
       "de",
     );
     assert.equal(all.length, 6);
+    // One of each in the singular, and paper after the sheets that the drawing fills.
+    assert.deepEqual(
+      paperMadeLines(
+        {
+          ...made,
+          sheets: 1,
+          plate: 2,
+          report: { ...made.report, pieces: 1, seams: 1 },
+        },
+        "de",
+      ),
+      [
+        "Ball: 1 Teil mit 1 Klebekante auf 1 Bogen.",
+        "Es liegt ab Bogen 3, nach den Bögen, die die Zeichnung schon füllt.",
+      ],
+    );
     assert.equal(
       all[1],
       "Das Modell wurde von 1280 auf 300 Dreiecke vereinfacht.",

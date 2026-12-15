@@ -509,6 +509,14 @@ describe("the paper made as one step", () => {
       )?.sheets,
       1,
     );
+    // Paper nested after the sheets that the drawing fills: its own sheets, from the first.
+    const after = hostOf({ nesting: laterSheets });
+    const later = await makePaper(after, {
+      source: { kind: "shape", shape: { kind: "box" } },
+    });
+    assert.equal(later?.sheets, 2);
+    assert.equal(later?.plate, 1);
+    assert.ok(later?.notes.some((note) => /from sheet 2 on/.test(note)));
     // Shown with the pause it waits unless given.
     const paused = hostOf({ pause: undefined });
     const start = Date.now();
@@ -877,6 +885,28 @@ describe("a body of SolidCraft as a model", () => {
   });
 });
 
+/** A nesting that lays the paper onto the second and third sheets, after the drawing's first. */
+const laterSheets = {
+  run: async () => ({
+    kind: "done",
+    result: {
+      operations: [],
+      plates: 3,
+      placed: [2, 1, 1].map((plate, at) => ({
+        id: `part-${at}`,
+        plate,
+        x: 0,
+        y: 0,
+        degrees: 0,
+      })),
+      left: 0,
+      turned: 0,
+      remnant: null,
+      rest: null,
+    },
+  }),
+} as unknown as Nesting;
+
 describe("unfold_model, the tool of the chat", () => {
   const quick = {
     run: async () => ({ kind: "done", result: null }),
@@ -973,5 +1003,20 @@ describe("unfold_model, the tool of the chat", () => {
       /changed while the model unfolded/,
     );
     assert.equal(space.history.steps.length, 0);
+  });
+
+  it("shows the sheet where the paper lies after those the drawing fills", async () => {
+    const shown: number[] = [];
+    const { call } = spaceOf({
+      nesting: laterSheets,
+      showPlate: (at) => shown.push(at),
+    });
+    const made = (await call({ shape: "box" })) as unknown as {
+      plate: number;
+      sheets: number;
+    };
+    assert.equal(made.plate, 1);
+    assert.equal(made.sheets, 2);
+    assert.deepEqual(shown, [1]);
   });
 });

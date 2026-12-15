@@ -352,6 +352,8 @@ export function paperSheetAsk(
 export interface PaperMadeShown {
   readonly name: string;
   readonly sheets: number;
+  /** The first sheet it lies on, counted from 0. */
+  readonly plate: number;
   readonly stopped: boolean;
   readonly pictureLost: boolean;
   readonly report: {
@@ -374,10 +376,22 @@ export function paperMadeLines(
   return [
     text("papercraft.made", {
       name: made.name,
-      pieces: report.pieces,
-      seams: report.seams,
-      sheets: made.sheets,
+      pieces:
+        report.pieces === 1
+          ? text("papercraft.pieceOne")
+          : text("papercraft.pieces", { count: report.pieces }),
+      seams:
+        report.seams === 1
+          ? text("papercraft.seamOne")
+          : text("papercraft.seams", { count: report.seams }),
+      sheets:
+        made.sheets === 1
+          ? text("papercraft.sheetOne")
+          : text("papercraft.sheets", { count: made.sheets }),
     }),
+    ...(made.plate > 0
+      ? [text("papercraft.onSheet", { at: made.plate + 1 })]
+      : []),
     ...(report.simplified === null
       ? []
       : [

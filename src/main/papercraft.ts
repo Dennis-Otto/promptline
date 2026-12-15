@@ -118,6 +118,8 @@ export interface PaperMade {
   readonly sheet: PaperSheet;
   /** How many sheets the paper takes. */
   readonly sheets: number;
+  /** The first sheet it lies on, counted from 0: after the sheets that the drawing fills already. */
+  readonly plate: number;
   readonly report: Unfolding["report"];
   /** Whether a picture was asked that the paper doesn't print, as the model has none or was simplified. */
   readonly pictureLost: boolean;
@@ -394,6 +396,16 @@ export async function makePaper(
     if (nested.kind === "cancelled") {
       notes.push("The nesting was stopped: the pieces lie in a row.");
     }
+    // The sheets of the paper alone, which may come after those the drawing fills.
+    const plates = [
+      ...new Set(result?.placed.map((placed) => placed.plate)),
+    ].sort((a, b) => a - b);
+    const plate = plates[0] ?? 0;
+    if (plate > 0) {
+      notes.push(
+        `The paper lies from sheet ${plate + 1} on, after the sheets that the drawing fills; the window shows it.`,
+      );
+    }
     const operations = [
       ...sized,
       ...paper.operations,
@@ -405,7 +417,8 @@ export async function makePaper(
       name: title,
       machine,
       sheet,
-      sheets: result ? result.plates : 1,
+      sheets: Math.max(1, plates.length),
+      plate,
       report: made.report,
       pictureLost,
       stopped: nested.kind === "cancelled",
