@@ -57,6 +57,9 @@ export function kitLife<K extends object>(first: K): KitLife<K> {
   };
 }
 
+/** How long CanvasKit may take to start again, in milliseconds, before the window says that the canvas failed. */
+export const RENEW_WAIT = 20_000;
+
 /** How long the note that the canvas started again shows, in milliseconds. */
 export const RENEWED_SHOWN = 12_000;
 

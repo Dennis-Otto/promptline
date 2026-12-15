@@ -11,10 +11,10 @@ const canvas = (name = "page") =>
  * A fake of CanvasKit whose WebGL works, gives no handle, throws, or gives a handle
  * whose context or surface fails; it records what it makes, and on which canvas.
  */
-function fakeKit(
-  webgl: "works" | "none" | "throws" | "no context" | "no surface",
-  software = true,
-) {
+type Webgl = "works" | "none" | "throws" | "no context" | "no surface";
+
+function fakeKit(first: Webgl, software = true) {
+  let webgl = first;
   const counts = { contexts: 0, surfaces: 0, surfacesDeleted: 0 };
   const drawnOn: string[] = [];
   const surface = (kind: string, width = 0, height = 0) =>
@@ -47,7 +47,11 @@ function fakeKit(
     },
     ColorSpace: { SRGB: "srgb" },
   };
-  return { kit, counts, drawnOn };
+  // WebGL as it works from now on, as for the CanvasKit made anew.
+  const becomes = (next: Webgl) => {
+    webgl = next;
+  };
+  return { kit, counts, drawnOn, becomes };
 }
 
 describe("the surface of the canvas", () => {
@@ -78,6 +82,35 @@ describe("the surface of the canvas", () => {
     assert.notEqual(again, first);
     assert.equal(made.renderer, "webgl");
     assert.deepEqual(counts, { contexts: 2, surfaces: 2, surfacesDeleted: 0 });
+  });
+
+  it("draws in software on a layer where the new CanvasKit can't draw with the context of WebGL", () => {
+    for (const fails of ["no context", "no surface"] as const) {
+      const { kit, drawnOn, becomes } = fakeKit("works");
+      const page = canvas();
+      const layer = canvas("layer");
+      const made = surfaces(kit, () => layer);
+      made.surface(page, 800, 600);
+      becomes(fails);
+      made.renewed();
+      made.surface(page, 800, 600);
+      assert.equal(made.renderer, "software");
+      assert.deepEqual(drawnOn, ["layer"]);
+      assert.deepEqual([layer.width, layer.height], [800, 600]);
+      // A new size draws on the layer still.
+      made.surface(page, 1024, 768);
+      assert.deepEqual(drawnOn, ["layer", "layer"]);
+    }
+    // Where software fails as well, it says so.
+    const { kit, becomes } = fakeKit("works", false);
+    const made = surfaces(kit, () => canvas("layer"));
+    made.surface(canvas(), 800, 600);
+    becomes("no surface");
+    made.renewed();
+    assert.throws(
+      () => made.surface(canvas(), 800, 600),
+      /no software surface/,
+    );
   });
 
   it("draws on in software on a layer once the system took WebGL away, at the size of the canvas", () => {

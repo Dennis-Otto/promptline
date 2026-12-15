@@ -48,8 +48,8 @@ export interface Surfaces {
   lost(): void;
   /**
    * CanvasKit was made anew: the next surface comes of it, of a new context of Skia
-   * for the same context of WebGL, which the CanvasKit before held; nothing of it is
-   * freed, which went with it.
+   * for the same context of WebGL, which the CanvasKit before held, else in software
+   * on the layer above; nothing of the CanvasKit before is freed, which went with it.
    */
   renewed(): void;
 }
@@ -89,6 +89,8 @@ export function surfaces(
   let target: HTMLCanvasElement | null = null;
   let current: { surface: Surface; width: number; height: number } | null =
     null;
+  /** CanvasKit was made anew, and has made no surface yet. */
+  let fresh = false;
   return {
     get renderer() {
       return renderer;
@@ -116,7 +118,7 @@ export function surfaces(
         target.width = width;
         target.height = height;
       }
-      const made =
+      let made =
         renderer === "software"
           ? kit.MakeSWCanvasSurface(target as HTMLCanvasElement)
           : context &&
@@ -126,6 +128,17 @@ export function surfaces(
               height,
               kit.ColorSpace.SRGB,
             );
+      if (!made && fresh) {
+        // The new CanvasKit can't draw with the context of WebGL that the one before
+        // held: it draws in software on the layer above, as after a loss.
+        renderer = "software";
+        context = null;
+        target = layer();
+        target.width = width;
+        target.height = height;
+        made = kit.MakeSWCanvasSurface(target);
+      }
+      fresh = false;
       if (!made) {
         throw new Error(
           renderer === "webgl"
@@ -139,6 +152,7 @@ export function surfaces(
     renewed() {
       current = null;
       context = null;
+      fresh = true;
     },
     lost() {
       // The surface and the context went with the context of WebGL; nothing to delete.

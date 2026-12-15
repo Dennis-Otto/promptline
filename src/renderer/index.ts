@@ -492,6 +492,7 @@ import {
   isKitTrap,
   kitLife,
   MOST_RENEWALS,
+  RENEW_WAIT,
   showRenewed,
 } from "./canvas/kit-life.ts";
 import {
@@ -1387,8 +1388,25 @@ renewKit = (reason) => {
     return false;
   }
   renewing = true;
+  // While it starts again, marked for the end-to-end test; where it doesn't within a
+  // while, the window says that the canvas failed rather than staying dead in silence.
+  document.body.dataset.canvasRenewing = String(life.renewals + 1);
+  let late: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    late = undefined;
+    showFailure(
+      document,
+      new Error(
+        `CanvasKit didn't start again within ${RENEW_WAIT / 1000} s after: ${failureMessage(reason)}`,
+      ),
+      locale,
+    );
+  }, RENEW_WAIT);
   void CanvasKitInit({ locateFile: kitFile })
     .then((fresh) => {
+      if (late === undefined) {
+        // Too late: the window said that it failed.
+        return;
+      }
       life.renew(fresh);
       // What the drawings kept went with the CanvasKit before.
       forgetKit(kit);
@@ -1400,7 +1418,9 @@ renewKit = (reason) => {
     })
     .catch((why: unknown) => showFailure(document, why, locale))
     .finally(() => {
+      clearTimeout(late);
       renewing = false;
+      delete document.body.dataset.canvasRenewing;
     });
   return true;
 };
