@@ -169,6 +169,7 @@ import { type FitsState, fitsHtml } from "./fits-view.ts";
 import { gradientEditorHtml } from "./gradient-editor.ts";
 import { escapeHtml } from "./html.ts";
 import { iconSvg } from "./layers.ts";
+import { type PassStack, passStackHtml, passStackOf } from "./pass-stack.ts";
 import { priceHtml } from "./price-view.ts";
 import { BOOLEAN_OPS } from "./tools/boolean.ts";
 import {
@@ -474,6 +475,8 @@ export interface Inspection {
   };
   /** The sliders of the adjustments of one engraved picture, with Reset. */
   readonly adjust?: Adjust;
+  /** The prints of one picture on a plate of the O1, each on the same place (pass-stack.ts). */
+  readonly passes?: PassStack;
   /** The constraints of one path, each as the list says it, with what removes it. */
   readonly constraints?: readonly {
     readonly from: number;
@@ -1688,6 +1691,10 @@ function inspectPlain(
       detail: text("kind.image"),
       fields: [...position, ...size, ...rotation, ...engraving],
       ...(raster ? { adjust: adjustOf(raster) } : {}),
+      // On the O1, its prints, each on the same place.
+      ...((stack) => (stack ? { passes: stack } : {}))(
+        passStackOf(document, object),
+      ),
       // Its contour follows what it shows: a sticker's, to print and cut.
       contour,
       // A generated picture says what it was asked for, and by which provider.
@@ -2243,6 +2250,7 @@ export function inspectorHtml(
     ppi +
     warning +
     (inspection.adjust ? adjustHtml(inspection.adjust, locale) : "") +
+    (inspection.passes ? passStackHtml(inspection.passes, locale) : "") +
     (inspection.gradient
       ? gradientEditorHtml(inspection.gradient.value, selectedStop, locale)
       : "") +

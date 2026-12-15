@@ -2114,6 +2114,7 @@ describe("mount", () => {
     onDepthProgress: () => {},
     depthMap: async () => null,
     depthModel: async () => null,
+    printPass: async () => null,
     upscaleModel: async () => null,
     picturePpi: async () => false,
     cancelPictures: async () => false,

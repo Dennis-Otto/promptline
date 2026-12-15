@@ -1170,6 +1170,14 @@ body.thinking .working {
   cursor: var(--cursor-cross);
 }
 
+/* A tool of the mask of a print pass picks colours or paints on its picture. */
+#canvas[data-pass-tool="pick"],
+#canvas[data-pass-tool="pick-keep"],
+#canvas[data-pass-tool="brush"],
+#canvas[data-pass-tool="brush-off"] {
+  cursor: var(--cursor-cross);
+}
+
 #canvas[data-active-tool="text"] {
   cursor: var(--cursor-text);
 }
@@ -6532,6 +6540,68 @@ body.thinking .quick-actions {
 }
 
 #panel-inspector .adjust .actions button:disabled {
+  opacity: 0.45;
+}
+
+/* The prints of a picture on the O1: a row for each, its name, eye, order and ink, the
+   tools of the mask of the one being edited below them, then aligning and the look. */
+#panel-inspector .passes {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+#panel-inspector .passes .title {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#panel-inspector .pass-experimental {
+  font-style: normal;
+  color: var(--accent);
+}
+
+#panel-inspector .passes .actions {
+  margin-top: 0;
+  flex-wrap: wrap;
+}
+
+#panel-inspector .pass,
+#panel-inspector .pass-mask {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+#panel-inspector .pass[aria-current="true"] {
+  border-color: var(--accent);
+}
+
+#panel-inspector .pass-head {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+#panel-inspector .pass-name {
+  flex: 1;
+  text-align: start;
+}
+
+#panel-inspector .pass-field {
+  display: grid;
+  grid-template-columns: 9em 1fr;
+  gap: 8px;
+}
+
+#panel-inspector .pass-value {
+  min-width: 0;
+}
+
+#panel-inspector .passes .actions button:disabled,
+#panel-inspector .pass .pass-head button:disabled {
   opacity: 0.45;
 }
 
