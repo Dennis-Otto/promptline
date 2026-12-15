@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.32.0](https://github.com/Dennis-Otto/promptline/compare/v1.31.0...v1.32.0) (2026-12-15)
+
+### Features
+
+- **The chat aligns to marks too.** `add_alignment_marks` adds or removes the marks, and `align_to_marks` lays the cut lines onto the print on the X1 or the C1, with the same windows and the same live steps. `open_step_in_xtool` and `open_in_xtool` say when they added marks, or how far to move a design whose marks don't fit on the board.
+- **Print on the O1, cut on the X1 or the C1, by alignment marks.** As in xTool Studio's multi-device mode, opening the O1's step in xTool Studio adds three marks beside a design of the O1 that has lines cut after the print, which the O1 prints with it. Lay the print on the X1's bed or the C1's mat anyhow: *Align to marks* on the cut's step of the bar of the steps, or in the sheet of the X1 or the C1, finds the marks on the overview photo, then exactly with the close camera once you let the head move, or on the C1's scan, and turns and moves your own cut lines onto the print, live on the canvas, as one step, less the offset kept between the devices that the cut's step adds back. Then open the cut in xTool Studio as usual. Nothing moves where a mark is missing or the marks don't lie as drawn. Without marks, *Cut around print* works as before.
+
 ## [1.31.0](https://github.com/Dennis-Otto/promptline/compare/v1.30.0...v1.31.0) (2026-12-15)
 
 ### Features
