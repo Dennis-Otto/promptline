@@ -103,8 +103,7 @@ export function columnGains(raw: Rgba): Float32Array {
   const grey = new Float64Array(width);
   const running = new Float64Array(width + 1);
   for (let y = 0; y < height; y += 2) {
-    for (let x = 0; x < width; x += 1) {
-      const at = (y * width + x) * 4;
+    for (let x = 0, at = y * width * 4; x < width; x += 1, at += 4) {
       grey[x] =
         ((data[at] as number) +
           (data[at + 1] as number) +
@@ -118,10 +117,11 @@ export function columnGains(raw: Rgba): Float32Array {
       const around =
         ((running[to] as number) - (running[from] as number)) / (to - from);
       const ratio = around / Math.max(1, grey[x] as number);
-      if (Math.abs(ratio - 1) < STRIPE) {
-        sums[x] = (sums[x] as number) + ratio;
-        counts[x] = (counts[x] as number) + 1;
-      }
+      // Counted where it differs by no more than a stripe; elsewhere it adds 0, the
+      // ratio being a finite number of 0 or more.
+      const counted = Number(Math.abs(ratio - 1) < STRIPE);
+      sums[x] = (sums[x] as number) + ratio * counted;
+      counts[x] = (counts[x] as number) + counted;
     }
   }
   const gains = new Float32Array(width);
@@ -155,38 +155,59 @@ export function matScan(
   const [[a, b, c], [d, e, f]] = affine;
   const out = new Uint8ClampedArray(width * height * 4);
   const { data } = raw;
-  const last = { x: raw.width - 1, y: raw.height - 1 };
-  for (let y = 0; y < height; y += 1) {
+  const [lastX, lastY] = [raw.width - 1, raw.height - 1];
+  // The pixel after and the one below are the pixel itself in a raw scan of one
+  // column or one row: the first and the last column, or row, are the same then.
+  const after = Number(lastX > 0);
+  const below = raw.width * 4 * Number(lastY > 0);
+  // What each column of the mat adds to u and v, the same in every row.
+  const acrossU = new Float64Array(width);
+  const acrossV = new Float64Array(width);
+  for (let x = 0; x < width; x += 1) {
+    const mx = origin[0] + (x + 0.5) / scale;
+    acrossU[x] = a * mx;
+    acrossV[x] = d * mx;
+  }
+  for (let y = 0, to = 0; y < height; y += 1) {
     const my = origin[1] + (y + 0.5) / scale;
-    for (let x = 0; x < width; x += 1) {
-      const mx = origin[0] + (x + 0.5) / scale;
+    const [downU, downV] = [b * my, e * my];
+    for (let x = 0; x < width; x += 1, to += 4) {
       // The centre of a raw pixel lies half a pixel into it.
-      const u = (a * mx + b * my + c) * ratio - 0.5;
-      const v = (d * mx + e * my + f) * ratio - 0.5;
-      if (!(u >= 0 && v >= 0 && u <= last.x && v <= last.y)) {
+      const u = ((acrossU[x] as number) + downU + c) * ratio - 0.5;
+      const v = ((acrossV[x] as number) + downV + f) * ratio - 0.5;
+      // Within the raw scan: both from 0 to its last pixel, NaN nowhere.
+      if (!(Math.min(u, v) >= 0 && Math.max(u - lastX, v - lastY) <= 0)) {
         continue;
       }
-      const u0 = Math.min(Math.floor(u), Math.max(0, last.x - 1));
-      const v0 = Math.min(Math.floor(v), Math.max(0, last.y - 1));
+      const u0 = Math.min(Math.floor(u), Math.max(0, lastX - 1));
+      const v0 = Math.min(Math.floor(v), Math.max(0, lastY - 1));
       const su = u - u0;
       const sv = v - v0;
       const p00 = (v0 * raw.width + u0) * 4;
-      const p01 = u0 < last.x ? p00 + 4 : p00;
-      const p10 = v0 < last.y ? p00 + raw.width * 4 : p00;
-      const p11 = u0 < last.x ? p10 + 4 : p10;
-      const to = (y * width + x) * 4;
+      const p01 = p00 + 4 * after;
+      const p10 = p00 + below;
+      const p11 = p10 + 4 * after;
       const left = (1 - su) * (gains[u0] as number);
-      const right = su * (gains[(p01 - p00) / 4 + u0] as number);
+      const right = su * (gains[u0 + after] as number);
       out[to + 3] = 255;
-      for (let channel = 0; channel < 3; channel += 1) {
-        out[to + channel] =
-          (1 - sv) *
-            (left * (data[p00 + channel] as number) +
-              right * (data[p01 + channel] as number)) +
-          sv *
-            (left * (data[p10 + channel] as number) +
-              right * (data[p11 + channel] as number));
-      }
+      out[to] =
+        (1 - sv) *
+          (left * (data[p00] as number) + right * (data[p01] as number)) +
+        sv * (left * (data[p10] as number) + right * (data[p11] as number));
+      out[to + 1] =
+        (1 - sv) *
+          (left * (data[p00 + 1] as number) +
+            right * (data[p01 + 1] as number)) +
+        sv *
+          (left * (data[p10 + 1] as number) +
+            right * (data[p11 + 1] as number));
+      out[to + 2] =
+        (1 - sv) *
+          (left * (data[p00 + 2] as number) +
+            right * (data[p01 + 2] as number)) +
+        sv *
+          (left * (data[p10 + 2] as number) +
+            right * (data[p11 + 2] as number));
     }
   }
   return { data: out, width, height };
