@@ -5,7 +5,7 @@
  * ink cover, as the app measured it last (main/pass-cover.ts); and the key that says
  * whether such a measurement still holds. Plain functions, so that the step bar, the
  * checks and the price take the same prints.
- * docs/decisions/0000-prints-on-the-o1-are-passes-of-one-picture-each-a-project-of-its-own.md
+ * docs/decisions/0510-prints-on-the-o1-are-passes-of-one-picture-each-a-project-of-its-own.md
  */
 import type { Document, DrawObject, Id, Picture } from "./model.ts";
 import type { Operation } from "./operations.ts";

@@ -6,7 +6,7 @@
  * in the thread of the work, and becomes part of the newest step, so that undo takes it
  * back with it. Nothing is kept while the user undoes, nor where the drawing changed
  * meanwhile: that is measured again, from what was measured already.
- * docs/decisions/0000-prints-on-the-o1-are-passes-of-one-picture-each-a-project-of-its-own.md
+ * docs/decisions/0510-prints-on-the-o1-are-passes-of-one-picture-each-a-project-of-its-own.md
  */
 import type { Transaction } from "../shared/document/history.ts";
 import type { Document, Picture } from "../shared/document/model.ts";
