@@ -9,11 +9,43 @@ requests when there is none.
 
 ## [1.31.0](https://github.com/Dennis-Otto/promptline/compare/v1.30.0...v1.31.0) (2026-12-15)
 
-
 ### Features
 
-* a project on several devices goes step by step ([#503](https://github.com/Dennis-Otto/promptline/issues/503)) ([113221f](https://github.com/Dennis-Otto/promptline/commit/113221f444644e379dc70f8471557c04aed7ca67))
-* **c1:** the tools of the C1, vinyl in colours, iron-on and its templates ([#507](https://github.com/Dennis-Otto/promptline/issues/507)) ([81c08f8](https://github.com/Dennis-Otto/promptline/commit/81c08f80d302dcd1baa4e13a1a37d570a9841250))
+- **Every tool of the C1.** On the artboard of the C1, the row of a layer chooses its tool: the fine-point, deep-cut, craft and rotary blades, the ultrasonic knife, embossing, the hot foil pen, the pen and the ink, each with xTool Studio's values; the export gives them to xTool Studio, and the check says which tool takes which shapes. *Experimental*: not yet run on a C1.
+- **A name in foil on a card, an address in ink on an envelope.** The sheets of a card and an envelope, and `add_folding`, write words on the front in a single-line font. *Experimental*.
+- **Bleed for print and cut.** A sticker's picture runs 1 mm beyond its cut unless set, so that no white rim shows. *Experimental*.
+- **Vinyl in several colours.** *Vinyl…* cuts each colour on its own layer and plate, with the same marks or frame and its own weeding. *Experimental*.
+- **Heat transfer vinyl and transfer paper.** A layer of heat transfer vinyl, or of transfer paper for light or dark fabric, is mirrored in the export where it must be, and says how it irons. *Experimental*.
+- **Iron-on templates.** *Iron-on Template…* cuts a template of baking paper for each colour, with a window for each piece and stencil numbers, for a T-shirt, a bag, a pillow or a cap; the chat adds a guide of one page. *Experimental*.
+
+### Added
+
+- **The chat makes a project on several devices too.** `list_steps`, `set_step`,
+  `open_step_in_xtool` and `measure_device_offset` do what the bar of the steps and the sheet of the
+  offset do, and `estimate_price` gives the time of each device and the ink. The agent can't open a
+  step before the print it cuts is done unless you said so, and `open_in_xtool` no longer sends a
+  plate of several devices whole.
+- **Checks across devices, as xTool Studio makes them.** The check warns where a laser cuts a print
+  of the O1 higher than 2.5 mm, and refuses one higher than 3 mm for the C1, material thicker than
+  the C1's mat holds (3 mm on the adhesive 12-inch mat, 2 mm on the electrostatic one), and a step
+  opened or done before the step that its material goes through first.
+- **Measure the offset between the O1 and the X1 or the C1 once.** *Measure the Offset between
+  Devices…* opens a test in xTool Studio that the O1 prints, two scales of numbered line groups and
+  three crosses, and then the lines that the X1 scores or the C1 kiss cuts beside them. Enter the
+  groups with the greatest overlap, as xTool Studio's calibration of the C1 asks, and Promptline
+  moves the jobs of the second device by the offset. A second test makes it finer.
+- **The time and cost of each device in the price.** Where the O1 prints or the C1 cuts, the price
+  in the inspector and *Prepare an Order* give the time of each device: the laser's job time, the
+  O1's sweeps over the print and the C1's lines at the speed of its blade. The O1's ink counts too,
+  from the area that colour and white cover, priced by the bottle as xTool Studio prices it; the
+  settings keep the price of each bottle.
+- **A project on several devices goes step by step.** Draw a print and its cut on one plate, and
+  each layer goes to its device by itself: the O1 prints, the X1 or the C1 cuts it out. A bar above
+  the canvas shows the steps in order, such as *1 · O1 prints → 2 · X1 cuts*, each with its own
+  *Open in xTool Studio* that opens only that device's job, its state (open, opened in xTool, done)
+  and a box to tick once the device made it, and it names the device that comes next. On a plate of
+  the O1 you choose whether the X1 or the C1 cuts, and the mat of the C1. Opening a step before the
+  print it cuts is done asks first.
 
 ## [1.30.0](https://github.com/Dennis-Otto/promptline/compare/v1.29.0...v1.30.0) (2026-12-15)
 
