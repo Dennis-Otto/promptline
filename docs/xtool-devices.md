@@ -322,7 +322,7 @@ The outline goes on the first layer that cuts and the folds on the first layer t
 - **Printed faces.** *Print* colours each face, in the model's colour or the colour asked, shaded by where it faces, or prints the pictures of an OBJ on its faces, on a layer that prints, a little past the edges so that no white shows where the knife strays. The C1 prints and cuts; the O1, which only prints, gets everything as lines to cut out by hand.
 - **Live.** The canvas shows each piece as it is laid, and then each way the nesting tries; *Esc* ends the nesting and leaves the pieces in a row. The paper is one step, which undo takes back, and each piece is a group.
 
-[Decision 0000](decisions/0000-papercraft-unfolds-models-in-promptline-itself.md) says why.
+[Decision 0506](decisions/0506-papercraft-unfolds-models-in-promptline-itself.md) says why.
 
 ## Material tests
 
