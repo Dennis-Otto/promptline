@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.2](https://github.com/Dennis-Otto/promptline/compare/v1.34.1...v1.34.2) (2026-12-15)
+
+
+### Performance
+
+* compute photos, scans and nesting in fewer steps, with the same results ([#533](https://github.com/Dennis-Otto/promptline/issues/533)) ([b4ceefd](https://github.com/Dennis-Otto/promptline/commit/b4ceefd98892fbb367ece51d770686cb3c49f752))
+
 ## [1.34.1](https://github.com/Dennis-Otto/promptline/compare/v1.34.0...v1.34.1) (2026-12-15)
 
 ### Bug fixes
