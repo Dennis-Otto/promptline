@@ -63,3 +63,5 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0504](0504-alignment-marks-lay-the-cut-of-the-x1-or-the-c1-onto-the-print-of-the-o1.md) | Alignment marks lay the cut of the X1 or the C1 onto the print of the O1, as xTool Studio's multi-device mode does | accepted |
 | [0506](0506-papercraft-unfolds-models-in-promptline-itself.md) | Papercraft unfolds models in Promptline itself | accepted |
 | [0507](0507-an-iron-on-template-holds-each-piece-by-its-own-outline.md) | An iron-on template holds each piece by its own outline | accepted |
+| [0509](0509-series-on-the-o1s-board-are-placed-by-the-shapes-that-its-scan-finds.md) | Series on the O1's board are placed by the shapes that its scan finds | accepted |
+| [0510](0510-prints-on-the-o1-are-passes-of-one-picture-each-a-project-of-its-own.md) | Prints on top of each other on the O1 are passes of one picture, each a project of xTool Studio of its own | accepted |

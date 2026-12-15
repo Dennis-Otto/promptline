@@ -9,12 +9,36 @@ requests when there is none.
 
 ## [1.33.0](https://github.com/Dennis-Otto/promptline/compare/v1.32.0...v1.33.0) (2026-12-15)
 
-
 ### Features
 
-* **o1:** print passes, several prints of one picture on the same object at the same place ([#510](https://github.com/Dennis-Otto/promptline/issues/510)) ([4c91d28](https://github.com/Dennis-Otto/promptline/commit/4c91d281d6094f723514708cb608fa95e38a1570))
-* **papercraft:** unfold 3D models into paper nets for the C1, X1 and O1 ([#506](https://github.com/Dennis-Otto/promptline/issues/506)) ([c0fdcda](https://github.com/Dennis-Otto/promptline/commit/c0fdcdaca68b2f258a325671de89a09667f2d60b))
-* series on the O1's board: blanks, cut parts, jigs and one sheet ([#509](https://github.com/Dennis-Otto/promptline/issues/509)) ([3eb7f98](https://github.com/Dennis-Otto/promptline/commit/3eb7f9817754cd0c5053cb408c728d77f92e83a9))
+- **One design onto many blanks on the O1 (experimental).** Lay keychains, coasters or tags loose on the O1's board
+  and scan it. *Place on blanks* in the O1's sheet puts the selected design onto each blank, in its middle and turned
+  as the blank lies, smaller where it doesn't fit. A design placed on one blank first goes onto every blank of the same
+  outline the same way, as xTool Studio's batch fill does. The canvas shows the blanks outlined and each copy gliding
+  onto its blank, and undo takes it all back in one step. The chat does the same with `place_on_blanks`.
+- **Cut on the X1 first, then print on the O1 (experimental).** Lay the parts that the X1 cut loose on the O1's board,
+  any way round, and scan it. *Print onto cut parts* tells each part by its shape, also turned or touching another,
+  and lays its print exactly onto it: no marks, no burnt printed edges. A part turned over gets no print, and the sheet
+  says which one to turn over, which parts are missing and which outlines are no part. The chat does the same with
+  `print_onto_cut_parts`, which refuses without a scan and says how to get one.
+- **Jigs for series on the O1 (experimental).** *Make a jig* draws a jig for the X1 with a pocket for each blank that
+  the O1's board takes: some room round the blank, a notch to lift it out, a corner cut off so that it lies only one
+  way round, and an L-shaped corner stop for the board's corner. *Print into the jig* puts the design into every pocket
+  for one print job, where the scan finds the jig or against its stop. Saved as a template, the jig stays a jig. The
+  chat does the same with `make_jig` and `fill_jig`.
+- **One sheet for printing and cutting.** In a drawing with a plate on the O1's board, *Nest on One Sheet* under
+  *More › Arrange* nests the selection within the sheet that the O1 and the X1 both take, 330 × 320 mm on the large
+  board, and marks its corners. The O1 then prints and the X1 or the C1 cuts the same layout. The chat does the same
+  with `nest_objects` and `sheet`.
+- **Align to print, and the prints on the material.** For a second print on an object that the O1 printed before, *Align to print* finds the first print on the board's scan and lays the picture onto it, turned by up to 3° and moved by up to 12 mm, as one step, and says how far parts of it still lie off. *On material with white* and *without white* show all prints over the scan of the board, as UV ink covers it.
+- **The chat makes prints on top of each other too.** `add_print_pass`, `update_print_pass`, `set_pass_mask` (colours picked at points in mm, brush strokes, holes filled), `list_print_passes`, `preview_print_passes`, `align_print_to_scan`, and `open_in_xtool` with `print`. A night light takes three calls. A shape that the agent fills white on a layer that prints on the O1 is refused, and the refusal names the print passes.
+- **Where a print of the O1 prints, picked on the canvas.** Each print has a mask on the picture's own pixels: a colour picker that takes a colour off or adds it, as a magic wand with a tolerance, a brush, and fields that fill holes such as the light middles of stars, remove specks, grow, shrink and smooth the edge. The canvas tints the mask as it changes. White and varnish go into the file as a picture with clear pixels where they don't print, never as a shape filled white, which xTool Studio would print as an outline.
+- **Presets for acrylic, varnish and UV-DTF on the O1** *(experimental)*. *Acrylic from behind (night light)* prints the colour mirrored on the back of clear acrylic, then the white behind it, its edge 0.2 mm inside the colour. *Colour · White · Colour* is for clear material seen from both sides. *UV-DTF sticker* and *UV-DTF sticker with gold foil* print colour on white, then gloss varnish or the varnish that gold foil sticks to. Each print also takes glossy or matte varnish, raised white or varnish up to 7 mm high, a relief from the picture's depth map, and white made 0.1 to 0.3 mm smaller.
+- **Each print of the O1 is a step where the X1 cuts the plate out after.** A night light on acrylic shows *1 · O1 prints pass 1*, *2 · O1 prints pass 2* and *3 · X1 cuts* on the bar of the steps. Each print opens alone with its inks and counts with its own height under the cut. The ink of the price counts each print only where its mask prints, measured a moment after each change. *Experimental*: no real O1 printed it yet.
+- **Prints on top of each other on the O1** *(experimental)*. A picture on a plate of the O1 prints more than once on the same object at the same place: colour, then white only where it is needed, then varnish, each a print of its own. All of them come from the one picture, so they lie exactly on each other. The inspector of the picture shows *Prints on the O1*: a row for each print with its ink, an eye, its order, and *Open in xTool* for each, or *Open all in xTool*, which opens a project of xTool Studio for each print, its ink set, named such as *Night light – Print 2 (White)*.
+- **Papercraft for the C1, the X1 and the O1.** Mountain folds are orange and valley folds blue. The C1 cuts the net, presses its folds with its embossing tool and prints the numbers in ink, on its mat, A4 or A3. The X1 cuts, engraves the folds lightly or perforates them, and engraves the numbers. The O1 prints all of it as lines. The paper is sized, or as large as the sheet takes it, and nested onto as many sheets as it needs.
+- **Printed papercraft.** The faces of a papercraft net can be printed by the C1 or the O1: each in the model's colour or one colour shaded by where it faces, or with the pictures of an OBJ file. The print reaches a little past the edges, so that no white shows where the knife strays.
+- **Papercraft from 3D.** *Papercraft…* in the *+* of the tools, and `unfold_model` in the chat, unfold a 3D model into a paper net without overlap: a box, prism, pyramid, cylinder, cone, icosphere or low-poly ball of a few numbers, an STL or OBJ file, SolidCraft's open body or the drawing's 3D view. A detailed model is simplified to the faces asked. The net takes as few pieces as fit the sheet, with one glue tab on each cut edge and the same number on both sides of it. The canvas shows each piece as it is laid.
 
 ## [1.32.0](https://github.com/Dennis-Otto/promptline/compare/v1.31.0...v1.32.0) (2026-12-15)
 
