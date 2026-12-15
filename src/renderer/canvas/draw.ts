@@ -4,6 +4,7 @@
  * its transform, filled and stroked as its style says.
  */
 
+import { dataUrlBytes } from "../../shared/base64.ts";
 import {
   BED_SHOWN,
   type Bed,
@@ -44,12 +45,7 @@ import type { Guide } from "../tools/guides.ts";
 import type { Box } from "../tools/shapes.ts";
 import { type GridSpacing, gridLines } from "./grid.ts";
 import type { Canvas, Kit, KitImage, Paint, Path } from "./kit.ts";
-import {
-  type Decoded,
-  LARGE_PIXELS,
-  type LargePixels,
-  PictureCache,
-} from "./picture-cache.ts";
+import { levelOf, levelSize, PictureCache } from "./picture-cache.ts";
 import { drawSmooth, withMipmaps } from "./smooth.ts";
 import { multiply, type View, viewMatrix } from "./view.ts";
 
@@ -169,11 +165,11 @@ function gradientPaint(
   return result;
 }
 
-/** The pictures that CanvasKit decoded, by their data, for the next drawing. */
+/** The pictures that CanvasKit decoded, by their data and level, for the next drawing. */
 const pictures = new PictureCache();
 
-/** The large pictures that a worker decodes now, by their data. */
-const decoding = new Set<string>();
+/** The levels of pictures that a worker decodes now, by their data, each as it comes. */
+const decoding = new Map<string, Map<number, Promise<void>>>();
 
 /**
  * The data that each picture showed last, by the id of its object, which it shows on
@@ -185,50 +181,119 @@ const lastShown = new Map<string, string>();
 /** How many objects lastShown keeps. */
 export const LAST_SHOWN = 256;
 
-/** How the window decodes a large picture off the page, and draws anew once it is. */
+/** How the window decodes a picture off the page at a size, and draws anew once it is. */
 export interface OffPage {
-  /** The pixels of the picture, whole and small; null where the worker failed. */
-  decode(src: string): Promise<LargePixels | null>;
-  /** A large picture was decoded: the canvas draws again. */
+  /** The pixels of the picture at that size; null where the worker failed. */
+  decode(src: string, width: number, height: number): Promise<Pixels | null>;
+  /** A picture was decoded: the canvas draws again. */
   decoded(): void;
 }
 
-/** The worker that decodes large pictures, where the window gave one. */
+/**
+ * How long the window waits after a picture was decoded before it draws, in ms, so
+ * that the pictures that come together draw at once.
+ */
+export const DECODED_DRAW = 30;
+
+/** The worker that decodes pictures, where the window gave one. */
 let offPage: OffPage | null = null;
 
-/** Whether a drawing waits for every picture, as one for an export or for the chat does. */
-let atOnce = false;
+/**
+ * How a drawing takes its pictures: the window's at the size that it shows them,
+ * waiting for none; one at once for an export or for the chat, which can't come later,
+ * whole or at the size that it shows them; or none at all, noting which it needs.
+ */
+interface Way {
+  readonly atOnce: boolean;
+  readonly whole: boolean;
+  /** The levels that the drawing needs and that aren't kept, by their data. */
+  readonly needs?: Map<string, Set<number>>;
+}
+
+/** The way of the drawing now. */
+let way: Way = { atOnce: false, whole: false };
 
 /**
- * Decodes the large pictures of the canvas off the page from now on, or on it again
- * with null: the window stands still for none of them.
+ * Decodes the pictures of the canvas off the page from now on, or on it again with
+ * null: the window stands still for none of them.
  */
 export function decodeOffPage(given: OffPage | null): void {
   offPage = given;
 }
 
-/**
- * A drawing that waits for every picture, decoded on the page where it must be, as a
- * picture of the artboard for an export or for the chat, which can't come later.
- */
-export function drawnAtOnce<T>(draw: () => T): T {
-  const was = atOnce;
-  atOnce = true;
+/** A drawing in a way, the way before again after it. */
+function drawnIn<T>(given: Way, draw: () => T): T {
+  const was = way;
+  way = given;
   try {
     return draw();
   } finally {
-    atOnce = was;
+    way = was;
   }
 }
 
-/** A picture decoded here on the page, with mipmaps; null for data that CanvasKit can't decode. */
-function decodedHere(kit: Kit, src: string): Decoded | null {
-  const base64 = src.slice(src.indexOf(",") + 1);
-  const decoded = kit.MakeImageFromEncoded(
-    Uint8Array.from(atob(base64), (character) => character.charCodeAt(0)),
+/**
+ * A drawing that waits for every picture, decoded on the page where it must be, as a
+ * picture of the artboard for an export or for the chat, which can't come later: each
+ * whole, as an export takes it, or at the size that the drawing shows it.
+ */
+export function drawnAtOnce<T>(draw: () => T, whole = true): T {
+  return drawnIn({ atOnce: true, whole }, draw);
+}
+
+/**
+ * Decodes off the page, at the size that it shows them, the pictures that a drawing at
+ * once will need, so that it decodes none on the page: `draw` draws it without its
+ * pictures, noting which it needs.
+ */
+export async function picturesReady(
+  kit: Kit,
+  draw: () => unknown,
+): Promise<void> {
+  const needs = new Map<string, Set<number>>();
+  drawnIn({ atOnce: true, whole: false, needs }, draw);
+  await Promise.all(
+    [...needs].flatMap(([src, levels]) =>
+      [...levels].map((level) => asked(kit, src, level)),
+    ),
   );
+}
+
+/** The sizes of pictures by their objects, read from their data once. */
+const sizes = new WeakMap<object, { width: number; height: number } | null>();
+
+/** The pixels of a picture by the head of its data; null where it says none. */
+function sizeOf(picture: { readonly src: string }): {
+  width: number;
+  height: number;
+} | null {
+  if (!sizes.has(picture)) {
+    sizes.set(picture, srcPixels(picture.src, pictureSize));
+  }
+  return sizes.get(picture) as { width: number; height: number } | null;
+}
+
+/**
+ * The picture whole that a drawing for an export decoded for the one picture that it
+ * draws now, freed once it is drawn: forty of them at 500 PPI kept took more than the
+ * 2 GB that CanvasKit's memory has.
+ */
+let passing: KitImage | null = null;
+
+/**
+ * A picture decoded here on the page, whole, with mipmaps: kept for the next drawing,
+ * or, for an export, freed once drawn; null for data that CanvasKit can't decode.
+ */
+function decodedHere(kit: Kit, src: string, keep: boolean): KitImage | null {
+  const decoded = kit.MakeImageFromEncoded(dataUrlBytes(src));
   // With mipmaps, the dots of an engraving average to greys at every zoom.
-  return decoded ? { image: withMipmaps(decoded), mipmapped: true } : null;
+  const image = decoded ? withMipmaps(decoded) : null;
+  if (keep || !image) {
+    pictures.set(src, 0, image);
+  } else {
+    passing = image;
+  }
+  return image;
 }
 
 /** A picture of CanvasKit of pixels, as a worker decodes them; null where it can't. */
@@ -247,62 +312,68 @@ function imageOf(kit: Kit, pixels: Pixels): KitImage | null {
 }
 
 /**
- * The pixels of a large picture as pictures of CanvasKit, which takes a few ms: whole
- * without mipmaps, which come when it is first drawn smaller, and small with them.
+ * Has the worker decode a picture at a level, once however often it is asked, and
+ * keeps it with its mipmaps; where the worker fails, or CanvasKit takes its pixels
+ * not, the page decodes it whole, as it does without a worker, or for data that says
+ * not how many pixels it has. Resolves once it is kept.
  */
-function decodedFrom(kit: Kit, pixels: LargePixels): Decoded | null {
-  const image = imageOf(kit, pixels.whole);
-  const small = imageOf(kit, pixels.small);
-  if (!image) {
-    small?.delete();
-    return null;
+function asked(kit: Kit, src: string, level: number): Promise<void> {
+  const going = decoding.get(src)?.get(level);
+  if (going) {
+    return going;
   }
-  return {
-    image,
-    mipmapped: false,
-    ...(small ? { small: withMipmaps(small) } : {}),
-  };
-}
-
-/**
- * A picture decoded and kept for the next drawing; null for data that CanvasKit can't
- * decode, and "decoding" for a large one that a worker decodes now, after which the
- * canvas draws again.
- */
-function decodedOf(kit: Kit, src: string): Decoded | null | "decoding" {
-  const kept = pictures.get(src);
-  if (kept !== undefined) {
-    return kept;
+  const worker = offPage;
+  const size = srcPixels(src, pictureSize);
+  if (!worker || !size) {
+    // The drawing decodes it here as it comes to it.
+    return Promise.resolve();
   }
-  const worker = atOnce ? null : offPage;
-  if (worker && decoding.has(src)) {
-    return "decoding";
-  }
-  const size = worker ? srcPixels(src, pictureSize) : null;
-  if (worker && size && size.width * size.height > LARGE_PIXELS) {
-    decoding.add(src);
-    void worker.decode(src).then((pixels) => {
-      decoding.delete(src);
-      // A drawing at once may have decoded it meanwhile; where the worker failed, it
-      // is decoded here after all.
-      if (!pictures.has(src)) {
-        pictures.set(
-          src,
-          (pixels && decodedFrom(kit, pixels)) ?? decodedHere(kit, src),
-        );
+  const want = levelSize(size.width, size.height, level);
+  const made = worker
+    .decode(src, want.width, want.height)
+    .then((pixels) => {
+      const image = pixels ? imageOf(kit, pixels) : null;
+      if (image) {
+        pictures.set(src, level, withMipmaps(image));
+      } else if (!pictures.has(src, 0)) {
+        // The worker failed: the page decodes it whole once, which the drawings
+        // after take at every size, with its mipmaps.
+        decodedHere(kit, src, true);
+      }
+    })
+    .finally(() => {
+      const left = decoding.get(src) as Map<number, Promise<void>>;
+      left.delete(level);
+      if (left.size === 0) {
+        decoding.delete(src);
       }
       worker.decoded();
     });
-    return "decoding";
-  }
-  const made = decodedHere(kit, src);
-  pictures.set(src, made);
+  const levels = decoding.get(src) ?? new Map<number, Promise<void>>();
+  levels.set(level, made);
+  decoding.set(src, levels);
   return made;
 }
 
-/** How many large pictures a worker decodes now, which the canvas shows faintly until they come. */
+/** How many pictures a worker decodes now, which the canvas shows faintly or coarser until they come. */
 export function decodingPictures(): number {
   return decoding.size;
+}
+
+/**
+ * Forgets what CanvasKit held for the drawings, as after it was made anew: the
+ * pictures, and the paths and bounds of the kit; nothing of the CanvasKit before is
+ * freed, which went with its memory.
+ */
+export function forgetKit(kit: Kit): void {
+  pictures.forget();
+  parsedPaths.delete(kit);
+  measuredBounds.delete(kit);
+}
+
+/** How many bytes the decoded pictures take now, in CanvasKit's memory. */
+export function pictureBytes(): number {
+  return pictures.bytes;
 }
 
 /** Notes the data that an object showed, as the one drawn last. */
@@ -318,10 +389,78 @@ function shownBy(id: string, src: string): void {
 export const DECODING_TINT = 0.12;
 
 /**
- * Draws a picture into its box, decoded once and kept for the next drawing; false for
- * data that CanvasKit can't decode. A large picture shows small where the canvas shows
- * it no larger than its small copy, else whole; while a worker decodes it, the picture
- * that its object showed before, else its box, faintly.
+ * The level that a drawing shows a picture at: whole for an export, else halved as
+ * often as it still shows no larger than its pixels.
+ *
+ * @param scale the pixels of the canvas for each mm of the picture
+ */
+function levelFor(
+  picture: Pick<Picture, "src" | "width" | "height">,
+  scale: number,
+): number {
+  const size = way.whole ? null : sizeOf(picture);
+  return size
+    ? levelOf(
+        Math.max(size.width, size.height),
+        Math.max(picture.width, picture.height) * scale,
+      )
+    : 0;
+}
+
+/**
+ * The picture that a drawing shows for an object: at its level, decoded once and kept
+ * for the next drawing; in the window, while a worker decodes that level, the nearest
+ * level kept, else the picture that its object showed before; undefined for none yet,
+ * and null for data that CanvasKit can't decode.
+ */
+function shownImage(
+  kit: Kit,
+  src: string,
+  level: number,
+  id: string,
+  sized: boolean,
+): KitImage | null | undefined {
+  const keep = !(way.atOnce && way.whole);
+  const kept = pictures.level(src, level, keep);
+  if (kept !== undefined) {
+    if (kept) {
+      shownBy(id, src);
+    }
+    return kept;
+  }
+  // A finer level kept draws as well, with its mipmaps.
+  const finer = pictures.finer(src, level, keep);
+  if (finer) {
+    shownBy(id, src);
+    return finer;
+  }
+  if (way.atOnce || !offPage || !sized) {
+    // Else the picture whole, decoded here, as one whose data says not how many pixels
+    // it has: for a drawing at once, freed once drawn, so that forty of them never sit
+    // in CanvasKit's memory together.
+    const image = decodedHere(kit, src, !way.atOnce);
+    if (image) {
+      shownBy(id, src);
+    }
+    return image;
+  }
+  void asked(kit, src, level);
+  const near = pictures.nearest(src, level);
+  if (near) {
+    shownBy(id, src);
+    return near.image;
+  }
+  const before = lastShown.get(id);
+  return before === undefined
+    ? undefined
+    : pictures.nearest(before, level)?.image;
+}
+
+/**
+ * Draws a picture into its box, at the size that the drawing shows it, decoded once
+ * and kept for the next drawing; false for data that CanvasKit can't decode. While a
+ * worker decodes it, the nearest size kept, or the picture that its object showed
+ * before, else its box, faintly.
  *
  * @param burnt whether it is burnt into a material: its light is the material, its dark the burn
  * @param scale the pixels of the canvas for each mm of the picture
@@ -336,33 +475,26 @@ function drawPicture(
   scale: number,
   id: string,
 ): boolean {
-  let src = picture.src;
-  let decoded = decodedOf(kit, src);
-  if (decoded === "decoding") {
-    const before = lastShown.get(id);
-    const shown = before === undefined ? undefined : pictures.get(before);
-    if (!shown) {
-      const tint = paint(kit, "#808080", "fill");
-      tint.setAlphaf(DECODING_TINT);
-      canvas.drawRect(kit.XYWHRect(0, 0, picture.width, picture.height), tint);
-      tint.delete();
-      return true;
+  const src = picture.src;
+  const level = levelFor(picture, scale);
+  const needs = way.needs;
+  if (needs) {
+    // A drawing that notes what it needs draws nothing.
+    if (!pictures.has(src, level)) {
+      needs.set(src, (needs.get(src) ?? new Set()).add(level));
     }
-    [src, decoded] = [before as string, shown];
-  } else if (decoded) {
-    shownBy(id, src);
+    return true;
   }
-  if (!decoded) {
+  const image = shownImage(kit, src, level, id, sizeOf(picture) !== null);
+  if (image === null) {
     return false;
   }
-  const drawn = picture.width * scale;
-  let image = decoded.image;
-  if (decoded.small && drawn <= decoded.small.width()) {
-    image = decoded.small;
-  } else if (!decoded.mipmapped && drawn < image.width()) {
-    // Drawn smaller than it is for the first time: its mipmaps now, once.
-    image = withMipmaps(image);
-    pictures.mipmapped(src, image);
+  if (!image) {
+    const tint = paint(kit, "#808080", "fill");
+    tint.setAlphaf(DECODING_TINT);
+    canvas.drawRect(kit.XYWHRect(0, 0, picture.width, picture.height), tint);
+    tint.delete();
+    return true;
   }
   const smooth = new kit.Paint();
   smooth.setAntiAlias(true);
@@ -380,7 +512,33 @@ function drawPicture(
     picture.raster !== undefined,
   );
   smooth.delete();
+  if (image === passing) {
+    // Drawn, or recorded with its own hold on it for the surface to draw.
+    image.delete();
+    passing = null;
+  }
   return true;
+}
+
+/**
+ * Whether a box in its own mm lies outside the part of the canvas that a drawing draws
+ * on, by the matrix that brings it onto the canvas: a picture there needs no pixels.
+ */
+function outside(
+  matrix: Matrix,
+  width: number,
+  height: number,
+  clip: ArrayLike<number>,
+): boolean {
+  const [a, b, c, d, e, f] = matrix;
+  const xs = [e, a * width + e, c * height + e, a * width + c * height + e];
+  const ys = [f, b * width + f, d * height + f, b * width + d * height + f];
+  return (
+    Math.max(...xs) < (clip[0] as number) ||
+    Math.min(...xs) > (clip[2] as number) ||
+    Math.max(...ys) < (clip[1] as number) ||
+    Math.min(...ys) > (clip[3] as number)
+  );
 }
 
 /** The colour of the outline of the zone where objects belong on the material. */
@@ -651,6 +809,8 @@ export function drawDocument(
   lineWidth = 0,
 ): Drawn {
   const toScreen = viewMatrix(view);
+  // A new drawing: the pictures that the one before showed may go from now on.
+  pictures.drawing();
   const thinnest = look ? 0 : lineWidth;
   // The width of a line of an object in its own mm, at least the thinnest on the
   // screen, by the scale of the view and of the object itself.
@@ -670,6 +830,8 @@ export function drawDocument(
 
   let objects = 0;
   let skipped = 0;
+  /** Where the canvas draws, in its pixels, read at the first picture. */
+  let clip: ArrayLike<number> | undefined;
   // The outlines that a laser cuts or scores come last, over every fill: whatever the
   // order of the layers, a fill never hides a line that the machine will cut.
   const outlines: { object: Exclude<DrawObject, Picture>; drawn: boolean }[] =
@@ -759,8 +921,15 @@ export function drawDocument(
         continue;
       }
       if (object.kind === "image") {
+        const matrix = multiply(toScreen, object.transform);
+        // A picture beyond what the canvas shows needs none of its pixels.
+        clip ??= canvas.getDeviceClipBounds();
+        if (outside(matrix, object.width, object.height, clip)) {
+          objects += 1;
+          continue;
+        }
         canvas.save();
-        canvas.concat(rows(multiply(toScreen, object.transform)));
+        canvas.concat(rows(matrix));
         // A depth map lies on the photo that it came from, which its clear light would
         // show: on a sheet of its own, it shows the relief alone. Made of its material,
         // the photo isn't made, so the burn shows on the material there.

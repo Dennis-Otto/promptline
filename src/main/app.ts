@@ -3438,7 +3438,10 @@ export function startApp(
         // The drawing as it looks lasered, as the window draws it for the order.
         look: async () => {
           const document = history.document;
-          const picture = await askPicture(document, lookDpi(document), true);
+          // A look, not an export: its pictures at the size that it shows them.
+          const picture = await askPicture(document, lookDpi(document), true, {
+            shrunk: true,
+          });
           return picture instanceof Uint8Array ? picture : null;
         },
         // The design as a 3D model, as the window's 3D view takes it.
