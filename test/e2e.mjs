@@ -9256,18 +9256,33 @@ async function o1SeriesSteps(page, app) {
       /O1 \+ X1 \(330 × 320 mm\)/.test(buttonLabel ?? ""),
       `The button of the sheet says "${buttonLabel}".`,
     );
-    const steps = (await page.evaluate(() => window.app.history())).done.length;
     await page.click(sheetButton);
-    await page.waitForFunction(
-      (steps) =>
-        window.app.history().then((history) => history.done.length > steps),
-      steps,
-      { timeout: 60_000 },
-    );
+    // The nesting runs beside the main process: its step comes once it ends.
+    for (let tries = 0; tries < 600; tries += 1) {
+      const last = await page.evaluate(
+        async () => (await window.app.history()).done.at(-1)?.label ?? "",
+      );
+      if (/^Nest \d+ part/.test(last)) {
+        break;
+      }
+      await page.waitForTimeout(100);
+    }
     const windowSheet = await onSheet();
+    const nestedBy = await page.evaluate(async () => {
+      const shown = await window.app.document();
+      return {
+        steps: (await window.app.history()).done
+          .slice(-3)
+          .map((step) => step.label),
+        groups: Object.values(shown.groups ?? {}).map((group) => group.name),
+        machines: shown.plateMachines,
+        artboard: shown.artboard,
+        selected: document.querySelector("#canvas")?.dataset.selected,
+      };
+    });
     expect(
       windowSheet.marks === 2 && windowSheet.plates === 2,
-      `The window's nesting on the shared sheet: ${JSON.stringify(windowSheet)}`,
+      `The window's nesting on the shared sheet: ${JSON.stringify({ ...windowSheet, ...nestedBy })}`,
     );
     await undo();
   } finally {
