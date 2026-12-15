@@ -4642,6 +4642,122 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // A picture of the project goes into the file as an entry of its own, its bytes
+  // under their SHA-256, and comes back as the same picture when the file opens again
+  // (the format 3). The opened project closes again, back to the one before.
+  {
+    const pictured = file.replace(/\.promptline$/, " picture.promptline");
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: chosen,
+      });
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, pictured);
+    await page.evaluate(() => window.app.project("new"));
+    await page.waitForFunction(
+      () => document.querySelector("#title")?.textContent === "Untitled",
+      null,
+      { timeout: 5_000 },
+    );
+    const src = await page.evaluate(async () => {
+      // Noise, which no zip packs smaller.
+      const canvas = document.createElement("canvas");
+      canvas.width = 48;
+      canvas.height = 48;
+      const context = canvas.getContext("2d");
+      const noise = context.createImageData(48, 48);
+      for (let at = 0; at < noise.data.length; at += 1) {
+        noise.data[at] = at % 4 === 3 ? 255 : (at * 7919) % 251;
+      }
+      context.putImageData(noise, 0, 0);
+      const url = canvas.toDataURL("image/png");
+      const shown = await window.app.document();
+      await window.app.edit("Picture", [
+        {
+          type: "add-object",
+          layer: shown.layers[0].id,
+          index: 0,
+          object: {
+            id: "saved-picture",
+            kind: "image",
+            name: "Noise",
+            transform: [1, 0, 0, 1, 10, 10],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 20,
+            src: url,
+          },
+        },
+      ]);
+      return url;
+    });
+    const pictureName = pictured
+      .split(/[\\/]/)
+      .pop()
+      .replace(".promptline", "");
+    await page.evaluate(() => window.app.project("save"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      pictureName,
+      { timeout: 10_000 },
+    );
+    const entries = unzipSync(new Uint8Array(readFileSync(pictured)));
+    const savedManifest = JSON.parse(
+      new TextDecoder().decode(entries["manifest.json"]),
+    );
+    const bytes = Buffer.from(src.slice(src.indexOf(",") + 1), "base64");
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    expect(
+      savedManifest.version === 3 &&
+        savedManifest.blobs?.[hash] === "image/png" &&
+        Buffer.from(entries[`blobs/${hash}`] ?? []).equals(bytes) &&
+        !new TextDecoder()
+          .decode(entries["document.json"])
+          .includes("data:image/png"),
+      `The saved project keeps its picture as ${JSON.stringify(Object.keys(entries))} with ${JSON.stringify(savedManifest)}.`,
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      name,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() => window.app.project("open"));
+    const opened = await page.waitForFunction(
+      async (n) =>
+        document.querySelector("#title")?.textContent === n &&
+        (await window.app.document()).objects["saved-picture"]?.src,
+      pictureName,
+      { timeout: 10_000 },
+    );
+    expect(
+      (await opened.jsonValue()) === src,
+      "The picture of the saved project came back changed.",
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      name,
+      { timeout: 5_000 },
+    );
+    rmSync(pictured, { force: true });
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: chosen,
+      });
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+  }
+
   // A project of xTool Studio dropped onto the window opens in a tab of its own,
   // named after its file, with a layer for each process; closing the tab goes back.
   const xsFile = file.replace(/\.promptline$/, ".xs");

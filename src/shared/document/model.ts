@@ -39,10 +39,11 @@ import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
 
 /**
- * The version of the format of a document, which the project file names: 2 since the
+ * The version of the format of a document, which the project file names: 3 since the
+ * file keeps each picture as an entry of its own (decision record 0543), 2 since the
  * plates lie in rows of PLATE_COLUMNS, 1 while they lay side by side in one row.
  */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 /** An id of a layer or an object, unique within its document. */
 export type Id = string;
@@ -1444,6 +1445,24 @@ function checkProcess(
   }
 }
 
+/**
+ * The data URLs of PNG and JPEG that a project file vouches for while it is read: the
+ * reader wrote their base64 itself from the bytes of an entry, so the check needn't
+ * read them again, which took more than a second to open 63 MB of pictures.
+ */
+let vouched: ReadonlySet<string> = new Set();
+
+/** Runs a reading of a document whose data URLs of pictures in the set need no check. */
+export function withVouched<T>(urls: ReadonlySet<string>, run: () => T): T {
+  const before = vouched;
+  vouched = urls;
+  try {
+    return run();
+  } finally {
+    vouched = before;
+  }
+}
+
 /** Checks an object, and throws an error that names what is wrong. */
 export function checkObject(object: DrawObject): void {
   const what = `the object ${object.id}`;
@@ -1571,7 +1590,10 @@ export function checkObject(object: DrawObject): void {
         object.original ?? object.src,
         object.unscaled ?? object.src,
       ]) {
-        if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url)) {
+        if (
+          !vouched.has(url) &&
+          !/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url)
+        ) {
           throw new DocumentError(
             `The picture of ${what} is a data URL of PNG or JPEG.`,
           );
