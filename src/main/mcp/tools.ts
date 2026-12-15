@@ -145,6 +145,17 @@ import {
   selectAll,
   selectSame,
 } from "../../shared/document/copies.ts";
+// A project made on several devices: its steps and the offset between them.
+import {
+  GROUPS,
+  OFFSET_PAIRS,
+  type OffsetPair,
+  type Offsets,
+  offsetFor,
+  offsetReading,
+  offsetsWith,
+  pairName,
+} from "../../shared/document/device-offset.ts";
 import {
   DIMENSION_LAYERS,
   dimensionEdit,
@@ -311,6 +322,7 @@ import {
 import {
   backAt,
   bedPlate,
+  C1_MATS,
   CUT_MODES,
   canvasBed,
   DEFAULT_STYLE,
@@ -342,6 +354,7 @@ import {
   plateTop,
   SIDE_ALIGNS,
   SIDE_FLIPS,
+  STEP_CUTTERS,
   type Style,
   type StyleReference,
   type Text as TextObject,
@@ -415,6 +428,7 @@ import {
 import { keepAtPpiEdit } from "../../shared/document/ppi.ts";
 import {
   DEFAULT_RATES,
+  inkPrices,
   MAX_QUANTITY,
   type Rates,
 } from "../../shared/document/price.ts";
@@ -486,6 +500,18 @@ import {
   rubberIn,
   STAMP_RUBBER,
 } from "../../shared/document/stamp.ts";
+import {
+  cutterEdit,
+  type DeviceStep,
+  deviceName,
+  matEdit,
+  nextStep,
+  onSeveralDevices,
+  projectSteps,
+  stepStateEdit,
+  stepTitle,
+  waitingFor,
+} from "../../shared/document/steps.ts";
 import {
   DEFAULT_STICKER_SHEET,
   MAX_GAP,
@@ -587,6 +613,7 @@ import {
   ZOOMS,
 } from "../../shared/window-view.ts";
 import { type DepthHost, makeDepthMap } from "../depth-maps.ts";
+import type { OffsetPart } from "../device-steps.ts";
 import {
   guidePage,
   guidePictureName,
@@ -1047,6 +1074,34 @@ export interface Workspace {
         request: LiveRequest,
       ) => Promise<LiveStatus & { readonly phones?: number }>)
     | undefined;
+  /**
+   * Opens one step of a project made on several devices in xTool Studio, alone on its
+   * device and moved by the offset kept, and marks it opened: what xTool Studio opened,
+   * or null where the user cancelled; without it, the client opens nothing.
+   * docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+   */
+  readonly openStep?:
+    | ((
+        key: string,
+      ) => Promise<{ readonly tab: string; readonly earlier?: string } | null>)
+    | undefined;
+  /** The offsets between devices that the settings keep, and keeping them; without it, none. */
+  readonly deviceOffsets?:
+    | {
+        readonly get: () => Offsets;
+        readonly set: (offsets: Offsets) => void;
+      }
+    | undefined;
+  /**
+   * Writes a part of the offset test of a pair of devices as a file of xTool Studio and
+   * opens it there; without it, the client opens nothing.
+   */
+  readonly openOffsetTest?:
+    | ((
+        pair: OffsetPair,
+        part: OffsetPart,
+      ) => Promise<{ readonly file: string } | { readonly refused: string }>)
+    | undefined;
 }
 
 /** What the tools take of the user's library of materials. */
@@ -1076,6 +1131,80 @@ function cutSource(document: Document): "c1" | "o1" | "photo" {
 }
 
 /** The plate that the window shows, counted from 0, which a new photo of the bed lies under. */
+/**
+ * A step in words, as the agent reads it, such as "step 1, the O1 prints": a step that
+ * waits, or shares its plate with another device, is always on a device of xTool.
+ */
+function stepWords(each: DeviceStep): string {
+  return `step ${each.at + 1}, the ${deviceName(each.device)} ${each.role}s`;
+}
+
+/** The step of the drawing that the agent names by its number, counted from 1; a DocumentError where it has none. */
+function stepNumbered(
+  document: Document,
+  number: number | undefined,
+): DeviceStep {
+  const all = projectSteps(document);
+  const chosen = number === undefined ? undefined : all[number - 1];
+  if (!chosen) {
+    throw new DocumentError(
+      all.length === 0
+        ? "The drawing has no step: nothing on it is made by a device."
+        : `Give a step from 1 to ${all.length}, as list_steps numbers them.`,
+    );
+  }
+  return chosen;
+}
+
+/**
+ * Refuses a step whose material goes through steps before it that aren't done, unless
+ * the user said in so many words that it goes all the same, which anyway quotes.
+ */
+function waitedFor(
+  workspace: Workspace,
+  all: readonly DeviceStep[],
+  chosen: DeviceStep,
+  anyway: string | undefined,
+): void {
+  const before = waitingFor(all, chosen);
+  if (before.length === 0) {
+    return;
+  }
+  if (anyway !== undefined && workspace.said?.(anyway)) {
+    return;
+  }
+  throw new DocumentError(
+    anyway === undefined
+      ? `Step ${chosen.at + 1} takes the material after ${before.map(stepWords).join(" and ")}, which isn't done yet. Make that first: the user ticks it done in the bar of the steps once the device made it, or tells you, and set_step sets it. Only where the user says in so many words that step ${chosen.at + 1} goes first all the same, give those words as anyway.`
+      : `The user didn't write "${anyway}" in the chat. Step ${chosen.at + 1} waits for ${before.map(stepWords).join(" and ")}, which isn't done yet.`,
+  );
+}
+
+/** The steps as set_step returns them after a change. */
+function stepsNow(document: Document): {
+  readonly next: number | null;
+  readonly steps: readonly {
+    readonly step: number;
+    readonly device: string | null;
+    readonly does: string;
+    readonly state: string;
+  }[];
+  readonly mat: string;
+} {
+  const all = projectSteps(document);
+  const next = nextStep(all);
+  return {
+    next: next ? next.at + 1 : null,
+    steps: all.map((each) => ({
+      step: each.at + 1,
+      device: deviceName(each.device) || null,
+      does: each.role,
+      state: each.state,
+    })),
+    mat: document.workflow?.mat ?? "adhesive-12",
+  };
+}
+
 function shownPlate(workspace: Workspace): number {
   return Math.min(
     workspace.shownPlate?.() ?? 0,
@@ -5633,7 +5762,7 @@ export const TOOLS: readonly Tool[] = [
     name: "estimate_price",
     title: "Estimate the price of the job",
     description:
-      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Returns each part of it, the price per piece and the total, in €, for the quantity.",
+      "Reckons what the design costs to make, by the rates of the settings of Promptline unless given: the material of the box around the parts (€ per m²), the time of the laser at the rate of an hour of the machine, the setup of the order once, and the markup in percent on all of it. Where the O1 prints or the C1 cuts any of it, the time is that of each step on its device, the O1's by the sweeps of its head and the C1's by its blade, and the ink of the O1 counts too, from the area that its colour and white cover, by the bottle as xTool Studio prices it. Returns each part of it, the time and cost of each device, the price per piece and the total, in €, for the quantity.",
     input: {
       quantity: z.number().int().min(1).max(MAX_QUANTITY).optional(),
       hourlyRate: z
@@ -5648,15 +5777,41 @@ export const TOOLS: readonly Tool[] = [
         .optional()
         .describe("€ per m² of material"),
       margin: z.number().min(0).optional().describe("The markup in percent"),
+      colorInkPrice: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per bottle of colour ink of the O1, of 125 ml"),
+      whiteInkPrice: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per bottle of rigid white ink of the O1, of 290 ml"),
+      flexibleWhiteInkPrice: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per bottle of flexible white ink of the O1, of 290 ml"),
+      varnishInkPrice: z
+        .number()
+        .min(0)
+        .optional()
+        .describe("€ per bottle of varnish of the O1, of 125 ml"),
     },
     readOnly: true,
     run: async (workspace, { quantity, ...given }) => {
       const base = workspace.rates?.() ?? DEFAULT_RATES;
+      const ink = inkPrices(base);
       const rates: Rates = {
         hourlyRate: given.hourlyRate ?? base.hourlyRate,
         setupCost: given.setupCost ?? base.setupCost,
         materialPrice: given.materialPrice ?? base.materialPrice,
         margin: given.margin ?? base.margin,
+        colorInkPrice: given.colorInkPrice ?? ink.colorInkPrice,
+        whiteInkPrice: given.whiteInkPrice ?? ink.whiteInkPrice,
+        flexibleWhiteInkPrice:
+          given.flexibleWhiteInkPrice ?? ink.flexibleWhiteInkPrice,
+        varnishInkPrice: given.varnishInkPrice ?? ink.varnishInkPrice,
       };
       // Off the main process: the time of the job of a large design takes long.
       const price = await (workspace.work ?? inlineWork).run("price", {
@@ -5677,6 +5832,17 @@ export const TOOLS: readonly Tool[] = [
         seconds: Math.round(price.seconds),
         materialEach: cents(price.material),
         laserEach: cents(price.laser),
+        inkEach: cents(price.ink),
+        // The time and cost of each device, where the O1 or the C1 makes any of it.
+        ...(price.devices
+          ? {
+              devices: price.devices.map((each) => ({
+                device: deviceName(each.device) || each.device,
+                seconds: Math.round(each.seconds),
+                costEach: cents(each.cost),
+              })),
+            }
+          : {}),
         setup: cents(price.setup),
         each: cents(price.each),
         total: cents(price.total),
@@ -6928,6 +7094,13 @@ export const TOOLS: readonly Tool[] = [
           `The drawing takes ${plates} plate(s), so there is no plate ${plate}.`,
         );
       }
+      // A plate that several devices make opens step by step, each on its device.
+      const made = projectSteps(document).filter((each) => each.plate === at);
+      if (!ids && new Set(made.map((each) => each.device)).size > 1) {
+        throw new DocumentError(
+          `Plate ${at + 1} is made on several devices: ${made.map(stepWords).join(", then ")}. Open each step on its own with open_step_in_xtool, the first first; list_steps names them.`,
+        );
+      }
       await noPartsOnHolders(workspace);
       showPlateIn(workspace, at);
       const went = await open(at, ids);
@@ -6943,6 +7116,253 @@ export const TOOLS: readonly Tool[] = [
             }
           : {}),
       };
+    },
+  }),
+  // A project made on several devices, step by step
+  // (docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md).
+  tool({
+    name: "list_steps",
+    title: "List the steps of a project on several devices",
+    description:
+      "Lists the steps of the drawing in the order that the user makes them, as the bar of the steps in the window shows them: plate by plate, on each plate first what the O1 prints, then what the X1 or the C1 cuts of the same material. Each layer goes to its device by its process: on a plate of the O1, what it engraves or prints and cuts the O1 prints, and what it cuts or scores the plate's cutter cuts, the X1 unless set_step names the C1; on a plate of the X1 or the C1, what it prints and cuts the O1 prints first. Each step is one job of xTool Studio on one device, which open_step_in_xtool opens, with its state: open, opened (in xTool Studio) or done, which the user ticks once the device made it, or set_step sets. Returns whether the drawing takes several devices, the step that comes next, each step (its number, its title as the bar shows it, plate, device, what it does, how many objects, its state, the step whose material it takes after, and of a print how high its ink stands in mm), the mat of the C1, and the offset kept for each pair of devices (measure_device_offset).",
+    input: {},
+    readOnly: true,
+    run: (workspace) => {
+      const document = workspace.history.document;
+      const all = projectSteps(document);
+      const offsets = workspace.deviceOffsets?.get() ?? {};
+      const next = nextStep(all);
+      return {
+        severalDevices: onSeveralDevices(all),
+        next: next ? next.at + 1 : null,
+        steps: all.map((each) => ({
+          step: each.at + 1,
+          plate: each.plate + 1,
+          device: deviceName(each.device) || null,
+          machine: each.device || null,
+          does: each.role,
+          objects: each.ids.length,
+          state: each.state,
+          ...(each.after === undefined ? {} : { after: each.after + 1 }),
+          // Its name as the bar of the steps shows it, with its pass and its plate.
+          title: stepTitle(textOf("en"), each, document),
+          ...(each.height === undefined ? {} : { printHeight: each.height }),
+        })),
+        mat: document.workflow?.mat ?? "adhesive-12",
+        offsets: OFFSET_PAIRS.map((pair) => ({
+          pair,
+          devices: pairName(pair),
+          offset: offsetFor(offsets, pair),
+        })),
+      };
+    },
+  }),
+  tool({
+    name: "set_step",
+    title: "Set a step of a project on several devices",
+    description:
+      "Sets what the bar of the steps sets in the window, each as one step of the history: how far the user got with a step (state open, opened or done), the device that cuts what the O1 printed on the step's plate (cutter x1 or c1; only on a plate of the O1), and the mat of the C1 that it cuts on (mat adhesive-12, which holds material up to 3 mm, or electrostatic, up to 2 mm; no step needed). A step goes opened or done only after the steps before it on the same material are done, as the O1 prints before the X1 cuts the print out; where the user said in so many words that it is done all the same, give those words, quoted, as anyway. Returns the steps after it, as list_steps does.",
+    input: {
+      step: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("The step, counted from 1, as list_steps numbers it"),
+      state: z.enum(["open", "opened", "done"]).optional(),
+      cutter: z
+        .enum(STEP_CUTTERS)
+        .optional()
+        .describe(
+          "The device that cuts what the O1 printed on the step's plate",
+        ),
+      mat: z.enum(C1_MATS).optional().describe("The mat of the C1"),
+      anyway: z
+        .string()
+        .optional()
+        .describe(
+          "The user's own words that a step is opened or done before the steps before it, quoted",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, { step: number, state, cutter, mat, anyway }) => {
+      if (state === undefined && cutter === undefined && mat === undefined) {
+        throw new DocumentError(
+          "Give a state, a cutter or a mat: set_step changes nothing else.",
+        );
+      }
+      if (mat !== undefined) {
+        const edit = matEdit(workspace.history.document, mat);
+        if (edit) {
+          step(workspace, edit.label, edit.operations);
+        }
+      }
+      if (state !== undefined || cutter !== undefined) {
+        const chosen = stepNumbered(workspace.history.document, number);
+        if (cutter !== undefined) {
+          const machine = plateArtboard(
+            workspace.history.document,
+            chosen.plate,
+          ).machine;
+          if (!isO1(machine) || machine === "o1-rotary") {
+            throw new DocumentError(
+              `Plate ${chosen.plate + 1} is no plate of the O1 on its board, so the plate's own machine makes what it holds: a cutter goes only with a print of the O1. set_plate_machine makes it a plate of the O1.`,
+            );
+          }
+          const edit = cutterEdit(
+            workspace.history.document,
+            chosen.plate,
+            cutter,
+          );
+          if (edit) {
+            step(workspace, edit.label, edit.operations);
+          }
+        }
+        if (state !== undefined) {
+          // The same step after a new cutter, which names it anew in its place.
+          const all = projectSteps(workspace.history.document);
+          const now = all[chosen.at] as DeviceStep;
+          if (state !== "open") {
+            waitedFor(workspace, all, now, anyway);
+          }
+          const edit = stepStateEdit(workspace.history.document, now, state);
+          if (edit) {
+            step(workspace, edit.label, edit.operations);
+          }
+        }
+      }
+      return stepsNow(workspace.history.document);
+    },
+  }),
+  tool({
+    name: "open_step_in_xtool",
+    title: "Open a step in xTool Studio",
+    description:
+      "Opens one step of a project made on several devices in xTool Studio, as its button on the bar of the steps does: only the objects of that step, on the working area of its device, such as the print of the O1 alone, then the cut of the X1 alone, which the offset kept for the pair of devices moves (measure_device_offset), so that the cut lands on the print. It marks the step opened. It refuses a step whose material goes through a step before it that isn't done, as the X1 cuts out what the O1 printed only once it is printed: the user ticks the step before done in the window, or says so and set_step sets it; where the user said in so many words that it opens all the same, give those words, quoted, as anyway. The file goes beside the project, named after the plate and the step; Promptline starts no job, the user starts it in xTool Studio. Returns whether it opened, the step, its device, the tab of xTool Studio that shows it and a note where it is a new tab beside the one of the state before.",
+    input: {
+      step: z
+        .number()
+        .int()
+        .min(1)
+        .describe("The step, counted from 1, as list_steps numbers it"),
+      anyway: z
+        .string()
+        .optional()
+        .describe(
+          "The user's own words that the step opens before the steps before it, quoted",
+        ),
+    },
+    readOnly: false,
+    run: async (workspace, { step: number, anyway }) => {
+      const open = workspace.openStep;
+      if (!open) {
+        throw new DocumentError(
+          "This client opens nothing in xTool Studio: only the window of Promptline does.",
+        );
+      }
+      const document = workspace.history.document;
+      const chosen = stepNumbered(document, number);
+      if (!chosen.device) {
+        throw new DocumentError(
+          `Plate ${chosen.plate + 1} names no machine, so step ${number} goes to no device: set_plate_machine names one.`,
+        );
+      }
+      waitedFor(workspace, projectSteps(document), chosen, anyway);
+      await noPartsOnHolders(workspace);
+      showPlateIn(workspace, chosen.plate);
+      const went = await open(chosen.key);
+      return {
+        opened: went !== null,
+        step: number,
+        device: deviceName(chosen.device) || chosen.device,
+        ...(went ? { tab: went.tab } : {}),
+        ...(went?.earlier
+          ? {
+              note: `This state of the step went into a new file, which opened in a new tab of xTool Studio, "${went.tab}". Tell the user once that it is in the tab "${went.tab}", and that they may close the tab "${went.earlier}" with the state before.`,
+            }
+          : {}),
+      };
+    },
+  }),
+  tool({
+    name: "measure_device_offset",
+    title: "Measure the offset between two devices",
+    description:
+      'Measures once where the X1 or the C1 cuts a print of the O1, as the sheet Offset between Devices does, and keeps it for the pair (o1>x1 or o1>c1), so that the jobs of the second device after a print move by it. The test has three parts, one call each: open "print" opens in xTool Studio what the O1 prints on paper or card on its large board, two scales of 29 numbered line groups, in X and in Y, and three crosses; open "cut" opens what the second device makes once the user laid the print into it as they lay their prints, a line beside each printed one, each group at an offset of its own, and a cross on each printed cross, moved by the offset kept already; then the user tells the numbers of the line groups with the greatest overlap, in X and in Y, which groupX and groupY take, each an integer between 1 and 29, and the offset kept becomes what they say. A group at the end means the offset may be larger still: make the test again, which starts from the offset kept and makes it finer. forget forgets the pair\'s offset. Without any of them, it says the offset kept. Promptline starts no job and contacts no device. Returns the pair, the offset kept in mm and what was opened or read.',
+    input: {
+      pair: z.enum(OFFSET_PAIRS),
+      open: z
+        .enum(["print", "cut"])
+        .optional()
+        .describe("The part of the test to open in xTool Studio"),
+      groupX: z.number().int().min(1).max(GROUPS).optional(),
+      groupY: z.number().int().min(1).max(GROUPS).optional(),
+      forget: z.boolean().optional(),
+    },
+    readOnly: false,
+    run: async (workspace, { pair, open, groupX, groupY, forget }) => {
+      const offsets = workspace.deviceOffsets;
+      if (!offsets) {
+        throw new DocumentError(
+          "This client keeps no offset between devices: only the window of Promptline does.",
+        );
+      }
+      const asked = [
+        open !== undefined,
+        groupX !== undefined || groupY !== undefined,
+        forget === true,
+      ].filter(Boolean).length;
+      if (asked > 1) {
+        throw new DocumentError(
+          "Open a part of the test, read its groups, or forget the offset, one at a time.",
+        );
+      }
+      if (open) {
+        if (!workspace.openOffsetTest) {
+          throw new DocumentError(
+            "This client opens nothing in xTool Studio: only the window of Promptline does.",
+          );
+        }
+        const went = await workspace.openOffsetTest(pair, open);
+        if ("refused" in went) {
+          throw new DocumentError(
+            `xTool Studio didn't open the test: ${went.refused}`,
+          );
+        }
+        return {
+          pair,
+          offset: offsetFor(offsets.get(), pair),
+          opened: open,
+          file: went.file,
+        };
+      }
+      if (forget) {
+        offsets.set(offsetsWith(offsets.get(), pair, null));
+        return { pair, offset: null, forgotten: true };
+      }
+      if (groupX !== undefined || groupY !== undefined) {
+        if (groupX === undefined || groupY === undefined) {
+          throw new DocumentError(
+            "Give the group of greatest overlap in X and in Y both, as the user read them off the test.",
+          );
+        }
+        const reading = offsetReading(
+          groupX,
+          groupY,
+          offsetFor(offsets.get(), pair),
+        ) as NonNullable<ReturnType<typeof offsetReading>>;
+        offsets.set(offsetsWith(offsets.get(), pair, reading.offset));
+        return {
+          pair,
+          offset: reading.offset,
+          ...(reading.edge
+            ? {
+                note: "A group at the end matched, so the offset may be larger still: make the test again, which starts from the offset kept.",
+              }
+            : {}),
+        };
+      }
+      return { pair, offset: offsetFor(offsets.get(), pair) };
     },
   }),
   tool({

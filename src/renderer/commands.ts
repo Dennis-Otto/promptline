@@ -472,6 +472,10 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.prepare-order",
   }),
+  menu("device-offset", "offset.menu", "laser", {
+    always: true,
+    words: "words.device-offset",
+  }),
   // Editing.
   menu("undo", "menu.undo", "edit", {
     accelerator: "CmdOrCtrl+Z",

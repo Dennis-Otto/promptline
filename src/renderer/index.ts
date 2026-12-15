@@ -143,6 +143,11 @@ import {
   remadeDepthEdit,
 } from "../shared/document/depth.ts";
 import {
+  OFFSET_PAIRS,
+  type OffsetPair,
+  offsetsWith,
+} from "../shared/document/device-offset.ts";
+import {
   dimensionEdit,
   dimensionsOf,
   undimensionEdit,
@@ -297,6 +302,12 @@ import {
   type Stamp,
   type StampNames,
 } from "../shared/document/stamp.ts";
+import {
+  cutterEdit,
+  matEdit,
+  projectSteps,
+  stepStateEdit,
+} from "../shared/document/steps.ts";
 import {
   fillHolesEdit,
   hasHoles,
@@ -678,6 +689,13 @@ import {
 } from "./menu.ts";
 import { WINDOW_PIXELS } from "./model3d/controls.ts";
 import type { ModelView } from "./model3d/index.ts";
+// A project made on several devices: the bar of its steps and the sheet of the offset.
+import {
+  type OffsetSheetState,
+  offsetKept,
+  offsetSheetHtml,
+  offsetSheetState,
+} from "./offset-sheet.ts";
 import {
   MAX_ORDER_FILE,
   orderFileText,
@@ -767,6 +785,7 @@ import { openPad, type PadGround, type SketchPad } from "./sketch/index.ts";
 import { type SketchPlace, sketchSheetHtml } from "./sketch-sheet.ts";
 import { sliderSteps } from "./slider-steps.ts";
 import { startPageHtml } from "./start-page.ts";
+import { nextSheetDevice, stepBarHtml, stepsDeviceText } from "./step-bar.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
   templateFieldsHtml,
@@ -8597,6 +8616,9 @@ async function run(command: MenuCommand) {
     case "prepare-order":
       openOrderSheet();
       return;
+    case "device-offset":
+      openOffsetSheet();
+      return;
     case "series":
       openSeriesSheet();
       return;
@@ -10228,6 +10250,8 @@ function applySettings(next: Settings) {
   }
   showSidebarWidth(next.sidebarWidth);
   showChatModels();
+  // The offsets between devices that the bar of the steps and its sheet show.
+  showSteps();
   repaint();
 }
 // The updates of an installed app: a button in the title bar while there is one, and
@@ -14882,12 +14906,18 @@ function documentMachine(): string | undefined {
     ? machineOf(current.artboard, settings.machines)?.id
     : undefined;
 }
-/** The button of the title bar names the device that the drawing is set up for. */
+/**
+ * The button of the title bar names the device that the drawing is set up for, or the
+ * devices of its steps, as "O1 → X1", whose bar shows above the canvas.
+ */
 function showDeviceButton() {
   const name = document.querySelector(".device-button-name");
   if (name) {
-    name.textContent = deviceButtonText(documentMachine(), locale);
+    name.textContent =
+      (current && stepsDeviceText(current)) ??
+      deviceButtonText(documentMachine(), locale);
   }
+  showSteps();
 }
 function showLaser(changes: Partial<LaserSheetState> = {}) {
   if (!laserState) {
@@ -14941,7 +14971,12 @@ async function openLaserSheet() {
     ...laserSheetState(
       statuses,
       current ? documentMaterial(current) : null,
-      openingDevice(documentMachine(), statuses, laserState?.device),
+      // A project on several devices opens on the device of its next step.
+      openingDevice(
+        (current && nextSheetDevice(current)) ?? documentMachine(),
+        statuses,
+        laserState?.device,
+      ),
       library.materials,
     ),
   };
@@ -15567,6 +15602,9 @@ laserForm.addEventListener("click", (event) => {
   }
   if (action === "close") {
     laserSheet.close();
+  } else if (action === "device-offset") {
+    laserSheet.close();
+    openOffsetSheet();
   } else if (action === "remove-photo") {
     void removePhoto();
   } else if (action === "live") {
@@ -17921,3 +17959,178 @@ async function changeTopper(
     });
   }
 }
+
+// A project made on several devices: the bar of its steps above the canvas, each step
+// opening only its device's job in xTool Studio, ticked done by the user; and the sheet
+// that measures the offset between two devices once.
+// docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+/** The bar of the steps as the drawing and the offsets kept have it, hidden for a drawing of one device. */
+function showSteps() {
+  const bar = document.querySelector<HTMLElement>("#step-bar");
+  if (!bar) {
+    return;
+  }
+  const html = current
+    ? stepBarHtml(current, settings.deviceOffsets, locale)
+    : "";
+  if (bar.dataset.shown !== html) {
+    bar.innerHTML = html;
+    bar.dataset.shown = html;
+    bar.hidden = html === "";
+  }
+  if (document.querySelector<HTMLDialogElement>("#offset-sheet")?.open) {
+    showOffsetSheet();
+  }
+}
+const stepBar = document.querySelector("#step-bar") as HTMLElement;
+stepBar.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const open = target.closest<HTMLElement>("[data-step-open]");
+  const offset = target.closest<HTMLElement>("[data-step-offset]");
+  if (open) {
+    // The main process asks first where a step before it on its material isn't done.
+    void window.app.workflow({
+      type: "open-step",
+      key: open.dataset.stepOpen as string,
+    });
+  } else if (offset) {
+    openOffsetSheet(offset.dataset.stepOffset as OffsetPair);
+  }
+});
+stepBar.addEventListener("change", (event) => {
+  const target = event.target as HTMLElement;
+  const done = target.closest<HTMLInputElement>("[data-step-done]");
+  const cutter = target.closest<HTMLSelectElement>("[data-step-cutter]");
+  const mat = target.closest<HTMLSelectElement>("[data-step-mat]");
+  if (!current) {
+    return;
+  }
+  if (done) {
+    const step = projectSteps(current).find(
+      (each) => each.key === done.dataset.stepDone,
+    );
+    if (step) {
+      void commit(stepStateEdit(current, step, done.checked ? "done" : "open"));
+    }
+  } else if (cutter) {
+    void commit(
+      cutterEdit(
+        current,
+        Number(cutter.dataset.stepCutter),
+        cutter.value === "c1" ? "c1" : "x1",
+      ),
+    );
+  } else if (mat) {
+    void commit(
+      matEdit(
+        current,
+        mat.value === "electrostatic" ? "electrostatic" : "adhesive-12",
+      ),
+    );
+  }
+});
+const offsetSheet = document.querySelector(
+  "#offset-sheet",
+) as HTMLDialogElement;
+const offsetForm = document.querySelector("#offset-form") as HTMLFormElement;
+let offsetState: OffsetSheetState = offsetSheetState();
+/** The sheet of the offset again, with the numbers typed kept. */
+function showOffsetSheet(changes: Partial<OffsetSheetState> = {}) {
+  const typed = Object.fromEntries(new FormData(offsetForm));
+  offsetState = {
+    ...offsetState,
+    ...(typeof typed.x === "string" ? { x: typed.x } : {}),
+    ...(typeof typed.y === "string" ? { y: typed.y } : {}),
+    ...changes,
+  };
+  offsetForm.innerHTML = offsetSheetHtml(
+    offsetState,
+    settings.deviceOffsets,
+    locale,
+  );
+}
+/** Opens the sheet of the offset on a pair: the one asked, else the pair of the steps, else the O1 and the X1. */
+function openOffsetSheet(pair?: OffsetPair) {
+  offsetForm.innerHTML = "";
+  offsetState = offsetSheetState(
+    pair ??
+      (current && projectSteps(current).some((step) => step.device === "c1")
+        ? "o1>c1"
+        : "o1>x1"),
+  );
+  showOffsetSheet();
+  if (!offsetSheet.open) {
+    offsetSheet.showModal();
+  }
+}
+offsetForm.addEventListener("change", (event) => {
+  const target = event.target as HTMLSelectElement;
+  if (
+    target.name === "pair" &&
+    OFFSET_PAIRS.includes(target.value as OffsetPair)
+  ) {
+    showOffsetSheet({
+      pair: target.value as OffsetPair,
+      x: "",
+      y: "",
+      message: "",
+      failed: false,
+    });
+  }
+});
+offsetForm.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement;
+  const open = target.closest<HTMLElement>("[data-offset-open]");
+  if (open) {
+    const part = open.dataset.offsetOpen === "cut" ? "cut" : "print";
+    void window.app
+      .workflow({ type: "offset-test", pair: offsetState.pair, part })
+      .then((went) => {
+        const answer = went as { file?: string; refused?: string } | null;
+        showOffsetSheet(
+          answer?.file
+            ? {
+                message: text("offset.opened", {
+                  name: answer.file.split(/[\\/]/).pop() as string,
+                }),
+                failed: false,
+              }
+            : {
+                message: text("offset.notOpened", {
+                  reason: answer?.refused ?? "",
+                }),
+                failed: true,
+              },
+        );
+      });
+  } else if (target.closest("[data-offset-keep]")) {
+    showOffsetSheet();
+    const kept = offsetKept(offsetState, settings.deviceOffsets, locale);
+    if (kept.offset) {
+      void window.app.setSettings({
+        deviceOffsets: offsetsWith(
+          settings.deviceOffsets,
+          offsetState.pair,
+          kept.offset,
+        ),
+      });
+    }
+    showOffsetSheet({
+      x: kept.offset ? "" : offsetState.x,
+      y: kept.offset ? "" : offsetState.y,
+      message: kept.message,
+      failed: kept.offset === null,
+    });
+  } else if (target.closest("[data-offset-forget]")) {
+    void window.app.setSettings({
+      deviceOffsets: offsetsWith(
+        settings.deviceOffsets,
+        offsetState.pair,
+        null,
+      ),
+    });
+    showOffsetSheet({ message: text("offset.forgotten"), failed: false });
+  } else if (target.closest("[data-offset-close]")) {
+    offsetSheet.close();
+  }
+});

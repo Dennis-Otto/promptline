@@ -106,6 +106,10 @@ export interface McpOptions {
   readonly scanProgress?: Workspace["scanProgress"];
   /** The live video of the X1 on the canvas of the window, for live_view. */
   readonly liveView?: Workspace["liveView"];
+  /** The steps of a project on several devices and the offsets between them, for open_step_in_xtool and measure_device_offset. */
+  readonly openStep?: Workspace["openStep"];
+  readonly deviceOffsets?: Workspace["deviceOffsets"];
+  readonly openOffsetTest?: Workspace["openOffsetTest"];
   readonly cutter?: Workspace["cutter"];
   /** The user's O1, for fetch_o1_scan. */
   readonly printer?: Workspace["printer"];
@@ -349,6 +353,9 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       confirmMove: options.confirmMove,
       scanProgress: options.scanProgress,
       liveView: options.liveView,
+      openStep: options.openStep,
+      deviceOffsets: options.deviceOffsets,
+      openOffsetTest: options.openOffsetTest,
       cutter: options.cutter,
       printer: options.printer,
       progress: options.progress,

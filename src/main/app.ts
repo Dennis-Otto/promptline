@@ -44,6 +44,10 @@ import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
 import type { Framed } from "../shared/document/clip.ts";
 import { relinker } from "../shared/document/constraints.ts";
+import {
+  OFFSET_PAIRS,
+  type OffsetPair,
+} from "../shared/document/device-offset.ts";
 import { documentFrom } from "../shared/document/file.ts";
 import { History, historyList } from "../shared/document/history.ts";
 import { isWebp } from "../shared/document/image.ts";
@@ -170,6 +174,14 @@ import {
 import { confirmBounds, windowConfirms } from "./confirm.ts";
 import { makeDepthMap } from "./depth-maps.ts";
 import { DepthModel, depthModelSpec, diskFiles } from "./depth-model.ts";
+import {
+  nextOfPlate,
+  type OffsetPart,
+  openOffsetTest,
+  openStep,
+  type StepHost,
+  waitQuestion,
+} from "./device-steps.ts";
 import { electronDialogs, pageAlerts } from "./dialogs.ts";
 import { DocumentFeed } from "./document-feed.ts";
 import {
@@ -1700,6 +1712,56 @@ export function startApp(
         return null;
       }
     });
+    // How the steps of a project made on several devices open in xTool Studio, each
+    // alone and marked opened, and the parts of the test of the offset between the
+    // devices, for the window and the chat alike; Promptline starts no job.
+    // docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+    const stepHost = (): StepHost => ({
+      history,
+      openStep: (key, offsets, title) =>
+        opened.openStepInXtool(key, offsets, title),
+      offsets: () => settings.deviceOffsets,
+      text,
+      commit: (edit) =>
+        changed(
+          history.commit({
+            label: edit.label,
+            author: { kind: "user" },
+            operations: edit.operations,
+          }),
+        ),
+    });
+    const offsetTest = (pair: OffsetPair, part: OffsetPart) =>
+      openOffsetTest(
+        folders.exports(),
+        pair,
+        part,
+        settings.deviceOffsets,
+        text,
+        modulesOf(settings),
+        (file) =>
+          openInXtool(file, platform, environment, existsSync, launchDetached),
+      );
+    ipcMain.handle("workflow", (_event, raw: unknown) => {
+      const ask = (raw ?? {}) as Record<string, unknown>;
+      if (ask.type === "open-step" && typeof ask.key === "string") {
+        // A step whose material goes through a step before it that isn't done asks
+        // first, as the X1 cuts out what the O1 printed only once it is printed.
+        const question = waitQuestion(history.document, ask.key, text);
+        return (async () =>
+          question && !(await dialogs.stepFirst(question))
+            ? null
+            : openStep(stepHost(), ask.key as string))();
+      }
+      if (
+        ask.type === "offset-test" &&
+        (OFFSET_PAIRS as readonly unknown[]).includes(ask.pair) &&
+        (ask.part === "print" || ask.part === "cut")
+      ) {
+        return offsetTest(ask.pair as OffsetPair, ask.part);
+      }
+      return null;
+    });
     // What papercraft takes from the app: SolidCraft's bodies, the 3D view and the
     // pictures that only Electron reads, for the chat and the window alike.
     const papercraft = paperParts({
@@ -1767,6 +1829,16 @@ export function startApp(
         changeSettings({ machines });
         return settings.machines;
       },
+      // A project made on several devices: each step alone in xTool Studio, the
+      // offsets between the devices in the settings, and the parts of their test.
+      openStep: (key) => openStep(stepHost(), key),
+      deviceOffsets: {
+        get: () => settings.deviceOffsets,
+        set: (offsets) => {
+          changeSettings({ deviceOffsets: offsets });
+        },
+      },
+      openOffsetTest: offsetTest,
       // What the canvas shows of the bed, as the toggles of the status bar, which the
       // chat turns too.
       bedView: {
@@ -3461,9 +3533,13 @@ export function startApp(
         return tabbed.open(() => opened.openSample());
       }
       if (command === "open-in-xtool") {
+        // A plate that several devices make opens its next step, alone on its device.
+        const next = nextOfPlate(history.document, opened.plate);
         // A new state in a new tab of xTool Studio beside the tab of the state before,
         // which the chat of the window says, as the agent's answer says it for the agent.
-        const went = await opened.openInXtool();
+        const went = next
+          ? await openStep(stepHost(), next.key)
+          : await opened.openInXtool();
         if (went?.earlier) {
           const note = {
             type: "note" as const,

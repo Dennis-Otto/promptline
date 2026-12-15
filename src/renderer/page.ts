@@ -315,6 +315,20 @@ export interface AppApi {
   styleReference(
     change: { file: string } | { use: boolean } | { remove: true },
   ): Promise<boolean>;
+  /**
+   * A project made on several devices: opens a step alone in xTool Studio and marks it
+   * opened, giving the tab that shows it or null; or opens a part of the test of the
+   * offset between two devices there, giving its file or what xTool Studio said.
+   */
+  workflow(
+    ask:
+      | { readonly type: "open-step"; readonly key: string }
+      | {
+          readonly type: "offset-test";
+          readonly pair: string;
+          readonly part: "print" | "cut";
+        },
+  ): Promise<unknown>;
   /** The tabs of the documents and the one worked on. */
   tabs(): Promise<TabList>;
   /** Works on the document of another tab; false while an agent works. */

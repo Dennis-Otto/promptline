@@ -20,7 +20,7 @@ import {
 } from "./model.ts";
 import { NEST_GAP, nestEdit } from "./nest.ts";
 import { applyAll, type Operation } from "./operations.ts";
-import { priceOf, type Rates } from "./price.ts";
+import { type DevicePrice, priceOf, type Rates } from "./price.ts";
 import { MAX_SERIES, seriesCopies } from "./series.ts";
 
 /** An order of a design that no plate takes, as it is larger than the artboard. */
@@ -137,6 +137,8 @@ export interface Plate {
   /** How long the laser runs it, in seconds, and what its material and time cost, in €. */
   readonly seconds: number;
   readonly cost: number;
+  /** What each device takes of it, where the O1 or the C1 makes any of it. */
+  readonly devices?: readonly DevicePrice[];
 }
 
 /** An order laid out on its plates. */
@@ -149,6 +151,11 @@ export interface Order {
   /** The copies that no plate takes: larger than the artboard, or past MAX_PLATES. */
   readonly left: number;
   readonly seconds: number;
+  /** The time of each device over all plates, where the O1 or the C1 makes any of it, in seconds. */
+  readonly devices?: readonly {
+    readonly device: string;
+    readonly seconds: number;
+  }[];
   /** The price of all, with the setup once and the markup, and of a copy; null where nothing is made. */
   readonly total: number | null;
   readonly each: number | null;
@@ -216,8 +223,10 @@ export function orderPlan(
     plates.push({
       copies: onPlate.length,
       document: plate,
-      seconds: jobTime(plate).seconds,
+      // The time of all its devices, where the O1 or the C1 makes any of it.
+      seconds: price?.seconds ?? jobTime(plate).seconds,
       cost: price?.total ?? 0,
+      ...(price?.devices ? { devices: price.devices } : {}),
     });
     const by = plateCornerOf(document, plates.length - 1);
     for (const id of onPlate.flat()) {
@@ -239,6 +248,11 @@ export function orderPlan(
   }
   const copies = plates.reduce((all, plate) => all + plate.copies, 0);
   const cost = plates.reduce((all, plate) => all + plate.cost, 0);
+  // The time of each device over the plates, in the order that they first make something.
+  const times = new Map<string, number>();
+  for (const device of plates.flatMap((plate) => plate.devices ?? [])) {
+    times.set(device.device, (times.get(device.device) ?? 0) + device.seconds);
+  }
   const total =
     cost > 0 ? (rates.setupCost + cost) * (1 + rates.margin / 100) : null;
   return {
@@ -248,6 +262,14 @@ export function orderPlan(
     copies,
     left: remaining.length,
     seconds: plates.reduce((all, plate) => all + plate.seconds, 0),
+    ...(times.size > 0
+      ? {
+          devices: [...times].map(([device, seconds]) => ({
+            device,
+            seconds,
+          })),
+        }
+      : {}),
     total,
     each: total === null ? null : total / copies,
   };

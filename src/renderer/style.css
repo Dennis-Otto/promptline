@@ -9279,3 +9279,151 @@ button.live-camera[aria-pressed="true"] {
   color: #c41e14;
   font-size: 12px;
 }
+
+/* A project made on several devices: the bar of its steps above the canvas, a chip for
+   each step with its box, its button that opens it in xTool Studio and its state, an
+   arrow between them; then the device that comes next and the offset of each pair.
+   docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md */
+#step-bar {
+  position: fixed;
+  top: calc(var(--titlebar) + var(--ruler) + var(--gap));
+  left: calc(var(--ruler) + var(--gap) + 60px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  max-width: calc(
+    100vw -
+    var(--ruler) -
+    4 *
+    var(--gap) -
+    60px -
+    var(--sidebar-width, 320px)
+  );
+  padding: 5px 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  z-index: 18;
+}
+
+#step-bar[hidden] {
+  display: none;
+}
+
+.device-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.device-step-chip {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+
+.device-step-chip.state-done {
+  opacity: 0.65;
+}
+
+.device-step-open {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: 24px;
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.device-step-state,
+.device-step-arrow {
+  display: inline-flex;
+  color: var(--text-secondary);
+}
+
+.device-step-chip.state-opened .device-step-state {
+  color: var(--accent);
+}
+
+.device-step-cutter,
+.device-step-mat {
+  height: 22px;
+  font-size: 12px;
+}
+
+.device-step-next {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.device-step-offset {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  color: var(--text-secondary);
+}
+
+.device-step-offset.unmeasured {
+  color: var(--accent);
+}
+
+/* The sheet of the offset between devices, laid out as the sheet of the devices. */
+#offset-sheet {
+  width: min(460px, calc(100vw - 48px));
+  padding: 0 20px 18px;
+  color: inherit;
+}
+
+#offset-sheet::backdrop {
+  background: rgb(0 0 0 / 25%);
+}
+
+#offset-sheet header {
+  padding: 16px 0 6px;
+}
+
+#offset-sheet h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.offset-kept {
+  margin: 8px 0;
+  color: var(--text-secondary);
+}
+
+.offset-steps {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0;
+  padding-left: 20px;
+}
+
+.offset-step-text {
+  margin: 0 0 6px;
+}
+
+.offset-fields {
+  display: flex;
+  gap: 12px;
+}
+
+.offset-message.failed {
+  color: var(--red, #ff3b30);
+}
+
+.offset-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
