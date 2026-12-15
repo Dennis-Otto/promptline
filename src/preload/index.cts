@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld("app", {
         invert?: boolean,
     ): Promise<unknown> =>
         ipcRenderer.invoke("depth-map", { id, method, invert }),
+    printPass: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("print-pass", ask),
     depthModel: (): Promise<unknown> => ipcRenderer.invoke("depth-model"),
     upscaleModel: (): Promise<unknown> => ipcRenderer.invoke("upscale-model"),
     picturePpi: (id: string): Promise<unknown> =>

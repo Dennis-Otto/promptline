@@ -17,12 +17,17 @@ import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { Document } from "../../shared/document/model.ts";
+import type { Box, Placed } from "../../shared/document/pass-look.ts";
+import { passMask, passPixels } from "../../shared/document/pass-mask.ts";
+import { registerOnScan } from "../../shared/document/pass-register.ts";
 import { jobFonts } from "../../shared/document/personal-job.ts";
 import {
   type PersonalRequest,
   personalPlan,
 } from "../../shared/document/personalize.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
+import type { PassInk, PassMask } from "../../shared/document/print-passes.ts";
+import { encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
 
@@ -197,6 +202,42 @@ export const JOBS = {
     machines: readonly Machine[];
     told: readonly string[];
   }) => newProblems(before, after, machines, new Set(told)),
+  /**
+   * The picture of a print pass as xTool Studio prints it, as a PNG: its mask, made on
+   * the picture's own pixels from its recipe, in the alpha, mirrored where the stack
+   * mirrors (pass-mask.ts).
+   */
+  passPicture: ({
+    pixels,
+    size,
+    mask,
+    ink,
+    mirror,
+  }: {
+    pixels: Pixels;
+    size: { width: number; height: number };
+    mask: PassMask;
+    ink: PassInk;
+    mirror: boolean;
+  }): Uint8Array =>
+    encodePng(
+      passPixels(pixels, passMask(pixels, size, mask), ink, mirror),
+      true,
+    ),
+  /** Where a picture lies best on its print on the scan of the board, as registerOnScan. */
+  registerPrint: ({
+    source,
+    picture,
+    mirror,
+    scan,
+    box,
+  }: {
+    source: Pixels;
+    picture: Placed;
+    mirror: boolean;
+    scan: Pixels;
+    box: Box;
+  }) => registerOnScan(source, picture, mirror, scan, box),
 };
 
 export type Jobs = typeof JOBS;

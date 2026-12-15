@@ -135,6 +135,21 @@ export interface AppApi {
     method: DepthMethod,
     invert?: boolean,
   ): Promise<{ id: string } | { job: string } | null>;
+  /**
+   * The prints of a picture on the O1 (pass-stack.ts): opens one print, counted from 0,
+   * or all of them in xTool Studio, whether it did; or lays the picture onto its print
+   * on the scan of the board as one step, by how much, or why not.
+   */
+  printPass(
+    ask:
+      | { readonly do: "open"; readonly pass?: number }
+      | { readonly do: "align"; readonly id: string },
+  ): Promise<
+    | boolean
+    | { dx: number; dy: number; turn: number; residual: number }
+    | { problem: "scan" | "unreadable" | "none" }
+    | null
+  >;
   /** The bytes of the model of depth maps, downloaded at the first; null where there is none. */
   depthModel(): Promise<Uint8Array | null>;
   /** The bytes of the model that makes pictures sharp, for the worker; null where it isn't there. */

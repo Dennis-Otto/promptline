@@ -245,12 +245,18 @@ import {
   pictureUrl,
   standInPictures,
 } from "./pictures.ts";
+import {
+  alignedToScan,
+  type PassCodec,
+  pictureDecoder,
+} from "./print-passes.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
   Project,
   type ProjectCommand,
+  type XtoolOpened,
 } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 import { ProviderKeys } from "./provider-keys.ts";
@@ -324,7 +330,7 @@ export type ElectronApi = Pick<
    * The codec of pictures, which makes the small pictures of the chat for the phone and
    * cuts the photo of the bed to what a picture of the window shows; none in the tests.
    */
-  nativeImage?: PictureCodec & PhotoCodec;
+  nativeImage?: PictureCodec & PhotoCodec & PassCodec;
 };
 
 export interface AppPaths {
@@ -1859,7 +1865,9 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
-      openInXtool: (plate, ids) => opened.openInXtool(plate, ids),
+      openInXtool: (plate, ids, print) => opened.openInXtool(plate, ids, print),
+      // The pixels of a picture for the masks of the print passes of the O1.
+      decodePicture: (src) => opened.decodePicture(src),
       shownPlate: () => opened.plate,
       // The project saved as the menu File saves it, the dialog first where it asks.
       saveProject: async (as) => ({
@@ -3394,6 +3402,8 @@ export function startApp(
     // An export waits for the pictures that are being brought to 500 pixels per inch.
     project.settled = () => ppi.settled(PPI_EXPORT_WAIT);
     project.convertWebp = convertWebp;
+    // A picture with print passes on the O1 read as a PNG, or a JPEG by Electron's codec.
+    project.decodePicture = pictureDecoder(electron.nativeImage);
     if (paths.written) {
       project.written = writtenFiles(paths.written);
     }
@@ -3423,6 +3433,72 @@ export function startApp(
     tabs = tabbed;
     // The drawing that the app starts with, empty, in the tab that shows first.
     photoSeen.tab = tabbed.active;
+    // A new state in a new tab of xTool Studio beside the tab of the state before, which
+    // the chat of the window says, as the agent's answer says it for the agent.
+    const sayNewTab = (went: XtoolOpened | null) => {
+      if (!went?.earlier) {
+        return;
+      }
+      const note = {
+        type: "note" as const,
+        text: text("xtool.newTab", { tab: went.tab, earlier: went.earlier }),
+      };
+      chatLog = logged(chatLog, note);
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", note);
+      }
+    };
+    // The prints of a picture on the O1 from the stack of the window: one print or all
+    // opened in xTool Studio, or the picture laid onto its print on the scan, as a step.
+    ipcMain.handle("print-pass", async (_event, ask: unknown) => {
+      const request = (ask ?? {}) as Record<string, unknown>;
+      if (request.do === "open") {
+        const pass =
+          typeof request.pass === "number" &&
+          Number.isInteger(request.pass) &&
+          request.pass >= 0
+            ? request.pass
+            : undefined;
+        const went = await opened.openInXtool(undefined, undefined, pass);
+        sayNewTab(went);
+        return went !== null;
+      }
+      const picture =
+        typeof request.id === "string"
+          ? history.document.objects[request.id]
+          : undefined;
+      if (request.do !== "align" || picture?.kind !== "image") {
+        return null;
+      }
+      const found = await alignedToScan(
+        history.document,
+        picture,
+        opened.decodePicture,
+        work,
+      );
+      if ("problem" in found) {
+        return found;
+      }
+      changed(
+        history.commit({
+          label: "Align to the print",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "update-object",
+              id: picture.id,
+              patch: { transform: found.transform },
+            },
+          ],
+        }),
+      );
+      return {
+        dx: found.dx,
+        dy: found.dy,
+        turn: found.turn,
+        residual: found.residual,
+      };
+    });
     const runCommand = async (command: AppCommand): Promise<boolean> => {
       if (TAB_COMMANDS.includes(command as TabCommand)) {
         return tabbed.run(command as TabCommand);
@@ -3441,19 +3517,7 @@ export function startApp(
         // A new state in a new tab of xTool Studio beside the tab of the state before,
         // which the chat of the window says, as the agent's answer says it for the agent.
         const went = await opened.openInXtool();
-        if (went?.earlier) {
-          const note = {
-            type: "note" as const,
-            text: text("xtool.newTab", {
-              tab: went.tab,
-              earlier: went.earlier,
-            }),
-          };
-          chatLog = logged(chatLog, note);
-          for (const window of BrowserWindow.getAllWindows()) {
-            window.webContents.send("chat-event", note);
-          }
-        }
+        sayNewTab(went);
         return went !== null;
       }
       if (command === "save-xtool") {

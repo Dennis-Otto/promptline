@@ -49,7 +49,7 @@ import { isTwoSided, sidedNames } from "../shared/document/sides.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
-import { documentXs } from "../shared/document/xs.ts";
+import { documentXs, type PassInks } from "../shared/document/xs.ts";
 import {
   MAX_XS,
   type XsNames,
@@ -60,6 +60,13 @@ import { type Text, textOf } from "../shared/i18n.ts";
 import type { ClipboardPdf } from "./clipboard.ts";
 import type { AskPicture } from "./geometry.ts";
 import { isPdf, PDF_FILE, PDF_LOCKED, readPdf } from "./pdf-read.ts";
+import {
+  type PassPrint,
+  type PictureDecoder,
+  passPrints,
+  pictureDecoder,
+  printsInPasses,
+} from "./print-passes.ts";
 import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
 import { digestOf, memoryWritten, type WrittenFiles } from "./written-files.ts";
@@ -117,6 +124,8 @@ export interface XtoolOpened {
    * as it was, so the old file would show the old state again.
    */
   readonly earlier?: string;
+  /** The tabs of each print, where the print passes of the O1 opened several. */
+  readonly tabs?: readonly string[];
 }
 
 export const PROJECT_COMMANDS = [
@@ -195,6 +204,8 @@ export class Project {
   modules: () => ProcessModules = () => DEFAULT_MODULES;
   /** The files that Promptline wrote for xTool Studio beside its projects, with their designs. */
   written: WrittenFiles = memoryWritten();
+  /** Reads the pixels of a picture for its print passes: PNG here, the rest by Electron's codec in the app. */
+  decodePicture: PictureDecoder = pictureDecoder();
   /** Waits for the pictures that are being brought to 500 pixels per inch, before an export reads them. */
   settled: () => Promise<unknown> = async () => {};
   /** Makes a WebP that comes in the PNG or the JPEG that the window makes of it. */
@@ -714,6 +725,7 @@ export class Project {
   async openInXtool(
     at?: number,
     only?: readonly string[],
+    pass?: number,
   ): Promise<XtoolOpened | null> {
     if (at !== undefined) {
       this.plate = at;
@@ -743,22 +755,119 @@ export class Project {
       ? `${plateName} – ${safeName((whole.objects[only[0] as string] as DrawObject).name)}${only.length > 1 ? ` +${only.length - 1}` : ""}`
       : plateName;
     const folder = path.dirname(project);
+    const title = plates > 1 || only ? name : this.name;
+    if (!printsInPasses(document)) {
+      return pass
+        ? this.#notOpened(this.#text("pass.noPrint", { at: pass + 1 }))
+        : this.#openDesign(folder, name, title, document);
+    }
+    // Each print of the passes of the O1 its own project, one after the other.
+    const prints = await this.#prints(document, pass);
+    if (!prints) {
+      return null;
+    }
+    const tabs: string[] = [];
+    let opened: XtoolOpened | null = null;
+    for (const print of prints) {
+      const printName = this.#printName(print);
+      opened = await this.#openDesign(
+        folder,
+        `${name} – ${printName}`,
+        `${title} – ${printName}`,
+        print.document,
+        print.inks,
+      );
+      if (!opened) {
+        return null;
+      }
+      tabs.push(opened.tab);
+    }
+    return tabs.length > 1 ? { ...(opened as XtoolOpened), tabs } : opened;
+  }
+
+  /** Says why the drawing didn't open in xTool Studio; null. */
+  async #notOpened(why: string): Promise<null> {
+    await this.#dialogs.failed(this.#text("xtool.notOpened"), why);
+    return null;
+  }
+
+  /**
+   * The prints of the print passes of a plate, `only` that of a number; null after
+   * saying why they couldn't be made, under the heading of opening them or, `saving`,
+   * of saving them.
+   */
+  async #prints(
+    document: Document,
+    only?: number,
+    saving = false,
+  ): Promise<readonly PassPrint[] | null> {
+    const prints = await passPrints(
+      document,
+      this.#work,
+      this.decodePicture,
+      only,
+    );
+    if ("unreadable" in prints) {
+      const why = this.#text("pass.unreadable", { name: prints.unreadable });
+      if (saving) {
+        await this.#dialogs.failed(this.#text("order.notSaved"), why);
+        return null;
+      }
+      return this.#notOpened(why);
+    }
+    return prints.length > 0
+      ? prints
+      : // Only a print of a number may be missing: the first is always there.
+        this.#notOpened(this.#text("pass.noPrint", { at: Number(only) + 1 }));
+  }
+
+  /** The name of a print of the passes for its file: its number and its ink, or the name of its pass. */
+  #printName(print: PassPrint): string {
+    const at = print.at + 1;
+    return print.pass
+      ? this.#text("pass.file", {
+          at,
+          ink: safeName(
+            print.pass.name ?? this.#text(`pass.ink.${print.pass.ink}`),
+          ),
+        })
+      : this.#text("pass.print", { at });
+  }
+
+  /**
+   * Opens a design in xTool Studio under a name in a folder: the file of the same design
+   * opened before, where it still is, else a new one; what it opened, or null after
+   * saying why it didn't.
+   */
+  async #openDesign(
+    folder: string,
+    name: string,
+    title: string,
+    document: Document,
+    inks?: PassInks,
+  ): Promise<XtoolOpened | null> {
     // The files of the name that xTool Studio got before, the newest last.
     const before = this.written
       .entries()
       .filter(([file]) => path.dirname(file) === folder && namedSo(file, name));
     // The same design as a file opened before: that file again, where it still is.
-    const design = digestOf(new TextEncoder().encode(JSON.stringify(document)));
+    const design = digestOf(
+      new TextEncoder().encode(
+        JSON.stringify(document) +
+          (inks ? JSON.stringify([...inks.passes, ...inks.depths]) : ""),
+      ),
+    );
     const again = before.findLast(([, sent]) => sent === design)?.[0];
     let file = again && (await readFile(again).catch(() => null)) ? again : "";
     let made: ReturnType<typeof documentXs> | null = null;
     if (!file) {
       made = documentXs(
         document,
-        plates > 1 || only ? name : this.name,
+        title,
         Date.now(),
         randomUUID,
         this.modules(),
+        inks,
       );
       try {
         file = await this.#written(
@@ -768,19 +877,14 @@ export class Project {
           new Set(before.map(([each]) => each)),
         );
       } catch (error) {
-        await this.#dialogs.failed(
-          this.#text("xtool.notOpened"),
-          (error as Error).message,
-        );
-        return null;
+        return this.#notOpened((error as Error).message);
       }
     }
     // The newest of its name now, whose tab the next state names as the one before.
     this.written.set(file, design);
     const refused = this.#xtool(file);
     if (refused) {
-      await this.#dialogs.failed(this.#text("xtool.notOpened"), refused);
-      return null;
+      return this.#notOpened(refused);
     }
     if (made && made.skipped.length > 0) {
       await this.#dialogs.warned(
@@ -803,9 +907,25 @@ export class Project {
    * user is told, and the plates written before it are taken away again: an order is
    * saved whole or not at all. What xTool Studio can't take is said after.
    */
-  async savePlates(
+  savePlates(
     plates: readonly Document[],
     names: readonly string[] = [],
+  ): Promise<string[] | null> {
+    return this.#saveFiles(
+      plates.map((document, at) => ({
+        document,
+        name: this.#plateName(at, plates.length, names[at]),
+      })),
+    );
+  }
+
+  /** Saves documents as projects of xTool Studio under their names, as savePlates says. */
+  async #saveFiles(
+    plates: readonly {
+      readonly document: Document;
+      readonly name: string;
+      readonly inks?: PassInks;
+    }[],
   ): Promise<string[] | null> {
     const folder = plates.length > 0 ? await this.#dialogs.folder() : null;
     if (!folder) {
@@ -817,7 +937,7 @@ export class Project {
       await Promise.all(files.map((file) => rm(file, { force: true })));
       return null;
     };
-    for (const [at, plate] of plates.entries()) {
+    for (const { document: plate, name, inks } of plates) {
       const document = await this.#madeUpForKerf(
         withoutHelpers(plate),
         "order.notSaved",
@@ -825,13 +945,13 @@ export class Project {
       if (!document) {
         return undone();
       }
-      const name = this.#plateName(at, plates.length, names[at]);
       const made = documentXs(
         document,
         name,
         Date.now(),
         randomUUID,
         this.modules(),
+        inks,
       );
       left.push(...made.skipped);
       try {
@@ -857,7 +977,7 @@ export class Project {
    * Saves the drawing for xTool Studio, a file for each plate that holds something, in
    * a folder that the user chooses, as savePlates does an order; the files, or null.
    */
-  saveXtool(): Promise<string[] | null> {
+  async saveXtool(): Promise<string[] | null> {
     const document = this.#history.document;
     // The back of a plate of two sides cuts the front's parts, though it may engrave nothing.
     const full = Array.from(
@@ -867,12 +987,36 @@ export class Project {
       (at) => plateObjects(document, at).length > 0 || isTwoSided(document, at),
     );
     const names = this.#sidedNames(document);
-    return full.length > 0
-      ? this.savePlates(
-          full.map((at) => plateDocument(document, at)),
-          full.map((at) => names?.[at] ?? ""),
-        )
-      : this.savePlates([document]);
+    const plates =
+      full.length > 0
+        ? full.map((at) => plateDocument(document, at))
+        : [document];
+    const files: { document: Document; name: string; inks?: PassInks }[] = [];
+    for (const [at, plate] of plates.entries()) {
+      const name = this.#plateName(
+        at,
+        plates.length,
+        names?.[full[at] as number] ?? "",
+      );
+      if (!printsInPasses(plate)) {
+        files.push({ document: plate, name });
+        continue;
+      }
+      // A plate of the O1 with print passes a file for each print.
+      await this.settled();
+      const prints = await this.#prints(plate, undefined, true);
+      if (!prints) {
+        return null;
+      }
+      for (const print of prints) {
+        files.push({
+          document: print.document,
+          name: `${name} – ${this.#printName(print)}`,
+          inks: print.inks,
+        });
+      }
+    }
+    return this.#saveFiles(files);
   }
 
   /**

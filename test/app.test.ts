@@ -47,7 +47,9 @@ import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { newOwnMachine } from "../src/shared/document/machines.ts";
-import type { Document } from "../src/shared/document/model.ts";
+import { createDocument, type Document } from "../src/shared/document/model.ts";
+import { applyAll } from "../src/shared/document/operations.ts";
+import { presetPasses } from "../src/shared/document/print-passes.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
@@ -55,6 +57,7 @@ import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
@@ -6493,6 +6496,82 @@ describe("Open in xTool Studio", () => {
       earlier: "Box (2)",
     });
     assert.equal(notes().length, 1);
+  });
+});
+
+describe("the prints of the O1 from the window", () => {
+  it("opens each print or one in xTool Studio, and lays the picture onto its print on the scan", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-prints-"));
+    const standIn = path.join(folder, "opened.txt");
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Night.promptline"),
+      });
+    const scene = printOnScan(true);
+    const drawing = applyAll(
+      createDocument({ width: 330, height: 420, machine: "o1" }),
+      [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: nightPicture({
+            src: scene.src,
+            width: scene.width,
+            height: scene.height,
+            passes: presetPasses("acrylic"),
+          }),
+        },
+      ],
+    ).document;
+    const history = new History(drawing);
+    startApp(fake.electron, paths, "linux", history, fake.mcp, {
+      PROMPTLINE_XTOOL_STAND_IN: standIn,
+    });
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const opened = () => readFileSync(standIn, "utf8").split("\n");
+    // All prints, each its own file; then the second alone, which is open already.
+    assert.equal(await call("print-pass", { do: "open" }), true);
+    assert.deepEqual(opened(), [
+      path.join(folder, "Night – Print 1 (Colour).xs"),
+      path.join(folder, "Night – Print 2 (White).xs"),
+      "",
+    ]);
+    assert.equal(await call("print-pass", { do: "open", pass: 1 }), true);
+    assert.equal(
+      opened().at(-2),
+      path.join(folder, "Night – Print 2 (White).xs"),
+    );
+    // A print that isn't there opens nothing; a number that's none is all of them.
+    assert.equal(await call("print-pass", { do: "open", pass: 5 }), false);
+    assert.equal(await call("print-pass", { do: "open", pass: -1 }), true);
+    // The chat's tools read the picture as the window's do.
+    assert.equal(fake.served[0]?.decodePicture?.(scene.src)?.width, 240);
+    // Aligning needs the scan; then it is a step of the user.
+    assert.deepEqual(await call("print-pass", { do: "align", id: "night" }), {
+      problem: "scan",
+    });
+    assert.equal(
+      await call("print-pass", { do: "align", id: "nothing" }),
+      null,
+    );
+    assert.equal(await call("print-pass", { do: "align" }), null);
+    assert.equal(await call("print-pass", undefined), null);
+    call("edit", {
+      label: "Scan",
+      operations: [{ type: "set-bed", bed: boardScan(scene.scan) }],
+    });
+    const found = (await call("print-pass", { do: "align", id: "night" })) as {
+      dx: number;
+      dy: number;
+    };
+    assert.ok(Math.abs(found.dx - 2) <= 0.3, String(found.dx));
+    assert.equal(history.steps.at(-1)?.label, "Align to the print");
+    assert.equal(history.steps.at(-1)?.author.kind, "user");
   });
 });
 
