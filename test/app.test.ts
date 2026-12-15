@@ -2677,7 +2677,12 @@ describe("the chat of the app", () => {
     const guide =
       (await options?.offerGuide?.("<p>Guide</p>", "Box.pdf")) ?? "";
     assert.equal(path.basename(guide), "Box.pdf");
-    const offered = fake.sent.at(-1) as [
+    // The progress of the pictures brought to 500 PPI may come after it.
+    const offered = fake.sent.findLast(
+      ([channel, event]) =>
+        channel === "chat-event" &&
+        (event as { type?: string }).type === "download",
+    ) as [
       string,
       { type: string; file: string; name: string; size: number; made: number },
     ];
