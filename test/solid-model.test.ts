@@ -5,10 +5,14 @@ import {
   type Placement,
   worldBox,
 } from "../src/shared/document/assembly.ts";
-import type { Document } from "../src/shared/document/model.ts";
+import type { Document, DrawObject } from "../src/shared/document/model.ts";
+import { apply } from "../src/shared/document/operations.ts";
+import { canvasPictureKey } from "../src/shared/phone.ts";
+import { plateMarks } from "../src/shared/solid/marks.ts";
 import {
   modelReport,
   SHOWN_THICKNESS,
+  type SolidModel,
   solidModel,
 } from "../src/shared/solid/model.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
@@ -186,7 +190,7 @@ describe("the 3D model of a design", () => {
     );
   });
 
-  it("places the parts where place_parts put them, each face with its marks as SVG", () => {
+  it("places the parts where place_parts put them, each face with its drawings as SVG and its pictures by their keys", () => {
     const model = solidModel(assembled(MARKED, PLACED), []);
     assert.equal(model.assembled, true);
     assert.equal(model.thickness, 3);
@@ -196,19 +200,34 @@ describe("the 3D model of a design", () => {
       ["base", "wall", "pin", "nut", "knob"],
     );
     const byId = Object.fromEntries(model.parts.map((part) => [part.id, part]));
-    const front = byId.base?.front ?? "";
+    const [logo, photo, ...more] = byId.base?.front ?? [];
+    assert.deepEqual(more, []);
+    assert.equal(logo?.kind, "svg");
+    const svg = logo?.kind === "svg" ? logo.svg : "";
     assert.match(
-      front,
+      svg,
       /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="50mm" height="50mm" viewBox="0 0 50 50">/,
     );
-    assert.match(front, /<linearGradient id="gradient-1"/);
-    assert.match(front, /<rect id="logo"[^>]*fill="url\(#gradient-1\)"/);
-    assert.match(front, /<image id="photo"[^>]*href="data:image\/png/);
-    assert.doesNotMatch(front, /stray|back-mark/);
+    assert.match(svg, /<linearGradient id="gradient-1-1"/);
+    assert.match(svg, /<rect id="logo"[^>]*fill="url\(#gradient-1-1\)"/);
+    assert.doesNotMatch(svg, /<image|stray|back-mark/);
+    // The photo above it by its key, where it lies from the corner of the base's box,
+    // without its data, which the view takes from the drawing or loads by the key.
+    const base = solidParts(MARKED).find((part) => part.id === "base");
+    assert.deepEqual(photo, {
+      kind: "picture",
+      id: "photo",
+      key: canvasPictureKey(PNG),
+      width: 20,
+      height: 10,
+      transform: [1, 0, 0, 1, 15 - (base?.box.x ?? 0), 25 - (base?.box.y ?? 0)],
+    });
+    assert.doesNotMatch(JSON.stringify(model), /data:image/);
     assert.equal(byId.wall?.front, null);
     // The back of the base, on the second plate, turned over sideways.
     assert.equal(byId.base?.back?.flip, "sideways");
-    assert.match(byId.base?.back?.svg ?? "", /<rect id="back-mark"/);
+    const [back] = byId.base?.back?.layers ?? [];
+    assert.match(back?.kind === "svg" ? back.svg : "", /<rect id="back-mark"/);
     // The back of the wall holds nothing.
     assert.equal(byId.wall?.back, null);
     assert.equal(byId.base?.facing, "up");
@@ -263,6 +282,138 @@ describe("the 3D model of a design", () => {
         [0, 0, 0],
         [0, 0, 0],
       ],
+    );
+  });
+});
+
+describe("the 3D model after an edit", () => {
+  const document = assembled(MARKED, PLACED);
+  const edited = (
+    before: Document,
+    id: string,
+    patch: Partial<DrawObject>,
+  ): Document =>
+    apply(before, { type: "update-object", id, patch: patch as never })
+      .document;
+  const byId = (model: SolidModel) =>
+    Object.fromEntries(model.parts.map((part) => [part.id, part]));
+
+  it("makes again only the parts that the edit changed, and each as it is made new", () => {
+    const first = byId(solidModel(document, []));
+    const again = byId(solidModel(document, []));
+    assert.deepEqual(Object.keys(again), Object.keys(first));
+    for (const [id, part] of Object.entries(again)) {
+      assert.equal(part, first[id]);
+    }
+    // A mark that lies on no part, on the first plate: its parts are made again, the
+    // same, and those whose faces lie on the second plate alone are kept.
+    const strayed = edited(document, "stray", {
+      transform: moved(101, 160),
+    });
+    const afterStray = byId(solidModel(strayed, []));
+    assert.notEqual(afterStray.base, first.base);
+    assert.deepEqual(afterStray.base, first.base);
+    // The back of the base on the second plate: the base is made again with it.
+    const backMoved = edited(strayed, "back-mark", {
+      transform: moved(362, 60.5),
+    });
+    const afterBack = byId(solidModel(backMoved, []));
+    assert.equal(afterBack.pin, afterStray.pin);
+    assert.notEqual(afterBack.base, afterStray.base);
+    assert.notDeepEqual(afterBack.base?.back, afterStray.base?.back);
+    assert.deepEqual(afterBack.base?.front, afterStray.base?.front);
+    // A part moved where it lies: it alone, with a new key, as its shape lies elsewhere.
+    const pinMoved = {
+      ...backMoved,
+      assembly: {
+        ...PLACED,
+        parts: {
+          ...PLACED.parts,
+          pin: { at: [25, 20, 3], facing: "up", turn: 0, on: "base" },
+        },
+      } as Assembly,
+    };
+    const afterPin = byId(solidModel(pinMoved, []));
+    assert.equal(afterPin.base, afterBack.base);
+    assert.notEqual(afterPin.pin?.key, afterBack.pin?.key);
+    assert.deepEqual(afterPin.pin?.frame.origin, [25, 20, 3]);
+    // Thicker: every part is new, its shape too.
+    const thicker = solidModel(
+      { ...pinMoved, assembly: { ...pinMoved.assembly, thickness: 4 } },
+      [],
+    );
+    assert.ok(
+      thicker.parts.every(
+        (part) =>
+          part.key !== afterPin[part.id]?.key && part !== afterPin[part.id],
+      ),
+    );
+  });
+
+  it("costs an edit of one part of a large design a part, not the design", () => {
+    // 1500 parts on one plate, flat: before, each edit made the model of all again.
+    const side = 40;
+    const many = {
+      ...design([
+        [
+          layer("cut", "cut"),
+          Array.from({ length: 1500 }, (_, at) =>
+            path(`p${at}`, "M0 0 H8 V8 H5 V6 H3 V8 H0 Z", {
+              transform: moved((at % side) * 10, Math.floor(at / side) * 10),
+            }),
+          ),
+        ],
+      ]),
+      artboard: { width: 1000, height: 1000 },
+    };
+    let started = performance.now();
+    const first = solidModel(many, []);
+    const whole = performance.now() - started;
+    const times = [7, 9].map((at) => {
+      const shifted = edited(many, `p${at}`, {
+        transform: moved(at * 10 + 1, 1),
+      });
+      started = performance.now();
+      const model = solidModel(shifted, []);
+      const took = performance.now() - started;
+      assert.equal(model.parts.length, first.parts.length);
+      // The parts that the edit left are the very same.
+      assert.equal(model.parts[0], first.parts[0]);
+      assert.notEqual(model.parts[at], first.parts[at]);
+      return took;
+    });
+    const edit = Math.min(...times);
+    assert.ok(
+      edit * 3 < whole + 30,
+      `An edit took ${Math.round(edit)} ms, the whole model ${Math.round(whole)} ms.`,
+    );
+  });
+
+  it("keeps the marks of a plate whose marks are the same, after an edit of a cut", () => {
+    // The marks of a document that no other came between.
+    const start = edited(document, "spare", { transform: moved(211, 20) });
+    const marks = plateMarks(start, 0);
+    assert.equal(plateMarks(start, 0), marks);
+    const cut = edited(start, "spare", { transform: moved(212, 20) });
+    assert.equal(plateMarks(cut, 0), marks);
+    assert.deepEqual(
+      marks.map((mark) => [mark.object.id, mark.process]),
+      [
+        ["logo", "engrave-vector"],
+        ["photo", "engrave-vector"],
+        ["stray", "engrave-vector"],
+      ],
+    );
+    const hidden = {
+      ...cut,
+      layers: cut.layers.map((each) =>
+        each.id === "engrave" ? { ...each, process: "score" as const } : each,
+      ),
+    };
+    assert.notEqual(plateMarks(hidden, 0), marks);
+    assert.deepEqual(
+      plateMarks(hidden, 0).map((mark) => mark.process),
+      ["score", "score", "score"],
     );
   });
 });

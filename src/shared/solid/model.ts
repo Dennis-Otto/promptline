@@ -3,11 +3,16 @@
  * on the phone, without SolidCraft, as decision 0449 says: each part that the laser cuts
  * out, where place_parts placed it, or flat as on its plates while none is placed, its
  * outline and holes pressed into the material as thick as the material, what is marked
- * on its faces as one SVG of each face, and the joints that move the parts.
+ * on its faces from the bottom up, the drawings as SVG and each picture by its key, and
+ * the joints that move the parts.
  *
  * The same parts, placements and marks as the build in SolidCraft, from the same plain
  * functions, so that both show the design alike. Plain data, which the window takes by
- * IPC and the phone as JSON, and the 3D view lays out with three.js.
+ * IPC and the phone as JSON, and the 3D view lays out with three.js. The pictures stay
+ * out of it: the window draws them from its own drawing and the phone loads each by its
+ * key, so that a design of forty photos is a model of a megabyte, not of seventy. Each
+ * part is made again only where it or the marks of its plates changed, and the view
+ * keeps the shape and the pictures of each part whose key and marks are the same.
  */
 import {
   type Facing,
@@ -18,18 +23,54 @@ import {
   type Vector,
   worldBox,
 } from "../document/assembly.ts";
-import type { Document } from "../document/model.ts";
+import {
+  type Document,
+  type Id,
+  type Matrix,
+  type Picture,
+  plateCornerOf,
+} from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
-import { buildParts } from "./build.ts";
-import { backArea, faceSvg, frontArea } from "./marks.ts";
-import { materialThickness, solidParts } from "./parts.ts";
+import { canvasPictureKey } from "../phone.ts";
+import { buildParts, type ChosenPart } from "./build.ts";
+import {
+  backArea,
+  type FaceArea,
+  faceRuns,
+  frontArea,
+  type PlateMark,
+  plateMarks,
+} from "./marks.ts";
+import { materialThickness, type SolidPart, solidParts } from "./parts.ts";
 
 /** The thickness that the model shows where neither the assembly nor the material says one, in mm. */
 export const SHOWN_THICKNESS = 3;
 
+/**
+ * What lies on a face of a part, from the bottom up as the canvas draws it: drawings
+ * as SVG of the face's box, and each picture by its key, its size in mm and where it
+ * lies, as its transform from the top left corner of the face's box.
+ */
+export type FaceLayer =
+  | { readonly kind: "svg"; readonly svg: string }
+  | {
+      readonly kind: "picture";
+      readonly id: Id;
+      /** The key of its data, as canvasPictureKey gives it. */
+      readonly key: string;
+      readonly width: number;
+      readonly height: number;
+      readonly transform: Matrix;
+    };
+
 /** A part of the model: its outline and where it lies, and the marks on its faces. */
 export interface ModelPart {
   readonly id: string;
+  /**
+   * What says its shape where it lies: the same as before for a part that didn't
+   * change, so that the view keeps what it drew of it.
+   */
+  readonly key: string;
   readonly name: string;
   /** The size of its box on the plate, in mm. */
   readonly width: number;
@@ -42,10 +83,13 @@ export interface ModelPart {
   readonly frame: Frame;
   /** Which way its laser side faces. */
   readonly facing: Facing;
-  /** The marks on its laser side, as SVG of its box; null without. */
-  readonly front: string | null;
-  /** The marks on its back, as SVG of its box turned over, and how it was turned; null without. */
-  readonly back: { readonly svg: string; readonly flip: Flip } | null;
+  /** The marks on its laser side, on its box; null without. */
+  readonly front: readonly FaceLayer[] | null;
+  /** The marks on its back, on its box turned over, and how it was turned; null without. */
+  readonly back: {
+    readonly layers: readonly FaceLayer[];
+    readonly flip: Flip;
+  } | null;
   /** The part that it is glued on, which it moves with; null for none. */
   readonly on: string | null;
 }
@@ -86,6 +130,125 @@ function local(points: readonly Point[], corner: Point): Point[] {
   return points.map(([x, y]) => [x - corner[0], y - corner[1]]);
 }
 
+/** The keys of pictures by their data, which an edit elsewhere leaves as they are. */
+const pictureKeys = new WeakMap<Picture, string>();
+
+/** A picture on a face by its key, where it lies from the top left corner of the face's box. */
+function pictureLayer(image: Picture, [x, y]: Point): FaceLayer {
+  let key = pictureKeys.get(image);
+  if (key === undefined) {
+    key = canvasPictureKey(image.src);
+    pictureKeys.set(image, key);
+  }
+  const [a, b, c, d, e, f] = image.transform;
+  return {
+    kind: "picture",
+    id: image.id,
+    key,
+    width: image.width,
+    height: image.height,
+    transform: [a, b, c, d, e - x, f - y],
+  };
+}
+
+/** What lies on a face, from the bottom up; null for a face without marks. */
+export function faceLayers(
+  document: Document,
+  face: FaceArea,
+): FaceLayer[] | null {
+  const layers = faceRuns(document, face, pictureLayer).map(
+    (run): FaceLayer =>
+      run.kind === "svg" ? { kind: "svg", svg: run.svg } : run.picture,
+  );
+  return layers.length > 0 ? layers : null;
+}
+
+/** A number for each part that the parts of the laser give, the same while it doesn't change. */
+const partNumbers = new WeakMap<SolidPart, number>();
+let lastNumber = 0;
+
+/** The key of a part's shape where it lies, as thick as the material. */
+function partKey(
+  part: SolidPart,
+  placement: unknown,
+  thickness: number,
+): string {
+  let number = partNumbers.get(part);
+  if (number === undefined) {
+    lastNumber += 1;
+    number = lastNumber;
+    partNumbers.set(part, number);
+  }
+  return `${number}|${thickness}|${JSON.stringify(placement)}`;
+}
+
+/** What went into the model of a part, and the model and the box in the world made of it. */
+interface MadePart {
+  readonly key: string;
+  readonly front: readonly PlateMark[];
+  readonly back: readonly PlateMark[] | null;
+  readonly made: ModelPart;
+  readonly box: { readonly min: Vector; readonly max: Vector };
+}
+
+/**
+ * The model of each part as last made, by the part, which the parts of the laser keep
+ * while its outline doesn't change: made again only where its place, the thickness or
+ * the marks of its plates changed, so that an edit of a large design costs the parts
+ * that it changed.
+ */
+const madeParts = new WeakMap<SolidPart, MadePart>();
+
+/** The model of a part where it lies, and its box in the world. */
+function madePart(
+  document: Document,
+  chosen: ChosenPart,
+  thickness: number,
+  on: string | null,
+): MadePart {
+  const { part, placement } = chosen;
+  const back = placement.back;
+  const shape = partKey(part, placement, thickness);
+  const key = `${shape}|${on}|${back ? plateCornerOf(document, back.plate) : ""}`;
+  const front = plateMarks(document, part.plate);
+  const backMarks = back ? plateMarks(document, back.plate) : null;
+  const last = madeParts.get(part);
+  if (
+    last &&
+    last.key === key &&
+    last.front === front &&
+    last.back === backMarks
+  ) {
+    return last;
+  }
+  const corner: Point = [part.box.x, part.box.y];
+  const backLayers = back
+    ? faceLayers(document, backArea(document, part, back))
+    : null;
+  const made: MadePart = {
+    key,
+    front,
+    back: backMarks,
+    made: {
+      id: part.id,
+      key: shape,
+      name: part.name,
+      width: part.box.width,
+      height: part.box.height,
+      outline: local(part.outline, corner),
+      holes: part.holeLines.map((hole) => local(hole, corner)),
+      frame: frameOf(placement),
+      facing: placement.facing,
+      front: faceLayers(document, frontArea(part)),
+      back: back && backLayers ? { layers: backLayers, flip: back.flip } : null,
+      on,
+    },
+    box: worldBox(placement, part.box, thickness),
+  };
+  madeParts.set(part, made);
+  return made;
+}
+
 /** The model of a design, by the library of materials that says the thickness of its material. */
 export function solidModel(
   document: Document,
@@ -96,30 +259,14 @@ export function solidModel(
   const thickness = said ?? SHOWN_THICKNESS;
   const chosen = buildParts(solidParts(document), document.assembly, thickness);
   const ids = new Set(chosen.map((each) => each.part.id));
-  const parts = chosen.map(({ part, placement }): ModelPart => {
-    const corner: Point = [part.box.x, part.box.y];
-    const back = placement.back;
-    const backSvg = back
-      ? faceSvg(document, backArea(document, part, back))
-      : null;
-    return {
-      id: part.id,
-      name: part.name,
-      width: part.box.width,
-      height: part.box.height,
-      outline: local(part.outline, corner),
-      holes: part.holeLines.map((hole) => local(hole, corner)),
-      frame: frameOf(placement),
-      facing: placement.facing,
-      front: faceSvg(document, frontArea(part)),
-      back: back && backSvg ? { svg: backSvg, flip: back.flip } : null,
-      on:
-        placement.on !== undefined &&
-        placement.on !== part.id &&
-        ids.has(placement.on)
-          ? placement.on
-          : null,
-    };
+  const made = chosen.map((each) => {
+    const on = each.placement.on;
+    return madePart(
+      document,
+      each,
+      thickness,
+      on !== undefined && on !== each.part.id && ids.has(on) ? on : null,
+    );
   });
   const joints = Object.entries(document.assembly?.joints ?? {})
     .filter(
@@ -127,23 +274,23 @@ export function solidModel(
         ids.has(joint.part) && (joint.base === null || ids.has(joint.base)),
     )
     .map(([name, joint]) => ({ name, ...joint }));
-  const boxes = chosen.map(({ part, placement }) =>
-    worldBox(placement, part.box, thickness),
-  );
-  const edge = (pick: (...values: number[]) => number, side: "min" | "max") =>
-    [0, 1, 2].map((axis) =>
-      boxes.length > 0
-        ? pick(...boxes.map((box) => box[side][axis] as number))
-        : 0,
-    ) as unknown as Vector;
+  const min = [0, 0, 0];
+  const max = [0, 0, 0];
+  made.forEach(({ box }, at) => {
+    for (const axis of [0, 1, 2]) {
+      const [low, high] = [box.min[axis] as number, box.max[axis] as number];
+      min[axis] = at === 0 ? low : Math.min(min[axis] as number, low);
+      max[axis] = at === 0 ? high : Math.max(max[axis] as number, high);
+    }
+  });
   return {
-    parts,
+    parts: made.map((each) => each.made),
     joints,
     thickness,
     thicknessKnown: said !== null,
     assembled: Object.keys(document.assembly?.parts ?? {}).length > 0,
-    min: edge(Math.min, "min"),
-    max: edge(Math.max, "max"),
+    min: min as unknown as Vector,
+    max: max as unknown as Vector,
   };
 }
 
