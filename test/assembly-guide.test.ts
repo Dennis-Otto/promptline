@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
@@ -43,6 +41,7 @@ import { datedDownloads, entryFrom } from "../src/shared/chat-log.ts";
 import { History } from "../src/shared/document/history.ts";
 import { createDocument, type Document } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { tempFolder } from "./temp.ts";
 
 const rect = (
   id: string,
@@ -530,7 +529,7 @@ describe("the PDF of an assembly guide", () => {
         seen.destroyed += 1;
       }
     }
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-guide-test-"));
+    const folder = tempFolder("promptline-guide-test-");
     return {
       electron: { BrowserWindow } as unknown as GuideElectron,
       seen,
@@ -588,7 +587,7 @@ describe("the PDF of an assembly guide", () => {
 });
 
 describe("a file of the chat to download", () => {
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-download-test-"));
+  const folder = tempFolder("promptline-download-test-");
   const guide = path.join(folder, "Box.pdf");
   writeFileSync(guide, "%PDF-1.7 guide");
   const picture = path.join(folder, "picture-1.png");
@@ -769,7 +768,7 @@ describe("a file that the chat offers to download", () => {
   });
 
   it("takes the time of its file in a chat of before, where the file is there", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-made-test-"));
+    const folder = tempFolder("promptline-made-test-");
     const kept = path.join(folder, "Box.pdf");
     writeFileSync(kept, "%PDF");
     const when = new Date(2026, 11, 12, 18, 2, 30);

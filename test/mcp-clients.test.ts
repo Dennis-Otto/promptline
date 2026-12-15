@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -16,9 +15,10 @@ import { startMcp } from "../src/main/mcp/server.ts";
 import { mcpClientsHtml, whenText } from "../src/renderer/mcp-clients-view.ts";
 import { History } from "../src/shared/document/history.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
+import { tempFolder } from "./temp.ts";
 
 function folder(): string {
-  return mkdtempSync(path.join(tmpdir(), "promptline-clients-"));
+  return tempFolder("promptline-clients-");
 }
 
 describe("the clients that the user allows", () => {

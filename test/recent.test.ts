@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -11,6 +10,7 @@ import {
   withRecent,
   writeRecent,
 } from "../src/main/recent.ts";
+import { tempFolder } from "./temp.ts";
 
 describe("the projects opened last", () => {
   it("put a file at the top once, the newest ten, without regard to case but on Linux", () => {
@@ -26,7 +26,7 @@ describe("the projects opened last", () => {
   });
 
   it("are kept in a file, which a broken or odd one leaves empty", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recent-"));
+    const folder = tempFolder("promptline-recent-");
     const file = path.join(folder, "recent.json");
     assert.deepEqual(readRecent(file), []);
     writeRecent(file, ["x.promptline"]);

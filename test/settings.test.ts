@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { readSettings, writeSettings } from "../src/main/settings.ts";
@@ -14,6 +13,7 @@ import {
   SIDEBAR_LIMITS,
   THEMES,
 } from "../src/shared/settings.ts";
+import { tempFolder } from "./temp.ts";
 
 const check = (changes: unknown) => checkSettings(DEFAULT_SETTINGS, changes);
 
@@ -209,7 +209,7 @@ describe("the checks of the settings", () => {
 });
 
 describe("the file of the settings", () => {
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-settings-"));
+  const folder = tempFolder("promptline-settings-");
 
   it("gives the defaults when it is missing or broken, and back what was written", () => {
     assert.deepEqual(

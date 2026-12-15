@@ -1,13 +1,11 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { strToU8, unzipSync, zipSync } from "fflate";
@@ -48,6 +46,7 @@ import {
   textPdf,
   twoPagesPdf,
 } from "./pdf-fixtures.ts";
+import { tempFolder } from "./temp.ts";
 
 const welcome = welcomeDocument();
 const zip = (files: Record<string, string>) =>
@@ -240,7 +239,7 @@ const hide = {
 } as const;
 
 describe("the project of the window", () => {
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-"));
+  const folder = tempFolder("promptline-");
 
   it("is Untitled until its first save, and Edited after a step", () => {
     const { history, opened } = project({});
@@ -944,7 +943,7 @@ describe("the project of the window", () => {
 
 describe("the plates of an order, saved", () => {
   it("go each into a file of xTool Studio in the folder chosen, never over another file", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-plates-"));
+    const folder = tempFolder("promptline-plates-");
     const plate = welcomeDocument();
     const { opened, asked } = project({ folder });
     // Nothing to save asks for nothing.
@@ -1004,7 +1003,7 @@ describe("the plates of an order, saved", () => {
 });
 
 describe("a PDF imported into the project", () => {
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-pdf-"));
+  const folder = tempFolder("promptline-pdf-");
 
   /** A project whose dialogs record what they say in full, in German where asked. */
   function pdfProject(

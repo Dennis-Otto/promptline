@@ -17,6 +17,9 @@ Coding agents find these rules in short in [AGENTS.md](AGENTS.md), with the file
 - Name the issue that a pull request fixes with `Fixes #123` in its description. The issue stays open until a release ships the fix and then closes with a link to the release; a fix whose type makes no release, such as `docs`, `ci` or `chore`, closes it at once with a line that says so.
 
 <!-- The text of this project about its requirements for changes starts below this line, and every update of the blueprint keeps it. -->
+
+- A test takes its temp folders from `tempFolder()` of `test/temp.ts`, never from `mkdtempSync()` and `tmpdir()`: each goes with all that it holds once the process of its test file ends. `npm test` runs the tests in a temp folder of their own, `scripts/unit-tests.mjs`, and fails where they leave anything in it, and names what they left. New code of the app keeps the files that it makes in the app's data, never in a temp folder that nothing removes.
+
 <!-- The text of this project about its requirements for changes ends above this line. -->
 
 ## Tests

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -8,6 +7,7 @@ import {
   readPlacement,
   writePlacement,
 } from "../src/main/window-state.ts";
+import { tempFolder } from "./temp.ts";
 
 const display = { x: 0, y: 0, width: 1920, height: 1040 };
 const right = { x: 1920, y: 0, width: 2560, height: 1400 };
@@ -69,7 +69,7 @@ describe("the place of the window", () => {
   });
 
   it("is kept in a file, which gives it back; a broken or missing file gives it maximized", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-window-"));
+    const folder = tempFolder("promptline-window-");
     const file = path.join(folder, "window.json");
     assert.deepEqual(readPlacement(file, [display]), { maximized: true });
     writeFileSync(file, "{ broken");

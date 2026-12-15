@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -11,6 +10,7 @@ import {
   scrubbed,
 } from "../src/main/problems.ts";
 import { problemSheetHtml } from "../src/renderer/problem-sheet.ts";
+import { tempFolder } from "./temp.ts";
 
 describe("the sheet that reports a problem", () => {
   it("shows the report to read before it is copied, and waits while it is read", () => {
@@ -171,7 +171,7 @@ describe("an error, before it goes into a report", () => {
 
 describe("the errors kept", () => {
   it("are the newest, in a file of the user's data, read again at the next start", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-problems-"));
+    const folder = tempFolder("promptline-problems-");
     const file = path.join(folder, "problems.json");
     let tick = 0;
     const now = () => new Date(Date.UTC(2026, 11, 7, 10, 0, tick++));

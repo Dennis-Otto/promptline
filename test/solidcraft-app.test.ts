@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { after, describe, it } from "node:test";
 import { type ElectronApi, startApp } from "../src/main/app.ts";
@@ -17,6 +16,7 @@ import type { CapturedView } from "../src/main/solidcraft/views.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
 import type { Document } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { tempFolder } from "./temp.ts";
 
 type Listener = (...args: never[]) => unknown;
 
@@ -53,7 +53,7 @@ let savedAs: string | null = null;
 
 /** A folder of its own for a project that a test saves, and the project's file in it. */
 function savingIn(): { folder: string; file: string } {
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-solidcraft-app-"));
+  const folder = tempFolder("promptline-solidcraft-app-");
   const file = path.join(folder, "Box.promptline");
   savedAs = file;
   return { folder, file };
@@ -222,13 +222,14 @@ function fakeElectron(codec?: PictureCodec) {
 
 // The list of the files written for xTool Studio, in a folder of its own that no other
 // test or program writes in.
-const writtenFolder = mkdtempSync(path.join(tmpdir(), "promptline-written-"));
+const writtenFolder = tempFolder("promptline-written-");
 after(() => rmSync(writtenFolder, { recursive: true, force: true }));
 
 const paths = {
   renderer: path.resolve("dist", "renderer"),
   preload: path.resolve("dist", "preload", "index.cjs"),
   written: path.join(writtenFolder, "xtool-files.json"),
+  chatFiles: path.join(writtenFolder, "chat-files"),
 };
 
 /** What a build of the box gave, with a problem of its check. */

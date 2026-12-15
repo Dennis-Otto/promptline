@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -29,6 +29,7 @@ import {
   type ViewRequest,
 } from "../src/shared/solid/views.ts";
 import { fakeCodec, fakeLink, windowShot } from "./solidcraft-fakes.ts";
+import { tempFolder } from "./temp.ts";
 
 /** The parts of the box, as the views show them. */
 const PARTS: readonly ViewPart[] = [
@@ -1156,7 +1157,7 @@ describe("a view kept as a file", () => {
   });
 
   it("keeps a picture as a JPEG, and an animation as a GIF with its first frame, each in a folder of its own", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-test-views-"));
+    const folder = tempFolder("promptline-test-views-");
     try {
       const picture = keptView(view("picture"), folder);
       assert.equal(path.basename(picture.file), "view.jpg");

@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -67,6 +66,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
+import { tempFolder } from "./temp.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
 type Listener = (...args: never[]) => unknown;
@@ -371,6 +371,13 @@ function fakeElectron(
 const paths = {
   renderer: path.resolve("dist", "renderer"),
   preload: path.resolve("dist", "preload", "index.cjs"),
+  /**
+   * The files of the chat of each app that a test starts in a temp folder of its own,
+   * as the app keeps them in its data: a new folder each time it is asked for.
+   */
+  get chatFiles() {
+    return tempFolder("promptline-chat-files-");
+  },
 };
 
 describe("startApp", () => {
@@ -1554,7 +1561,7 @@ describe("the MCP server of the app", () => {
   });
 
   it("nests in the worker that the app brings", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-worker-"));
+    const folder = tempFolder("promptline-worker-");
     const worker = path.join(folder, "nest-worker.cjs");
     // A worker that has nothing to lay, as the real one for no parts.
     writeFileSync(
@@ -2393,7 +2400,7 @@ describe("the chat of the app", () => {
   });
 
   it("asks Codex for pictures, shows them, and keeps or places the one chosen", async () => {
-    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const home = tempFolder("promptline-codex-");
     const run = path.join(home, "generated_images", "t-9");
     mkdirSync(run, { recursive: true });
     const picture = path.join(run, "a.png");
@@ -2640,7 +2647,7 @@ describe("the chat of the app", () => {
   });
 
   it("keeps new pictures in the chat with their previews, which a paired phone loads by their keys", async () => {
-    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const home = tempFolder("promptline-codex-");
     const run = path.join(home, "generated_images", "t-7");
     mkdirSync(run, { recursive: true });
     const picture = path.join(run, "a.png");
@@ -2747,7 +2754,7 @@ describe("the chat of the app", () => {
   });
 
   it("keeps a guide beside its PDF, which the window edits with the pictures of the chat and a paired phone shows step by step", async () => {
-    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const home = tempFolder("promptline-codex-");
     const run = path.join(home, "generated_images", "t-8");
     mkdirSync(run, { recursive: true });
     const picture = path.join(run, "a.png");
@@ -3062,7 +3069,7 @@ describe("the chat of the app", () => {
   });
 
   it("goes on with the picture that the user chose of a slideshow, in the window, while the agent works and from the phone", async () => {
-    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const home = tempFolder("promptline-codex-");
     const run = path.join(home, "generated_images", "t-8");
     mkdirSync(run, { recursive: true });
     const [first, second] = [0, 1].map((at) => {
@@ -4403,7 +4410,7 @@ describe("the fonts of the app", () => {
     };
     // Cancelled, nothing; a font, its family and data; else why not.
     assert.equal(await call("load-font"), null);
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-"));
+    const folder = tempFolder("promptline-");
     const font = path.join(folder, "Mine.woff");
     writeFileSync(
       font,
@@ -4447,7 +4454,7 @@ describe("the fonts of the app", () => {
     );
   });
   it("keeps the names of the fonts of the system in its cache for the next start", async () => {
-    const windows = mkdtempSync(path.join(tmpdir(), "promptline-windows-"));
+    const windows = tempFolder("promptline-windows-");
     mkdirSync(path.join(windows, "Fonts"));
     writeFileSync(
       path.join(windows, "Fonts", "inter.woff"),
@@ -4703,7 +4710,7 @@ describe("the project of the app", () => {
   });
 
   it("offers the projects opened last and the recipes to the page, each in its own file", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-start-"));
+    const folder = tempFolder("promptline-start-");
     const recentFile = path.join(folder, "recent.json");
     const recipeFile = path.join(folder, "recipes.json");
     const gone = path.join(folder, "Shop.promptline");
@@ -4763,7 +4770,7 @@ describe("the project of the app", () => {
   });
 
   it("keeps the selection or the drawing as a template, renames and deletes it, and says why it can't", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-templates-"));
+    const folder = tempFolder("promptline-templates-");
     const fake = fakeElectron(false);
     startApp(
       fake.electron,
@@ -4815,7 +4822,7 @@ describe("the project of the app", () => {
   });
 
   it("gives back the pictures and the guides of a chat opened again, which its cards and the agent take", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-again-"));
+    const folder = tempFolder("promptline-again-");
     const guide = path.join(folder, "Box.pdf");
     writeFileSync(guide, "%PDF-1.4");
     // What the guide is made of lies beside it, as make_assembly_guide kept it.
@@ -4901,8 +4908,8 @@ describe("the project of the app", () => {
   });
 
   it("moves a guide of a temporary folder of before into the app's data, which its old path still reads", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-moved-"));
-    const own = mkdtempSync(path.join(tmpdir(), "promptline-guide-"));
+    const folder = tempFolder("promptline-moved-");
+    const own = tempFolder("promptline-guide-");
     const guide = path.join(own, "Box.pdf");
     writeFileSync(guide, "%PDF-1.4");
     writeFileSync(
@@ -4998,7 +5005,7 @@ describe("the project of the app", () => {
   });
 
   it("opens the projects that a double click gives it: on its command line, from a second start and from macOS", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-given-"));
+    const folder = tempFolder("promptline-given-");
     for (const name of ["Erste", "Zweite", "Dritte", "Vierte"]) {
       writeFileSync(
         path.join(folder, `${name}.promptline`),
@@ -5080,7 +5087,7 @@ describe("the project of the app", () => {
   });
 
   it("opens a project dropped onto the window in a tab, and imports a drawing dropped onto it", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-drop-"));
+    const folder = tempFolder("promptline-drop-");
     const svg = path.join(folder, "Probe.svg");
     writeFileSync(
       svg,
@@ -5167,7 +5174,7 @@ describe("the project of the app", () => {
   });
 
   it("keeps the projects opened or saved last under Open Recent, in its own file", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recent-"));
+    const folder = tempFolder("promptline-recent-");
     const recentFile = path.join(folder, "recent.json");
     const gone = path.join(folder, "gone.promptline");
     const kept = path.join(folder, "kept.promptline");
@@ -5226,7 +5233,7 @@ describe("the project of the app", () => {
   });
 
   it("starts with one new document, and gives back each tab that a crash left", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-tabs-"));
+    const folder = tempFolder("promptline-tabs-");
     const sample = path.join(folder, "Promptline.promptline");
     writeFileSync(sample, packProject(welcomeDocument(), "sample"));
     const recovery = path.join(folder, "recovery.promptline");
@@ -5332,7 +5339,7 @@ describe("the project of the app", () => {
   });
 
   it("offers back the changes that a crash left, and keeps a copy while there are changes", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     const crashed = new History(welcomeDocument());
     crashed.commit({
@@ -5385,7 +5392,7 @@ describe("the project of the app", () => {
   });
 
   it("drops a copy that is broken or that the user discards, and a window without changes leaves none", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     for (const [answer, bytes] of [
       [0, "no project"],
@@ -5624,7 +5631,7 @@ describe("the settings of the app", () => {
   });
 
   it("read their file, keep each change in it, and leave updates alone when the user says so", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-settings-"));
+    const folder = tempFolder("promptline-settings-");
     const file = path.join(folder, "settings.json");
     writeFileSync(
       file,
@@ -5672,7 +5679,7 @@ describe("the phone in the home network", () => {
     });
 
   it("turns on from its sheet, serves its page, and passes on what the phone asks", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-phone-app-"));
+    const folder = tempFolder("promptline-phone-app-");
     mkdirSync(path.join(folder, "renderer", "phone"), { recursive: true });
     writeFileSync(
       path.join(folder, "renderer", "phone", "phone.html"),
@@ -5920,7 +5927,7 @@ describe("the MCP clients of the settings", () => {
   ) => fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
 
   it("are listed, allowed with the command for Claude Code, and taken back, the file keeping them", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-clients-"));
+    const folder = tempFolder("promptline-clients-");
     const file = path.join(folder, "mcp-clients.json");
     const fake = fakeElectron(true);
     startApp(
@@ -6112,7 +6119,7 @@ describe("the window of the app", () => {
   });
 
   it("opens as it was left, and keeps its place when it closes", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-place-"));
+    const folder = tempFolder("promptline-place-");
     const file = path.join(folder, "window.json");
     writeFileSync(
       file,
@@ -6243,7 +6250,7 @@ describe("the chat without its server", () => {
 
 describe("the report of a problem", () => {
   it("keeps the errors of the page and of a page gone, shows them scrubbed, and opens an empty issue", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-problems-"));
+    const folder = tempFolder("promptline-problems-");
     const problems = new Problems(
       path.join(folder, "problems.json"),
       () => new Date("2026-12-07T10:00:00.000Z"),
@@ -6347,7 +6354,7 @@ describe("the report of a problem", () => {
 
 describe("the files of an order", () => {
   it("are saved plate by plate in a folder that the user chooses, which is shown", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-order-"));
+    const folder = tempFolder("promptline-order-");
     const fake = fakeElectron(false);
     let chosen: string[] = [folder];
     (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
@@ -6490,7 +6497,7 @@ describe("the files of an order", () => {
 
 describe("Open in xTool Studio", () => {
   it("opens a new state in a new tab of xTool Studio, which the chat of the window says once", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-again-"));
+    const folder = tempFolder("promptline-again-");
     const standIn = path.join(folder, "opened.txt");
     const fake = fakeElectron(false);
     (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
@@ -6558,7 +6565,7 @@ describe("Open in xTool Studio", () => {
 
 describe("the prints of the O1 from the window", () => {
   it("opens each print or one in xTool Studio, and lays the picture onto its print on the scan", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-prints-"));
+    const folder = tempFolder("promptline-prints-");
     const standIn = path.join(folder, "opened.txt");
     const fake = fakeElectron(false);
     (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
@@ -6632,7 +6639,7 @@ describe("the prints of the O1 from the window", () => {
   });
 
   it("opens each print as its step where the X1 cuts the plate out after, and measures what the masks cover", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-print-steps-"));
+    const folder = tempFolder("promptline-print-steps-");
     const standIn = path.join(folder, "opened.txt");
     const fake = fakeElectron(false);
     (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
@@ -6773,7 +6780,7 @@ describe("a project on several devices in the app", () => {
   };
 
   it("opens each step alone, asking first where the print isn't done, and the parts of the offset test", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-steps-"));
+    const folder = tempFolder("promptline-steps-");
     const standIn = path.join(folder, "opened.txt");
     const fake = fakeElectron(false);
     (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
@@ -7020,7 +7027,7 @@ describe("alignment marks in the app", () => {
   });
 
   it("adds them when the bar of the steps opens the O1's print, which the chat of the window says", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-marks-step-"));
+    const folder = tempFolder("promptline-marks-step-");
     const fake = fakeElectron(false);
     (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
       async () => ({
@@ -7048,7 +7055,7 @@ describe("alignment marks in the app", () => {
   });
 
   it("adds them to the O1's file, which the chat of the window says, and lays the cut onto the print on the C1's scan", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-marks-"));
+    const folder = tempFolder("promptline-marks-");
     const fake = fakeElectron(false);
     (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
       async () => ({
@@ -7357,7 +7364,7 @@ describe("depth maps in the app", () => {
   }
 
   it("makes a depth map of the window's button as a step of the user, and gives its worker the model", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-depth-"));
+    const folder = tempFolder("promptline-depth-");
     const standIn = path.join(folder, "drawn.png");
     writeFileSync(
       standIn,
@@ -7488,7 +7495,7 @@ describe("depth maps in the app", () => {
       null,
     );
     // The real model, which the fake network answers with something else.
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-depth-"));
+    const folder = tempFolder("promptline-depth-");
     try {
       const other = fakeElectron(false);
       startApp(
@@ -7564,7 +7571,7 @@ describe("the pictures of the chat in the app", () => {
   }
   /** The app with a file standing in for the picture model, and a codec that makes pictures small. */
   async function started(environment: Record<string, string>, models?: string) {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-pictures-"));
+    const folder = tempFolder("promptline-pictures-");
     const standIn = path.join(folder, "drawn.png");
     writeFileSync(standIn, PNG);
     const fake = fakeElectron(false);
@@ -7710,7 +7717,7 @@ describe("the pictures of the chat in the app", () => {
   });
 
   it("gives the window's worker the model that makes pictures sharp, and keeps a picture at 500 PPI by the inspector's button", async () => {
-    const models = mkdtempSync(path.join(tmpdir(), "promptline-upscale-"));
+    const models = tempFolder("promptline-upscale-");
     const { fake, history, handle, folder } = await started(
       {
         // A model of its own, which the fake network answers with "file".
@@ -7757,7 +7764,7 @@ describe("the pictures of the chat in the app", () => {
   });
 
   it("gives no model where it doesn't download, or there is no folder for it", async () => {
-    const models = mkdtempSync(path.join(tmpdir(), "promptline-upscale-"));
+    const models = tempFolder("promptline-upscale-");
     const wrong = await started({}, models);
     const none = await started({});
     try {

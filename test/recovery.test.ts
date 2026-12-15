@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { recoveryFile, recoveryKeeper } from "../src/main/recovery.ts";
+import { tempFolder } from "./temp.ts";
 
 const made = (bytes: number[]) => async () => new Uint8Array(bytes);
 
 describe("the copy for after a crash", () => {
   it("is kept in a file, read back, and dropped", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     const store = recoveryFile(file);
     assert.equal(store.load(), null);
@@ -32,7 +32,7 @@ describe("the copy for after a crash", () => {
   });
 
   it("isn't written once the window dropped it, while it was packed or written", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     const store = recoveryFile(file);
     // Dropped while it was packed: nothing is written.
@@ -57,7 +57,7 @@ describe("the copy for after a crash", () => {
   });
 
   it("is kept while there are changes, and dropped once there are none", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     const keep = recoveryKeeper(recoveryFile(file));
     await keep({ dirty: true, packed: made([9]) });
@@ -72,7 +72,7 @@ describe("the copy for after a crash", () => {
   });
 
   it("lets a copy go that is due while the one before is still being kept", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-recovery-"));
+    const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");
     const keep = recoveryKeeper(recoveryFile(file));
     let packs = 0;
