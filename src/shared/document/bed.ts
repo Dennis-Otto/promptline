@@ -436,22 +436,39 @@ export function zoneCells(
   top: number,
 ): Uint8Array {
   const inside = new Uint8Array(columns * rows);
-  for (let row = 0; row < rows; row += 1) {
-    const y = top + (row + 0.5) * cell;
-    const crossings: number[] = [];
-    for (const loop of zone) {
-      for (
-        let at = 0, before = loop.length - 1;
-        at < loop.length;
-        before = at, at += 1
-      ) {
-        const [x1, y1] = loop[at] as Point;
-        const [x0, y0] = loop[before] as Point;
+  // The crossings of each row's middle line, side by side of the loops in turn: each
+  // side tried on the rows between its ends only, and as many more each way as
+  // rounding could move them; on every row where an end is no number.
+  const crossingsOf: number[][] = Array.from({ length: rows }, () => []);
+  const margin = 2 + Math.ceil((Math.abs(top / cell) + rows) * 2 ** -40);
+  for (const loop of zone) {
+    for (
+      let at = 0, before = loop.length - 1;
+      at < loop.length;
+      before = at, at += 1
+    ) {
+      const [x1, y1] = loop[at] as Point;
+      const [x0, y0] = loop[before] as Point;
+      // The rows of the side's ends, not whole; NaN, which `| 0` makes 0, gives all.
+      const end0 = (y0 - top) / cell - 0.5;
+      const end1 = (y1 - top) / cell - 0.5;
+      const low = Math.floor(Math.min(end0, end1)) - margin;
+      const high = Math.ceil(Math.max(end0, end1)) + margin;
+      const first = Math.min(rows, Math.max(0, low)) | 0;
+      const last =
+        rows - 1 - (Math.min(rows, Math.max(0, rows - 1 - high)) | 0);
+      for (let row = first; row <= last; row += 1) {
+        const y = top + (row + 0.5) * cell;
         if (y1 > y !== y0 > y) {
-          crossings.push(x1 + ((x0 - x1) * (y - y1)) / (y0 - y1));
+          (crossingsOf[row] as number[]).push(
+            x1 + ((x0 - x1) * (y - y1)) / (y0 - y1),
+          );
         }
       }
     }
+  }
+  for (let row = 0; row < rows; row += 1) {
+    const crossings = crossingsOf[row] as number[];
     crossings.sort((one, two) => one - two);
     for (let pair = 0; pair + 1 < crossings.length; pair += 2) {
       const from = Math.max(
@@ -469,22 +486,16 @@ export function zoneCells(
       );
     }
   }
+  // The cells along the edges of the grid stay out, having neighbours beyond it.
   const whole = new Uint8Array(columns * rows);
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const at = row * columns + column;
+  for (let row = 1; row < rows - 1; row += 1) {
+    for (let at = row * columns + 1; at < (row + 1) * columns - 1; at += 1) {
       whole[at] =
-        inside[at] &&
-        column > 0 &&
-        row > 0 &&
-        column < columns - 1 &&
-        row < rows - 1 &&
-        inside[at - 1] &&
-        inside[at + 1] &&
-        inside[at - columns] &&
-        inside[at + columns]
-          ? 1
-          : 0;
+        (inside[at] as number) &
+        (inside[at - 1] as number) &
+        (inside[at + 1] as number) &
+        (inside[at - columns] as number) &
+        (inside[at + columns] as number);
     }
   }
   return whole;
