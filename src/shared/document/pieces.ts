@@ -85,7 +85,10 @@ export function bedPieces(
 }
 
 /** The matrix that does what the inner one does, and then what the outer one does. */
-function times([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix {
+export function times(
+  [a, b, c, d, e, f]: Matrix,
+  [g, h, i, j, k, l]: Matrix,
+): Matrix {
   return [
     a * g + c * h,
     b * g + d * h,
@@ -97,7 +100,7 @@ function times([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): Matrix {
 }
 
 /** The relation to the centre of another, its distance turned and scaled by a matrix. */
-function turnedCentre(centre: Centre, [a, b, c, d]: Matrix): Centre {
+export function turnedCentre(centre: Centre, [a, b, c, d]: Matrix): Centre {
   const [dx, dy] = [centre.dx ?? 0, centre.dy ?? 0];
   return { id: centre.id, dx: a * dx + c * dy, dy: b * dx + d * dy };
 }
@@ -289,7 +292,7 @@ function isRound(piece: BedPiece): boolean {
 }
 
 /** The box round the objects of a design, of their own boxes, and their outlines. */
-function designOf(objects: readonly DrawObject[]): {
+export function designOf(objects: readonly DrawObject[]): {
   readonly box: Bounds | null;
   readonly design: Outlines;
 } {
@@ -321,7 +324,7 @@ function designOf(objects: readonly DrawObject[]): {
 }
 
 /** The operations that put objects where a matrix lays them, those kept to a centre turned with it. */
-function laidOperations(
+export function laidOperations(
   objects: readonly DrawObject[],
   matrix: Matrix,
 ): Operation[] {
