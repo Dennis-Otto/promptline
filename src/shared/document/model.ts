@@ -8,6 +8,12 @@
 import type { Assembly } from "./assembly.ts";
 import { type Bed, movedBed } from "./bed.ts";
 import type { BoxSize } from "./box.ts";
+import {
+  type C1Settings,
+  c1Problem,
+  IRON_ON_MATERIALS,
+  type IronOnMaterial,
+} from "./c1-tools.ts";
 import { type Code, codeProblem } from "./code-spec.ts";
 import { constraintsProblem, type SideConstraint } from "./constraints.ts";
 import { cupProblem } from "./cup.ts";
@@ -334,6 +340,11 @@ export interface Picture extends Common {
    * outside it, so that nothing of it reaches the parts beside it.
    */
   readonly clip?: string;
+  /**
+   * How far in mm its edge pixels reach beyond what it showed, carried outward so that
+   * its print reaches beyond the line that cuts it (bleed.ts).
+   */
+  readonly bleed?: number;
 }
 
 /** The longest name of what a picture is cut to. */
@@ -493,6 +504,17 @@ export interface Layer {
    * unless given.
    */
   readonly cutMode?: CutMode | undefined;
+  /**
+   * The tool of the C1 that runs the layer and its values, such as the hot foil pen in
+   * gold; the first tool of its process with xTool Studio's values unless given.
+   */
+  readonly c1?: C1Settings | undefined;
+  /**
+   * The material ironed onto fabric that the layer is cut or printed in: heat transfer
+   * vinyl and transfer paper for light fabric leave for the C1 mirrored, as they are
+   * laid face down; transfer paper for dark fabric as drawn. None unless given.
+   */
+  readonly ironOn?: IronOnMaterial | undefined;
   /** The objects of the layer, from the bottom to the top. */
   readonly objects: readonly Id[];
 }
@@ -1470,6 +1492,18 @@ export function checkObject(object: DrawObject): void {
           );
         }
       }
+      if (
+        object.bleed !== undefined &&
+        !(
+          typeof object.bleed === "number" &&
+          object.bleed > 0 &&
+          object.bleed <= 100
+        )
+      ) {
+        throw new DocumentError(
+          `The bleed of ${what} is above 0 and at most 100 mm.`,
+        );
+      }
       break;
     case "text":
       checkLength(object.fontSize, `The size of the font of ${what}`, {
@@ -1549,6 +1583,18 @@ export function checkLayer(layer: Layer): void {
   ) {
     throw new DocumentError(
       `The cut mode of the layer ${layer.id} is kiss or through.`,
+    );
+  }
+  const c1 = layer.c1 === undefined ? null : c1Problem(layer.c1);
+  if (c1) {
+    throw new DocumentError(`The C1 tool of the layer ${layer.id}: ${c1}.`);
+  }
+  if (
+    layer.ironOn !== undefined &&
+    !(IRON_ON_MATERIALS as readonly unknown[]).includes(layer.ironOn)
+  ) {
+    throw new DocumentError(
+      `The material of the layer ${layer.id} ironed onto fabric is ${IRON_ON_MATERIALS.join(", ")}.`,
     );
   }
 }

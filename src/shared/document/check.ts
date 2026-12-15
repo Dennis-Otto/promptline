@@ -15,6 +15,7 @@ import { buildParts } from "../solid/build.ts";
 import { pinFits } from "../solid/fit.ts";
 import { materialThickness, solidParts } from "../solid/parts.ts";
 import { inZone, type Point } from "./bed.ts";
+import { c1Items } from "./c1-check.ts";
 import { polylines } from "./dxf.ts";
 import {
   type Approach,
@@ -79,6 +80,12 @@ export const FINDINGS = [
   "hidden",
   "coarse",
   "off-blank",
+  // The tools of the C1 (c1-check.ts).
+  "fill-open",
+  "pen-outline",
+  "tool-unlisted",
+  "iron-on",
+  "iron-on-picture",
 ] as const;
 export type FindingKind = (typeof FINDINGS)[number];
 
@@ -138,6 +145,11 @@ const SEVERITY: Record<FindingKind, Severity> = {
   hidden: "info",
   coarse: "warning",
   "off-blank": "warning",
+  "fill-open": "warning",
+  "pen-outline": "warning",
+  "tool-unlisted": "warning",
+  "iron-on": "info",
+  "iron-on-picture": "warning",
 };
 
 /**
@@ -879,6 +891,20 @@ export function checkReport(
   // What the back of a plate engraves off its blank lands on the sheet round it.
   for (const id of offBlank(document)) {
     add("off-blank", [id], boxed(document.objects[id] as DrawObject));
+  }
+  // The tools of the C1, on the plates that it makes.
+  const onC1 = (object: DrawObject) => {
+    const box = boxOf(object);
+    const plate = box
+      ? plateAt(document, box.x + box.width / 2, box.y + box.height / 2)
+      : 0;
+    return boardOf(plate).machine?.id === "c1";
+  };
+  for (const item of c1Items(document, onC1)) {
+    const at = boxed(document.objects[item.ids[0] as Id] as DrawObject);
+    add(item.kind, item.ids, item.kind === "iron-on" ? null : at, {
+      layer: item.layer,
+    });
   }
   items.push(...later);
   return report(items, drawn);

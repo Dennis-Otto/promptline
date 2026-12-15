@@ -7,8 +7,10 @@
  */
 import { strToU8, zipSync } from "fflate";
 import { X1_ORIGIN } from "./bed.ts";
+import { c1ExportType, c1ExportValues } from "./c1-tools.ts";
 import { polylines } from "./dxf.ts";
 import { pictureSize } from "./image.ts";
+import { ironedDocument } from "./iron-on.ts";
 import {
   DEFAULT_MODULE,
   DEFAULT_MODULES,
@@ -588,18 +590,25 @@ export function documentXs(
   // How the knife of the C1 cuts each object, by its layer: a kiss cut is xTool
   // Studio's half cut, through the backing its full cut.
   const cuts = new Map<string, string>();
+  // The values of the tool of the C1 that runs each object, as its layer sets them.
+  const c1 = machine?.machine === "c1" ? machine : undefined;
+  const tools = new Map<string, Record<string, unknown>>();
+  // Heat transfer vinyl leaves for the C1 mirrored, as it is cut from its back.
+  const source = c1 ? ironedDocument(document) : document;
   const resources: Record<string, Uint8Array> = {};
   const skipped: string[] = [];
-  for (const layer of document.layers.filter((each) => each.visible)) {
+  for (const layer of source.layers.filter((each) => each.visible)) {
     for (const objectId of layer.objects) {
-      const drawn = document.objects[objectId] as DrawObject;
+      const drawn = source.objects[objectId] as DrawObject;
       const [a, b, c, d, e, f] = drawn.transform;
       const object: DrawObject = {
         ...drawn,
         transform: [a, b, c, d, e + ox, f + oy],
       };
       const process = object.process ?? layer.process;
-      const processing = machine?.processing ?? XS_PROCESSING;
+      const processing = c1
+        ? c1ExportType(layer, process, c1.processing)
+        : (machine?.processing ?? XS_PROCESSING);
       const picture =
         object.kind === "image"
           ? pictureDisplay(
@@ -658,6 +667,9 @@ export function documentXs(
             layer.cutMode === "kiss" ? "halfCut" : "fullCut",
           );
         }
+        if (c1) {
+          tools.set(made.id as string, c1ExportValues(layer, process));
+        }
       } else {
         skipped.push(object.name);
       }
@@ -678,6 +690,7 @@ export function documentXs(
       head: LaserModule | undefined;
       mode: string | undefined;
       cut: string | undefined;
+      tool: Record<string, unknown> | undefined;
       ids: string[];
     }
   >();
@@ -689,13 +702,15 @@ export function documentXs(
       const head = heads.get(each.id as string);
       const mode = modes.get(each.id as string);
       const cut = cuts.get(each.id as string);
-      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""}`;
+      const tool = tools.get(each.id as string);
+      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""} ${tool ? JSON.stringify(tool) : ""}`;
       const known = byType.get(key) ?? {
         type,
         laser,
         head,
         mode,
         cut,
+        tool,
         ids: [],
       };
       known.ids.push(each.id as string);
@@ -703,7 +718,7 @@ export function documentXs(
     }
   }
   const profiles = [...byType.values()].map(
-    ({ type, laser, head, mode, cut, ids }) => ({
+    ({ type, laser, head, mode, cut, tool, ids }) => ({
       id: `profile:${id()}`,
       binding: `binding:${id()}`,
       type,
@@ -711,6 +726,7 @@ export function documentXs(
       head,
       mode,
       cut,
+      tool,
       ids,
     }),
   );
@@ -770,6 +786,8 @@ export function documentXs(
               ...(profile.laser && profile.head
                 ? engravingValues(profile.laser, profile.head)
                 : {}),
+              // The tool of the C1 and its values, as the layer sets them.
+              ...(profile.tool ?? {}),
               // How a picture is engraved, where Promptline engraves it already.
               ...(profile.mode ? { bitmapMode: profile.mode } : {}),
               // How deep the knife of the C1 cuts, where the layer says it.

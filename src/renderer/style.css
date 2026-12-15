@@ -5236,7 +5236,8 @@ body.resizing-sidebar {
 
 /* The module of the X1 and the beam of its galvo, first on the line of the laser. */
 #layers .layer .laser .module,
-#layers .layer .laser .beam {
+#layers .layer .laser .beam,
+#layers .layer .laser .c1-choice {
   max-width: 100%;
   height: 20px;
   padding: 0 4px;
@@ -5258,6 +5259,13 @@ body.resizing-sidebar {
   color: inherit;
   font-size: 11px;
   text-align: right;
+}
+
+/* The switches of a layer on the C1: the bleed of its ink, and iron-on vinyl. */
+#layers .layer .laser .c1-switch {
+  width: auto;
+  height: auto;
+  margin: 0 2px 0 0;
 }
 
 /* The start page of an empty tab: the question of the chat, large, in the middle of
