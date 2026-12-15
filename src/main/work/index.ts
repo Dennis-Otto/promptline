@@ -5,6 +5,9 @@ import { parentPort } from "node:worker_threads";
 import { answer, transferOf, type WorkRequest } from "./thread.ts";
 
 parentPort?.on("message", (request: WorkRequest) => {
-  const reply = answer(request);
+  // A job that says how far it is says it on the way, before its answer.
+  const reply = answer(request, (progress) =>
+    parentPort?.postMessage({ id: request.id, progress }),
+  );
   parentPort?.postMessage(reply, transferOf(reply));
 });

@@ -890,7 +890,8 @@ export function startApp(
     | "lastScan"
     | "picture"
     | "scanBoard"
-  >,
+  > &
+    Partial<Pick<Printer, "blanks">>,
   // SolidCraft, which builds the design in 3D in its window; none in most tests.
   solid?: SolidcraftHost,
 ): void {
@@ -2979,6 +2980,7 @@ export function startApp(
         () => opened.plate,
         text,
         (move) => dialogs.measure(move),
+        showLook,
       );
       // The series on its board: blanks, parts that the X1 cut, and jigs, each shown
       // gliding into place on the plate that it then shows.

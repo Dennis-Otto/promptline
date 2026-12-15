@@ -693,7 +693,7 @@ describe("the O1's own scan of its board", () => {
     assert.ok(Math.abs(box.width - card.width) <= 3, `width ${box.width}`);
     assert.ok(Math.abs(box.height - card.height) <= 3, `height ${box.height}`);
     // It is the last scan now, newer than any of xTool Studio's.
-    assert.equal(printer.lastScan(), scan);
+    assert.equal(await printer.lastScan(), scan);
     assert.equal(printer.status().busy, false);
   });
 
@@ -815,11 +815,11 @@ describe("the O1's own scan of its board", () => {
     };
     const bytes = codec.jpeg(picture);
     setStudio({ bytes, taken: new Date(clock.now() - 60_000) });
-    assert.equal(printer.lastScan(), own);
+    assert.equal(await printer.lastScan(), own);
     setStudio({ bytes, taken: new Date(clock.now()) });
-    assert.equal(printer.lastScan(), own);
+    assert.equal(await printer.lastScan(), own);
     setStudio({ bytes, taken: new Date(clock.now() + 60_000) });
-    const studio = printer.lastScan();
+    const studio = await printer.lastScan();
     assert.notEqual(studio, own);
     assert.equal(
       studio.photo.taken,

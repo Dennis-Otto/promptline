@@ -12,6 +12,7 @@ import {
   type JobInput,
   type JobName,
   type JobOutput,
+  type JobProgress,
   type Work,
 } from "./jobs.ts";
 
@@ -22,19 +23,29 @@ export interface WorkRequest {
   readonly input: unknown;
 }
 
-/** The thread's answer to a job: what it gave, or why it failed. */
+/** The thread's answer to a job: what it gave, or why it failed, or how far it is. */
 export type WorkReply =
   | { readonly id: number; readonly output: unknown }
   | {
       readonly id: number;
       readonly error: { readonly name: string; readonly message: string };
-    };
+    }
+  | { readonly id: number; readonly progress: unknown };
 
-/** Runs a job in the thread, and answers with its output or its error. */
-export function answer(request: WorkRequest): WorkReply {
+/**
+ * Runs a job in the thread, and answers with its output or its error; a job that says
+ * how far it is says it to `progress` as it goes.
+ */
+export function answer(
+  request: WorkRequest,
+  progress?: (value: unknown) => void,
+): WorkReply {
   try {
-    const run = JOBS[request.job] as (input: unknown) => unknown;
-    return { id: request.id, output: run(request.input) };
+    const run = JOBS[request.job] as (
+      input: unknown,
+      progress?: (value: unknown) => void,
+    ) => unknown;
+    return { id: request.id, output: run(request.input, progress) };
   } catch (error) {
     const { name, message } = error as Error;
     return { id: request.id, error: { name, message } };
@@ -73,6 +84,7 @@ interface Waiting {
   readonly request: WorkRequest;
   resolve(output: unknown): void;
   reject(error: Error): void;
+  progress?: ((value: unknown) => void) | undefined;
 }
 
 /** The jobs in a thread that starts at the first job and waits for the next. */
@@ -91,10 +103,11 @@ export class WorkThread implements Work {
   run<Name extends JobName>(
     job: Name,
     input: JobInput<Name>,
+    progress?: (value: JobProgress<Name>) => void,
   ): Promise<JobOutput<Name>> {
     const worker = this.#started();
     if (!worker) {
-      return inlineWork.run(job, input);
+      return inlineWork.run(job, input, progress);
     }
     this.#next += 1;
     const request: WorkRequest = { id: this.#next, job, input };
@@ -103,6 +116,7 @@ export class WorkThread implements Work {
         request,
         resolve: resolve as (output: unknown) => void,
         reject,
+        progress: progress as ((value: unknown) => void) | undefined,
       });
       worker.postMessage(request);
     });
@@ -133,6 +147,10 @@ export class WorkThread implements Work {
     if (!waiting) {
       return;
     }
+    if ("progress" in reply) {
+      waiting.progress?.(reply.progress);
+      return;
+    }
     this.#waiting.delete(reply.id);
     if ("error" in reply) {
       waiting.reject(errorOf(reply.error));
@@ -156,8 +174,10 @@ export class WorkThread implements Work {
     this.#worker = null;
     const left = [...this.#waiting.values()];
     this.#waiting.clear();
-    for (const { request, resolve, reject } of left) {
-      inlineWork.run(request.job, request.input as never).then(resolve, reject);
+    for (const { request, resolve, reject, progress } of left) {
+      inlineWork
+        .run(request.job, request.input as never, progress)
+        .then(resolve, reject);
     }
     await worker?.terminate();
   }

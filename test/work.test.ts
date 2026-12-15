@@ -361,3 +361,31 @@ describe("the long work of the main process", () => {
     }
   });
 });
+
+describe("a job that says how far it is", () => {
+  it("passes on each stage that the thread tells, before its answer", async () => {
+    const work = new WorkThread(
+      () => new Worker(new URL("../src/main/work/index.ts", import.meta.url)),
+    );
+    try {
+      const stages: string[] = [];
+      const found = await work.run(
+        "findBlanks",
+        {
+          photo: {
+            width: 300,
+            height: 300,
+            data: new Uint8ClampedArray(300 * 300 * 4).fill(84),
+          },
+          scale: 10,
+          board: [84, 84, 84],
+        },
+        (stage) => stages.push(stage.stage),
+      );
+      assert.deepEqual(found.blanks, []);
+      assert.deepEqual(stages, ["rough", "fitted"]);
+    } finally {
+      await work.close();
+    }
+  });
+});

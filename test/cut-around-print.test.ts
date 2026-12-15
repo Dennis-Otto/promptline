@@ -464,7 +464,7 @@ describe("the calls of the window that cut around the print", () => {
       pair: async () => status,
       forget: () => undefined,
       board: async () => null,
-      lastScan: () => O1_SCAN,
+      lastScan: async () => O1_SCAN,
       picture: pixels,
       scanBoard: async () => null,
     };
@@ -490,7 +490,7 @@ describe("the calls of the window that cut around the print", () => {
       failing.ipc,
       {
         ...printer,
-        lastScan: () => {
+        lastScan: async () => {
           throw new LaserError("no-scan", "xTool Studio keeps no scan.");
         },
       },
@@ -532,7 +532,7 @@ describe("cut_scan on the X1's photo and the O1's scan", () => {
     },
     printer: {
       status: () => status(false),
-      lastScan: () => O1_SCAN,
+      lastScan: async () => O1_SCAN,
       scanBoard: async () => null,
     },
     ...more,

@@ -134,7 +134,7 @@ describe("a series on the O1's board as the window and the chat run it", () => {
     const scan = lastScan([keychain(20, 20), keychain(100, 20)]);
     const { deps, history, looks, plates } = watched(
       drawing([rectOf("logo", 20, 20, 10, 10)]),
-      { lastScan: () => scan, window: true },
+      { lastScan: async () => scan, window: true },
     );
     const placed = await placeOnBlanks(deps, { fetch: true });
     assert.equal(placed.blanks, 2);
@@ -180,7 +180,7 @@ describe("a series on the O1's board as the window and the chat run it", () => {
     assert.ok(Date.now() - start >= GLIDE_PAUSE - 5);
     const scan = lastScan([keychain(20, 20)]);
     const { deps, looks } = watched(drawing([rectOf("logo", 20, 20, 10, 10)]), {
-      lastScan: () => scan,
+      lastScan: async () => scan,
       wait: undefined,
     });
     await placeOnBlanks(deps, { fetch: true });
@@ -193,7 +193,7 @@ describe("a series on the O1's board as the window and the chat run it", () => {
     const { deps, looks, plates } = watched(
       drawing([rectOf("logo", 20, 20, 10, 10)]),
       {
-        lastScan: () => scan,
+        lastScan: async () => scan,
         commit: () => {
           throw new DocumentError("No step.");
         },
@@ -320,24 +320,24 @@ describe("a series on the O1's board as the window and the chat run it", () => {
     );
     // The blank of the scan of the small board, which the jig then lies on.
     const scan = lastScan([keychain(20, 20), keychain(100, 20)], "o1-small");
-    const scanned = watched(drawing(), { lastScan: () => scan });
+    const scanned = watched(drawing(), { lastScan: async () => scan });
     const fromScan = await makeJig(scanned.deps, { fetch: true, piece: 2 });
     assert.equal(fromScan.board, "o1-small");
     assert.ok(fromScan.pockets > 1);
     // On the large board it lies on the large one, as asked otherwise.
     const large = watched(drawing(), {
-      lastScan: () => lastScan([keychain(20, 20)]),
+      lastScan: async () => lastScan([keychain(20, 20)]),
     });
     assert.equal((await makeJig(large.deps, { fetch: true })).board, "o1");
     const asked = watched(drawing(), {
-      lastScan: () => lastScan([keychain(20, 20)]),
+      lastScan: async () => lastScan([keychain(20, 20)]),
     });
     assert.equal(
       (await makeJig(asked.deps, { fetch: true, board: "o1-small" })).board,
       "o1-small",
     );
     await assert.rejects(
-      makeJig(watched(drawing(), { lastScan: () => scan }).deps, {
+      makeJig(watched(drawing(), { lastScan: async () => scan }).deps, {
         fetch: true,
         piece: 3,
       }),
@@ -368,14 +368,14 @@ describe("a series on the O1's board as the window and the chat run it", () => {
     assert.equal(plateArtboard(history.document, filled.plate).machine, "o1");
     // A scan of the other board can't show the jig: it stays out of the step.
     const other = watched(withJig, {
-      lastScan: () => lastScan([keychain(20, 20)], "o1-small"),
+      lastScan: async () => lastScan([keychain(20, 20)], "o1-small"),
     });
     const byStop = await fillJig(other.deps, { ids: ["logo"], fetch: true });
     assert.equal(byStop.by, "stop");
     assert.equal(other.history.document.bed, undefined);
     // One of its own board goes under the plate of the jig.
     const same = watched(withJig, {
-      lastScan: () => lastScan([keychain(20, 20)]),
+      lastScan: async () => lastScan([keychain(20, 20)]),
     });
     await fillJig(same.deps, {
       ids: ["logo"],
@@ -425,7 +425,7 @@ function window(document: Document, scan: () => BoardScan, locale = "en") {
   let changed = 0;
   seriesHandlers(
     ipc,
-    { lastScan: scan },
+    { lastScan: async () => scan() },
     history,
     () => {
       changed += 1;
@@ -571,7 +571,7 @@ function chat(
         ? {
             printer: {
               status: () => status,
-              lastScan: scan,
+              lastScan: async () => scan(),
               scanBoard: async () => null,
             },
           }

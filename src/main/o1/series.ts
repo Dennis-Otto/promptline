@@ -43,7 +43,7 @@ export interface SeriesDeps {
   /** The plate that the window shows, counted from 0. */
   shown(): number;
   /** The newest scan of the O1's board, from xTool Studio or Promptline's own. */
-  lastScan?: (() => BoardScan) | undefined;
+  lastScan?: (() => Promise<BoardScan>) | undefined;
   /** Commits the step, as one that undo takes back. */
   commit(label: string, operations: Operation[]): void;
   /** Shows the look of the glide, or nothing more. */
@@ -66,11 +66,11 @@ export function gliding(): Promise<void> {
  * and the drawing after them. A scan of another board than the one asked for, such as
  * the small one for a jig of the large one, stays out, as it can't show what lies there.
  */
-function scanFirst(
+async function scanFirst(
   deps: SeriesDeps,
   fetch: boolean | undefined,
   board?: O1Board,
-): { readonly operations: Operation[]; readonly document: Document } {
+): Promise<{ readonly operations: Operation[]; readonly document: Document }> {
   const document = deps.document();
   if (!fetch) {
     return { operations: [], document };
@@ -80,7 +80,7 @@ function scanFirst(
       "This takes the window of Promptline, which reads xTool Studio's scans of the O1.",
     );
   }
-  const scan = deps.lastScan();
+  const scan = await deps.lastScan();
   return board && scan.board !== board
     ? { operations: [], document }
     : scanUnderBoardPlate(document, scan, deps.shown());
@@ -185,7 +185,7 @@ export async function placeOnBlanks(
     readonly fetch?: boolean | undefined;
   },
 ): Promise<BlanksPlaced> {
-  const scanned = scanFirst(deps, options.fetch);
+  const scanned = await scanFirst(deps, options.fetch);
   const ids = chosenDesign(scanned.document, options.ids, deps.shown());
   const edit = onBlanksEdit(scanned.document, ids, options.margin);
   const plate = boardScanned(scanned.document)?.plate as number;
@@ -229,7 +229,7 @@ export async function printOntoCutParts(
     readonly fetch?: boolean | undefined;
   },
 ): Promise<PartsPrinted> {
-  const scanned = scanFirst(deps, options.fetch);
+  const scanned = await scanFirst(deps, options.fetch);
   const edit = ontoPartsEdit(scanned.document, options);
   const plate = boardScanned(scanned.document)?.plate as number;
   await glided(
@@ -315,7 +315,7 @@ export async function makeJig(
   }
   const scanned = given
     ? { operations: [], document: deps.document() }
-    : scanFirst(deps, options.fetch);
+    : await scanFirst(deps, options.fetch);
   let outline = given;
   // The board of the scan under the drawing, where the jig is for the board in the O1.
   const board = options.board ?? scannedBoard(scanned.document) ?? undefined;
@@ -380,7 +380,7 @@ export async function fillJig(
       ? jigs.find((group) => group.id === options.group)
       : jigs.at(-1)
   )?.jig;
-  const scanned = scanFirst(deps, options.fetch, jig?.board);
+  const scanned = await scanFirst(deps, options.fetch, jig?.board);
   const ids = chosenDesign(scanned.document, options.ids, deps.shown());
   const edit = fillJigEdit(scanned.document, ids, deps.shown(), options);
   await glided(

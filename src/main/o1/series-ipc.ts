@@ -10,6 +10,7 @@ import type { History } from "../../shared/document/history.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
 import type { MessageKey, Text } from "../../shared/i18n.ts";
 import type { NestLook } from "../../shared/nest-look.ts";
+import { traceLook } from "../../shared/trace-look.ts";
 import {
   answered,
   InputError,
@@ -79,7 +80,11 @@ export function seriesHandlers(
   const deps: SeriesDeps = {
     document: () => history.document,
     shown,
-    lastScan: () => printer.lastScan(),
+    // The blanks of the scan as they are found, then the prints gliding onto them.
+    lastScan: () =>
+      printer.lastScan((photo, stage) =>
+        show(traceLook(history.document, photo, stage, shown(), true)),
+      ),
     commit: (label, operations) => {
       changed(history.commit({ label, author: { kind: "user" }, operations }));
     },
@@ -110,14 +115,14 @@ export function seriesHandlers(
   // From the outline selected, for the board that the newest scan shows in the O1; else
   // from the first blank of that scan.
   ipcMain.handle("printer-jig", (_event, ids) =>
-    run(() => {
+    run(async () => {
       const chosen = idsOf(ids);
       if (chosen.length === 0) {
         return makeJig(deps, { fetch: true });
       }
       let board: "o1" | "o1-small" | undefined;
       try {
-        board = printer.lastScan().board;
+        board = (await printer.lastScan()).board;
       } catch {
         // No scan yet: the jig is for the large board.
       }
