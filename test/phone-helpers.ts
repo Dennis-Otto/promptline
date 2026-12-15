@@ -13,7 +13,6 @@ import type { Document } from "../src/shared/document/model.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import type {
   PhoneAction,
-  PhoneCanvas,
   PhoneExtras,
   PhoneWaiting,
 } from "../src/shared/phone.ts";
@@ -202,7 +201,7 @@ export async function served(
   };
   let locale: "en" | "de" = "en";
   let extras: PhoneExtras = NO_EXTRAS;
-  let before: PhoneCanvas | null = null;
+  let before: Document | null = null;
   let look: Uint8Array | null = null;
   const prompts: { prompt: string; files: number }[] = [];
   const acted: PhoneAction[] = [];
@@ -268,7 +267,7 @@ export async function served(
       extras: (next: PhoneExtras) => {
         extras = next;
       },
-      before: (next: PhoneCanvas | null) => {
+      before: (next: Document | null) => {
         before = next;
       },
       look: (next: Uint8Array | null) => {

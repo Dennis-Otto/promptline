@@ -1297,11 +1297,9 @@ describe("the MCP server of the app", () => {
       };
       options.progress?.({ kind: "nesting", document: tried, tries: 2 });
       const events = await phone.ask("GET", "/api/events");
-      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-      const first = new TextDecoder().decode((await reader.read()).value);
-      await reader.cancel();
       assert.deepEqual(
-        JSON.parse(first.slice(6)).canvas,
+        (await eventsUntil(events, "canvas")).find((part) => "canvas" in part)
+          ?.canvas,
         JSON.parse(JSON.stringify(phoneCanvas(tried))),
       );
       options.progress?.(null);
@@ -1640,6 +1638,31 @@ const openKeychain = () =>
     decryptString: (sealed) => sealed.toString("utf8"),
   });
 
+/**
+ * The events of the page of a phone as they come, whole, until one holds `part`, such
+ * as the canvas that follows the chat; then the page stops listening.
+ */
+async function eventsUntil(events: Response, part: string) {
+  const reader = (events.body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  const parts = () =>
+    text
+      .split("\n\n")
+      .slice(0, -1)
+      .filter((event) => event.startsWith("data: "))
+      .map((event) => JSON.parse(event.slice(6)));
+  while (!parts().some((each) => part in each)) {
+    const { value, done } = await reader.read();
+    if (done) {
+      break;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  await reader.cancel();
+  return parts();
+}
+
 /** Waits until a test holds, a few seconds at most. */
 /** Turns the phone on in the app and pairs one: its requests, and the extras of its page. */
 async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
@@ -1660,10 +1683,7 @@ async function pairedPhone(fake: ReturnType<typeof fakeElectron>) {
     });
   const extras = async () => {
     const events = await ask("GET", "/api/events");
-    const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-    const first = new TextDecoder().decode((await reader.read()).value);
-    await reader.cancel();
-    return JSON.parse(first.slice(6)).extras;
+    return (await eventsUntil(events, "extras"))[0]?.extras;
   };
   const quit = async () => {
     fake.appListeners.get("will-quit")?.(
@@ -3878,10 +3898,7 @@ describe("the chat of the app", () => {
     /** What the phone may do besides, as the first event of its page says. */
     const extras = async () => {
       const events = await ask("GET", "/api/events");
-      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-      const first = new TextDecoder().decode((await reader.read()).value);
-      await reader.cancel();
-      return JSON.parse(first.slice(6)).extras;
+      return (await eventsUntil(events, "extras"))[0]?.extras;
     };
     const engrave = () =>
       fake.served[0]?.history.document.layers.find(
@@ -5737,19 +5754,15 @@ describe("the phone in the home network", () => {
       const cookie = String(paired.headers.get("set-cookie")).split(
         ";",
       )[0] as string;
-      // The first of the events: the language, the chat and the canvas of the window.
+      // The first of the events: the language and the chat, then the canvas of the window.
       const events = await ask(port, "GET", "/api/events", { cookie });
-      const reader = (events.body as ReadableStream<Uint8Array>).getReader();
-      const first = new TextDecoder().decode((await reader.read()).value);
-      const state = JSON.parse(first.slice(6)) as {
-        locale: string;
-        chat: { working: boolean };
-        canvas: { width: number };
-      };
-      assert.equal(state.locale, "en");
-      assert.equal(state.chat.working, false);
-      assert.equal(state.canvas.width, history.document.artboard.width);
-      await reader.cancel();
+      const [first, second] = (await eventsUntil(events, "canvas")) as [
+        { locale: string; chat: { working: boolean } },
+        { canvas: { width: number } },
+      ];
+      assert.equal(first.locale, "en");
+      assert.equal(first.chat.working, false);
+      assert.equal(second.canvas.width, history.document.artboard.width);
       assert.equal(
         (await ask(port, "GET", "/api/photo?key=none", { cookie })).status,
         404,
@@ -5765,11 +5778,9 @@ describe("the phone in the home network", () => {
       const guide =
         (await fake.served[0]?.offerGuide?.("<p>Guide</p>", "Box.pdf")) ?? "";
       const again = await ask(port, "GET", "/api/events", { cookie });
-      const more = (again.body as ReadableStream<Uint8Array>).getReader();
-      const now = JSON.parse(
-        new TextDecoder().decode((await more.read()).value).slice(6),
-      ) as { chat: { entries: { type: string; link?: string }[] } };
-      await more.cancel();
+      const [now] = (await eventsUntil(again, "chat")) as [
+        { chat: { entries: { type: string; link?: string }[] } },
+      ];
       const link =
         now.chat.entries.find((entry) => entry.type === "download")?.link ?? "";
       const pdf = await ask(port, "GET", link);

@@ -54,6 +54,7 @@ import { phoneLiveView } from "./live/index.ts";
 import { handoverCodeOf } from "./live/safari.ts";
 import {
   type Box,
+  canvasPictureAddresses,
   canvasSvg,
   fitView,
   installHint,
@@ -88,6 +89,7 @@ import {
   type Viewed,
   viewBetween,
   viewBoxOf,
+  withPictureData,
   zoomView,
 } from "./view.ts";
 import { type Point, type Size, swipeDirection, ZoomGesture } from "./zoom.ts";
@@ -2058,8 +2060,30 @@ async function drawingPicture(
   if (!canvas) {
     return null;
   }
+  // An SVG drawn as a picture loads nothing of its own: the pictures of the canvas go
+  // into it with their data, small as the phone got them, which it kept.
+  const svg = sketchSvg(canvas, size.width, size.height, frame);
+  const urls = new Map<string, string>();
+  await Promise.all(
+    canvasPictureAddresses(svg).map(async (address) => {
+      try {
+        const blob = await (await fetch(address)).blob();
+        urls.set(
+          address,
+          await new Promise<string>((done, failed) => {
+            const reader = new FileReader();
+            reader.onload = () => done(reader.result as string);
+            reader.onerror = () => failed(reader.error);
+            reader.readAsDataURL(blob);
+          }),
+        );
+      } catch {
+        // Without its data, the picture is left out of the background of the sketch.
+      }
+    }),
+  );
   const picture = new Image();
-  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sketchSvg(canvas, size.width, size.height, frame))}`;
+  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withPictureData(svg, urls))}`;
   try {
     await picture.decode();
     return picture;
