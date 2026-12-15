@@ -51,7 +51,7 @@ export function weedingProblem(raw: unknown): string | null {
 }
 
 /** A rectangle in mm on the artboard. */
-interface Rectangle {
+export interface Rectangle {
   readonly x: number;
   readonly y: number;
   readonly width: number;
@@ -301,13 +301,24 @@ const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
 export function weedingCuts(
   lines: readonly Line[],
   weeding: Weeding = DEFAULT_WEEDING,
+  within?: Rectangle,
 ): WeedingCuts | null {
   const used = lines.filter((line) => line.points.length > 1);
   if (used.length === 0) {
     return null;
   }
   const { margin } = weeding;
-  const all = boxOfPoints(used.flatMap((line) => line.points));
+  // The frame goes around the box that it is given too, as the same frame of each
+  // colour of a design of vinyl.
+  const all = boxOfPoints([
+    ...used.flatMap((line) => line.points),
+    ...(within
+      ? ([
+          [within.x, within.y],
+          [within.x + within.width, within.y + within.height],
+        ] as const)
+      : []),
+  ]);
   const frame = {
     x: all.x - margin,
     y: all.y - margin,
@@ -402,13 +413,14 @@ export function weedingEdit(
   ids: readonly Id[],
   weeding: Weeding = DEFAULT_WEEDING,
   names: WeedingNames = WEEDING_NAMES,
+  within?: Rectangle,
 ): { label: string; operations: Operation[]; group: Id; ids: Id[] } {
   const problem = weedingProblem(weeding);
   if (problem) {
     throw new DocumentError(`The weeding is wrong: ${problem}.`);
   }
   const objects = ids.map((id) => document.objects[id] as DrawObject);
-  const cuts = weedingCuts(objects.flatMap(objectLines), weeding);
+  const cuts = weedingCuts(objects.flatMap(objectLines), weeding, within);
   if (!cuts) {
     throw new DocumentError("None of the objects has an outline to weed.");
   }

@@ -84,7 +84,7 @@ describe("the inspector: the buttons in sight and More …", () => {
     const html = inspectorHtml(frame, "de");
     assert.deepEqual(primary(html), ["dimension"]);
     assert.deepEqual(more(html), {
-      make: "Herstellen: sticker weeding inlay menu:stamp",
+      make: "Herstellen: sticker weeding vinyl inlay menu:stamp",
       arrange: "Anordnen: repeat:grid repeat:circle follow:pick centre:pick",
       shape: "Form: outline-stroke contour:out contour:in",
       laser: "Laser: helper reserved",
@@ -191,7 +191,7 @@ describe("the inspector: the buttons in sight and More …", () => {
       "crop",
     ]);
     assert.deepEqual(more(html), {
-      make: "Herstellen: dimension sticker weeding menu:stamp",
+      make: "Herstellen: dimension sticker weeding vinyl menu:stamp",
       arrange: "Anordnen: repeat:grid repeat:circle follow:pick centre:pick",
       shape: "Form: contour:out contour:in contour:holes",
       picture: "Bild: trace trace:colors layered depth",
