@@ -9,9 +9,7 @@
 type FromBase64 = (text: string) => Uint8Array;
 
 /** The decoding of base64 that a kind of array has itself, as Uint8Array in Chromium and Node; null for none. */
-export function nativeFromBase64(
-  kind: object = Uint8Array,
-): FromBase64 | null {
+export function nativeFromBase64(kind: object = Uint8Array): FromBase64 | null {
   const from = (kind as { fromBase64?: FromBase64 }).fromBase64;
   return from ? from.bind(kind) : null;
 }
