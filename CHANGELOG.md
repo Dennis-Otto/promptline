@@ -9,15 +9,15 @@ requests when there is none.
 
 ## [1.34.3](https://github.com/Dennis-Otto/promptline/compare/v1.34.2...v1.34.3) (2026-12-15)
 
-
 ### Bug fixes
 
-* **perf:** keep the window fast with many large pictures, and start the canvas again where CanvasKit traps ([#532](https://github.com/Dennis-Otto/promptline/issues/532)) ([b650dfa](https://github.com/Dennis-Otto/promptline/commit/b650dfa75f43e32ea681b2b41bc350c7d77d5a3d))
-
+- **The canvas no longer stops with "memory access out of bounds".** With many large pictures the canvas could run out of memory, after which Promptline said that it couldn't start its canvas, and the window and the agent's tools stopped working. The canvas now takes far less memory, and if its graphics engine still breaks it starts again by itself, says so once, and draws your drawing again. A window whose page crashed loads it again, with your drawing and the chat.
+- **Varnish and white prints are no longer made sharp by the AI model.** A picture whose O1 print passes print only white, varnish or a relief is brought to 500 PPI without the model, which took a processor core for minutes on each such picture.
 
 ### Performance
 
-* steps in a large drawing look only at what they changed ([#542](https://github.com/Dennis-Otto/promptline/issues/542)) ([16aa4c7](https://github.com/Dennis-Otto/promptline/commit/16aa4c76f31863568cc94105947bdc3f5683bd6b))
+- **Each step in a large drawing takes a fraction of the time it took.** In a drawing of 10,000 paths and 47 pictures, the plate bar counted its plates again after every step and took 11 to 14 seconds; it now takes about a tenth of a second. Moving an object takes about 6 instead of 20 to 28 milliseconds before the window gets it. Each step looks only at what it changed, not again at every object for those that follow a side, run along a curve or are pinned. The check of a large drawing takes about a third of the time. Saving no longer draws the whole drawing again in the window. The copy for recovery is no longer packed again every two minutes while nothing changed. Every result stays as it was.
+- **The window stays quick with many large pictures.** A drawing with dozens of pictures at 500 PPI made the window slow: the chat lagged, a step of the agent took tens of seconds to show, and a preview for the agent took 17 seconds. The canvas now shows each picture at the size that you see it, decoded in the background, and keeps it for the next drawing. Opening such a drawing, steps of the agent, typing in the chat and previews for the agent are fast again, and the window uses far less memory. Exports still use every picture at its full 500 PPI.
 
 ## [1.34.2](https://github.com/Dennis-Otto/promptline/compare/v1.34.1...v1.34.2) (2026-12-15)
 
