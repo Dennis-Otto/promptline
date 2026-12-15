@@ -12,6 +12,7 @@ import { NAME, parameterValues } from "./formula.ts";
 import { inlayPartProblem } from "./inlay-part.ts";
 import { jigProblem } from "./jig-shape.ts";
 import { type Topper, topperProblem } from "./letters.ts";
+import { aheadInOrder, derived, type Objects } from "./lineage.ts";
 import { materialTestProblem } from "./material-test.ts";
 import { type Mechanism, mechanismProblem } from "./mechanism.ts";
 import {
@@ -875,6 +876,12 @@ class Draft {
   #ownLayers = false;
   /** The layers that the draft copied, whose lists of objects it changes in place. */
   readonly #copied = new Set<Layer>();
+  /** The record that the draft's own record of the objects was copied from. */
+  #from: Objects | null = null;
+  /** The ids put or taken away in the draft's own record since. */
+  #changed = new Set<Id>();
+  /** Whether an id took another place in the order than at the end since. */
+  #reordered = false;
 
   constructor(document: Document) {
     this.#document = document;
@@ -883,6 +890,15 @@ class Draft {
 
   /** The document as the operations so far left it, which the draft never changes again. */
   done(): Document {
+    if (this.#kept === null && this.#ownObjects) {
+      // The record handed out is never changed again: a change after copies it anew.
+      derived(
+        this.#document.objects,
+        this.#from as Objects,
+        this.#changed,
+        this.#reordered,
+      );
+    }
     this.#kept ??= this.#document;
     return this.#kept;
   }
@@ -922,10 +938,28 @@ class Draft {
   #objects(): Record<Id, DrawObject> {
     this.#thaw();
     if (!this.#ownObjects) {
+      this.#from = this.#document.objects;
+      this.#changed = new Set();
+      this.#reordered = false;
       this.#document.objects = { ...this.#document.objects };
       this.#ownObjects = true;
     }
     return this.#document.objects as Record<Id, DrawObject>;
+  }
+
+  /** Puts an object into the draft's own record. */
+  #put(object: DrawObject): void {
+    const objects = this.#objects();
+    // One that was there and is added again, or an id of a number, stands elsewhere
+    // than at the end.
+    if (
+      !Object.hasOwn(objects, object.id) &&
+      (this.#changed.has(object.id) || aheadInOrder(object.id))
+    ) {
+      this.#reordered = true;
+    }
+    this.#changed.add(object.id);
+    put(objects, object.id, object);
   }
 
   /** The list of the objects of the layer at a place, as the draft's own copy. */
@@ -981,7 +1015,7 @@ class Draft {
       0,
       object.id,
     );
-    put(this.#objects(), object.id, object);
+    this.#put(object);
     return { type: "remove-object", id: object.id };
   }
 
@@ -990,7 +1024,9 @@ class Draft {
     const [at, index] = this.#holding(operation.id);
     const layer = (this.#document.layers[at] as Layer).id;
     this.#objectsOn(at).splice(index, 1);
-    delete this.#objects()[operation.id];
+    const objects = this.#objects();
+    this.#changed.add(operation.id);
+    delete objects[operation.id];
     return { type: "add-object", object, layer, index };
   }
 
@@ -1050,7 +1086,7 @@ class Draft {
     const updated = { ...object, ...patch } as DrawObject;
     checkObject(updated);
     checkGroupOf(this.#document, updated);
-    put(this.#objects(), object.id, updated);
+    this.#put(updated);
     return {
       type: "update-object",
       id: object.id,
