@@ -35,6 +35,7 @@ import { filledModules, readQr } from "./code-raster.ts";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
+import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
 import { longChatEntries } from "./long-chat.ts";
 import { sizedPdf, textPdf, twoPagesPdf } from "./pdf-fixtures.ts";
@@ -5973,6 +5974,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await previewPhotoSteps(page);
   await stallSteps(page, app);
   await phoneSteps(page, app);
+  await phoneLargeDrawingSteps(page, app, { expect, pairPhone, unpairPhone });
   await speedSteps(page, app);
   await longChatSteps(page, app);
   await historySteps(page);

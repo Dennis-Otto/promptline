@@ -827,13 +827,13 @@ describe("the server of the phone", () => {
       set.document(withPhoto(startDocument()));
       const cookie = await pair();
       const page = await listen(running.port, cookie);
-      await page.next(1);
-      const first = page.parts[0] as { canvas: { photo: unknown } };
+      await page.next(2);
+      const first = page.parts[1] as { canvas: { photo: unknown } };
       assert.equal(first.canvas.photo, null);
       shown = true;
-      await page.next(2);
-      const second = page.parts[1] as { canvas: { photo: unknown } };
-      assert.deepEqual(Object.keys(page.parts[1] as object), ["canvas"]);
+      await page.next(3);
+      const second = page.parts[2] as { canvas: { photo: unknown } };
+      assert.deepEqual(Object.keys(page.parts[2] as object), ["canvas"]);
       assert.notEqual(second.canvas.photo, null);
       page.close();
     } finally {
@@ -841,17 +841,22 @@ describe("the server of the phone", () => {
     }
   });
 
-  it("sends the whole of what the phone shows, then each part as it changes", async () => {
+  it("sends the chat first, then the canvas, then each part as it changes", async () => {
     const { running, pair, set, asked } = await served();
     try {
       const cookie = await pair();
       const page = await listen(running.port, cookie);
-      await page.next(1);
+      await page.next(2);
       const first = page.parts[0] as {
         locale: string;
         chat: unknown;
-        canvas: { svg: string };
       };
+      assert.deepEqual(Object.keys(first), [
+        "build",
+        "locale",
+        "chat",
+        "extras",
+      ]);
       assert.equal(first.locale, "en");
       assert.deepEqual(first.chat, {
         entries: [],
@@ -860,14 +865,16 @@ describe("the server of the phone", () => {
         start: 0,
         first: 0,
       });
-      assert.ok(first.canvas.svg.length > 0);
+      const canvas = page.parts[1] as { canvas: { svg: string } };
+      assert.deepEqual(Object.keys(canvas), ["canvas"]);
+      assert.ok(canvas.canvas.svg.length > 0);
       assert.equal(running.connected(), 1);
       set.chat({
         log: { session: null, entries: [{ type: "text", text: "Hi" }] },
         working: true,
       });
-      await page.next(2);
-      assert.deepEqual(page.parts[1], {
+      await page.next(3);
+      assert.deepEqual(page.parts[2], {
         chat: {
           entries: [{ type: "text", text: "Hi" }],
           working: true,
@@ -884,8 +891,8 @@ describe("the server of the phone", () => {
         waiting: [{ prompt: "Rounder", chips: [] }],
         epoch: 3,
       });
-      await page.next(3);
-      assert.deepEqual(page.parts[2], {
+      await page.next(4);
+      assert.deepEqual(page.parts[3], {
         chat: {
           entries: [{ type: "text", text: "Hi" }],
           working: true,
@@ -896,11 +903,11 @@ describe("the server of the phone", () => {
         },
       });
       set.locale("de");
-      await page.next(4);
-      assert.deepEqual(page.parts[3], { locale: "de" });
-      set.document(withPhoto(startDocument()));
       await page.next(5);
-      assert.deepEqual(Object.keys(page.parts[4] as object), ["canvas"]);
+      assert.deepEqual(page.parts[4], { locale: "de" });
+      set.document(withPhoto(startDocument()));
+      await page.next(6);
+      assert.deepEqual(Object.keys(page.parts[5] as object), ["canvas"]);
       // Nothing changes: now and then a line that says the server is still there. It
       // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
       await until(
