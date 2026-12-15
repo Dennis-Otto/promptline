@@ -116,7 +116,11 @@ describe("the long work of the main process", () => {
     assert.throws(() => JOBS.unpack(new Uint8Array([1, 2, 3])), DocumentError);
   });
 
-  it("packs the tabs with changes: one as its file, several stored in an archive", () => {
+  it("packs the tabs with changes: one as its file, several stored in an archive", (t) => {
+    // A project file carries the time it was packed, in steps of two seconds: the clock
+    // stands still, so that the file packed below is the one in the archive, byte for
+    // byte, even where a step of the clock falls between the two.
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 15, 12) });
     const one = packTabs([{ document: drawing(), chat: CHAT }], "0.1.0");
     assert.deepEqual(unpackProjectFile(one).chat, CHAT);
     const both = JOBS.packTabs({
