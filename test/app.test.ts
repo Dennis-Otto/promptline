@@ -6808,7 +6808,7 @@ describe("alignment marks in the app", () => {
         channel === "chat-event" && (event as { type: string }).type === "note",
     );
     assert.match(
-      (said.at(-1)?.[1] as { text: string }).text,
+      String((said.at(-1)?.[1] as { text?: string } | undefined)?.text),
       /^Alignment marks added/,
     );
   });
