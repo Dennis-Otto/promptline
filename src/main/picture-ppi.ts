@@ -12,9 +12,14 @@
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { Transaction } from "../shared/document/history.ts";
 import { pictureSize } from "../shared/document/image.ts";
-import type { Document, Picture } from "../shared/document/model.ts";
+import {
+  type Document,
+  type Picture,
+  withOnly,
+} from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
 import {
+  modelWorth,
   ppiSize,
   ppiStale,
   ppiWay,
@@ -174,7 +179,8 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
         height: aim.height,
         method,
       },
-      history.document,
+      // The picture alone, not the megabytes of every other picture of the document.
+      withOnly(history.document, [asked.id]),
     );
     if (!answer || "unavailable" in answer) {
       throw new Error("the window made no picture");
@@ -224,7 +230,8 @@ export function ppiKeeper(host: PpiHost): PpiKeeper {
       !made.sharp &&
       host.upscaleModel &&
       own &&
-      ppiWay(own, aim) === "model"
+      ppiWay(own, aim) === "model" &&
+      modelWorth(asked)
     ) {
       sharpen.set(id, {
         unscaled: asked.unscaled as string,

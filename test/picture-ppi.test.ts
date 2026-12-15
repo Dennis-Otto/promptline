@@ -233,6 +233,55 @@ describe("pictures kept at 500 pixels per inch of their size", () => {
     });
   });
 
+  it("sends the window the picture alone, and has no model make sharp a picture that prints no colour", async () => {
+    // A picture that keeps its own pixels, not 500 PPI.
+    const placedAlone = () => {
+      const { unscaled: _unscaled, ...own } = picture();
+      return own;
+    };
+    const documents: Document[] = [];
+    const { asked, geometry } = window(async (request, document) => {
+      documents.push(document);
+      return ppiEdit(
+        document,
+        "fox",
+        pngUrl(request.width, request.height),
+        null,
+        false,
+      );
+    });
+    const { history, clock, place } = kept({ geometry, model: true });
+    // Another picture in the document, whose megabytes the window doesn't need.
+    history.commit({
+      label: "Place another",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: { ...placedAlone(), id: "other" },
+        },
+      ],
+    });
+    // Varnish alone, as a mask: Lanczos makes it, the model not.
+    place({
+      passes: {
+        passes: [
+          { ink: "varnish", mask: { start: "all" } },
+          { ink: "color", mask: { start: "all" }, hidden: true },
+        ],
+      },
+    });
+    clock.fire();
+    await settle();
+    assert.deepEqual(
+      asked.map((each) => each.method),
+      ["local"],
+    );
+    assert.deepEqual(Object.keys(documents[0]?.objects ?? {}), ["fox"]);
+  });
+
   it("lets an export go on once the picture has its 500 per inch, before the model", async () => {
     let release: (value: unknown) => void = () => {};
     const { geometry } = window(async (request, document) => {

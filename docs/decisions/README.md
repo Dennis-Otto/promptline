@@ -66,3 +66,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0509](0509-series-on-the-o1s-board-are-placed-by-the-shapes-that-its-scan-finds.md) | Series on the O1's board are placed by the shapes that its scan finds | accepted |
 | [0510](0510-prints-on-the-o1-are-passes-of-one-picture-each-a-project-of-its-own.md) | Prints on top of each other on the O1 are passes of one picture, each a project of xTool Studio of its own | accepted |
 | [0522](0522-blanks-on-a-scan-are-traced-exactly-along-their-rim.md) | Blanks on a scan are traced exactly along their rim | accepted |
+| [0532](0532-pictures-at-the-size-the-view-shows.md) | The canvas decodes each picture at the size that it shows it | accepted |

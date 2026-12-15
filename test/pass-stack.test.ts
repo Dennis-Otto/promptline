@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
-import { drawPassOverlay } from "../src/renderer/canvas/pass-overlay.ts";
+import {
+  drawPassOverlay,
+  forgetPassOverlay,
+} from "../src/renderer/canvas/pass-overlay.ts";
 import { inspect, inspectorHtml } from "../src/renderer/inspector.ts";
 import {
   PASS_UI,
@@ -549,5 +552,12 @@ describe("the overlay of the passes on the canvas", () => {
     );
     assert.equal(calls.includes("image.delete"), true);
     assert.equal(calls.filter((call) => call.startsWith("image ")).length, 2);
+    // After CanvasKit was made anew, the picture is made again, the one before not freed.
+    drawPassOverlay(kit, canvas, overlay, view);
+    calls.length = 0;
+    forgetPassOverlay();
+    drawPassOverlay(kit, canvas, overlay, view);
+    assert.equal(calls.includes("image.delete"), false);
+    assert.equal(made, 3);
   });
 });

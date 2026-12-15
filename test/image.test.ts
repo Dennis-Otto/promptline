@@ -14,6 +14,7 @@ import {
   upscaleEdit,
 } from "../src/shared/document/image.ts";
 import {
+  checkObject,
   type Document,
   DocumentError,
   type Picture,
@@ -188,6 +189,54 @@ describe("pictures in the document", () => {
         DocumentError,
       );
     }
+  });
+
+  it("read the data URLs that a step leaves as they were not again", () => {
+    // Its pixels, and those it is made from, each read once where they are the same.
+    const made = { ...picture, original: PIXEL, unscaled: PIXEL };
+    checkObject(made);
+    // As a step that moves it checks it: what it was, checked before, isn't read again,
+    // not even where it was never checked, as in this test.
+    const unread = "data:image/png;base64,not read again";
+    const before = { ...picture, src: unread, unscaled: unread };
+    checkObject({ ...before, transform: [1, 0, 0, 1, 50, 20] }, before);
+    // A data URL that the step changed is read, of a picture or of another object.
+    assert.throws(
+      () =>
+        checkObject({ ...before, src: "data:image/gif;base64,R0lG" }, before),
+      DocumentError,
+    );
+    assert.throws(
+      () =>
+        checkObject(
+          before,
+          welcomeDocument().objects[
+            Object.keys(welcomeDocument().objects)[0] as string
+          ],
+        ),
+      DocumentError,
+    );
+    // A step that moves a picture of megabytes reads none of them.
+    const large = `data:image/jpeg;base64,${"A".repeat(4_000_000)}`;
+    const placed = applyAll(welcomeDocument(), [
+      {
+        type: "add-object",
+        layer: "engrave",
+        index: 0,
+        object: { ...picture, src: large, original: large },
+      },
+    ]).document;
+    const started = performance.now();
+    for (let step = 0; step < 50; step += 1) {
+      applyAll(placed, [
+        {
+          type: "update-object",
+          id: "photo",
+          patch: { transform: [1, 0, 0, 1, step, 0] },
+        },
+      ]);
+    }
+    assert.ok(performance.now() - started < 1000);
   });
 
   it("keep their bytes as a data URL in base64, of any length", () => {

@@ -18,6 +18,7 @@ import {
   MODEL_FROM,
   MOST_PPI_PIXELS,
   modelTiles,
+  modelWorth,
   opaque,
   PICTURE_PPI,
   placedMm,
@@ -252,6 +253,31 @@ describe("pictures at 500 pixels per inch of their size", () => {
   it("makes pixels larger by the model past a twentieth, else by Lanczos", () => {
     const own = { width: 100, height: 50 };
     assert.equal(ppiWay(own, own), "same");
+    // The model only for a picture that prints colour: not for white or varnish alone.
+    const passes = (...inks: string[]) =>
+      ({
+        passes: inks.map((ink) => ({ ink, mask: { start: "all" } })),
+      }) as unknown as NonNullable<Picture["passes"]>;
+    const placed = { id: "p" } as unknown as Picture;
+    assert.equal(modelWorth(placed), true);
+    assert.equal(modelWorth({ ...placed, passes: passes("color") }), true);
+    assert.equal(
+      modelWorth({ ...placed, passes: passes("varnish", "color-white") }),
+      true,
+    );
+    assert.equal(
+      modelWorth({ ...placed, passes: passes("white", "varnish", "relief") }),
+      false,
+    );
+    assert.equal(
+      modelWorth({
+        ...placed,
+        passes: {
+          passes: [{ ink: "color", mask: { start: "all" }, hidden: true }],
+        },
+      }),
+      false,
+    );
     assert.equal(ppiWay(own, { width: 200, height: 100 }), "model");
     assert.equal(
       ppiWay(own, { width: 100 * MODEL_FROM, height: 50 }),

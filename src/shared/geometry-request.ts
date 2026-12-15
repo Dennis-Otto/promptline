@@ -242,6 +242,12 @@ export interface PictureView {
   readonly outline?: boolean;
   /** Whether the photo of the bed lies under the drawing, where the document has one. */
   readonly bed?: boolean;
+  /**
+   * Whether the pictures of the drawing may come at the size that the picture shows
+   * them, as for a preview that the agent looks at, rather than whole, as an export
+   * takes them.
+   */
+  readonly shrunk?: boolean;
 }
 
 /** The step that the page computed, or null where nothing would change. */
