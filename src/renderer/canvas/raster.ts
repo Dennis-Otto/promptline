@@ -7,7 +7,7 @@
 import type { Look } from "../../shared/document/look.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { PictureView } from "../../shared/geometry-request.ts";
-import { drawDocument, drawnAtOnce, LIGHT } from "./draw.ts";
+import { drawDocument, drawnAtOnce, LIGHT, picturesReady } from "./draw.ts";
 import type { Canvas, Kit } from "./kit.ts";
 import type { View } from "./view.ts";
 
@@ -35,7 +35,9 @@ export function rasterSize(
 
 /**
  * The artboard as PNG at a density, or the part and the way of it that the view says;
- * why not where it is too large or can't be drawn.
+ * why not where it is too large or can't be drawn. Its pictures whole, as an export
+ * takes them, or at the size that it shows them where the view says shrunk, which
+ * picturesReady decoded off the page before.
  */
 export function rasterize(
   kit: Kit,
@@ -44,6 +46,42 @@ export function rasterize(
   look: Look | null = null,
   view: PictureView = {},
 ): Uint8Array | string {
+  const drawn = rasterDrawing(kit, document, dpi, look, view);
+  if (typeof drawn === "string") {
+    return drawn;
+  }
+  return snapshot(kit, drawn.width, drawn.height, drawn.draw, !view.shrunk);
+}
+
+/**
+ * The artboard as rasterize makes it, its pictures decoded off the page first, at the
+ * size that it shows them, where the view says shrunk: a preview of a drawing of many
+ * pictures of 500 PPI decodes none of them whole on the page.
+ */
+export async function rasterizeReady(
+  kit: Kit,
+  document: Document,
+  dpi: number = DPI,
+  look: Look | null = null,
+  view: PictureView = {},
+): Promise<Uint8Array | string> {
+  const drawn = rasterDrawing(kit, document, dpi, look, view);
+  if (view.shrunk && typeof drawn !== "string") {
+    await picturesReady(kit, () =>
+      drawn.draw(nothingCanvas(drawn.width, drawn.height)),
+    );
+  }
+  return rasterize(kit, document, dpi, look, view);
+}
+
+/** The size of a picture of the artboard and how it draws onto a canvas; why not where it is too large. */
+function rasterDrawing(
+  kit: Kit,
+  document: Document,
+  dpi: number,
+  look: Look | null,
+  view: PictureView,
+): { width: number; height: number; draw: (canvas: Canvas) => void } | string {
   const region = view.region ?? { x: 0, y: 0, ...document.artboard };
   const { width, height } = rasterSize(document, dpi, region);
   if (width * height > MAX_PIXELS) {
@@ -52,19 +90,47 @@ export function rasterize(
   const scale = dpi / 25.4;
   // The photo of the bed, where asked for, whether the window shows it or not.
   const bed = view.bed === true && document.bed?.photo !== undefined;
-  return snapshot(kit, width, height, (canvas) =>
-    drawDocument(
-      kit,
-      canvas,
-      document,
-      { scale, offsetX: -region.x * scale, offsetY: -region.y * scale },
-      { ...LIGHT, background: "#ffffff", artboard: "#ffffff", edge: "#ffffff" },
-      null,
-      view.outline ? "process" : false,
-      look,
-      bed,
-    ),
-  );
+  return {
+    width,
+    height,
+    draw: (canvas) => {
+      drawDocument(
+        kit,
+        canvas,
+        document,
+        { scale, offsetX: -region.x * scale, offsetY: -region.y * scale },
+        {
+          ...LIGHT,
+          background: "#ffffff",
+          artboard: "#ffffff",
+          edge: "#ffffff",
+        },
+        null,
+        view.outline ? "process" : false,
+        look,
+        bed,
+      );
+    },
+  };
+}
+
+/** A canvas that draws nothing, of a size: a drawing on it only notes the pictures that it needs. */
+export function nothingCanvas(width: number, height: number): Canvas {
+  const none = () => {};
+  return {
+    drawImageRect: none,
+    clear: none,
+    save: () => 0,
+    restore: none,
+    concat: none,
+    drawRect: none,
+    drawRRect: none,
+    drawOval: none,
+    drawPath: none,
+    drawLine: none,
+    clipRect: none,
+    getDeviceClipBounds: () => Int32Array.from([0, 0, width, height]),
+  };
 }
 
 /**
@@ -81,35 +147,45 @@ export function rasterizeView(
   height: number,
   plates = 1,
 ): Uint8Array | string {
-  return snapshot(kit, width, height, (canvas) =>
-    drawDocument(
-      kit,
-      canvas,
-      document,
-      view,
-      LIGHT,
-      null,
-      true,
-      null,
-      true,
-      plates,
-    ),
+  // Its pictures at the size that it shows them, as the canvas keeps them.
+  return snapshot(
+    kit,
+    width,
+    height,
+    (canvas) =>
+      drawDocument(
+        kit,
+        canvas,
+        document,
+        view,
+        LIGHT,
+        null,
+        true,
+        null,
+        true,
+        plates,
+      ),
+    false,
   );
 }
 
-/** What a drawing draws onto a surface of its own, encoded as PNG; why not where it can't. */
+/**
+ * What a drawing draws onto a surface of its own, encoded as PNG; why not where it
+ * can't. Its pictures whole, or at the size that it shows them.
+ */
 function snapshot(
   kit: Kit,
   width: number,
   height: number,
   draw: (canvas: Canvas) => void,
+  whole = true,
 ): Uint8Array | string {
   const surface = kit.MakeSurface(width, height);
   if (!surface) {
     return "CanvasKit has no surface of this size.";
   }
-  // Every picture in it, a large one too, which the canvas decodes off the page.
-  drawnAtOnce(() => draw(surface.getCanvas()));
+  // Every picture in it, which the canvas decodes off the page and may show later.
+  drawnAtOnce(() => draw(surface.getCanvas()), whole);
   const image = surface.makeImageSnapshot();
   const bytes = image.encodeToBytes();
   image.delete();

@@ -1048,7 +1048,7 @@ class Draft {
     // a background made clear, keeps those pixels as the ones it is made from.
     const patch = keptPixels(object, operation.patch);
     const updated = { ...object, ...patch } as DrawObject;
-    checkObject(updated);
+    checkObject(updated, object);
     checkGroupOf(this.#document, updated);
     put(this.#objects(), object.id, updated);
     return {
