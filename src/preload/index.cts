@@ -50,6 +50,12 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("personalize-plan", ask),
     personalize: (ask: unknown): Promise<unknown> =>
         ipcRenderer.invoke("personalize", ask),
+    // Papercraft: a file of a model chosen in the main process, and a model unfolded
+    // into paper beside it.
+    papercraftFile: (): Promise<unknown> =>
+        ipcRenderer.invoke("papercraft-file"),
+    papercraft: (ask: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("papercraft", ask),
     // A message to the agent of the chat, whose events come back one by one, with a
     // picture of a slideshow that the user chose.
     chat: (

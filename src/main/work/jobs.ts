@@ -23,6 +23,10 @@ import {
   personalPlan,
 } from "../../shared/document/personalize.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
+import {
+  type UnfoldModel,
+  unfoldModel,
+} from "../../shared/papercraft/model.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
 
@@ -197,6 +201,8 @@ export const JOBS = {
     machines: readonly Machine[];
     told: readonly string[];
   }) => newProblems(before, after, machines, new Set(told)),
+  /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
+  unfold: (request: UnfoldModel) => unfoldModel(request),
 };
 
 export type Jobs = typeof JOBS;

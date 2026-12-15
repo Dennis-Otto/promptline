@@ -557,6 +557,25 @@ import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import { mosaicLook, type NestLook } from "../../shared/nest-look.ts";
+import {
+  MAX_FACES,
+  MAX_SIZE,
+  MIN_FACES,
+  MIN_SIZE,
+} from "../../shared/papercraft/model.ts";
+import {
+  FOLD_LINES,
+  PAPER_MACHINES,
+  PAPER_SHEETS,
+  PRINTS,
+} from "../../shared/papercraft/paper.ts";
+import {
+  MAX_DETAIL,
+  MAX_RINGS,
+  MAX_SHAPE,
+  MAX_SIDES,
+  SHAPE_KINDS,
+} from "../../shared/papercraft/shapes.ts";
 import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
@@ -582,6 +601,8 @@ import {
   nestShown,
   personalShown,
 } from "../nesting.ts";
+import { makePaper, type PaperSource } from "../papercraft.ts";
+import { besideFile, type PaperParts } from "../papercraft-ipc.ts";
 import { isPdf, MAX_PDF_PAGES, noPdf, PDF_FILE, readPdf } from "../pdf-read.ts";
 import { personalFonts, planOf } from "../personalize.ts";
 import {
@@ -978,6 +999,12 @@ export interface Workspace {
    * nest in their own process, a slice at a time.
    */
   readonly nesting?: Nesting | undefined;
+  /**
+   * What papercraft takes from the app: the bodies of SolidCraft and the pictures that
+   * only Electron reads; without it, unfold_model unfolds no body of SolidCraft and
+   * reads only PNG pictures.
+   */
+  readonly papercraft?: PaperParts | undefined;
   /** The icons of the library, read once they are first asked for; without them, the client finds none. */
   readonly icons?: (() => Promise<readonly Icon[]>) | undefined;
   /** The user's library of templates; without it, the client keeps and finds none. */
@@ -13205,6 +13232,191 @@ export const TOOLS: readonly Tool[] = [
       }
       step(workspace, made.label, made.operations);
       return { group: group.id, folding };
+    },
+  }),
+  // Papercraft: a 3D model unfolded into the paper of a net (papercraft.ts).
+  tool({
+    name: "unfold_model",
+    title: "Unfold a 3D model into papercraft",
+    description:
+      "Unfolds a 3D model into papercraft: its faces laid flat into pieces without overlap, as large and as few as fit the sheet, with a glue tab on one side of each cut edge, mountain and valley folds told apart, and the same small number on both sides of each cut edge. The model is one of: a shape (box, prism, pyramid, cylinder, cone, icosphere or ball, low-poly by its sides, rings or detail; numbers left out take a small one), a file of STL or OBJ sent with a message of the chat (file; an OBJ's MTL and pictures sent with it give colours and pictures), the body that SolidCraft has open (solidcraft, body names one where it has several), or the drawing's own 3D view (design: the hull round its parts put together, or one part as a plate). A detailed model is simplified to `faces` triangles, 300 unless given. The size is the model's longest side in mm (size), as large as the sheet takes it (fit), else as the model is. The paper goes onto sheets of the machine: the C1 (machine c1) cuts the outline, presses the folds with its scoring tool and prints the numbers, on its 12-inch mat (sheet mat) or A4 or A3; the X1 (x1) cuts, engraves the folds lightly, or perforates them (folds perforate), and engraves the numbers, on A4 or A3; the O1 (o1) prints everything to cut out by hand. print colors prints each face in its colour, the model's or `color` shaded; print picture prints an OBJ's picture on its faces, on the C1 or the O1. Each piece is a group; the window shows each piece as it is laid and each way that the nesting tries. Returns the groups, the sheets it takes, and what to tell the user.",
+    input: {
+      shape: z
+        .enum(SHAPE_KINDS)
+        .optional()
+        .describe("A simple shape to unfold"),
+      width: mm("A box's width").positive().max(MAX_SHAPE).optional(),
+      depth: mm("A box's depth").positive().max(MAX_SHAPE).optional(),
+      height: mm("The height of a shape").positive().max(MAX_SHAPE).optional(),
+      diameter: mm(
+        "The diameter round the base of a prism, pyramid, cylinder or cone, or of a ball",
+      )
+        .positive()
+        .max(MAX_SHAPE)
+        .optional(),
+      top: mm("The diameter round the top of a cone, 0 for a point")
+        .nonnegative()
+        .max(MAX_SHAPE)
+        .optional(),
+      sides: z
+        .number()
+        .int()
+        .min(3)
+        .max(MAX_SIDES)
+        .optional()
+        .describe(
+          "How many sides a prism, pyramid, cylinder or cone has, or a ball round its middle",
+        ),
+      rings: z
+        .number()
+        .int()
+        .min(2)
+        .max(MAX_RINGS)
+        .optional()
+        .describe("How many rings a ball has from pole to pole"),
+      detail: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_DETAIL)
+        .optional()
+        .describe(
+          "How often an icosphere's triangles are split, 0 for 20 faces",
+        ),
+      file: z
+        .string()
+        .optional()
+        .describe(
+          "A file of STL or OBJ sent with a message of the chat, by its path",
+        ),
+      solidcraft: z
+        .boolean()
+        .optional()
+        .describe("Unfold the body that SolidCraft has open"),
+      body: z
+        .string()
+        .optional()
+        .describe("The body of SolidCraft by its name"),
+      design: z
+        .boolean()
+        .optional()
+        .describe("Unfold the drawing's own 3D view"),
+      part: z
+        .string()
+        .optional()
+        .describe("One part of the 3D view by its id or name"),
+      machine: z.enum(PAPER_MACHINES).optional().describe("c1 unless given"),
+      sheet: z
+        .enum(PAPER_SHEETS)
+        .optional()
+        .describe("The C1's mat, else A4, unless given"),
+      folds: z.enum(FOLD_LINES).optional().describe("score unless given"),
+      print: z.enum(PRINTS).optional().describe("none unless given"),
+      color: z
+        .string()
+        .regex(/^#[0-9a-fA-F]{6}$/)
+        .optional()
+        .describe("The colour of faces that the model gives none, as #rrggbb"),
+      tabs: z.boolean().optional().describe("Glue tabs, true unless given"),
+      numbers: z
+        .boolean()
+        .optional()
+        .describe("Numbers of the edges, true unless given"),
+      size: mm("The model's longest side")
+        .min(MIN_SIZE)
+        .max(MAX_SIZE)
+        .optional(),
+      fit: z.boolean().optional().describe("As large as the sheet takes it"),
+      faces: z
+        .number()
+        .int()
+        .min(MIN_FACES)
+        .max(MAX_FACES)
+        .optional()
+        .describe("The most triangles that a detailed model keeps"),
+      name: z.string().min(1).max(200).optional(),
+    },
+    readOnly: false,
+    run: async (workspace, input) => {
+      const {
+        shape,
+        file,
+        solidcraft,
+        body,
+        design,
+        part,
+        width,
+        depth,
+        height,
+        diameter,
+        top,
+        sides,
+        rings,
+        detail,
+        ...ask
+      } = input;
+      const numbers = {
+        width,
+        depth,
+        height,
+        diameter,
+        top,
+        sides,
+        rings,
+        detail,
+      };
+      const sources: PaperSource[] = [
+        ...(shape
+          ? [
+              {
+                kind: "shape" as const,
+                shape: {
+                  kind: shape,
+                  ...Object.fromEntries(
+                    Object.entries(numbers).filter(
+                      ([, value]) => value !== undefined,
+                    ),
+                  ),
+                },
+              },
+            ]
+          : []),
+        ...(file === undefined ? [] : [{ kind: "file" as const, file }]),
+        ...(solidcraft ? [{ kind: "solidcraft" as const, body }] : []),
+        ...(design ? [{ kind: "design" as const, part }] : []),
+      ];
+      if (sources.length !== 1) {
+        throw new DocumentError(
+          "Give one model to unfold: a shape, a file, solidcraft or design.",
+        );
+      }
+      const attachment = workspace.attachment;
+      const made = await makePaper(
+        {
+          history: workspace.history,
+          commit: (label, operations) => {
+            step(workspace, label, operations);
+          },
+          file: attachment && {
+            read: attachment,
+            beside: (of, name) => besideFile(attachment, of, name),
+          },
+          solidcraft: workspace.papercraft?.solidcraft,
+          model: () =>
+            solidModel(workspace.history.document, libraryOf(workspace)),
+          pixels: workspace.papercraft?.pixels,
+          work: workspace.work ?? inlineWork,
+          nesting: nestingOf(workspace),
+          show: (look) => workspace.progress?.(look),
+        },
+        { ...ask, source: sources[0] as PaperSource },
+      );
+      if (!made) {
+        throw new DocumentError(
+          "The drawing changed while the model unfolded, so nothing was added: ask again.",
+        );
+      }
+      return made;
     },
   }),
   tool({

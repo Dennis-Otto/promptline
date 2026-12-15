@@ -63,6 +63,18 @@ export type NestLook =
       readonly of: number;
     }
   /**
+   * The pieces of the paper of a model laid onto the drawing so far, of how many,
+   * before they are nested; `window` where the window's own sheet started it, which the
+   * chat then doesn't show.
+   */
+  | {
+      readonly kind: "unfolding";
+      readonly document: Document;
+      readonly laid: number;
+      readonly of: number;
+      readonly window?: boolean;
+    }
+  /**
    * A detail photo of the X1 as it grows, each photo where it lands: the photos taken,
    * of how many; `window` where the window's own sheet started it, which the chat then
    * doesn't show.

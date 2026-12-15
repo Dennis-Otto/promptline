@@ -13,11 +13,13 @@
  * isn't sure of what the tab holds, it builds all of it anew in a new tab, as the first
  * build does.
  */
+
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { worldBox } from "../../shared/document/assembly.ts";
 import { type Document, DocumentError } from "../../shared/document/model.ts";
 import type { Text } from "../../shared/i18n.ts";
+import type { Mesh } from "../../shared/papercraft/mesh.ts";
 import { apartMoves } from "../../shared/solid/apart.ts";
 import {
   buildParts,
@@ -53,6 +55,7 @@ import {
 import { type Look, type Pose, viewFrames } from "../../shared/solid/views.ts";
 import { type ReadBack, readBack } from "./back.ts";
 import type { Solidcraft, SolidcraftReply } from "./link.ts";
+import { bodyMesh } from "./mesh.ts";
 import {
   type CapturedView,
   captureView,
@@ -826,6 +829,8 @@ export interface SolidcraftHost {
     document: Document,
     project: Pick<BuildOptions, "file" | "library">,
   ): Promise<ReadBack>;
+  /** The model of a body of the design that SolidCraft has open, by its name; the only one where none is named. */
+  mesh?(body: string | undefined): Promise<Mesh>;
 }
 
 /** The last build of a design in a session, as SolidCraft as the app uses it keeps it. */
@@ -886,6 +891,7 @@ export function solidcraftHost(
   return {
     status: () => link.status(),
     build: (document, project) => inTurn(() => build(document, project)),
+    mesh: (body) => inTurn(() => bodyMesh(link, body)),
     view: async (document, project, ask) => {
       const codec = files.codec;
       if (!codec) {
