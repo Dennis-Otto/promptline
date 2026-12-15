@@ -851,7 +851,8 @@ async function steps(page, app) {
     Object.keys(globalThis.app.printer).sort().join(),
   );
   expect(
-    printerCalls === "board,cut,discover,forget,pair,scan,startScan,status",
+    printerCalls ===
+      "blanks,board,cut,discover,forget,jig,jigFill,pair,parts,scan,startScan,status",
     `The page reaches more of the O1 than its calls: ${printerCalls}`,
   );
   await page.click('#laser-sheet [data-laser="use:o1"]');
@@ -8744,7 +8745,8 @@ async function o1SeriesSteps(page, app) {
       },
       layer("series-cut", "Series cut", "cut"),
       layer("series-print", "Series print", "print-and-cut"),
-      square("series-logo", "Logo", 400, 200, 10),
+      // Within the O1's large board too, which the O1 chosen in its sheet makes of it.
+      square("series-logo", "Logo", 150, 200, 10),
     ]);
   });
   expect(!refused, `The parts of the O1's series were refused: ${refused}.`);
@@ -8813,21 +8815,21 @@ async function o1SeriesSteps(page, app) {
         path(
           "series-ell",
           "Ell",
-          "M0 0 L40 0 L40 12 L14 12 L14 34 L0 34 Z",
+          "M0 0 L80 0 L80 24 L28 24 L28 68 L0 68 Z",
           20,
           20,
         ),
-        path("series-flag", "Flag", "M0 0 L36 6 L30 22 L8 30 Z", 100, 20),
+        path("series-flag", "Flag", "M0 0 L72 12 L60 44 L16 60 Z", 120, 20),
         path(
           "series-boot",
           "Boot",
-          "M0 0 L18 0 L18 26 L44 26 L44 40 L0 40 Z",
-          180,
+          "M0 0 L36 0 L36 52 L88 52 L88 80 L0 80 Z",
+          220,
           20,
         ),
-        square("series-ell-print", "Ell print", 22, 22, 8),
-        square("series-flag-print", "Flag print", 110, 30, 6),
-        square("series-boot-print", "Boot print", 184, 50, 6),
+        square("series-ell-print", "Ell print", 24, 24, 8),
+        square("series-flag-print", "Flag print", 140, 40, 8),
+        square("series-boot-print", "Boot print", 228, 80, 8),
       ]);
     });
   const studio = mkdtempSync(path.join(tmpdir(), "promptline-o1-series-"));
@@ -9008,40 +9010,41 @@ async function o1SeriesSteps(page, app) {
     await call("undo");
 
     // 2. The prints onto the parts that the X1 cut: the ell turned by 33°, the flag
-    // turned over, the boot missing, and a disc of offcut beside them.
+    // turned over, the boot missing, and a disc of offcut beside them, each larger than
+    // a coin, below which the scan finds no material.
     await drawParts();
     await writeScan([
       {
         polygon: laidOut(
           [
             [0, 0],
-            [40, 0],
-            [40, 12],
-            [14, 12],
-            [14, 34],
-            [0, 34],
+            [80, 0],
+            [80, 24],
+            [28, 24],
+            [28, 68],
+            [0, 68],
           ],
           33,
           false,
-          15,
-          20,
+          12,
+          8,
         ),
       },
       {
         polygon: laidOut(
           [
             [0, 0],
-            [36, 6],
-            [30, 22],
-            [8, 30],
+            [72, 12],
+            [60, 44],
+            [16, 60],
           ],
           -70,
           true,
-          120,
-          30,
+          140,
+          20,
         ),
       },
-      { disc: [290, 60, 8] },
+      { disc: [290, 60, 16] },
     ]);
     // Without a scan under the drawing, the chat is told how to get one.
     const noScan = await refusal("print_onto_cut_parts");
@@ -9095,7 +9098,7 @@ async function o1SeriesSteps(page, app) {
             id: "series-tag",
             kind: "rect",
             name: "Tag",
-            transform: [1, 0, 0, 1, 300, 150],
+            transform: [1, 0, 0, 1, 240, 150],
             style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
             process: null,
             width: 30,
@@ -9180,6 +9183,11 @@ async function o1SeriesSteps(page, app) {
     // mm, its corners marked.
     await page.evaluate(() =>
       window.app.edit("Parts for one sheet", [
+        // The first plate on the X1 again, which the O1 chosen in its sheet changed.
+        {
+          type: "set-artboard",
+          artboard: { width: 615, height: 320, machine: "x1" },
+        },
         { type: "set-plates", plates: 2, machines: ["", "o1"] },
         ...Array.from({ length: 10 }, (_, at) => ({
           type: "add-object",

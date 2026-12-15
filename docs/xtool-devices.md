@@ -166,7 +166,7 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
 
 ### Series on the board
 
-*Experimental*: none of this has run on a real O1 yet. Check where the prints lie in xTool Studio before printing ([decision 0000](decisions/0000-series-on-the-o1s-board-are-placed-by-the-shapes-that-its-scan-finds.md)). Each action of the O1's sheet fetches the newest scan of the board, xTool Studio's or Promptline's own. It lays the scan under a plate made on that board, a new one where the drawing has none, and the artboard stays. The canvas outlines what the scan found and shows each print gliding onto its place, and the sheet steps aside meanwhile. It all is one step, which undo takes back. Nothing prints: *Open in xTool Studio* hands the plate over, and Studio prints.
+*Experimental*: none of this has run on a real O1 yet. Check where the prints lie in xTool Studio before printing ([decision 0000](decisions/0000-series-on-the-o1s-board-are-placed-by-the-shapes-that-its-scan-finds.md)). Each action of the O1's sheet fetches the newest scan of the board, xTool Studio's or Promptline's own. It lays the scan under a plate made on that board, a new one where the drawing has none, and the artboard stays. The canvas outlines what the scan found and shows each print gliding onto its place, and the sheet steps aside meanwhile. It all is one step, which undo takes back. Nothing prints: *Open in xTool Studio* hands the plate over, and Studio prints. The scan finds nothing smaller than a coin: a blank or a part needs about 26 mm across, and a thin one more.
 
 - **Place on blanks.** Lay blanks such as keychains, coasters or tags loose on the board, apart from each other, and scan it.
   - The selected design, else what the plate shown draws, goes onto each blank: in its middle, turned as the blank lies, smaller where it doesn't fit, never larger.
@@ -186,7 +186,7 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
   - Save the jig as a template to use it again: it stays a jig.
   - `make_jig` does the same in the chat, with the number of pockets, the room, the board and the stop.
 - **Print into the jig.** Lay the blanks into the jig and the jig onto the board. The selected design goes into every pocket, for one print job. The jig lies where the scan finds it, else against its corner stop. `fill_jig` does the same in the chat.
-- **One sheet for print and cut.** *Sheet for O1 + X1 (330 × 320 mm)* beside *Turn parts* in the inspector, or `nest_objects` with `sheet` in the chat, nests within the sheet that both machines take. Each plate is used from its top left corner, and its corners are marked. The same layout then prints on the O1 and cuts on the X1, or on the C1 with its 304.8 mm mat, laid into the corner that each counts from.
+- **One sheet for print and cut.** *Nest on One Sheet: O1 + X1 (330 × 320 mm)* under *More › Arrange* in the inspector, there where the drawing has a plate on the O1's board, or `nest_objects` with `sheet` in the chat, nests within the sheet that both machines take. Each plate is used from its top left corner, and its corners are marked. The same layout then prints on the O1 and cuts on the X1, or on the C1 with its 304.8 mm mat, laid into the corner that each counts from.
 
 ### Round a cup
 
