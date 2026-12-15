@@ -1,3 +1,0 @@
-### Features
-
-- **Engrave a plate on both sides as two jobs.** **Engrave Both Sides** in the inspector of a plate, or the chat's `set_plate_back`, puts a plate for the back right after it. The back's plate shows the front's parts turned over in blue, with the blank and the line it turns about, so the back's engravings land on the right spot. The front's job cuts the blank out of the sheet last (*Jig*) or scores four corners round it (*Frame*); the back's job engraves the back and then cuts the parts, turned over too. Choose *Turn Sideways* or *Turn Upside Down*. The files for xTool Studio come in order as *front* and *back*, the check warns of an engraving off the blank, and an assembly guide starts with a step that turns the blank over, with its picture.

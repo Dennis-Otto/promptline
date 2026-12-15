@@ -9,27 +9,140 @@ requests when there is none.
 
 ## [1.30.0](https://github.com/Dennis-Otto/promptline/compare/v1.29.0...v1.30.0) (2026-12-15)
 
-
 ### Features
 
-* bundle 5, the leftovers of today's bundles ([#488](https://github.com/Dennis-Otto/promptline/issues/488)) ([e27a1aa](https://github.com/Dennis-Otto/promptline/commit/e27a1aaff4d5d171276f0ab516302565397a3c76))
-* close the gaps of the chat agent, keep groups in booleans and deletes, and steady the flaky tests ([#478](https://github.com/Dennis-Otto/promptline/issues/478)) ([c8eb97c](https://github.com/Dennis-Otto/promptline/commit/c8eb97c10b0128db445750a40cb6a10389f06b33))
-* cut around print on the X1's photo and the O1's scan, build SolidCraft again only where it changed, fewer false findings, thin webs ([#483](https://github.com/Dennis-Otto/promptline/issues/483)) ([e6a5525](https://github.com/Dennis-Otto/promptline/commit/e6a5525930f3ac5e3361616ee4fb292391bac29d))
-* hinge and lock generators, stretched stakes, scaling that keeps slots, and assembly in 3D ([#481](https://github.com/Dennis-Otto/promptline/issues/481)) ([ffac5e5](https://github.com/Dennis-Otto/promptline/commit/ffac5e547ccbc889b1a7dab868b6a2f2c0da0917))
-* plates engraved on both sides as two jobs, each plate on a machine of its own, and the laser modules that suit a material ([#476](https://github.com/Dennis-Otto/promptline/issues/476)) ([8c315c9](https://github.com/Dennis-Otto/promptline/commit/8c315c9e1cf3f0c948ee438294d38f6ce3ebebc3))
-* start a scan of the O1 and the C1 from Promptline ([#496](https://github.com/Dennis-Otto/promptline/issues/496)) ([1c5478e](https://github.com/Dennis-Otto/promptline/commit/1c5478e561fe9bde5426528a5cb89347e2349644))
+- **Contours that cut the inside too.** A contour or a sticker cut around a picture can now cut out its holes as well,
+  such as the inside of an "a": tick *Inside too* beside the contour, or ask the chat, which does it in one step
+  instead of several. Specks smaller than 1 mm², which the smoothed edge of a picture can leave, are left out of every
+  contour of a picture, so that the laser cuts no dots.
+- **The chat agent places an icon on a plate.** The position of an icon now counts from the
+  corner of the plate shown, or of a plate the agent names by its number or name, as for the other
+  shapes. Before, an icon asked for "10 mm from the corner of plate 2" landed on the first plate.
+- **The chat agent puts a text into free space.** Asked for a text "centred in the free space of
+  the lid" or "top left with a margin of 5 mm", the agent names the part, a closed shape or a plate,
+  and the text goes into the free space there: clear of the edge, of holes and of what lies there.
+  Where it doesn't fit, the agent learns how large the free space is and can make the text smaller.
+  Before, it had to work out the coordinates itself.
+- **Components of xTool Studio come in.** A component in a project of xTool Studio or xTool Creative Space, such as a puzzle that it made, opens in Promptline as a group of its parts, each where the component puts it and with the component's settings. What still stays out, such as a model of a canvas in 3D or a component whose file holds no parts, the note after the import names.
+- **Assemble in 3D by itself.** *Assemble in 3D* puts the parts together by their joints in one step: the panels of a box, its hinge, latch or lock on it, and plates by their slots and tabs. The 3D view opens and you watch the parts come together; the chat does it in one call and can build it in SolidCraft too.
+- **Which laser modules suit a material.** The menu of the modules in the layers panel marks a module that xTool Studio recommends nothing for on the drawing's material, such as the fiber or the MOPA on plywood, or the diode on acrylic, as the X1's own extension of xTool Studio says. `set_laser_modules` names those layers as `unsuited`, so the agent tells you. Promptline adds no values that no source gives: none are published for the diode, the fiber or the MOPA on poplar 4 or 6 mm, birch plywood 6 mm, slate or anodised aluminium, and a material test finds them.
+- **The X1 and the O1 in one project.** Each plate can be made on a machine of its own: the X1, the C1, or the O1 on its large or small board. Show a plate and choose its machine in the inspector, or in the sheet *xTool devices*, or ask the chat (`set_plate_machine`). The plate takes the working area of its machine, and its check, processes, nesting and file for xTool Studio go by it, so a box of wood on the X1 and its printed lid on the O1 check cleanly in one project. The bar of the plates names each plate's machine where they differ. Projects of before keep one machine for every plate.
+- **Engrave a plate on both sides as two jobs.** **Engrave Both Sides** in the inspector of a plate, or the chat's `set_plate_back`, puts a plate for the back right after it. The back's plate shows the front's parts turned over in blue, with the blank and the line it turns about, so the back's engravings land on the right spot. The front's job cuts the blank out of the sheet last (*Jig*) or scores four corners round it (*Frame*); the back's job engraves the back and then cuts the parts, turned over too. Choose *Turn Sideways* or *Turn Upside Down*. The files for xTool Studio come in order as *front* and *back*, the check warns of an engraving off the blank, and an assembly guide starts with a step that turns the blank over, with its picture.
+- **Cut around print on the X1's photo and the O1's scan.** Material printed before, such as on the O1, gets a cut line around each printed shape where it lies: *Cut around print* in the sheet of the X1 works on the photo of the bed or the detail photo under the drawing, and the one in the sheet of the O1 fetches the last scan of its board from xTool Studio and cuts in the same step. The photo lies in mm on the bed by the calibration of the camera, so the lines lie on the print; a hole that shows the honeycomb, or a white magnet, is no print. The chat's `cut_scan` takes `from`: `c1`, `o1` or `photo`, and picks the X1's photo or the O1's scan by itself where the drawing has one.
+- **A finding left as it is stays so where the part is drawn anew.** *Leave as it is* in the check and `acknowledge_findings` keep the place of each finding as well as its key: a finding of the same kind found again within 2 mm stands too, though its parts are new, as when the agent or a tool draws a part again where it was. Moved farther, it shows again; *Show again* takes the places away with the keys.
+- **Hinges, latches and number locks.** *Hinge, Latch or Lock…* of the + makes a pin hinge for a lid, a sliding latch or a number lock with your code, as parts to cut from your material, with the play that lets them move. Promptline refuses numbers that leave a web too thin or a fit too tight, in the sheet and in the chat alike. A box can now have a lid on a hinge, and *Living Hinge for a Bend…* cuts a living hinge across a part by the radius and angle of its bend.
+- **Scale a kit, keep its slots.** *Scale Keeping the Slots…* of the context menu scales plates such as a plane while their slots stay as wide as your material is thick, so the smaller plane still takes the same plywood.
+- **Start a scan of the C1's mat from Promptline.** *Start scan* in the sheet of the C1 pulls the loaded mat through the scanner, as xTool Studio's scan button does. Promptline then lays the new scan under the drawing with the material found. A window of Promptline asks first. Nothing is cut.
+- **The chat starts scans too.** `fetch_o1_scan` and `fetch_c1_scan` take `start`, which scans anew the way *Start scan* in the window does. The window of Promptline asks first, and the canvas shows the steps. The agent scans only when you ask for a new scan; otherwise it fetches the last one.
+- **Start a scan of the O1's board from Promptline.** *Start scan* in the sheet of the O1 scans the board that lies in it, as xTool Studio does. The O1 goes home, measures how high the board stands and runs its scanner over the board. Promptline stitches the strips by the O1's calibration, and the scan lies under the drawing with the material found, the artboard that board. A window of Promptline asks first and names the board. Nothing prints. *Fetch last scan* takes the newest scan, Promptline's or xTool Studio's.
+- **Live steps and clear refusals for scans.** While the O1 or the C1 scans, a bar above the canvas and the sheet show each step: home, the height, the scan, fetching and joining the strips, with how many are done. Promptline checks the device before the window asks and says what stops the scan, in German and English. It refuses an open lid, a board for textiles, a busy device, no mat loaded, a measurement that failed and a scan that never came.
+- **Shorter or longer stakes.** *Stretch…* of the context menu makes a path longer or shorter at a cut, such as the stakes of a cake topper, also of one that you imported. The chat does the same with `stretch_path`.
+- **The check finds webs too thin and holes that don't fit their pins.** A web of material between two cuts of a part that is too narrow to hold, as a hole too near the edge or two holes too near each other, is now a warning with its place, before it breaks or burns through: the least web is 80 % of the thickness of the material, at least 1.5 mm, and the kerf besides, so 2.55 mm for 3 mm plywood. Once the parts stand in 3D, the check also names a hole smaller than the axle or pin through it, which doesn't go in, and one that it fills only in part, such as a square axle in a round hole, which turns loose. The agent hears of both after its turn, and *Build in SolidCraft (3D)* names the pins too.
 
+### Added
+
+- **White print and burns, for Cut around print on the X1.** The photo can't tell white print
+  from a white magnet, nor black print from the burn of an earlier job. Two boxes under the button
+  say which: *White print too* cuts around print lighter than the material as well (take the
+  magnets off first), and *Leave burns* leaves black and brown marks uncut, black print with them.
+  The chat's `cut_scan` takes the same as `light` and `burns`.
 
 ### Bug fixes
 
-* a slider of the adjustments keeps the value let go of last ([#475](https://github.com/Dennis-Otto/promptline/issues/475)) ([77ad2f7](https://github.com/Dennis-Otto/promptline/commit/77ad2f781d878220a7a3c464ecc2d8fe8b4819f6))
-* open each changed state in a new tab of xTool Studio ([#492](https://github.com/Dennis-Otto/promptline/issues/492)) ([950869b](https://github.com/Dennis-Otto/promptline/commit/950869b43e6367515dae6b9eabfbfe7ba2585ef7))
-* **x1:** the detail photo looks like one photo, matched where its photos overlap ([#495](https://github.com/Dennis-Otto/promptline/issues/495)) ([ef39a99](https://github.com/Dennis-Otto/promptline/commit/ef39a995b5821fafff3d06d0499fc638d2625c04))
+- **Apart, every part moves.** The view apart, in `show_3d` and in Promptline's own 3D view, takes every part off the way that its joints let it go: the walls of a box outward, its lid up, its bottom down, a divider up once the walls are off, the wing of a plane sideways out of its slot. A part in the middle of the model, such as the body of a plane, stayed where it was.
+- **A detail photo lies where the engraving under it lies.** The close camera's photos landed tens of millimetres off, so a design laid over an engraving on a detail photo missed it. The photo is now turned before it is made straight, as the camera's sensor lies on its side; made straight at the top of the material, at the height that the red dot measured or for its thickness, instead of the plane where the camera was calibrated; and placed in its frame of 130 × 150 mm beside the head, as xTool Studio places its close-up photos.
+- **Prints are no 3D parts, and the O1 cuts nothing.** A layer of print and cut no longer makes parts of the 3D model: a print on a part is a mark of its face, and a print of its own a sticker. On the O1, which only prints, the check no longer names its lines as open cuts, crossings or details too fine to cut.
+- **The detail photo of the X1 looks like one photo.** Its photos of the close camera no longer
+  show twice where they overlap: their light blends across the whole overlap, and their fine
+  detail meets in a sharp seam in its middle. Once all photos are taken, Promptline matches them
+  where they overlap and corrects how high the material lies and where the head stopped, so the
+  seams meet within some 0.2 mm, even where the material lies a few mm higher than said. The head
+  rests 1.5 s before each photo, as in xTool Studio. While it runs, the canvas shows each photo
+  where it lands, and the bar above it, or Escape, cancels it.
+- **Print and knots on the material no longer count as off it.** A mark of colour on a piece that the photo of the bed found, such as print or a knot of the wood, used to be a hole in the material, so that parts over it were "outside the material". Such marks now belong to the piece, as its grain does; a hole that shows the honeycomb, a burn and a holder stay outside it.
+- **A slider of the adjustments of an engraved picture keeps the value that you let go of last:** where you let go of it twice in a row, the second value could get lost while the picture of the first was still on its way, and the picture stayed at the first.
 
+### Fixed
+
+- **Assembly guides and the chat agent's pictures survive a restart.** They now live in
+  Promptline's own data folder instead of a temporary folder that the system empties, so a chat
+  opened again still offers its guides to download, edit and show on the phone. Guides of earlier
+  versions move there when their chat opens, and their old paths keep working.
+- **The chat agent waits for your choice of a picture.** Of the drafts in a slideshow, the agent
+  now places only the one you took with *Use This One*, or one that you named in the chat, such as
+  "take the second one". Before, it sometimes placed a draft of its own choosing.
+- **Combined shapes stay in their group.** Union, subtract, intersect and exclude, in the window
+  and from the chat, keep the name and the group of the bottom shape, so a combined piece of an
+  imported design stays part of it. A group that only the other shapes were in goes with them.
+- **Deleting all of a group removes the group.** Deleting the last objects of a group in the window
+  now removes the group as well, as the chat agent's delete does, so an import afterwards gets its
+  own name instead of "… 2". Undo brings the group back.
+- **The live video button no longer shows without an X1.** The button for the live video in the
+  status bar showed even where no X1 was paired; the status bar now keeps every button it hides
+  hidden, the photo and material detection toggles too.
+- **WebP pictures work like PNG and JPEG.** A WebP sent in the chat, loaded from a link, made by the
+  picture model, imported or dropped onto the window now comes in as the PNG or the JPEG that the
+  window makes of it, so the chat agent can show, place and trace it. Before, the chat accepted a
+  WebP but the agent couldn't show or place it, and *Import* didn't offer it. The example photos of
+  a material take a WebP too.
+- **The chat agent waits for your choice everywhere it uses a new picture.** Laying a picture on a
+  part, a guide's cover and step pictures, and the style of the project now take only the draft
+  that you took with *Use This One*, or one that you named in the chat, just as placing a picture
+  on the drawing already did. A guide names every picture that still waits for your choice at
+  once.
+- **Exports, 3D views and new pictures survive a restart.** The files that the chat agent exports
+  for you, its views of the 3D model and the new pictures of the picture model now live in
+  Promptline's own data folder instead of a temporary folder that the system empties. A chat
+  opened again still offers its exports to download, still lets you choose of its slideshows, and
+  the agent still finds its views. Files of earlier versions are copied there when they are read.
+- **Cut around print finds print at the edge of the material.** On a photo of the X1, print
+  that reached the edge of the board was taken for a clamp and left uncut. It is cut around now;
+  a clamp that reaches over the edge, and a holder lighter than the material, still are not.
+- **A height measured with *Photo with Height* in the window holds for the chat too.** The window
+  now keeps what the height was measured on, as `capture_bed` does, so the chat agent's next photo
+  of the same material on the same bed lies at that height without moving the head again.
+- **Open in xTool Studio shows the new state every time.** xTool Studio only brings a tab to the
+  front when it gets a file that it has open already, so opening a changed design again showed the
+  old state until you closed its tab yourself. Now each changed state opens from a file of its own,
+  *Name (2)*, *Name (3)* and so on, in a new tab of xTool Studio, for the button, the menu, the
+  sheet of the laser and the chat agent alike, on the X1, the O1 and the C1, both sides of a plate
+  included. Promptline says so once, in the chat or in the agent's answer, and you may close the old
+  tab. The same design opened again still opens its file and its tab, and the files of earlier
+  states stay as they are.
 
 ### Performance
 
-* bundle 3, speed and small bugs ([#484](https://github.com/Dennis-Otto/promptline/issues/484)) ([f635f2b](https://github.com/Dennis-Otto/promptline/commit/f635f2b82375f79e0774cd60b975184ae308cf79))
+- **Toggling the bed photo from the chat answers in a few lines.** When the chat agent shows,
+  hides or keeps the photo of the bed, it now gets a short answer with how much material and how
+  many holders were found, instead of 55 kB of outlines that it didn't need. It reads the outlines
+  when it needs them.
+- **Font previews stay drawn.** When the fonts of the computer arrive and fill the font menu again, the previews it
+  already drew stay, instead of each being read and drawn once more, so the menu of the cake topper and of a text shows
+  them sooner.
+- **The fonts of the computer at once.** The list of fonts, in the window and for the chat, no longer reads every font
+  file at each start: Promptline keeps their names between starts and reads only the fonts that were added or changed,
+  so the list comes in a few hundredths of a second instead of seconds, and a font installed meanwhile shows up too.
+- **The chat agent reads the drawing in smaller pieces.** Reading the document answers with at
+  most about 20,000 characters, where it could take 59,000: every property of every object now
+  comes a page at a time, a page stops before it grows too long, and long path data comes only
+  when asked for. The agent still reaches every object and property, and its context lasts longer.
+- **A second photo of the bed keeps its height.** `capture_bed` asks for no confirmation and moves no head when the height that the red dot measured still holds: the same material, and the same pieces in the same places on the photo, each within 2 mm. It says so, with the height, and says why when it measures again. `measure: true` measures all the same. A photo took 147 s with the measurement; a second one now takes as long as a plain photo.
+- **Combining many detailed shapes in the background.** Uniting or subtracting many detailed shapes, such as the outline of a plane, no longer freezes the window or runs into the 60 s limit: workers do it, the bar above the canvas and the agent's row in the chat say how many pairs are done, and the canvas shows the shapes combined so far. The result is the same as before, as one step that undo takes back. 32 detailed stars took 32 s with the window frozen all along; now 28 s, while the window keeps drawing; 64 stars, which ran out of time, take 53 s.
+- **Previews with the bed photo send only what they show.** `render_preview` sends the window only the part of the bed photo that the preview shows, at the density that it needs, instead of the whole photo on every call, and none where the preview doesn't show the photo: 5 to 165 KB instead of 1.5 to 2.5 MB. Where the window decoded the photo again for each preview, a preview takes 280 to 350 ms instead of 480 to 680 ms.
+- **3D views of SolidCraft in a tenth of the steps.** `show_3d` shows and hides the parts and their engravings in one step each instead of one by one, measures the model and fits the camera once for all views of a build, and makes its picture while the next view takes its own. A step of a guide of a model of 30 parts takes some 25 steps of SolidCraft instead of some 290; the parts one after another, 100 instead of 1775. What the views show stays the same.
+- **Building in SolidCraft again is quick.** When the chat or *Build in SolidCraft (3D)* builds a design again, SolidCraft builds only the parts that changed since the last build, in the same tab, and keeps the others as they were built; the joints and the check of the whole model come again. The chat and the window say how many parts were built anew and how many kept, such as *Rebuilt 1 part, kept 3 as built*. Where SolidCraft no longer has the last build open as it was built, as when you changed it there, everything is built anew in a new tab, as before.
+- **Selecting a very large path is instant again.** The inspector counts how many more of a
+  selected part fit in the background now. A path of thousands of traced shapes, as Combine makes
+  of a traced picture, stood the window still for 1.6 to 4 s when selected; now for at most
+  0.2 s, while the count grows beside it.
+- **A very large picture no longer freezes the window.** A picture of 300 × 300 mm at 500 PPI,
+  5906 × 5906 pixels, is now decoded in the background: its box shows faintly for the moment that
+  it takes, and the window keeps answering. It stood still for 0.35 to 0.63 s; now the longest
+  pause is 0.06 to 0.24 s, and zooming in close the first time takes another 0.1 to 0.2 s.
+- **Drawings with many pictures draw and preview quickly.** The window kept at most 16 pictures
+  decoded, so a drawing with more decoded every picture again for each drawing and each preview of
+  the chat. It now keeps as many as fit into 768 MB: a preview of 24 pictures took 355 ms each
+  time, now 60 to 100 ms.
 
 ## [1.29.0](https://github.com/Dennis-Otto/promptline/compare/v1.28.0...v1.29.0) (2026-12-14)
 
