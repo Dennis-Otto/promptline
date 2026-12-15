@@ -32,6 +32,9 @@ const REVIEWED: readonly FindingKind[] = [
   "pin-loose",
   "tiny",
   "off-blank",
+  "print-height",
+  "print-limit",
+  "too-thick",
 ];
 
 /** The most places of a kind that the message names; the rest it counts. */
@@ -102,6 +105,12 @@ const MEANING: Record<string, (problem: Finding) => string> = {
     "is a part smaller than 0.5 mm, which the laser doesn't cut cleanly",
   "off-blank": () =>
     "lies off the blank of a plate of two sides, so that it lands beside the part once the blank is turned over",
+  "print-height": (problem) =>
+    `are cut by the ${problem.machine} after a print of the O1 higher than ${problem.size} mm, which xTool Studio warns of, as the laser head may touch it`,
+  "print-limit": (problem) =>
+    `are cut by the ${problem.machine} after a print of the O1 higher than ${problem.size} mm, which xTool Studio refuses`,
+  "too-thick": (problem) =>
+    `are made by the ${problem.machine} of material thicker than the ${problem.size} mm that it takes`,
 };
 
 /** The message that gives the agent the problems of its turn back. */

@@ -7,6 +7,7 @@
 
 import { CHAT_AGENTS, type ChatAgent } from "./chat-log.ts";
 import type { BedView } from "./document/bed.ts";
+import { type Offsets, offsetsOf } from "./document/device-offset.ts";
 import {
   allMachines,
   MACHINES,
@@ -87,6 +88,16 @@ export interface Settings {
   readonly setupCost: number;
   readonly materialPrice: number;
   readonly margin: number;
+  /**
+   * What a bottle of each ink of the O1 costs in €, as xTool Studio asks it: colour of
+   * 125 ml, rigid and flexible white of 290 ml, varnish of 125 ml.
+   */
+  readonly colorInkPrice: number;
+  readonly whiteInkPrice: number;
+  readonly flexibleWhiteInkPrice: number;
+  readonly varnishInkPrice: number;
+  /** The offsets between devices, measured once, by their pair, such as o1>x1, in mm. */
+  readonly deviceOffsets: Offsets;
   /** The machines of the user's own, beside those of xTool, with their working areas. */
   readonly machines: readonly Machine[];
   /** The machine whose working area a new document starts with, by its id: x1, c1 or one of the user's own. */
@@ -126,6 +137,12 @@ export const DEFAULT_SETTINGS: Settings = {
   setupCost: 5,
   materialPrice: 25,
   margin: 30,
+  // What xTool Studio starts the prices of the inks with, in € (DT002_PRICE_PARAMS_V3).
+  colorInkPrice: 20.99,
+  whiteInkPrice: 35.99,
+  flexibleWhiteInkPrice: 35.99,
+  varnishInkPrice: 23.99,
+  deviceOffsets: {},
   machines: [],
   startMachine: "x1",
   welcomed: false,
@@ -180,8 +197,14 @@ export const CHAT_SETTINGS: readonly (keyof Settings)[] = [
   "chatEffort",
 ];
 
-/** The settings that the inspector keeps with the artboard, which the sheet of the settings leaves out too. */
-export const INSPECTOR_SETTINGS: readonly (keyof Settings)[] = ["machines"];
+/**
+ * The settings that the inspector keeps with the artboard, and the sheet of the offset
+ * between devices, which the sheet of the settings leaves out too.
+ */
+export const INSPECTOR_SETTINGS: readonly (keyof Settings)[] = [
+  "machines",
+  "deviceOffsets",
+];
 
 /** The machine that a new document starts with: the one of the settings, or the X1 where it is gone. */
 export function startMachineOf(settings: Settings): Machine {
@@ -299,6 +322,11 @@ const CHECKS: {
   setupCost: (value) => amount(value, 10_000),
   materialPrice: (value) => amount(value, 10_000),
   margin: (value) => amount(value, 1000),
+  colorInkPrice: (value) => amount(value, 10_000),
+  whiteInkPrice: (value) => amount(value, 10_000),
+  flexibleWhiteInkPrice: (value) => amount(value, 10_000),
+  varnishInkPrice: (value) => amount(value, 10_000),
+  deviceOffsets: offsetsOf,
   machines: ownMachines,
   startMachine: (value) =>
     machineIdProblem(value) === null ? (value as string) : null,

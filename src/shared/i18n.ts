@@ -246,6 +246,10 @@ const EN = {
   "chat.tool.add_sticker_sheet": "Fill a sticker sheet",
   "chat.tool.add_peel_tabs": "Add peel tabs",
   "chat.tool.estimate_price": "Estimate the price",
+  "chat.tool.list_steps": "List the steps of the devices",
+  "chat.tool.set_step": "Set a step",
+  "chat.tool.open_step_in_xtool": "Open a step in xTool Studio",
+  "chat.tool.measure_device_offset": "Measure the offset between devices",
   "chat.tool.add_part": "Add a part",
   "chat.tool.add_puzzle": "Add a jigsaw puzzle",
   "chat.tool.add_dimensions": "Add dimensions",
@@ -2614,6 +2618,103 @@ const EN = {
   "price.setup": "Setup",
   "price.each": "Per piece",
   "price.total": "Total",
+  // A project made on several devices: its steps, the offset between them, their
+  // checks and their price (docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md).
+  "price.device": "{device} time ({time})",
+  "price.ink": "Ink of the O1",
+  "order.timeDevices": "Time",
+  "steps.title": "Steps",
+  "steps.print": "{device} prints",
+  "steps.cut": "{device} cuts",
+  "steps.engrave": "{device} engraves",
+  "steps.score": "{device} scores",
+  "steps.noDevice": "no device",
+  "steps.pass": "pass {at}",
+  "steps.plate": "plate {at}",
+  "steps.open": "Open in xTool Studio: only the job of the {device}",
+  "steps.done": "Done",
+  "steps.doneHint": "Tick it once the {device} made it",
+  "steps.state.open": "open",
+  "steps.state.opened": "opened in xTool",
+  "steps.state.done": "done",
+  "steps.next": "Next: {device}",
+  "steps.allDone": "All steps done",
+  "steps.cutter": "The device that cuts the print",
+  "steps.mat": "The mat of the C1",
+  "steps.mat.adhesive-12": "adhesive mat 12″",
+  "steps.mat.electrostatic": "electrostatic mat",
+  "steps.offset": "Offset {pair}: X {x}, Y {y} mm",
+  "steps.measure": "Measure the offset {pair}",
+  "steps.waitConfirm":
+    "Step {before} isn't done yet: its material goes through the {device} first. Open step {at} anyway?",
+  "steps.anyway": "Open Anyway",
+  "steps.waitDetail":
+    "Opened first, its job lands on material that the step before hasn't made yet.",
+  "steps.cancel": "Cancel",
+  "steps.opened": "Step {at} is open in xTool Studio: {tab}.",
+  "offset.menu": "Measure the Offset between Devices…",
+  "words.device-offset":
+    "offset, calibrate, align, print and cut, O1, X1, C1, steps",
+  "offset.title": "Offset between Devices",
+  "offset.pair": "Devices",
+  "offset.value": "X {x} mm, Y {y} mm",
+  "offset.kept":
+    "Kept: {value}. The jobs of the {device} after a print move by it.",
+  "offset.none":
+    "Not measured yet: the jobs after a print stay where the drawing has them.",
+  "offset.step1":
+    "The O1 prints two scales of numbered line groups and three crosses on paper or card, on its large board.",
+  "offset.openPrint": "Open the Print in xTool Studio",
+  "offset.step2.x1":
+    "Lay the print into the X1 as you will lay your prints. The X1 scores a line beside each printed one and a cross on each printed cross.",
+  "offset.step2.c1":
+    "Lay the print on the mat of the C1 as you will lay your prints. The C1 cuts a line into the top layer beside each printed one and a cross on each printed cross.",
+  "offset.openCut": "Open the Lines of the {device} in xTool Studio",
+  "offset.step3":
+    "Enter the number of the line group with the greatest overlap, in X and in Y.",
+  "offset.x": "Group in X",
+  "offset.y": "Group in Y",
+  "offset.range": "Enter an integer between 1 and {max}.",
+  "offset.keep": "Keep",
+  "offset.forget": "Forget",
+  "offset.close": "Close",
+  "offset.keptNow": "Kept: {value}.",
+  "offset.again": "A second test starts from it and makes it finer.",
+  "offset.edge":
+    "A group at the end matched: the offset may be larger still. Make the test again; it starts from the offset kept.",
+  "offset.forgotten": "The offset is forgotten.",
+  "offset.opened": "Opened in xTool Studio: {name}.",
+  "offset.notOpened": "The test didn't open in xTool Studio: {reason}",
+  "offset.printFile": "Offset test {pair} – print",
+  "offset.cutFile": "Offset test {pair} – lines",
+  "laser.deviceOffset": "Offset to the X1 or C1",
+  "laser.tipDeviceOffset":
+    "Measure once where the X1 or the C1 cuts a print of the O1",
+  "laser.deviceOffsetHint":
+    "The O1 prints a test of two scales, the X1 or the C1 makes its lines beside them, and you enter the line groups that overlap best. Promptline keeps the offset and moves the jobs after a print by it. The tests open in xTool Studio; Promptline starts no job.",
+  "settings.colorInkPrice": "A bottle of colour ink",
+  "settings.colorInkPrice.hint":
+    "Of 125 ml, as xTool Studio counts the ink of the O1.",
+  "settings.whiteInkPrice": "A bottle of rigid white ink",
+  "settings.whiteInkPrice.hint":
+    "Of 290 ml, as xTool Studio counts the ink of the O1.",
+  "settings.flexibleWhiteInkPrice": "A bottle of flexible white ink",
+  "settings.varnishInkPrice": "A bottle of varnish",
+  "takes.colorInkPrice": "Takes an amount from 0 to 10000 €.",
+  "takes.whiteInkPrice": "Takes an amount from 0 to 10000 €.",
+  "takes.flexibleWhiteInkPrice": "Takes an amount from 0 to 10000 €.",
+  "takes.varnishInkPrice": "Takes an amount from 0 to 10000 €.",
+  "takes.deviceOffsets":
+    "Takes offsets of at most 20 mm, by their pair of devices.",
+  "settings.deviceOffsets": "Offsets between devices",
+  "check.print-height":
+    "{count} step(s) of the {machine} cut a print of the O1 higher than {size} mm: xTool Studio warns, as the laser head may touch it.",
+  "check.print-limit":
+    "{count} step(s) of the {machine} cut a print of the O1 higher than {size} mm, which xTool Studio refuses: print fewer layers.",
+  "check.too-thick":
+    "{count} step(s) of the {machine} take material thicker than the {size} mm it takes.",
+  "check.step-order":
+    "{count} step(s) were opened or done before the step that their material goes through first.",
   "takes.sidebarWidth":
     "Takes 260 to 1600 pixels; drag the left edge of the sidebar.",
   "takes.claudeCommand": "Takes a command without quotes, such as claude.",
@@ -3283,6 +3384,10 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.add_sticker_sheet": "Stickerbogen füllen",
   "chat.tool.add_peel_tabs": "Abziehlaschen hinzufügen",
   "chat.tool.estimate_price": "Preis berechnen",
+  "chat.tool.list_steps": "Schritte der Geräte auflisten",
+  "chat.tool.set_step": "Schritt setzen",
+  "chat.tool.open_step_in_xtool": "Schritt in xTool Studio öffnen",
+  "chat.tool.measure_device_offset": "Versatz zwischen Geräten messen",
   "chat.tool.add_part": "Teil hinzufügen",
   "chat.tool.add_puzzle": "Puzzle hinzufügen",
   "chat.tool.add_dimensions": "Bemaßen",
@@ -5683,6 +5788,103 @@ const DE: Record<MessageKey, string> = {
   "price.setup": "Einrichtung",
   "price.each": "Je Stück",
   "price.total": "Gesamt",
+  // A project made on several devices: its steps, the offset between them, their
+  // checks and their price (docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md).
+  "price.device": "Zeit {device} ({time})",
+  "price.ink": "Tinte des O1",
+  "order.timeDevices": "Zeit",
+  "steps.title": "Schritte",
+  "steps.print": "{device} drucken",
+  "steps.cut": "{device} schneiden",
+  "steps.engrave": "{device} gravieren",
+  "steps.score": "{device} ritzen",
+  "steps.noDevice": "kein Gerät",
+  "steps.pass": "Durchgang {at}",
+  "steps.plate": "Platte {at}",
+  "steps.open": "In xTool Studio öffnen: nur der Job des {device}",
+  "steps.done": "Erledigt",
+  "steps.doneHint": "Abhaken, sobald der {device} ihn gemacht hat",
+  "steps.state.open": "offen",
+  "steps.state.opened": "in xTool geöffnet",
+  "steps.state.done": "erledigt",
+  "steps.next": "Als Nächstes: {device}",
+  "steps.allDone": "Alle Schritte erledigt",
+  "steps.cutter": "Das Gerät, das den Druck schneidet",
+  "steps.mat": "Die Matte des C1",
+  "steps.mat.adhesive-12": "Klebematte 12″",
+  "steps.mat.electrostatic": "elektrostatische Matte",
+  "steps.offset": "Versatz {pair}: X {x}, Y {y} mm",
+  "steps.measure": "Versatz {pair} messen",
+  "steps.waitConfirm":
+    "Schritt {before} ist noch nicht erledigt: Sein Material geht zuerst durch den {device}. Schritt {at} trotzdem öffnen?",
+  "steps.anyway": "Trotzdem öffnen",
+  "steps.waitDetail":
+    "Zuerst geöffnet, landet sein Job auf Material, das der Schritt davor noch nicht gemacht hat.",
+  "steps.cancel": "Abbrechen",
+  "steps.opened": "Schritt {at} ist in xTool Studio geöffnet: {tab}.",
+  "offset.menu": "Versatz zwischen Geräten messen …",
+  "words.device-offset":
+    "Versatz, kalibrieren, ausrichten, drucken und schneiden, O1, X1, C1, Schritte",
+  "offset.title": "Versatz zwischen Geräten",
+  "offset.pair": "Geräte",
+  "offset.value": "X {x} mm, Y {y} mm",
+  "offset.kept":
+    "Gespeichert: {value}. Die Jobs des {device} nach einem Druck verschieben sich darum.",
+  "offset.none":
+    "Noch nicht gemessen: Die Jobs nach einem Druck bleiben, wo die Zeichnung sie hat.",
+  "offset.step1":
+    "Der O1 druckt zwei Skalen nummerierter Liniengruppen und drei Kreuze auf Papier oder Karton, auf seiner großen Platte.",
+  "offset.openPrint": "Druck in xTool Studio öffnen",
+  "offset.step2.x1":
+    "Leg den Druck in den X1, wie du deine Drucke einlegen wirst. Der X1 ritzt neben jede gedruckte Linie eine und auf jedes gedruckte Kreuz eines.",
+  "offset.step2.c1":
+    "Leg den Druck auf die Matte des C1, wie du deine Drucke auflegen wirst. Der C1 schneidet neben jede gedruckte Linie eine in die oberste Schicht und auf jedes gedruckte Kreuz eines.",
+  "offset.openCut": "Linien des {device} in xTool Studio öffnen",
+  "offset.step3":
+    "Gib die Nummer der Liniengruppe mit der größten Überdeckung ein, in X und in Y.",
+  "offset.x": "Gruppe in X",
+  "offset.y": "Gruppe in Y",
+  "offset.range": "Gib eine ganze Zahl zwischen 1 und {max} ein.",
+  "offset.keep": "Übernehmen",
+  "offset.forget": "Vergessen",
+  "offset.close": "Schließen",
+  "offset.keptNow": "Übernommen: {value}.",
+  "offset.again": "Ein zweiter Test beginnt dabei und macht ihn feiner.",
+  "offset.edge":
+    "Eine Gruppe am Rand passte: Der Versatz kann noch größer sein. Mach den Test noch einmal; er beginnt beim übernommenen Versatz.",
+  "offset.forgotten": "Der Versatz ist vergessen.",
+  "offset.opened": "In xTool Studio geöffnet: {name}.",
+  "offset.notOpened":
+    "Der Test hat sich nicht in xTool Studio geöffnet: {reason}",
+  "offset.printFile": "Versatztest {pair} – Druck",
+  "offset.cutFile": "Versatztest {pair} – Linien",
+  "laser.deviceOffset": "Versatz zum X1 oder C1",
+  "laser.tipDeviceOffset":
+    "Einmal messen, wo der X1 oder der C1 einen Druck des O1 schneidet",
+  "laser.deviceOffsetHint":
+    "Der O1 druckt einen Test aus zwei Skalen, der X1 oder der C1 macht seine Linien daneben, und du gibst die Liniengruppen ein, die sich am besten überdecken. Promptline speichert den Versatz und verschiebt die Jobs nach einem Druck darum. Die Tests öffnen sich in xTool Studio; Promptline startet keinen Job.",
+  "settings.colorInkPrice": "Flasche Farbtinte",
+  "settings.colorInkPrice.hint":
+    "Zu 125 ml, wie xTool Studio die Tinte des O1 rechnet.",
+  "settings.whiteInkPrice": "Flasche weiße Tinte, fest",
+  "settings.whiteInkPrice.hint":
+    "Zu 290 ml, wie xTool Studio die Tinte des O1 rechnet.",
+  "settings.flexibleWhiteInkPrice": "Flasche weiße Tinte, flexibel",
+  "settings.varnishInkPrice": "Flasche Lack",
+  "takes.colorInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
+  "takes.whiteInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
+  "takes.flexibleWhiteInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
+  "takes.varnishInkPrice": "Erlaubt ist ein Betrag von 0 bis 10000 €.",
+  "takes.deviceOffsets": "Erlaubt sind Versätze bis 20 mm, je Gerätepaar.",
+  "settings.deviceOffsets": "Versätze zwischen Geräten",
+  "check.print-height":
+    "{count} Schritt(e) des {machine} schneiden einen Druck des O1, der höher als {size} mm ist: xTool Studio warnt, da der Laserkopf ihn streifen kann.",
+  "check.print-limit":
+    "{count} Schritt(e) des {machine} schneiden einen Druck des O1, der höher als {size} mm ist; das lehnt xTool Studio ab: Drucke weniger Schichten.",
+  "check.too-thick":
+    "{count} Schritt(e) des {machine} nehmen Material, das dicker ist als die {size} mm, die er nimmt.",
+  "check.step-order":
+    "{count} Schritt(e) wurden geöffnet oder erledigt vor dem Schritt, den ihr Material zuerst durchläuft.",
   "takes.sidebarWidth":
     "Erlaubt sind 260 bis 1600 Pixel; zieh am linken Rand der Seitenleiste.",
   "takes.claudeCommand":
