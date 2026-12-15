@@ -166,6 +166,20 @@ describe("the picture of a slow drawing", () => {
     scenes.forget();
   });
 
+  it("drops every picture without freeing it, as after CanvasKit was made anew", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    scenes.drew(surface, VIEW, DRAWN, [], 50);
+    scenes.drewUnder(surface, VIEW, DRAWN, []);
+    scenes.drop();
+    assert.deepEqual(
+      pictures.map((picture) => picture.deleted),
+      [false, false],
+    );
+    assert.equal(scenes.usable(surface, []), null);
+    assert.equal(scenes.under(surface, []), null);
+  });
+
   it("draws the picture scaled and moved, smoothly where CanvasKit can", () => {
     const { surface } = fakeSurface();
     const scenes = new Scenes();

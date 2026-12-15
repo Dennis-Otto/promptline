@@ -46,6 +46,12 @@ export interface Surfaces {
   surface(canvas: HTMLCanvasElement, width: number, height: number): Surface;
   /** The system took the context of WebGL away: the canvas draws on in software. */
   lost(): void;
+  /**
+   * CanvasKit was made anew: the next surface comes of it, of a new context of Skia
+   * for the same context of WebGL, which the CanvasKit before held; nothing of it is
+   * freed, which went with it.
+   */
+  renewed(): void;
 }
 
 /** The handle of the context of WebGL of the canvas, or 0 where the system gives none. */
@@ -129,6 +135,10 @@ export function surfaces(
       }
       current = { surface: made, width, height };
       return made;
+    },
+    renewed() {
+      current = null;
+      context = null;
     },
     lost() {
       // The surface and the context went with the context of WebGL; nothing to delete.

@@ -68,6 +68,18 @@ describe("the surface of the canvas", () => {
     assert.deepEqual([counts.contexts, counts.surfacesDeleted], [1, 1]);
   });
 
+  it("makes a new context and surface of the new CanvasKit, freeing nothing of the one before", () => {
+    const { kit, counts } = fakeKit("works");
+    const page = canvas();
+    const made = surfaces(kit, () => canvas("layer"));
+    const first = made.surface(page, 800, 600);
+    made.renewed();
+    const again = made.surface(page, 800, 600);
+    assert.notEqual(again, first);
+    assert.equal(made.renderer, "webgl");
+    assert.deepEqual(counts, { contexts: 2, surfaces: 2, surfacesDeleted: 0 });
+  });
+
   it("draws on in software on a layer once the system took WebGL away, at the size of the canvas", () => {
     const { kit, counts, drawnOn } = fakeKit("works");
     const page = canvas();
