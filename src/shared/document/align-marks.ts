@@ -18,6 +18,7 @@ import {
   type DrawObject,
   type Group,
   type Id,
+  type Layer,
   layerHolding,
   type Matrix,
   newId,
@@ -25,7 +26,6 @@ import {
   plateArtboard,
   plateLeft,
   plateTop,
-  processOf,
 } from "./model.ts";
 import { apply, type ObjectPatch, type Operation } from "./operations.ts";
 import { plateObjects, plateOf } from "./plate-objects.ts";
@@ -215,6 +215,22 @@ function markObjects(document: Document): Set<Id> {
 }
 
 /**
+ * The layer that holds each object, as layerHolding finds it, found once for all of
+ * them rather than by a search of every layer for each.
+ */
+function layersOf(document: Document): (id: Id) => Layer {
+  const holding = new Map<Id, Layer>();
+  for (const layer of document.layers) {
+    for (const id of layer.objects) {
+      if (!holding.has(id)) {
+        holding.set(id, layer);
+      }
+    }
+  }
+  return (id) => holding.get(id) ?? layerHolding(document, id);
+}
+
+/**
  * What alignment marks on a plate would frame: what the plate prints and the lines cut
  * after the print, on layers that show, neither helpers nor marks, with their bounds;
  * null where it has no lines to cut, or nothing printed.
@@ -226,10 +242,12 @@ export function framedOn(
   const marks = markObjects(document);
   const printed: Id[] = [];
   const cut: Id[] = [];
+  const holding = layersOf(document);
   for (const id of plateObjects(document, plate)) {
     const object = document.objects[id] as DrawObject;
-    const process = processOf(document, id);
-    if (!layerHolding(document, id).visible || object.helper || marks.has(id)) {
+    const layer = holding(id);
+    const process = object.process ?? layer.process;
+    if (!layer.visible || object.helper || marks.has(id)) {
       continue;
     }
     if (CUTS.includes(process)) {
@@ -488,12 +506,15 @@ export function alignedEdit(
  */
 export function printedAlready(document: Document): Set<Id> {
   const left = new Set<Id>();
+  const holding = layersOf(document);
   for (const marks of markGroups(document)) {
     for (const id of marks.objects) {
       left.add(id);
     }
     for (const id of marks.frames) {
-      if (PRINTS.includes(processOf(document, id))) {
+      const process =
+        (document.objects[id] as DrawObject).process ?? holding(id).process;
+      if (PRINTS.includes(process)) {
         left.add(id);
       }
     }

@@ -4,14 +4,13 @@
  * drops changes that aren't saved. The dialogs come from Electron in the app and from
  * fakes in the tests.
  */
-import { randomUUID } from "node:crypto";
 import { open as openFile, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { type ChatLog, EMPTY_CHAT } from "../shared/chat-log.ts";
 import { withSource } from "../shared/document/acknowledge.ts";
 import { marksEdit, wantsMarks } from "../shared/document/align-marks.ts";
 import type { Offsets } from "../shared/document/device-offset.ts";
-import { documentDxf } from "../shared/document/dxf.ts";
+import { withoutPixels } from "../shared/document/dxf.ts";
 import { importDxf } from "../shared/document/dxf-import.ts";
 import { EXTENSION } from "../shared/document/file.ts";
 import type { History } from "../shared/document/history.ts";
@@ -55,11 +54,7 @@ import { type DeviceStep, projectSteps } from "../shared/document/steps.ts";
 import { documentSvg } from "../shared/document/svg.ts";
 import { importSvg } from "../shared/document/svg-import.ts";
 import { readXtool, XTOOL_PROJECT } from "../shared/document/xcs-import.ts";
-import {
-  documentXs,
-  type PassInks,
-  xsMachineOf,
-} from "../shared/document/xs.ts";
+import { type PassInks, xsMachineOf } from "../shared/document/xs.ts";
 import {
   MAX_XS,
   type XsNames,
@@ -80,7 +75,8 @@ import {
 } from "./print-passes.ts";
 import type { ConvertWebp } from "./webp.ts";
 import { inlineWork, type Work } from "./work/jobs.ts";
-import { digestOf, memoryWritten, type WrittenFiles } from "./written-files.ts";
+import { memoryWritten, type WrittenFiles } from "./written-files.ts";
+import { zipFiles } from "./zip-pack.ts";
 
 /** What the user answers when changes would be lost. */
 export type Unsaved = "save" | "discard" | "cancel";
@@ -950,30 +946,26 @@ export class Project {
     const before = this.written
       .entries()
       .filter(([file]) => path.dirname(file) === folder && namedSo(file, name));
+    // The design and the files of the job, made in the thread of the work and zipped
+    // with the pictures deflated side by side, so that the window never waits for them.
+    const now = Date.now();
+    const job = await this.#work.run("xs", {
+      document,
+      name: title,
+      now,
+      modules: this.modules(),
+      inks,
+    });
     // The same design as a file opened before: that file again, where it still is.
-    const design = digestOf(
-      new TextEncoder().encode(
-        JSON.stringify(document) +
-          (inks ? JSON.stringify([...inks.passes, ...inks.depths]) : ""),
-      ),
-    );
-    const again = before.findLast(([, sent]) => sent === design)?.[0];
+    const again = before.findLast(([, sent]) => sent === job.design)?.[0];
     let file = again && (await readFile(again).catch(() => null)) ? again : "";
-    let made: ReturnType<typeof documentXs> | null = null;
-    if (!file) {
-      made = documentXs(
-        document,
-        title,
-        Date.now(),
-        randomUUID,
-        this.modules(),
-        inks,
-      );
+    const made = !file;
+    if (made) {
       try {
         file = await this.#written(
           folder,
           name,
-          made.bytes,
+          await zipFiles(job.files, now, this.#work),
           new Set(before.map(([each]) => each)),
         );
       } catch (error) {
@@ -981,15 +973,15 @@ export class Project {
       }
     }
     // The newest of its name now, whose tab the next state names as the one before.
-    this.written.set(file, design);
+    this.written.set(file, job.design);
     const refused = this.#xtool(file);
     if (refused) {
       return this.#notOpened(refused);
     }
-    if (made && made.skipped.length > 0) {
+    if (made && job.skipped.length > 0) {
       await this.#dialogs.warned(
-        this.#text("xtool.left", { count: made.skipped.length }),
-        this.#text("xtool.leftWhy", { names: made.skipped.join(", ") }),
+        this.#text("xtool.left", { count: job.skipped.length }),
+        this.#text("xtool.leftWhy", { names: job.skipped.join(", ") }),
       );
     }
     const earlier = made ? before.at(-1)?.[0] : undefined;
@@ -1071,6 +1063,9 @@ export class Project {
       await Promise.all(files.map((file) => rm(file, { force: true })));
       return null;
     };
+    // The kerf of every plate first, which may ask the window, then each plate made in
+    // the thread of the work while the one before it is zipped and written.
+    const ready: { document: Document; name: string; inks?: PassInks }[] = [];
     for (const { document: plate, name, inks } of plates) {
       const document = await this.#madeUpForKerf(
         withoutHelpers(plate),
@@ -1079,18 +1074,40 @@ export class Project {
       if (!document) {
         return undone();
       }
-      const made = documentXs(
-        document,
+      ready.push({ document, name, ...(inks ? { inks } : {}) });
+    }
+    const made = (at: number) => {
+      const { document, name, inks } = ready[at] as (typeof ready)[number];
+      const now = Date.now();
+      return {
         name,
-        Date.now(),
-        randomUUID,
-        this.modules(),
-        inks,
-      );
-      left.push(...made.skipped);
+        now,
+        job: this.#work.run("xs", {
+          document,
+          name,
+          now,
+          modules: this.modules(),
+          inks,
+        }),
+      };
+    };
+    let next = ready.length > 0 ? made(0) : null;
+    for (let at = 0; next; at += 1) {
+      const { name, now, job } = next;
+      const { files: unzipped, skipped } = await job;
+      next = at + 1 < ready.length ? made(at + 1) : null;
+      left.push(...skipped);
       try {
-        files.push(await this.#written(folder, name, made.bytes));
+        files.push(
+          await this.#written(
+            folder,
+            name,
+            await zipFiles(unzipped, now, this.#work),
+          ),
+        );
       } catch (error) {
+        // The next plate, made meanwhile, is not written.
+        await Promise.allSettled([next?.job]);
         await this.#dialogs.failed(
           this.#text("order.notSaved"),
           (error as Error).message,
@@ -1243,8 +1260,12 @@ export class Project {
       }
       cut = made;
     }
+    // A DXF in the thread of the work, of the document without the pixels of its
+    // pictures, which it leaves out: its lines take a large drawing a second.
     const made = dxf
-      ? (({ dxf: data, skipped }) => ({ data, skipped }))(documentDxf(cut))
+      ? (({ dxf: data, skipped }) => ({ data, skipped }))(
+          await this.#work.run("dxf", withoutPixels(cut)),
+        )
       : (({ svg: data, skipped }) => ({ data, skipped }))(documentSvg(cut));
     const skipped = made.skipped;
     try {

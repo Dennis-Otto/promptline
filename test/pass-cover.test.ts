@@ -331,5 +331,15 @@ describe("the measure of a mask", () => {
     assert.equal(decoded, 6);
     await measure(picture, newPass("white"));
     assert.equal(decoded, 7);
+    // The app's decoder gives the thread a PNG unread, which it reads and makes small.
+    const app = coverMeasure(pictureDecoder(), inlineWork);
+    assert.equal(await app(picture, newPass("color")), 780 / 800);
+    assert.equal(
+      await app(
+        { ...picture, src: "data:image/png;base64,AAAA" },
+        newPass("white"),
+      ),
+      null,
+    );
   });
 });

@@ -4,7 +4,8 @@
  * parts: plain functions of what they are given, so that a thread of its own runs
  * them (thread.ts), while the window keeps answering, and the tests run them here.
  */
-import { strToU8, zipSync } from "fflate";
+import { randomUUID } from "node:crypto";
+import { deflateSync, strToU8, zipSync } from "fflate";
 import {
   type BlankStage,
   type BlanksFound,
@@ -18,16 +19,23 @@ import {
   checkReport as findingsOf,
   MIN_GAP,
 } from "../../shared/document/check.ts";
+import { documentDxf } from "../../shared/document/dxf.ts";
 import { packProject, unpackProjectFile } from "../../shared/document/file.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
+import type { ProcessModules } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
-import type { Box, Placed } from "../../shared/document/pass-look.ts";
+import {
+  type Box,
+  type Placed,
+  shrunkPixels,
+} from "../../shared/document/pass-look.ts";
 import {
   maskShare,
   passMask,
   passPixels,
+  smallerSize,
 } from "../../shared/document/pass-mask.ts";
 import { registerOnScan } from "../../shared/document/pass-register.ts";
 import { jobFonts } from "../../shared/document/personal-job.ts";
@@ -37,13 +45,15 @@ import {
 } from "../../shared/document/personalize.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
 import type { PassInk, PassMask } from "../../shared/document/print-passes.ts";
+import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
 import {
   type UnfoldModel,
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
-import { encodePng, type Pixels } from "../../shared/png.ts";
+import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
+import { digestOf } from "../written-files.ts";
 
 /** A project as its file keeps it: the document and its chat. */
 export interface Packed {
@@ -151,6 +161,44 @@ export function packTabs(tabs: readonly Packed[], app: string): Uint8Array {
       );
 }
 
+/** What a project of xTool Studio is made of: the document, its name, the time and the modules of the X1. */
+export interface XsAsk {
+  readonly document: Document;
+  readonly name: string;
+  readonly now: number;
+  readonly modules: ProcessModules;
+  readonly inks?: PassInks | undefined;
+}
+
+/** A project of xTool Studio before it is zipped: its design, its files and what it left out. */
+export interface XsMade {
+  /** The digest of the design, by which Promptline knows a file that it sent before. */
+  readonly design: string;
+  readonly files: Record<string, Uint8Array>;
+  readonly skipped: string[];
+}
+
+/**
+ * The digest of a design for xTool Studio: of the document as JSON, and of the inks of
+ * its print where it prints passes, as Promptline notes it beside each file it wrote.
+ */
+export function designOf(document: Document, inks?: PassInks): string {
+  return digestOf(
+    new TextEncoder().encode(
+      JSON.stringify(document) +
+        (inks ? JSON.stringify([...inks.passes, ...inks.depths]) : ""),
+    ),
+  );
+}
+
+/** The design and the files of a project of xTool Studio, each id new. */
+export function xsMade({ document, name, now, modules, inks }: XsAsk): XsMade {
+  return {
+    design: designOf(document, inks),
+    ...xsFiles(document, name, now, randomUUID, modules, inks),
+  };
+}
+
 /** What findBlanks looks at: a scan at a scale in pixels per mm, and how to look. */
 export interface BlankSearch {
   readonly photo: Rgba;
@@ -164,6 +212,12 @@ export interface BlankSearch {
  * a second, which the main process hears each step by.
  */
 export const JOBS = {
+  /** The design and the files of a project of xTool Studio, which the main process zips. */
+  xs: (ask: XsAsk): XsMade => xsMade(ask),
+  /** A file deflated as zipSync deflates it, on one of the threads side by side (thread.ts). */
+  deflate: (bytes: Uint8Array): Uint8Array => deflateSync(bytes),
+  /** The document as a file of DXF, and the names of the objects that it left out. */
+  dxf: (document: Document) => documentDxf(document),
   /** The project file of a document and its chat. */
   pack: ({ document, chat, app }: Packed & { readonly app: string }) =>
     packProject(document, app, chat),
@@ -232,25 +286,49 @@ export const JOBS = {
   /**
    * The picture of a print pass as xTool Studio prints it, as a PNG: its mask, made on
    * the picture's own pixels from its recipe, in the alpha, mirrored where the stack
-   * mirrors (pass-mask.ts).
+   * mirrors (pass-mask.ts); a PNG read here first, rather than in the main process;
+   * null where it can't be read.
    */
   passPicture: ({
-    pixels,
+    pixels: source,
     size,
     mask,
     ink,
     mirror,
   }: {
-    pixels: Pixels;
+    pixels: PassSource;
     size: { width: number; height: number };
     mask: PassMask;
     ink: PassInk;
     mirror: boolean;
-  }): Uint8Array =>
-    encodePng(
-      passPixels(pixels, passMask(pixels, size, mask), ink, mirror),
-      true,
-    ),
+  }): Uint8Array | null => {
+    const pixels = "png" in source ? decodePng(source.png) : source;
+    return (
+      pixels &&
+      encodePng(
+        passPixels(pixels, passMask(pixels, size, mask), ink, mirror),
+        true,
+      )
+    );
+  },
+  /**
+   * A picture at most `side` pixels on its longer side, as the window shows its mask
+   * (pass-cover.ts); a PNG read here first; null where it can't be read.
+   */
+  smallPicture: ({
+    pixels: source,
+    side,
+  }: {
+    pixels: PassSource;
+    side: number;
+  }): Pixels | null => {
+    const pixels = "png" in source ? decodePng(source.png) : source;
+    if (!pixels) {
+      return null;
+    }
+    const size = smallerSize(pixels.width, pixels.height, side);
+    return shrunkPixels(pixels, size.width, size.height);
+  },
   /** The share of a picture, 0 to 1, that the mask of a pass prints on, as passMask makes it (pass-cover.ts). */
   passShare: ({
     pixels,
@@ -298,6 +376,9 @@ export type JobProgress<Name extends JobName> = Parameters<
   : never;
 
 /** Who runs the jobs: a thread of its own in the app, or the main process itself. */
+/** The pixels of a picture, or the bytes of a PNG that the thread reads itself. */
+export type PassSource = Pixels | { readonly png: Uint8Array };
+
 export interface Work {
   run<Name extends JobName>(
     job: Name,
