@@ -53,6 +53,7 @@ export const MENU_COMMANDS = [
   "folding-box",
   "card",
   "envelope",
+  "papercraft",
   "cake-topper",
   "test-grid",
   "kerf-test",

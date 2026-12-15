@@ -282,6 +282,7 @@ describe("the menu of the + of the tools", () => {
       "Grußkarte …",
       "Briefumschlag …",
       "Faltschachtel …",
+      "Papercraft …",
       "Materialtest …",
       "Fugentest …",
       "Passermarken",

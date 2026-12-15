@@ -1092,6 +1092,14 @@ const generatorsLoaded = later(
     generators = module;
   },
 );
+// The sheet of papercraft, which waits for its module as it opens.
+let papercraft = {} as typeof import("./papercraft-sheet.ts");
+const papercraftLoaded = later(
+  () => import("./papercraft-sheet.ts"),
+  (module) => {
+    papercraft = module;
+  },
+);
 
 declare global {
   interface Window {
@@ -3328,7 +3336,8 @@ window.app.onNestProgress((look) => {
     !(
       (look?.kind === "nesting" ||
         look?.kind === "series" ||
-        look?.kind === "mosaic") &&
+        look?.kind === "mosaic" ||
+        look?.kind === "unfolding") &&
       look.window
     ),
   );
@@ -8638,6 +8647,9 @@ async function run(command: MenuCommand) {
       return;
     case "envelope":
       openFoldingSheet("envelope");
+      return;
+    case "papercraft":
+      void openPapercraftSheet();
       return;
     case "cake-topper":
       openTopperSheet();
@@ -16880,6 +16892,101 @@ const showFoldingPreview = previewSheet(foldingSheet, foldingForm, foldingMade);
 foldingForm.addEventListener("submit", (event) => {
   event.preventDefault();
   sheetDone(foldingSheet, foldingForm, foldingMade(), (made) => made.ids);
+});
+
+// The sheet of papercraft: a model unfolded into paper beside the main process, its
+// pieces laid onto the canvas one by one and nested onto the sheets of the machine,
+// all in one step. The sheet closes as it starts, so that the canvas shows them come.
+const papercraftSheet = document.querySelector(
+  "#papercraft-sheet",
+) as HTMLDialogElement;
+const papercraftForm = document.querySelector(
+  "#papercraft-form",
+) as HTMLFormElement;
+let papercraftState: import("./papercraft-sheet.ts").PaperSheetState | null =
+  null;
+async function openPapercraftSheet() {
+  await papercraftLoaded();
+  papercraftState ??= papercraft.PAPER_SHEET_START;
+  papercraftForm.innerHTML = papercraft.papercraftSheetHtml(
+    papercraftState,
+    locale,
+  );
+  papercraftSheet.showModal();
+}
+/** The state of the papercraft sheet as its fields are now. */
+function papercraftNow(): import("./papercraft-sheet.ts").PaperSheetState {
+  const values: Record<string, string> = {};
+  for (const field of papercraftForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >("input, select")) {
+    values[field.name] =
+      field instanceof HTMLInputElement && field.type === "checkbox"
+        ? String(field.checked)
+        : field.value;
+  }
+  papercraftState = papercraft.paperSheetState(
+    papercraftState ?? papercraft.PAPER_SHEET_START,
+    values,
+  );
+  return papercraftState;
+}
+papercraftForm.addEventListener("change", (event) => {
+  const state = papercraftNow();
+  // A choice that shows other fields draws the form again.
+  if (
+    ["source", "shape", "machine", "fit", "print"].includes(
+      (event.target as HTMLInputElement).name,
+    )
+  ) {
+    papercraftForm.innerHTML = papercraft.papercraftSheetHtml(state, locale);
+  }
+});
+papercraftForm.addEventListener("click", async (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest('[data-papercraft="cancel"]')) {
+    papercraftSheet.close();
+  } else if (target.closest('[data-papercraft="file"]')) {
+    const chosen = await window.app.papercraftFile();
+    if (chosen) {
+      papercraftState = { ...papercraftNow(), file: chosen.name };
+      papercraftForm.innerHTML = papercraft.papercraftSheetHtml(
+        papercraftState,
+        locale,
+      );
+    }
+  }
+});
+papercraftForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const state = papercraftNow();
+  const ask =
+    state.source === "file" && state.file === null
+      ? text("papercraft.noFile")
+      : papercraft.paperSheetAsk(state, locale);
+  if (typeof ask === "string") {
+    const refusal = papercraftForm.querySelector(".refusal") as HTMLElement;
+    refusal.textContent = ask;
+    refusal.hidden = false;
+    return;
+  }
+  papercraftSheet.close();
+  const answer = await window.app.papercraft(ask);
+  if (answer && "refused" in answer) {
+    show(
+      chatEventHtml(
+        {
+          type: "error",
+          message: text("papercraft.failed", { why: answer.refused }),
+        },
+        text,
+      ) as string,
+    );
+  } else if (answer) {
+    for (const line of papercraft.paperMadeLines(answer.made, locale)) {
+      show(chatEventHtml({ type: "note", text: line }, text) as string);
+    }
+  }
 });
 
 // The sheet of the icons: a search of the icons of Lucide, which the page reads once

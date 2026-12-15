@@ -2166,6 +2166,23 @@ body[data-guide-drag="x"] {
   font-size: 12px;
 }
 
+/* The file of a model in the sheet of papercraft: its name, then the button that
+   chooses it, in the column of the controls. */
+#papercraft-form .papercraft-pick {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+#papercraft-form .papercraft-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
 /* The sheet of a box with finger joints, laid out as the settings are, and the sheets
    of weeding, folding and a sticker sheet the same. */
 #box-sheet,
@@ -2181,6 +2198,7 @@ body[data-guide-drag="x"] {
 #kerf-sheet,
 #weeding-sheet,
 #folding-sheet,
+#papercraft-sheet,
 #sticker-sheet,
 #inlay-sheet {
   width: min(440px, calc(100vw - 48px));
@@ -2201,6 +2219,7 @@ body[data-guide-drag="x"] {
 #kerf-sheet::backdrop,
 #weeding-sheet::backdrop,
 #folding-sheet::backdrop,
+#papercraft-sheet::backdrop,
 #sticker-sheet::backdrop,
 #inlay-sheet::backdrop {
   background: rgb(0 0 0 / 25%);
@@ -2226,6 +2245,7 @@ dialog.previews {
 #kerf-sheet.previews::backdrop,
 #weeding-sheet.previews::backdrop,
 #folding-sheet.previews::backdrop,
+#papercraft-sheet.previews::backdrop,
 #sticker-sheet.previews::backdrop,
 #inlay-sheet.previews::backdrop,
 #order-sheet.previews::backdrop {
@@ -2245,6 +2265,7 @@ dialog.previews {
 #kerf-sheet header,
 #weeding-sheet header,
 #folding-sheet header,
+#papercraft-sheet header,
 #sticker-sheet header,
 #inlay-sheet header {
   padding: 16px 0 6px;
@@ -2263,6 +2284,7 @@ dialog.previews {
 #kerf-sheet h2,
 #weeding-sheet h2,
 #folding-sheet h2,
+#papercraft-sheet h2,
 #sticker-sheet h2,
 #inlay-sheet h2 {
   margin: 0;
@@ -2277,6 +2299,7 @@ dialog.previews {
 #stamp-sheet .refusal,
 #weeding-sheet .refusal,
 #folding-sheet .refusal,
+#papercraft-sheet .refusal,
 #sticker-sheet .refusal,
 #inlay-sheet .refusal,
 #topper-sheet .refusal,
@@ -2302,6 +2325,7 @@ dialog.previews {
 #kerf-sheet .alert-buttons button,
 #weeding-sheet .alert-buttons button,
 #folding-sheet .alert-buttons button,
+#papercraft-sheet .alert-buttons button,
 #sticker-sheet .alert-buttons button,
 #inlay-sheet .alert-buttons button,
 #setup-sheet .alert-buttons button {
@@ -2323,6 +2347,7 @@ dialog.previews {
 #kerf-sheet .alert-buttons button.default,
 #weeding-sheet .alert-buttons button.default,
 #folding-sheet .alert-buttons button.default,
+#papercraft-sheet .alert-buttons button.default,
 #sticker-sheet .alert-buttons button.default,
 #inlay-sheet .alert-buttons button.default,
 #setup-sheet .alert-buttons button.default {
