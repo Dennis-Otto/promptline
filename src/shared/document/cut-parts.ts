@@ -22,7 +22,7 @@ import {
   platesOf,
   processOf,
 } from "./model.ts";
-import type { Operation } from "./operations.ts";
+import { applyAll, type Operation } from "./operations.ts";
 import { plateObjects } from "./plate-objects.ts";
 import {
   type Bounds,
@@ -31,6 +31,7 @@ import {
   type Point,
   piecesOf,
 } from "./region.ts";
+import { projectSteps, stepStateEdit } from "./steps.ts";
 
 /** The least area of a part in mm², below which a cut out loop is a speck. */
 export const MIN_PART_AREA = 25;
@@ -227,6 +228,9 @@ export function ontoPartsEdit(
       ],
     });
   }
+  if (laying.length > 0) {
+    operations.push(...cutPlateDone(working, plate));
+  }
   const taken = found.map((_, at) => laying.some((each) => each.found === at));
   const turned = assignment.matched
     .filter((each) => each.match.flipped)
@@ -248,4 +252,25 @@ export function ontoPartsEdit(
     copies,
     frames: glideFrames(working, glided, found, taken),
   };
+}
+
+/**
+ * The steps of the plate that the X1 cut, marked done: its parts lie cut on the O1's
+ * board, and their prints go onto the plate of the board instead of onto that plate,
+ * so that the bar of the steps goes on with the board's print, and no print step of
+ * the cut plate adds alignment marks (docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md).
+ */
+function cutPlateDone(document: Document, plate: number): Operation[] {
+  let working = document;
+  const operations: Operation[] = [];
+  for (const step of projectSteps(document).filter(
+    (each) => each.plate === plate,
+  )) {
+    const edit = stepStateEdit(working, step, "done");
+    if (edit) {
+      operations.push(...edit.operations);
+      working = applyAll(working, edit.operations).document;
+    }
+  }
+  return operations;
 }

@@ -38,7 +38,7 @@ Option 3 for telling the parts, option 2 for parts that touch, and option 2 for 
 
 - **The scan under its own plate.** Every series takes the newest scan of the board, xTool Studio's or Promptline's own. It lays the scan under a plate made on that board: the plate shown where it is one, else the first, else a new one. The artboard stays.
 - **Batch fill.** A design on one blank of the scan already goes onto every blank of the same outline the same way. Every other blank takes it in its middle, turned as the blank lies, made smaller where it doesn't fit and never larger.
-- **The prints of the parts.** The parts are the closed shapes of the process cut on the design's plate. A print is an object of the O1's processes whose middle lies on a part; it goes to the smallest part it lies on. Parts not found, parts turned over, parts that touch and outlines that are no part are each said.
+- **The prints of the parts.** The parts are the closed shapes of the process cut on the design's plate. A print is an object of the O1's processes whose middle lies on a part; it goes to the part it lies on, as the rule of even and odd makes parts that never overlap. Parts not found, parts turned over, parts that touch and outlines that are no part are each said.
 - **The jig.**
   - Each pocket is the blank's outline grown by the clearance (0.3 mm unless given), with a notch at its top to lift the blank out.
   - There are 4 mm between the pockets and 8 mm to the edges.
@@ -49,6 +49,7 @@ Option 3 for telling the parts, option 2 for parts that touch, and option 2 for 
   - It is filled where the scan finds its outline, else against its stop. A scan of the other board stays out.
 - **The shared sheet.** `nest_objects` takes `sheet`, the machines that one sheet goes into. The sheet is the smallest width and height of their working areas: 330 × 320 mm for the large board and the X1, 330 × 122 for the small board, 304.8 × 304.8 with the C1. The nesting lays each plate no larger than that, from its top left corner, and open corner marks show the sheet. The window has a box beside *Turn parts* for it.
 - **Live.** The canvas outlines what the scan found, blue where a print went, orange where none did, and shows each copy gliding onto its place before the one step comes. The window's sheet gives way to the canvas meanwhile.
+- **The bar of the steps.** Once prints lie on the parts found, the steps of the cut plate count as done, its print included ([decision 0503](0503-a-project-on-several-devices-goes-step-by-step.md)). The parts lie cut on the board, and their prints go onto the board's plate. So the bar goes on with the board's print, and no print step of the cut plate adds alignment marks. The board's plates hold only prints and helpers: one step on the O1, which *Open in xTool Studio* takes.
 - **Refusals.** Without a scan, the tools refuse and say how to get one: `fetch_o1_scan`, or `fetch: true`. Without parts, prints, blanks or a jig they say which is missing. In the window, each refusal is said in the window's language.
 
 ## Consequences
@@ -56,4 +57,5 @@ Option 3 for telling the parts, option 2 for parts that touch, and option 2 for 
 - No marks: the parts that the X1 cut need nothing printed or cut for the O1 to find them, and their printed edges get no burns.
 - A part turned over takes no print unless asked. The answer says which ones, so that the user turns them over and scans again.
 - The matching runs on the scan's outlines in mm. A part that the scan cuts off at the board's edge, or one that lies on a printed design of the same colour as the board, isn't found.
+- The scan finds no material smaller than a coin: a blank or a part needs about 26 mm across, and a thin one more.
 - None of this has run on a real O1 yet: the sheet tags the four actions *Experimental*. What a real scan of cut plywood and acrylic gives decides the tolerances: 2.5 % of the square root of the area, never under 1 mm.

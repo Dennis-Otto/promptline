@@ -220,6 +220,7 @@ The O1 Omni Printer prints with UV ink, in colour and in white, on its small boa
   - A part turned over gets no print, as its back lies up: the sheet says which one, to turn it over and scan again.
   - The parts are the closed shapes that the X1 cuts. A print is what the O1 prints that lies on a part.
   - The sheet says the parts not on the board and the outlines that are no part, such as an offcut.
+  - The bar of the steps then counts the steps of the cut plate as done, its print included, as the parts lie cut on the board and their prints go onto the board's plate. It goes on with the board's print, and no print step of the cut plate adds alignment marks.
   - `print_onto_cut_parts` does the same in the chat, and with `mirrored` it prints onto the back of a part turned over.
 - **Make a jig.** Select the outline of a blank, or lay one blank on the board and scan it.
   - On a new plate of the X1, Promptline draws a jig with a pocket for each blank that the board takes. Each pocket has 0.3 mm of room round the blank and a notch at its top to lift the blank out. The jig's bottom right corner is cut off, so it lies only one way round.

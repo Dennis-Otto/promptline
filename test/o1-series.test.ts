@@ -55,6 +55,7 @@ import {
   sheetMarksEdit,
   sheetName,
 } from "../src/shared/document/shared-sheet.ts";
+import { projectSteps } from "../src/shared/document/steps.ts";
 import {
   circle,
   drawing,
@@ -492,6 +493,27 @@ describe("prints onto the parts that the X1 cut", () => {
     assert.ok(a * d - b * c < 0);
     assert.equal(mirrored.label, "Print onto 2 cut parts");
     assert.equal(edit.label, "Print onto 1 cut part");
+  });
+
+  it("marks the steps of the cut plate done, so that the bar goes on with the board's print", () => {
+    const board = scanned(design(), [laid([ELL], 33, false, 60, 60, [20, 17])]);
+    const plate = boardScanned(board)?.plate as number;
+    const edit = ontoPartsEdit(board);
+    const after = applyAll(board, edit.operations).document;
+    const all = projectSteps(after);
+    assert.deepEqual(
+      all.map((step) => `${step.plate}:${step.device}:${step.state}`),
+      ["0:o1:done", "0:x1:done", `${plate}:o1:open`],
+    );
+    // Steps already done stay as they are, and nothing laid marks nothing.
+    const again = ontoPartsEdit(after);
+    assert.ok(
+      again.operations.every((operation) => operation.type !== "set-workflow"),
+    );
+    const turned = scanned(design(), [laid([FLAG], 0, true, 60, 60, [18, 15])]);
+    const none = ontoPartsEdit(turned);
+    assert.equal(none.printed, 0);
+    assert.deepEqual(none.operations, []);
   });
 
   it("says which parts the scan didn't find", () => {
