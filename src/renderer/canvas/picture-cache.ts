@@ -1,6 +1,6 @@
 /**
  * The pictures that CanvasKit decoded for the drawings of the window, each at the size
- * that a drawing shows it, as docs/decisions/0531-pictures-at-the-size-the-view-shows.md
+ * that a drawing shows it, as docs/decisions/0532-pictures-at-the-size-the-view-shows.md
  * decides. A picture of 500 PPI has millions of pixels, of which the canvas shows a few
  * hundred thousand: kept whole, forty of them took more than the bytes that the window
  * kept, so that every drawing decoded every one of them again, and CanvasKit's memory

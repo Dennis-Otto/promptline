@@ -1,5 +1,5 @@
 // Forty pictures at 500 PPI in one drawing, as an O1 project of the user held them, walked
-// as the user and the chat agent do (docs/decisions/0531-pictures-at-the-size-the-view-
+// as the user and the chat agent do (docs/decisions/0532-pictures-at-the-size-the-view-
 // shows.md): the window decodes each at the size that it shows it, off the page, so that
 // it stays quick, CanvasKit's memory stays small and the window rests while idle; and a
 // trap of CanvasKit, as when its memory ran out, starts the canvas again instead of
