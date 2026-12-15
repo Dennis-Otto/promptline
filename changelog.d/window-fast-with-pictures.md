@@ -4,5 +4,5 @@
 
 ### Bug fixes
 
-- **The canvas no longer stops with "memory access out of bounds".** With many large pictures the canvas could run out of memory, after which Promptline said that it couldn't start its canvas, and the window and the agent's tools stopped working. The canvas now takes far less memory, and if its graphics engine still breaks it starts again by itself, says so once, and draws your drawing again.
+- **The canvas no longer stops with "memory access out of bounds".** With many large pictures the canvas could run out of memory, after which Promptline said that it couldn't start its canvas, and the window and the agent's tools stopped working. The canvas now takes far less memory, and if its graphics engine still breaks it starts again by itself, says so once, and draws your drawing again. A window whose page crashed loads it again, with your drawing and the chat.
 - **Varnish and white prints are no longer made sharp by the AI model.** A picture whose O1 print passes print only white, varnish or a relief is brought to 500 PPI without the model, which took a processor core for minutes on each such picture.

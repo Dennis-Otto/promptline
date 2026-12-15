@@ -8,6 +8,29 @@
 
 import { spawnSync } from "node:child_process";
 
+/**
+ * A module of WebAssembly whose function traps, as CanvasKit's did: with "memory access
+ * out of bounds", as for the user, (module (memory 1) (func (export "f") (drop
+ * (i32.load (i32.const 70000))))). Electron's page on Linux has no handler for the
+ * signal of an access out of bounds: on the runner of the CI it stood still for
+ * minutes and then crashed, which the main process answers by loading the page again
+ * (src/main/page-again.ts). There it traps with "unreachable", as CanvasKit does where
+ * it aborts, (module (func (export "f") unreachable)).
+ */
+const TRAP =
+  process.platform === "linux"
+    ? [
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60,
+        0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x07, 0x05, 0x01, 0x01, 0x66, 0x00,
+        0x00, 0x0a, 0x05, 0x01, 0x03, 0x00, 0x00, 0x0b,
+      ]
+    : [
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60,
+        0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00, 0x01, 0x07,
+        0x05, 0x01, 0x01, 0x66, 0x00, 0x00, 0x0a, 0x0c, 0x01, 0x0a, 0x00, 0x41,
+        0xf0, 0xa2, 0x04, 0x28, 0x02, 0x00, 0x1a, 0x0b,
+      ];
+
 /** How many pictures, and how many of them are of 25 million pixels rather than 9. */
 const PICTURES = 40;
 const LARGE = 4;
@@ -401,6 +424,10 @@ export async function manyPicturesSteps(
         measured.previewMs <= LIMITS.preview,
       `render_preview of forty pictures took ${measured.previewMs} ms.`,
     );
+    // What it measured, before the trap, so that a run that ends in it still tells.
+    console.log(
+      `Forty pictures at 500 PPI: made in ${measured.madeMs} ms, placed in ${measured.editMs} ms, all shown ${measured.decodedMs} ms after, CanvasKit ${measured.heapMb} MB (pictures ${measured.pictureMb} MB), busy ${Math.round(measured.idleShare * 100)} % at rest, four changes ${measured.stepMs} ms and drawn ${measured.frameMs} ms later, a preview ${measured.previewMs} ms.`,
+    );
     // A trap of CanvasKit's WebAssembly, as when its memory ran out: the canvas starts
     // again, says so once, and draws the pictures again, rather than the window saying
     // that its canvas couldn't start and staying dead.
@@ -426,21 +453,17 @@ export async function manyPicturesSteps(
     heard(
       `before the trap: renewed ${before.renewed}, renderer ${before.renderer}`,
     );
+    started = Date.now();
     await within(
       "A trap of WebAssembly",
       LIMITS.page,
-      page.evaluate(async () => {
-        // (module (memory 1) (func (export "f") (drop (i32.load (i32.const 70000)))))
-        const bytes = Uint8Array.from([
-          0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01,
-          0x60, 0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x05, 0x03, 0x01, 0x00,
-          0x01, 0x07, 0x05, 0x01, 0x01, 0x66, 0x00, 0x00, 0x0a, 0x0c, 0x01,
-          0x0a, 0x00, 0x41, 0xf0, 0xa2, 0x04, 0x28, 0x02, 0x00, 0x1a, 0x0b,
-        ]);
-        const { instance } = await WebAssembly.instantiate(bytes);
+      page.evaluate(async (module) => {
+        const { instance } = await WebAssembly.instantiate(
+          Uint8Array.from(module),
+        );
         // A moment after this call answered.
         setTimeout(() => instance.exports.f(), 100);
-      }),
+      }, TRAP),
     );
     const renewed = await page
       .waitForFunction(
@@ -466,6 +489,7 @@ export async function manyPicturesSteps(
       await shownAll(page),
       "The canvas didn't show the pictures again after a trap of CanvasKit.",
     );
+    measured.renewedMs = Date.now() - started;
     shown = await within("Reading the canvas again", LIMITS.page, data());
     const note = await page
       .locator(".canvas-renewed")
@@ -478,7 +502,7 @@ export async function manyPicturesSteps(
       `After a trap of CanvasKit the canvas shows ${shown.objects} objects, says "${note}", and failed with ${shown.failure}.`,
     );
     console.log(
-      `Forty pictures at 500 PPI: made in ${measured.madeMs} ms, placed in ${measured.editMs} ms, all shown ${measured.decodedMs} ms after, CanvasKit ${measured.heapMb} MB (pictures ${measured.pictureMb} MB), busy ${Math.round(measured.idleShare * 100)} % at rest, four changes ${measured.stepMs} ms and drawn ${measured.frameMs} ms later, a preview ${measured.previewMs} ms; the canvas started again after a trap.`,
+      `Forty pictures at 500 PPI: the canvas started again after a trap, and showed them all again ${measured.renewedMs} ms after it.`,
     );
     // The four changes, then the pictures.
     await within(
