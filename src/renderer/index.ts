@@ -552,7 +552,7 @@ import {
   tabMenu,
   tabsHtml,
 } from "./doc-tabs.ts";
-import { DocumentStream } from "./document-stream.ts";
+import { DocumentStream, framePace } from "./document-stream.ts";
 import { showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
@@ -3514,6 +3514,8 @@ const documents = new DocumentStream(
       }),
     );
   },
+  // The steps of a run, such as of run_tools, show once a frame where each takes long.
+  framePace(),
 );
 window.app.onDocumentChanged((message) => documents.take(message));
 

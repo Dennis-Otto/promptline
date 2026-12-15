@@ -2,8 +2,14 @@
  * The document of the window as the messages of the main process make it, each a
  * whole document or a patch on the last one of its tab that the window got. A patch on
  * a document that the window doesn't have, as after its page loaded again, asks for
- * the whole one; the patches that come meanwhile are in it already.
+ * the whole one; the patches that come meanwhile are in it already. Where showing a
+ * document takes long and the next comes right after it, as the steps of run_tools
+ * come, the newest shows with the next frame, once for all that came meanwhile.
  */
+import {
+  type CarriedDocument,
+  documentCarried,
+} from "../shared/document/carried.ts";
 import type { Document } from "../shared/document/model.ts";
 import {
   type DocumentMessage,
@@ -11,22 +17,65 @@ import {
   patched,
 } from "../shared/document/patch.ts";
 
+/** When a stream shows a document that comes during a run of steps. */
+export interface Pace {
+  /** The time now, in ms. */
+  now(): number;
+  /** Runs `show` with the next frame of the window. */
+  frame(show: () => void): void;
+}
+
+/** A document that comes sooner than this after the last showed is one of a run, in ms. */
+export const RUN_GAP = 50;
+
+/** A document that took longer than this to show makes the next of a run wait, in ms. */
+export const SLOW_SHOW = 50;
+
+/** The longest that a document waits for a frame, as a hidden window draws none, in ms. */
+export const FRAME_LATEST = 100;
+
+/** The pace of the page: its next frame, or FRAME_LATEST where none comes sooner. */
+export function framePace(): Pace {
+  return {
+    now: () => performance.now(),
+    frame: (show) => {
+      let done = false;
+      const once = () => {
+        if (!done) {
+          done = true;
+          show();
+        }
+      };
+      requestAnimationFrame(once);
+      setTimeout(once, FRAME_LATEST);
+    },
+  };
+}
+
 export class DocumentStream {
   readonly #whole: () => Promise<DocumentMessage>;
   readonly #show: (document: Document, message: DocumentMessage) => void;
+  readonly #pace: Pace | undefined;
   readonly #kept = new KeptDocuments();
   #asking = false;
+  /** The newest document of a run, which shows with the next frame. */
+  #waiting: { document: Document; message: DocumentMessage } | null = null;
+  /** When the last document showed, and how long that took, in ms. */
+  #shown = { at: Number.NEGATIVE_INFINITY, took: 0 };
 
   /**
    * @param whole asks the main process for the document whole.
    * @param show shows a document as it came, with its message.
+   * @param pace when a document of a run shows; without it, each at once.
    */
   constructor(
     whole: () => Promise<DocumentMessage>,
     show: (document: Document, message: DocumentMessage) => void,
+    pace?: Pace,
   ) {
     this.#whole = whole;
     this.#show = show;
+    this.#pace = pace;
   }
 
   /** Takes a message of the main process, and shows its document. */
@@ -55,13 +104,56 @@ export class DocumentStream {
     }
   }
 
+  /**
+   * The document that a request of the main process carries, by those that the window
+   * got; null where it hasn't the one patched, so that the main process sends it whole.
+   */
+  carried(carried: CarriedDocument): Document | null {
+    return documentCarried(carried, this.#kept);
+  }
+
   /** Forgets the document of a tab that closed; a patch of it asks for it whole. */
   forget(tab: number): void {
     this.#kept.forget(tab);
+    if (this.#waiting?.message.tab === tab) {
+      this.#waiting = null;
+    }
   }
 
   #take(document: Document, message: DocumentMessage): void {
     this.#kept.keep(message.tab, document, message.number);
-    this.#show(document, message);
+    // Each document of a run shown in turn, each as long as the last, the window fell
+    // ever further behind the steps: 8.4 s for the ten steps of a run_tools at M.
+    const pace = this.#pace;
+    if (
+      pace &&
+      (this.#waiting ||
+        (pace.now() - this.#shown.at < RUN_GAP && this.#shown.took > SLOW_SHOW))
+    ) {
+      if (!this.#waiting) {
+        pace.frame(() => this.#showWaiting());
+      }
+      this.#waiting = { document, message };
+      return;
+    }
+    this.#showNow(document, message);
+  }
+
+  #showWaiting(): void {
+    const waiting = this.#waiting;
+    this.#waiting = null;
+    if (waiting) {
+      this.#showNow(waiting.document, waiting.message);
+    }
+  }
+
+  #showNow(document: Document, message: DocumentMessage): void {
+    const started = this.#pace?.now() ?? 0;
+    try {
+      this.#show(document, message);
+    } finally {
+      const at = this.#pace?.now() ?? 0;
+      this.#shown = { at, took: at - started };
+    }
   }
 }
