@@ -23,7 +23,6 @@ import {
   shell,
   systemPreferences,
 } from "electron";
-import updater from "electron-updater";
 import { type Attachment, safeName } from "../shared/attachments.ts";
 import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
@@ -247,6 +246,60 @@ const laser = marksLaser(
   x1Laser(app.getPath("userData"), () => materials.list()),
   marksStandIn,
 );
+// electron-updater, which reads many files of its own, loads only once the app looks
+// for an update or gets one, not before the window opens; what the app sets and
+// listens for meanwhile it takes on then.
+const lateUpdater = (): Updater => {
+  const set: Partial<Pick<Updater, "autoDownload" | "autoInstallOnAppQuit">> =
+    {};
+  const heard: [string, (...args: never[]) => void][] = [];
+  let loaded: Promise<Updater> | null = null;
+  const real = () => {
+    loaded ??= import("electron-updater").then(({ default: updater }) => {
+      const found = updater.autoUpdater as unknown as Updater;
+      Object.assign(found, set);
+      for (const [event, listener] of heard) {
+        found.on(event, listener);
+      }
+      return found;
+    });
+    return loaded;
+  };
+  return {
+    set autoDownload(value: boolean) {
+      set.autoDownload = value;
+      void loaded?.then((found) => {
+        found.autoDownload = value;
+      });
+    },
+    get autoDownload() {
+      return set.autoDownload ?? true;
+    },
+    set autoInstallOnAppQuit(value: boolean) {
+      set.autoInstallOnAppQuit = value;
+      void loaded?.then((found) => {
+        found.autoInstallOnAppQuit = value;
+      });
+    },
+    get autoInstallOnAppQuit() {
+      return set.autoInstallOnAppQuit ?? true;
+    },
+    on(event, listener) {
+      if (loaded) {
+        void loaded.then((found) => found.on(event, listener));
+      } else {
+        heard.push([event, listener]);
+      }
+      return this;
+    },
+    checkForUpdates: () => real().then((found) => found.checkForUpdates()),
+    downloadUpdate: () => real().then((found) => found.downloadUpdate()),
+    quitAndInstall: () => {
+      void real().then((found) => found.quitAndInstall());
+    },
+  };
+};
+
 // The long work, such as packing a large project, in a thread of its own, which loads
 // from the app's archive as the main process does.
 const work = new WorkThread(
@@ -270,7 +323,7 @@ startApp(
     clipboard,
     ClipboardItem,
     shell,
-    autoUpdater: updater.autoUpdater as unknown as Updater,
+    autoUpdater: lateUpdater(),
   },
   {
     renderer: path.join(here, "..", "renderer"),
