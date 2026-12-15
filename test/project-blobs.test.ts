@@ -197,6 +197,12 @@ describe("the pictures of a project file of the format 3", () => {
         { type: "user", prompt: plain, chips: [] },
         { type: "user", prompt: broken, chips: [] },
         { type: "user", prompt: font, chips: [] },
+        // The bytes of the font under another type stay as they are.
+        {
+          type: "user",
+          prompt: font.replace("font/ttf", "font/otf"),
+          chips: [],
+        },
         { type: "picture", src: small },
       ],
     } as unknown as ChatLog;

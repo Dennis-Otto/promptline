@@ -330,9 +330,14 @@ class BlobWriter {
         // Base64 that doesn't decode stays as it is.
       }
       // Only bytes that give the very same base64 back, without line breaks or
-      // stray bits: else the file would open as another string.
-      if (bytes && bytesBase64(bytes) === base64) {
-        const hash = createHash("sha256").update(bytes).digest("hex");
+      // stray bits: else the file would open as another string. The same bytes
+      // under another type stay as they are, as the manifest names one type each;
+      // under the same type they are the same data URL, which has its reference.
+      const hash =
+        bytes && bytesBase64(bytes) === base64
+          ? createHash("sha256").update(bytes).digest("hex")
+          : null;
+      if (bytes && hash && !Object.hasOwn(this.types, hash)) {
         const type = head.slice(0, -";base64".length);
         this.types[hash] = type;
         this.files[`${BLOBS}${hash}`] = [
