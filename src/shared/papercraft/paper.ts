@@ -7,6 +7,7 @@
  * folds engraved lightly or perforated, the numbers engraved; on the O1, which only
  * prints, everything printed, to cut out by hand. The net is y up; the drawing y down.
  */
+import { type C1Tool, c1ToolOf } from "../document/c1-tools.ts";
 import { dataUrlOf } from "../document/image.ts";
 import type {
   Artboard,
@@ -443,15 +444,35 @@ export function paperEdit(
     running = apply(running, operation).document;
     operations.push(operation);
   };
-  const layerFor = (process: Process, name: string, bottom = false): Id => {
-    const found = running.layers.find((layer) => layer.process === process);
+  // On the C1 a layer takes the tool that the paper needs: the folds one that embosses
+  // (DQ_PRESS_LINE), not the pen's or the foil's, and the numbers one of ink.
+  const c1 = options.machine === "c1";
+  const layerFor = (
+    process: Process,
+    name: string,
+    tool: C1Tool | null,
+    bottom = false,
+  ): Id => {
+    const found = running.layers.find(
+      (layer) =>
+        layer.process === process &&
+        (tool === null || c1ToolOf(layer) === tool),
+    );
     if (found) {
       return found.id;
     }
     const id = newId(running, "layer");
     run({
       type: "add-layer",
-      layer: { id, name, visible: true, locked: false, process, objects: [] },
+      layer: {
+        id,
+        name,
+        visible: true,
+        locked: false,
+        process,
+        objects: [],
+        ...(tool === null ? {} : { c1: { tool } }),
+      },
       index: bottom ? 0 : running.layers.length,
     });
     return id;
@@ -459,18 +480,19 @@ export function paperEdit(
   const printLayer =
     options.print === "none"
       ? null
-      : layerFor("print-and-cut", names.printLayer, true);
+      : layerFor("print-and-cut", names.printLayer, null, true);
   const lineLayer = printing
-    ? layerFor("engrave-vector", names.lineLayer)
+    ? layerFor("engrave-vector", names.lineLayer, null)
     : null;
-  const cutLayer = lineLayer ?? layerFor("cut", names.cutLayer);
+  const cutLayer = lineLayer ?? layerFor("cut", names.cutLayer, null);
   const foldLayer =
     lineLayer ??
     (options.folds === "perforate"
       ? cutLayer
-      : layerFor("score", names.scoreLayer));
+      : layerFor("score", names.scoreLayer, c1 ? "emboss-line" : null));
   const numberLayer =
-    lineLayer ?? layerFor("engrave-vector", names.numberLayer);
+    lineLayer ??
+    layerFor("engrave-vector", names.numberLayer, c1 ? "print" : null);
   const width = printing ? 0.2 : 0.1;
   const line = (stroke: string): Style => ({
     fill: null,

@@ -297,6 +297,67 @@ describe("the paper as objects of the drawing", () => {
     );
     assert.ok(objects.some((object) => object.name === "Box numbers"));
     assert.equal(edit.parts[0]?.length, objects.length);
+    // The C1 embosses the folds (DQ_PRESS_LINE) and prints the numbers in ink.
+    assert.deepEqual(
+      made.layers.map((layer) => layer.c1?.tool),
+      [undefined, undefined, "emboss-line", "print"],
+    );
+    // A layer of the pen or of the foil draws no folds and no numbers: the paper takes
+    // a layer of its own, and one that embosses and one of ink where the drawing has them.
+    const penned = applyAll(document, [
+      {
+        type: "add-layer",
+        layer: {
+          id: "pen",
+          name: "Pen",
+          visible: true,
+          locked: false,
+          process: "score",
+          c1: { tool: "pen-line" },
+          objects: [],
+        },
+        index: 0,
+      },
+      {
+        type: "add-layer",
+        layer: {
+          id: "foil",
+          name: "Foil",
+          visible: true,
+          locked: false,
+          process: "engrave-vector",
+          c1: { tool: "foil-fill" },
+          objects: [],
+        },
+        index: 1,
+      },
+    ]).document;
+    const beside = applyAll(
+      penned,
+      paperEdit(penned, solid, net, {
+        ...OPTIONS,
+        title: "Box",
+        at: [5, 5],
+        room,
+      }).operations,
+    ).document;
+    assert.equal(beside.layers.length, made.layers.length + 2);
+    const layerOf = (shown: typeof made, name: string) =>
+      shown.layers.find((layer) =>
+        layer.objects.some((id) => shown.objects[id]?.name === `Box ${name}`),
+      );
+    assert.equal(layerOf(beside, "mountain folds")?.c1?.tool, "emboss-line");
+    assert.equal(layerOf(beside, "numbers")?.c1?.tool, "print");
+    const again = applyAll(
+      made,
+      paperEdit(made, solid, net, {
+        ...OPTIONS,
+        title: "Box 2",
+        at: [5, 5],
+        room,
+      }).operations,
+    ).document;
+    assert.equal(again.layers.length, made.layers.length);
   });
 
   it("prints the faces in colours or as the picture, under all else", () => {
@@ -372,6 +433,27 @@ describe("the paper as objects of the drawing", () => {
     assert.deepEqual(
       perforated.layers.map((layer) => layer.process),
       ["none", "cut", "engrave-vector"],
+    );
+    // No tool of the C1 on the X1, also where it engraves the folds lightly.
+    const scored = applyAll(
+      x1,
+      paperEdit(x1, solid, net, {
+        ...OPTIONS,
+        machine: "x1",
+        sheet: "a4",
+        title: "Box",
+        at: [0, 0],
+        room,
+      }).operations,
+    ).document;
+    assert.deepEqual(
+      scored.layers.map((layer) => layer.process),
+      ["none", "cut", "score", "engrave-vector"],
+    );
+    assert.ok(
+      [...perforated.layers, ...scored.layers].every(
+        (layer) => layer.c1 === undefined,
+      ),
     );
     const folds = objectsOf(perforated).find(
       (object) => object.name === "Box mountain folds",
