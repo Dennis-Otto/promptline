@@ -23,12 +23,15 @@ import {
 import type {
   Document,
   DrawObject,
+  Id,
   Matrix,
   Picture,
   Process,
 } from "./model.ts";
 import type { Point } from "./path-data.ts";
+import type { PrintPass } from "./print-passes.ts";
 import { tabbedPolylines } from "./tabs.ts";
+import { inkKey, inkProcessing, inkValues, RELIEF_PRINT } from "./xs-inks.ts";
 
 /**
  * What the X1 engraves by besides the power and the speed, as xTool Studio names it:
@@ -167,7 +170,45 @@ export const XS_VALUES: Readonly<Record<string, Record<string, unknown>>> = {
   },
   VECTOR_PRINT: O1_START,
   BITMAP_PRINT: O1_START,
+  [RELIEF_PRINT]: O1_START,
 };
+
+/**
+ * The print passes of one print of the O1 (plate-passes.ts): the pass that each picture
+ * prints, by its id, and the depth map that each relief prints from, as a data URL, with
+ * whether its near is black.
+ */
+export interface PassInks {
+  readonly passes: ReadonlyMap<Id, PrintPass>;
+  readonly depths: ReadonlyMap<
+    Id,
+    { readonly src: string; readonly inverted: boolean }
+  >;
+}
+
+/**
+ * A picture's display printing its pass: a relief by its processing, its depth map on
+ * it; what tells its profile apart, and the values that it prints by, else null.
+ */
+function inkedDisplay(
+  display: Record<string, unknown>,
+  pass: PrintPass | undefined,
+  depth: { readonly src: string; readonly inverted: boolean } | undefined,
+): { key: string; values: Record<string, unknown> } | null {
+  const customData = display.customData as { processingType?: string };
+  if (!pass || !customData.processingType) {
+    return null;
+  }
+  display.customData = { processingType: inkProcessing(pass) };
+  if (pass.ink === "relief" && depth) {
+    display.depthImg = depth.src;
+  }
+  const inverted = depth?.inverted === true;
+  return {
+    key: `${inkKey(pass)} ${inverted}`,
+    values: inkValues(pass, inverted),
+  };
+}
 
 export interface XsMachine {
   /** The id of the machine in Promptline, as an artboard names it. */
@@ -554,6 +595,7 @@ export function documentXs(
   now: number,
   id: () => string,
   modules: ProcessModules = DEFAULT_MODULES,
+  inks?: PassInks,
 ): { bytes: Uint8Array; skipped: string[] } {
   const canvasId = id();
   // The machine that the artboard names, or whose working area it is; otherwise the
@@ -588,6 +630,11 @@ export function documentXs(
   // How the knife of the C1 cuts each object, by its layer: a kiss cut is xTool
   // Studio's half cut, through the backing its full cut.
   const cuts = new Map<string, string>();
+  // What each picture of a print pass prints by, by the id of its display.
+  const inked = new Map<
+    string,
+    { key: string; values: Record<string, unknown> }
+  >();
   const resources: Record<string, Uint8Array> = {};
   const skipped: string[] = [];
   for (const layer of document.layers.filter((each) => each.visible)) {
@@ -627,6 +674,17 @@ export function documentXs(
         );
         if (picture.bitmapMode) {
           modes.set(picture.display.id as string, picture.bitmapMode);
+        }
+        const ink =
+          machine?.code === "DT002"
+            ? inkedDisplay(
+                picture.display,
+                inks?.passes.get(drawn.id),
+                inks?.depths.get(drawn.id),
+              )
+            : null;
+        if (ink) {
+          inked.set(picture.display.id as string, ink);
         }
       }
       const made =
@@ -678,6 +736,7 @@ export function documentXs(
       head: LaserModule | undefined;
       mode: string | undefined;
       cut: string | undefined;
+      ink: Record<string, unknown> | undefined;
       ids: string[];
     }
   >();
@@ -689,13 +748,15 @@ export function documentXs(
       const head = heads.get(each.id as string);
       const mode = modes.get(each.id as string);
       const cut = cuts.get(each.id as string);
-      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""}`;
+      const ink = inked.get(each.id as string);
+      const key = `${type} ${laserKey(laser)} ${head ?? ""} ${mode ?? ""} ${cut ?? ""} ${ink?.key ?? ""}`;
       const known = byType.get(key) ?? {
         type,
         laser,
         head,
         mode,
         cut,
+        ink: ink?.values,
         ids: [],
       };
       known.ids.push(each.id as string);
@@ -703,7 +764,7 @@ export function documentXs(
     }
   }
   const profiles = [...byType.values()].map(
-    ({ type, laser, head, mode, cut, ids }) => ({
+    ({ type, laser, head, mode, cut, ink, ids }) => ({
       id: `profile:${id()}`,
       binding: `binding:${id()}`,
       type,
@@ -711,6 +772,7 @@ export function documentXs(
       head,
       mode,
       cut,
+      ink,
       ids,
     }),
   );
@@ -779,6 +841,8 @@ export function documentXs(
               ...(tapered && profile.type in O1_IMAGES
                 ? { imageCorrection: true }
                 : {}),
+              // The inks of a print pass, which xTool Studio prints by as they are.
+              ...profile.ink,
             },
           },
         ]),

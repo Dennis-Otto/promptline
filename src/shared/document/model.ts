@@ -26,6 +26,7 @@ import {
   laserProblem,
 } from "./materials.ts";
 import type { Mechanism } from "./mechanism.ts";
+import { type PrintPasses, printPassesProblem } from "./print-passes.ts";
 import { type Tabs, tabsProblem } from "./tabs.ts";
 import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
@@ -334,6 +335,11 @@ export interface Picture extends Common {
    * outside it, so that nothing of it reaches the parts beside it.
    */
   readonly clip?: string;
+  /**
+   * The prints of the picture on the O1, each on the same object at the same place,
+   * with its ink and its mask (print-passes.ts); one print of colour on white without.
+   */
+  readonly passes?: PrintPasses;
 }
 
 /** The longest name of what a picture is cut to. */
@@ -1467,6 +1473,14 @@ export function checkObject(object: DrawObject): void {
         if (problem) {
           throw new DocumentError(
             `What ${what} is cut to is wrong: ${problem}.`,
+          );
+        }
+      }
+      if (object.passes !== undefined) {
+        const problem = printPassesProblem(object.passes);
+        if (problem) {
+          throw new DocumentError(
+            `The print passes of ${what} are wrong: ${problem}.`,
           );
         }
       }
