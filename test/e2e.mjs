@@ -8683,12 +8683,14 @@ async function printCutSteps(page, app) {
 /**
  * Alignment marks from the O1 to the X1 and the C1, on stand-ins of their photos
  * (PROMPTLINE_MARKS_STAND_IN) and of xTool Studio (PROMPTLINE_XTOOL_STAND_IN): a sticker
- * for the O1, its print and its cut contour, opened in xTool Studio gets the three marks
- * as one step, which the chat says; on the X1, Align to marks finds them on a made-up
- * photo of the print turned and moved, photographs each with the close camera once the
- * app's own window asked, and lays the cut contour onto the print, as one step that the
- * canvas shows as it goes; the chat's align_to_marks does the same, and on the C1 its
- * scan. Without marks, the chat is refused and pointed to cut_scan. No device is reached.
+ * for the O1, its print and its cut contour, whose print step opened in xTool Studio
+ * gets the three marks as one step, which the chat says; on the bar of the steps, Align
+ * to marks on the X1's cut finds them on a made-up photo of the print turned and moved,
+ * photographs each with the close camera once the app's own window asked, and lays the
+ * cut contour onto the print less the offset kept, as one step that the canvas shows as
+ * it goes, and the X1's step then cuts only the contour; the chat's align_to_marks does
+ * the same, and on the C1, chosen in the sheet of the devices, its scan. Without marks,
+ * the chat is refused and pointed to cut_scan. No device is reached.
  */
 async function alignMarksSteps(page, app) {
   const client = await mcpClient(page, "e2e-align-marks");
@@ -8929,6 +8931,16 @@ async function alignMarksSteps(page, app) {
       printed === 7,
       `The O1's file prints ${printed} displays, not the sticker and six of its marks.`,
     );
+    // The title bar's button opened the print, the first step of the plate; the cut of
+    // the X1 after it now aligns to the marks on the bar of the steps.
+    await page.waitForSelector('#step-bar [data-step-align="0:x1"]', {
+      timeout: 15_000,
+    });
+    expect(
+      /1 · O1/.test(path.basename(xs[0])) &&
+        !(await page.$('#step-bar [data-step-align="0:o1"]')),
+      `The print opened as ${xs[0]}, and the bar aligns the wrong step.`,
+    );
     // The print on the X1's bed, turned 6° and moved, in made-up photos: the overview
     // camera's at 4 px/mm, and one at 16 px/mm that the close camera's are cut from.
     const turn = (6 * Math.PI) / 180;
@@ -9018,39 +9030,60 @@ async function alignMarksSteps(page, app) {
         multiplied(truth, sticker),
       ),
     });
-    // The window: the X1 chosen in the sheet sets the artboard to its bed, and its
-    // button aligns to the marks, the close camera once the user lets the head move.
-    await page.click('[data-command="laser"]');
-    await page.waitForSelector(
-      '#laser-sheet[open] [data-laser="use:x1"]:not([disabled])',
-      { timeout: 15_000 },
+    // The print is done, and the offset kept between the O1 and the X1 moves the X1's
+    // step: the design comes to lie short of the print by it.
+    await page.click('#step-bar [data-step-done="0:o1"]');
+    await page.evaluate(() =>
+      window.app.setSettings({
+        deviceOffsets: { "o1>x1": { x: 0.5, y: -0.25 } },
+      }),
     );
-    await page.click('#laser-sheet [data-laser="use:x1"]');
-    await page.waitForSelector(
-      '#laser-sheet [data-laser="align-marks"]:not([disabled])',
-      { timeout: 15_000 },
-    );
+    const short = (matrix) => [
+      ...matrix.slice(0, 4),
+      matrix[4] - 0.5,
+      matrix[5] + 0.25,
+    ];
+    const shortLies = async () => ({
+      contour: off(
+        await transformOf("marks-contour"),
+        short(multiplied(truth, contour)),
+      ),
+      sticker: off(
+        await transformOf("marks-sticker"),
+        short(multiplied(truth, sticker)),
+      ),
+    });
+    // The window: the button on the X1's step aligns to the marks, the close camera once
+    // the user lets the head move, and the bar says how it went.
     const stepsBefore = (await page.evaluate(() => window.app.history())).done
       .length;
+    const barSaid = () =>
+      page.evaluate(
+        () =>
+          document.querySelector("#step-bar .device-step-said")?.textContent ??
+          "",
+      );
     const windowAsked = await answered(() =>
-      page.click('#laser-sheet [data-laser="align-marks"]'),
-    );
+      page.click('#step-bar [data-step-align="0:x1"]'),
+    ).catch(async (error) => {
+      throw new Error(`${error.message}; the bar said "${await barSaid()}".`);
+    });
     await page
       .waitForFunction(
         () =>
           /°/.test(
-            document.querySelector('#laser-sheet [role="status"]')
+            document.querySelector("#step-bar .device-step-said")
               ?.textContent ?? "",
           ),
         null,
         { timeout: 60_000 },
       )
       .catch(() => {});
-    const windowSaid = await status();
+    const windowSaid = await barSaid();
     const angle = Number(
       (windowSaid.match(/(-?[\d.,]+)\s*°/)?.[1] ?? "").replace(",", "."),
     );
-    const windowLies = await lies();
+    const windowLies = await shortLies();
     const windowSteps = (await page.evaluate(() => window.app.history())).done
       .slice(stepsBefore)
       .map((each) => each.label);
@@ -9059,33 +9092,69 @@ async function alignMarksSteps(page, app) {
       windowLies.contour < 0.15 &&
         windowLies.sticker < 0.15 &&
         Math.abs(angle - 6) < 0.1 &&
+        /0[.,]5 mm/.test(windowSaid) &&
         /X1/.test(windowAsked.asked) &&
         windowSteps.length === 2 &&
         windowLooks.length > 0,
-      `Align to marks in the window laid the contour ${windowLies.contour} mm and the sticker ${windowLies.sticker} mm off, said "${windowSaid}", asked "${windowAsked.asked}", made ${JSON.stringify(windowSteps)}, showed ${JSON.stringify(windowLooks)}.`,
+      `Align to marks on the bar laid the contour ${windowLies.contour} mm and the sticker ${windowLies.sticker} mm off, said "${windowSaid}", asked "${windowAsked.asked}", made ${JSON.stringify(windowSteps)}, showed ${JSON.stringify(windowLooks)}.`,
     );
-    await page.click('#laser-sheet [data-laser="close"]');
-    // Undo takes the alignment back, then the photo.
-    await page.evaluate(() => window.app.undo());
-    await page.evaluate(() => window.app.undo());
+    // The X1's step opens alone: the contour, moved by the offset onto the print, without
+    // the marks or the sticker printed already.
+    await page.click('#step-bar [data-step-open="0:x1"]');
+    const cutUntil = Date.now() + 15_000;
+    let cutFile = "";
+    while (!cutFile && Date.now() < cutUntil) {
+      const lines = readFileSync(opened, "utf8").split("\n").filter(Boolean);
+      cutFile = lines.length > 1 ? (lines.at(-1) ?? "") : "";
+      if (!cutFile) {
+        await page.waitForTimeout(50);
+      }
+    }
+    const cutFiles = cutFile ? unzipSync(readFileSync(cutFile)) : {};
+    const cutProject = cutFile
+      ? JSON.parse(new TextDecoder().decode(cutFiles["project.json"]))
+      : null;
+    const cutDisplays = cutProject
+      ? JSON.parse(
+          new TextDecoder().decode(
+            cutFiles[`canvases/${cutProject.activeCanvasId}/displays-0.json`],
+          ),
+        ).displays
+      : [];
+    expect(
+      /2 · X1/.test(path.basename(cutFile)) &&
+        cutDisplays.length === 1 &&
+        cutDisplays[0].customData?.processingType !== "VECTOR_PRINT",
+      `The X1's step opened ${cutFile} with ${JSON.stringify(cutDisplays.map((each) => each.customData?.processingType))}.`,
+    );
+    // Undo takes the step back, then the alignment, then the photo.
+    const stepsAfter = (await page.evaluate(() => window.app.history())).done
+      .length;
+    for (let undo = stepsBefore; undo < stepsAfter; undo += 1) {
+      await page.evaluate(() => window.app.undo());
+    }
     const undone = await lies();
     expect(
       Math.abs(undone.contour - off(contour, multiplied(truth, contour))) <
         1e-6,
       "Undo didn't take the alignment back.",
     );
-    // The chat: align_to_marks the same, after the app's own window asked.
+    // The chat: align_to_marks the same on the O1's plate, after the app's own window
+    // asked.
     const chat = await answered(() => call("align_to_marks"));
-    const chatLies = await lies();
+    const chatLies = await shortLies();
     expect(
       chat.result.result === "aligned" &&
+        chat.result.device === "x1" &&
         chat.result.precision === "near" &&
+        chat.result.offset?.[0] === 0.5 &&
         chat.result.error < 0.3 &&
         chatLies.contour < 0.15,
       `align_to_marks laid the contour ${chatLies.contour} mm off and answered ${JSON.stringify(chat.result)}.`,
     );
     await call("undo");
     await call("undo");
+    await page.evaluate(() => window.app.setSettings({ deviceOffsets: {} }));
     // The C1: its scan of the mat at 8 px/mm, the print laid on it the same way.
     const scan = { x: 0, y: 0, width: 304.8, height: 304.8 };
     const scanned = path.join(folder, "scan.json");
@@ -9153,6 +9222,7 @@ async function alignMarksSteps(page, app) {
     }, before);
     await statusOf("laser-status", laserBefore);
     await statusOf("cutter-status", cutterBefore);
+    await page.evaluate(() => window.app.setSettings({ deviceOffsets: {} }));
     await client.close();
     if (
       await page.evaluate(() => document.querySelector("#laser-sheet")?.open)

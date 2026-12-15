@@ -17950,6 +17950,8 @@ async function alignStep(key: string) {
   showPlate(step.plate);
   stepSaid = { message: text("laser.aligningMarks"), failed: false };
   showSteps();
+  // The thickness of the drawing's material comes from the module of the generators.
+  await generatorsLoaded();
   const answer = await window.app.laser.alignMarks(
     sheetThickness(current),
     selection,

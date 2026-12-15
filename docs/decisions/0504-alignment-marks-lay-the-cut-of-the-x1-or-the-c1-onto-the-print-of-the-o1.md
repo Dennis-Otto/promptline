@@ -30,7 +30,7 @@ Option 3.
   - **The bounds** are those of the print and its cut lines together, so a contour wider than the print stays inside.
   - **The asymmetry.** The top mark moves left in steps of 1 mm, rather than Studio's 5 mm, until no two sides of the triangle differ by less than twice the search's tolerance (3 mm plus 1.5 % of the longest side). Then neither a turned nor a mirrored print matches the drawing. For designs under about 50 mm, no shift gets there; the most lopsided triangle is kept, and the check of the fit still refuses a print that doesn't lie as drawn.
   - **Where they go.** A layer *Alignment marks*, or *Ausrichtmarken* in German, that prints, in a group whose `marks` lists the objects it frames.
-  - **When.** *Open in xTool Studio* and *Save xTool Files* place them on a plate of the O1, large or small board, that has something printed and lines cut after it. They place them again where the design moved, as one step that undo takes back. A plate where a mark would leave the board gets none, and the chat of the window says how far to move the design. A copy of the marks is a plain group.
+  - **When.** *Open in xTool Studio*, the O1's step on the bar of the steps ([decision 0503](0503-a-project-on-several-devices-goes-step-by-step.md)), `open_step_in_xtool` and *Save xTool Files* place them on a plate of the O1, large or small board, that has something printed and lines cut after it. They place them again where the design moved, as one step that undo takes back. A plate where a mark would leave the board gets none, and the chat of the window says how far to move the design. A copy of the marks is a plain group.
 - **The jobs.**
   - The O1's job prints the marks with the design. It leaves the cut lines out, as always.
   - The X1's and the C1's jobs leave the marks and the framed print out, and cut only the lines.
@@ -44,8 +44,9 @@ Option 3.
   - the scale is off by more than 1 % plus the error of a mark over the triangle's size, which a wrong print, thickness or material does;
   - a mark lies off the fit by more than 0.5 mm on close photos or the scan, or 1.5 mm on the overview photo.
 - **The move.** The marks and every object they frame, locked ones too, are turned and moved as one step. The formulas that would put a moved object back are dropped.
+- **With the steps.** On a plate of the O1, the device that finds the marks is the one that cuts its print, the X1 unless the steps name the C1. The step of that device moves its cut by the offset kept for the pair. So the design moves onto the print less that offset, and the step's job lands on the print. The answer says the offset, as the canvas then shows the design that far off the photo. The kept offset isn't used as a first guess, since the search looks at the whole photo anyway.
 - **Live.** The canvas shows each stage, the photo, the search and each close photo, with the marks found ringed.
-- **The window and the chat.** *Align to marks* in the sheet of the X1 and of the C1, while the drawing has marks. *Add › Alignment Marks* and *Remove Alignment Marks* in the menus. For the chat, `add_alignment_marks` and `align_to_marks`, one tool for both devices, never inside `run_tools`.
+- **The window and the chat.** *Align to marks* in the sheet of the X1 and of the C1, and on the cut's step of the bar of the steps, while the drawing has marks. *Add › Alignment Marks* and *Remove Alignment Marks* in the menus. For the chat, `add_alignment_marks` and `align_to_marks`, one tool for both devices, never inside `run_tools`.
 - **Left to others.** The thickness limits of a print from the O1 cut on the C1 go to bundle R. Studio's warning above 2.5 mm isn't repeated: the scale check refuses a photo made at the wrong height.
 
 ## Consequences
