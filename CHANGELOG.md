@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.1](https://github.com/Dennis-Otto/promptline/compare/v1.34.0...v1.34.1) (2026-12-15)
+
+
+### Bug fixes
+
+* **phone:** show the chat of Promptline Lite at once, also with a large drawing ([#529](https://github.com/Dennis-Otto/promptline/issues/529)) ([bf0ac05](https://github.com/Dennis-Otto/promptline/commit/bf0ac05d67cbc852c9f983119beb2d99cb165b5e))
+
 ## [1.34.0](https://github.com/Dennis-Otto/promptline/compare/v1.33.0...v1.34.0) (2026-12-15)
 
 ### Features
