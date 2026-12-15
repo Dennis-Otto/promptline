@@ -23,3 +23,10 @@
 # An environment of this project and the secrets it needs:
 # [environments.deploy]
 # secrets = ["DEPLOY_TOKEN"]
+
+# The installers that each release needs: those of Windows alone for now. The release
+# pull request and the release still build those of macOS and Linux, but their jobs
+# may fail or find no runner, as GitHub's macOS runners often don't come, and the
+# release then goes without them (decision 1364 of the blueprint).
+[variables]
+INSTALLERS_REQUIRED = "windows"
