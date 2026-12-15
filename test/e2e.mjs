@@ -9608,8 +9608,14 @@ async function alignMarksSteps(page, app) {
     );
     // The window opens the O1's plate in xTool Studio: the marks come first, as one
     // step, and the chat says why.
+    // The notes of the chat's log, not of its rows: the window draws only the newest
+    // block of a chat that it redraws, as one that changed while it waited for a frame,
+    // so its rows of notes can be fewer after the click than before.
     const notesBefore = await page.evaluate(
-      () => document.querySelectorAll("#messages .message.note").length,
+      async () =>
+        (await window.app.chatLog()).entries.filter(
+          (each) => each.type === "note",
+        ).length,
     );
     await page.click('[data-command="open-in-xtool"]');
     await page.waitForFunction(
@@ -9620,15 +9626,20 @@ async function alignMarksSteps(page, app) {
       null,
       { timeout: 15_000 },
     );
+    // The notes that came since the click, by the log, and whether the window's chat
+    // shows the newest of them as its last row of a note.
     const noteSince = () =>
-      page.evaluate(
-        (count) =>
-          [...document.querySelectorAll("#messages .message.note")]
-            .slice(count)
-            .map((each) => each.textContent)
-            .join(" "),
-        notesBefore,
-      );
+      page.evaluate(async (count) => {
+        const notes = (await window.app.chatLog()).entries
+          .filter((each) => each.type === "note")
+          .slice(count)
+          .map((each) => each.text);
+        const rows = document.querySelectorAll("#messages .message.note");
+        const last = rows[rows.length - 1]?.textContent ?? "";
+        return notes.some((note) => last.includes(note.slice(0, 60)))
+          ? notes.join(" ")
+          : "";
+      }, notesBefore);
     // Opened once xTool Studio's stand-in has the file and the chat has said why: the
     // main process tells the window only after the file went out, so the note can come
     // after the file. Where either never comes, the check below says what did.
