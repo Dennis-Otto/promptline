@@ -5862,6 +5862,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   );
   await platesSteps(page, app);
   await xtoolAgainSteps(page, app);
+  await c1ToolsSteps(page, app);
   await laserModulesSteps(page);
   await o1PrintSteps(page);
   await plateMachinesSteps(page);
@@ -10481,6 +10482,412 @@ async function bedUnderPlateSteps(page, command) {
   );
   await page.click('#laser-sheet [data-laser="back"]');
   await page.waitForSelector('#laser-sheet[open] [data-laser="close"]');
+}
+
+/**
+ * The tools of the C1, as the user and the chat agent go, each design opened in xTool
+ * Studio by a stand-in that notes each file it would get, no save dialog shown and no
+ * xTool Studio started: a card with a name in gold foil from the sheet of the window
+ * and an envelope with an address in ink from the chat; a sticker whose picture bleeds;
+ * a design of two colours of vinyl, each colour on a plate of its own; the same as heat
+ * transfer vinyl, mirrored; and the iron-on templates of a kids' T-shirt for it, each
+ * on the mat of the C1, with the guide that the chat offers as a PDF.
+ */
+async function c1ToolsSteps(page, app) {
+  const client = await mcpClient(page, "e2e-c1-tools");
+  if (!client) {
+    console.log(
+      "The tools of the C1 go untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const call = (name, input = {}) => callTool(client, name, input);
+  const folder = mkdtempSync(path.join(tmpdir(), "promptline-c1-tools-"));
+  const standIn = path.join(folder, "opened.txt");
+  /** The files that xTool Studio got, in order. */
+  const opened = () =>
+    existsSync(standIn)
+      ? readFileSync(standIn, "utf8").split("\n").filter(Boolean)
+      : [];
+  /** The next file that xTool Studio gets, unpacked: its JSON read, the rest as bytes. */
+  const nextXs = async (open) => {
+    const count = opened().length;
+    await open();
+    const until = Date.now() + 15_000;
+    while (opened().length <= count && Date.now() < until) {
+      await page.waitForTimeout(50);
+    }
+    const file = opened().at(-1);
+    expect(
+      opened().length === count + 1 && file?.endsWith(".xs"),
+      `xTool Studio got ${JSON.stringify(opened())}.`,
+    );
+    const files = Object.fromEntries(
+      Object.entries(unzipSync(readFileSync(file))).map(([name, data]) => [
+        name,
+        name.endsWith(".json")
+          ? JSON.parse(Buffer.from(data).toString("utf8"))
+          : data,
+      ]),
+    );
+    const project = files["project.json"];
+    const device = files[`devices/device-${project.activeDeviceId}.json`];
+    const { displays } =
+      files[`canvases/${project.activeCanvasId}/displays-0.json`];
+    return {
+      file,
+      files,
+      extId: device.extId,
+      displays,
+      types: [
+        ...new Set(
+          displays
+            .map((display) => display.customData?.processingType)
+            .filter(Boolean),
+        ),
+      ].sort(),
+    };
+  };
+  const open = () => page.click('[data-command="open-in-xtool"]');
+  const shown = () => page.evaluate(() => window.app.document());
+  const tabs = [];
+  let projects = 0;
+  /** A new tab on the C1, whose project the stubbed save dialog names. */
+  const newTab = async () => {
+    await page.evaluate(() => window.app.project("new-tab"));
+    tabs.push((await page.evaluate(() => window.app.tabs())).active);
+    projects += 1;
+    await app.evaluate(
+      ({ dialog }, project) => {
+        dialog.showSaveDialog = async () => ({
+          canceled: false,
+          filePath: project,
+        });
+      },
+      path.join(folder, `C1 ${projects}.promptline`),
+    );
+    await call("set_artboard", { machine: "c1" });
+  };
+  const before = await app.evaluate(({ dialog }, standIn) => {
+    globalThis.c1ToolsSave = dialog.showSaveDialog;
+    const was = process.env.PROMPTLINE_XTOOL_STAND_IN ?? null;
+    process.env.PROMPTLINE_XTOOL_STAND_IN = standIn;
+    return was;
+  }, standIn);
+  try {
+    // (a) A card from the + of the tools with a name in gold foil, and an envelope
+    // from the chat with the address in black ink; the folds embossed on their own.
+    await newTab();
+    await page.click('[data-command="add"]');
+    await page.click('#add-menu [data-add="card"]');
+    await page.waitForSelector("#folding-sheet[open]");
+    await page.fill('#folding-form input[name="width"]', "90");
+    await page.fill('#folding-form input[name="height"]', "60");
+    await page.fill('#folding-form input[name="text"]', "Anna");
+    expect(
+      (await page.inputValue('#folding-form select[name="foil"]')) === "gold" &&
+        (await page.inputValue('#folding-form select[name="font"]')) ===
+          "Hershey Script",
+      "The sheet of a card doesn't offer the name in gold foil in Hershey Script.",
+    );
+    await page.click('#folding-form button[type="submit"]');
+    await page.waitForSelector("#folding-sheet[open]", { state: "detached" });
+    const envelope = await call("add_folding", {
+      kind: "envelope",
+      width: 100,
+      height: 70,
+      x: 10,
+      y: 90,
+      text: "Anna Muster\nGartenweg 1\n12345 Musterstadt",
+    });
+    const folded = await shown();
+    const toolOf = (id) =>
+      folded.layers.find((layer) => layer.objects.includes(id))?.c1;
+    const name = Object.values(folded.objects).find(
+      (object) => object.kind === "text" && object.text === "Anna",
+    );
+    expect(
+      name &&
+        toolOf(name.id)?.tool === "foil-line" &&
+        toolOf(name.id)?.foil === "gold" &&
+        toolOf(envelope.text)?.tool === "pen-line" &&
+        toolOf(envelope.text)?.pen === "black",
+      `The words went onto ${JSON.stringify(folded.layers.map((layer) => [layer.name, layer.c1]))}.`,
+    );
+    const card = await nextXs(open);
+    expect(
+      card.extId === "DQ003" &&
+        [
+          "DQ_BRUSH_LINE",
+          "DQ_FINE_CUT",
+          "DQ_HOT_PRESS_LINE",
+          "DQ_PRESS_LINE",
+        ].every((type) => card.types.includes(type)),
+      `The card and the envelope opened in xTool Studio for ${card.extId} with ${JSON.stringify(card.types)}.`,
+    );
+    // (b) A sticker of a picture, which bleeds 1 mm beyond its cut, printed and cut.
+    await newTab();
+    const picture = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 240;
+      canvas.height = 240;
+      const context = canvas.getContext("2d");
+      context.fillStyle = "#2f9e44";
+      context.beginPath();
+      context.arc(120, 120, 100, 0, 2 * Math.PI);
+      context.fill();
+      context.fillStyle = "#fab005";
+      context.fillRect(80, 80, 80, 80);
+      return canvas.toDataURL("image/png");
+    });
+    await page.evaluate(
+      (src) =>
+        window.app.edit("A picture for a sticker", [
+          {
+            type: "add-layer",
+            layer: {
+              id: "c1-picture",
+              name: "Picture",
+              visible: true,
+              locked: false,
+              process: "print-and-cut",
+              objects: [],
+            },
+            index: 1,
+          },
+          {
+            type: "add-object",
+            layer: "c1-picture",
+            index: 0,
+            object: {
+              id: "c1-badge",
+              kind: "image",
+              name: "Badge",
+              transform: [1, 0, 0, 1, 40, 40],
+              style: { fill: null, stroke: null, strokeWidth: 0 },
+              process: null,
+              width: 40,
+              height: 40,
+              src,
+            },
+          },
+        ]),
+      picture,
+    );
+    const sticker = await call("make_sticker", { ids: ["c1-badge"] });
+    const bled = (await shown()).objects["c1-badge"];
+    expect(
+      JSON.stringify(sticker.bled) === '["c1-badge"]' &&
+        bled.bleed > 0.9 &&
+        bled.width > 41.8 &&
+        bled.src !== picture,
+      `The sticker's picture bled to ${JSON.stringify({ bled: sticker.bled, bleed: bled.bleed, width: bled.width })}.`,
+    );
+    const printed = await nextXs(() => call("open_in_xtool"));
+    const bitmap = printed.displays.find((display) => display.name === "Badge");
+    expect(
+      printed.types.includes("INK_PRINT") &&
+        printed.types.includes("DQ_FINE_CUT") &&
+        bitmap?.type === "BITMAP" &&
+        bitmap.width > 41.8,
+      `The sticker opened with ${JSON.stringify(printed.types)}, its picture ${JSON.stringify(bitmap && { type: bitmap.type, width: bitmap.width })}.`,
+    );
+    // (c) A design of two colours cut in vinyl from the sheet of the window: a layer and
+    // a plate for each colour, with the same marks, each a job of its own.
+    await newTab();
+    const shape = (id, x, fill, extra) => ({
+      id,
+      name: id,
+      transform: [1, 0, 0, 1, x, 60],
+      style: { fill, stroke: null, strokeWidth: 0 },
+      process: null,
+      ...extra,
+    });
+    await page.evaluate(
+      (objects) =>
+        window.app.edit(
+          "A design of two colours",
+          objects.map((object, index) => ({
+            type: "add-object",
+            layer: "layer-1",
+            index,
+            object,
+          })),
+        ),
+      [
+        // An L, which reads otherwise mirrored.
+        shape("c1-star", 60, "#e03131", {
+          kind: "path",
+          d: "M 0 0 L 30 0 L 30 8 L 10 8 L 10 40 L 0 40 Z",
+        }),
+        shape("c1-dot", 79, "#1971c2", {
+          kind: "ellipse",
+          radiusX: 6,
+          radiusY: 6,
+          transform: [1, 0, 0, 1, 85, 85],
+        }),
+      ],
+    );
+    await page.click('[data-panel="layers"]');
+    await page.click('#layers .node[data-object="c1-star"]');
+    await page.click('#layers .node[data-object="c1-dot"]', {
+      modifiers: ["Shift"],
+    });
+    await page.click('[data-panel="inspector"]');
+    await page.click('#panel-inspector [data-act="vinyl"]');
+    await page.waitForSelector("#vinyl-sheet[open]");
+    await page.click('#vinyl-form button[type="submit"]');
+    await page.waitForSelector("#vinyl-sheet[open]", { state: "detached" });
+    const cut = await shown();
+    const vinylLayers = cut.layers.filter((layer) =>
+      layer.objects.some((id) => id === "c1-star" || id === "c1-dot"),
+    );
+    expect(
+      cut.plates === 2 && vinylLayers.length === 2,
+      `The vinyl made ${cut.plates} plate(s) and the layers ${JSON.stringify(cut.layers.map((layer) => layer.name))}.`,
+    );
+    const red = await nextXs(() => call("open_in_xtool", { plate: 1 }));
+    const blue = await nextXs(() => call("open_in_xtool", { plate: 2 }));
+    expect(
+      red.displays.some((display) => display.name === "c1-star") &&
+        blue.displays.some((display) => display.name === "c1-dot") &&
+        !red.displays.some((display) => display.name === "c1-dot") &&
+        red.types.includes("DQ_FINE_CUT"),
+      `The plates of vinyl opened with ${JSON.stringify([red.displays.map((each) => each.name), blue.displays.map((each) => each.name)])}.`,
+    );
+    // (d) The same as heat transfer vinyl: the red layer by the select of its row, the
+    // blue one by the chat, which says how it irons; each cut mirrored.
+    const [redLayer, blueLayer] = vinylLayers;
+    await page.click('[data-panel="layers"]');
+    await page.selectOption(
+      `#layers li.layer[data-layer="${redLayer.id}"] select[data-act="iron-on"]`,
+      "vinyl",
+    );
+    const ironed = await call("update_layer", {
+      id: blueLayer.id,
+      ironOn: "vinyl",
+    });
+    expect(
+      /glue side/.test(ironed.note ?? "") &&
+        (await shown()).layers.filter((layer) => layer.ironOn === "vinyl")
+          .length === 2,
+      `The layers of vinyl iron on as ${JSON.stringify((await shown()).layers.map((layer) => [layer.name, layer.ironOn]))}, the chat noting ${ironed.note}.`,
+    );
+    const mirrored = await nextXs(() => call("open_in_xtool", { plate: 1 }));
+    const starOf = (xs) =>
+      JSON.stringify(
+        xs.displays.find((display) => display.name === "c1-star")?.dPath ??
+          xs.displays.find((display) => display.name === "c1-star"),
+      );
+    expect(
+      starOf(mirrored) !== starOf(red),
+      "The star of heat transfer vinyl opened in xTool Studio as drawn, not mirrored.",
+    );
+    // (e) The iron-on templates for a kids' T-shirt from the sheet of the window: one
+    // for each colour, in the order of ironing, each on a plate of its own after the
+    // design, cut on the C1 from baking paper; then the chat's, with its guide.
+    await page.click('#layers .node[data-object="c1-star"]');
+    await page.click('[data-panel="inspector"]');
+    await page.click('#panel-inspector [data-act="iron-template"]');
+    await page.waitForSelector("#iron-template-sheet[open]");
+    expect(
+      (await page.inputValue('#iron-template-form select[name="garment"]')) ===
+        "tshirt-kids" &&
+        (await page.inputValue('#iron-template-form select[name="size"]')) ===
+          "122-128",
+      "The sheet of the template doesn't start at a kids' T-shirt of 122-128.",
+    );
+    await page.selectOption(
+      '#iron-template-form select[name="garment"]',
+      "tote",
+    );
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('#iron-template-form select[name="placement"]'),
+    );
+    await page.selectOption(
+      '#iron-template-form select[name="garment"]',
+      "tshirt-kids",
+    );
+    await page.waitForSelector('#iron-template-form select[name="placement"]');
+    await page.click('#iron-template-form button[type="submit"]');
+    await page.waitForSelector("#iron-template-sheet[open]", {
+      state: "detached",
+    });
+    const templated = await shown();
+    const templateLayer = templated.layers.at(-1);
+    expect(
+      templated.plates === 4 &&
+        templateLayer.cutMode === "through" &&
+        templateLayer.objects.length >= 6 &&
+        JSON.stringify(templated.plateNames?.slice(2)) ===
+          JSON.stringify(
+            /^de/.test(await page.evaluate(() => document.documentElement.lang))
+              ? ["Schablone 1: Rot", "Schablone 2: Blau"]
+              : ["Template 1: Red", "Template 2: Blue"],
+          ),
+      `The templates came onto ${templated.plates} plates named ${JSON.stringify(templated.plateNames)}, ${templateLayer.objects.length} objects on ${templateLayer.name}.`,
+    );
+    const first = await nextXs(() => call("open_in_xtool", { plate: 3 }));
+    expect(
+      first.extId === "DQ003" &&
+        first.types.length === 1 &&
+        first.types[0] === "DQ_FINE_CUT" &&
+        first.displays.length >= 3,
+      `The first template opened for ${first.extId} with ${JSON.stringify(first.types)} and ${first.displays.length} object(s).`,
+    );
+    await page.evaluate(() => window.app.undo());
+    const made = await call("add_iron_on_template", {
+      garment: "tshirt-kids",
+      size: "122-128",
+      language: "de",
+    });
+    expect(
+      made.machine === "c1" &&
+        made.templates.length === 2 &&
+        made.templates.every((template) => template.windows === 1) &&
+        typeof made.guide === "string" &&
+        made.guide.endsWith(".pdf") &&
+        readFileSync(made.guide).subarray(0, 5).toString() === "%PDF-",
+      `add_iron_on_template made ${JSON.stringify(made)}.`,
+    );
+    await page.click('[data-panel="chat"]');
+    await page
+      .locator("#messages .download", { hasText: ".pdf" })
+      .last()
+      .waitFor({ timeout: 10_000 });
+  } finally {
+    await app.evaluate(({ dialog }, was) => {
+      dialog.showSaveDialog = globalThis.c1ToolsSave;
+      if (was === null) {
+        delete process.env.PROMPTLINE_XTOOL_STAND_IN;
+      } else {
+        process.env.PROMPTLINE_XTOOL_STAND_IN = was;
+      }
+    }, before);
+    await client.close();
+    for (const tab of tabs) {
+      await page.evaluate((id) => {
+        void window.app.closeTab(id);
+      }, tab);
+      await page.waitForFunction(
+        (id) =>
+          !document.querySelector(`#doc-tabs [data-tab="${id}"]`) ||
+          document.querySelector("#alert")?.open,
+        tab,
+        { timeout: 15_000 },
+      );
+      if (await page.evaluate(() => document.querySelector("#alert")?.open)) {
+        await page.click('#alert button[data-answer="1"]');
+      }
+      await page.waitForFunction(
+        (id) => !document.querySelector(`#doc-tabs [data-tab="${id}"]`),
+        tab,
+        { timeout: 15_000 },
+      );
+    }
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
 }
 
 /**
