@@ -1272,6 +1272,16 @@ export function nestLookText(
       detail: text(`o1.look.${look.what}Count`, { count: look.count }),
     };
   }
+  if (look.kind === "trace") {
+    // The blanks on a scan as they are found: roughly, along their rims, fitted.
+    return {
+      title: text("trace.look.title"),
+      detail: text(`trace.look.${look.stage}`, {
+        done: look.done,
+        of: look.of,
+      }),
+    };
+  }
   if (look.kind === "marks") {
     return {
       title: text("marks.look.title"),

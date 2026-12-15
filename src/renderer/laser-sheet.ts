@@ -28,6 +28,7 @@ import {
   Puzzle,
   RectangleHorizontal,
   ScanLine,
+  ScanSearch,
   Scissors,
   SquareDashed,
   Stamp,
@@ -468,10 +469,14 @@ function boardName(board: string, locale: Locale, of = false): string {
 
 /** What the last scan of the O1's board put under the drawing, and the material found on it. */
 export function boardScannedText(
-  scanned: Parameters<typeof scannedText>[0] & { readonly board: string },
+  scanned: Parameters<typeof scannedText>[0] & {
+    readonly board: string;
+    readonly unsure?: number;
+  },
   locale: Locale = "en",
 ): string {
-  return textOf(locale)(
+  const text = textOf(locale);
+  const said = text(
     scanned.pieces.length === 0
       ? "laser.boardScannedNone"
       : "laser.boardScanned",
@@ -483,6 +488,41 @@ export function boardScannedText(
       area: formatNumber(locale, Math.round(scanned.area / 10) / 10),
     },
   );
+  // The blanks that the search wasn't sure of, which a click traces better.
+  return scanned.unsure
+    ? `${said} ${text("laser.boardUnsure", { count: scanned.unsure })}`
+    : said;
+}
+
+/** What tracing a blank on the scan did, in a line: its parts and how near its rim lies. */
+export function tracedText(
+  traced: {
+    readonly blanks: readonly {
+      readonly lines: number;
+      readonly arcs: number;
+      readonly curves: number;
+      readonly rms: number;
+      readonly max: number;
+      readonly sure: boolean;
+    }[];
+  },
+  locale: Locale = "en",
+): string {
+  const text = textOf(locale);
+  return traced.blanks
+    .map((blank) =>
+      [
+        text("laser.o1TraceDone", {
+          lines: blank.lines,
+          arcs: blank.arcs,
+          curves: blank.curves,
+          rms: formatNumber(locale, blank.rms),
+          max: formatNumber(locale, blank.max),
+        }),
+        ...(blank.sure ? [] : [text("laser.o1TraceUnsure")]),
+      ].join(" "),
+    )
+    .join(" ");
 }
 
 /** What placing a design onto the blanks on the O1's board did, in a line. */
@@ -866,6 +906,14 @@ const O1_ACTIONS: readonly LaserAction[] = [
     icon: ScanLine,
     tip: "laser.tipO1Scan",
     hint: "laser.o1ScanHint",
+  },
+  {
+    action: "board-trace",
+    label: "laser.o1Trace",
+    icon: ScanSearch,
+    tip: "laser.tipO1Trace",
+    hint: "laser.o1TraceHint",
+    untried: "laser.experimentalO1Hint",
   },
   {
     action: "board-blanks",

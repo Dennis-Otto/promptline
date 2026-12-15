@@ -475,6 +475,9 @@ contextBridge.exposeInMainWorld("app", {
             ipcRenderer.invoke("printer-jig", ids),
         jigFill: (ids: readonly string[]): Promise<unknown> =>
             ipcRenderer.invoke("printer-jig-fill", ids),
+        // A blank on the scan under the drawing traced exactly, by a click on it.
+        trace: (point: readonly [number, number]): Promise<unknown> =>
+            ipcRenderer.invoke("printer-trace", point),
     },
     onPrinterButton: (listener: () => void): void => {
         ipcRenderer.on("printer-button", () => listener());
