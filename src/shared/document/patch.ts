@@ -6,6 +6,7 @@
  * object that the step left alone as the same object, with all that it worked out
  * about it, such as its length and its outline.
  */
+import { changedSince } from "./lineage.ts";
 import type { Document, DrawObject, Id } from "./model.ts";
 
 export interface DocumentPatch {
@@ -44,27 +45,49 @@ export function documentPatch(
   if (after.objects === before.objects) {
     return { keys, fields, objects: [], removed: [] };
   }
+  const old = before.objects;
+  // Where steps made the record from the one before, only the ids they changed, which
+  // keep the order: the time of a step of one object among ten thousand is that of one.
+  const changed = changedSince(old, after.objects);
+  if (changed) {
+    const objects: [Id, DrawObject][] = [];
+    const removed: Id[] = [];
+    for (const id of changed) {
+      const object = after.objects[id] as DrawObject;
+      if (!Object.hasOwn(after.objects, id)) {
+        if (Object.hasOwn(old, id)) {
+          removed.push(id);
+        }
+      } else if (!Object.hasOwn(old, id) || old[id] !== object) {
+        objects.push([id, object]);
+      }
+    }
+    return { keys, fields, objects, removed };
+  }
+  // Else loops of their own over the records, without the lists that entries and
+  // filters make: each object is compared once.
+  const order = Object.keys(after.objects);
   const objects: [Id, DrawObject][] = [];
-  const added: Id[] = [];
-  for (const [id, object] of Object.entries(after.objects)) {
-    if (!Object.hasOwn(before.objects, id)) {
-      added.push(id);
-      objects.push([id, object]);
-    } else if (before.objects[id] !== object) {
+  for (const id of order) {
+    const object = after.objects[id] as DrawObject;
+    if (!Object.hasOwn(old, id) || old[id] !== object) {
       objects.push([id, object]);
     }
   }
-  const removed = Object.keys(before.objects).filter(
-    (id) => !Object.hasOwn(after.objects, id),
-  );
-  // The order that the window makes of its own, which most steps keep.
-  const gone = new Set(removed);
-  const expected = [
-    ...Object.keys(before.objects).filter((id) => !gone.has(id)),
-    ...added,
-  ];
-  const order = Object.keys(after.objects);
-  return order.every((id, at) => id === expected[at])
+  // The order that the window makes of its own, which most steps keep: those that
+  // stay in their order, then those added. Where those that stay come first in their
+  // order, the rest of the order is those added, in theirs.
+  const removed: Id[] = [];
+  let at = 0;
+  let kept = true;
+  for (const id of Object.keys(old)) {
+    if (!Object.hasOwn(after.objects, id)) {
+      removed.push(id);
+    } else if (kept && order[at++] !== id) {
+      kept = false;
+    }
+  }
+  return kept
     ? { keys, fields, objects, removed }
     : { keys, fields, objects, removed, order };
 }

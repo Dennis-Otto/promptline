@@ -38,6 +38,7 @@ import type {
   DrawObject,
   Id,
   Layer,
+  Picture,
   Process,
 } from "./model.ts";
 import {
@@ -248,9 +249,11 @@ export const FINEST = 0.1;
 
 /**
  * How many outlines of path data the check keeps for the next check, which meets most
- * of them again: a move or a turn changes an object's place, not its data.
+ * of them again: a move or a turn changes an object's place, not its data. As many as
+ * a large drawing has paths, whose every outline each check and each count of the
+ * plates reads.
  */
-const KEPT = 4000;
+const KEPT = 20_000;
 
 /** The outline of path data, kept for the next check. */
 const keptOutline = kept((d) => outlineOf(d), KEPT);
@@ -377,10 +380,28 @@ export function outlineOf(d: string): Outline | null {
   return { points, closed: parts > 0 && closedParts >= parts };
 }
 
+/** A box on the artboard, in mm. */
+type ObjectBox = { x: number; y: number; width: number; height: number };
+
+/**
+ * The boxes of objects, by the object, which stays the same value as long as it is
+ * unchanged: the plates, the price and the check ask for the box of every object of a
+ * drawing after each step, which leaves all but a few of them as they were.
+ */
+const boxes = new WeakMap<DrawObject, ObjectBox | null>();
+
 /** The box of an object on the artboard, in mm; null for text, which has none yet. */
-export function boxOf(
-  object: DrawObject,
-): { x: number; y: number; width: number; height: number } | null {
+export function boxOf(object: DrawObject): ObjectBox | null {
+  let box = boxes.get(object);
+  if (box === undefined) {
+    box = boxAt(object);
+    boxes.set(object, box);
+  }
+  // A copy, as a caller may change the box it gets.
+  return box && { ...box };
+}
+
+function boxAt(object: DrawObject): ObjectBox | null {
   let local: (readonly [number, number])[];
   switch (object.kind) {
     case "rect":
@@ -1329,6 +1350,30 @@ export function sizeOnly(src: string): string {
 }
 
 /**
+ * The pictures as the check reads them, by the picture, which stays the same value as
+ * long as it is unchanged: reading the size of each picture from its pixels took a
+ * drawing of forty pictures of 500 PPI a second for each check.
+ */
+const leanPictures = new WeakMap<Picture, Picture>();
+
+/** A picture without its pixels, with a head of a PNG of their size in their place. */
+function leanPicture(object: Picture): Picture {
+  const known = leanPictures.get(object);
+  if (known) {
+    return known;
+  }
+  const { original: _original, ...picture } = object;
+  const lean: Picture = {
+    ...picture,
+    src: sizeOnly(object.original ?? object.src),
+    // Whether it keeps 500 pixels per inch, without its pixels.
+    ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
+  };
+  leanPictures.set(object, lean);
+  return lean;
+}
+
+/**
  * The document as the check reads it: without the pixels of its pictures, its photo
  * of the bed and its fonts, which the check never looks at and which would only be
  * copied to the worker that checks it.
@@ -1336,17 +1381,7 @@ export function sizeOnly(src: string): string {
 export function leanDocument(document: Document): Document {
   const objects: Record<string, DrawObject> = {};
   for (const [id, object] of Object.entries(document.objects)) {
-    if (object.kind === "image") {
-      const { original: _original, ...picture } = object;
-      objects[id] = {
-        ...picture,
-        src: sizeOnly(object.original ?? object.src),
-        // Whether it keeps 500 pixels per inch, without its pixels.
-        ...(object.unscaled ? { unscaled: sizeOnly(object.unscaled) } : {}),
-      };
-    } else {
-      objects[id] = object;
-    }
+    objects[id] = object.kind === "image" ? leanPicture(object) : object;
   }
   const { fonts: _fonts, ...rest } = document;
   return {

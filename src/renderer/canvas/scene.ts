@@ -167,6 +167,15 @@ export class Scenes {
     return fits(this.#under, surface, shows) ? this.#under : null;
   }
 
+  /**
+   * Drops the pictures without freeing them, as after CanvasKit was made anew: they
+   * went with the CanvasKit before.
+   */
+  drop(): void {
+    this.#scene = null;
+    this.#under = null;
+  }
+
   /** Lets the pictures go, such as when the surface goes. */
   forget(): void {
     this.#scene?.image.delete();

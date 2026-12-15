@@ -26,14 +26,36 @@ export function plateOf(document: Document, id: Id): number {
 }
 
 /**
+ * The objects of each plate of a document, from the bottom layer to the top, by the
+ * document: the plates, the price and the count of the plates ask for every plate of
+ * the same document, each of which would else look at every object of the drawing.
+ */
+const plateLists = new WeakMap<Document, Map<number, Id[]>>();
+
+/**
  * The objects that lie on a plate, from the bottom layer to the top. The drafts B and C
  * of variants beside the artboard lie on none: they are choices, not parts to make.
  */
 export function plateObjects(document: Document, at: number): Id[] {
-  return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => {
-      const variant = document.objects[id]?.variant;
-      return (!variant || variant === "A") && plateOf(document, id) === at;
-    }),
-  );
+  let lists = plateLists.get(document);
+  if (!lists) {
+    lists = new Map();
+    for (const layer of document.layers) {
+      for (const id of layer.objects) {
+        const variant = document.objects[id]?.variant;
+        if (!variant || variant === "A") {
+          const plate = plateOf(document, id);
+          const list = lists.get(plate);
+          if (list) {
+            list.push(id);
+          } else {
+            lists.set(plate, [id]);
+          }
+        }
+      }
+    }
+    plateLists.set(document, lists);
+  }
+  // A copy, as a caller may change the list it gets.
+  return [...(lists.get(at) ?? [])];
 }

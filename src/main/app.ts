@@ -236,6 +236,7 @@ import { printerHandlers } from "./o1/ipc.ts";
 import type { Printer } from "./o1/printer.ts";
 import { seriesHandlers } from "./o1/series-ipc.ts";
 import { askPage } from "./page.ts";
+import { pageAgain } from "./page-again.ts";
 import { paperIpc, paperParts } from "./papercraft-ipc.ts";
 import { coverKeeper, coverMeasure } from "./pass-cover.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
@@ -993,9 +994,19 @@ export function startApp(
         Menu.buildFromTemplate(items).popup({ window });
       }
     });
-    // A page that went away is an error of the report, by the reason alone.
+    // A page that went away is an error of the report, by the reason alone; one that
+    // broke down, as when its process crashed or ran out of memory, loads again
+    // (page-again.ts), and shows the drawing, the chat and the tabs again.
+    const again = pageAgain();
     window.webContents.on("render-process-gone", (_event, details) => {
-      problems.record("window", `The page went away: ${details.reason}`);
+      const loads = !window.isDestroyed() && again(details.reason);
+      problems.record(
+        "window",
+        `The page went away: ${details.reason}${loads ? "; it loads again" : ""}`,
+      );
+      if (loads) {
+        window.webContents.reload();
+      }
     });
     // F11 switches full screen on and off, on Windows and Linux as on macOS its menu.
     window.webContents.on("before-input-event", (event, input) => {
@@ -3438,7 +3449,10 @@ export function startApp(
         // The drawing as it looks lasered, as the window draws it for the order.
         look: async () => {
           const document = history.document;
-          const picture = await askPicture(document, lookDpi(document), true);
+          // A look, not an export: its pictures at the size that it shows them.
+          const picture = await askPicture(document, lookDpi(document), true, {
+            shrunk: true,
+          });
           return picture instanceof Uint8Array ? picture : null;
         },
         // The design as a 3D model, as the window's 3D view takes it.
@@ -4130,6 +4144,10 @@ export function startApp(
           void keep({
             get dirty() {
               return tabbed.dirty;
+            },
+            // The same documents and chats as in the copy before need no new one.
+            get parts() {
+              return tabbed.unsavedParts();
             },
             packed: () => tabbed.packed(version, work),
           }),

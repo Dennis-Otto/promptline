@@ -3465,6 +3465,9 @@ const EN = {
     "O1, X1, C1, print then cut, multi-device, marks, align, registration",
   // A failure as the page starts.
   "failure.canvas": "Promptline couldn't start its canvas: {reason}",
+  // The canvas started again after its graphics engine broke, such as when its memory ran out.
+  "canvas.renewed":
+    "The canvas ran out of memory and started again. Your drawing is unchanged.",
   // The tools of the C1, their values, vinyl in colours, iron-on vinyl and bleed.
   "check.fill-open":
     "{count} open path(s) on the layer {layer}, whose tool fills: it fills closed shapes only.",
@@ -7159,6 +7162,8 @@ const DE: Record<MessageKey, string> = {
     "O1, X1, C1, drucken und schneiden, Mehrgeräte, Marken, ausrichten, Passermarken",
   "failure.canvas":
     "Promptline konnte seine Zeichenfläche nicht starten: {reason}",
+  "canvas.renewed":
+    "Der Zeichenfläche ging der Speicher aus, sie wurde neu gestartet. Deine Zeichnung ist unverändert.",
   // Die Werkzeuge des C1, ihre Werte, Folie in Farben, Bügelfolie und Anschnitt.
   "check.fill-open":
     "{count} offene(r) Pfad(e) auf der Ebene {layer}, deren Werkzeug füllt: Es füllt nur geschlossene Formen.",

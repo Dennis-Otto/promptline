@@ -251,6 +251,53 @@ describe("the plates of a drawing", () => {
     assert.deepEqual(movedBy(drawing, ["gone"], 5, 0), []);
   });
 
+  it("each make the document that moving its objects by steps would make, once for each document", () => {
+    // A square with formulas of its place and its size, another, and a square on the
+    // second plate.
+    const placed = {
+      ...square("a", 10, 10, 20),
+      formulas: { x: "10", y: "10", w: "20" },
+    } as DrawObject;
+    const drawing = board(
+      [placed, square("b", 40, 10, 5), square("c", STRIDE + 5, 5, 5)],
+      2,
+    );
+    const ids = plateObjects(drawing, 0);
+    const bySteps = applyAll(
+      { ...drawing, layers: drawing.layers, objects: drawing.objects },
+      movedBy(drawing, ids, -plateLeft(drawing, 0), -plateTop(drawing, 0)),
+    ).document;
+    const first = plateDocument(drawing, 0);
+    assert.deepEqual(Object.keys(first.objects), ["a", "b"]);
+    for (const id of ids) {
+      assert.deepEqual(first.objects[id], bySteps.objects[id]);
+    }
+    assert.deepEqual(first.objects.a?.formulas, { w: "20" });
+    // The same document and plate give the same document again.
+    assert.equal(plateDocument(drawing, 0), first);
+    // A step on another plate leaves each object of this one the same object moved.
+    const later = applyAll(drawing, [
+      { type: "update-object", id: "c", patch: { name: "Moved" } },
+    ]).document;
+    const again = plateDocument(later, 0);
+    assert.notEqual(again, first);
+    assert.equal(again.objects.a, first.objects.a);
+    // Once the plates lie elsewhere, the objects are moved anew.
+    const second = plateDocument(drawing, 1);
+    assert.deepEqual(second.objects.c?.transform, [1, 0, 0, 1, 5, 5]);
+    const narrower = applyAll(drawing, [
+      { type: "set-artboard", artboard: { width: 90, height: 100 } },
+    ]).document;
+    const moved = plateDocument(narrower, 1);
+    assert.notEqual(moved.objects.c, second.objects.c);
+    assert.deepEqual(moved.objects.c?.transform, [1, 0, 0, 1, 15, 5]);
+    // The objects of each plate, as a list of its own for each caller.
+    const list = plateObjects(drawing, 0);
+    list.push("added");
+    assert.deepEqual(plateObjects(drawing, 0), ["a", "b"]);
+    assert.deepEqual(plateObjects(drawing, 5), []);
+  });
+
   it("tell how many objects each holds and how long the laser runs it", () => {
     const drawing = board(
       [
@@ -305,6 +352,71 @@ describe("the plates of a drawing", () => {
       applyAll(drawing, removePlateEdit(board([], 3), 2)?.operations ?? [])
         .document.plates,
       2,
+    );
+  });
+});
+
+describe("the plates of a large drawing", () => {
+  it("are counted again after a step in a small part of the time of the first count", () => {
+    // 3000 paths of 40 corners each, over four plates, each outline of its own, as
+    // no other test reads them before.
+    const seed = Math.random();
+    const paths = Array.from({ length: 3000 }, (_, index) => {
+      const corners = Array.from({ length: 40 }, (_, at) => {
+        const turn = (at / 40) * 2 * Math.PI;
+        const radius = 4 + ((index * 7 + at * 3 + seed) % 2);
+        return `${at === 0 ? "M" : "L"}${(5 + radius * Math.cos(turn)).toFixed(3)} ${(5 + radius * Math.sin(turn)).toFixed(3)}`;
+      });
+      return {
+        id: `p${index}`,
+        kind: "path",
+        name: `p${index}`,
+        transform: [
+          1,
+          0,
+          0,
+          1,
+          (plateCorner({ width: 100, height: 100 }, index % 4)[0] as number) +
+            (index % 9) * 10,
+          (plateCorner({ width: 100, height: 100 }, index % 4)[1] as number) +
+            (Math.floor(index / 36) % 9) * 10,
+        ],
+        style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+        process: null,
+        d: `${corners.join(" ")} Z`,
+      } as DrawObject;
+    });
+    const drawing = board(paths, 4);
+    // The first count reads each outline.
+    const started = performance.now();
+    plateSummaries(drawing);
+    const cold = performance.now() - started;
+    // After a step, the quickest of two counts, as a busy computer slows one now and
+    // then; each count of a new document, as a step makes.
+    const warm = Math.min(
+      ...[1, 2].map((moved) => {
+        const next = applyAll(drawing, [
+          {
+            type: "update-object",
+            id: "p0",
+            patch: { transform: [1, 0, 0, 1, moved, 0] },
+          },
+        ]).document;
+        const begun = performance.now();
+        plateSummaries(next);
+        return performance.now() - begun;
+      }),
+    );
+    // Measured against the first count on the same computer at the same time, so that a
+    // load that slows both doesn't fail it: before, each count read every outline
+    // again, as long as the first.
+    assert.ok(
+      warm < cold / 3,
+      `a count after a step took ${warm.toFixed(1)} ms, the first ${cold.toFixed(1)} ms`,
+    );
+    assert.deepEqual(
+      plateSummaries(drawing).map((plate) => plate.objects),
+      [750, 750, 750, 750],
     );
   });
 });
