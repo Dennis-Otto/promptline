@@ -7,6 +7,15 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.33.0](https://github.com/Dennis-Otto/promptline/compare/v1.32.0...v1.33.0) (2026-12-15)
+
+
+### Features
+
+* **o1:** print passes, several prints of one picture on the same object at the same place ([#510](https://github.com/Dennis-Otto/promptline/issues/510)) ([4c91d28](https://github.com/Dennis-Otto/promptline/commit/4c91d281d6094f723514708cb608fa95e38a1570))
+* **papercraft:** unfold 3D models into paper nets for the C1, X1 and O1 ([#506](https://github.com/Dennis-Otto/promptline/issues/506)) ([c0fdcda](https://github.com/Dennis-Otto/promptline/commit/c0fdcdaca68b2f258a325671de89a09667f2d60b))
+* series on the O1's board: blanks, cut parts, jigs and one sheet ([#509](https://github.com/Dennis-Otto/promptline/issues/509)) ([3eb7f98](https://github.com/Dennis-Otto/promptline/commit/3eb7f9817754cd0c5053cb408c728d77f92e83a9))
+
 ## [1.32.0](https://github.com/Dennis-Otto/promptline/compare/v1.31.0...v1.32.0) (2026-12-15)
 
 ### Features
