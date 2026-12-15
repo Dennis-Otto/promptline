@@ -97,30 +97,36 @@ export function standInMat(): Rgba {
   const det = a * e - b * d;
   const [sx, sy] = STAND_IN_CALIBRATION["600"].top_right_square_print_coord;
   const [x0, y0] = [sx + 1.03, sy + 2.52];
-  const line = (t: number) =>
-    t > 1 && Math.abs(t - Math.round(t / 25.4) * 25.4) < 0.15;
   const card = STAND_IN_MAT_CARD;
+  const [right, bottom] = [card.x + card.width, card.y + card.height];
+  // The colours by kind: the mat, a line of its grid, the card.
+  const colours = Uint8Array.of(
+    ...COLOURS.mat,
+    ...COLOURS.grid,
+    ...COLOURS.card,
+  );
   const { width, height } = RAW;
   const data = new Uint8ClampedArray(width * height * 4);
-  for (let v = 0; v < height; v += 1) {
+  for (let v = 0, at = 0; v < height; v += 1) {
     const q = (v + 0.5) * 2 - f;
-    for (let u = 0; u < width; u += 1) {
+    for (let u = 0; u < width; u += 1, at += 4) {
       const p = (u + 0.5) * 2 - c;
       const x = (e * p - b * q) / det - x0;
       const y = (a * q - d * p) / det - y0;
-      const colour =
-        x >= card.x &&
-        y >= card.y &&
-        x <= card.x + card.width &&
-        y <= card.y + card.height
-          ? COLOURS.card
-          : line(x) || line(y)
-            ? COLOURS.grid
-            : COLOURS.mat;
-      const at = (v * width + u) * 4;
-      data[at] = colour[0];
-      data[at + 1] = colour[1];
-      data[at + 2] = colour[2];
+      // On the card, within its edges, else on a line of the grid or not: each 1 or 0.
+      const onCard =
+        Number(Math.min(x - card.x, y - card.y) >= 0) *
+        Number(Math.max(x - right, y - bottom) <= 0);
+      const lineX =
+        Number(x > 1) *
+        Number(Math.abs(x - Math.round(x / 25.4) * 25.4) < 0.15);
+      const lineY =
+        Number(y > 1) *
+        Number(Math.abs(y - Math.round(y / 25.4) * 25.4) < 0.15);
+      const from = (onCard * 2 + (1 - onCard) * Math.max(lineX, lineY)) * 3;
+      data[at] = colours[from] as number;
+      data[at + 1] = colours[from + 1] as number;
+      data[at + 2] = colours[from + 2] as number;
       data[at + 3] = 255;
     }
   }

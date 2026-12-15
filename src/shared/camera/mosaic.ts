@@ -228,6 +228,28 @@ export interface Frame {
 }
 
 /**
+ * Where points along a row of a detail photo lie among blocks, and the blocks of the
+ * two rows between whose middles the points of a row lie, as lightRow last took them.
+ */
+interface Places {
+  /** The column of the block whose middle lies before the first point. */
+  readonly first: number;
+  /** For each point, the column of the block whose middle lies before it, from `first`. */
+  readonly columns: Int32Array;
+  /** For each point, how far past that middle it lies, as a part of a block. */
+  readonly parts: Float64Array;
+  /** The row of the blocks in `above`, those of the row after it in `below`; none yet at first. */
+  row: number;
+  /**
+   * Each block of a row from `first` to one past the last point's: 1 where something
+   * lies on it, then its red, green and blue; all 0 where nothing lies on it or it lies
+   * beyond the blocks.
+   */
+  readonly above: Float64Array;
+  readonly below: Float64Array;
+}
+
+/**
  * Where points along a row of a detail photo lie among blocks, the first at a place in
  * its pixels and each next a step on: the column of the block whose middle lies before
  * each, and how far past that middle, as a part of a block.
@@ -238,15 +260,53 @@ function blockColumns(
   first: number,
   step: number,
   count: number,
-): { readonly columns: Int32Array; readonly parts: Float64Array } {
+): Places {
   const columns = new Int32Array(count);
   const parts = new Float64Array(count);
+  // The columns only grow from point to point, a step being more than nothing.
+  const start = Math.floor(first / size - 0.5 - blocks.left);
+  let last = start;
   for (let x = 0; x < count; x += 1) {
     const at = (first + x * step) / size - 0.5 - blocks.left;
-    columns[x] = Math.floor(at);
-    parts[x] = at - Math.floor(at);
+    last = Math.floor(at);
+    columns[x] = last - start;
+    parts[x] = at - last;
   }
-  return { columns, parts };
+  const length = (last - start + 2) * 4;
+  return {
+    first: start,
+    columns,
+    parts,
+    row: Number.NaN,
+    above: new Float64Array(length),
+    below: new Float64Array(length),
+  };
+}
+
+/**
+ * The blocks of a row from a column on, into `into` as Places keeps them: 1 where
+ * something lies on a block, then its red, green and blue, else all 0.
+ */
+function blocksOfRow(
+  blocks: Blocks,
+  row: number,
+  first: number,
+  into: Float64Array,
+): void {
+  const { colours, weights } = blocks;
+  const within = row >= 0 && row < blocks.height;
+  for (let at = 0, column = first; at < into.length; at += 4, column += 1) {
+    const index = row * blocks.width + column;
+    const on =
+      within &&
+      column >= 0 &&
+      column < blocks.width &&
+      (weights[index] as number) > 0;
+    into[at] = on ? 1 : 0;
+    into[at + 1] = on ? (colours[index * 3] as number) : 0;
+    into[at + 2] = on ? (colours[index * 3 + 1] as number) : 0;
+    into[at + 3] = on ? (colours[index * 3 + 2] as number) : 0;
+  }
 }
 
 /**
@@ -254,46 +314,57 @@ function blockColumns(
  * its pixels, between the middles of the four nearest blocks on which something lies,
  * as near as they are, into `out`, by points, red, green and blue. The block of a pixel
  * itself is always among them, so each pixel of a photo has its colour; one with none
- * around it has none.
+ * around it has none. A block with nothing on it weighs 0 and adds 0, which leaves the
+ * sums as they would be without it, to the last bit; the blocks of a row are taken
+ * once for all the rows of points between the same two rows of blocks.
  */
 function lightRow(
   blocks: Blocks,
   size: number,
-  { columns, parts }: ReturnType<typeof blockColumns>,
+  places: Places,
   y: number,
   out: Float64Array,
 ): void {
   const at = y / size - 0.5 - blocks.top;
   const row = Math.floor(at);
   const down = at - row;
-  const { colours, weights } = blocks;
+  const up = 1 - down;
+  const { columns, parts, above, below } = places;
+  if (row !== places.row) {
+    places.row = row;
+    blocksOfRow(blocks, row, places.first, above);
+    blocksOfRow(blocks, row + 1, places.first, below);
+  }
   for (let x = 0; x < columns.length; x += 1) {
-    const column = columns[x] as number;
+    const left = (columns[x] as number) * 4;
+    const right = left + 4;
     const across = parts[x] as number;
-    let total = 0;
-    let red = 0;
-    let green = 0;
-    let blue = 0;
-    for (let corner = 0; corner < 4; corner += 1) {
-      const bx = column + (corner & 1);
-      const by = row + (corner >> 1);
-      if (bx < 0 || by < 0 || bx >= blocks.width || by >= blocks.height) {
-        continue;
-      }
-      const index = by * blocks.width + bx;
-      if (!((weights[index] as number) > 0)) {
-        continue;
-      }
-      const near =
-        (corner & 1 ? across : 1 - across) * (corner >> 1 ? down : 1 - down);
-      total += near;
-      red += near * (colours[index * 3] as number);
-      green += near * (colours[index * 3 + 1] as number);
-      blue += near * (colours[index * 3 + 2] as number);
-    }
-    out[x * 3] = red / total;
-    out[x * 3 + 1] = green / total;
-    out[x * 3 + 2] = blue / total;
+    const back = 1 - across;
+    // The four corners in the order of before: above left, above right, below left,
+    // below right, each as near as it is, times 1 where something lies on it.
+    const near0 = back * up * (above[left] as number);
+    const near1 = across * up * (above[right] as number);
+    const near2 = back * down * (below[left] as number);
+    const near3 = across * down * (below[right] as number);
+    const total = near0 + near1 + near2 + near3;
+    out[x * 3] =
+      (near0 * (above[left + 1] as number) +
+        near1 * (above[right + 1] as number) +
+        near2 * (below[left + 1] as number) +
+        near3 * (below[right + 1] as number)) /
+      total;
+    out[x * 3 + 1] =
+      (near0 * (above[left + 2] as number) +
+        near1 * (above[right + 2] as number) +
+        near2 * (below[left + 2] as number) +
+        near3 * (below[right + 2] as number)) /
+      total;
+    out[x * 3 + 2] =
+      (near0 * (above[left + 3] as number) +
+        near1 * (above[right + 3] as number) +
+        near2 * (below[left + 3] as number) +
+        near3 * (below[right + 3] as number)) /
+      total;
   }
 }
 
@@ -309,20 +380,28 @@ function lightOf(photo: Rgba, [atX, atY]: Point, size: number): Blocks {
   const height = Math.floor((atY + photo.height - 1) / size) - top + 1;
   const colours = new Float32Array(width * height * 3);
   const weights = new Float32Array(width * height);
+  const { data } = photo;
+  // The block of each column, the same in every row.
+  const columns = new Int32Array(photo.width);
+  for (let x = 0; x < photo.width; x += 1) {
+    columns[x] = Math.floor((atX + x) / size);
+  }
   for (let y = 0; y < photo.height; y += 1) {
     const row = (Math.floor((atY + y) / size) - top) * width - left;
-    for (let x = 0; x < photo.width; x += 1) {
-      const at = (y * photo.width + x) * 4;
-      if ((photo.data[at + 3] as number) === 0) {
+    for (
+      let x = 0, at = y * photo.width * 4;
+      x < photo.width;
+      x += 1, at += 4
+    ) {
+      if ((data[at + 3] as number) === 0) {
         continue;
       }
-      const index = row + Math.floor((atX + x) / size);
+      const index = row + (columns[x] as number);
+      const to = index * 3;
       weights[index] = (weights[index] as number) + 1;
-      for (let channel = 0; channel < 3; channel += 1) {
-        colours[index * 3 + channel] =
-          (colours[index * 3 + channel] as number) +
-          (photo.data[at + channel] as number);
-      }
+      colours[to] = (colours[to] as number) + (data[at] as number);
+      colours[to + 1] = (colours[to + 1] as number) + (data[at + 1] as number);
+      colours[to + 2] = (colours[to + 2] as number) + (data[at + 2] as number);
     }
   }
   for (let index = 0; index < weights.length; index += 1) {
@@ -396,33 +475,59 @@ export function layPhoto(
   }
   const places = blockColumns(own, block, atX + 0.5, 1, photo.width);
   const mean = new Float64Array(photo.width * 3);
+  // How far a pixel lies from the frame's edge is the nearer of how far across and how
+  // far down, at most 80 mm, which no frame of the close camera reaches, so that the
+  // sum of the weights stays within a float; its weight is e to that. Both are worked
+  // out once for each column and each row: the nearer of the two, whichever it is,
+  // gives the same weight as the pixel's own distance would.
+  const within = (distance: number) => Math.min(80, Math.max(0, distance));
+  const acrossFar = new Float64Array(photo.width);
+  const acrossWeight = new Float64Array(photo.width);
+  for (let px = 0; px < photo.width; px += 1) {
+    const x = area.x + (atX + px + 0.5) / scale;
+    acrossFar[px] = within(Math.min(x - left, right - x));
+    acrossWeight[px] = Math.exp((acrossFar[px] as number) / SEAM);
+  }
+  const { data } = photo;
+  const { detail, weights } = mosaic;
   for (let py = 0; py < photo.height; py += 1) {
     const my = atY + py;
     const y = area.y + (my + 0.5) / scale;
+    const downFar = within(Math.min(y - top, bottom - y));
+    const downWeight = Math.exp(downFar / SEAM);
     lightRow(own, block, places, my + 0.5, mean);
-    for (let px = 0; px < photo.width; px += 1) {
-      const at = (py * photo.width + px) * 4;
-      if ((photo.data[at + 3] as number) === 0) {
+    for (
+      let px = 0, at = py * photo.width * 4, index = my * mosaic.width + atX;
+      px < photo.width;
+      px += 1, at += 4, index += 1
+    ) {
+      if ((data[at + 3] as number) === 0) {
         continue;
       }
-      const mx = atX + px;
-      const x = area.x + (mx + 0.5) / scale;
-      // At most 80 mm, which no frame of the close camera reaches, so that the sum of
-      // the weights stays within a float.
-      const weight = Math.exp(Math.min(80, Math.max(0, edge(x, y))) / SEAM);
-      const index = my * mosaic.width + mx;
-      const before = mosaic.weights[index] as number;
+      const weight =
+        (acrossFar[px] as number) <= downFar
+          ? (acrossWeight[px] as number)
+          : downWeight;
+      const before = weights[index] as number;
       const total = before + weight;
-      for (let channel = 0; channel < 3; channel += 1) {
-        mosaic.detail[index * 3 + channel] = Math.round(
-          ((mosaic.detail[index * 3 + channel] as number) * before +
-            ((photo.data[at + channel] as number) -
-              (mean[px * 3 + channel] as number)) *
-              weight) /
-            total,
-        );
-      }
-      mosaic.weights[index] = total;
+      const to = index * 3;
+      const light = px * 3;
+      detail[to] = Math.round(
+        ((detail[to] as number) * before +
+          ((data[at] as number) - (mean[light] as number)) * weight) /
+          total,
+      );
+      detail[to + 1] = Math.round(
+        ((detail[to + 1] as number) * before +
+          ((data[at + 1] as number) - (mean[light + 1] as number)) * weight) /
+          total,
+      );
+      detail[to + 2] = Math.round(
+        ((detail[to + 2] as number) * before +
+          ((data[at + 2] as number) - (mean[light + 2] as number)) * weight) /
+          total,
+      );
+      weights[index] = total;
     }
   }
 }
@@ -433,19 +538,20 @@ export function mosaicImage(mosaic: Mosaic): Rgba {
   const data = new Uint8ClampedArray(width * height * 4);
   const places = blockColumns(mosaic.light, mosaic.block, 0.5, 1, width);
   const mean = new Float64Array(width * 3);
+  const { weights, detail } = mosaic;
   for (let y = 0; y < height; y += 1) {
     lightRow(mosaic.light, mosaic.block, places, y + 0.5, mean);
-    for (let x = 0; x < width; x += 1) {
-      const index = y * width + x;
-      if (!((mosaic.weights[index] as number) > 0)) {
+    for (let x = 0, index = y * width; x < width; x += 1, index += 1) {
+      if (!((weights[index] as number) > 0)) {
         continue;
       }
-      for (let channel = 0; channel < 3; channel += 1) {
-        data[index * 4 + channel] =
-          (mean[x * 3 + channel] as number) +
-          (mosaic.detail[index * 3 + channel] as number);
-      }
-      data[index * 4 + 3] = 255;
+      const to = index * 4;
+      const from = index * 3;
+      const light = x * 3;
+      data[to] = (mean[light] as number) + (detail[from] as number);
+      data[to + 1] = (mean[light + 1] as number) + (detail[from + 1] as number);
+      data[to + 2] = (mean[light + 2] as number) + (detail[from + 2] as number);
+      data[to + 3] = 255;
     }
   }
   return { data, width, height };
@@ -524,7 +630,7 @@ export function greyTile(photo: Rgba, at: Point, scale: number): GreyTile {
   const seen = new Uint8Array(count);
   for (let index = 0; index < count; index += 1) {
     const pixel = index * 4;
-    seen[index] = (photo.data[pixel + 3] as number) > 0 ? 1 : 0;
+    seen[index] = Number((photo.data[pixel + 3] as number) > 0);
     grey[index] =
       0.299 * (photo.data[pixel] as number) +
       0.587 * (photo.data[pixel + 1] as number) +
@@ -558,10 +664,8 @@ function boxMean(
   const across = width + 1;
   const sums = new Float64Array(across * (height + 1));
   const counts = new Float64Array(across * (height + 1));
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const index = y * width + x;
-      const to = (y + 1) * across + x + 1;
+  for (let y = 0, index = 0; y < height; y += 1) {
+    for (let x = 0, to = (y + 1) * across + 1; x < width; x += 1) {
       const taken = seen[index] as number;
       sums[to] =
         (values[index] as number) * taken +
@@ -573,28 +677,33 @@ function boxMean(
         (counts[to - 1] as number) +
         (counts[to - across] as number) -
         (counts[to - across - 1] as number);
+      index += 1;
+      to += 1;
     }
   }
-  const box = (
-    table: Float64Array,
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-  ) =>
-    (table[y1 * across + x1] as number) -
-    (table[y0 * across + x1] as number) -
-    (table[y1 * across + x0] as number) +
-    (table[y0 * across + x0] as number);
   const out = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const y0 = Math.max(0, y - radius);
-    const y1 = Math.min(height, y + radius + 1);
-    for (let x = 0; x < width; x += 1) {
+  for (let y = 0, at = 0; y < height; y += 1) {
+    // The rows of the tables above and below the square.
+    const above = Math.max(0, y - radius) * across;
+    const below = Math.min(height, y + radius + 1) * across;
+    for (let x = 0; x < width; x += 1, at += 1) {
       const x0 = Math.max(0, x - radius);
       const x1 = Math.min(width, x + radius + 1);
-      const many = box(counts, x0, y0, x1, y1);
-      out[y * width + x] = many > 0 ? box(sums, x0, y0, x1, y1) / many : 0;
+      // The square's sums from the tables: the corner below right, less those above
+      // and left of it, and the one above left added back.
+      const many =
+        (counts[below + x1] as number) -
+        (counts[above + x1] as number) -
+        (counts[below + x0] as number) +
+        (counts[above + x0] as number);
+      out[at] =
+        many > 0
+          ? ((sums[below + x1] as number) -
+              (sums[above + x1] as number) -
+              (sums[below + x0] as number) +
+              (sums[above + x0] as number)) /
+            many
+          : 0;
     }
   }
   return out;
@@ -666,16 +775,16 @@ export function pairOffset(
       for (let x = left; x < right; x += stride) {
         const a = rowA + x;
         const b = rowB + x;
-        if (one.seen[a] && two.seen[b]) {
-          const va = one.grey[a] as number;
-          const vb = two.grey[b] as number;
-          count += 1;
-          sumA += va;
-          sumB += vb;
-          sumAA += va * va;
-          sumBB += vb * vb;
-          sumAB += va * vb;
-        }
+        // Where both see it, else nothing to each sum: its details are numbers.
+        const both = (one.seen[a] as number) & (two.seen[b] as number);
+        const va = one.grey[a] as number;
+        const vb = two.grey[b] as number;
+        count += both;
+        sumA += va * both;
+        sumB += vb * both;
+        sumAA += va * va * both;
+        sumBB += vb * vb * both;
+        sumAB += va * vb * both;
       }
     }
     const spread =
@@ -969,6 +1078,12 @@ export function mosaicPreview(mosaic: Mosaic): {
   );
   const mean = new Float64Array(width * 3);
   const sums = new Float64Array(width * 4);
+  const { weights, detail } = mosaic;
+  // Where the sums of each column of the detail photo go, the same in every row.
+  const into = new Int32Array(mosaic.width);
+  for (let mx = 0; mx < mosaic.width; mx += 1) {
+    into[mx] = Math.floor(mx / step) * 4;
+  }
   for (let y = 0; y < height; y += 1) {
     lightRow(mosaic.light, mosaic.block, places, (y + 0.5) * step, mean);
     sums.fill(0);
@@ -977,16 +1092,19 @@ export function mosaicPreview(mosaic: Mosaic): {
       my < Math.min(mosaic.height, (y + 1) * step);
       my += 1
     ) {
-      for (let mx = 0; mx < mosaic.width; mx += 1) {
-        const index = my * mosaic.width + mx;
-        if ((mosaic.weights[index] as number) > 0) {
-          const to = Math.floor(mx / step) * 4;
-          sums[to] =
-            (sums[to] as number) + (mosaic.detail[index * 3] as number);
+      for (
+        let mx = 0, index = my * mosaic.width;
+        mx < mosaic.width;
+        mx += 1, index += 1
+      ) {
+        if ((weights[index] as number) > 0) {
+          const to = into[mx] as number;
+          const from = index * 3;
+          sums[to] = (sums[to] as number) + (detail[from] as number);
           sums[to + 1] =
-            (sums[to + 1] as number) + (mosaic.detail[index * 3 + 1] as number);
+            (sums[to + 1] as number) + (detail[from + 1] as number);
           sums[to + 2] =
-            (sums[to + 2] as number) + (mosaic.detail[index * 3 + 2] as number);
+            (sums[to + 2] as number) + (detail[from + 2] as number);
           sums[to + 3] = (sums[to + 3] as number) + 1;
         }
       }

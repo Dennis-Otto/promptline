@@ -547,12 +547,29 @@ function rowRuns(
   into: Int32Array,
 ): void {
   const base = row * columns;
-  let run = 0;
-  for (let column = columns - 1; column >= 0; column -= 1) {
-    const taken =
-      ((bits[row * stride + (column >> 5)] as number) >>> (column & 31)) & 1;
-    run = taken ? (run < 0 ? run - 1 : -1) : run > 0 ? run + 1 : 1;
-    into[base + column] = run;
+  const words = row * stride;
+  // Run by run from the right: where the run that ends at a column begins is found a
+  // word of 32 cells at a time, then its cells count up from its right end.
+  for (let column = columns - 1; column >= 0; ) {
+    const word = column >> 5;
+    const taken = ((bits[words + word] as number) >>> (column & 31)) & 1;
+    // The cells of another kind than this one's, as bits.
+    const flip = -taken;
+    // Those to the right of this column's word are no part of it.
+    let other =
+      ((bits[words + word] as number) ^ flip) & ((1 << (column & 31)) - 1);
+    let at = word;
+    while (other === 0 && at > 0) {
+      at -= 1;
+      other = (bits[words + at] as number) ^ flip;
+    }
+    // The run begins after the last cell of another kind, or at the first column.
+    const start = other === 0 ? 0 : at * 32 + 32 - Math.clz32(other);
+    const step = 1 - 2 * taken;
+    for (let cell = column, run = step; cell >= start; cell -= 1, run += step) {
+      into[base + cell] = run;
+    }
+    column = start - 1;
   }
 }
 
@@ -855,44 +872,60 @@ export function remnantOf(sheet: Sheet, taken: Taken): CellBox {
     ? [0, columns, 0, rows]
     : [by, columns - by, by, rows - by];
   const span = Math.max(0, toX - fromX);
-  const heights = new Int32Array(span + 1);
-  const stack = new Int32Array(span + 1);
-  let best: CellBox = { column: fromX, row: fromY, columns: 0, rows: 0 };
+  // The heights of the columns one on: before the first, -1, lower than any column,
+  // and after the last, 0, which ends every rectangle still open at the end of a row.
+  const heights = new Int32Array(span + 2);
+  heights[0] = -1;
+  // The columns whose rectangles are still open, by their place in heights, -1 first.
+  const stack = new Int32Array(span + 2);
+  const bits = taken.bits;
+  // The cells outside the zone, or without a zone the taken ones again, which adds none.
+  const walls = blocked ?? bits;
+  let [bestColumn, bestRow, bestColumns, bestRows, bestArea] = [
+    0,
+    fromY,
+    0,
+    0,
+    0,
+  ];
   for (let row = fromY; row < toY; row += 1) {
-    for (let column = fromX; column < toX; column += 1) {
-      const word = row * stride + (column >> 5);
-      const bit = 1 << (column & 31);
-      const free =
-        !((taken.bits[word] as number) & bit) &&
-        !(blocked && (blocked[word] as number) & bit);
-      heights[column - fromX] = free
-        ? (heights[column - fromX] as number) + 1
-        : 0;
+    const words = row * stride;
+    for (let column = fromX, at = 1; column < toX; column += 1, at += 1) {
+      const word = words + (column >> 5);
+      const used =
+        (((bits[word] as number) | (walls[word] as number)) >>> (column & 31)) &
+        1;
+      heights[at] = ((heights[at] as number) + 1) * (used ^ 1);
     }
     let depth = 0;
-    for (let column = 0; column <= span; column += 1) {
-      const height = column === span ? 0 : (heights[column] as number);
-      while (
-        depth > 0 &&
-        (heights[stack[depth - 1] as number] as number) >= height
-      ) {
-        depth -= 1;
+    for (let at = 1; at <= span + 1; at += 1) {
+      const height = heights[at] as number;
+      while ((heights[stack[depth] as number] as number) >= height) {
         const top = heights[stack[depth] as number] as number;
-        const from = depth > 0 ? (stack[depth - 1] as number) + 1 : 0;
-        if (top * (column - from) > best.columns * best.rows) {
-          best = {
-            column: fromX + from,
-            row: row - top + 1,
-            columns: column - from,
-            rows: top,
-          };
+        depth -= 1;
+        // From the column after the one below it on the stack to the one before this.
+        const from = stack[depth] as number;
+        const columns = at - 1 - from;
+        if (top * columns > bestArea) {
+          [bestColumn, bestRow, bestColumns, bestRows] = [
+            from,
+            row - top + 1,
+            columns,
+            top,
+          ];
+          bestArea = top * columns;
         }
       }
-      stack[depth] = column;
       depth += 1;
+      stack[depth] = at;
     }
   }
-  return best;
+  return {
+    column: fromX + bestColumn,
+    row: bestRow,
+    columns: bestColumns,
+    rows: bestRows,
+  };
 }
 
 /**

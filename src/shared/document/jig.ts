@@ -99,21 +99,31 @@ export function pocketOf(blank: readonly Point[], clearance: number): Point[] {
   // Each pixel as far from the blank as the clearance, a pixel more for the one that
   // zoneCells keeps inside, and those of the notch.
   const outside = new Uint8Array(cells.length);
-  cells.forEach((on, at) => {
-    outside[at] = 1 - on;
-  });
+  for (let at = 0; at < cells.length; at += 1) {
+    outside[at] = 1 - (cells[at] as number);
+  }
   const away = insideDistance({ cells: outside, width, height });
   const reach = clearance * scale + 1;
   const [nx, ny] = [(box.left + box.right) / 2, box.top - clearance];
   const grown = new Uint8Array(cells.length);
-  for (let row = 0; row < height; row += 1) {
-    for (let column = 0; column < width; column += 1) {
-      const at = row * width + column;
-      const [x, y] = [left + (column + 0.5) * cell, top + (row + 0.5) * cell];
+  // How far each column lies across from the notch's middle.
+  const sideways = new Float64Array(width);
+  for (let column = 0; column < width; column += 1) {
+    sideways[column] = left + (column + 0.5) * cell - nx;
+  }
+  for (let row = 0, at = 0; row < height; row += 1) {
+    const down = top + (row + 0.5) * cell - ny;
+    // A row twice as far from the notch's middle as the notch is wide has none of it.
+    if (Math.abs(down) > 2 * NOTCH) {
+      for (let column = 0; column < width; column += 1, at += 1) {
+        grown[at] = Number((away[at] as number) <= reach);
+      }
+      continue;
+    }
+    for (let column = 0; column < width; column += 1, at += 1) {
       grown[at] =
-        (away[at] as number) <= reach || Math.hypot(x - nx, y - ny) <= NOTCH
-          ? 1
-          : 0;
+        Number((away[at] as number) <= reach) |
+        Number(Math.hypot(sideways[column] as number, down) <= NOTCH);
     }
   }
   const loops = loopsOf(grown, width, height).map((loop) =>
