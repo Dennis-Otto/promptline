@@ -1,0 +1,3 @@
+### Features
+
+- **Presets for acrylic, varnish and UV-DTF on the O1** *(experimental)*. *Acrylic from behind (night light)* prints the colour mirrored on the back of clear acrylic, then the white behind it, its edge 0.2 mm inside the colour. *Colour · White · Colour* is for clear material seen from both sides. *UV-DTF sticker* and *UV-DTF sticker with gold foil* print colour on white, then gloss varnish or the varnish that gold foil sticks to. Each print also takes glossy or matte varnish, raised white or varnish up to 7 mm high, a relief from the picture's depth map, and white made 0.1 to 0.3 mm smaller.

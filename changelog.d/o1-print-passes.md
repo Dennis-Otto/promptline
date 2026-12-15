@@ -1,0 +1,3 @@
+### Features
+
+- **Prints on top of each other on the O1** *(experimental)*. A picture on a plate of the O1 prints more than once on the same object at the same place: colour, then white only where it is needed, then varnish, each a print of its own. All of them come from the one picture, so they lie exactly on each other. The inspector of the picture shows *Prints on the O1*: a row for each print with its ink, an eye, its order, and *Open in xTool* for each, or *Open all in xTool*, which opens a project of xTool Studio for each print, its ink set, named such as *Night light – Print 2 (White)*.

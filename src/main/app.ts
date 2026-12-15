@@ -237,6 +237,7 @@ import { printerHandlers } from "./o1/ipc.ts";
 import type { Printer } from "./o1/printer.ts";
 import { seriesHandlers } from "./o1/series-ipc.ts";
 import { askPage } from "./page.ts";
+import { coverKeeper, coverMeasure } from "./pass-cover.ts";
 import { personalFonts, planOf, windowAskOf } from "./personalize.ts";
 import { phoneCertificate } from "./phone/certificate.ts";
 import { PhoneControl } from "./phone/control.ts";
@@ -263,12 +264,19 @@ import {
   pictureUrl,
   standInPictures,
 } from "./pictures.ts";
+import {
+  alignedToScan,
+  type PassCodec,
+  pictureDecoder,
+  stepOfPrint,
+} from "./print-passes.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
   Project,
   type ProjectCommand,
+  type XtoolOpened,
 } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 import { ProviderKeys } from "./provider-keys.ts";
@@ -342,7 +350,7 @@ export type ElectronApi = Pick<
    * The codec of pictures, which makes the small pictures of the chat for the phone and
    * cuts the photo of the bed to what a picture of the window shows; none in the tests.
    */
-  nativeImage?: PictureCodec & PhotoCodec;
+  nativeImage?: PictureCodec & PhotoCodec & PassCodec;
 };
 
 export interface AppPaths {
@@ -1682,7 +1690,17 @@ export function startApp(
       showDepth,
       changed,
     });
-    history.committed = (step) => ppi.committed(step);
+    // What the masks of the print passes cover, measured after each step that changes
+    // them, for the ink of the price.
+    const covers = coverKeeper({
+      history,
+      measure: coverMeasure(pictureDecoder(electron.nativeImage), work),
+      changed,
+    });
+    history.committed = (step) => {
+      ppi.committed(step);
+      covers.committed();
+    };
     // A picture brought to 500 pixels per inch by the button of the inspector, as one
     // step of the user: its pixels as they are now become what it is made from.
     ipcMain.handle("picture-ppi", (_event, id: unknown) => {
@@ -1944,7 +1962,9 @@ export function startApp(
       // The drawing of a picture saved where the user chooses, as the selection is.
       saveSvg: (ids) => opened.export(ids),
       // A plate into xTool Studio, and a file for each, as the menu File does.
-      openInXtool: (plate, ids) => opened.openInXtool(plate, ids),
+      openInXtool: (plate, ids, print) => opened.openInXtool(plate, ids, print),
+      // The pixels of a picture for the masks of the print passes of the O1.
+      decodePicture: (src) => opened.decodePicture(src),
       shownPlate: () => opened.plate,
       // The project saved as the menu File saves it, the dialog first where it asks.
       saveProject: async (as) => ({
@@ -3539,6 +3559,8 @@ export function startApp(
     // An export waits for the pictures that are being brought to 500 pixels per inch.
     project.settled = () => ppi.settled(PPI_EXPORT_WAIT);
     project.convertWebp = convertWebp;
+    // A picture with print passes on the O1 read as a PNG, or a JPEG by Electron's codec.
+    project.decodePicture = pictureDecoder(electron.nativeImage);
     if (paths.written) {
       project.written = writtenFiles(paths.written);
     }
@@ -3576,6 +3598,91 @@ export function startApp(
         window.webContents.send("chat-event", note);
       }
     };
+    // What opening in xTool Studio came to, in the chat of the window, as the agent's
+    // answer says it for the agent: the alignment marks that the O1's file got for the
+    // X1 or the C1, and why, and a new state in a new tab beside the tab of the state
+    // before.
+    const sayOpened = (went: XtoolOpened | null) => {
+      if (went?.marks) {
+        chatNote(marksNoteText(went.marks, locale));
+      }
+      if (went?.earlier) {
+        chatNote(
+          text("xtool.newTab", {
+            tab: went.tab,
+            earlier: went.earlier,
+          }),
+        );
+      }
+    };
+    // The prints of a picture on the O1 from the stack of the window: one print or all
+    // opened in xTool Studio, or the picture laid onto its print on the scan, as a step.
+    ipcMain.handle("print-pass", async (_event, ask: unknown) => {
+      const request = (ask ?? {}) as Record<string, unknown>;
+      if (request.do === "open") {
+        const pass =
+          typeof request.pass === "number" &&
+          Number.isInteger(request.pass) &&
+          request.pass >= 0
+            ? request.pass
+            : undefined;
+        // On a plate that several devices make, each print is a step of its own, which
+        // opens as the bar of the steps opens it; all of them, the plate's next step.
+        const document = history.document;
+        const next = nextOfPlate(document, opened.plate);
+        const step =
+          next && pass !== undefined
+            ? stepOfPrint(document, opened.plate, pass)
+            : next;
+        if (next && !step) {
+          return false;
+        }
+        const question = step ? waitQuestion(document, step.key, text) : null;
+        if (question && !(await dialogs.stepFirst(question))) {
+          return false;
+        }
+        const went = step
+          ? await openStep(stepHost(), step.key)
+          : await opened.openInXtool(undefined, undefined, pass);
+        sayOpened(went);
+        return went !== null;
+      }
+      const picture =
+        typeof request.id === "string"
+          ? history.document.objects[request.id]
+          : undefined;
+      if (request.do !== "align" || picture?.kind !== "image") {
+        return null;
+      }
+      const found = await alignedToScan(
+        history.document,
+        picture,
+        opened.decodePicture,
+        work,
+      );
+      if ("problem" in found) {
+        return found;
+      }
+      changed(
+        history.commit({
+          label: "Align to the print",
+          author: { kind: "user" },
+          operations: [
+            {
+              type: "update-object",
+              id: picture.id,
+              patch: { transform: found.transform },
+            },
+          ],
+        }),
+      );
+      return {
+        dx: found.dx,
+        dy: found.dy,
+        turn: found.turn,
+        residual: found.residual,
+      };
+    });
     const runCommand = async (command: AppCommand): Promise<boolean> => {
       if (TAB_COMMANDS.includes(command as TabCommand)) {
         return tabbed.run(command as TabCommand);
@@ -3598,18 +3705,7 @@ export function startApp(
         const went = next
           ? await openStep(stepHost(), next.key)
           : await opened.openInXtool();
-        // The alignment marks that the O1's file got for the X1 or the C1, and why.
-        if (went?.marks) {
-          chatNote(marksNoteText(went.marks, locale));
-        }
-        if (went?.earlier) {
-          chatNote(
-            text("xtool.newTab", {
-              tab: went.tab,
-              earlier: went.earlier,
-            }),
-          );
-        }
+        sayOpened(went);
         return went !== null;
       }
       if (command === "save-xtool") {

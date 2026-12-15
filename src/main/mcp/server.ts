@@ -85,6 +85,8 @@ export interface McpOptions {
   readonly offerFile?: Workspace["offerFile"];
   /** Opening a plate in xTool Studio, for open_in_xtool. */
   readonly openInXtool?: Workspace["openInXtool"];
+  /** Reads the pixels of a picture for the masks of the print passes of the O1. */
+  readonly decodePicture?: Workspace["decodePicture"];
   readonly shownPlate?: Workspace["shownPlate"];
   /** Showing a plate in the window and on the phone, for show_plate and open_in_xtool. */
   readonly showPlate?: Workspace["showPlate"];
@@ -342,6 +344,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       guides: options.guides,
       offerFile: options.offerFile,
       openInXtool: options.openInXtool,
+      decodePicture: options.decodePicture,
       shownPlate: options.shownPlate,
       showPlate: options.showPlate,
       saveXtool: options.saveXtool,

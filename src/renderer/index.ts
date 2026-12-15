@@ -267,6 +267,21 @@ import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
 import {
+  BOARD_GREY,
+  materialLook,
+  pictureShare,
+  placedSize,
+  scanUnder,
+} from "../shared/document/pass-look.ts";
+import {
+  colorAt,
+  maskShare,
+  maskTint,
+  passMask,
+  passPixels,
+  smallerSize,
+} from "../shared/document/pass-mask.ts";
+import {
   DEFAULT_TAB,
   type PeelNames,
   peelable,
@@ -279,6 +294,7 @@ import {
   type OnMaterial,
   onMaterialEdit,
 } from "../shared/document/pieces.ts";
+import { onO1Plate } from "../shared/document/plate-passes.ts";
 import {
   addPlateEdit,
   namePlateEdit,
@@ -460,6 +476,7 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
+import { drawPassOverlay, type PassOverlay } from "./canvas/pass-overlay.ts";
 import { SMALL_SIDE } from "./canvas/picture-cache.ts";
 import { rasterize, rasterizeView } from "./canvas/raster.ts";
 import {
@@ -762,6 +779,17 @@ import {
   paletteHtml,
   searchPalette,
 } from "./palette.ts";
+import {
+  activeOf,
+  PASS_UI,
+  type PassAction,
+  type PassUi,
+  passAct,
+  passField,
+  strokeEdit as passStrokeEdit,
+  pickEdit,
+  tintOf,
+} from "./pass-stack.ts";
 import {
   type NotifySaid,
   phoneNotifyHtml,
@@ -1406,6 +1434,21 @@ canvas.addEventListener("webglcontextlost", () => {
 });
 /** The ids of the selected objects, in the order of their selection. */
 let selection: string[] = [];
+/**
+ * The stack of prints of the one picture selected on the O1 (pass-stack.ts): the pass
+ * being edited, its tool on the canvas and the look on the material, for that picture.
+ */
+let passUi: PassUi = PASS_UI;
+let passUiOf = "";
+/** A stroke of the brush over a picture with print passes, as shares of the picture. */
+let passStroke: { readonly id: string; readonly points: Point[] } | null = null;
+/** What the canvas shows over that picture, made for a key of what it shows, and the one being made. */
+let passShown: {
+  readonly key: string;
+  readonly id: string;
+  readonly overlay: PassOverlay;
+} | null = null;
+let passMaking: string | null = null;
 /**
  * The cell of a material test that the last click on the canvas hit, whose values
  * Save as Preset… keeps, while its grid is selected as one; null for none.
@@ -2365,6 +2408,8 @@ function draw(shown: Document, frame: Frame = "whole") {
   );
   canvas.dataset.guides = String(shown.guides?.length ?? 0);
   zoomOutput.textContent = `${zoomPercent(view.scale, ratio)} %`;
+  // The mask of the pass being edited, or the prints on the material, over the picture.
+  drawPasses(shown, surface.getCanvas(), view);
   const selected = stillThere(shown, selection);
   const boxes = selected.flatMap((id) => {
     const box = boundsOf(shown.objects[id] as DrawObject, measure);
@@ -2592,11 +2637,13 @@ function showInspector(shown: Document, selected: readonly string[]) {
   inspector.innerHTML =
     selectedPointHtml(shown) +
     inspectorHtml(
-      price && inspection
-        ? { ...inspection, price }
-        : fits && inspection
-          ? { ...inspection, fits }
-          : inspection,
+      withPassUi(
+        price && inspection
+          ? { ...inspection, price }
+          : fits && inspection
+            ? { ...inspection, fits }
+            : inspection,
+      ),
       locale,
       selectedStop,
       keepRatio,
@@ -4674,6 +4721,10 @@ canvas.addEventListener("pointerdown", (event) => {
     const at = pointIn(event, view);
     gesture = { kind: "crop", from: at, to: at };
     canvas.setPointerCapture(event.pointerId);
+    return;
+  }
+  // A tool of the mask of a print pass picks a colour or paints on its picture.
+  if (passUi.tool && passDown(event, view)) {
     return;
   }
   const tool = canvas.dataset.activeTool;
@@ -8006,6 +8057,12 @@ inspector.addEventListener("change", (event) => {
   if (!current) {
     return;
   }
+  // A field of the stack of prints of a picture on the O1.
+  const passInput = input.closest<HTMLInputElement>("[data-pass-field]");
+  if (passInput) {
+    passChange(passInput);
+    return;
+  }
   // The way of engraving a picture, chosen in its pop-up button.
   if (input.name === "raster-mode") {
     engraveMode(current, input.value);
@@ -9546,7 +9603,9 @@ inspector.addEventListener("click", (event) => {
   );
   if (act && current) {
     const what = act.dataset.act as string;
-    if (what.startsWith("parameter:")) {
+    if (what.startsWith("pass:")) {
+      void passClick(what);
+    } else if (what.startsWith("parameter:")) {
       changeParameter(what, act);
     } else if (what.startsWith("gradient:")) {
       void changeGradient(what.slice("gradient:".length));
@@ -18250,6 +18309,325 @@ async function changeTopper(
     });
   }
 }
+
+// The prints of a picture on the O1 (pass-stack.ts): the stack in the inspector, the
+// tools of the mask of the pass being edited on the canvas, its mask as a tint over the
+// picture or the prints on the material of the board's scan, and a print opened in
+// xTool Studio or the picture laid onto its print, through the main process.
+/** The one picture selected on a plate of the O1, whose prints the inspector shows. */
+function passTarget(shown = current): (DrawObject & { kind: "image" }) | null {
+  if (!shown) {
+    return null;
+  }
+  const only = stillThere(shown, selection);
+  const picture =
+    only.length === 1 ? shown.objects[only[0] as string] : undefined;
+  return picture?.kind === "image" && onO1Plate(shown, picture)
+    ? picture
+    : null;
+}
+/** The stack's state for the picture selected now: anew for another picture. */
+function passUiNow(): PassUi {
+  const id = passTarget()?.id ?? "";
+  if (id !== passUiOf) {
+    passUiOf = id;
+    passUi = PASS_UI;
+  }
+  return passUi;
+}
+/** The inspection with the stack's state of the page. */
+function withPassUi<T extends { readonly passes?: unknown } | null>(
+  inspection: T,
+): T {
+  return inspection?.passes
+    ? ({
+        ...inspection,
+        passes: { ...(inspection.passes as object), ui: passUiNow() },
+      } as T)
+    : inspection;
+}
+/** The stack and the canvas shown again after a change of the stack's state. */
+function passShowAgain() {
+  canvas.dataset.passTool = passUi.tool ?? "";
+  if (current) {
+    showInspector(current, stillThere(current, selection));
+  }
+  repaint();
+}
+/** Does what a button or a field of the stack asks. */
+async function passDo(
+  picture: DrawObject & { kind: "image" },
+  action: PassAction | null,
+): Promise<void> {
+  if (!action) {
+    return;
+  }
+  if (action.kind === "edit") {
+    passUi = { ...action.ui, note: "" };
+    canvas.dataset.passTool = passUi.tool ?? "";
+    await commit(action.edit);
+    return;
+  }
+  if (action.kind === "ui") {
+    passUi = action.ui;
+    passShowAgain();
+    return;
+  }
+  if (action.kind === "open") {
+    await window.app.printPass(
+      action.pass === undefined
+        ? { do: "open" }
+        : { do: "open", pass: action.pass },
+    );
+    return;
+  }
+  const found = await window.app.printPass({ do: "align", id: picture.id });
+  passUi = {
+    ...passUi,
+    note:
+      found && typeof found === "object" && "dx" in found
+        ? text("pass.aligned", {
+            dx: formatNumber(locale, found.dx),
+            dy: formatNumber(locale, found.dy),
+            turn: formatNumber(locale, found.turn),
+            residual: formatNumber(locale, found.residual),
+          })
+        : found && typeof found === "object" && found.problem === "scan"
+          ? text("pass.noScan")
+          : text("pass.notAligned"),
+  };
+  passShowAgain();
+}
+/** A button of the stack. */
+async function passClick(what: string) {
+  const picture = passTarget();
+  if (picture) {
+    await passDo(picture, passAct(picture, what, passUiNow()));
+  }
+}
+/** A field of the stack, changed: a step, or the stack's own state; marked where it can't take what was typed. */
+function passChange(input: HTMLInputElement) {
+  const picture = passTarget();
+  if (!picture) {
+    return;
+  }
+  const row = input.closest<HTMLElement>(".pass")?.dataset.passAt;
+  const action = passField(
+    picture,
+    input.dataset.passField ?? "",
+    input.type === "checkbox" ? String(input.checked) : input.value,
+    row === undefined ? null : Number(row),
+    passUiNow(),
+  );
+  if (!action) {
+    input.setAttribute("aria-invalid", "true");
+    return;
+  }
+  input.removeAttribute("aria-invalid");
+  void passDo(picture, action);
+}
+/** The longer side of the pictures that the canvas shows the masks on, in pixels. */
+const PASS_SIDE = 768;
+/** The small copies of pictures that the masks show on, by their data, the last few. */
+const passPictures = new Map<string, Promise<Pixels | null>>();
+/** A small copy of a picture, decoded by the page, of at most a side. */
+function passPicture(src: string, side = PASS_SIDE): Promise<Pixels | null> {
+  const key = `${side} ${src}`;
+  const kept = passPictures.get(key);
+  if (kept) {
+    return kept;
+  }
+  const made = (async () => {
+    try {
+      const comma = src.indexOf(",");
+      const bytes = Uint8Array.from(atob(src.slice(comma + 1)), (character) =>
+        character.charCodeAt(0),
+      );
+      const bitmap = await createImageBitmap(
+        new Blob([bytes], { type: src.slice(5, src.indexOf(";")) }),
+      );
+      const size = smallerSize(bitmap.width, bitmap.height, side);
+      const page = new OffscreenCanvas(size.width, size.height);
+      const context = page.getContext("2d");
+      context?.drawImage(bitmap, 0, 0, size.width, size.height);
+      bitmap.close();
+      const data = context?.getImageData(0, 0, size.width, size.height).data;
+      return data ? { ...size, rgba: new Uint8Array(data.buffer) } : null;
+    } catch {
+      return null;
+    }
+  })();
+  passPictures.set(key, made);
+  if (passPictures.size > 4) {
+    passPictures.delete(passPictures.keys().next().value as string);
+  }
+  return made;
+}
+/** What the canvas shows over the picture selected, by what it depends on. */
+function passKey(
+  shown: Document,
+  picture: DrawObject & { kind: "image" },
+): string {
+  const photo = passUi.look ? canvasBed(shown)?.photo : undefined;
+  return JSON.stringify([
+    picture.id,
+    picture.src.length,
+    picture.src.slice(-48),
+    picture.transform,
+    picture.width,
+    picture.height,
+    picture.passes,
+    passUi.active,
+    passUi.look,
+    photo
+      ? [photo.src.length, photo.x, photo.y, photo.width, photo.height]
+      : null,
+  ]);
+}
+/** Draws what the canvas shows over the picture selected, made first where it changed. */
+function drawPasses(
+  shown: Document,
+  surface: ReturnType<ReturnType<typeof drawing.surface>["getCanvas"]>,
+  shownView: View,
+) {
+  const picture = passTarget(shown);
+  canvas.dataset.passes = picture?.passes ? (passUi.look ?? "mask") : "";
+  if (!picture?.passes) {
+    return;
+  }
+  const key = passKey(shown, picture);
+  if (passShown?.key !== key && passMaking !== key) {
+    passMaking = key;
+    void makePassOverlay(shown, picture, key);
+  }
+  if (passShown?.id === picture.id) {
+    drawPassOverlay(kit, surface, passShown.overlay, shownView);
+  }
+}
+/** Makes what the canvas shows over a picture: the tint of the mask of the pass being edited, or the prints on the material. */
+async function makePassOverlay(
+  shown: Document,
+  picture: DrawObject & { kind: "image" },
+  key: string,
+) {
+  const passes = picture.passes;
+  const small = await passPicture(picture.src);
+  if (!passes || !small || passMaking !== key) {
+    return;
+  }
+  const size = placedSize(picture);
+  let pixels: Pixels;
+  // How much of the picture the mask shown covers, in %, for a test to read.
+  let share = "";
+  if (passUi.look) {
+    const photo = canvasBed(shown)?.photo;
+    const scan = photo ? await passPicture(photo.src, 2048) : null;
+    if (passMaking !== key) {
+      return;
+    }
+    const material =
+      scan && photo
+        ? scanUnder(
+            scan,
+            {
+              x: photo.x,
+              y: photo.y,
+              width: photo.width,
+              height: photo.height,
+            },
+            picture,
+            false,
+            small.width,
+            small.height,
+          )
+        : {
+            ...small,
+            rgba: Uint8Array.from(small.rgba, (_, at) =>
+              at % 4 === 3 ? 255 : (BOARD_GREY[at % 4] as number),
+            ),
+          };
+    pixels = materialLook(
+      material,
+      passes.passes
+        .filter((pass) => !pass.hidden)
+        .map((pass) => ({
+          ink: pass.ink,
+          finish: pass.finish,
+          pixels: passPixels(
+            small,
+            passMask(small, size, pass.mask),
+            pass.ink,
+            passes.mirror === true,
+          ),
+        })),
+      passUi.look === "white",
+    );
+  } else {
+    const pass = passes.passes[activeOf(passes, passUi)];
+    if (!pass) {
+      return;
+    }
+    const mask = passMask(small, size, pass.mask);
+    pixels = maskTint(mask, small.width, small.height, tintOf(pass), 120);
+    share = String(Math.round(maskShare(mask) * 1000) / 10);
+  }
+  passShown = {
+    key,
+    id: picture.id,
+    overlay: {
+      transform: picture.transform,
+      width: picture.width,
+      height: picture.height,
+      pixels,
+    },
+  };
+  passMaking = null;
+  canvas.dataset.passShare = share;
+  repaint();
+}
+/** A press of a tool of the mask on its picture: a colour picked, or a stroke begun; false elsewhere. */
+function passDown(event: PointerEvent, shownView: View): boolean {
+  const picture = passTarget();
+  const share = picture
+    ? pictureShare(picture, false, pointIn(event, shownView))
+    : null;
+  if (!picture?.passes || !share) {
+    return false;
+  }
+  if (passUi.tool === "pick" || passUi.tool === "pick-keep") {
+    void passPicture(picture.src).then((small) => {
+      const color = small ? colorAt(small, share[0], share[1]) : null;
+      // The picture as it is now, with a pick that came in meanwhile.
+      const now = passTarget();
+      if (color && now?.id === picture.id) {
+        void passDo(now, pickEdit(now, passUi, share, color));
+      }
+    });
+    return true;
+  }
+  passStroke = { id: picture.id, points: [share] };
+  canvas.setPointerCapture(event.pointerId);
+  return true;
+}
+canvas.addEventListener("pointermove", (event) => {
+  const picture = passStroke && current?.objects[passStroke.id];
+  if (!(passStroke && view && picture?.kind === "image")) {
+    return;
+  }
+  // Beyond the picture, the stroke runs on along its edge.
+  const local = pictureShare(picture, false, pointIn(event, view), true);
+  if (local) {
+    passStroke.points.push(local);
+  }
+});
+canvas.addEventListener("pointerup", () => {
+  const stroke = passStroke;
+  passStroke = null;
+  const picture = stroke && current?.objects[stroke.id];
+  if (stroke && picture?.kind === "image") {
+    void passDo(picture, passStrokeEdit(picture, passUi, stroke.points));
+  }
+});
 
 // A project made on several devices: the bar of its steps above the canvas, each step
 // opening only its device's job in xTool Studio, ticked done by the user; and the sheet

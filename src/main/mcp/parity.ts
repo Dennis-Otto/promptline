@@ -705,6 +705,31 @@ export const PARITY: Readonly<Record<string, Way>> = {
   "act:topper:bar": ["update_cake_topper"],
   "act:boolean:*": ["combine_shapes"],
   "act:raster:*": ["engrave_picture"],
+  // The prints of a picture on the O1 (pass-stack.ts).
+  ...same(["act:pass:preset:*", "act:pass:add"], ["add_print_pass"]),
+  ...same(
+    [
+      "act:pass:eye:*",
+      "act:pass:up:*",
+      "act:pass:down:*",
+      "act:pass:remove:*",
+      "act:pass:mirror",
+    ],
+    ["update_print_pass"],
+  ),
+  ...same(
+    ["act:pass:tool:*", "act:pass:invert", "act:pass:clear-mask"],
+    ["set_pass_mask"],
+  ),
+  "act:pass:select:*": ["list_print_passes"],
+  // On a plate that several devices make, each print opens as its step.
+  ...same(
+    ["act:pass:open:*", "act:pass:open-all"],
+    ["open_in_xtool", "open_step_in_xtool"],
+  ),
+  "act:pass:align": ["align_print_to_scan", "fetch_o1_scan"],
+  "act:pass:look:*": ["preview_print_passes"],
+  "click:data-pass-field": ["update_print_pass", "set_pass_mask"],
   "act:preset": ["apply_preset"],
   "act:fold": "window",
   ...same(
