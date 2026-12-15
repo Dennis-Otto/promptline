@@ -3,14 +3,7 @@
 // editor of the window, and the guide on the phone.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { ChatPictures } from "../src/main/chat-pictures.ts";
@@ -87,6 +80,7 @@ import {
   phoneGuide,
   phoneMedia,
 } from "../src/shared/phone.ts";
+import { tempFolder } from "./temp.ts";
 
 const en = textOf("en");
 const de = textOf("de");
@@ -272,7 +266,7 @@ describe("a guide kept beside its PDF", () => {
   } as unknown as GuideElectron;
 
   it("keeps what it is made of and its pictures beside the PDF, which read back by the files of the chat", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-kept-test-"));
+    const folder = tempFolder("promptline-kept-test-");
     const pictures = new Map([
       [ONE, png("1")],
       [TWO, new Uint8Array([0xff, 0xd8, 2])],

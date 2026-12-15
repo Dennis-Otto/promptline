@@ -1,10 +1,7 @@
 // The helpers of the tests of the phone: a server of the phone on this computer only,
 // the requests of a phone to it, and a page that listens to its events.
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
 import { type IncomingMessage, request } from "node:http";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { PairedPhones } from "../src/main/phone/phones.ts";
 import {
   type PhoneOptions,
@@ -21,6 +18,7 @@ import type {
   PhoneWaiting,
 } from "../src/shared/phone.ts";
 import { solidModel } from "../src/shared/solid/model.ts";
+import { tempFolder } from "./temp.ts";
 
 /** What a phone may do besides, where there is nothing to. */
 export const NO_EXTRAS: PhoneExtras = {
@@ -32,7 +30,7 @@ export const NO_EXTRAS: PhoneExtras = {
 };
 
 export function folder(): string {
-  return mkdtempSync(path.join(tmpdir(), "promptline-phone-"));
+  return tempFolder("promptline-phone-");
 }
 
 /** A tiny JPEG as a data URL, which is all the server looks at. */

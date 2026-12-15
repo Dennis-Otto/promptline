@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { windowsCodexPackage } from "../src/main/agents/codex.ts";
@@ -23,6 +22,7 @@ import { History } from "../src/shared/document/history.ts";
 import type { Picture } from "../src/shared/document/model.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { tempFolder } from "./temp.ts";
 
 /** A PNG of the size, at 254 pixels per inch: 10 pixels a mm. */
 function pngBytes(width: number, height: number): Uint8Array {
@@ -86,7 +86,7 @@ function placing(files: Record<string, Uint8Array>, reader = true) {
 
 describe("a picture that an agent places", () => {
   it("is read from the file that the chat saved, and named in the history", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-attached-"));
+    const folder = tempFolder("promptline-attached-");
     const file = path.join(folder, "Baby.png");
     writeFileSync(file, pngBytes(10, 10));
     const attached = attachedFiles();

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { type DepthHost, makeDepthMap } from "../src/main/depth-maps.ts";
@@ -24,6 +23,7 @@ import {
 import type { Operation } from "../src/shared/document/operations.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
+import { tempFolder } from "./temp.ts";
 
 const PIXEL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
@@ -496,7 +496,7 @@ describe("make_depth_map in the chat", () => {
 
 describe("the picture that stands in for the picture model", () => {
   it("copies the file of the test as the one new picture, shown as the chat shows new ones", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-stand-in-"));
+    const folder = tempFolder("promptline-stand-in-");
     try {
       const file = path.join(folder, "drawn.png");
       writeFileSync(

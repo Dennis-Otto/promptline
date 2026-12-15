@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -9,6 +8,7 @@ import {
   memoryWritten,
   writtenFiles,
 } from "../src/main/written-files.ts";
+import { tempFolder } from "./temp.ts";
 
 describe("the files written for xTool Studio", () => {
   it("knows each file by the digest of its design, the same bytes the same digest", () => {
@@ -37,7 +37,7 @@ describe("the files written for xTool Studio", () => {
   });
 
   it("keeps them in a file for the next start, the newest of them", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-written-"));
+    const folder = tempFolder("promptline-written-");
     const file = path.join(folder, "xtool-files.json");
     const written = writtenFiles(file);
     assert.deepEqual(written.entries(), []);
@@ -57,7 +57,7 @@ describe("the files written for xTool Studio", () => {
   });
 
   it("takes a file that is no list, or holds no digests, as an empty list", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-written-"));
+    const folder = tempFolder("promptline-written-");
     const broken = path.join(folder, "broken.json");
     writeFileSync(broken, "not json");
     assert.deepEqual(writtenFiles(broken).entries(), []);
@@ -70,7 +70,7 @@ describe("the files written for xTool Studio", () => {
   });
 
   it("keeps the list in memory where its file can't be written", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-written-"));
+    const folder = tempFolder("promptline-written-");
     const written = writtenFiles(path.join(folder, "missing", "list.json"));
     written.set("/a.xs", "1");
     assert.deepEqual(written.entries(), [["/a.xs", "1"]]);

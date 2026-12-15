@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { attachedFiles } from "../src/main/attached.ts";
@@ -31,6 +30,7 @@ import { textOf } from "../src/shared/i18n.ts";
 import { KEY_LIMIT } from "../src/shared/keys.ts";
 import { decodePng, encodePng, type Pixels } from "../src/shared/png.ts";
 import { apiMask, regionWords } from "../src/shared/region-edit.ts";
+import { tempFolder } from "./temp.ts";
 
 /** A keychain that seals by turning the text round, which a test can read. */
 function keychain(available = true, backend?: string): Sealer {
@@ -50,7 +50,7 @@ function keychain(available = true, backend?: string): Sealer {
 }
 
 function folder(): string {
-  return mkdtempSync(path.join(tmpdir(), "promptline-keys-"));
+  return tempFolder("promptline-keys-");
 }
 
 /** A PNG of one pixel, as the API sends it. */
@@ -323,6 +323,7 @@ describe("pictures from the API of OpenAI", () => {
       home: "",
       attached,
       show: (pictures: readonly ShownPicture[]) => shown.push([...pictures]),
+      folder,
     };
     assert.deepEqual(
       await keyPictures(host, null, api(() => pictures(1)).fetcher, {

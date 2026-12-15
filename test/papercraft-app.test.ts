@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
@@ -36,6 +35,7 @@ import { shapeMesh } from "../src/shared/papercraft/shapes.ts";
 import { encodePng } from "../src/shared/png.ts";
 import type { SolidModel } from "../src/shared/solid/model.ts";
 import { fakeCodec, fakeLink } from "./solidcraft-fakes.ts";
+import { tempFolder } from "./temp.ts";
 
 /** A binary STL of a model's triangles. */
 function stlOf(kind: "box" | "pyramid"): Uint8Array {
@@ -691,7 +691,7 @@ describe("papercraft as the app wires it", () => {
       { canceled: false, filePaths: ["C:/models/box.obj"] },
     ];
     const windows: unknown[] = [];
-    const folder = mkdtempSync(path.join(tmpdir(), "papercraft-"));
+    const folder = tempFolder("papercraft-");
     try {
       const file = path.join(folder, "pyramid.stl");
       writeFileSync(file, stlOf("pyramid"));

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it, mock } from "node:test";
 import { type Dialogs, Project } from "../src/main/project.ts";
@@ -27,11 +26,12 @@ import {
 } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { startDocument } from "../src/shared/document/start.ts";
+import { tempFolder } from "./temp.ts";
 
 /** The sample project as the build writes it, in a folder of its own. */
 async function sampleFile(): Promise<string> {
   const file = path.join(
-    mkdtempSync(path.join(tmpdir(), "promptline-sample-")),
+    tempFolder("promptline-sample-"),
     "Promptline.promptline",
   );
   writeFileSync(file, packProject(await sampleDocument(), "sample"));
@@ -302,7 +302,7 @@ describe("the sample project", () => {
     );
     assert.equal(await without.openSample(), false);
     const broken = path.join(
-      mkdtempSync(path.join(tmpdir(), "promptline-sample-")),
+      tempFolder("promptline-sample-"),
       "Promptline.promptline",
     );
     writeFileSync(broken, "no zip");

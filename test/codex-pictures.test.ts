@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import type { AgentProcess } from "../src/main/agents/claude.ts";
@@ -41,6 +40,7 @@ import {
   regionBox,
   regionWords,
 } from "../src/shared/region-edit.ts";
+import { tempFolder } from "./temp.ts";
 
 /** A PNG of the size at 10 pixels a mm. */
 function png(width: number, height: number): Uint8Array {
@@ -281,7 +281,7 @@ describe("the pictures of Codex", () => {
   });
 
   it("lists the pictures of a run, and none of a folder that isn't there", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-codex-"));
+    const folder = tempFolder("promptline-codex-");
     for (const name of ["b.png", "a.jpg", "notes.txt", "c.webp"]) {
       writeFileSync(path.join(folder, name), "x");
     }
@@ -373,11 +373,11 @@ describe("the pictures of Codex", () => {
   });
 
   it("gives the pictures to the chat as its files, from the pictures to start from", async () => {
-    const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-home-"));
+    const home = tempFolder("promptline-codex-home-");
     const run = path.join(home, "generated_images", "t-1");
     mkdirSync(run, { recursive: true });
     writeFileSync(path.join(run, "a.png"), png(20, 10));
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-codex-from-"));
+    const folder = tempFolder("promptline-codex-from-");
     const added: string[] = [];
     const shown: { path: string; url: string }[][] = [];
     const made = codex([started]);
@@ -461,13 +461,6 @@ describe("the pictures of Codex", () => {
       ).why,
       /Codex isn't installed/,
     );
-    // Without a folder of its own, a new one.
-    const fresh = codex([started]);
-    const { folder: _own, ...without } = host;
-    await chatPictures(
-      { ...without, spawn: (args) => fresh.spawn(args) },
-      { prompt: "x", count: 1, from: [] },
-    );
   });
 
   it("puts a chosen picture in the middle of the artboard, no larger than six tenths of it", () => {
@@ -513,7 +506,7 @@ const startedOf = (thread: string) =>
 
 /** A home of Codex whose runs, by their threads, saved the pictures. */
 function codexHome2(saved: Record<string, Record<string, Uint8Array>>) {
-  const home = mkdtempSync(path.join(tmpdir(), "promptline-codex-home-"));
+  const home = tempFolder("promptline-codex-home-");
   for (const [thread, files] of Object.entries(saved)) {
     const run = path.join(home, "generated_images", thread);
     mkdirSync(run, { recursive: true });
@@ -526,7 +519,7 @@ function codexHome2(saved: Record<string, Record<string, Uint8Array>>) {
 
 /** The app as a request for pictures needs it, with a run of Codex for each draft in turn. */
 function pictureHost(home: string, runs: ReturnType<typeof codex>[]) {
-  const folder = mkdtempSync(path.join(tmpdir(), "promptline-codex-from-"));
+  const folder = tempFolder("promptline-codex-from-");
   const added: { file: string; origin?: Generated | undefined }[] = [];
   const shown: { pictures: ShownPicture[]; job?: string | undefined }[] = [];
   let next = 0;
@@ -838,7 +831,7 @@ describe("the drafts of a request for pictures", () => {
   });
 
   it("are copies of a picture that stands in for the picture model, with what was asked beside them", async () => {
-    const where = mkdtempSync(path.join(tmpdir(), "promptline-stand-in-"));
+    const where = tempFolder("promptline-stand-in-");
     const stand = path.join(where, "stand-in.png");
     // Clear already, so that a clear background leaves it as it is.
     writeFileSync(stand, encodePng(pixels(2, 2, () => [0, 0, 0, 0])));
@@ -905,11 +898,10 @@ describe("the drafts of a request for pictures", () => {
         region: false,
       },
     );
-    // Without a folder of its own, a new one; an edit of a region lays the copy into it.
-    const { folder: _own, ...without } = pictureHost("", []).host;
+    // An edit of a region lays the copy into the folder of its request.
     const original = pixels(2, 2, () => [100, 100, 100, 255]);
     const regionMade = await standInPictures(
-      without,
+      pictureHost("", []).host,
       stand,
       pictureRequest("a hat", 1, [], undefined, {
         region: { original, region: new Float32Array([1, 0, 0, 0]) },

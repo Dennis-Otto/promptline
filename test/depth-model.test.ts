@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -17,6 +16,7 @@ import {
   type ModelFiles,
   type ModelWords,
 } from "../src/main/depth-model.ts";
+import { tempFolder } from "./temp.ts";
 
 /** The bytes of a made-up model, in pieces as a download brings them. */
 const PIECES = [
@@ -273,7 +273,7 @@ describe("the model of depth maps", () => {
   });
 
   it("asks for the real model and keeps it on the disk unless told otherwise", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-models-"));
+    const folder = tempFolder("promptline-models-");
     try {
       const asked: string[] = [];
       const model = new DepthModel(folder, async (url) => {

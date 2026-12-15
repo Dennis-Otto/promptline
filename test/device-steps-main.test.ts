@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { unzipSync } from "fflate";
@@ -22,6 +21,7 @@ import {
 import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { stepTitle } from "../src/shared/document/steps.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { tempFolder } from "./temp.ts";
 
 /** A rectangle at a place: filled, it prints; an outline, it cuts. */
 function rect(
@@ -107,7 +107,7 @@ describe("opening the steps in the app", () => {
   /** Fake dialogs, where a save goes into a folder of its own. */
   const dialogs = () => {
     const asked: string[] = [];
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-steps-"));
+    const folder = tempFolder("promptline-steps-");
     const fake = {
       save: async () => path.join(folder, "Box"),
       failed: async (message: string, detail?: string) => {
@@ -274,10 +274,7 @@ describe("the steps of the main process", () => {
   });
 
   it("write each part of the offset test as a file of xTool Studio and open it there", async () => {
-    const folder = path.join(
-      mkdtempSync(path.join(tmpdir(), "promptline-offset-")),
-      "exports",
-    );
+    const folder = path.join(tempFolder("promptline-offset-"), "exports");
     const opened: string[] = [];
     const open = (file: string) => {
       opened.push(file);

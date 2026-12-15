@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -39,6 +39,7 @@ import {
 import { apply } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import type { GeometryRequest } from "../src/shared/geometry-request.ts";
+import { tempFolder } from "./temp.ts";
 
 /** A PNG of the size, at 254 pixels per inch: 10 pixels a mm. */
 function pngBytes(width: number, height: number): Uint8Array {
@@ -434,7 +435,7 @@ describe("the frame of a picture of a part", () => {
 
 describe("pictures of the tools as files of the chat", () => {
   it("keeps each in a folder of the app's own, which the chat reads", () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-kept-test-"));
+    const folder = tempFolder("promptline-kept-test-");
     let made = 0;
     const attached = attachedFiles(undefined, () => {
       made += 1;
@@ -450,9 +451,11 @@ describe("pictures of the tools as files of the chat", () => {
     assert.equal(made, 1);
     assert.deepEqual([...attached.read(jpeg)], [2]);
     assert.deepEqual([...readFileSync(gif)], [3]);
-    // In a folder of its own where none is given.
+    // In a folder of its own in the temp folder where none is given, which goes after.
     const own = attachedFiles().keep(new Uint8Array([4]), "image/png");
     assert.ok(existsSync(own));
+    assert.equal(path.dirname(path.dirname(own)), tmpdir());
+    rmSync(path.dirname(own), { recursive: true, force: true });
     assert.match(keptLine([png]), /^The picture is kept as a file of the chat/);
     assert.match(keptLine([png, jpeg]), /^The pictures are kept as files/);
   });

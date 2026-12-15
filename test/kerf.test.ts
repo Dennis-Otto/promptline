@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { pageKerf } from "../src/main/geometry.ts";
@@ -18,6 +17,7 @@ import {
 } from "../src/shared/document/model.ts";
 import { apply, applyAll } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
+import { tempFolder } from "./temp.ts";
 
 const shape = (id: string, extra: Record<string, unknown>) => ({
   id,
@@ -267,7 +267,7 @@ describe("the kerf of a layer that cuts", () => {
   });
 
   it("goes into the SVG and the DXF that the export writes, or says why not", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "promptline-kerf-"));
+    const folder = tempFolder("promptline-kerf-");
     const failed: string[] = [];
     const dialogs = (file: string): Dialogs =>
       ({
