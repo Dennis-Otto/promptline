@@ -41,6 +41,7 @@ import type { McpOptions } from "../src/main/mcp/server.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
+import type { HeadMove } from "../src/main/x1/laser.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
@@ -6501,6 +6502,93 @@ describe("Open in xTool Studio", () => {
 });
 
 describe("alignment marks in the app", () => {
+  it("asks in the app's window before the X1's head moves to the marks", async () => {
+    const fake = fakeElectron(false);
+    const paired = {
+      paired: true,
+      ip: "192.0.2.41",
+      name: "X1",
+      serial: null,
+      busy: false,
+    };
+    const sticker = stickerDocument();
+    const placed = marksEdit(sticker, 0) as { operations: Operation[] };
+    const document = applyAll(sticker, [
+      ...placed.operations,
+      {
+        type: "set-artboard",
+        artboard: { width: 615, height: 320, machine: "x1" },
+      },
+    ]).document;
+    const [group] = markGroups(document);
+    const frame = { x: 0, y: 0, width: 260, height: 200, scale: 4 };
+    const picture = marksPhoto(frame, group?.centres ?? []);
+    const photo = {
+      src: "data:image/png;base64,ZmFy",
+      x: 0,
+      y: 0,
+      width: 260,
+      height: 200,
+      taken: "2026-12-15T09:00:00.000Z",
+      camera: "far" as const,
+      thickness: 3,
+    };
+    const asked: unknown[] = [];
+    const unused = async () => {
+      throw new Error("unused");
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(document),
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      {
+        status: () => paired,
+        discover: async () => [],
+        pair: async () => paired,
+        forget: () => {},
+        capture: async () => ({ photo, zone: [], pieces: [] }),
+        captureMarks: async (
+          _points: unknown,
+          _thickness: number,
+          ask: (move: HeadMove) => Promise<boolean>,
+        ) => {
+          asked.push(await ask({ kind: "marks", stops: 3, seconds: 18 }));
+          return { result: "declined" as const };
+        },
+        alignCamera: unused,
+        measureHeights: async () => [],
+        straightAgain: () => null,
+        captureMeasured: unused,
+        captureMosaic: unused,
+        cancelMosaic: () => {},
+      },
+      undefined,
+      {
+        status: () => ({ ...paired, paired: false }),
+        discover: async () => [],
+        pair: async () => paired,
+        forget: () => {},
+        scan: async () => null,
+        lastScan: unused,
+        picture: (src: string) => (src === photo.src ? picture : null),
+      },
+    );
+    await fake.becomeReady();
+    fake.answer(1);
+    const aligned = (await fake.handlers.get("laser-align-marks")?.(
+      ...([{}, 3, []] as never[]),
+    )) as { ok: boolean; value: { precision: string; declined: boolean } };
+    assert.deepEqual(asked, [false]);
+    assert.equal(aligned.ok, true);
+    assert.equal(aligned.value.precision, "far");
+    assert.equal(aligned.value.declined, true);
+  });
+
   it("finds no picture to align to without a C1 to read it", async () => {
     const fake = fakeElectron(false);
     const status = {
