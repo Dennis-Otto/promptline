@@ -9,8 +9,15 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import {
+  type CallToolResult,
+  type JSONRPCMessage,
+  ListToolsRequestSchema,
+  type ListToolsResult,
+} from "@modelcontextprotocol/sdk/types.js";
 import type { History } from "../../shared/document/history.ts";
 import {
   type Document,
@@ -22,6 +29,7 @@ import {
   type FontSource,
   isToolImage,
   TOOLS,
+  type Tool,
   type Workspace,
 } from "./tools.ts";
 
@@ -206,8 +214,10 @@ export function keptLine(files: readonly string[]): string {
   return `${files.length === 1 ? "The picture is" : "The pictures are"} kept as ${files.length === 1 ? "a file" : "files"} of the chat, which generate_pictures takes in from as the picture to start from, and show_pictures, add_picture and put_picture_on_part take as well: ${files.join(", ")}`;
 }
 
-/** A server of MCP with the tools of Promptline, for one client. */
-export function mcpServer(workspace: Workspace): McpServer {
+/** A server of MCP with the tools of Promptline, each answered by `call`. */
+function toolServer(
+  call: (tool: Tool, args: Record<string, unknown>) => Promise<CallToolResult>,
+): McpServer {
   const server = new McpServer(
     { name: "promptline", version: "0.1.0" },
     { instructions: `${INSTRUCTIONS}\n\n${PICTURE_INSTRUCTIONS}` },
@@ -221,51 +231,99 @@ export function mcpServer(workspace: Workspace): McpServer {
         inputSchema: tool.input,
         annotations: { readOnlyHint: tool.readOnly, destructiveHint: false },
       },
-      async (args: Record<string, unknown>) => {
-        try {
-          const result = await tool.run(workspace, args as never);
-          // A picture goes as an image that the agent sees, with a line about it, and
-          // as a file of the chat where it is none yet, whose path the agent can give on.
-          if (isToolImage(result)) {
-            const pictures = [result, ...(result.more ?? [])];
-            const keep = workspace.keep;
-            const kept =
-              keep && !result.files
-                ? pictures.map((picture) =>
-                    keep(picture.image, picture.type ?? "image/png"),
-                  )
-                : [];
-            return {
-              content: [
-                ...pictures.map((picture) => ({
-                  type: "image" as const,
-                  data: Buffer.from(picture.image).toString("base64"),
-                  mimeType: picture.type ?? "image/png",
-                })),
-                { type: "text" as const, text: result.text },
-                ...(kept.length > 0
-                  ? [{ type: "text" as const, text: keptLine(kept) }]
-                  : []),
-              ],
-            };
-          }
-          return {
-            content: [{ type: "text" as const, text: JSON.stringify(result) }],
-          };
-        } catch (error) {
-          // A change that the document refuses says why, so that the agent corrects its call.
-          if (error instanceof DocumentError) {
-            return {
-              isError: true,
-              content: [{ type: "text" as const, text: error.message }],
-            };
-          }
-          throw error;
-        }
-      },
+      (args: Record<string, unknown>) => call(tool, args),
     );
   }
   return server;
+}
+
+/** The list of the tools, as the server answers it, once it was made. */
+let listed: Promise<ListToolsResult> | null = null;
+
+/**
+ * The list of the tools as the SDK makes it from their schemas, made once for all the
+ * servers: making it took 130 to 350 ms each time, and every start of an agent asks for
+ * it before its first message can go out. Without the `$schema` that each tool's schema
+ * repeated, 9 KB of every request of the agent that says nothing to the model.
+ */
+export function toolList(): Promise<ListToolsResult> {
+  listed ??= (async () => {
+    const server = toolServer(async () => ({ content: [] }));
+    const [ours, theirs] = InMemoryTransport.createLinkedPair();
+    const { promise, resolve } = Promise.withResolvers<JSONRPCMessage>();
+    ours.onmessage = resolve;
+    await server.connect(theirs);
+    await ours.start();
+    await ours.send({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const answer = (await promise) as unknown as { result: ListToolsResult };
+    await server.close();
+    return {
+      ...answer.result,
+      tools: answer.result.tools.map(({ inputSchema, ...tool }) => {
+        const { $schema: _said, ...schema } = inputSchema;
+        return { ...tool, inputSchema: schema as typeof inputSchema };
+      }),
+    };
+  })();
+  return listed;
+}
+
+/** A server of MCP with the tools of Promptline, for one client. */
+export function mcpServer(workspace: Workspace): McpServer {
+  const server = toolServer((tool, args) => called(workspace, tool, args));
+  server.server.setRequestHandler(ListToolsRequestSchema, toolList);
+  return server;
+}
+
+/**
+ * What a call of a tool answers the agent: a picture as an image that it sees, the
+ * rest as JSON, and why where the document refused the change.
+ */
+async function called(
+  workspace: Workspace,
+  tool: Tool,
+  args: Record<string, unknown>,
+): Promise<CallToolResult> {
+  try {
+    const result = await tool.run(workspace, args as never);
+    // A picture goes as an image that the agent sees, with a line about it, and
+    // as a file of the chat where it is none yet, whose path the agent can give on.
+    if (isToolImage(result)) {
+      const pictures = [result, ...(result.more ?? [])];
+      const keep = workspace.keep;
+      const kept =
+        keep && !result.files
+          ? pictures.map((picture) =>
+              keep(picture.image, picture.type ?? "image/png"),
+            )
+          : [];
+      return {
+        content: [
+          ...pictures.map((picture) => ({
+            type: "image" as const,
+            data: Buffer.from(picture.image).toString("base64"),
+            mimeType: picture.type ?? "image/png",
+          })),
+          { type: "text" as const, text: result.text },
+          ...(kept.length > 0
+            ? [{ type: "text" as const, text: keptLine(kept) }]
+            : []),
+        ],
+      };
+    }
+    return {
+      content: [{ type: "text" as const, text: JSON.stringify(result) }],
+    };
+  } catch (error) {
+    // A change that the document refuses says why, so that the agent corrects its call.
+    if (error instanceof DocumentError) {
+      return {
+        isError: true,
+        content: [{ type: "text" as const, text: error.message }],
+      };
+    }
+    throw error;
+  }
 }
 
 function answer(
