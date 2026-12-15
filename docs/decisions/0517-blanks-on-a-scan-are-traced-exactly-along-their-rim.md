@@ -35,7 +35,7 @@ What a scan of the O1 shows at a blank's rim, from one real scan of the large bo
 ### A blank that the search misses
 
 1. **Draw it by hand.** As the chat did; it rarely follows the rim.
-2. **A click on the blank.** The rim is looked for ever finer, its gaps closed ever wider, until a region closes round the click. A click on the rim itself, or within 1.5 mm of it, takes the nearest region that closes.
+2. **A click on the blank.** A click on a blank that the search of the whole scan found, or within 1.5 mm of its rim, takes that blank. Where the search missed it, the rim is looked for ever finer, its gaps closed ever wider, until a region closes round the click; a clear blank whose rim shows at a third of its usual contrast is found so, marked unsure.
 
 ## Decision
 
