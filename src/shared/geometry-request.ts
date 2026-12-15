@@ -18,6 +18,16 @@ import type { Smoothness, VectorizeMode } from "./document/vectorize.ts";
 
 export type GeometryRequest =
   | {
+      /**
+       * The pictures of a sticker printed and cut, their edge pixels carried outward
+       * so that the print reaches beyond the cut (bleed.ts).
+       */
+      readonly kind: "bleed";
+      readonly ids: readonly string[];
+      /** How far beyond what each shows, in mm. */
+      readonly reach: number;
+    }
+  | {
       readonly kind: "combine";
       readonly ids: readonly string[];
       readonly op: "union" | "subtract" | "intersect" | "exclude";

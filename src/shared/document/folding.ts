@@ -6,6 +6,7 @@
  * both again. Plain functions, so that the window and the chat make the same.
  */
 
+import { c1ToolOf } from "./c1-tools.ts";
 import { type Document, type DrawObject, type Id, newId } from "./model.ts";
 import { apply, type Operation } from "./operations.ts";
 import { CUT_LAYERS } from "./print-cut.ts";
@@ -301,6 +302,30 @@ function envelopeLines(envelope: FoldingEnvelope): FoldingLines {
   };
 }
 
+/**
+ * The panel that faces out in front once the thing is folded, from the top left corner
+ * of the whole, in mm, which a name or an address goes on: the right half of a card
+ * folded at its side, the lower half of one folded at its top (whose upper half then
+ * stands upside down at the back), the panel of an envelope whose flaps fold behind
+ * it; null for a box.
+ */
+export function foldingFront(
+  folding: Folding,
+): { x: number; y: number; width: number; height: number } | null {
+  if (folding.kind === "card") {
+    const { width: w, height: h } = folding;
+    return folding.fold === "side"
+      ? { x: w, y: 0, width: w, height: h }
+      : { x: 0, y: h, width: w, height: h };
+  }
+  if (folding.kind === "envelope") {
+    const w = folding.width + 2 * ENVELOPE_ROOM;
+    const h = folding.height + 2 * ENVELOPE_ROOM;
+    return { x: w / 4, y: 0.35 * h, width: w, height: h };
+  }
+  return null;
+}
+
 /** The outline and the folds of a folding thing, from the top left corner of the whole. */
 export function foldingLines(folding: Folding): FoldingLines {
   return folding.kind === "box"
@@ -434,7 +459,12 @@ export function foldingEdit(
     operations.push(operation);
   };
   const layerFor = (process: "cut" | "score", name: string): Id => {
-    const found = running.layers.find((layer) => layer.process === process);
+    // The folds go on a layer that the C1 embosses, not one of its pen or its foil.
+    const found = running.layers.find(
+      (layer) =>
+        layer.process === process &&
+        (process === "cut" || c1ToolOf(layer) === "emboss-line"),
+    );
     if (found) {
       return found.id;
     }

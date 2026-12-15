@@ -792,6 +792,9 @@ describe("the tool that fills a sticker sheet", () => {
       changed: () => {},
       geometry: async (request) => {
         asked.push(request);
+        if (request.kind === "bleed") {
+          return { unavailable: "no page" };
+        }
         return {
           label: "Offset",
           operations: [
@@ -825,16 +828,18 @@ describe("the tool that fills a sticker sheet", () => {
         (each) => each.name === "Registration marks",
       ),
     );
-    assert.deepEqual(asked, []);
+    // Its picture bleeds first, where the window can.
+    assert.deepEqual(asked, [{ kind: "bleed", ids: ["Probe"], reach: 3 }]);
     space.history.undo();
     const bordered = await call({
       ids: ["Kontur"],
       peel: "border",
       border: 2,
       marks: false,
+      bleed: 0,
     });
     assert.ok((bordered.stickers as number) > 10);
-    assert.deepEqual(asked, [
+    assert.deepEqual(asked.slice(1), [
       { kind: "contour", ids: ["Kontur"], distance: 2 },
     ]);
   });
