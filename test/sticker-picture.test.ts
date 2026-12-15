@@ -70,6 +70,10 @@ function workspace(
     generate,
     geometry: async (request) => {
       asked.push(request);
+      // The picture bleeds as it is: the window computes its pixels.
+      if (request.kind === "bleed") {
+        return null;
+      }
       contours += 1;
       return contour
         ? {
@@ -121,7 +125,11 @@ describe("a sticker of a picture in one step", () => {
       marks: true,
     });
     assert.match(prompts[0] ?? "", /cartoon/);
-    assert.deepEqual(asked, [{ kind: "contour", ids: ["photo"], distance: 3 }]);
+    // Its print bleeds 1 mm beyond the cut, 3 mm from the picture.
+    assert.deepEqual(asked, [
+      { kind: "contour", ids: ["photo"], distance: 3 },
+      { kind: "bleed", ids: ["photo"], reach: 4 },
+    ]);
     const document = space.history.document;
     const picture = document.objects.photo as Picture;
     // The picture of the chat in its place, as wide as it was, printed.
@@ -130,7 +138,12 @@ describe("a sticker of a picture in one step", () => {
     assert.equal(picture.process, "print-and-cut");
     assert.equal(document.layers[0]?.name, "Registration marks");
     // A second sticker adds no second set of marks; its contour cuts the holes where asked.
-    await tool.run(space, { id: "photo", marks: true, holes: true } as never);
+    await tool.run(space, {
+      id: "photo",
+      marks: true,
+      holes: true,
+      bleed: 0,
+    } as never);
     assert.deepEqual(asked.at(-1), {
       kind: "contour",
       ids: ["photo"],
