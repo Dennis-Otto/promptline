@@ -358,7 +358,7 @@ The chat's answer says how the material irons. The check notes each layer of it 
 
 ### Iron-on templates
 
-*Iron-on Template…* in the inspector, under *More… → Make* on the C1, or `add_iron_on_template` in the chat, makes a template that holds the pieces of a design ironed on in their places on a garment (*Experimental*):
+*Iron-on Template…* in the inspector, under *More… → Make* on the C1, or `add_iron_on_template` in the chat, makes a template that holds the pieces of a design ironed on in their places on a garment (*Experimental*, [decision 0507](decisions/0507-an-iron-on-template-holds-each-piece-by-its-own-outline.md)):
 
 - **The windows.** Each piece's own outline is its window, as the piece lies on the garment, grown by 0.3 to 0.5 mm, 0.4 unless set; the design itself stays as drawn. A piece of vinyl lies glue side down, so its window is the outline the right way round, as is that of paper laid face down or face up.
 - **Pieces that fit more than one way.** A piece that drops into its window turned or turned over too, such as a circle or a square, gets a small notch only where it carries print, as paper does, in its cut margin around the print, never in the print itself; its window takes the notch. One-colour vinyl needs none. A printed piece without 1.9 mm of margin for it is refused, with the way out.

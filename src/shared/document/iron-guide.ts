@@ -5,7 +5,7 @@
  * collar, edge or brim, the pieces dropped into their windows and the ironing; a
  * template of baking paper stays on as it is ironed, one of card, plywood or acrylic is
  * lifted off after each piece is tacked.
- * docs/decisions/1201-iron-on-template.md
+ * docs/decisions/0507-an-iron-on-template-holds-each-piece-by-its-own-outline.md
  */
 import { type Locale, textOf } from "../i18n.ts";
 import { encodePng } from "../png.ts";

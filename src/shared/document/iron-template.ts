@@ -9,7 +9,7 @@
  * ironing; a number cut out beside each window, as baking paper takes no ink. A piece
  * that carries print and would fit its window another way round gets a small notch in
  * the margin of its cut, never in the print, which its window matches.
- * docs/decisions/1201-iron-on-template.md
+ * docs/decisions/0507-an-iron-on-template-holds-each-piece-by-its-own-outline.md
  */
 import type { IronOnMaterial } from "./c1-tools.ts";
 import { boxOf } from "./check.ts";
