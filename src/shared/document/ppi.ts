@@ -90,20 +90,38 @@ export function keptAtPpi(object: DrawObject | undefined): boolean {
   return object?.kind === "image" && object.unscaled !== undefined;
 }
 
+/** Pixels of a picture, as a reader of a data URL gives them. */
+type PixelsOf = (src: string) => { width: number; height: number } | null;
+
+/**
+ * The pixels that ppiStale read of each picture, by the picture and the reader: the
+ * main process asks after every step, which leaves all but a few pictures as they were,
+ * and reading the head of forty pictures of 500 PPI took it a tenth of a second each time.
+ */
+const stalePixels = new WeakMap<
+  DrawObject,
+  {
+    readonly pixels: PixelsOf;
+    readonly own: { width: number; height: number } | null;
+  }
+>();
+
 /**
  * The pictures of a document that keep 500 pixels per inch and have other pixels now,
  * as after a step that made one larger, by their ids; `pixels` reads the pixels of a
  * data URL, null where it can't.
  */
-export function ppiStale(
-  document: Document,
-  pixels: (src: string) => { width: number; height: number } | null,
-): Id[] {
+export function ppiStale(document: Document, pixels: PixelsOf): Id[] {
   return Object.values(document.objects).flatMap((object) => {
     if (object.kind !== "image" || object.unscaled === undefined) {
       return [];
     }
-    const own = pixels(object.original ?? object.src);
+    let known = stalePixels.get(object);
+    if (known?.pixels !== pixels) {
+      known = { pixels, own: pixels(object.original ?? object.src) };
+      stalePixels.set(object, known);
+    }
+    const own = known.own;
     return own && !atPpi(object, own) ? [object.id] : [];
   });
 }
