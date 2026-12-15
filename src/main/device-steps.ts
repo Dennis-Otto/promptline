@@ -30,11 +30,14 @@ import {
 } from "../shared/document/steps.ts";
 import { documentXs } from "../shared/document/xs.ts";
 import type { Text } from "../shared/i18n.ts";
+import type { MarksPlacedNote } from "./project.ts";
 
 /** What xTool Studio opened: the name of its tab, and of the tab of the state before, where it was opened before. */
 export interface Opened {
   readonly tab: string;
   readonly earlier?: string;
+  /** The alignment marks that the O1's step got for the X1 or the C1, or why not. */
+  readonly marks?: MarksPlacedNote;
 }
 
 /** What opening the steps takes of the app. */

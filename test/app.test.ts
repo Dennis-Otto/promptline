@@ -41,13 +41,17 @@ import type { McpOptions } from "../src/main/mcp/server.ts";
 import { pictureUrl } from "../src/main/pictures.ts";
 import { Problems } from "../src/main/problems.ts";
 import { ProviderKeys } from "../src/main/provider-keys.ts";
+import type { HeadMove } from "../src/main/x1/laser.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
+import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
+import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
 import { History } from "../src/shared/document/history.ts";
 import { newOwnMachine } from "../src/shared/document/machines.ts";
 import type { Document } from "../src/shared/document/model.ts";
+import { applyAll, type Operation } from "../src/shared/document/operations.ts";
 import { welcomeDocument } from "../src/shared/document/welcome.ts";
 import { documentXs } from "../src/shared/document/xs.ts";
 import type { LiveStatus } from "../src/shared/live.ts";
@@ -55,6 +59,7 @@ import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
 import { FakeClock } from "./x1-fakes.ts";
 
@@ -6615,6 +6620,312 @@ describe("a project on several devices in the app", () => {
       file: string;
     };
     assert.match(cut.file, /Offset test O1-C1 – lines\.xs$/);
+  });
+});
+
+describe("alignment marks in the app", () => {
+  it("asks in the app's window before the X1's head moves to the marks", async () => {
+    const fake = fakeElectron(false);
+    const paired = {
+      paired: true,
+      ip: "192.0.2.41",
+      name: "X1",
+      serial: null,
+      busy: false,
+    };
+    const sticker = stickerDocument();
+    const placed = marksEdit(sticker, 0) as { operations: Operation[] };
+    const document = applyAll(sticker, [
+      ...placed.operations,
+      {
+        type: "set-artboard",
+        artboard: { width: 615, height: 320, machine: "x1" },
+      },
+    ]).document;
+    const [group] = markGroups(document);
+    const frame = { x: 0, y: 0, width: 260, height: 200, scale: 4 };
+    const picture = marksPhoto(frame, group?.centres ?? []);
+    const photo = {
+      src: "data:image/png;base64,ZmFy",
+      x: 0,
+      y: 0,
+      width: 260,
+      height: 200,
+      taken: "2026-12-15T09:00:00.000Z",
+      camera: "far" as const,
+      thickness: 3,
+    };
+    const asked: unknown[] = [];
+    const unused = async () => {
+      throw new Error("unused");
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(document),
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      {
+        status: () => paired,
+        discover: async () => [],
+        pair: async () => paired,
+        forget: () => {},
+        capture: async () => ({ photo, zone: [], pieces: [] }),
+        captureMarks: async (
+          _points: unknown,
+          _thickness: number,
+          ask: (move: HeadMove) => Promise<boolean>,
+        ) => {
+          asked.push(await ask({ kind: "marks", stops: 3, seconds: 18 }));
+          return { result: "declined" as const };
+        },
+        alignCamera: unused,
+        measureHeights: async () => [],
+        straightAgain: () => null,
+        captureMeasured: unused,
+        captureMosaic: unused,
+        cancelMosaic: () => {},
+      },
+      undefined,
+      {
+        status: () => ({ ...paired, paired: false }),
+        discover: async () => [],
+        pair: async () => paired,
+        forget: () => {},
+        scan: async () => null,
+        lastScan: unused,
+        picture: (src: string) => (src === photo.src ? picture : null),
+      },
+    );
+    await fake.becomeReady();
+    fake.answer(1);
+    const aligned = (await fake.handlers.get("laser-align-marks")?.(
+      ...([{}, 3, []] as never[]),
+    )) as { ok: boolean; value: { precision: string; declined: boolean } };
+    assert.deepEqual(asked, [false]);
+    assert.equal(aligned.ok, true);
+    assert.equal(aligned.value.precision, "far");
+    assert.equal(aligned.value.declined, true);
+  });
+
+  it("finds no picture to align to without a C1 to read it", async () => {
+    const fake = fakeElectron(false);
+    const status = {
+      paired: false,
+      ip: null,
+      name: null,
+      serial: null,
+      busy: false,
+    };
+    const sticker = stickerDocument();
+    const placed = marksEdit(sticker, 0) as { operations: Operation[] };
+    const document = applyAll(sticker, [
+      ...placed.operations,
+      {
+        type: "set-artboard",
+        artboard: { width: 615, height: 320, machine: "x1" },
+      },
+      {
+        type: "set-bed",
+        bed: {
+          shown: true,
+          kept: false,
+          photo: {
+            src: "data:image/png;base64,ZmFy",
+            x: 0,
+            y: 0,
+            width: 300,
+            height: 200,
+            taken: "2026-12-15T09:00:00.000Z",
+            camera: "far",
+            thickness: 3,
+          },
+        },
+      },
+    ]).document;
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      new History(document),
+      fake.mcp,
+      {},
+      undefined,
+      undefined,
+      {
+        status: () => status,
+        discover: async () => [],
+        pair: async () => status,
+        forget: () => {},
+        capture: async () => {
+          throw new Error("unused");
+        },
+        alignCamera: async () => {
+          throw new Error("unused");
+        },
+        measureHeights: async () => [],
+        straightAgain: () => null,
+        captureMeasured: async () => {
+          throw new Error("unused");
+        },
+        captureMosaic: async () => {
+          throw new Error("unused");
+        },
+        cancelMosaic: () => {},
+      },
+    );
+    await fake.becomeReady();
+    const refused = (await fake.handlers.get("laser-align-marks")?.(
+      ...([{}, 3, []] as never[]),
+    )) as { ok: boolean; message: string };
+    assert.equal(refused.ok, false);
+    assert.match(refused.message, /No photo or scan of the xTool X1/);
+  });
+
+  it("adds them when the bar of the steps opens the O1's print, which the chat of the window says", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-marks-step-"));
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Sticker.promptline"),
+      });
+    const history = new History(stickerDocument());
+    startApp(fake.electron, paths, "linux", history, fake.mcp, {
+      PROMPTLINE_XTOOL_STAND_IN: path.join(folder, "opened.txt"),
+    });
+    await fake.becomeReady();
+    const went = (await fake.handlers.get("workflow")?.(
+      ...([{}, { type: "open-step", key: "0:o1" }] as never[]),
+    )) as { tab: string; marks?: unknown };
+    assert.deepEqual(went.marks, { result: "placed", again: false });
+    assert.equal(markGroups(history.document).length, 1);
+    const said = fake.sent.filter(
+      ([channel, event]) =>
+        channel === "chat-event" && (event as { type: string }).type === "note",
+    );
+    assert.match(
+      String((said.at(-1)?.[1] as { text?: string } | undefined)?.text),
+      /^Alignment marks added/,
+    );
+  });
+
+  it("adds them to the O1's file, which the chat of the window says, and lays the cut onto the print on the C1's scan", async () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "promptline-marks-"));
+    const fake = fakeElectron(false);
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async () => ({
+        canceled: false,
+        filePath: path.join(folder, "Sticker.promptline"),
+      });
+    (fake.electron.dialog as { showOpenDialog: unknown }).showOpenDialog =
+      async () => ({ canceled: false, filePaths: [folder] });
+    const history = new History(stickerDocument());
+    // The C1's scan of the print, turned by 5° and moved, at 8 px/mm.
+    const scan = {
+      src: "data:image/png;base64,c2Nhbg==",
+      x: 80,
+      y: 50,
+      width: 160,
+      height: 140,
+      taken: "2026-12-15T09:00:00.000Z",
+      camera: "scan" as const,
+      thickness: 0,
+    };
+    const status = {
+      paired: true,
+      ip: "192.0.2.40",
+      name: "C1",
+      serial: null,
+      busy: false,
+    };
+    let picture: Rgba | null = null;
+    const cutter = {
+      status: () => status,
+      discover: async () => [],
+      pair: async () => status,
+      forget: () => {},
+      scan: async () => null,
+      lastScan: async () => ({ photo: scan, zone: [], pieces: [] }),
+      picture: (src: string) => (src === scan.src ? picture : null),
+    };
+    startApp(
+      fake.electron,
+      paths,
+      "linux",
+      history,
+      fake.mcp,
+      { PROMPTLINE_XTOOL_STAND_IN: path.join(folder, "opened.txt") },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cutter,
+    );
+    await fake.becomeReady();
+    const call = (channel: string, ...args: unknown[]) =>
+      fake.handlers.get(channel)?.(...([{}, ...args] as never[]));
+    const notes = () =>
+      fake.sent
+        .filter(
+          ([channel, event]) =>
+            channel === "chat-event" &&
+            (event as { type: string }).type === "note",
+        )
+        .map(([, event]) => (event as { text: string }).text);
+    // The marks are a step of the drawing, which the title says.
+    assert.equal(await call("project", "open-in-xtool"), "Sticker — Edited");
+    assert.match(notes().at(-1) as string, /^Alignment marks added/);
+    const [group] = markGroups(history.document);
+    assert.ok(group);
+    // Saved for xTool Studio again, the marks stay: the chat hears nothing more.
+    await call("project", "save-xtool");
+    assert.equal(notes().length, 1);
+    // The design moved: the files move the marks with it, which the chat says.
+    call("edit", {
+      label: "Move",
+      operations: [
+        {
+          type: "update-object",
+          id: "contour",
+          patch: { transform: [1, 0, 0, 1, 90, 78] },
+        },
+      ],
+    });
+    await call("project", "save-xtool");
+    assert.match(notes().at(-1) as string, /moved with the design/);
+    call("undo");
+    call("undo");
+    // On the C1: its scan of the print.
+    call("edit", {
+      label: "C1",
+      operations: [
+        {
+          type: "set-artboard",
+          artboard: { width: 304.8, height: 304.8, machine: "c1" },
+        },
+      ],
+    });
+    const truth = turnedBy(5, [130, 100], [8, -6]);
+    picture = marksPhoto(
+      { ...scan, scale: 8 },
+      group.centres.map((point) => moved(truth, point)),
+    );
+    const aligned = (await call("laser-align-marks", 0, ["contour"])) as {
+      ok: boolean;
+      value: { result: string; device: string; message: string };
+    };
+    assert.equal(aligned.ok, true);
+    assert.equal(aligned.value.device, "c1");
+    assert.match(aligned.value.message, /scan of the C1/);
+    const [, , , , e, f] = (
+      history.document.objects.contour as { transform: readonly number[] }
+    ).transform as [number, number, number, number, number, number];
+    const [x, y] = moved(truth, [98, 78]);
+    assert.ok(Math.hypot(e - x, f - y) < 0.1);
   });
 });
 

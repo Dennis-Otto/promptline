@@ -222,6 +222,16 @@ export const COMMANDS: readonly Command[] = [
     always: true,
     words: "words.registration",
   }),
+  // The marks that the O1 prints beside a design, for the X1 or the C1 that cuts it after.
+  menu("align-marks", "menu.alignMarks", "add", {
+    add: "test",
+    always: true,
+    words: "words.alignMarks",
+  }),
+  menu("remove-align-marks", "menu.removeAlignMarks", "laser", {
+    always: true,
+    words: "words.alignMarks",
+  }),
   menu("icon", "menu.icon", "add", {
     add: "insert",
     always: true,

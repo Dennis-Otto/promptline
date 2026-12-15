@@ -212,6 +212,30 @@ export interface Group {
   readonly inlay?: InlayPart;
   /** The numbers of a hinge, a latch or a number lock whose parts the group holds. */
   readonly mechanism?: Mechanism;
+  /**
+   * The design that the group's alignment marks frame, where it holds the three marks
+   * that the O1 prints for the X1 or the C1 to find, which then lays its cut onto the
+   * print (align-marks.ts).
+   */
+  readonly marks?: AlignMarks;
+}
+
+/** What alignment marks frame: the objects that the O1 prints and the lines cut after it. */
+export interface AlignMarks {
+  readonly frames: readonly Id[];
+}
+
+/** The most objects that alignment marks frame. */
+export const MAX_FRAMED = 10_000;
+
+/** Why what alignment marks frame is wrong, or null for one that is right. */
+export function alignMarksProblem(marks: unknown): string | null {
+  const frames = ((marks ?? {}) as Record<string, unknown>).frames;
+  return Array.isArray(frames) &&
+    frames.length <= MAX_FRAMED &&
+    frames.every((id) => typeof id === "string" && id.length > 0)
+    ? null
+    : `it is the list of at most ${MAX_FRAMED} objects that the marks frame`;
 }
 
 export interface Rect extends Common {

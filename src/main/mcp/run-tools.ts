@@ -74,6 +74,7 @@ export const REFUSED: Readonly<Record<string, string>> = {
   align_camera: MACHINE,
   live_view: MACHINE,
   fetch_c1_scan: MACHINE,
+  align_to_marks: MACHINE,
   build_in_solidcraft: MACHINE,
   show_3d: MACHINE,
   read_from_solidcraft: MACHINE,

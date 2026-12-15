@@ -8,7 +8,14 @@
  * a page.
  * docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
  */
-import { ArrowRight, Check, Crosshair, ExternalLink } from "lucide";
+import {
+  ArrowRight,
+  Check,
+  Crosshair,
+  ExternalLink,
+  LocateFixed,
+} from "lucide";
+import { marksOn } from "../shared/document/align-marks.ts";
 import {
   type OffsetPair,
   type Offsets,
@@ -86,6 +93,15 @@ function stepHtml(
           )
           .join("")}</select>`
       : "";
+  // The cut of a print with alignment marks lays itself onto the print first, where it
+  // lies in the device
+  // (docs/decisions/0504-alignment-marks-lay-the-cut-of-the-x1-or-the-c1-onto-the-print-of-the-o1.md).
+  const align =
+    before &&
+    (step.device === "x1" || step.device === "c1") &&
+    marksOn(document, step.plate)
+      ? `<button type="button" class="device-step-align" data-step-align="${escapeHtml(step.key)}" title="${escapeHtml(text("steps.alignMarks", { device }))}">${iconOfSize(LocateFixed, 13)}${escapeHtml(text("laser.alignMarks"))}</button>`
+      : "";
   const mat =
     step.device === "c1"
       ? `<select class="device-step-mat" data-step-mat aria-label="${escapeHtml(text("steps.mat"))}" title="${escapeHtml(text("steps.mat"))}">${C1_MATS.map(
@@ -93,19 +109,26 @@ function stepHtml(
             `<option value="${each}"${each === (document.workflow?.mat ?? "adhesive-12") ? " selected" : ""}>${escapeHtml(text(`steps.mat.${each}`))}</option>`,
         ).join("")}</select>`
       : "";
-  return `<span class="device-step-chip state-${step.state}" data-step="${escapeHtml(step.key)}">${box}${open}${state}${cutter}${mat}</span>`;
+  return `<span class="device-step-chip state-${step.state}" data-step="${escapeHtml(step.key)}">${box}${open}${state}${align}${cutter}${mat}</span>`;
+}
+
+/** What the bar says of the last thing that its buttons did, such as an alignment to marks. */
+export interface StepSaid {
+  readonly message: string;
+  readonly failed: boolean;
 }
 
 /**
  * The bar of the steps as HTML; empty where the drawing is made on one device, which
  * needs no steps. The steps come in their order with an arrow between them; then the
  * device that comes next, and a button for each pair of devices whose offset counts,
- * saying the offset kept or asking to measure it.
+ * saying the offset kept or asking to measure it; last what its buttons did, said.
  */
 export function stepBarHtml(
   document: Document,
   offsets: Offsets,
   locale: Locale = "en",
+  said?: StepSaid,
 ): string {
   // Most drawings take one device, which the window knows cheaply at each change.
   const all = mayTakeSeveralDevices(document) ? projectSteps(document) : [];
@@ -135,7 +158,10 @@ export function stepBarHtml(
       return `<button type="button" class="device-step-offset${kept ? "" : " unmeasured"}" data-step-offset="${pair}">${iconOfSize(Crosshair, 13)}${escapeHtml(label)}</button>`;
     })
     .join("");
-  return `<div class="device-steps">${steps}</div>${lead}${pairs}`;
+  const status = said
+    ? `<span class="device-step-said${said.failed ? " refusal" : ""}" role="status">${escapeHtml(said.message)}</span>`
+    : "";
+  return `<div class="device-steps">${steps}</div>${lead}${pairs}${status}`;
 }
 
 /** The devices of the steps in words, such as "O1 → X1", for the button of the title bar; null for a drawing of one device. */

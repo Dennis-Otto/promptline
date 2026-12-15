@@ -9358,6 +9358,25 @@ button.live-camera[aria-pressed="true"] {
   color: var(--accent);
 }
 
+/* The cut of a print laid onto it by its marks, and what came of it. */
+.device-step-align {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  height: 24px;
+  padding: 0 6px;
+}
+
+.device-step-said {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.device-step-said.refusal {
+  color: #d70015;
+}
+
 /* The sheet of the offset between devices, laid out as the sheet of the devices. */
 #offset-sheet {
   width: min(460px, calc(100vw - 48px));
