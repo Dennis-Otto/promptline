@@ -341,6 +341,15 @@ export interface Codec {
   png(image: Rgba): Uint8Array;
 }
 
+/**
+ * How the laser sees a photo: the material on a straight photo of the bed, and a photo
+ * made straight, as the camera's modules make them.
+ */
+export interface Vision {
+  readonly onBed: typeof onBed;
+  readonly straightened: typeof straightened;
+}
+
 /** What the service takes from the system, so that the tests give fakes. */
 export interface LaserDeps {
   /**
@@ -360,6 +369,11 @@ export interface LaserDeps {
   /** A file of the camera that xTool Studio keeps for the laser of a serial number, or null. */
   studioFile(serial: string, name: string): string | null;
   now(): Date;
+  /**
+   * How the laser sees its photos, the camera's own way unless given: the tests give the
+   * same functions, which keep what they made for a photo that they saw before.
+   */
+  readonly vision?: Vision;
 }
 
 /** How the laser stands: paired with which, and whether it works on something. */
@@ -698,9 +712,11 @@ export class Laser {
   } | null = null;
 
   private readonly deps: LaserDeps;
+  readonly #vision: Vision;
 
   constructor(deps: LaserDeps) {
     this.deps = deps;
+    this.#vision = deps.vision ?? { onBed, straightened };
   }
 
   status(): LaserStatus {
@@ -1144,7 +1160,7 @@ export class Laser {
     const { photo, model } = shot;
     const far = shot.camera === "far";
     const size = far ? model.frame : NEAR_FRAME;
-    const image = straightened(photo, model, {
+    const image = this.#vision.straightened(photo, model, {
       left: 0,
       top: 0,
       width: size.width,
@@ -1246,7 +1262,7 @@ export class Laser {
       width: WORK.width,
       height: WORK.height,
     };
-    const { zone, pieces, holders, outlines, found } = onBed(
+    const { zone, pieces, holders, outlines, found } = this.#vision.onBed(
       image,
       scale,
       corner,
