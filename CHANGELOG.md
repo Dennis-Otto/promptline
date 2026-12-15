@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.0](https://github.com/Dennis-Otto/promptline/compare/v1.33.0...v1.34.0) (2026-12-15)
+
+
+### Features
+
+* **o1:** trace each blank on the O1's board exactly along its rim, by every scan, a click or the chat ([#522](https://github.com/Dennis-Otto/promptline/issues/522)) ([13c1f31](https://github.com/Dennis-Otto/promptline/commit/13c1f3174a55d5f218d2ce3ebc4cf369d5db1d03))
+
 ## [1.33.0](https://github.com/Dennis-Otto/promptline/compare/v1.32.0...v1.33.0) (2026-12-15)
 
 ### Features
