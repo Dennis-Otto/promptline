@@ -207,6 +207,38 @@ describe("the long work of the main process", () => {
     assert.equal(price?.quantity, 2);
   });
 
+  it("previews and measures the prints of a picture whose PNG it can't read as nothing, and a scan it can't read as grey", () => {
+    const broken = { png: new Uint8Array([1, 2, 3]) };
+    const ask = {
+      pixels: broken,
+      scan: null,
+      box: null,
+      picture: { transform: [1, 0, 0, 1, 0, 0], width: 10, height: 10 },
+      size: { width: 10, height: 10 },
+      prints: [],
+      mirror: false,
+      white: true,
+    } as const;
+    assert.equal(JOBS.passPreview(ask), null);
+    // Nor are the shares of its masks measured.
+    assert.deepEqual(
+      JOBS.passShares({
+        pixels: broken,
+        size: ask.size,
+        masks: [{ start: "all" }],
+      }),
+      [null],
+    );
+    const grey = JOBS.passPreview({
+      ...ask,
+      pixels: { width: 2, height: 1, rgba: new Uint8Array(8).fill(255) },
+      scan: broken,
+      box: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    assert.equal(grey?.onScan, false);
+    assert.deepEqual([grey?.width, grey?.height], [2, 1]);
+  });
+
   it("makes the files of a project of xTool Studio and the digest of its design, which the main process zips", async () => {
     const document = drawing();
     const made = JOBS.xs({

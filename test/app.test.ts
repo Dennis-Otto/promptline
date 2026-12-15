@@ -1183,17 +1183,31 @@ describe("the MCP server of the app", () => {
       ),
       { unavailable: "the window of Promptline isn't open" },
     );
-    // What a nesting tries goes to each window, and its end too.
+    // What a nesting tries goes to each window, as what it changes in the document
+    // that the window has, and its end too.
     fake.sent.length = 0;
-    const look = {
+    options.progress?.({
       kind: "nesting",
       document: options.history.document,
       tries: 1,
-    } as const;
-    options.progress?.(look);
+    });
     options.progress?.(null);
     assert.deepEqual(fake.sent, [
-      ["nest-progress", look],
+      [
+        "nest-progress",
+        {
+          kind: "nesting",
+          tries: 1,
+          tab: 1,
+          base: 3,
+          patch: {
+            keys: Object.keys(options.history.document),
+            fields: {},
+            objects: [],
+            removed: [],
+          },
+        },
+      ],
       ["nest-progress", null],
     ]);
     fake.windows.length = 0;

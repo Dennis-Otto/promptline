@@ -1091,7 +1091,8 @@ export class Project {
         }),
       };
     };
-    let next = ready.length > 0 ? made(0) : null;
+    // A folder is asked for only where there are plates, so there is a first.
+    let next: ReturnType<typeof made> | null = made(0);
     for (let at = 0; next; at += 1) {
       const { name, now, job } = next;
       const { files: unzipped, skipped } = await job;
