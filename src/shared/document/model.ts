@@ -39,10 +39,11 @@ import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
 
 /**
- * The version of the format of a document, which the project file names: 2 since the
+ * The version of the format of a document, which the project file names: 3 since the
+ * file keeps each picture as an entry of its own (decision record 0548), 2 since the
  * plates lie in rows of PLATE_COLUMNS, 1 while they lay side by side in one row.
  */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 /** An id of a layer or an object, unique within its document. */
 export type Id = string;
@@ -1444,6 +1445,24 @@ function checkProcess(
   }
 }
 
+/**
+ * The data URLs of PNG and JPEG that a project file vouches for while it is read: the
+ * reader wrote their base64 itself from the bytes of an entry, so the check needn't
+ * read them again, which took more than a second to open 63 MB of pictures.
+ */
+let vouched: ReadonlySet<string> = new Set();
+
+/** Runs a reading of a document whose data URLs of pictures in the set need no check. */
+export function withVouched<T>(urls: ReadonlySet<string>, run: () => T): T {
+  const before = vouched;
+  vouched = urls;
+  try {
+    return run();
+  } finally {
+    vouched = before;
+  }
+}
+
 /** A picture as a data URL of PNG or JPEG in base64. */
 const PICTURE_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 
@@ -1593,6 +1612,7 @@ export function checkObject(object: DrawObject, before?: DrawObject): void {
       checkLength(object.height, `The height of ${what}`, { positive: true });
       for (const url of pictureUrls(object)) {
         if (
+          !vouched.has(url) &&
           !(before && pictureUrls(before).includes(url)) &&
           !PICTURE_URL.test(url)
         ) {
