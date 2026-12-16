@@ -5,6 +5,7 @@
  */
 import { type BedPhoto, photographedBed } from "./document/bed.ts";
 import type { Document, DrawObject } from "./document/model.ts";
+import type { DocumentPatch } from "./document/patch.ts";
 
 export type NestLook =
   /** A size of the drawings of SVG files, and whether nesting fits them all at it. */
@@ -126,6 +127,50 @@ export type NestLook =
       readonly of: number;
       readonly window?: boolean;
     };
+
+/** A look without its drawing, each kind with what it says besides. */
+type LookWithout = NestLook extends infer Look
+  ? Look extends NestLook
+    ? Omit<Look, "document">
+    : never
+  : never;
+
+/**
+ * A look as the main process sends it to a window: its drawing whole, or, where the
+ * window has a document of the tab, what the look changes in it, by its number, as a
+ * step does (patch.ts). A try of a nesting moves a few parts of a large drawing: the
+ * window gets those parts, not the megabytes of its pictures every tenth of a second.
+ */
+export type SentLook = LookWithout &
+  (
+    | { readonly document: Document }
+    | {
+        readonly tab?: number | undefined;
+        readonly base: number;
+        readonly patch: DocumentPatch;
+      }
+  );
+
+/**
+ * The look that the window got, its drawing made from the document of the tab that it
+ * has by `patched`; null where it doesn't have the document that the look changes,
+ * which only the next look or step shows.
+ */
+export function receivedLook(
+  sent: SentLook,
+  patched: (
+    tab: number | undefined,
+    base: number,
+    patch: DocumentPatch,
+  ) => Document | null,
+): NestLook | null {
+  if ("document" in sent) {
+    return sent as NestLook;
+  }
+  const { tab: _tab, base, patch, ...rest } = sent;
+  const document = patched(sent.tab, base, patch);
+  return document ? ({ ...rest, document } as NestLook) : null;
+}
 
 /** The layer of the look that rings the marks found, above the drawing. */
 export const MARKS_LOOK_LAYER = "marks-look";

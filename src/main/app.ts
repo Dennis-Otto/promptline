@@ -1179,7 +1179,17 @@ export function startApp(
     const showLook = (look: NestLook | null) => {
       looking = look?.document ?? null;
       for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send("nest-progress", look);
+        // What the look changes in the document that the window has, as a step sends
+        // it: a try moves a few parts, not the pictures of the drawing.
+        if (!look) {
+          window.webContents.send("nest-progress", null);
+          continue;
+        }
+        const { document, ...said } = look;
+        window.webContents.send("nest-progress", {
+          ...said,
+          ...feed.shown(window.webContents, document, about()),
+        });
       }
     };
     // Where the steps of each answer stand, for the rows of the chat of each window:
