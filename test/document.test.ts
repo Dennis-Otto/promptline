@@ -399,6 +399,32 @@ describe("the objects", () => {
     );
   });
 
+  it("copies a record of the objects in its order, an id __proto__ as an object", () => {
+    const base = applyAll(createDocument(), [
+      { type: "add-object", object: rect("7"), layer: "layer-1", index: 0 },
+      { type: "add-object", object: rect("a"), layer: "layer-1", index: 1 },
+    ]).document;
+    // No operation adds one, but a record may hold it as an own key.
+    const objects = { ...base.objects };
+    Object.defineProperty(objects, "__proto__", {
+      value: rect("__proto__"),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const document = { ...base, objects } as Document;
+    const moved = applyAll(document, [
+      { type: "update-object", id: "a", patch: { name: "moved" } },
+    ]).document;
+    assert.deepEqual(Object.keys(moved.objects), ["7", "a", "__proto__"]);
+    assert.equal(Object.getPrototypeOf(moved.objects), Object.prototype);
+    assert.equal(
+      Object.getOwnPropertyDescriptor(moved.objects, "__proto__")?.value,
+      Object.getOwnPropertyDescriptor(document.objects, "__proto__")?.value,
+    );
+    assert.equal(moved.objects["7"], document.objects["7"]);
+  });
+
   it("finds no layer of an object that no layer holds", () => {
     const broken = { ...createDocument(), objects: { x: rect("x") } };
     assert.throws(
