@@ -231,6 +231,8 @@ export interface PictureTools {
   encode(pixels: Pixels): Promise<Encoded | null>;
   /** The model, tile by tile; none where it can't come. */
   readonly run?: RunTile | undefined;
+  /** How many tiles the model takes at once. */
+  readonly lanes?: number | undefined;
   /** Hears how many of how many tiles the model did. */
   progress(done: number, total: number): void;
 }
@@ -295,6 +297,7 @@ async function ppiMade(
     {
       resize: tools.resize,
       run: job.model ? tools.run : undefined,
+      lanes: tools.lanes,
       larger: job.larger,
       progress: tools.progress,
     },
@@ -330,7 +333,13 @@ async function upscaleMade(
   }
   const made =
     job.model && tools.run
-      ? await modelUpscale(pixels, factor, tools.run, tools.progress)
+      ? await modelUpscale(
+          pixels,
+          factor,
+          tools.run,
+          tools.progress,
+          tools.lanes,
+        )
       : null;
   const src = pixelsUrl(tools.kit, made ?? sharperUpscale(pixels, factor));
   return src

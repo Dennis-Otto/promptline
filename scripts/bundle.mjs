@@ -144,9 +144,8 @@ await build({
   minify: true,
   logLevel: "warning",
 });
-// The worker of the work on pictures, off the page: CanvasKit and ONNX Runtime Web of
-// its own, which load their WebAssembly from beside it, as the page and the worker of
-// depth maps do.
+// The worker of the work on pictures, off the page: CanvasKit of its own, which loads
+// its WebAssembly from beside it, as the page does.
 await build({
   entryPoints: ["src/renderer/pictures/index.ts"],
   outfile: "dist/renderer/picture-worker.js",
@@ -156,6 +155,19 @@ await build({
   target: "chrome140",
   external: ["fs", "path", "node:module"],
   alias: { canvaskit: "canvaskit-wasm" },
+  define: { "import.meta.url": "self.location.href" },
+  minify: true,
+  logLevel: "warning",
+});
+// The workers of tiles that the worker of the pictures starts, each with ONNX Runtime
+// Web and the model that makes pictures sharp, as the worker of depth maps has it.
+await build({
+  entryPoints: ["src/renderer/tiles/index.ts"],
+  outfile: "dist/renderer/tile-worker.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
   define: { "import.meta.url": "self.location.href" },
   minify: true,
   logLevel: "warning",

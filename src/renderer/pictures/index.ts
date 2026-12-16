@@ -1,14 +1,12 @@
 /**
  * The worker of the work on pictures, as picture-work.ts asks it to: CanvasKit of its
  * own draws, reads and encodes the pictures as the page did, the browser decodes and
- * encodes them as the worker that makes pictures another size does, and ONNX Runtime
- * Web runs Real-ESRGAN tile by tile, on one thread in WebAssembly, as a page without
- * cross-origin isolation can. esbuild bundles it apart from the page, as
- * dist/renderer/picture-worker.js; it loads the WebAssembly of CanvasKit and of ONNX
- * Runtime from beside it, as the page and the worker of depth maps do.
+ * encodes them as the worker that makes pictures another size does, and workers of
+ * tiles of its own run Real-ESRGAN, several tiles at once (tile-pool.ts). esbuild
+ * bundles it apart from the page, as dist/renderer/picture-worker.js; it loads the
+ * WebAssembly of CanvasKit from beside it, as the page does.
  */
 import CanvasKitInit from "canvaskit";
-import * as ort from "onnxruntime-web/wasm";
 import { dataUrlBytes } from "../../shared/base64.ts";
 import {
   lanczosResized,
@@ -22,6 +20,7 @@ import {
   type PictureReply,
   picturesMoved,
 } from "../picture-work.ts";
+import { type TileWorker, tileLanes, tilePool } from "../tile-pool.ts";
 
 const scope = globalThis as unknown as {
   readonly origin: string;
@@ -33,13 +32,7 @@ const scope = globalThis as unknown as {
       }) => void)
     | null;
   postMessage(message: unknown, transfer: Transferable[]): void;
-};
-
-// The WebAssembly of ONNX Runtime comes from beside this script, which app://bundle/
-// serves from the archive of the app as well; its glue is in the bundle.
-ort.env.wasm.numThreads = 1;
-ort.env.wasm.wasmPaths = {
-  wasm: new URL("ort-wasm-simd-threaded.wasm", scope.location.href).href,
+  readonly navigator: { readonly hardwareConcurrency?: number };
 };
 
 // CanvasKit loads once, while the first piece of work waits.
@@ -47,34 +40,11 @@ const kit = CanvasKitInit({
   locateFile: (file) => `./${file}`,
 }) as Promise<Kit>;
 
-let session: Promise<ort.InferenceSession> | null = null;
-
-/** A tile made four times larger by the model; null where it has none or fails. */
-async function runTile(
-  tensor: Float32Array,
-  width: number,
-  height: number,
-): Promise<Float32Array | null> {
-  if (!session) {
-    return null;
-  }
-  try {
-    const loaded = await session;
-    const ran = await loaded.run({
-      [loaded.inputNames[0] as string]: new ort.Tensor("float32", tensor, [
-        1,
-        3,
-        height,
-        width,
-      ]),
-    });
-    return (ran[loaded.outputNames[0] as string] as ort.Tensor)
-      .data as Float32Array;
-  } catch (error) {
-    console.warn("The model that makes pictures sharp failed:", error);
-    return null;
-  }
-}
+// The model on a few tiles at once, each in a worker of its own beside this one.
+const tiles = tilePool(
+  () => new Worker("tile-worker.js") as unknown as TileWorker,
+  tileLanes(scope.navigator.hardwareConcurrency ?? 2),
+);
 
 /** The type of a data URL, and its pixels decoded by the browser; null where it can't. */
 async function decode(src: string, width: number, height: number) {
@@ -99,12 +69,7 @@ scope.onmessage = (event) => {
   }
   const message = event.data;
   if (message.type === "model") {
-    session = ort.InferenceSession.create(message.bytes, {
-      executionProviders: ["wasm"],
-      graphOptimizationLevel: "all",
-    });
-    // A model that doesn't load fails each tile, which Lanczos makes then.
-    session.catch(() => {});
+    tiles.model(message.bytes);
     return;
   }
   void kit
@@ -120,7 +85,8 @@ scope.onmessage = (event) => {
               return Promise.resolve(sharpen ? unsharp(made) : made);
             },
             encode: (pixels) => encodePixels(pixels).catch(() => null),
-            run: runTile,
+            run: tiles.run,
+            lanes: tiles.lanes,
           },
           post,
         ),
