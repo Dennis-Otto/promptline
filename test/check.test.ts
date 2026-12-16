@@ -599,5 +599,7 @@ describe("a picture too coarse for its size", () => {
       checkDocument(leanDocument(document)),
       checkDocument(document),
     );
+    // The same picture is read once: the next lean document has the same lean picture.
+    assert.equal(leanDocument({ ...document }).objects.photo, picture);
   });
 });

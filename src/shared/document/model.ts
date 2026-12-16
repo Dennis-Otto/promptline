@@ -1444,8 +1444,33 @@ function checkProcess(
   }
 }
 
-/** Checks an object, and throws an error that names what is wrong. */
-export function checkObject(object: DrawObject): void {
+/** A picture as a data URL of PNG or JPEG in base64. */
+const PICTURE_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
+
+/** The data URLs of a picture: its pixels, and those it is made from, each once. */
+function pictureUrls(object: DrawObject): string[] {
+  if (object.kind !== "image") {
+    return [];
+  }
+  const urls = [object.src];
+  for (const url of [
+    object.original ?? object.src,
+    object.unscaled ?? object.src,
+  ]) {
+    if (!urls.includes(url)) {
+      urls.push(url);
+    }
+  }
+  return urls;
+}
+
+/**
+ * Checks an object, and throws an error that names what is wrong. A step that changes
+ * an object gives it as it was, checked before: the data URLs of a picture that the
+ * step left as they were, megabytes each, aren't read again, which took a drawing of
+ * forty pictures of 500 PPI more than a second for each step.
+ */
+export function checkObject(object: DrawObject, before?: DrawObject): void {
   const what = `the object ${object.id}`;
   if (!object.id) {
     throw new DocumentError("An object needs an id.");
@@ -1566,12 +1591,11 @@ export function checkObject(object: DrawObject): void {
     case "image":
       checkLength(object.width, `The width of ${what}`, { positive: true });
       checkLength(object.height, `The height of ${what}`, { positive: true });
-      for (const url of [
-        object.src,
-        object.original ?? object.src,
-        object.unscaled ?? object.src,
-      ]) {
-        if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url)) {
+      for (const url of pictureUrls(object)) {
+        if (
+          !(before && pictureUrls(before).includes(url)) &&
+          !PICTURE_URL.test(url)
+        ) {
           throw new DocumentError(
             `The picture of ${what} is a data URL of PNG or JPEG.`,
           );

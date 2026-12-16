@@ -3,7 +3,8 @@
  * user's data, so that a crash or a power cut loses little: the next start offers it
  * back. A project saved or closed as the user wanted leaves no copy. The copy is packed
  * and written beside the window's work, never in its way: a large project with its
- * pictures takes a second or more to pack, which would leave the window frozen.
+ * pictures takes a second or more to pack, which would leave the window frozen. A copy
+ * of what the last one holds already isn't packed again.
  */
 import { readFileSync, rmSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
@@ -16,10 +17,13 @@ export interface RecoveryStore {
   /**
    * Writes the copy that `bytes` makes, unless the copy is dropped meanwhile: a window
    * closed as the user wanted leaves none, even while its last copy is being packed.
+   * Whether it wrote it.
    */
-  save(bytes: () => Promise<Uint8Array>): Promise<void>;
+  save(bytes: () => Promise<Uint8Array>): Promise<boolean>;
   load(): Uint8Array | null;
   clear(): void;
+  /** How often the copy was dropped, which a copy kept before it no longer is. */
+  readonly clears: number;
 }
 
 /**
@@ -33,14 +37,16 @@ export function recoveryFile(file: string): RecoveryStore {
   return {
     save: async (bytes) => {
       const since = cleared;
+      let written = false;
       try {
         const made = await bytes();
         if (since !== cleared) {
-          return;
+          return false;
         }
         await writeFile(part, made, { mode: 0o600 });
         if (since === cleared) {
           await rename(part, file);
+          written = true;
         }
       } catch {
         // A full disk or a folder that is gone keeps no copy, and the work goes on.
@@ -48,8 +54,10 @@ export function recoveryFile(file: string): RecoveryStore {
       // Dropped while it was written: no copy, not even a part of one.
       if (since !== cleared) {
         rmSync(file, { force: true });
+        written = false;
       }
       rmSync(part, { force: true });
+      return written;
     },
     load: () => {
       try {
@@ -62,23 +70,46 @@ export function recoveryFile(file: string): RecoveryStore {
       cleared += 1;
       rmSync(file, { force: true });
     },
+    get clears() {
+      return cleared;
+    },
   };
 }
 
 /** A project with changes, or none, and the copy of them that it packs. */
 export interface Recoverable {
   readonly dirty: boolean;
+  /**
+   * What the copy holds, such as the documents and the chats of the tabs with changes:
+   * the same values as in the copy kept last make no new copy. Without them, each copy
+   * is made.
+   */
+  readonly parts?: readonly unknown[];
   packed(): Promise<Uint8Array>;
+}
+
+/** Whether two lists hold the same values, each the very same. */
+function sameParts(
+  one: readonly unknown[],
+  other: readonly unknown[],
+): boolean {
+  return (
+    one.length === other.length && one.every((part, at) => part === other[at])
+  );
 }
 
 /**
  * Keeps the copy of a project with changes, or drops it once there are none; a copy
- * still being kept when the next is due lets that one go.
+ * still being kept when the next is due lets that one go. A copy that would hold what
+ * the last one written holds isn't made again: a large project left with changes took a
+ * core for seconds every two minutes to pack the same copy.
  */
 export function recoveryKeeper(
   store: RecoveryStore,
 ): (project: Recoverable) => Promise<void> {
   let keeping = false;
+  // What the copy on the disk holds, while it is there.
+  let kept: { parts: readonly unknown[]; clears: number } | null = null;
   return async (project) => {
     if (keeping) {
       return;
@@ -87,9 +118,20 @@ export function recoveryKeeper(
       store.clear();
       return;
     }
+    const parts = project.parts;
+    if (
+      parts &&
+      kept &&
+      kept.clears === store.clears &&
+      sameParts(kept.parts, parts)
+    ) {
+      return;
+    }
     keeping = true;
     try {
-      await store.save(() => project.packed());
+      const clears = store.clears;
+      const written = await store.save(() => project.packed());
+      kept = written && parts ? { parts, clears } : null;
     } finally {
       keeping = false;
     }
