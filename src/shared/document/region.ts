@@ -37,15 +37,116 @@ export function piecesOf(loops: readonly (readonly Point[])[]): Piece[] {
   }));
 }
 
+/** The most cells of the grid of aroundOf that the box of one loop takes; a larger loop is tested for every point. */
+const WIDE_CELLS = 64;
+
+/**
+ * For each loop, the loops that its first point lies inside, by the rule of even and
+ * odd, in the order of the list. A point outside the box of a loop is inside none of
+ * it, so a grid of the boxes gives the few loops to test; a point within a hair of a
+ * box is tested all the same, so that the answer is that of testing every loop. Plates
+ * of a thousand parts take a thousandth of the time of testing each loop against each.
+ */
+function aroundOf(loops: readonly (readonly Point[])[]): number[][] {
+  const count = loops.length;
+  const boxes = loops.map((loop) => {
+    let [left, top, right, bottom] = [
+      Number.POSITIVE_INFINITY,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ];
+    for (const [x, y] of loop) {
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+    // A hair round the box, far more than the rounding of inZone's crossings.
+    const hair = 1e-9 * (1 + Math.abs(left) + Math.abs(right));
+    const fair = 1e-9 * (1 + Math.abs(top) + Math.abs(bottom));
+    return [left - hair, top - fair, right + hair, bottom + fair] as const;
+  });
+  const finite = boxes.filter((box) => box.every(Number.isFinite));
+  // The grid spans the finite boxes; with none, a cell of any size, as every loop is wide.
+  const span = (axis: 0 | 1) => {
+    let [least, most] = [0, 1];
+    finite.forEach((box, at) => {
+      least = at === 0 ? box[axis] : Math.min(least, box[axis]);
+      const far = box[axis + 2] as number;
+      most = at === 0 ? far : Math.max(most, far);
+    });
+    return { least, size: Math.max(most - least, 1e-9) };
+  };
+  const side = Math.max(1, Math.ceil(Math.sqrt(count)));
+  const [across, down] = [span(0), span(1)];
+  const cellOf = (value: number, { least, size }: typeof across) =>
+    Math.min(
+      side - 1,
+      Math.max(0, Math.floor(((value - least) / size) * side)),
+    );
+  const column = (x: number) => cellOf(x, across);
+  const row = (y: number) => cellOf(y, down);
+  const cells = new Map<number, number[]>();
+  const wide: number[] = [];
+  boxes.forEach((box, at) => {
+    const [left, top, right, bottom] = box;
+    if (!box.every(Number.isFinite)) {
+      wide.push(at);
+      return;
+    }
+    const [c0, c1, r0, r1] = [
+      column(left),
+      column(right),
+      row(top),
+      row(bottom),
+    ];
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > WIDE_CELLS) {
+      wide.push(at);
+      return;
+    }
+    for (let r = r0; r <= r1; r += 1) {
+      for (let c = c0; c <= c1; c += 1) {
+        const key = r * side + c;
+        const list = cells.get(key);
+        if (list) {
+          list.push(at);
+        } else {
+          cells.set(key, [at]);
+        }
+      }
+    }
+  });
+  return loops.map((loop, index) => {
+    const point = loop[0];
+    if (
+      point === undefined ||
+      !(Number.isFinite(point[0]) && Number.isFinite(point[1]))
+    ) {
+      // A loop without points, or whose point lies at no place, lies inside none.
+      return [];
+    }
+    const [x, y] = point;
+    const near = [...(cells.get(row(y) * side + column(x)) ?? []), ...wide];
+    return near
+      .filter((at) => {
+        const [left, top, right, bottom] = boxes[at] as readonly number[];
+        return (
+          at !== index &&
+          !(x < (left as number) || x > (right as number)) &&
+          !(y < (top as number) || y > (bottom as number)) &&
+          inZone([loops[at] as readonly Point[]], point)
+        );
+      })
+      .sort((a, b) => a - b);
+  });
+}
+
 /** The pieces of loops as piecesOf finds them, by the places of their loops in the list. */
 export function pieceLoops(
   loops: readonly (readonly Point[])[],
 ): { readonly outline: number; readonly holes: readonly number[] }[] {
-  const around = loops.map((loop, index) =>
-    loops.flatMap((other, at) =>
-      at !== index && inZone([other], loop[0] as Point) ? [at] : [],
-    ),
-  );
+  const around = aroundOf(loops);
   const depth = around.map((list) => list.length);
   // The loop right around a loop: of those around it, the one inside the most.
   const parent = around.map((list) =>
@@ -55,16 +156,15 @@ export function pieceLoops(
       -1,
     ),
   );
+  const holes = loops.map((): number[] => []);
+  parent.forEach((outline, at) => {
+    if (outline >= 0) {
+      (holes[outline] as number[]).push(at);
+    }
+  });
   return loops.flatMap((_, index) =>
     (depth[index] as number) % 2 === 0
-      ? [
-          {
-            outline: index,
-            holes: loops.flatMap((__, at) =>
-              parent[at] === index ? [at] : [],
-            ),
-          },
-        ]
+      ? [{ outline: index, holes: holes[index] as number[] }]
       : [],
   );
 }

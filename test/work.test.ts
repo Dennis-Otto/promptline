@@ -3,6 +3,7 @@ import { describe, it, mock } from "node:test";
 import { Worker } from "node:worker_threads";
 import { deflateSync, strFromU8, unzipSync } from "fflate";
 import { mainFont, mainFontBytes } from "../src/main/font.ts";
+import { gifOf } from "../src/main/solidcraft/views.ts";
 import {
   checkReport,
   designOf,
@@ -25,6 +26,11 @@ import {
 } from "../src/main/work/thread.ts";
 import { digestOf } from "../src/main/written-files.ts";
 import { zipFiles } from "../src/main/zip-pack.ts";
+import {
+  emptyMosaic,
+  greyTile,
+  mosaicPreview,
+} from "../src/shared/camera/mosaic.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import { checkDocument } from "../src/shared/document/check.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
@@ -188,6 +194,19 @@ describe("the long work of the main process", () => {
         ),
       }),
       [],
+    );
+  });
+
+  it("makes the GIF of the frames of a view, as gifOf", async () => {
+    const frames = [0, 90].map((red) => ({
+      pixels: new Uint8Array([red, 20, 30, 255, 40, 50, 60, 255]),
+      time: 100,
+    }));
+    const gif = gifOf(frames, 2, 1);
+    assert.deepEqual(JOBS.gif({ frames, width: 2, height: 1 }), gif);
+    assert.deepEqual(
+      await inlineWork.run("gif", { frames, width: 2, height: 1 }),
+      gif,
     );
   });
 
@@ -384,6 +403,48 @@ describe("the long work of the main process", () => {
       transferOf({
         id: 8,
         output: { width: 1, height: 1, rgba: rgba.subarray(0, 4) },
+      }),
+      [],
+    );
+    // And those of a detail photo, with the grey of a photo laid and its preview.
+    const mosaic = emptyMosaic({ x: 0, y: 0, width: 2, height: 2 }, 1);
+    const own = [
+      mosaic.detail.buffer,
+      mosaic.weights.buffer,
+      mosaic.light.colours.buffer,
+      mosaic.light.weights.buffer,
+    ];
+    assert.deepEqual(
+      transferOf({ id: 12, output: { mosaic, grey: null, preview: null } }),
+      own,
+    );
+    const grey = greyTile(
+      { data: new Uint8ClampedArray(16), width: 2, height: 2 },
+      [0, 0],
+      1,
+    );
+    const preview = mosaicPreview(mosaic);
+    assert.deepEqual(
+      transferOf({ id: 13, output: { mosaic, grey, preview } }),
+      [...own, grey.grey.buffer, grey.seen.buffer, preview.image.data.buffer],
+    );
+    // And those of a photo or a scan, as the camera's code keeps them.
+    const data = new Uint8ClampedArray(8);
+    assert.deepEqual(
+      transferOf({ id: 11, output: { width: 2, height: 1, data } }),
+      [data.buffer],
+    );
+    assert.deepEqual(
+      transferOf({
+        id: 9,
+        output: { image: { width: 2, height: 1, data }, zone: [] },
+      }),
+      [data.buffer],
+    );
+    assert.deepEqual(
+      transferOf({
+        id: 10,
+        output: { image: { width: 1, height: 1, data: data.subarray(0, 4) } },
       }),
       [],
     );

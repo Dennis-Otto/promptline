@@ -283,7 +283,12 @@ export function fitScale(
   return best;
 }
 
-/** Whether points, turned as best, fit into a width and a height. */
+/**
+ * Whether points, turned as best, fit into a width and a height: as fitScale finds it,
+ * at one of its angles, but done at the first angle that fits. Points whose hull is
+ * larger than the room, or longer than its diagonal, fit at none, which the unfolding
+ * asks of nearly every face that it tries once a piece is as large as the sheet.
+ */
 export function fits(
   points: readonly Point[],
   width: number,
@@ -293,9 +298,29 @@ export function fits(
   const ys = points.map(([, y]) => y);
   const w = Math.max(...xs) - Math.min(...xs);
   const h = Math.max(...ys) - Math.min(...ys);
-  return (
-    (w <= width && h <= height) || fitScale(points, width, height).scale >= 1
-  );
+  if (w <= width && h <= height) {
+    return true;
+  }
+  const hull = convexHull(points);
+  // Every box round the hull is at least as large as the hull, and its diagonal at
+  // least as long as the hull is across; a hair more, as the boxes are rounded.
+  const hair = 1 + 1e-9;
+  if (Math.abs(signedArea(hull)) > width * height * hair) {
+    return false;
+  }
+  let across = 0;
+  for (const [x, y] of hull) {
+    for (const [u, v] of hull) {
+      across = Math.max(across, (u - x) ** 2 + (v - y) ** 2);
+    }
+  }
+  if (across > (width * width + height * height) * hair) {
+    return false;
+  }
+  return anglesOf(hull).some((degrees) => {
+    const [turnedWidth, turnedHeight] = extent(hull, degrees);
+    return Math.min(width / turnedWidth, height / turnedHeight) >= 1;
+  });
 }
 
 /** The angle inside a polygon, anticlockwise, at a corner, in radians from 0 to 2π. */

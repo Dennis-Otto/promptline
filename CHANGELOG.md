@@ -7,6 +7,35 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.4](https://github.com/Dennis-Otto/promptline/compare/v1.34.3...v1.34.4) (2026-12-16)
+
+### Performance
+
+- **The chat answers sooner and streams smoothly.** Claude Code now starts as you click into the
+  chat field, so your first message after starting Promptline, after the stop button or in
+  another tab no longer waits seconds for it to start and load its tools. A long answer streams
+  without stutter: the words that arrive within a frame are drawn together, and only the
+  paragraph that is still growing is drawn again. The pictures that `render_preview` shows the
+  agent are about half as large, which makes every later request of a long chat lighter.
+- **The agent's steps show at the pace of a large drawing.** Where the window takes longer to draw a
+  change than the agent takes to make the next, as with a large drawing, it draws the newest change
+  with the next frame instead of every one in turn, so that the window no longer falls behind the
+  agent by many seconds. The pictures that the agent asks of the window and the shapes that it
+  combines no longer send the window the whole drawing with all its pictures, which it has already.
+- **Opening and saving for xTool Studio no longer holds up the window, with the very same files.**
+  The project for xTool Studio is now made beside the window, and its pictures are packed side by
+  side on several cores instead of one after the other, so a large project with many pictures
+  opens in xTool Studio and saves its plates sooner while the window keeps answering. Each file is
+  byte for byte the one it was before. The DXF export is made beside the window too.
+- **Print passes and alignment marks are quicker on large drawings.** The pictures of print passes
+  are read beside the window when they go to xTool Studio, when their masks are measured and when
+  the chat previews them, and placing alignment marks on a plate no longer searches every layer
+  for each object.
+- **A nesting shows each try without copying the whole drawing.** While a nesting, a series or a
+  detail photo searches, the window gets only what each try changes, not every picture of the
+  drawing ten times a second, so large drawings stay smooth while they are nested.
+- **Projects with many pictures save and open faster.** The project file keeps each picture as a file of its own inside it, stored as it is, instead of as text in the drawing that the zip packed again with every save and every copy for recovery. A picture that the drawing and the chat both use is in the file once. Projects saved by this version open only in this version and later ones; older versions say that a newer Promptline opens them. Every export stays the same to the byte.
+
 ## [1.34.3](https://github.com/Dennis-Otto/promptline/compare/v1.34.2...v1.34.3) (2026-12-15)
 
 ### Bug fixes

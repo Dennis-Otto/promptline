@@ -540,8 +540,12 @@ export function unfold(solid: Solid, options: UnfoldOptions = {}): Unfolded {
   };
   const tries = Math.max(1, options.tries ?? 12);
   const seeds = seedsOf(solid, Math.max(1, Math.ceil(tries / ORDERS.length)));
-  let best: Unfolded | null = null;
-  let bestScore: readonly number[] = [];
+  // The best way so far, and its score once a way of as many pieces asks for it: a way
+  // of more pieces is worse, and one of fewer better, whatever else it scores, so the
+  // rest of the score, which may take as long as laying out the net, is worked out only
+  // for ways of as many pieces as the best.
+  let best: { made: Unfolded; score: readonly number[] | null } | null = null;
+  const scored = (made: Unfolded) => scoreOf(made, options.worse?.(made) ?? 0);
   let tried = 0;
   for (const seed of seeds) {
     for (const order of ORDERS) {
@@ -550,14 +554,19 @@ export function unfold(solid: Solid, options: UnfoldOptions = {}): Unfolded {
       }
       tried += 1;
       const made = attempt(seed, order);
-      const score = scoreOf(made, options.worse?.(made) ?? 0);
-      if (best === null || better(score, bestScore)) {
-        best = made;
-        bestScore = score;
+      const pieces = made.pieces.length;
+      if (best === null || pieces < best.made.pieces.length) {
+        best = { made, score: null };
+      } else if (pieces === best.made.pieces.length) {
+        best.score ??= scored(best.made);
+        const score = scored(made);
+        if (better(score, best.score)) {
+          best = { made, score };
+        }
       }
     }
   }
-  return best as Unfolded;
+  return (best as { made: Unfolded }).made;
 }
 
 /** A turn and a shift in 3D: a point p goes to m p + t. */

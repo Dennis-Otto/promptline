@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Point, Rgba } from "../src/shared/camera/lens.ts";
+import type { Camera, Point, Rgba, View } from "../src/shared/camera/lens.ts";
 import {
   emptyMosaic,
   frameView,
   type GreyTile,
   greyTile,
   LIGHT_BLOCK,
+  laidPhoto,
   layPhoto,
   MOSAIC_MAX_PIXELS,
   MOSAIC_REACH,
@@ -195,6 +196,43 @@ describe("the detail photo of the close camera", () => {
     assert.ok(Math.abs(grey(46) - grey(47) - 40) <= 3);
     assert.ok(Math.abs(grey(54) - grey(55) + 20) <= 3);
     assert.equal(image.data[(10 * image.width + 50) * 4 + 3], 255);
+  });
+
+  it("lays a photo made straight where its frame lies, with its grey and the preview asked, and nothing where it misses", () => {
+    const area = { x: 0, y: 0, width: 4, height: 2 };
+    const raw = photo(8, 4, 80);
+    // Made straight as it is, by the view that it was asked for.
+    const views: View[] = [];
+    const straighten = (given: Rgba, _camera: Camera, view: View) => {
+      views.push(view);
+      return given;
+    };
+    const camera = {} as Camera;
+    const mosaic = emptyMosaic(area, 2);
+    const laid = laidPhoto(
+      { mosaic, photo: raw, camera, frame: area, z: 5, preview: true },
+      straighten,
+    );
+    const expected = emptyMosaic(area, 2);
+    layPhoto(expected, raw, [0, 0], area);
+    assert.equal(laid.mosaic, mosaic);
+    assert.deepEqual(laid.mosaic, expected);
+    assert.deepEqual(laid.grey, greyTile(raw, [0, 0], 2));
+    assert.deepEqual(laid.preview, mosaicPreview(expected));
+    assert.deepEqual(views, [
+      { left: 0, top: 0, width: 4, height: 2, z: 5, scale: 2 },
+    ]);
+    // A frame beyond the detail photo leaves it as it was and makes nothing straight.
+    const frame = { x: 50, y: 50, width: 4, height: 2 };
+    assert.deepEqual(
+      laidPhoto(
+        { mosaic, photo: raw, camera, frame, z: 5, preview: false },
+        straighten,
+      ),
+      { mosaic, grey: null, preview: null },
+    );
+    assert.deepEqual(mosaic, expected);
+    assert.equal(views.length, 1);
   });
 
   it("passes over what a photo doesn't see, and the detail photo stays clear there", () => {

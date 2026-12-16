@@ -317,9 +317,8 @@ export function simplifyMesh(mesh: Mesh, target: number): Mesh {
     const shared = [...(around[a] as Set<number>)].filter((at) =>
       (around[b] as Set<number>).has(at),
     );
-    const common = [...neighbours(a)].filter((point) =>
-      neighbours(b).has(point),
-    );
+    const besideB = neighbours(b);
+    const common = [...neighbours(a)].filter((point) => besideB.has(point));
     // The two points share only the triangles of their edge: no pinch.
     if (common.length !== shared.length) {
       return false;

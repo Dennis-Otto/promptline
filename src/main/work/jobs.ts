@@ -11,7 +11,32 @@ import {
   type BlanksFound,
   findBlanks,
 } from "../../shared/camera/blank.ts";
-import type { Rgba } from "../../shared/camera/lens.ts";
+import { type OnBed, onBed, onMat } from "../../shared/camera/found.ts";
+import {
+  type Camera,
+  type Point,
+  type Rgba,
+  straightened,
+  type View,
+} from "../../shared/camera/lens.ts";
+import type { Area, MaterialOptions } from "../../shared/camera/material.ts";
+import {
+  type GreyTile,
+  type LaidAsk,
+  laidPhoto,
+  type Mosaic,
+  mosaicFit,
+  mosaicImage,
+  mosaicPairs,
+} from "../../shared/camera/mosaic.ts";
+import { type Affine, MAT_SCALE, matScan } from "../../shared/camera/scan.ts";
+import {
+  STUDIO_TONE,
+  type StripGeometry,
+  stitchBoard,
+  toned,
+  toneTable,
+} from "../../shared/camera/stitch.ts";
 import type { ChatLog } from "../../shared/chat-log.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
@@ -62,6 +87,7 @@ import {
 import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
+import { type GifFrames, gifOf } from "../solidcraft/views.ts";
 import { digestOf } from "../written-files.ts";
 
 /** A project as its file keeps it: the document and its chat. */
@@ -208,6 +234,42 @@ export function xsMade({ document, name, now, modules, inks }: XsAsk): XsMade {
   };
 }
 
+/** A raw scan of the C1, and how its calibration lays it onto the mat (cutter.ts). */
+export interface MatAsk {
+  readonly raw: Rgba;
+  readonly affine: Affine;
+  /** The density of the scan to that of the calibration. */
+  readonly ratio: number;
+  /** The corner of the mat on the calibrated scan, in mm. */
+  readonly origin: Point;
+  /** The mat, in mm. */
+  readonly size: { readonly width: number; readonly height: number };
+}
+
+/** A scan of the C1 made straight onto its mat at MAT_SCALE, and what lies on it. */
+export type MatScanned = Pick<OnBed, "zone" | "pieces" | "outlines"> & {
+  readonly image: Rgba;
+};
+
+/** A straight photo of the bed and where it lies, as onBed takes it (laser.ts). */
+export interface BedAsk {
+  readonly photo: Rgba;
+  readonly scale: number;
+  readonly corner: Point;
+  readonly inside?: Area | undefined;
+  readonly options?: MaterialOptions | undefined;
+}
+
+/** The strips of a scan of the O1 and the board that they lie on, in mm (o1/printer.ts). */
+export interface StripsAsk {
+  readonly strips: readonly Rgba[];
+  readonly geometry: StripGeometry;
+  readonly size: { readonly width: number; readonly height: number };
+}
+
+/** The curve by which xTool Studio makes its stitched scans brighter. */
+const STUDIO_TABLE = toneTable(STUDIO_TONE);
+
 /** What findBlanks looks at: a scan at a scale in pixels per mm, and how to look. */
 export interface BlankSearch {
   readonly photo: Rgba;
@@ -292,6 +354,16 @@ export const JOBS = {
   }) => newProblems(before, after, machines, new Set(told)),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
+  /** The GIF of an animation of SolidCraft's window, as gifOf: for many frames, seconds. */
+  gif: ({
+    frames,
+    width,
+    height,
+  }: {
+    frames: GifFrames;
+    width: number;
+    height: number;
+  }): Uint8Array => gifOf(frames, width, height),
   /**
    * The picture of a print pass as xTool Studio prints it, as a PNG: its mask, made on
    * the picture's own pixels from its recipe, in the alpha, mirrored where the stack
@@ -405,6 +477,50 @@ export const JOBS = {
    * The exact outlines of the blanks on a scan, or of the one at a point, as findBlanks
    * finds them, each stage as it is done.
    */
+  /**
+   * A raw scan of the C1 made straight onto its mat by its calibration, and the material
+   * found on it without the bare mat, as the C1's own scans give it (cutter.ts).
+   */
+  matScanned: ({ raw, affine, ratio, origin, size }: MatAsk): MatScanned => {
+    const image = matScan(raw, affine, ratio, origin, size, MAT_SCALE);
+    const { zone, pieces, outlines } = onMat(image, MAT_SCALE);
+    return { image, zone, pieces, outlines };
+  },
+  /** A raw photo of a camera made straight onto a part of its frame (laser.ts). */
+  straightened: ({
+    photo,
+    camera,
+    view,
+  }: {
+    photo: Rgba;
+    camera: Camera;
+    view: View;
+  }): Rgba => straightened(photo, camera, view),
+  /** What a straight photo of the bed shows: the material, its zone, pieces and holders (laser.ts). */
+  onBed: ({ photo, scale, corner, inside, options }: BedAsk): OnBed =>
+    onBed(photo, scale, corner, inside, options),
+  /** A raw photo of the close camera laid onto a detail photo, which comes back with it (laser.ts). */
+  laid: (ask: LaidAsk) => laidPhoto(ask),
+  /** How the photos of a detail photo lie against each other, by their greys (laser.ts). */
+  mosaicFit: ({
+    corners,
+    greys,
+    scale,
+  }: {
+    corners: readonly Point[];
+    greys: readonly GreyTile[];
+    scale: number;
+  }) => mosaicFit(corners, mosaicPairs(greys, scale)),
+  /** A detail photo as a picture (laser.ts). */
+  mosaicImage: (mosaic: Mosaic): Rgba => mosaicImage(mosaic),
+  /**
+   * The strips of the O1's scan stitched onto its board, made brighter as xTool Studio
+   * makes them; null where they don't stitch (o1/printer.ts).
+   */
+  stitchedBoard: ({ strips, geometry, size }: StripsAsk): Rgba | null => {
+    const image = stitchBoard(strips, geometry, size);
+    return image && toned(image, STUDIO_TABLE);
+  },
   findBlanks: (
     { photo, scale, board, point }: BlankSearch,
     progress?: (stage: BlankStage) => void,
