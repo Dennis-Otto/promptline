@@ -98,8 +98,38 @@ function partsBox(document: Document): Box {
   return boxAround(made, ids);
 }
 
+/**
+ * The price of each document for the rates and the quantity asked last: the inspector
+ * asks it at every paint, and a drawing of several devices reckons each step anew.
+ */
+const prices = new WeakMap<Document, { asked: string; price: Price | null }>();
+
 /** The price of a quantity of the document's parts; null where nothing is made. */
 export function priceOf(
+  document: Document,
+  rates: Rates,
+  quantity: number,
+): Price | null {
+  // The rates alone, as the window passes all of its settings for them.
+  const asked = JSON.stringify([
+    rates.hourlyRate,
+    rates.setupCost,
+    rates.materialPrice,
+    rates.margin,
+    inkPrices(rates),
+    quantity,
+  ]);
+  const known = prices.get(document);
+  if (known?.asked === asked) {
+    return known.price;
+  }
+  const price = priceAnew(document, rates, quantity);
+  prices.set(document, { asked, price });
+  return price;
+}
+
+/** The price of a quantity of the document's parts, reckoned. */
+function priceAnew(
   document: Document,
   rates: Rates,
   quantity: number,

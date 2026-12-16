@@ -439,7 +439,8 @@ describe("a measurement of the height by the red dot", () => {
     assert.equal(laser.status().busy, false);
     // The X1 keeps that photo, which a later height makes straight once more.
     assert.equal(
-      laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31)?.photo.taken,
+      (await laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31))?.photo
+        .taken,
       "2026-12-05T12:00:00.000Z",
     );
     // Declined: the photo stays, straight for the thickness given, and nothing moves.

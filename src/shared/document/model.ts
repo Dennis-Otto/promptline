@@ -1353,11 +1353,32 @@ export function objectOf(document: Document, id: Id): DrawObject {
   return object;
 }
 
-/** The layer that holds an object. */
+/**
+ * The layer of each object, by the list of the layers of a document, which never
+ * changes once a document is handed out: a step that changes a layer makes a new list.
+ */
+const holders = new WeakMap<readonly Layer[], Map<Id, Layer>>();
+
+/**
+ * The layer that holds an object, from one pass over the layers of the document for
+ * all its objects: a search through the lists of the layers for each object took a
+ * pass over a drawing of 10,000 objects seconds.
+ */
 export function layerHolding(document: Document, id: Id): Layer {
-  const layer = document.layers.find((candidate) =>
-    candidate.objects.includes(id),
-  );
+  let holder = holders.get(document.layers);
+  if (!holder) {
+    holder = new Map();
+    for (const layer of document.layers) {
+      for (const each of layer.objects) {
+        // The first layer that names it, as a search finds it.
+        if (!holder.has(each)) {
+          holder.set(each, layer);
+        }
+      }
+    }
+    holders.set(document.layers, holder);
+  }
+  const layer = holder.get(id);
   if (!layer) {
     throw new DocumentError(`No layer holds the object ${id}.`);
   }
@@ -1446,6 +1467,13 @@ function checkProcess(
 }
 
 /**
+ * The objects that passed the check, which never change: undo brings back the very
+ * objects of a step, as do a checkpoint restored and a tab shown again, and the check
+ * read the data URLs of their pictures again, more than a second at L.
+ */
+const checked = new WeakSet<DrawObject>();
+
+/**
  * The data URLs of PNG and JPEG that a project file vouches for while it is read: the
  * reader wrote their base64 itself from the bytes of an entry, so the check needn't
  * read them again, which took more than a second to open 63 MB of pictures.
@@ -1490,6 +1518,9 @@ function pictureUrls(object: DrawObject): string[] {
  * forty pictures of 500 PPI more than a second for each step.
  */
 export function checkObject(object: DrawObject, before?: DrawObject): void {
+  if (checked.has(object)) {
+    return;
+  }
   const what = `the object ${object.id}`;
   if (!object.id) {
     throw new DocumentError("An object needs an id.");
@@ -1717,6 +1748,7 @@ export function checkObject(object: DrawObject, before?: DrawObject): void {
       }
       break;
   }
+  checked.add(object);
 }
 
 /** Checks a layer, and throws an error that names what is wrong. */

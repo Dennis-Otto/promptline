@@ -54,6 +54,7 @@ export function o1Printer(
       ? {
           blanks: (search, progress) =>
             work.run("findBlanks", search, progress),
+          stitch: (ask) => work.run("stitchedBoard", ask),
         }
       : {}),
   });

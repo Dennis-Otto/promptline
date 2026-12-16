@@ -5,8 +5,10 @@ import {
   type BoardScan,
   PERIPHERALS,
   Printer,
+  type PrinterDeps,
   type PrinterLink,
   type StudioScan,
+  stitchHere,
 } from "../src/main/o1/printer.ts";
 import {
   boardPlan,
@@ -623,6 +625,7 @@ function printerOn(
     studio?: StudioScan | null;
     link?: (o1: StandInO1) => PrinterLink;
     decode?: Codec["decode"];
+    stitch?: PrinterDeps["stitch"];
   } = {},
 ) {
   const { o1, clock, codec } = standIn(options);
@@ -640,6 +643,7 @@ function printerOn(
     },
     codec: { ...codec, decode: more.decode ?? codec.decode },
     studioScan: () => studio,
+    ...(more.stitch ? { stitch: more.stitch } : {}),
   });
   return {
     o1,
@@ -695,6 +699,29 @@ describe("the O1's own scan of its board", () => {
     // It is the last scan now, newer than any of xTool Studio's.
     assert.equal(await printer.lastScan(), scan);
     assert.equal(printer.status().busy, false);
+  });
+
+  it("stitches its strips where it is told, as here", async () => {
+    const asked: number[] = [];
+    const there = printerOn(
+      {},
+      {
+        stitch: async (ask) => {
+          asked.push(ask.strips.length);
+          return stitchHere(ask);
+        },
+      },
+    );
+    const here = printerOn();
+    // The same, but for how long finding its blanks took.
+    const timeless = (scan: BoardScan | null) => ({ ...scan, time: 0 });
+    assert.deepEqual(
+      timeless(await there.printer.scanBoard(async () => true)),
+      timeless(await here.printer.scanBoard(async () => true)),
+    );
+    assert.deepEqual(asked, [1]);
+    // The very same picture, made brighter as xTool Studio's.
+    assert.deepEqual(there.codec.kept.at(-1), here.codec.kept.at(-1));
   });
 
   it("moves nothing where the user says no", async () => {
