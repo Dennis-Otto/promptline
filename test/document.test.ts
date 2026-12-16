@@ -394,7 +394,11 @@ describe("the objects", () => {
     assert.equal(reads, 0);
     // A copy is another object, and checked.
     assert.throws(
-      () => checkObject({ ...picture, src: "data:image/gif;base64,AAAA" }),
+      () =>
+        checkObject({
+          ...picture,
+          src: "data:image/gif;base64,AAAA",
+        } as DrawObject),
       /is a data URL of PNG or JPEG/,
     );
   });
