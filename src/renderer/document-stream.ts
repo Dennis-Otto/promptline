@@ -13,6 +13,7 @@ import {
 import type { Document } from "../shared/document/model.ts";
 import {
   type DocumentMessage,
+  type DocumentPatch,
   KeptDocuments,
   patched,
 } from "../shared/document/patch.ts";
@@ -118,6 +119,19 @@ export class DocumentStream {
    */
   carried(carried: CarriedDocument): Document | null {
     return documentCarried(carried, this.#kept);
+  }
+
+  /**
+   * A drawing that the main process sent as what it changes in a document of a tab, such
+   * as a try of a nesting: made from that document where the window has it, by its
+   * number; null where it hasn't. Kept nowhere, as no step made it.
+   */
+  patchedOf(
+    tab: number | undefined,
+    base: number,
+    patch: DocumentPatch,
+  ): Document | null {
+    return this.carried({ tab, base, patch });
   }
 
   /** Forgets the document of a tab that closed; a patch of it asks for it whole. */

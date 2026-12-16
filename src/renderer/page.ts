@@ -74,7 +74,7 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { LiveStatus } from "../shared/live.ts";
-import type { NestLook } from "../shared/nest-look.ts";
+import type { NestLook, SentLook } from "../shared/nest-look.ts";
 import type {
   NotifyStatus,
   PhoneFile,
@@ -113,8 +113,11 @@ export interface AppApi {
   onDocumentChanged(listener: (message: DocumentMessage) => void): void;
   /** The document whole, for a page that got a change of a document it doesn't have. */
   documentWhole(): Promise<DocumentMessage>;
-  /** Calls the listener with what a nesting tries, then with null. */
-  onNestProgress(listener: (look: NestLook | null) => void): void;
+  /**
+   * Calls the listener with what a nesting tries, then with null: its drawing whole, or
+   * what it changes in the document of the tab that the window got last.
+   */
+  onNestProgress(listener: (look: SentLook | null) => void): void;
   /**
    * Nests objects by their shapes beside the main process, as one step of the user:
    * how many parts no plate took and how many plates the drawing takes; null where it

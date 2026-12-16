@@ -403,7 +403,7 @@ import {
   liveIdle,
   liveWanted,
 } from "../shared/live.ts";
-import type { NestLook } from "../shared/nest-look.ts";
+import { type NestLook, receivedLook } from "../shared/nest-look.ts";
 import type { PhoneStatus } from "../shared/phone.ts";
 import {
   type Recipe,
@@ -3535,7 +3535,17 @@ window.app.onDepthProgress((look) => {
 // follows takes its place. One of the window's button shows nothing in the chat. A
 // detail photo shows each photo where it lands, the sheet of the X1 out of the way
 // until it ends.
-window.app.onNestProgress((look) => {
+window.app.onNestProgress((sent) => {
+  // A look comes as what it changes in the document of the tab that the page has; one
+  // that changes a document the page hasn't got yet waits for the next.
+  const look = sent
+    ? receivedLook(sent, (tab, base, patch) =>
+        documents.patchedOf(tab, base, patch),
+      )
+    : null;
+  if (sent && !look) {
+    return;
+  }
   looking = look?.document ?? null;
   nestSearching = look?.kind === "nesting" || look?.kind === "series";
   mosaicGrowing = look?.kind === "mosaic";
