@@ -493,20 +493,27 @@ describe("a model unfolded", () => {
     );
   });
 
-  it("scores the ways by what the caller counts worse, and tries once at least", () => {
+  it("scores the ways by what the caller counts worse, each once, where they have as many pieces, and tries once at least", () => {
     const solid = shapeSolid({ kind: "icosphere", detail: 1 });
-    let asked = 0;
-    const unfolded = unfold(solid, {
-      tries: 0,
-      worse: (each) => {
-        asked += 1;
-        return each.seams.length;
-      },
-    });
-    assert.equal(asked, 1);
+    const asked: Unfolded[] = [];
+    const worse = (each: Unfolded) => {
+      asked.push(each);
+      return each.seams.length;
+    };
+    // One way alone: nothing to weigh it against.
+    const unfolded = unfold(solid, { tries: 0, worse });
+    assert.equal(asked.length, 0);
     assert.equal(unfolded.pieces.length, 1);
-    const all = unfold(solid, { tries: 40 });
+    // Ways of one piece each: each asked once, and the best by it kept.
+    const all = unfold(solid, { tries: 40, worse });
     assert.equal(all.pieces.length, 1);
+    assert.ok(asked.length > 1);
+    assert.equal(new Set(asked).size, asked.length);
+    assert.ok(asked.includes(all));
+    assert.equal(
+      all.seams.length,
+      Math.min(...asked.map((each) => each.seams.length)),
+    );
   });
 
   it("leaves the open edges of an open model uncut and unglued", () => {

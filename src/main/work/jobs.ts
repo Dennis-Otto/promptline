@@ -44,6 +44,7 @@ import {
 import { encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
+import { type GifFrames, gifOf } from "../solidcraft/views.ts";
 
 /** A project as its file keeps it: the document and its chat. */
 export interface Packed {
@@ -229,6 +230,16 @@ export const JOBS = {
   }) => newProblems(before, after, machines, new Set(told)),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
+  /** The GIF of an animation of SolidCraft's window, as gifOf: for many frames, seconds. */
+  gif: ({
+    frames,
+    width,
+    height,
+  }: {
+    frames: GifFrames;
+    width: number;
+    height: number;
+  }): Uint8Array => gifOf(frames, width, height),
   /**
    * The picture of a print pass as xTool Studio prints it, as a PNG: its mask, made on
    * the picture's own pixels from its recipe, in the alpha, mirrored where the stack
