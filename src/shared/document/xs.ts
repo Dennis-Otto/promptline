@@ -6,6 +6,7 @@
  * what is here is what xTool Studio writes and opened in a test.
  */
 import { strToU8, zipSync } from "fflate";
+import { dataUrlBytes } from "../base64.ts";
 import { printedAlready } from "./align-marks.ts";
 import { X1_ORIGIN } from "./bed.ts";
 import { c1ExportType, c1ExportValues } from "./c1-tools.ts";
@@ -351,13 +352,7 @@ function apply(matrix: Matrix, [x, y]: Point): Point {
 /** The bytes of a data URL of base64, and the ending of its type. */
 function bytesOf(url: string): { bytes: Uint8Array; ending: string } {
   const ending = url.startsWith("data:image/jpeg") ? "jpg" : "png";
-  const base64 = url.slice(url.indexOf(",") + 1);
-  return {
-    bytes: Uint8Array.from(atob(base64), (character) =>
-      character.charCodeAt(0),
-    ),
-    ending,
-  };
+  return { bytes: dataUrlBytes(url), ending };
 }
 
 /**
@@ -622,6 +617,23 @@ export function documentXs(
   modules: ProcessModules = DEFAULT_MODULES,
   inks?: PassInks,
 ): { bytes: Uint8Array; skipped: string[] } {
+  const { files, skipped } = xsFiles(document, name, now, id, modules, inks);
+  return { bytes: zipSync(files), skipped };
+}
+
+/**
+ * The files of the project of xTool Studio of a document, by their paths in its zip and
+ * in its order, before they are zipped, with the names of the objects that it left
+ * out: what documentXs zips, which the main process packs side by side instead.
+ */
+export function xsFiles(
+  document: Document,
+  name: string,
+  now: number,
+  id: () => string,
+  modules: ProcessModules = DEFAULT_MODULES,
+  inks?: PassInks,
+): { files: Record<string, Uint8Array>; skipped: string[] } {
   const canvasId = id();
   // The machine that the artboard names, or whose working area it is; otherwise the
   // X1 where a layer has the values of a laser, as xTool Studio takes the values of the
@@ -974,5 +986,5 @@ export function documentXs(
       },
     });
   }
-  return { bytes: zipSync({ ...files, ...resources }), skipped };
+  return { files: { ...files, ...resources }, skipped };
 }

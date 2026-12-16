@@ -11,8 +11,8 @@
 import type { Transaction } from "../shared/document/history.ts";
 import type { Document, Picture } from "../shared/document/model.ts";
 import type { Operation } from "../shared/document/operations.ts";
-import { placedSize, shrunkPixels } from "../shared/document/pass-look.ts";
-import { PREVIEW_SIDE, smallerSize } from "../shared/document/pass-mask.ts";
+import { placedSize } from "../shared/document/pass-look.ts";
+import { PREVIEW_SIDE } from "../shared/document/pass-mask.ts";
 import type { PrintPass } from "../shared/document/print-passes.ts";
 import {
   coverOperations,
@@ -28,8 +28,11 @@ export const COVER_SETTLE = 300;
 /** How many measurements are remembered, by key, so that undo and redo measure nothing again. */
 export const KNOWN_COVERS = 256;
 
-/** How many pictures are kept as their smaller copies, which a mask is measured on. */
-const SMALL_PICTURES = 4;
+/**
+ * How many pictures are kept as their smaller copies, which a mask is measured on, the
+ * one measured last kept longest: those that two plates print, 48 MB at most.
+ */
+export const SMALL_PICTURES = 12;
 
 /** Measures the share of its picture, 0 to 1, that a pass's mask prints on; null where the picture can't be read. */
 export type CoverMeasure = (
@@ -64,21 +67,25 @@ export interface CoverKeeper {
  * of the work.
  */
 export function coverMeasure(decode: PictureDecoder, work: Work): CoverMeasure {
-  const small = new Map<string, Pixels | null>();
+  const small = new Map<string, Promise<Pixels | null>>();
   return async (picture, pass) => {
-    let pixels = small.get(picture.src);
-    if (pixels === undefined) {
-      const read = decode(picture.src);
-      const size = read
-        ? smallerSize(read.width, read.height, PREVIEW_SIDE)
-        : null;
-      pixels =
-        read && size ? shrunkPixels(read, size.width, size.height) : null;
-      small.set(picture.src, pixels);
+    let made = small.get(picture.src);
+    if (made !== undefined) {
+      // Asked again, it is the newest.
+      small.delete(picture.src);
+      small.set(picture.src, made);
+    } else {
+      // A PNG is read and made small in the thread, not here.
+      const read = (decode.source ?? decode)(picture.src);
+      made = read
+        ? work.run("smallPicture", { pixels: read, side: PREVIEW_SIDE })
+        : Promise.resolve(null);
+      small.set(picture.src, made);
       if (small.size > SMALL_PICTURES) {
         small.delete(small.keys().next().value as string);
       }
     }
+    const pixels = await made;
     return pixels
       ? work.run("passShare", {
           pixels,

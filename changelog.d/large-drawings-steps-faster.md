@@ -1,3 +1,0 @@
-### Performance
-
-- **Each step in a large drawing takes a fraction of the time it took.** In a drawing of 10,000 paths and 47 pictures, the plate bar counted its plates again after every step and took 11 to 14 seconds; it now takes about a tenth of a second. Moving an object takes about 6 instead of 20 to 28 milliseconds before the window gets it. Each step looks only at what it changed, not again at every object for those that follow a side, run along a curve or are pinned. The check of a large drawing takes about a third of the time. Saving no longer draws the whole drawing again in the window. The copy for recovery is no longer packed again every two minutes while nothing changed. Every result stays as it was.
