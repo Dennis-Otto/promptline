@@ -136,12 +136,63 @@ export function movedBy(
  * goes onto fresh material.
  */
 export function plateDocument(document: Document, at: number): Document {
+  const made = plateDocuments.get(document) ?? new Map<number, Document>();
+  plateDocuments.set(document, made);
+  const known = made.get(at);
+  if (known) {
+    return known;
+  }
+  const plate = plateAlone(document, at);
+  made.set(at, plate);
+  return plate;
+}
+
+/**
+ * The plates made alone of each document, by the document and the plate: the price,
+ * the plates and the check ask for each plate of the same document again and again.
+ */
+const plateDocuments = new WeakMap<Document, Map<number, Document>>();
+
+/**
+ * The objects moved onto the artboard of their plate, by the object as it lies on the
+ * drawing and how far it moved: the same object moved alike is the same object moved,
+ * so that what was worked out of it, such as its box and its length, stays known for
+ * the plate of the next document, in which most objects are as they were.
+ */
+const movedObjects = new WeakMap<
+  DrawObject,
+  { readonly by: number; readonly down: number; readonly moved: DrawObject }
+>();
+
+/** An object moved across and down, as the step of movedBy moves it. */
+function movedObject(object: DrawObject, by: number, down: number): DrawObject {
+  const known = movedObjects.get(object);
+  if (known && known.by === by && known.down === down) {
+    return known.moved;
+  }
+  const moved = { ...object, ...movedPatch(object, by, down) } as DrawObject;
+  movedObjects.set(object, { by, down, moved });
+  return moved;
+}
+
+function plateAlone(document: Document, at: number): Document {
   const ids = plateObjects(document, at);
   const only = withOnly(document, ids);
-  const moved = applyAll(
-    only,
-    movedBy(only, ids, -plateLeft(document, at), -plateTop(document, at)),
-  ).document;
+  const by = -plateLeft(document, at);
+  const down = -plateTop(document, at);
+  // Each object moved as the steps of movedBy would move it, in the same order, without
+  // checking it again: the drawing checked it, and a move leaves it as good as it was.
+  const objects: Record<Id, DrawObject> = {};
+  for (const [id, object] of Object.entries(only.objects)) {
+    // An id such as "__proto__" is put as an object, never as the prototype.
+    Object.defineProperty(objects, id, {
+      value: movedObject(object, by, down),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  const moved: Document = { ...only, objects };
   const {
     plates: _plates,
     plateNames: _names,

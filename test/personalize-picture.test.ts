@@ -146,7 +146,7 @@ describe("a design made anew for other names", () => {
     assert.deepEqual(words.drawn, [
       {
         dpi: (768 * 25.4) / 300,
-        view: { region: { x: 0, y: 0, width: 300, height: 200 } },
+        view: { region: { x: 0, y: 0, width: 300, height: 200 }, shrunk: true },
       },
     ]);
   });

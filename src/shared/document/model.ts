@@ -39,10 +39,11 @@ import { layoutProblem, type TextAlign } from "./text.ts";
 import type { Weeding } from "./weeding.ts";
 
 /**
- * The version of the format of a document, which the project file names: 2 since the
+ * The version of the format of a document, which the project file names: 3 since the
+ * file keeps each picture as an entry of its own (decision record 0548), 2 since the
  * plates lie in rows of PLATE_COLUMNS, 1 while they lay side by side in one row.
  */
-export const FORMAT_VERSION = 2;
+export const FORMAT_VERSION = 3;
 
 /** An id of a layer or an object, unique within its document. */
 export type Id = string;
@@ -1444,8 +1445,51 @@ function checkProcess(
   }
 }
 
-/** Checks an object, and throws an error that names what is wrong. */
-export function checkObject(object: DrawObject): void {
+/**
+ * The data URLs of PNG and JPEG that a project file vouches for while it is read: the
+ * reader wrote their base64 itself from the bytes of an entry, so the check needn't
+ * read them again, which took more than a second to open 63 MB of pictures.
+ */
+let vouched: ReadonlySet<string> = new Set();
+
+/** Runs a reading of a document whose data URLs of pictures in the set need no check. */
+export function withVouched<T>(urls: ReadonlySet<string>, run: () => T): T {
+  const before = vouched;
+  vouched = urls;
+  try {
+    return run();
+  } finally {
+    vouched = before;
+  }
+}
+
+/** A picture as a data URL of PNG or JPEG in base64. */
+const PICTURE_URL = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
+
+/** The data URLs of a picture: its pixels, and those it is made from, each once. */
+function pictureUrls(object: DrawObject): string[] {
+  if (object.kind !== "image") {
+    return [];
+  }
+  const urls = [object.src];
+  for (const url of [
+    object.original ?? object.src,
+    object.unscaled ?? object.src,
+  ]) {
+    if (!urls.includes(url)) {
+      urls.push(url);
+    }
+  }
+  return urls;
+}
+
+/**
+ * Checks an object, and throws an error that names what is wrong. A step that changes
+ * an object gives it as it was, checked before: the data URLs of a picture that the
+ * step left as they were, megabytes each, aren't read again, which took a drawing of
+ * forty pictures of 500 PPI more than a second for each step.
+ */
+export function checkObject(object: DrawObject, before?: DrawObject): void {
   const what = `the object ${object.id}`;
   if (!object.id) {
     throw new DocumentError("An object needs an id.");
@@ -1566,12 +1610,12 @@ export function checkObject(object: DrawObject): void {
     case "image":
       checkLength(object.width, `The width of ${what}`, { positive: true });
       checkLength(object.height, `The height of ${what}`, { positive: true });
-      for (const url of [
-        object.src,
-        object.original ?? object.src,
-        object.unscaled ?? object.src,
-      ]) {
-        if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(url)) {
+      for (const url of pictureUrls(object)) {
+        if (
+          !vouched.has(url) &&
+          !(before && pictureUrls(before).includes(url)) &&
+          !PICTURE_URL.test(url)
+        ) {
           throw new DocumentError(
             `The picture of ${what} is a data URL of PNG or JPEG.`,
           );

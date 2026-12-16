@@ -34,6 +34,7 @@ import { documentXs } from "../src/shared/document/xs.ts";
 import { filledModules, readQr } from "./code-raster.ts";
 import { traceBlankSteps } from "./e2e-blank.mjs";
 import { generatorSteps } from "./e2e-generators.mjs";
+import { manyPicturesSteps } from "./e2e-many-pictures.mjs";
 import { papercraftSteps } from "./e2e-papercraft.mjs";
 import { phoneLargeDrawingSteps } from "./e2e-phone-fast.mjs";
 import { fakeLive, fakePlace, makeVideo } from "./live-fake.mjs";
@@ -4642,6 +4643,129 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // A picture of the project goes into the file as an entry of its own, its bytes
+  // under their SHA-256, and comes back as the same picture when the file opens again
+  // (the format 3). The opened project closes again, back to the one before.
+  {
+    const pictured = file.replace(/\.promptline$/, " picture.promptline");
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: chosen,
+      });
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, pictured);
+    await page.evaluate(() => window.app.project("new"));
+    await page.waitForFunction(
+      () => document.querySelector("#title")?.textContent === "Untitled",
+      null,
+      { timeout: 5_000 },
+    );
+    const src = await page.evaluate(async () => {
+      // Noise, which no zip packs smaller, so that its data URL is long enough to
+      // be an entry of its own.
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      const context = canvas.getContext("2d");
+      const noise = context.createImageData(64, 64);
+      let state = 12345;
+      for (let at = 0; at < noise.data.length; at += 1) {
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        noise.data[at] = at % 4 === 3 ? 255 : state >>> 24;
+      }
+      context.putImageData(noise, 0, 0);
+      const url = canvas.toDataURL("image/png");
+      const shown = await window.app.document();
+      await window.app.edit("Picture", [
+        {
+          type: "add-object",
+          layer: shown.layers[0].id,
+          index: 0,
+          object: {
+            id: "saved-picture",
+            kind: "image",
+            name: "Noise",
+            transform: [1, 0, 0, 1, 10, 10],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 20,
+            src: url,
+          },
+        },
+      ]);
+      return (await window.app.document()).objects["saved-picture"]?.src;
+    });
+    expect(
+      typeof src === "string" && src.length > 4096,
+      `The new tab took no picture long enough to be an entry: ${String(src).length} characters.`,
+    );
+    const pictureName = pictured
+      .split(/[\\/]/)
+      .pop()
+      .replace(".promptline", "");
+    await page.evaluate(() => window.app.project("save"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      pictureName,
+      { timeout: 10_000 },
+    );
+    const entries = unzipSync(new Uint8Array(readFileSync(pictured)));
+    const savedManifest = JSON.parse(
+      new TextDecoder().decode(entries["manifest.json"]),
+    );
+    const bytes = Buffer.from(src.slice(src.indexOf(",") + 1), "base64");
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    expect(
+      savedManifest.version === 3 &&
+        savedManifest.blobs?.[hash] === "image/png" &&
+        Buffer.from(entries[`blobs/${hash}`] ?? []).equals(bytes) &&
+        !new TextDecoder()
+          .decode(entries["document.json"])
+          .includes("data:image/png"),
+      `The saved project keeps its picture as ${JSON.stringify(Object.keys(entries))} with ${JSON.stringify(savedManifest)}.`,
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      name,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() => window.app.project("open"));
+    const opened = await page.waitForFunction(
+      async (n) =>
+        document.querySelector("#title")?.textContent === n &&
+        (await window.app.document()).objects["saved-picture"]?.src,
+      pictureName,
+      { timeout: 10_000 },
+    );
+    expect(
+      (await opened.jsonValue()) === src,
+      "The picture of the saved project came back changed.",
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      name,
+      { timeout: 5_000 },
+    );
+    rmSync(pictured, { force: true });
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: chosen,
+      });
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+  }
+
   // A project of xTool Studio dropped onto the window opens in a tab of its own,
   // named after its file, with a layer for each process; closing the tab goes back.
   const xsFile = file.replace(/\.promptline$/, ".xs");
@@ -5961,6 +6085,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
   await largePictureSteps(page);
+  await manyPicturesSteps(page, app, { expect, mcpClient, callTool });
   await largePathSteps(page);
   await reviewSteps(page);
   await thinWebSteps(page);
@@ -19981,8 +20106,20 @@ async function nestLiveSteps(page, app) {
   });
   expect(!refused, `The parts to nest were refused: ${refused}.`);
   const ids = Array.from({ length: 20 }, (_, at) => `live-${at}`);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     globalThis.liveLooks = [];
+    // A look comes as what it changes in the document that the window has.
+    const base = (await window.app.document()).objects;
+    const objectsOf = (look) => {
+      if (look.document) {
+        return look.document.objects;
+      }
+      const objects = { ...base, ...Object.fromEntries(look.patch.objects) };
+      for (const id of look.patch.removed) {
+        delete objects[id];
+      }
+      return objects;
+    };
     window.app.onNestProgress((look) =>
       globalThis.liveLooks.push(
         look?.kind === "nesting"
@@ -19993,7 +20130,7 @@ async function nestLiveSteps(page, app) {
               at: performance.now(),
               detail: document.querySelector("#nest-look .try")?.textContent,
               stop: !document.querySelector("#nest-look .nest-stop")?.hidden,
-              laid: Object.values(look.document.objects).filter(
+              laid: Object.values(objectsOf(look)).filter(
                 (object) => object.transform[4] < 2000,
               ).length,
             }
