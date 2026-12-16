@@ -50,6 +50,22 @@ describe("the length of the paths", () => {
     const open = { ...rect, kind: "path", d: "M0 0 L3 4" } as DrawObject;
     near(outlineLength(open), 5);
     near(outlineLength({ ...open, d: "M0 0 L3 0 L3 4 Z" } as DrawObject), 12);
+    // Moved, path data keeps its length; turned or scaled, it is measured anew.
+    const moved = (transform: number[], d = "M0 0 L3 4") =>
+      outlineLength({ ...open, d, transform } as DrawObject);
+    near(moved([1, 0, 0, 1, 90, 40]), 5);
+    near(moved([3, 0, 0, 3, 90, 40]), 15);
+    near(moved([3, 0, 0, 3, -7, 2]), 15);
+    assert.equal(moved([1, 0, 0, 1, 0, 0], "no path"), null);
+    assert.equal(moved([1, 0, 0, 1, 8, 9], "no path"), null);
+    near(
+      outlineLength({
+        ...open,
+        d: "M0 0 L10 0 L10 20 L0 20 Z",
+        tabs: { count: 2, width: 1 },
+      } as DrawObject),
+      58,
+    );
     // Holding tabs leave their gaps out.
     near(outlineLength({ ...rect, tabs: { count: 2, width: 1 } }), 58);
     const picture = {

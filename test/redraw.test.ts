@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  MOST_REDRAWN,
+  objectsWithin,
+  redrawRegion,
+} from "../src/renderer/canvas/redraw.ts";
+import { boundsOf } from "../src/renderer/tools/select.ts";
+import {
+  createDocument,
+  type Document,
+  type DrawObject,
+  type PlateBack,
+} from "../src/shared/document/model.ts";
+
+/** A rectangle at x, y of the size, with a line of the width. */
+const rect = (
+  id: string,
+  x: number,
+  y: number,
+  size = 10,
+  strokeWidth = 0,
+): DrawObject =>
+  ({
+    id,
+    kind: "rect",
+    name: id,
+    transform: [1, 0, 0, 1, x, y],
+    style: { fill: "#cccccc", stroke: "#000000", strokeWidth },
+    process: null,
+    width: size,
+    height: size,
+    cornerRadius: 0,
+  }) as DrawObject;
+
+/** A document of 400 × 300 mm with the objects on one layer, and one hidden. */
+function drawing(objects: DrawObject[], hidden: DrawObject[] = []): Document {
+  const base = createDocument({ width: 400, height: 300 });
+  return {
+    ...base,
+    layers: [
+      {
+        ...(base.layers[0] as Document["layers"][number]),
+        objects: objects.map((each) => each.id),
+      },
+      {
+        ...(base.layers[0] as Document["layers"][number]),
+        id: "hidden",
+        visible: false,
+        objects: hidden.map((each) => each.id),
+      },
+    ],
+    objects: Object.fromEntries(
+      [...objects, ...hidden].map((each) => [each.id, each]),
+    ),
+  };
+}
+
+/** The document with objects changed in place, every other the same. */
+function changed(document: Document, ...objects: DrawObject[]): Document {
+  return {
+    ...document,
+    objects: {
+      ...document.objects,
+      ...Object.fromEntries(objects.map((each) => [each.id, each])),
+    },
+  };
+}
+
+// Paths measure as a box of 10 mm, but "M0" draws nothing.
+const boxOf = (object: DrawObject) =>
+  boundsOf(object, (d) => (d === "M0" ? null : [0, 0, 10, 10]));
+// 2 pixels to a mm, from the corner of a canvas of 1000 × 800.
+const VIEW = { scale: 2, offsetX: 0, offsetY: 0 };
+const region = (before: Document, after: Document, line = 1.5) =>
+  redrawRegion(before, after, VIEW, boxOf, line, 1000, 800);
+
+describe("a step drawn anew only where it changed the drawing", () => {
+  const many = Array.from({ length: 20 }, (_, at) =>
+    rect(`r${at}`, (at % 5) * 40, Math.floor(at / 5) * 40),
+  );
+  const before = drawing(many, [rect("away", 0, 0)]);
+
+  it("draws anew where a moved object was and is, with the reach of its line", () => {
+    const after = changed(before, rect("r6", 60, 45));
+    // Was at 40, 40 and is at 60, 45, 10 mm each, 20 pixels; the line reaches
+    // 2 × 1.5 + 3 pixels around: from 80 - 6 to 140 + 6 across, 90 + 20 + 6 down.
+    assert.deepEqual(region(before, after), {
+      x: 74,
+      y: 74,
+      width: 72,
+      height: 42,
+    });
+    // A thick line reaches further: 2 mm are 4 pixels, twice, and 3.
+    const thick = changed(before, rect("r0", 0, 0, 10, 2));
+    assert.deepEqual(region(before, thick), {
+      x: 0,
+      y: 0,
+      width: 31,
+      height: 31,
+    });
+  });
+
+  it("draws nothing anew for what draws nothing, or where the canvas doesn't show it", () => {
+    const path = {
+      ...rect("p", 0, 0),
+      kind: "path",
+      d: "M0",
+    } as unknown as DrawObject;
+    const withPath = drawing([...many, path]);
+    const moved = changed(withPath, {
+      ...path,
+      transform: [1, 0, 0, 1, 5, 5],
+    } as DrawObject);
+    assert.deepEqual(region(withPath, moved), {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+    const far = drawing([rect("far", 900, 900)]);
+    assert.deepEqual(region(far, changed(far, rect("far", 950, 950))), {
+      x: 1794,
+      y: 1794,
+      width: 0,
+      height: 0,
+    });
+  });
+
+  it("draws the whole where the step changes more than objects", () => {
+    // Another artboard, other layers, a back of a plate, variants beside the artboard.
+    assert.equal(
+      region(before, { ...before, artboard: { width: 500, height: 300 } }),
+      null,
+    );
+    assert.equal(
+      region(before, { ...before, layers: [...before.layers] }),
+      null,
+    );
+    const backed = {
+      ...before,
+      plateBacks: [{ plate: 1 } as unknown as PlateBack],
+    };
+    assert.equal(region(backed, changed(backed, rect("r1", 41, 0))), null);
+    const variant = { ...rect("r2", 80, 0), variant: "B" } as DrawObject;
+    const variants = changed(before, variant);
+    assert.equal(
+      region(variants, changed(variants, { ...variant, name: "B" })),
+      null,
+    );
+  });
+
+  it("draws the whole where an object would count otherwise, or is new", () => {
+    const path = {
+      ...rect("p", 0, 0),
+      kind: "path",
+      d: "M1 1L5 5",
+    } as unknown as DrawObject;
+    const withPath = drawing([...many, path]);
+    assert.equal(
+      region(withPath, changed(withPath, { ...path, d: "M0" } as DrawObject)),
+      null,
+    );
+    assert.equal(
+      region(before, changed(before, { ...rect("r3", 0, 0), process: "cut" })),
+      null,
+    );
+    // An object that the layers don't hold yet.
+    assert.equal(region(before, changed(before, rect("new", 5, 5))), null);
+  });
+
+  it("draws the whole where the part would be most of the canvas", () => {
+    // From the corner 350 mm, 706 × 706 pixels with its line, of 1000 × 800.
+    const after = changed(before, rect("r0", 0, 0, 350));
+    assert.equal(region(before, after), null);
+    assert.ok(706 * 706 > MOST_REDRAWN * 1000 * 800);
+    // 300 mm, 606 × 606 pixels, are less than half of it.
+    assert.ok(region(before, changed(before, rect("r0", 0, 0, 300))));
+  });
+
+  it("draws anew the objects that reach into the part, those of layers that show", () => {
+    const part = { x: 74, y: 74, width: 100, height: 100 };
+    const within = objectsWithin(before, part, VIEW, boxOf, 1.5);
+    // r6 at 40, 40 and its neighbours, whose lines reach a few pixels around them.
+    assert.deepEqual([...within].sort(), ["r11", "r12", "r6", "r7"].sort());
+    assert.equal(within.has("away"), false);
+    assert.equal(
+      objectsWithin(before, { ...part, width: 0 }, VIEW, boxOf, 1.5).size,
+      0,
+    );
+    const path = {
+      ...rect("p", 80, 80),
+      kind: "path",
+      d: "M0",
+    } as unknown as DrawObject;
+    assert.equal(
+      objectsWithin(drawing([path]), part, VIEW, boxOf, 1.5).size,
+      0,
+    );
+    // An object that the layer lists and the document lacks draws nothing.
+    const lacking = drawing([rect("gone", 40, 40)]);
+    assert.equal(
+      objectsWithin({ ...lacking, objects: {} }, part, VIEW, boxOf, 1.5).size,
+      0,
+    );
+  });
+});

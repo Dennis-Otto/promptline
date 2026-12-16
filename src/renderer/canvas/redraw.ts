@@ -1,0 +1,193 @@
+/**
+ * A step that changes a few objects of a large drawing draws anew only where they
+ * were and where they are: the picture of the drawing before stays everywhere else, as
+ * nothing else of it changed. A move of one part of thousands took the canvas as long
+ * as their whole drawing, a second and more; this draws a few of them. Only where the
+ * step changes nothing but objects, and nothing that one object draws depends on
+ * another, so that what the canvas shows is the same as a drawing of the whole. Plain
+ * functions, so that the tests run them without a canvas.
+ */
+import type { Box } from "../../shared/document/align.ts";
+import type { Document, DrawObject, Id } from "../../shared/document/model.ts";
+import { variantsOf } from "../../shared/document/variants.ts";
+import { changedObjects } from "../tools/preview.ts";
+import type { View } from "./view.ts";
+
+/** A part of the canvas in its pixels, whole ones. */
+export interface Region {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** How much of the canvas a step may draw anew at most, as a share of it; more draws it whole. */
+export const MOST_REDRAWN = 0.5;
+
+/**
+ * What of a document its drawing shows besides its objects, each by its identity: a
+ * step that changes one of these draws the whole drawing.
+ */
+const DRAWN = [
+  "version",
+  "units",
+  "artboard",
+  "layers",
+  "bed",
+  "material",
+  "plates",
+  "plateMachines",
+  "plateBacks",
+] as const satisfies readonly (keyof Document)[];
+
+/**
+ * What of an object says whether the drawing draws it and counts it so, and where its
+ * variant lies beside the artboard: an object that changes one of these, such as a
+ * path that its data changes, draws the whole drawing, so that its count stays true.
+ */
+const COUNTED = ["kind", "d", "src", "process", "variant"] as const;
+
+/** Whether the drawing draws and counts an object as it did, as far as a step can change that. */
+function countedAlike(before: DrawObject, after: DrawObject): boolean {
+  const one = before as unknown as Record<string, unknown>;
+  const other = after as unknown as Record<string, unknown>;
+  return COUNTED.every((key) => one[key] === other[key]);
+}
+
+/**
+ * The pixels around an object's box that its drawing may reach, on the canvas: its
+ * line, as wide as it shows and at least the thinnest line, twice over for the corners
+ * that a line draws pointed, and a few for the smoothing of the edges.
+ */
+function reachOf(object: DrawObject, view: View, lineWidth: number): number {
+  const [a, b, c, d] = object.transform;
+  const line =
+    object.style.strokeWidth * view.scale * Math.sqrt(Math.abs(a * d - b * c));
+  return 2 * Math.max(line, lineWidth) + 3;
+}
+
+/** The pixels of the canvas that an object's drawing may cover, or null for none. */
+function coverOf(
+  object: DrawObject,
+  view: View,
+  boxOf: (object: DrawObject) => Box | null,
+  lineWidth: number,
+): Region | null {
+  const box = boxOf(object);
+  if (!box) {
+    return null;
+  }
+  const reach = reachOf(object, view, lineWidth);
+  return {
+    x: box.x * view.scale + view.offsetX - reach,
+    y: box.y * view.scale + view.offsetY - reach,
+    width: box.width * view.scale + 2 * reach,
+    height: box.height * view.scale + 2 * reach,
+  };
+}
+
+/** Whether two parts of the canvas overlap. */
+function overlap(one: Region, other: Region): boolean {
+  return (
+    one.x < other.x + other.width &&
+    other.x < one.x + one.width &&
+    one.y < other.y + other.height &&
+    other.y < one.y + one.height
+  );
+}
+
+/**
+ * The part of a canvas of a size that a step from one document to another draws anew:
+ * where each object that it changes was and is, in whole pixels within the canvas.
+ * Null where the step draws the whole drawing: where it changes more than objects or
+ * how one is counted, where a drawing of variants or of a turned front shows objects
+ * apart from themselves, or where the part would be most of the canvas.
+ */
+export function redrawRegion(
+  before: Document,
+  after: Document,
+  view: View,
+  boxOf: (object: DrawObject) => Box | null,
+  lineWidth: number,
+  width: number,
+  height: number,
+): Region | null {
+  if (DRAWN.some((key) => before[key] !== after[key])) {
+    return null;
+  }
+  const changed = changedObjects(before, after);
+  if (
+    !changed ||
+    (after.plateBacks ?? []).length > 0 ||
+    variantsOf(after).length > 0
+  ) {
+    return null;
+  }
+  let left = Number.POSITIVE_INFINITY;
+  let top = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  let bottom = Number.NEGATIVE_INFINITY;
+  for (const id of changed) {
+    const was = before.objects[id];
+    const is = after.objects[id] as DrawObject;
+    if (!was || !countedAlike(was, is)) {
+      return null;
+    }
+    for (const cover of [was, is].map((each) =>
+      coverOf(each, view, boxOf, lineWidth),
+    )) {
+      if (cover) {
+        left = Math.min(left, cover.x);
+        top = Math.min(top, cover.y);
+        right = Math.max(right, cover.x + cover.width);
+        bottom = Math.max(bottom, cover.y + cover.height);
+      }
+    }
+  }
+  // Objects that draw nothing, before and after: nothing to draw anew.
+  if (left > right) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const x = Math.max(0, Math.floor(left));
+  const y = Math.max(0, Math.floor(top));
+  const region = {
+    x,
+    y,
+    width: Math.max(0, Math.min(width, Math.ceil(right)) - x),
+    height: Math.max(0, Math.min(height, Math.ceil(bottom)) - y),
+  };
+  return region.width * region.height > MOST_REDRAWN * width * height
+    ? null
+    : region;
+}
+
+/**
+ * The objects of a document whose drawing may reach into a part of the canvas, which
+ * a drawing of that part draws, each in its place among the others: those beyond it
+ * draw nothing there. An object without a box draws nothing anywhere.
+ */
+export function objectsWithin(
+  document: Document,
+  region: Region,
+  view: View,
+  boxOf: (object: DrawObject) => Box | null,
+  lineWidth: number,
+): Set<Id> {
+  const within = new Set<Id>();
+  if (region.width === 0 || region.height === 0) {
+    return within;
+  }
+  for (const layer of document.layers) {
+    if (!layer.visible) {
+      continue;
+    }
+    for (const id of layer.objects) {
+      const object = document.objects[id];
+      const cover = object && coverOf(object, view, boxOf, lineWidth);
+      if (cover && overlap(cover, region)) {
+        within.add(id);
+      }
+    }
+  }
+  return within;
+}

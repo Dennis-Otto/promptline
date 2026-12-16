@@ -17996,8 +17996,26 @@ async function canvasSteps(page, app) {
     await sharp();
     const dragged = await pictures();
     expect(
-      dragged.includes("under") && dragged.at(-1) === "",
-      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then all anew.`,
+      dragged.includes("under") && dragged.at(-1) === "stepped",
+      `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then the step drawn anew where it changed.`,
+    );
+    // Drawn anew only where the star was and is, exactly as the whole drawn anew: the
+    // outline view on and off again.
+    const stepped = await stars();
+    await command("outline-view");
+    await page.waitForFunction(
+      () => document.querySelector("#canvas").dataset.outline === "true",
+    );
+    await command("outline-view");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#canvas").dataset.outline === "false" &&
+        document.querySelector("#canvas").dataset.picture === "",
+    );
+    await sharp();
+    expect(
+      (await stars()).equals(stepped),
+      "The drawing after the drag of a star differs from the same drawn anew.",
     );
     await page.evaluate(() => window.app.undo());
     await page.waitForFunction(

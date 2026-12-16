@@ -1,0 +1,3 @@
+### Performance
+
+- **Working on the canvas of a large drawing is quick again.** In a drawing of 10,000 paths and 47 pictures, a step such as a move of one part now draws anew only where the part was and is, not the whole drawing; a drawing whose objects mostly lie beyond the window, as on one plate of many or zoomed in, draws only those it shows; and a tab chosen again shows its drawing at once. Selecting everything took about 18 seconds and now takes a fraction of that: the layers panel lists only the rows near where you look, and the inspector no longer looks at every pair of objects. Moving the pointer over a large selection, snapping while you drag, and the price in the inspector no longer work everything out again for each move. Everything looks as it did.

@@ -5,7 +5,9 @@ import {
   drawScene,
   PANELS_BUDGET,
   PANELS_GAP,
+  PANELS_MOST,
   panelsDue,
+  panelsWait,
   REST,
   Scenes,
   SLOW_DRAWING,
@@ -151,6 +153,88 @@ describe("the picture of a slow drawing", () => {
     assert.equal(scenes.under(surface, ["document", "p3"]), null);
   });
 
+  it("gives the picture before a step for the same view, and keeps the one drawn over it", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    const shows = ["document", "colours"];
+    const stepped = ["stepped", "colours"];
+    assert.equal(scenes.before(surface, stepped, VIEW), null);
+    scenes.drew(surface, VIEW, DRAWN, shows, 50);
+    const before = scenes.before(surface, stepped, { ...VIEW });
+    assert.equal(before?.image, pictures[0]);
+    // Not for the same document, another look, another view or another surface.
+    assert.equal(scenes.before(surface, shows, VIEW), null);
+    assert.equal(scenes.before(surface, ["stepped", "dark"], VIEW), null);
+    assert.equal(scenes.before(surface, stepped, { ...VIEW, scale: 3 }), null);
+    assert.equal(scenes.before(fakeSurface().surface, stepped, VIEW), null);
+    // Drawn anew over it: the new picture stands for the step, as slow, the old goes,
+    // and so does the picture under a drag.
+    scenes.drewUnder(surface, VIEW, DRAWN, ["document", "p1"]);
+    scenes.redrew(surface, stepped);
+    assert.deepEqual(
+      pictures.map((picture) => picture.deleted),
+      [true, true, false],
+    );
+    assert.equal(scenes.usable(surface, stepped)?.image, pictures[2]);
+    assert.deepEqual(scenes.usable(surface, stepped)?.drawn, DRAWN);
+    assert.equal(scenes.under(surface, ["document", "p1"]), null);
+    assert.equal(scenes.slow(), true);
+    scenes.redrew(surface, ["again", "colours"]);
+    assert.equal(pictures[2]?.deleted, true);
+  });
+
+  it("keeps the picture of another document, for a tab chosen again", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    scenes.drew(surface, VIEW, DRAWN, ["A", "colours"], 50);
+    scenes.drew(surface, VIEW, DRAWN, ["B", "colours"], 50);
+    assert.equal(pictures[0]?.deleted, false);
+    assert.equal(
+      scenes.usable(surface, ["B", "colours"]),
+      scenes.usable(surface, ["B", "colours"]),
+    );
+    // A again: its picture, which takes the place of the one of B, and back; the
+    // picture under a drag of B goes.
+    const under = scenes.drewUnder(surface, VIEW, DRAWN, ["B", "p1"]);
+    assert.equal(
+      scenes.usable(surface, ["A", "colours"], VIEW)?.image,
+      pictures[0],
+    );
+    assert.equal(scenes.slow(), true);
+    assert.equal(scenes.under(surface, ["B", "p1"]), null);
+    assert.equal(
+      (under.image as unknown as { deleted: boolean }).deleted,
+      true,
+    );
+    assert.equal(scenes.usable(surface, ["B", "colours"])?.image, pictures[1]);
+    assert.equal(scenes.usable(surface, ["A", "colours"])?.image, pictures[0]);
+    // Not in another view, nor of a third document.
+    assert.equal(
+      scenes.usable(surface, ["B", "colours"], { ...VIEW, scale: 5 }),
+      null,
+    );
+    assert.equal(scenes.usable(surface, ["C", "colours"]), null);
+    // A drawing of a third keeps the one before it, A, and lets B go; drawn again,
+    // the third keeps A still.
+    scenes.drew(surface, VIEW, DRAWN, ["C", "colours"], 50);
+    assert.deepEqual(
+      pictures.map((picture) => picture.deleted),
+      [false, true, true, false],
+    );
+    scenes.drew(surface, VIEW, DRAWN, ["C", "colours"], 50);
+    assert.equal(pictures[3]?.deleted, true);
+    assert.equal(scenes.usable(surface, ["A", "colours"])?.image, pictures[0]);
+    scenes.forget();
+    assert.equal(
+      pictures.every((picture) => picture.deleted),
+      true,
+    );
+    scenes.drew(surface, VIEW, DRAWN, ["A", "colours"], 50);
+    scenes.drew(surface, VIEW, DRAWN, ["B", "colours"], 50);
+    scenes.drop();
+    assert.equal(scenes.usable(surface, ["A", "colours"]), null);
+  });
+
   it("lets every picture go when the surface goes", () => {
     const scenes = new Scenes();
     const { surface, pictures } = fakeSurface();
@@ -243,5 +327,12 @@ describe("the picture of a slow drawing", () => {
     assert.equal(panelsDue(1000, 990, PANELS_BUDGET + 1), false);
     assert.equal(panelsDue(1000, 1000 - PANELS_GAP, 80), true);
     assert.ok(REST > PANELS_GAP);
+    // Those that take longer than the most follow once the drag ends, and look again
+    // after a gap meanwhile.
+    assert.equal(panelsDue(1000, 0, PANELS_MOST), true);
+    assert.equal(panelsDue(1000, 0, PANELS_MOST + 1), false);
+    assert.equal(panelsWait(1000, 960, 80), PANELS_GAP - 40);
+    assert.equal(panelsWait(1000, 0, 80), 0);
+    assert.equal(panelsWait(1000, 990, PANELS_MOST + 1), PANELS_GAP);
   });
 });

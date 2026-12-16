@@ -26,12 +26,31 @@ export const PANELS_BUDGET = 8;
 export const PANELS_GAP = 100;
 
 /**
+ * How long the panels may take at most to follow a drag now and then, in ms: those of
+ * a selection of thousands, which take a second, follow once the drag ends, as each
+ * time they followed held the canvas for as long.
+ */
+export const PANELS_MOST = 100;
+
+/**
  * Whether the panels follow this frame of a drag: always where they draw quickly, as
  * for a few objects; a large selection, whose inspector takes long, a few times a
- * second, so that the canvas follows the pointer meanwhile.
+ * second, so that the canvas follows the pointer meanwhile; a very large one not.
  */
 export function panelsDue(now: number, last: number, took: number): boolean {
-  return took <= PANELS_BUDGET || now - last >= PANELS_GAP;
+  return (
+    took <= PANELS_BUDGET || (took <= PANELS_MOST && now - last >= PANELS_GAP)
+  );
+}
+
+/**
+ * How long the panels that a frame of a drag skipped wait before they look again, in
+ * ms: until they are due, or, where they follow only once the drag ends, a gap.
+ */
+export function panelsWait(now: number, last: number, took: number): number {
+  return took <= PANELS_MOST
+    ? Math.max(0, PANELS_GAP - (now - last))
+    : PANELS_GAP;
 }
 
 /** The picture of a drawing, the view it was drawn in, and what it drew. */
@@ -88,16 +107,19 @@ function fits(
 /**
  * The pictures that the canvas keeps of its last drawing, where that was slow: of the
  * whole of it, for a moving view; and of all but the objects that a drag moves, which
- * each frame of the drag draws over it.
+ * each frame of the drag draws over it. And the picture of the drawing before it, of
+ * another document, which a tab chosen again shows at once instead of drawing it.
  */
 export class Scenes {
   #scene: Scene | null = null;
   #under: Scene | null = null;
+  #other: Scene | null = null;
   #took = 0;
 
   /**
    * After a drawing of the whole canvas, which took so many ms: keeps a picture of the
-   * surface as it is now, where the drawing was slow; none where it was quick.
+   * surface as it is now, where the drawing was slow; none where it was quick. The
+   * picture before it stays where it shows another document.
    */
   drew(
     surface: Surface,
@@ -106,7 +128,16 @@ export class Scenes {
     shows: readonly unknown[],
     took: number,
   ): void {
-    this.forget();
+    const last = this.#scene;
+    this.#scene = null;
+    if (last && last.shows[0] !== shows[0]) {
+      this.#other?.image.delete();
+      this.#other = last;
+    } else {
+      last?.image.delete();
+    }
+    this.#under?.image.delete();
+    this.#under = null;
     this.#took = took;
     if (took > SLOW_DRAWING) {
       this.#scene = {
@@ -117,6 +148,39 @@ export class Scenes {
         shows,
       };
     }
+  }
+
+  /**
+   * The picture of the drawing before a step, for a frame that shows all as it did but
+   * the document, in the same view on the same surface, which draws anew only what the
+   * step changed over it; null where there is none.
+   */
+  before(
+    surface: Surface,
+    shows: readonly unknown[],
+    view: View,
+  ): Scene | null {
+    const scene = this.#scene;
+    return scene !== null &&
+      scene.surface === surface &&
+      sameView(scene.view, view) &&
+      scene.shows[0] !== shows[0] &&
+      same(scene.shows.slice(1), shows.slice(1))
+      ? scene
+      : null;
+  }
+
+  /**
+   * After a part of the drawing was drawn anew over the picture before it: keeps the
+   * picture of the surface as it is now in its place, as slow as the drawing of the
+   * whole that it stands for.
+   */
+  redrew(surface: Surface, shows: readonly unknown[]): void {
+    const scene = this.#scene as Scene;
+    this.#under?.image.delete();
+    this.#under = null;
+    scene.image.delete();
+    this.#scene = { ...scene, image: surface.makeImageSnapshot(), shows };
   }
 
   /** Whether the last drawing of the whole canvas was slow, so that a drag keeps a picture. */
@@ -134,11 +198,23 @@ export class Scenes {
     shows: readonly unknown[],
     view: View | null = null,
   ): Scene | null {
-    const scene = this.#scene;
-    return fits(scene, surface, shows) &&
-      (view === null || sameView(scene.view, view))
-      ? scene
-      : null;
+    const fitting = (scene: Scene | null): scene is Scene =>
+      fits(scene, surface, shows) &&
+      (view === null || sameView(scene.view, view));
+    if (fitting(this.#scene)) {
+      return this.#scene;
+    }
+    // The drawing before, as of a tab chosen again: the picture of now goes before it.
+    const other = this.#other;
+    if (!fitting(other)) {
+      return null;
+    }
+    this.#other = this.#scene;
+    this.#scene = other;
+    this.#took = SLOW_DRAWING + 1;
+    this.#under?.image.delete();
+    this.#under = null;
+    return other;
   }
 
   /**
@@ -174,14 +250,17 @@ export class Scenes {
   drop(): void {
     this.#scene = null;
     this.#under = null;
+    this.#other = null;
   }
 
   /** Lets the pictures go, such as when the surface goes. */
   forget(): void {
-    this.#scene?.image.delete();
+    for (const scene of [this.#scene, this.#under, this.#other]) {
+      scene?.image.delete();
+    }
     this.#scene = null;
-    this.#under?.image.delete();
     this.#under = null;
+    this.#other = null;
   }
 }
 

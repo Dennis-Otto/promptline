@@ -1456,6 +1456,85 @@ describe("drawDocument", () => {
     );
   });
 
+  it("draws anew a part of the canvas: the artboard under it and the objects that reach into it", () => {
+    const part = fakeKit();
+    assert.deepEqual(
+      drawDocument(
+        part.kit,
+        part.canvas,
+        welcomeDocument(),
+        view,
+        undefined,
+        null,
+        false,
+        null,
+        false,
+        1,
+        { redraw: new Set(["star"]) },
+      ),
+      { objects: 1, skipped: 0 },
+    );
+    // The canvas and the artboard under it, as a whole drawing, and only the star.
+    assert.equal(part.calls[0]?.startsWith("clear "), true);
+    assert.equal(
+      part.calls.some((call) => call.startsWith("rect ")),
+      true,
+    );
+    const whole = fakeKit();
+    drawDocument(whole.kit, whole.canvas, welcomeDocument(), view);
+    const paths = (calls: string[]) =>
+      calls.filter((call) => call.startsWith("path "));
+    assert.equal(paths(part.calls).length, 1);
+    assert.ok(paths(whole.calls).includes(paths(part.calls)[0] as string));
+  });
+
+  it("draws only the objects that the canvas shows, and counts the others as drawn", () => {
+    const whole = fakeKit();
+    const all = drawDocument(whole.kit, whole.canvas, welcomeDocument(), view);
+    const shown = fakeKit();
+    const drawn = drawDocument(
+      shown.kit,
+      shown.canvas,
+      welcomeDocument(),
+      view,
+      undefined,
+      null,
+      false,
+      null,
+      false,
+      1,
+      null,
+      null,
+      0,
+      { within: new Set(["star"]), drawable: () => true },
+    );
+    assert.deepEqual(drawn, all);
+    const paths = (calls: string[]) =>
+      calls.filter((call) => call.startsWith("path "));
+    assert.equal(paths(shown.calls).length, 1);
+    // One that the drawing wouldn't draw counts as left out.
+    const none = drawDocument(
+      fakeKit().kit,
+      fakeKit().canvas,
+      welcomeDocument(),
+      view,
+      undefined,
+      null,
+      false,
+      null,
+      false,
+      1,
+      null,
+      null,
+      0,
+      { within: new Set(), drawable: (object) => object.id !== "title" },
+    );
+    assert.deepEqual(none, {
+      objects: all.objects - 1,
+      skipped: all.skipped + 1,
+    });
+  });
+
   it("leaves out a hidden layer and an object whose path doesn't parse", () => {
     let document: Document = welcomeDocument();
     document = apply(document, {

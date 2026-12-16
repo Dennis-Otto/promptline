@@ -403,14 +403,21 @@ function orderOf(
   const operations: Operation[] = document.layers
     .filter((layer) => layer.process === "cut")
     .flatMap((layer) => {
-      // Each move takes the next object to its place; those before it are in theirs.
-      const now = [...layer.objects];
+      // Each move takes the next object to its place; those before it are in theirs,
+      // and the others keep their order behind them. So the object at a place is the
+      // first of the layer not placed yet: found in one pass, not by moving them all
+      // in a list for each, which took seconds for a layer of thousands.
+      const placed = new Set<Id>();
+      let first = 0;
       return cutOrder(document, layer.objects).flatMap((id, index) => {
-        if (now[index] === id) {
+        while (placed.has(layer.objects[first] as Id)) {
+          first += 1;
+        }
+        placed.add(id);
+        if (layer.objects[first] === id) {
+          first += 1;
           return [];
         }
-        now.splice(now.indexOf(id), 1);
-        now.splice(index, 0, id);
         return [{ type: "move-object" as const, id, layer: layer.id, index }];
       });
     });

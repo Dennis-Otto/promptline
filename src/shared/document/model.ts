@@ -1750,8 +1750,10 @@ export function checkLayer(layer: Layer): void {
 
 /** The selected objects from the bottom up, as the canvas stacks them. */
 export function stacked(document: Document, ids: readonly Id[]): Id[] {
+  // A set, as a selection of thousands of objects is asked for each object.
+  const wanted = new Set(ids);
   return document.layers.flatMap((layer) =>
-    layer.objects.filter((id) => ids.includes(id)),
+    layer.objects.filter((id) => wanted.has(id)),
   );
 }
 
