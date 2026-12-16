@@ -40,8 +40,14 @@ export interface PhonePictureCodec {
   createFromBuffer(buffer: Buffer): PhonePictureImage;
 }
 
-/** Makes a picture small for the phone; null where the codec can't read it. */
-export type PhoneShrink = (bytes: Uint8Array) => ChatPicture | null;
+/**
+ * Makes a picture small for the phone, at most `longest` pixels on its longer side, or
+ * as small as the shrinker makes it by itself; null where the codec can't read it.
+ */
+export type PhoneShrink = (
+  bytes: Uint8Array,
+  longest?: number,
+) => ChatPicture | null;
 
 /** Whether every pixel of a bitmap of four bytes each is opaque. */
 function opaque(bitmap: Uint8Array): boolean {
@@ -61,9 +67,9 @@ function opaque(bitmap: Uint8Array): boolean {
  */
 export function phoneShrinker(
   codec?: PhonePictureCodec,
-  longest = PHONE_PICTURE_PIXELS,
+  most = PHONE_PICTURE_PIXELS,
 ): PhoneShrink {
-  return (bytes) => {
+  return (bytes, longest = most) => {
     const size = pictureSize(bytes);
     if (size?.type === "jpeg" && Math.max(size.width, size.height) <= longest) {
       return { type: "image/jpeg", data: bytes };
@@ -142,10 +148,15 @@ export class PhonePictures {
   }
 
   /**
-   * The picture of a key, small; `whole` gives it as it is where the app hasn't made it
-   * yet, null where there is none such. A picture that the codec can't read goes as it is.
+   * The picture of a key, small, at most `longest` pixels on its longer side where
+   * that is given; `whole` gives it as it is where the app hasn't made it yet, null
+   * where there is none such. A picture that the codec can't read goes as it is.
    */
-  get(key: string, whole: () => Uint8Array | null): ChatPicture | null {
+  get(
+    key: string,
+    whole: () => Uint8Array | null,
+    longest?: number,
+  ): ChatPicture | null {
     const kept = this.#kept.get(key);
     if (kept) {
       this.#kept.delete(key);
@@ -156,7 +167,7 @@ export class PhonePictures {
     if (!bytes) {
       return null;
     }
-    const made = this.#shrink?.(bytes) ?? {
+    const made = this.#shrink?.(bytes, longest) ?? {
       type: pictureType(bytes),
       data: bytes,
     };

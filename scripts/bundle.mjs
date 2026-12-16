@@ -160,6 +160,43 @@ await build({
   target: "node22",
   logLevel: "warning",
 });
+// The main process in one file, over the hundreds of modules that tsc writes, which it
+// would read, resolve and link one by one before the window opens: a start a second
+// sooner. Outside it stay Electron, the updater, which loads only once the app looks
+// for an update, and the packages that find files of their own beside them, such as
+// WebAssembly; the workers of the main process run the files of tsc as before.
+const OUTSIDE = [
+  "electron",
+  "electron-updater",
+  "@salusoft89/planegcs",
+  "pdfjs-dist",
+];
+await build({
+  entryPoints: ["src/main/index.ts"],
+  outfile: "dist/main/index.js",
+  allowOverwrite: true,
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  target: "node22",
+  // The packages of CommonJS in it ask for those of Node by require.
+  banner: {
+    js: 'import { createRequire as bundleRequire } from "node:module";\nconst require = bundleRequire(import.meta.url);',
+  },
+  plugins: [
+    {
+      name: "outside",
+      setup(build) {
+        build.onResolve({ filter: /^[^./]/ }, ({ path }) =>
+          OUTSIDE.some((name) => path === name || path.startsWith(`${name}/`))
+            ? { path, external: true }
+            : undefined,
+        );
+      },
+    },
+  ],
+  logLevel: "warning",
+});
 copyFileSync(
   "node_modules/canvaskit-wasm/bin/canvaskit.wasm",
   "dist/renderer/canvaskit.wasm",
