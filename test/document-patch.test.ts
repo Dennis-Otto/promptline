@@ -20,6 +20,7 @@ import {
   KEPT_TABS,
   KeptDocuments,
   patched,
+  SAME_LEAST,
 } from "../src/shared/document/patch.ts";
 
 function rect(id: string, x = 0): DrawObject {
@@ -112,6 +113,63 @@ describe("documentPatch and patched", () => {
     assert.deepEqual(Object.keys(made.objects), ["b", "a"]);
     assert.equal(made.objects.b, before.objects.b);
     assert.deepEqual(made, changed);
+  });
+
+  it("sends no long text of an object again that the window has, as the pixels of a moved picture", () => {
+    const pixels = `data:image/png;base64,${"A".repeat(SAME_LEAST * 4)}`;
+    const original = `data:image/png;base64,${"B".repeat(SAME_LEAST)}`;
+    const picture = {
+      ...rect("p"),
+      kind: "image",
+      src: pixels,
+      original,
+      name: "x".repeat(SAME_LEAST),
+    } as unknown as DrawObject;
+    const layer = createDocument().layers[0]?.id as string;
+    const before = after(withObjects("a"), {
+      type: "add-object",
+      object: picture,
+      layer,
+      index: 1,
+    });
+    for (const changed of [
+      // A move: steps that keep the order, and a record made elsewhere.
+      after(before, {
+        type: "update-object",
+        id: "p",
+        patch: { transform: [1, 0, 0, 1, 7, 0] },
+      }),
+      {
+        ...before,
+        objects: {
+          ...before.objects,
+          p: { ...picture, transform: [1, 0, 0, 1, 7, 0] },
+        },
+      } as Document,
+    ]) {
+      const patch = documentPatch(before, changed);
+      assert.deepEqual(patch.same, [["p", ["name", "src", "original"]]]);
+      assert.ok(JSON.stringify(patch).length < 2_000);
+      const made = patched(before, patch);
+      assert.deepEqual(made, changed);
+      assert.deepEqual(
+        Object.keys(made.objects.p as DrawObject),
+        Object.keys(changed.objects.p as DrawObject),
+      );
+    }
+    // A picture of new pixels sends them; one added sends all.
+    const repainted = after(before, {
+      type: "update-object",
+      id: "p",
+      patch: { src: `data:image/png;base64,${"C".repeat(SAME_LEAST)}` },
+    });
+    const patch = documentPatch(before, repainted);
+    assert.deepEqual(patch.same, [["p", ["name", "original"]]]);
+    assert.deepEqual(patched(before, patch), repainted);
+    const added = documentPatch(withObjects("a"), before);
+    assert.equal(added.same, undefined);
+    const sentPicture = added.objects.find(([id]) => id === "p")?.[1];
+    assert.ok((sentPicture as { src: string } | undefined)?.src === pixels);
   });
 
   it("puts an object of the id __proto__ as an object, never as the prototype", () => {
