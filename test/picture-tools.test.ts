@@ -557,6 +557,63 @@ describe("the tools of the pictures of the chat", () => {
     );
   });
 
+  it("show the agent each picture of the SVG by its key, with its objects, pixels and size", () => {
+    const history = withPicture();
+    const layer = history.document.layers[0]?.id as string;
+    const picture = history.document.objects.photo;
+    assert.ok(picture?.kind === "image");
+    history.commit({
+      label: "Copy and an odd one",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer,
+          index: 1,
+          object: { ...picture, id: "copy" },
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 2,
+          object: { ...picture, id: "odd", src: "data:image/png;base64,AAAA" },
+        },
+      ] as Operation[],
+    });
+    const workspace: Workspace = {
+      history,
+      client: "codex",
+      changed: () => {},
+    };
+    const { svg, pictures } = run(workspace, "export_svg", {}) as {
+      svg: string;
+      pictures: {
+        key: string;
+        ids: string[];
+        type: string;
+        pixels?: number[];
+        kb: number;
+      }[];
+    };
+    assert.doesNotMatch(svg, /base64/);
+    assert.equal(pictures.length, 2);
+    const [same, odd] = pictures;
+    assert.match(svg, new RegExp(`href="${same?.key}"`));
+    assert.deepEqual(same?.ids.sort(), ["copy", "photo"]);
+    assert.equal(same?.type, "png");
+    assert.deepEqual(same?.pixels, [4, 2]);
+    assert.equal(same?.kb, 0);
+    assert.deepEqual(odd?.ids, ["odd"]);
+    assert.equal("pixels" in (odd ?? {}), false);
+    // A drawing without pictures lists none.
+    const plain: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "codex",
+      changed: () => {},
+    };
+    assert.equal("pictures" in (run(plain, "export_svg", {}) as object), false);
+  });
+
   it("wait for the pictures at 500 pixels per inch before they write the drawing out", async () => {
     const history = withPicture();
     const waited: (number | undefined)[] = [];

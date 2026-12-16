@@ -528,6 +528,7 @@ import {
   sharedSheet,
   sheetMarksAfter,
 } from "../../shared/document/shared-sheet.ts";
+import { srcPixels } from "../../shared/document/sharpness.ts";
 import {
   axisOf,
   backOf,
@@ -665,6 +666,7 @@ import {
   MAX_SIDES,
   SHAPE_KINDS,
 } from "../../shared/papercraft/shapes.ts";
+import { canvasPictureKey } from "../../shared/phone.ts";
 import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
@@ -1932,7 +1934,37 @@ function exportSvg(
     // The SVG at once where it only reads, a promise where the user saves it.
     return workspace.saveSvg(ids).then((saved) => ({ saved }));
   }
-  return documentSvg(withoutHelpers(ids ? withOnly(document, ids) : document));
+  // Each picture by a key in place of its data, which no agent can take: 39 MB of base64
+  // at L. File > Export, save and export_file write the pictures whole.
+  const pictures = new Map<string, { ids: string[]; src: string }>();
+  const { svg, skipped } = documentSvg(
+    withoutHelpers(ids ? withOnly(document, ids) : document),
+    (picture) => {
+      const key = `picture:${canvasPictureKey(picture.src)}`;
+      const named = pictures.get(key) ?? { ids: [], src: picture.src };
+      named.ids.push(picture.id);
+      pictures.set(key, named);
+      return key;
+    },
+  );
+  return {
+    svg,
+    skipped,
+    ...(pictures.size > 0
+      ? {
+          pictures: [...pictures].map(([key, { ids: shown, src }]) => {
+            const pixels = srcPixels(src, pictureSize);
+            return {
+              key,
+              ids: shown,
+              type: src.slice(src.indexOf("/") + 1, src.indexOf(";")),
+              ...(pixels ? { pixels: [pixels.width, pixels.height] } : {}),
+              kb: Math.round((src.length - src.indexOf(",") - 1) / 1365.33),
+            };
+          }),
+        }
+      : {}),
+  };
 }
 
 /** The bytes of a picture's data URL. */
@@ -4260,7 +4292,7 @@ export const TOOLS: readonly Tool[] = [
     name: "export_svg",
     title: "Read or save the SVG for xTool Studio",
     description:
-      "The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.",
+      'The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.',
     input: {
       ids: z
         .array(z.string())
