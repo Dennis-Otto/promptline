@@ -50,6 +50,49 @@ export function shrinker(
   };
 }
 
+/** The codec of Electron as far as a picture for the agent is made smaller by it. */
+export interface CompactCodec {
+  createFromBuffer(buffer: Buffer): {
+    isEmpty(): boolean;
+    /** Its pixels, four bytes each, the fourth its alpha. */
+    toBitmap(): Buffer;
+    toJPEG(quality: number): Buffer;
+  };
+}
+
+/** The quality of the JPEG that stands for a picture for the agent. */
+export const COMPACT_QUALITY = 90;
+
+/** The most that the JPEG may weigh of the PNG that it stands for, else the PNG stays. */
+export const COMPACT_SHARE = 0.8;
+
+/**
+ * Makes a picture for the agent smaller, as a JPEG where it is opaque and the JPEG
+ * weighs less than COMPACT_SHARE of it; null where it stays as it is, or where there is
+ * no codec, as in the tests. Each picture goes with every request of the agent after
+ * it, so its bytes slow each of them: the previews of the chats were half as large so.
+ */
+export function compacter(
+  codec?: CompactCodec,
+): (png: Uint8Array) => { image: Uint8Array; type: "image/jpeg" } | null {
+  return (png) => {
+    const picture = codec?.createFromBuffer(Buffer.from(png));
+    if (!picture || picture.isEmpty()) {
+      return null;
+    }
+    const pixels = picture.toBitmap();
+    for (let at = 3; at < pixels.length; at += 4) {
+      if (pixels[at] !== 255) {
+        return null;
+      }
+    }
+    const jpeg = picture.toJPEG(COMPACT_QUALITY);
+    return jpeg.length < png.length * COMPACT_SHARE
+      ? { image: new Uint8Array(jpeg), type: "image/jpeg" }
+      : null;
+  };
+}
+
 /** A picture by its type and its bytes, as the server of the phone sends it. */
 export interface ChatPicture {
   readonly type: string;

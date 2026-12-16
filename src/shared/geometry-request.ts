@@ -4,13 +4,14 @@
  * and a picture engraved in raster. The main process sends
  * the document with the request, and the page answers with the step to commit.
  */
+import type { CarriedDocument } from "./document/carried.ts";
 import type { Raster } from "./document/dither.ts";
 import type { IconNode, IconPlace } from "./document/icons.ts";
 import type { Inlay } from "./document/inlay.ts";
 import type { LayeredMode } from "./document/layered.ts";
 import type { Topper, TopperText } from "./document/letters.ts";
 import type { Material } from "./document/materials.ts";
-import type { DepthMethod, Document } from "./document/model.ts";
+import type { DepthMethod } from "./document/model.ts";
 import type { Operation } from "./document/operations.ts";
 import type { Point } from "./document/path-data.ts";
 import type { Stamp } from "./document/stamp.ts";
@@ -208,23 +209,24 @@ export type GeometryRequest =
       readonly inlay: Inlay;
     };
 
-/** A request on its way to the page, with the document and the number its answer comes back with. */
-export interface AskedGeometry {
+/**
+ * A request on its way to the page, with the document, whole or as a patch on the last
+ * one that the page got, and the number its answer comes back with.
+ */
+export type AskedGeometry = CarriedDocument & {
   readonly id: number;
   readonly request: GeometryRequest;
-  readonly document: Document;
-}
+};
 
 /** A picture of the artboard that the export asks for, at a density in dots per inch. */
-export interface AskedPicture {
+export type AskedPicture = CarriedDocument & {
   readonly id: number;
-  readonly document: Document;
   readonly dpi: number;
   /** Whether the picture shows the drawing as it looks made in its material. */
   readonly look?: boolean;
   /** What part of the artboard the picture shows, and how, beyond the drawing as it is. */
   readonly view?: PictureView;
-}
+};
 
 /** A part of the artboard and how a picture shows it, for the agent to look closely. */
 export interface PictureView {
