@@ -27,7 +27,9 @@ const fixtures = readdirSync(FIXTURES, { withFileTypes: true })
 
 /**
  * A fixture as the file of a project: the files of its folder, zipped, those of its
- * folders too, as the pictures of the format 3 in blobs/.
+ * folders too, as the pictures of the format 3 in blobs/. Git keeps a picture with the
+ * suffix of its type, by which a person reviews it; the file of a project names its
+ * entry by the digest alone.
  */
 function fixtureFile(name: string): Uint8Array {
   const folder = new URL(`${name}/`, FIXTURES);
@@ -42,7 +44,10 @@ function fixtureFile(name: string): Uint8Array {
               path.join(entry.parentPath, entry.name),
             )
             .replaceAll(path.sep, "/");
-          return [file, new Uint8Array(readFileSync(new URL(file, folder)))];
+          return [
+            file.replace(/^(blobs\/[0-9a-f]{64})\.png$/, "$1"),
+            new Uint8Array(readFileSync(new URL(file, folder))),
+          ];
         }),
     ),
   );
