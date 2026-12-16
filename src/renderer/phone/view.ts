@@ -522,6 +522,17 @@ export function waitingPictures(svg: string): string {
   return svg.replace(CANVAS_PICTURE, 'data-picture="$1"');
 }
 
+/**
+ * The address of a picture of the canvas at a size, made anew from its key alone, so
+ * that nothing but a key of the app's own pictures goes into an address of the page.
+ */
+export function canvasPictureAt(address: string, size: number): string | null {
+  const key = /^\/api\/canvas-picture\?key=([\w-]+)$/.exec(address)?.[1];
+  return key
+    ? `/api/canvas-picture?key=${encodeURIComponent(key)}&px=${size}`
+    : null;
+}
+
 /** A picture of the canvas on the screen: its address, its box there and the size that it has. */
 export interface ShownPicture {
   readonly address: string;
@@ -538,7 +549,8 @@ export interface ShownPicture {
 /**
  * The pictures of the canvas to load, each with the size to load it in: those in a
  * screen of `view` pixels or near it, whose size there on a screen of `ratio` device
- * pixels to a pixel is larger than that which they have; none smaller than before.
+ * pixels to a pixel is larger than that which they have; none smaller than before,
+ * and none whose address is not that of a picture of the canvas.
  */
 export function picturesToLoad(
   pictures: readonly ShownPicture[],
@@ -554,9 +566,8 @@ export function picturesToLoad(
       box.left <= view.width + marginX &&
       box.top <= view.height + marginY;
     const wanted = phonePictureSize(Math.max(box.width, box.height) * ratio);
-    return near && wanted > size
-      ? [{ address: `${address}&px=${wanted}`, size: wanted, at }]
-      : [];
+    const larger = near && wanted > size && canvasPictureAt(address, wanted);
+    return larger ? [{ address: larger, size: wanted, at }] : [];
   });
 }
 

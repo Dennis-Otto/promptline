@@ -57,6 +57,7 @@ import { phoneLiveView } from "./live/index.ts";
 import { handoverCodeOf } from "./live/safari.ts";
 import {
   type Box,
+  canvasPictureAt,
   canvasSvg,
   fitView,
   installHint,
@@ -646,8 +647,9 @@ function loadPictures() {
     const address = image.getAttribute("data-picture") as string;
     let size = Number(image.getAttribute("data-size")) || 0;
     const loaded = loadedSizes.get(address) ?? 0;
-    if (loaded > size) {
-      image.setAttribute("href", `${address}&px=${loaded}`);
+    const known = canvasPictureAt(address, loaded);
+    if (loaded > size && known) {
+      image.setAttribute("href", known);
       image.setAttribute("data-size", String(loaded));
       size = loaded;
     }

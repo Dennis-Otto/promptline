@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { BEAT, GATHER, RETRY } from "../src/main/phone/server.ts";
 import { markdownHtml } from "../src/renderer/page.ts";
 import {
+  canvasPictureAt,
   drawnPictures,
   KEPT_WORDS,
   linePatch,
@@ -427,6 +428,9 @@ describe("the pictures of the canvas of the phone, as large as they show", () =>
           shown(10, 300, 256),
           // Just beside the view: soon in it.
           shown(-250, 100),
+          // Not a picture of the canvas.
+          { ...shown(10, 50), address: "/api/canvas-picture?key=a&b=c" },
+          { ...shown(10, 50), address: "javascript:alert(1)//" },
         ],
         view,
         3,
@@ -437,6 +441,11 @@ describe("the pictures of the canvas of the phone, as large as they show", () =>
         { address: `${address}&px=512`, size: 512, at: 4 },
       ],
     );
+    assert.equal(
+      canvasPictureAt("/api/canvas-picture?key=x-1_2", 512),
+      "/api/canvas-picture?key=x-1_2&px=512",
+    );
+    assert.equal(canvasPictureAt('/api/canvas-picture?key=x"y', 512), null);
   });
 
   it("are found in the SVG of the canvas with their boxes, and those of a frame for a sketch", () => {
