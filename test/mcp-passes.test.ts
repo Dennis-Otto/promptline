@@ -387,6 +387,10 @@ describe("the print passes from the chat", () => {
         }),
       /only the window of Promptline reads a JPEG/,
     );
+    await assert.rejects(
+      async () => jpeg.call("preview_print_passes", { id: "night" }),
+      /can't be read here: only the window/,
+    );
     const listed = (await jpeg.call("list_print_passes")) as {
       pictures: { passes: Record<string, unknown>[] }[];
     };

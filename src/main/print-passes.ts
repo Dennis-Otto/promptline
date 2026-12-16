@@ -31,7 +31,7 @@ import {
 } from "../shared/document/steps.ts";
 import type { PassInks } from "../shared/document/xs.ts";
 import { decodePng, type Pixels } from "../shared/png.ts";
-import type { Work } from "./work/jobs.ts";
+import type { PassSource, Work } from "./work/jobs.ts";
 
 /** A picture as Electron's codec, nativeImage, holds it, as far as the passes use it. */
 export interface PassImage {
@@ -45,8 +45,14 @@ export interface PassCodec {
   createFromDataURL(url: string): PassImage;
 }
 
-/** Reads the pixels of a picture by its data URL; null where it can't. */
-export type PictureDecoder = (src: string) => Pixels | null;
+/**
+ * Reads the pixels of a picture by its data URL; null where it can't. Its `source`, where
+ * it has one, gives the bytes of a PNG unread, which the thread of the work reads
+ * rather than the main process, and reads any other picture as the decoder does.
+ */
+export type PictureDecoder = ((src: string) => Pixels | null) & {
+  readonly source?: (src: string) => PassSource | null;
+};
 
 const PNG_URL = "data:image/png;base64,";
 
@@ -55,11 +61,15 @@ const PNG_URL = "data:image/png;base64,";
  * such as a JPEG, by Electron's where there is one, its blue and red swapped back.
  */
 export function pictureDecoder(codec?: PassCodec): PictureDecoder {
-  return (src) => {
+  const decode = (src: string) => {
+    const source = sourceOf(src);
+    return source && "png" in source ? decodePng(source.png) : source;
+  };
+  const sourceOf = (src: string): PassSource | null => {
     if (src.startsWith(PNG_URL)) {
-      return decodePng(
-        new Uint8Array(Buffer.from(src.slice(PNG_URL.length), "base64")),
-      );
+      return {
+        png: new Uint8Array(Buffer.from(src.slice(PNG_URL.length), "base64")),
+      };
     }
     const image = codec?.createFromDataURL(src);
     if (!image || image.isEmpty()) {
@@ -74,6 +84,7 @@ export function pictureDecoder(codec?: PassCodec): PictureDecoder {
     }
     return { width, height, rgba };
   };
+  return Object.assign(decode, { source: sourceOf });
 }
 
 /** One print of a plate for xTool Studio: its number, from 0, the pass that names it, its document and its inks. */
@@ -137,33 +148,38 @@ async function madePrint(
   for (const { id, pass } of print.pictures) {
     const picture = document.objects[id] as Picture;
     const mirror = picture.passes?.mirror === true;
-    const pixels = decode(picture.src);
-    if (!pixels) {
+    // A PNG goes to the thread unread, which reads it there.
+    const pixels = (decode.source ?? decode)(picture.src);
+    const bytes =
+      pixels &&
+      (await work.run("passPicture", {
+        pixels,
+        size: placedSize(picture),
+        mask: pass.mask,
+        ink: pass.ink,
+        mirror,
+      }));
+    if (!bytes) {
       return { unreadable: picture.name };
     }
-    const bytes = await work.run("passPicture", {
-      pixels,
-      size: placedSize(picture),
-      mask: pass.mask,
-      ink: pass.ink,
-      mirror,
-    });
     pictures.set(id, pngUrl(bytes));
     passes.set(id, pass);
     const depth = pass.ink === "relief" ? depthMapOf(document, picture) : null;
-    const depthPixels = depth ? decode(depth.src) : null;
-    if (depth && !depthPixels) {
-      return { unreadable: depth.name };
-    }
-    if (depth && depthPixels) {
+    if (depth) {
       // The depth map as its picture prints, mirrored with it.
-      const mirrored = await work.run("passPicture", {
-        pixels: depthPixels,
-        size: placedSize(depth),
-        mask: { start: "all" },
-        ink: "color",
-        mirror,
-      });
+      const depthPixels = (decode.source ?? decode)(depth.src);
+      const mirrored =
+        depthPixels &&
+        (await work.run("passPicture", {
+          pixels: depthPixels,
+          size: placedSize(depth),
+          mask: { start: "all" },
+          ink: "color",
+          mirror,
+        }));
+      if (!mirrored) {
+        return { unreadable: depth.name };
+      }
       depths.set(id, {
         src: pngUrl(mirrored),
         inverted: depth.depth?.invert === true,

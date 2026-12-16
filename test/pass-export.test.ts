@@ -189,6 +189,23 @@ describe("the pictures of the print passes", () => {
     assert.deepEqual(await passPrints(jpeg, inlineWork, pictureDecoder()), {
       unreadable: "Depth",
     });
+    // A PNG goes to the thread unread, which names it where it can't read it.
+    const broken = (id: string) =>
+      applyAll(document, [
+        {
+          type: "update-object",
+          id,
+          patch: { src: "data:image/png;base64,AAAA" },
+        },
+      ]).document;
+    assert.deepEqual(
+      await passPrints(broken("night"), inlineWork, pictureDecoder()),
+      { unreadable: "Night" },
+    );
+    assert.deepEqual(
+      await passPrints(broken("depth"), inlineWork, pictureDecoder()),
+      { unreadable: "Depth" },
+    );
   });
 
   it("lay a picture onto its print by the scan of the board, or say why not", async () => {

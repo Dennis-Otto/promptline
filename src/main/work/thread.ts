@@ -5,6 +5,7 @@
  * thread answers with that number, and a thread that fails leaves its jobs to the
  * main process, as before.
  */
+import { availableParallelism } from "node:os";
 import { DocumentError } from "../../shared/document/model.ts";
 import {
   inlineWork,
@@ -52,10 +53,39 @@ export function answer(
   }
 }
 
-/** The bytes of an answer that move to the main process rather than being copied. */
+/**
+ * The bytes of an answer that move to the main process rather than being copied: its
+ * output where it is bytes, the pixels of a picture, or the bytes of its files, as
+ * those of a project of xTool Studio, each that has a buffer of its own, once.
+ */
 export function transferOf(reply: WorkReply): ArrayBuffer[] {
-  return "output" in reply && reply.output instanceof Uint8Array
-    ? [reply.output.buffer as ArrayBuffer]
+  if (!("output" in reply)) {
+    return [];
+  }
+  const { output } = reply;
+  if (output instanceof Uint8Array) {
+    return [output.buffer as ArrayBuffer];
+  }
+  const rgba = (output as { rgba?: unknown } | null)?.rgba;
+  if (
+    rgba instanceof Uint8Array &&
+    rgba.byteLength === rgba.buffer.byteLength
+  ) {
+    return [rgba.buffer as ArrayBuffer];
+  }
+  const files = (output as { files?: unknown } | null)?.files;
+  return files && typeof files === "object"
+    ? [
+        ...new Set(
+          Object.values(files)
+            .filter(
+              (each): each is Uint8Array =>
+                each instanceof Uint8Array &&
+                each.byteLength === each.buffer.byteLength,
+            )
+            .map((each) => each.buffer as ArrayBuffer),
+        ),
+      ]
     : [];
 }
 
@@ -180,5 +210,76 @@ export class WorkThread implements Work {
         .then(resolve, reject);
     }
     await worker?.terminate();
+  }
+}
+
+/**
+ * The jobs that run side by side, each on the least busy of the threads of a pool after
+ * its first, such as the pictures of a project of xTool Studio deflated each on its own;
+ * every other job runs on the first, one after the other, as on one thread.
+ */
+export const SIDE_BY_SIDE: ReadonlySet<JobName> = new Set<JobName>(["deflate"]);
+
+/** How many threads work side by side: the cores but one, at least one, at most four. */
+export const SIDE_THREADS = Math.max(
+  1,
+  Math.min(4, availableParallelism() - 1),
+);
+
+/** How long a thread side by side waits for its next job before it ends, in ms. */
+export const SIDE_IDLE = 30_000;
+
+/**
+ * A thread for the jobs one after the other, and threads beside it for the jobs that
+ * run side by side, each started at its first job and ended once it waited SIDE_IDLE
+ * for the next, so that they hold no memory while nothing is to do.
+ */
+export class WorkPool implements Work {
+  readonly #first: WorkThread;
+  readonly #side: { thread: WorkThread; busy: number; idle?: NodeJS.Timeout }[];
+
+  /**
+   * @param start starts a thread that runs work/index.ts.
+   * @param side how many threads run the jobs side by side.
+   */
+  constructor(start: () => WorkerLike, side: number = SIDE_THREADS) {
+    this.#first = new WorkThread(start);
+    this.#side = Array.from({ length: Math.max(1, side) }, () => ({
+      thread: new WorkThread(start),
+      busy: 0,
+    }));
+  }
+
+  run<Name extends JobName>(
+    job: Name,
+    input: JobInput<Name>,
+    progress?: (value: JobProgress<Name>) => void,
+  ): Promise<JobOutput<Name>> {
+    if (!SIDE_BY_SIDE.has(job)) {
+      return this.#first.run(job, input, progress);
+    }
+    const side = this.#side.reduce((least, each) =>
+      each.busy < least.busy ? each : least,
+    );
+    clearTimeout(side.idle);
+    side.busy += 1;
+    return side.thread.run(job, input, progress).finally(() => {
+      side.busy -= 1;
+      if (side.busy === 0) {
+        side.idle = setTimeout(() => void side.thread.close(), SIDE_IDLE);
+        side.idle.unref();
+      }
+    });
+  }
+
+  /** Ends all its threads, and does the jobs that they left here. */
+  async close(): Promise<void> {
+    for (const side of this.#side) {
+      clearTimeout(side.idle);
+    }
+    await Promise.all([
+      this.#first.close(),
+      ...this.#side.map((side) => side.thread.close()),
+    ]);
   }
 }

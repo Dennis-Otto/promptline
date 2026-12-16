@@ -970,11 +970,26 @@ describe("the plates of an order, saved", () => {
     assert.equal(readdirSync(folder).length, 5);
     // A cancelled folder saves nothing.
     assert.equal(await project({}).opened.savePlates([plate]), null);
-    // A folder that can't be written says why.
+    // A folder that can't be written says why, once, while the next plate was made.
     const lost = project({ folder: path.join(folder, "missing", "deep") });
-    assert.equal(await lost.opened.savePlates([plate]), null);
+    assert.equal(await lost.opened.savePlates([plate, plate]), null);
+    assert.equal(
+      lost.asked.filter((said) => said.startsWith("failed")).length,
+      1,
+    );
     assert.ok(
       lost.asked.includes("failed The files of the order couldn't be saved."),
+    );
+    // A plate that can't be written after one that was takes that one away again: a
+    // name longer than any system lets a file have.
+    const half = project({ folder });
+    assert.equal(
+      await half.opened.savePlates([plate, plate], ["", "x".repeat(300)]),
+      null,
+    );
+    assert.equal(readdirSync(folder).length, 5);
+    assert.ok(
+      half.asked.includes("failed The files of the order couldn't be saved."),
     );
     // A cut whose kerf the window can't make up for stops the files, and says why.
     const kerfed = applyAll(plate, [
@@ -991,7 +1006,8 @@ describe("the plates of an order, saved", () => {
       undefined,
       async () => ({ unavailable: "no window" }),
     );
-    // The plate written before it goes again: an order is saved whole or not at all.
+    // No plate is written before every kerf is made up for: an order is saved whole or
+    // not at all.
     assert.equal(await refusing.savePlates([plate, kerfed]), null);
     assert.ok(
       answered.asked.includes(

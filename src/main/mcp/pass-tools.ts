@@ -20,24 +20,8 @@ import {
   processOf,
 } from "../../shared/document/model.ts";
 import { applyAll, type Operation } from "../../shared/document/operations.ts";
-import {
-  BOARD_GREY,
-  type Box,
-  type LookPrint,
-  materialLook,
-  pictureShare,
-  placedSize,
-  scanUnder,
-  shrunkPixels,
-} from "../../shared/document/pass-look.ts";
-import {
-  colorAt,
-  maskShare,
-  PREVIEW_SIDE,
-  passMask,
-  passPixels,
-  smallerSize,
-} from "../../shared/document/pass-mask.ts";
+import { pictureShare, placedSize } from "../../shared/document/pass-look.ts";
+import { colorAt } from "../../shared/document/pass-mask.ts";
 import { plateOf } from "../../shared/document/plate-objects.ts";
 import { onO1Plate, passPicture } from "../../shared/document/plate-passes.ts";
 import {
@@ -66,10 +50,10 @@ import {
   withoutPass,
   withPass,
 } from "../../shared/document/print-passes.ts";
-import { encodePng, type Pixels } from "../../shared/png.ts";
+import type { Pixels } from "../../shared/png.ts";
 import { nextOfPlate } from "../device-steps.ts";
 import { alignedToScan, pictureDecoder, stepOfPrint } from "../print-passes.ts";
-import { inlineWork } from "../work/jobs.ts";
+import { inlineWork, type PassSource } from "../work/jobs.ts";
 import type { Tool, ToolImage, Workspace } from "./tools.ts";
 
 /** What the tools say of the passes: that no O1 printed them yet. */
@@ -157,30 +141,32 @@ function pixelsOf(workspace: Workspace, src: string, name: string): Pixels {
   return pixels;
 }
 
-/** A small copy of the picture, as the window shows its masks. */
-function smallOf(pixels: Pixels): Pixels {
-  const size = smallerSize(pixels.width, pixels.height, PREVIEW_SIDE);
-  return shrunkPixels(pixels, size.width, size.height);
+/**
+ * A picture as the thread of the work reads it: a PNG unread, which the thread reads,
+ * any other read here; null where it can't be.
+ */
+function sourceOf(workspace: Workspace, src: string): PassSource | null {
+  const decode = workspace.decodePicture ?? pictureDecoder();
+  return (decode.source ?? decode)(src);
 }
 
-/** The share of the picture, in %, that each pass prints on. */
-function printedShares(
+/**
+ * The share of the picture, in %, that each pass prints on, measured in the thread of
+ * the work on its small copy.
+ */
+async function printedShares(
   workspace: Workspace,
   picture: Picture,
-): (number | null)[] {
+): Promise<(number | null)[]> {
   const passes = picture.passes?.passes ?? [];
-  let small: Pixels | null = null;
-  try {
-    small = smallOf(pixelsOf(workspace, picture.src, picture.name));
-  } catch {
-    return passes.map(() => null);
-  }
-  const size = placedSize(picture);
-  const pixels = small;
-  return passes.map(
-    (pass) =>
-      Math.round(maskShare(passMask(pixels, size, pass.mask)) * 1000) / 10,
-  );
+  const source = sourceOf(workspace, picture.src);
+  return source
+    ? (workspace.work ?? inlineWork).run("passShares", {
+        pixels: source,
+        size: placedSize(picture),
+        masks: passes.map((pass) => pass.mask),
+      })
+    : passes.map(() => null);
 }
 
 /**
@@ -188,8 +174,8 @@ function printedShares(
  * on a plate that several devices make the step of each print, which
  * open_step_in_xtool opens.
  */
-function stackEntry(workspace: Workspace, picture: Picture) {
-  const shares = printedShares(workspace, picture);
+async function stackEntry(workspace: Workspace, picture: Picture) {
+  const shares = await printedShares(workspace, picture);
   const document = workspace.history.document;
   const plate = plateOf(document, picture.id);
   const several = nextOfPlate(document, plate) !== null;
@@ -294,7 +280,7 @@ export const PASS_TOOLS: readonly Tool[] = [
     description: `Lists the print passes of the pictures on plates of the O1, or of one picture: each pass is a print of its own on the same object at the same place, "Print 1, Print 2 …", in the order that the O1 prints them, with its ink, its mask (where it prints, as a recipe on the picture's own pixels), on how many % of the picture it prints, and on a plate that several devices make, such as a print that the X1 cuts out after, the step of each print, which open_step_in_xtool opens. A picture without passes prints once, colour on white. ${EXPERIMENTAL}`,
     input: { id: idInput.optional() },
     readOnly: true,
-    run: (workspace: Workspace, { id }: { id?: string }) => {
+    run: async (workspace: Workspace, { id }: { id?: string }) => {
       const document = workspace.history.document;
       const pictures = id
         ? [pictureOf(document, id)]
@@ -305,7 +291,9 @@ export const PASS_TOOLS: readonly Tool[] = [
               onO1Plate(document, object),
           );
       return {
-        pictures: pictures.map((picture) => stackEntry(workspace, picture)),
+        pictures: await Promise.all(
+          pictures.map((picture) => stackEntry(workspace, picture)),
+        ),
         note: EXPERIMENTAL,
       };
     },
@@ -336,7 +324,7 @@ export const PASS_TOOLS: readonly Tool[] = [
         .describe("A name of the pass, which its file in xTool Studio takes"),
     },
     readOnly: false,
-    run: (
+    run: async (
       workspace: Workspace,
       {
         id,
@@ -380,7 +368,10 @@ export const PASS_TOOLS: readonly Tool[] = [
         passes = { ...(picture.passes ?? {}), passes: list };
       }
       return {
-        ...stackEntry(workspace, givePasses(workspace, picture, passes)),
+        ...(await stackEntry(
+          workspace,
+          givePasses(workspace, picture, passes),
+        )),
         note: EXPERIMENTAL,
       };
     },
@@ -413,7 +404,7 @@ export const PASS_TOOLS: readonly Tool[] = [
       mirror: z.boolean().optional(),
     },
     readOnly: false,
-    run: (
+    run: async (
       workspace: Workspace,
       input: {
         id: string;
@@ -460,7 +451,7 @@ export const PASS_TOOLS: readonly Tool[] = [
           return left
             ? stackEntry(workspace, after)
             : {
-                ...stackEntry(workspace, after),
+                ...(await stackEntry(workspace, after)),
                 note: `${picture.name} has no passes now and prints once, colour on white.`,
               };
         }
@@ -540,7 +531,7 @@ export const PASS_TOOLS: readonly Tool[] = [
         .optional(),
     },
     readOnly: false,
-    run: (
+    run: async (
       workspace: Workspace,
       input: {
         id: string;
@@ -632,7 +623,7 @@ export const PASS_TOOLS: readonly Tool[] = [
         picture,
         withPass(passes, at, (each) => ({ ...each, mask })),
       );
-      return { ...stackEntry(workspace, after), note: EXPERIMENTAL };
+      return { ...(await stackEntry(workspace, after)), note: EXPERIMENTAL };
     },
   },
   {
@@ -686,10 +677,10 @@ export const PASS_TOOLS: readonly Tool[] = [
       white: z.boolean().optional(),
     },
     readOnly: true,
-    run: (
+    run: async (
       workspace: Workspace,
       { id, white }: { id: string; white?: boolean },
-    ): ToolImage => {
+    ): Promise<ToolImage> => {
       const document = workspace.history.document;
       const picture = pictureOf(document, id);
       const passes = picture.passes;
@@ -698,42 +689,49 @@ export const PASS_TOOLS: readonly Tool[] = [
           `${picture.name} has no print passes yet: add_print_pass first.`,
         );
       }
-      const source = smallOf(pixelsOf(workspace, picture.src, picture.name));
-      const { width, height } = source;
+      const source = sourceOf(workspace, picture.src);
       const size = placedSize(picture);
       const photo = document.bed?.photo;
-      const scan =
-        photo?.camera === "board"
-          ? (workspace.decodePicture ?? pictureDecoder())(photo.src)
-          : null;
-      const box: Box | null = photo
-        ? { x: photo.x, y: photo.y, width: photo.width, height: photo.height }
-        : null;
-      const material =
-        scan && box
-          ? scanUnder(scan, box, picture, false, width, height)
-          : {
-              width,
-              height,
-              rgba: Uint8Array.from({ length: width * height * 4 }, (_, at) =>
-                at % 4 === 3 ? 255 : (BOARD_GREY[at % 4] as number),
-              ),
-            };
-      const prints: LookPrint[] = passes.passes
-        .filter((pass) => !pass.hidden)
-        .map((pass) => ({
-          ink: pass.ink,
-          finish: pass.finish,
-          pixels: passPixels(
-            source,
-            passMask(source, size, pass.mask),
-            pass.ink,
-            passes.mirror === true,
-          ),
+      // The picture, the scan under it and the prints, made in the thread of the work.
+      const made =
+        source &&
+        (await (workspace.work ?? inlineWork).run("passPreview", {
+          pixels: source,
+          scan:
+            photo?.camera === "board" ? sourceOf(workspace, photo.src) : null,
+          box: photo
+            ? {
+                x: photo.x,
+                y: photo.y,
+                width: photo.width,
+                height: photo.height,
+              }
+            : null,
+          picture: {
+            transform: picture.transform,
+            width: picture.width,
+            height: picture.height,
+          },
+          size,
+          prints: passes.passes
+            .filter((pass) => !pass.hidden)
+            .map((pass) => ({
+              ink: pass.ink,
+              finish: pass.finish,
+              mask: pass.mask,
+            })),
+          mirror: passes.mirror === true,
+          white: white !== false,
         }));
+      if (!made) {
+        throw new DocumentError(
+          `The picture ${picture.name} can't be read here: only the window of Promptline reads a JPEG.`,
+        );
+      }
+      const shown = passes.passes.filter((pass) => !pass.hidden).length;
       return {
-        image: encodePng(materialLook(material, prints, white !== false)),
-        text: `${picture.name}, its ${prints.length} print(s) ${white === false ? "without" : "with"} the white, ${scan ? "on the scan of the board" : "on grey, as the board has no scan"}, ${width} × ${height} pixels for ${Math.round(size.width)} × ${Math.round(size.height)} mm. ${EXPERIMENTAL}`,
+        image: made.png,
+        text: `${picture.name}, its ${shown} print(s) ${white === false ? "without" : "with"} the white, ${made.onScan ? "on the scan of the board" : "on grey, as the board has no scan"}, ${made.width} × ${made.height} pixels for ${Math.round(size.width)} × ${Math.round(size.height)} mm. ${EXPERIMENTAL}`,
       };
     },
   },
