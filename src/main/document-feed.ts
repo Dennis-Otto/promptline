@@ -5,6 +5,10 @@
  * it, as after its page loaded again and forgot what it had.
  */
 
+import {
+  type CarriedDocument,
+  carriedDocument,
+} from "../shared/document/carried.ts";
 import type { Document } from "../shared/document/model.ts";
 import {
   type DocumentMessage,
@@ -50,6 +54,34 @@ export class DocumentFeed {
           patch: documentPatch(last.document, document),
         }
       : { number: this.#count, ...about, document };
+  }
+
+  /**
+   * The document for a request to a window, such as for a picture: a patch on the last
+   * one of its tab that the window got, else whole, as without a window. The feed
+   * sends nothing by it.
+   */
+  carried(
+    window: object | undefined,
+    document: Document,
+    tab: number | undefined,
+  ): CarriedDocument {
+    const sent = window === undefined ? undefined : this.#sent.get(window);
+    return carriedDocument(document, sent?.of(tab), tab);
+  }
+
+  /**
+   * A drawing that isn't a step of the history, such as a try of a nesting, for a window:
+   * what it changes in the last document of its tab that the window got, by that one's
+   * number, else whole. Nothing is kept of it: the next step patches the last document
+   * sent, as before.
+   */
+  shown(
+    window: object,
+    document: Document,
+    about: DocumentAbout = {},
+  ): CarriedDocument {
+    return this.carried(window, document, about.tab);
   }
 
   /**

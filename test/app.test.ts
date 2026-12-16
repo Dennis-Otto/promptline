@@ -1188,17 +1188,31 @@ describe("the MCP server of the app", () => {
       ),
       { unavailable: "the window of Promptline isn't open" },
     );
-    // What a nesting tries goes to each window, and its end too.
+    // What a nesting tries goes to each window, as what it changes in the document
+    // that the window has, and its end too.
     fake.sent.length = 0;
-    const look = {
+    options.progress?.({
       kind: "nesting",
       document: options.history.document,
       tries: 1,
-    } as const;
-    options.progress?.(look);
+    });
     options.progress?.(null);
     assert.deepEqual(fake.sent, [
-      ["nest-progress", look],
+      [
+        "nest-progress",
+        {
+          kind: "nesting",
+          tries: 1,
+          tab: 1,
+          base: 3,
+          patch: {
+            keys: Object.keys(options.history.document),
+            fields: {},
+            objects: [],
+            removed: [],
+          },
+        },
+      ],
       ["nest-progress", null],
     ]);
     fake.windows.length = 0;
@@ -1795,6 +1809,64 @@ describe("the chat of the app", () => {
     await chat?.(...([event, "Make it wider"] as never[]));
     const auto = runs.at(-1)?.args ?? [];
     assert.equal(auto[auto.indexOf("--model") + 1], "haiku");
+  });
+
+  it("starts Claude Code as the user starts to write, as the message will need it", async () => {
+    const fake = fakeElectron(false);
+    const runs: { args: readonly string[]; kills: number }[] = [];
+    const agents: AgentHost = {
+      attachments: (files) => files.map((file) => `/agent/${file.name}`),
+      configFile: () => "mcp.json",
+      // A process that waits for its message until it is ended.
+      spawn: (args) => {
+        const run = { args, kills: 0 };
+        runs.push(run);
+        return {
+          stdin: { write: () => true, end: () => {} },
+          stdout: (async function* () {
+            await new Promise(() => {});
+          })(),
+          stderr: chunks(""),
+          kill: () => {
+            run.kills += 1;
+          },
+          on: () => {},
+        } as unknown as AgentProcess;
+      },
+    };
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp, {}, agents);
+    await fake.becomeReady();
+    const warm = (files: boolean) =>
+      fake.ipcListeners.get("chat-warm")?.(...([{}, files] as never[]));
+    const settled = () => new Promise((resolve) => setImmediate(resolve));
+    // The default of Claude Code, without files: Read stays off.
+    warm(false);
+    await settled();
+    assert.equal(runs.length, 1);
+    assert.ok(!runs[0]?.args.includes("--model"));
+    assert.ok(!runs[0]?.args.includes("Read"));
+    // Again: the same process waits.
+    warm(false);
+    await settled();
+    assert.equal(runs.length, 1);
+    // Files to read and the choice Automatic: a process with Read, in the strongest model.
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { claudeModel: "auto" }] as never[]),
+    );
+    warm(true);
+    await settled();
+    assert.equal(runs.length, 2);
+    assert.equal(runs[0]?.kills, 1);
+    const read = runs[1]?.args ?? [];
+    assert.ok(read.includes("Read"));
+    assert.equal(read[read.indexOf("--model") + 1], "opus");
+    // The chat of Codex starts none.
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    warm(false);
+    await settled();
+    assert.equal(runs.length, 2);
   });
 
   it("gives the agent a WebP of a message as the PNG that the window makes of it, and one it can't read as it came", async () => {
@@ -2624,7 +2696,12 @@ describe("the chat of the app", () => {
     const guide =
       (await options?.offerGuide?.("<p>Guide</p>", "Box.pdf")) ?? "";
     assert.equal(path.basename(guide), "Box.pdf");
-    const offered = fake.sent.at(-1) as [
+    // The progress of the pictures brought to 500 PPI may come after it.
+    const offered = fake.sent.findLast(
+      ([channel, event]) =>
+        channel === "chat-event" &&
+        (event as { type?: string }).type === "download",
+    ) as [
       string,
       { type: string; file: string; name: string; size: number; made: number },
     ];

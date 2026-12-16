@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import fc from "fast-check";
 import { DocumentFeed } from "../src/main/document-feed.ts";
-import { DocumentStream } from "../src/renderer/document-stream.ts";
+import {
+  DocumentStream,
+  FRAME_LATEST,
+  framePace,
+  type Pace,
+  RUN_GAP,
+  SLOW_SHOW,
+} from "../src/renderer/document-stream.ts";
+import { MISSED_BASE } from "../src/shared/document/carried.ts";
 import {
   createDocument,
   DEFAULT_STYLE,
@@ -21,6 +29,11 @@ import {
   KeptDocuments,
   patched,
 } from "../src/shared/document/patch.ts";
+import {
+  type NestLook,
+  receivedLook,
+  type SentLook,
+} from "../src/shared/nest-look.ts";
 
 function rect(id: string, x = 0): DrawObject {
   return {
@@ -372,21 +385,67 @@ describe("DocumentFeed", () => {
   });
 });
 
-describe("DocumentStream", () => {
-  /** A stream whose main process answers with the whole document of the feed. */
-  function streamed(whole: () => Promise<DocumentMessage>) {
-    const shown: [Document, DocumentMessage][] = [];
-    const asked: number[] = [];
-    const stream = new DocumentStream(
-      () => {
-        asked.push(asked.length);
-        return whole();
-      },
-      (document, message) => shown.push([document, message]),
-    );
-    return { stream, shown, asked };
-  }
+/** A stream whose main process answers with the whole document of the feed. */
+function streamed(whole: () => Promise<DocumentMessage>) {
+  const shown: [Document, DocumentMessage][] = [];
+  const asked: number[] = [];
+  const stream = new DocumentStream(
+    () => {
+      asked.push(asked.length);
+      return whole();
+    },
+    (document, message) => shown.push([document, message]),
+  );
+  return { stream, shown, asked };
+}
 
+describe("the document of a request to the window", () => {
+  it("goes as a patch on the last of its tab that the window got, and whole before the first", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const first = withObjects("a", "b");
+    const layer = first.layers[0]?.id as string;
+    const asked = after(first, {
+      type: "add-object",
+      object: rect("c"),
+      layer,
+      index: 2,
+    });
+    assert.deepEqual(feed.carried(window, asked, 1), { document: asked });
+    assert.deepEqual(feed.carried(undefined, asked, 1), { document: asked });
+    const { stream } = streamed(async () => {
+      throw new Error("never asked");
+    });
+    stream.take(feed.message(window, first, { tab: 1 }));
+    const carried = feed.carried(window, asked, 1);
+    assert.ok(!("document" in carried));
+    assert.deepEqual(
+      carried.patch.objects.map(([id]) => id),
+      ["c"],
+    );
+    // The window makes the very document asked, with the objects it had.
+    const made = stream.carried(carried);
+    assert.deepEqual(made, asked);
+    assert.equal(made?.objects.a, first.objects.a);
+    assert.equal(stream.carried({ document: asked }), asked);
+    // Nothing goes by it: the next step patches the last one sent.
+    assert.equal(
+      (feed.message(window, asked, { tab: 1 }) as { base?: number }).base,
+      1,
+    );
+    // Of another tab, or after the window lost it, it makes none.
+    assert.equal(stream.carried(feed.carried(window, asked, 2)), asked);
+    const other = new DocumentFeed();
+    other.message(window, first, { tab: 3 });
+    other.message(window, first, { tab: 1 });
+    assert.equal(stream.carried(other.carried(window, asked, 1)), null);
+    stream.forget(1);
+    assert.equal(stream.carried(feed.carried(window, asked, 1)), null);
+    assert.equal(MISSED_BASE.length > 0, true);
+  });
+});
+
+describe("DocumentStream", () => {
   it("shows each document as the feed sends it, whole or as a patch on the one of its tab", () => {
     const feed = new DocumentFeed();
     const window = {};
@@ -522,6 +581,119 @@ describe("DocumentStream", () => {
     assert.equal(shown.length, 1);
   });
 
+  /** A stream whose shows take `took` ms each on a clock of its own, and whose frames come when called. */
+  function paced(took: number) {
+    let time = 0;
+    const frames: (() => void)[] = [];
+    const shown: Document[] = [];
+    const same: DocumentMessage[] = [];
+    const pace: Pace = {
+      now: () => time,
+      frame: (show) => frames.push(show),
+    };
+    const stream = new DocumentStream(
+      async () => {
+        throw new Error("never asked");
+      },
+      (document) => {
+        shown.push(document);
+        time += took;
+      },
+      (message) => same.push(message),
+      pace,
+    );
+    const wait = (ms: number) => {
+      time += ms;
+    };
+    const frame = () => frames.shift()?.();
+    return { stream, shown, same, frames, wait, frame };
+  }
+
+  it("shows the newest of a run once a frame where each document takes long to show", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const documents = ["a", "b", "c", "d"].map((id) => withObjects(id));
+    const { stream, shown, frames, wait, frame } = paced(SLOW_SHOW + 1);
+    const [a, b, c, d] = documents as [Document, Document, Document, Document];
+    stream.take(feed.message(window, a));
+    assert.deepEqual(shown, [a]);
+    // The next two come right after it: the newest shows with the next frame, once.
+    stream.take(feed.message(window, b));
+    stream.take(feed.message(window, c));
+    assert.deepEqual(shown, [a]);
+    assert.equal(frames.length, 1);
+    frame();
+    assert.deepEqual(shown, [a, c]);
+    // One that comes a while later shows at once.
+    wait(RUN_GAP);
+    stream.take(feed.message(window, d));
+    assert.deepEqual(shown, [a, c, d]);
+    // The patches of a run apply all the same: the next patches the newest.
+    stream.take(feed.message(window, a));
+    frame();
+    assert.deepEqual(shown, [a, c, d, a]);
+    assert.deepEqual(Object.keys(shown[3]?.objects ?? {}), ["a"]);
+  });
+
+  it("shows each at once where each shows fast, and forgets the one waiting of a tab that closed", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const first = withObjects("a");
+    const second = withObjects("a", "b");
+    const fast = paced(SLOW_SHOW);
+    fast.stream.take(feed.message(window, first));
+    fast.stream.take(feed.message(window, second));
+    assert.deepEqual(fast.shown, [first, second]);
+    // The very document shown last, as after a save, isn't drawn again, also in a run.
+    fast.stream.take(feed.message(window, second));
+    assert.deepEqual(fast.shown, [first, second]);
+    assert.equal(fast.same.length, 1);
+    const slow = paced(SLOW_SHOW + 1);
+    const other = new DocumentFeed();
+    slow.stream.take(other.message(window, first, { tab: 1 }));
+    slow.stream.take(other.message(window, second, { tab: 1 }));
+    slow.stream.forget(1);
+    slow.frame();
+    assert.deepEqual(slow.shown, [first]);
+    slow.stream.take(other.message(window, first, { tab: 2 }));
+    slow.frame();
+    assert.deepEqual(slow.shown, [first, first]);
+    slow.stream.take(other.message(window, first, { tab: 2 }));
+    slow.frame();
+    assert.deepEqual(slow.shown, [first, first]);
+    assert.equal(slow.same.length, 1);
+  });
+
+  it("waits for the next frame of the page, or a while where it draws none", async () => {
+    const frames: (() => void)[] = [];
+    const real = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = (run: FrameRequestCallback) => {
+      frames.push(() => run(0));
+      return frames.length;
+    };
+    try {
+      const pace = framePace();
+      assert.ok(pace.now() > 0);
+      let shows = 0;
+      pace.frame(() => {
+        shows += 1;
+      });
+      frames.shift()?.();
+      assert.equal(shows, 1);
+      // The time after it shows nothing again.
+      await new Promise((resolve) => setTimeout(resolve, FRAME_LATEST + 20));
+      assert.equal(shows, 1);
+      // Without a frame, the time shows it.
+      pace.frame(() => {
+        shows += 1;
+      });
+      await new Promise((resolve) => setTimeout(resolve, FRAME_LATEST + 20));
+      assert.equal(shows, 2);
+    } finally {
+      globalThis.requestAnimationFrame = real;
+    }
+  });
+
   it("asks for the whole document of a tab whose document it forgot as the tab closed", async () => {
     const feed = new DocumentFeed();
     const window = {};
@@ -535,5 +707,158 @@ describe("DocumentStream", () => {
     assert.deepEqual(asked, [0]);
     await settled();
     assert.equal(shown.length, 2);
+  });
+});
+
+describe("looks sent as patches", () => {
+  it("sends a window a try of a nesting as what it moves in the document that the window has", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const start = withObjects("a", "b");
+    // A window that has no document of the tab gets the look whole.
+    assert.deepEqual(feed.shown(window, start, { tab: 1 }), {
+      document: start,
+    });
+    const { stream, shown } = (() => {
+      const shown: Document[] = [];
+      const stream = new DocumentStream(
+        async () => {
+          throw new Error("never asked");
+        },
+        (document) => shown.push(document),
+      );
+      return { stream, shown };
+    })();
+    stream.take(feed.message(window, start, { tab: 1, revision: 3 }));
+    const tried = after(start, {
+      type: "update-object",
+      id: "a",
+      patch: { transform: [1, 0, 0, 1, 40, 0] },
+    } as Operation);
+    const sent = feed.shown(window, tried, { tab: 1, revision: 3 });
+    assert.ok("patch" in sent);
+    assert.deepEqual(sent.patch.objects, [["a", tried.objects.a]]);
+    assert.equal(sent.tab, 1);
+    // The window makes the try of the document that it has, the parts left alone the same.
+    const made = stream.patchedOf(1, sent.base, sent.patch) as Document;
+    assert.deepEqual(made, tried);
+    assert.equal(made.objects.b, shown[0]?.objects.b);
+    // A patch on another document, or of another tab, makes nothing.
+    assert.equal(stream.patchedOf(1, sent.base + 1, sent.patch), null);
+    assert.equal(stream.patchedOf(2, sent.base, sent.patch), null);
+    // The look is kept nowhere: the next step patches the last document sent.
+    const next = feed.message(window, tried, { tab: 1 });
+    assert.ok("patch" in next);
+    assert.equal(next.base, sent.base);
+  });
+
+  it("sends a try of a large drawing in a few kilobytes, whatever its pictures weigh", () => {
+    // 45 pictures of a megabyte each and 2,000 parts; a try moves two of them.
+    const pixels = `data:image/png;base64,${"A".repeat(1_000_000)}`;
+    const objects: DrawObject[] = [
+      ...Array.from({ length: 2000 }, (_, at) => rect(`part-${at}`, at)),
+      ...Array.from(
+        { length: 45 },
+        (_, at) =>
+          ({
+            id: `picture-${at}`,
+            kind: "image",
+            name: `Picture ${at}`,
+            transform: [1, 0, 0, 1, at, 0],
+            style: DEFAULT_STYLE,
+            process: null,
+            width: 10,
+            height: 10,
+            src: pixels,
+          }) as DrawObject,
+      ),
+    ];
+    const empty = createDocument();
+    const start: Document = {
+      ...empty,
+      objects: Object.fromEntries(objects.map((object) => [object.id, object])),
+      layers: [
+        {
+          ...(empty.layers[0] as Document["layers"][number]),
+          objects: objects.map((object) => object.id),
+        },
+        ...empty.layers.slice(1),
+      ],
+    };
+    const feed = new DocumentFeed();
+    const window = {};
+    feed.message(window, start, { tab: 1 });
+    const tried = after(
+      start,
+      ...["part-7", "picture-3"].map(
+        (id): Operation => ({
+          type: "update-object",
+          id,
+          patch: { transform: [1, 0, 0, 1, 99, 99] },
+        }),
+      ),
+    );
+    const sent = feed.shown(window, tried, { tab: 1 });
+    assert.ok("patch" in sent);
+    // The moved picture goes with its pixels; the 44 others and the parts stay home.
+    assert.ok(JSON.stringify(sent).length < pixels.length + 4_000);
+    const without = feed.shown(
+      window,
+      after(start, {
+        type: "update-object",
+        id: "part-7",
+        patch: { transform: [1, 0, 0, 1, 99, 99] },
+      }),
+      { tab: 1 },
+    );
+    assert.ok(JSON.stringify(without).length < 4_000);
+  });
+
+  it("gives the page the look as the main process made it, its drawing whole or patched", () => {
+    const start = withObjects("a");
+    const moved = after(start, {
+      type: "update-object",
+      id: "a",
+      patch: { transform: [1, 0, 0, 1, 9, 0] },
+    } as Operation);
+    const whole: SentLook = {
+      kind: "nesting",
+      tries: 2,
+      of: 8,
+      document: moved,
+    };
+    assert.equal(
+      receivedLook(whole, () => {
+        throw new Error("never patched");
+      }),
+      whole,
+    );
+    const asked: [number | undefined, number][] = [];
+    const sent: SentLook = {
+      kind: "series",
+      made: 1,
+      of: 4,
+      window: true,
+      tab: 2,
+      base: 7,
+      patch: documentPatch(start, moved),
+    };
+    const look = receivedLook(sent, (tab, base, patch) => {
+      asked.push([tab, base]);
+      return patched(start, patch);
+    });
+    assert.deepEqual(asked, [[2, 7]]);
+    assert.deepEqual(look, {
+      kind: "series",
+      made: 1,
+      of: 4,
+      window: true,
+      document: moved,
+    } satisfies NestLook);
+    // A look on a document that the page hasn't got is none.
+    assert.equal(
+      receivedLook(sent, () => null),
+      null,
+    );
   });
 });

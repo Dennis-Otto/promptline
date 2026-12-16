@@ -242,11 +242,10 @@ const followers = objectIndex((object) =>
 /** The move that brings an object that follows or keeps its centre to where it belongs, if any. */
 function followMove(document: Document, object: DrawObject): Operation[] {
   const follows = object.follows;
+  // Only an object that follows a side or keeps its centre on another comes here.
   const target = follows
     ? followPoint(document, follows)
-    : object.centres
-      ? centrePoint(document, object.centres)
-      : null;
+    : centrePoint(document, object.centres as Centre);
   // One that turns with its side first takes the angle of the side and its own.
   const turned =
     follows && target

@@ -74,7 +74,7 @@ import {
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
 import type { LiveStatus } from "../shared/live.ts";
-import type { NestLook } from "../shared/nest-look.ts";
+import type { NestLook, SentLook } from "../shared/nest-look.ts";
 import type {
   NotifyStatus,
   PhoneFile,
@@ -113,8 +113,11 @@ export interface AppApi {
   onDocumentChanged(listener: (message: DocumentMessage) => void): void;
   /** The document whole, for a page that got a change of a document it doesn't have. */
   documentWhole(): Promise<DocumentMessage>;
-  /** Calls the listener with what a nesting tries, then with null. */
-  onNestProgress(listener: (look: NestLook | null) => void): void;
+  /**
+   * Calls the listener with what a nesting tries, then with null: its drawing whole, or
+   * what it changes in the document of the tab that the window got last.
+   */
+  onNestProgress(listener: (look: SentLook | null) => void): void;
   /**
    * Nests objects by their shapes beside the main process, as one step of the user:
    * how many parts no plate took and how many plates the drawing takes; null where it
@@ -240,6 +243,7 @@ export interface AppApi {
   ): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
+  warmChat(files: boolean): void;
   /** Ends the try of the turn that hangs, which then sends its message once more. */
   retryChat(): Promise<void>;
   /**
@@ -504,7 +508,7 @@ export interface AppApi {
   /** Calls the listener with each request of geometry of the chat. */
   onGeometry(listener: (asked: AskedGeometry) => void): void;
   /** Answers a request of geometry with the step that the page computed. */
-  answerGeometry(id: number, answer: GeometryAnswer): void;
+  answerGeometry(id: number, answer: GeometryAnswer | string): void;
   /** Says that the page is still at work on a request of geometry, so that the main process waits on. */
   geometryProgress(id: number): void;
   /** Calls the listener with each ask of the agent of the view of the window. */
@@ -899,42 +903,44 @@ function linesHtml(lines: readonly string[]): string {
  * that no markup of the agent reaches the page.
  */
 export function markdownHtml(text: string): string {
-  return text
-    .trim()
-    .split(/\n\s*\n/)
-    .map((block) => {
-      const lines = block.split("\n").map((line) => escapeHtml(line));
-      // A block in parts: its tables and headings, and the lines between them.
-      let html = "";
-      let plain: string[] = [];
-      const flush = () => {
-        html += plain.length > 0 ? linesHtml(plain) : "";
-        plain = [];
-      };
-      for (let at = 0; at < lines.length; at += 1) {
-        const line = lines[at] as string;
-        const rule = lines[at + 1] ?? "";
-        if (TABLE_ROW.test(line) && TABLE_RULE.test(rule)) {
-          flush();
-          const rows: string[] = [];
-          at += 2;
-          while (at < lines.length && TABLE_ROW.test(lines[at] as string)) {
-            rows.push(lines[at] as string);
-            at += 1;
-          }
-          at -= 1;
-          html += tableHtml(line, rule, rows);
-        } else if (HEADING.test(line)) {
-          flush();
-          html += `<p class="heading"><strong>${inlineHtml(line.replace(HEADING, ""))}</strong></p>`;
-        } else {
-          plain.push(line);
-        }
-      }
+  return text.trim().split(BLANK_LINE).map(markdownBlockHtml).join("");
+}
+
+/** A blank line between the blocks of a text of an agent. */
+export const BLANK_LINE = /\n\s*\n/;
+
+/** One block of a text of an agent as HTML: a paragraph, a list, headings and tables. */
+export function markdownBlockHtml(block: string): string {
+  const lines = block.split("\n").map((line) => escapeHtml(line));
+  // A block in parts: its tables and headings, and the lines between them.
+  let html = "";
+  let plain: string[] = [];
+  const flush = () => {
+    html += plain.length > 0 ? linesHtml(plain) : "";
+    plain = [];
+  };
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at] as string;
+    const rule = lines[at + 1] ?? "";
+    if (TABLE_ROW.test(line) && TABLE_RULE.test(rule)) {
       flush();
-      return html;
-    })
-    .join("");
+      const rows: string[] = [];
+      at += 2;
+      while (at < lines.length && TABLE_ROW.test(lines[at] as string)) {
+        rows.push(lines[at] as string);
+        at += 1;
+      }
+      at -= 1;
+      html += tableHtml(line, rule, rows);
+    } else if (HEADING.test(line)) {
+      flush();
+      html += `<p class="heading"><strong>${inlineHtml(line.replace(HEADING, ""))}</strong></p>`;
+    } else {
+      plain.push(line);
+    }
+  }
+  flush();
+  return html;
 }
 
 /**

@@ -120,10 +120,12 @@ import {
   FAST_MODEL,
   offeredReplies,
   quickReply,
+  STRONG_MODEL,
 } from "./agents/auto-model.ts";
 import {
   CLAUDE_ENVIRONMENT,
   ClaudeChat,
+  type ClaudeTurn,
   mcpConfig,
   type Spawn,
 } from "./agents/claude.ts";
@@ -163,6 +165,8 @@ import {
 import { chatFolders, relocatedChat } from "./chat-files.ts";
 import {
   ChatPictures,
+  type CompactCodec,
+  compacter,
   fileKey,
   type PictureCodec,
   SLIDE_PIXELS,
@@ -197,10 +201,14 @@ import {
 import { learnFont, mainLayout } from "./font.ts";
 import { fontFolders, fontLibrary, loadedFont } from "./fonts.ts";
 import {
+  GEOMETRY_LONGEST,
+  GEOMETRY_TIMEOUT,
+  PICTURE_TIMEOUT,
   pageCompare,
   pageGeometry,
   pageKerf,
   pagePicture,
+  SHARPEN_TIMEOUT,
 } from "./geometry.ts";
 import { GivenFiles, projectArgs } from "./given-files.ts";
 import {
@@ -356,7 +364,11 @@ export type ElectronApi = Pick<
    * for the phone and cuts the photo of the bed to what a picture of the window shows;
    * none in the tests.
    */
-  nativeImage?: PictureCodec & PhotoCodec & PassCodec & PhonePictureCodec;
+  nativeImage?: PictureCodec &
+    PhotoCodec &
+    PassCodec &
+    PhonePictureCodec &
+    CompactCodec;
 };
 
 export interface AppPaths {
@@ -1179,7 +1191,17 @@ export function startApp(
     const showLook = (look: NestLook | null) => {
       looking = look?.document ?? null;
       for (const window of BrowserWindow.getAllWindows()) {
-        window.webContents.send("nest-progress", look);
+        // What the look changes in the document that the window has, as a step sends
+        // it: a try moves a few parts, not the pictures of the drawing.
+        if (!look) {
+          window.webContents.send("nest-progress", null);
+          continue;
+        }
+        const { document, ...said } = look;
+        window.webContents.send("nest-progress", {
+          ...said,
+          ...feed.shown(window.webContents, document, about()),
+        });
       }
     };
     // Where the steps of each answer stand, for the rows of the chat of each window:
@@ -1332,14 +1354,26 @@ export function startApp(
     );
     // The window that answers what only it computes: the first, while there is one.
     const pageWindow = () => BrowserWindow.getAllWindows()[0] ?? null;
+    // The document of each request goes to the window as a patch on the last one of the
+    // tab that the window got, not whole with all its pictures: 29 MB at M for each
+    // picture of the agent.
+    const carry = (document: Document) =>
+      feed.carried(pageWindow()?.webContents, document, tabs?.active);
     // The picture of the artboard that the window draws, for the chat and the export,
     // sent with no more of the photo of the bed than it shows.
     const askPicture = trimmedPictures(
-      pagePicture(ipcMain, pageWindow),
+      pagePicture(ipcMain, pageWindow, PICTURE_TIMEOUT, carry),
       photoTrimmer(electron.nativeImage),
     );
     // The geometry that only the window computes, for the chat and for the export.
-    const askGeometry = pageGeometry(ipcMain, pageWindow);
+    const askGeometry = pageGeometry(
+      ipcMain,
+      pageWindow,
+      GEOMETRY_TIMEOUT,
+      GEOMETRY_LONGEST,
+      SHARPEN_TIMEOUT,
+      carry,
+    );
     // A WebP that comes in as the PNG or the JPEG that the window makes of it, as the
     // document keeps those and nativeImage reads no WebP.
     const convertWebp = pageWebp(ipcMain, pageWindow);
@@ -1824,6 +1858,8 @@ export function startApp(
       drawn: livePause,
       geometry: askGeometry,
       picture: askPicture,
+      // A preview goes to the agent as a smaller JPEG where one is.
+      compact: compacter(electron.nativeImage),
       // The view of the window, which the agent reads and sets as the user's clicks do.
       view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
@@ -2402,6 +2438,42 @@ export function startApp(
       turn?.abort();
     };
     ipcMain.handle("chat-stop", stopTurn);
+    // What a message of the chat asks of Claude Code: its process, session, model and pace.
+    const claudeTurn = (
+      url: string,
+      read: boolean,
+      model: string,
+    ): ClaudeTurn => ({
+      command: settings.claudeCommand,
+      configFile: (agents as AgentHost).configFile(mcpConfig(url, chatToken)),
+      session: sessionOf(chatLog, "claude"),
+      read,
+      model,
+      effort: settings.chatEffort,
+    });
+    // The user starts to write: Claude Code starts for the message ahead of it, as its
+    // start and its tools take seconds that the message would wait for. With files, it
+    // reads them; the model is the one the chat chose, the strong one where it chooses.
+    ipcMain.on("chat-warm", (_event, files: unknown) => {
+      void served.then((running) => {
+        if (
+          chatting &&
+          settings.chatAgent === "claude" &&
+          !turn &&
+          !(running instanceof Error)
+        ) {
+          chatting.warm(
+            claudeTurn(
+              running.url,
+              files === true,
+              settings.claudeModel === "auto"
+                ? STRONG_MODEL
+                : settings.claudeModel,
+            ),
+          );
+        }
+      });
+    });
     // The try of the turn that runs, which "Try again" ends, for the turn to send its
     // message once more, where the agent hung.
     let attempt: { readonly stop: AbortController; retry: boolean } | null =
@@ -2738,16 +2810,7 @@ export function startApp(
               )
             : (claude as ClaudeChat).turn(
                 message,
-                {
-                  command: settings.claudeCommand,
-                  configFile: agents.configFile(
-                    mcpConfig(running.url, chatToken),
-                  ),
-                  session: sessionOf(chatLog, agent),
-                  read: paths.length > 0,
-                  model,
-                  effort: settings.chatEffort,
-                },
+                claudeTurn(running.url, paths.length > 0, model),
                 text,
                 signal,
                 steers,

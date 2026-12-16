@@ -46,7 +46,14 @@ export async function launchBenchApp({ mcpPort, phonePort }, folder) {
     { timeout: 120_000 },
   );
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.evaluate(() => window.app.setSettings({ language: "en" }));
+  // A command that no system has keeps Claude Code out of the measures, as the field
+  // of the chat starts it ahead once it has the focus; chat_stream gives a stand-in.
+  await page.evaluate(() =>
+    window.app.setSettings({
+      language: "en",
+      claudeCommand: "promptline-no-such-agent",
+    }),
+  );
   if (await page.evaluate(() => document.querySelector("#setup-sheet").open)) {
     await page.waitForSelector(
       '#setup-sheet[open] [data-agent="claude"]:not([data-state="checking"])',

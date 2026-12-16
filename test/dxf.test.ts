@@ -8,6 +8,7 @@ import {
   dxfName,
   polylines,
   STEP,
+  withoutPixels,
 } from "../src/shared/document/dxf.ts";
 import { History } from "../src/shared/document/history.ts";
 import type { DrawObject } from "../src/shared/document/model.ts";
@@ -54,6 +55,11 @@ describe("the export of DXF", () => {
     assert.equal(line?.closed, false);
     assert.deepEqual(line?.points.at(-1), [20, 10]);
     assert.equal(polylines({ ...object("star"), d: "M" } as DrawObject), null);
+    // An object keeps its outline, a path that isn't one too.
+    const broken = { ...object("star"), d: "M" } as DrawObject;
+    assert.equal(polylines(broken), null);
+    assert.equal(polylines(broken), null);
+    assert.equal(polylines(open), polylines(open));
   });
 
   it("writes R12 in mm, a layer for each visible one, colours by process, y upward", () => {
@@ -96,6 +102,30 @@ describe("the export of DXF", () => {
     const { dxf, skipped } = documentDxf(document);
     assert.match(dxf, /2\nCut_2\n/);
     assert.deepEqual(skipped, ["Photo"]);
+    // Without the pixels of its pictures, its fonts and its photo, as the thread gets
+    // it, the drawing makes the same DXF.
+    const heavy = {
+      ...document,
+      objects: {
+        ...document.objects,
+        photo: {
+          ...(document.objects.photo as DrawObject),
+          original: "data:image/png;base64,iVBORw0KGgoA",
+          unscaled: "data:image/png;base64,iVBORw0KGgoB",
+        } as DrawObject,
+      },
+      fonts: { Serif: { family: "Serif", data: "AAAA" } },
+      bed: { photo: { src: "data:image/jpeg;base64,/9j/" } },
+      styleReference: { src: "data:image/png;base64,iVBORw0KGgoC" },
+    } as unknown as typeof document;
+    const lean = withoutPixels(heavy);
+    assert.deepEqual(documentDxf(lean), documentDxf(heavy));
+    assert.ok(!JSON.stringify(lean).includes("base64"));
+    assert.ok(!JSON.stringify(lean).includes("AAAA"));
+    const shape = Object.keys(heavy.objects).find((id) => id !== "photo");
+    assert.ok(shape);
+    assert.equal(lean.objects[shape], heavy.objects[shape]);
+    assert.equal(withoutPixels(welcome).bed, undefined);
     const hidden = applyAll(welcome, [
       { type: "update-layer", id: "engrave", patch: { visible: false } },
     ]).document;
