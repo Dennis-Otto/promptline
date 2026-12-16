@@ -1,3 +1,0 @@
-### Performance
-
-- **Each step of a large drawing takes less time.** Undo, checkpoints and the steps of plates no longer read again the pictures that come back as they were, megabytes each, and the layer of every object is found in one pass. Moving a picture sends the window its position, not its pixels again: 1 KB instead of 775 KB, and moving all pictures of a large drawing a few KB instead of 67 MB. The order of the cuts that the inspector offers took seconds as a drawing of thousands of cuts opened, and its price a third of a second at each step; both take a fraction of that now. Every result stays as it was.
