@@ -172,6 +172,11 @@ The page says: ${JSON.stringify(shown)}`);
     { ...NO_UPSCALE_MODEL, ...ownTemp },
   );
   const original = await page.evaluate(() => window.app.settings());
+  // A command that no system has keeps Claude Code out of the test, as the field of the
+  // chat starts it ahead once it has the focus; the steps of the chat give stand-ins.
+  await page.evaluate(() =>
+    window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+  );
   try {
     await page.evaluate(() => window.app.setSettings({ language: "de" }));
     await page.waitForFunction(
@@ -464,7 +469,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -4643,6 +4648,129 @@ async function steps(page, app) {
     { timeout: 5_000 },
   );
 
+  // A picture of the project goes into the file as an entry of its own, its bytes
+  // under their SHA-256, and comes back as the same picture when the file opens again
+  // (the format 3). The opened project closes again, back to the one before.
+  {
+    const pictured = file.replace(/\.promptline$/, " picture.promptline");
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: chosen,
+      });
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, pictured);
+    await page.evaluate(() => window.app.project("new"));
+    await page.waitForFunction(
+      () => document.querySelector("#title")?.textContent === "Untitled",
+      null,
+      { timeout: 5_000 },
+    );
+    const src = await page.evaluate(async () => {
+      // Noise, which no zip packs smaller, so that its data URL is long enough to
+      // be an entry of its own.
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      const context = canvas.getContext("2d");
+      const noise = context.createImageData(64, 64);
+      let state = 12345;
+      for (let at = 0; at < noise.data.length; at += 1) {
+        state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+        noise.data[at] = at % 4 === 3 ? 255 : state >>> 24;
+      }
+      context.putImageData(noise, 0, 0);
+      const url = canvas.toDataURL("image/png");
+      const shown = await window.app.document();
+      await window.app.edit("Picture", [
+        {
+          type: "add-object",
+          layer: shown.layers[0].id,
+          index: 0,
+          object: {
+            id: "saved-picture",
+            kind: "image",
+            name: "Noise",
+            transform: [1, 0, 0, 1, 10, 10],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 20,
+            src: url,
+          },
+        },
+      ]);
+      return (await window.app.document()).objects["saved-picture"]?.src;
+    });
+    expect(
+      typeof src === "string" && src.length > 4096,
+      `The new tab took no picture long enough to be an entry: ${String(src).length} characters.`,
+    );
+    const pictureName = pictured
+      .split(/[\\/]/)
+      .pop()
+      .replace(".promptline", "");
+    await page.evaluate(() => window.app.project("save"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      pictureName,
+      { timeout: 10_000 },
+    );
+    const entries = unzipSync(new Uint8Array(readFileSync(pictured)));
+    const savedManifest = JSON.parse(
+      new TextDecoder().decode(entries["manifest.json"]),
+    );
+    const bytes = Buffer.from(src.slice(src.indexOf(",") + 1), "base64");
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    expect(
+      savedManifest.version === 3 &&
+        savedManifest.blobs?.[hash] === "image/png" &&
+        Buffer.from(entries[`blobs/${hash}`] ?? []).equals(bytes) &&
+        !new TextDecoder()
+          .decode(entries["document.json"])
+          .includes("data:image/png"),
+      `The saved project keeps its picture as ${JSON.stringify(Object.keys(entries))} with ${JSON.stringify(savedManifest)}.`,
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      name,
+      { timeout: 5_000 },
+    );
+    await page.evaluate(() => window.app.project("open"));
+    const opened = await page.waitForFunction(
+      async (n) =>
+        document.querySelector("#title")?.textContent === n &&
+        (await window.app.document()).objects["saved-picture"]?.src,
+      pictureName,
+      { timeout: 10_000 },
+    );
+    expect(
+      (await opened.jsonValue()) === src,
+      "The picture of the saved project came back changed.",
+    );
+    await page.evaluate(() => window.app.project("close-tab"));
+    await page.waitForFunction(
+      (n) => document.querySelector("#title")?.textContent === n,
+      name,
+      { timeout: 5_000 },
+    );
+    rmSync(pictured, { force: true });
+    await app.evaluate(({ dialog }, chosen) => {
+      dialog.showSaveDialog = async () => ({
+        canceled: false,
+        filePath: chosen,
+      });
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [chosen],
+      });
+    }, file);
+  }
+
   // A project of xTool Studio dropped onto the window opens in a tab of its own,
   // named after its file, with a layer for each process; closing the tab goes back.
   const xsFile = file.replace(/\.promptline$/, ".xs");
@@ -6003,6 +6131,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await depthSteps(page, app);
   await upscaleSteps(page, app);
   await batchSteps(page);
+  await streamSteps(page);
   await answerUndoSteps(page, app);
   await materialTestSteps(page, app);
   await photoSteps(page);
@@ -16567,6 +16696,48 @@ async function model3dSteps(page, app) {
       strokeWidth: 0,
       layer: engrave.id,
     });
+    // A blue picture engraved on the second lid, which the view takes from the document
+    // in the window and from the phone's server by its key, not from the model.
+    const lid2 = partOf(boxes[1].panels[5]);
+    const pictured = await page.evaluate(
+      async ({ layer, x, y, width, height }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 64;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#1030e0";
+        context.fillRect(0, 0, 64, 64);
+        return window.app.edit("A blue picture on the second lid", [
+          {
+            type: "add-object",
+            layer,
+            index: 0,
+            object: {
+              id: "lid-picture",
+              kind: "image",
+              name: "Blue",
+              transform: [1, 0, 0, 1, x, y],
+              style: { fill: null, stroke: null, strokeWidth: 0 },
+              process: null,
+              width,
+              height,
+              src: canvas.toDataURL("image/png"),
+            },
+          },
+        ]);
+      },
+      {
+        layer: engrave.id,
+        x: lid2.x + lid2.width * 0.2,
+        y: lid2.y + lid2.height * 0.2,
+        width: lid2.width * 0.6,
+        height: lid2.height * 0.6,
+      },
+    );
+    expect(
+      !pictured,
+      `The picture on the second lid was refused: ${pictured}.`,
+    );
     await call("place_parts", { parts, thickness: 3 });
     await call("set_joints", { joints });
     const offered = await call("offer_3d_view", { title: "Five boxes" });
@@ -16585,6 +16756,9 @@ async function model3dSteps(page, app) {
     const mirror = [W * 0.75, D - lid.height * 0.25, H];
     const dark = ([r, g, b]) => r + g + b < 200;
     const wood = ([r, , b]) => r > 140 && r > b + 30;
+    // The middle of the picture on the second lid, which lies as the first does.
+    const picture = [W + GAP + lid2.width * 0.5, D - lid2.height * 0.5, H];
+    const blue = ([r, g, b]) => b > r + 60 && b > g + 30;
 
     // The window: the entry of the chat opens the view.
     await page.click('[data-panel="chat"]');
@@ -16660,10 +16834,18 @@ async function model3dSteps(page, app) {
         at.map(([x, y]) => [x / box.width, y / box.height]),
       );
     };
-    const [onMark, onMirror] = await sample(page, sheet, [mark, mirror]);
+    const [onMark, onMirror, onPicture] = await sample(page, sheet, [
+      mark,
+      mirror,
+      picture,
+    ]);
     expect(
       dark(onMark) && wood(onMirror),
       `The engraving shows on top of the first lid, not mirrored: ${onMark} at it, ${onMirror} across.`,
+    );
+    expect(
+      blue(onPicture),
+      `The picture on the second lid shows ${onPicture} in the window.`,
     );
     // A drag turns the model, the wheel zooms, Reset brings the view back.
     const first = await state(page, sheet);
@@ -16848,13 +17030,18 @@ async function model3dSteps(page, app) {
           !scriptBefore && scriptAfter,
           `The phone loaded the 3D code ${scriptBefore ? "before" : "not even after"} it opened.`,
         );
-        const [phoneMark, phoneMirror] = await sample(phone, phoneStage, [
-          mark,
-          mirror,
-        ]);
+        const [phoneMark, phoneMirror, phonePicture] = await sample(
+          phone,
+          phoneStage,
+          [mark, mirror, picture],
+        );
         expect(
           dark(phoneMark) && wood(phoneMirror),
           `On the phone the engraving shows ${phoneMark}, across ${phoneMirror}.`,
+        );
+        expect(
+          blue(phonePicture),
+          `On the phone the picture on the second lid shows ${phonePicture}.`,
         );
         const touches = (moves) =>
           phone.evaluate(
@@ -24434,6 +24621,105 @@ async function longChatSteps(page, app) {
       );
     }
     rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A long answer of Claude Code as it streams, from a stand-in that sends it in 400
+ * pieces: Claude Code starts as the user clicks into the field, before the message, so
+ * that the message needn't wait for its start; the answer grows block by block, each
+ * finished block drawn once and kept as the whole answer draws it, and a frame draws
+ * all the pieces that came since the one before, not each piece on its own.
+ */
+async function streamSteps(page) {
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "The streamed answer goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-stream-"));
+  const restore = await useEchoAgent(page, home, "stream-claude");
+  const field = '.composer textarea[name="prompt"]';
+  try {
+    await page.click('[data-panel="chat"]');
+    await page.evaluate(() => document.activeElement?.blur());
+    // The click into the field starts Claude Code, which the message then finds.
+    await page.focus(field);
+    await page.waitForTimeout(2000);
+    await page.fill(field, "Write a long answer");
+    // Each change of the chat as the page saw it, a frame's drawing being one.
+    await page.evaluate(() => {
+      globalThis.streamChanges = 0;
+      globalThis.streamWatch = new MutationObserver(() => {
+        globalThis.streamChanges += 1;
+      });
+      globalThis.streamWatch.observe(document.querySelector("#messages"), {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    });
+    const sent = Date.now();
+    await page.press(field, "Enter");
+    // Half the answer: the stand-in holds after its first 200 pieces. The blocks of a
+    // row are its children but its buttons.
+    const half = await page
+      .waitForFunction(
+        () => {
+          const live = document.querySelector(
+            "#messages .message.agent[data-live]",
+          );
+          const said = live?.dataset.text ?? "";
+          return (
+            said.split(/\s+/).filter(Boolean).length >= 200 &&
+            [...live.children]
+              .filter((child) => !child.matches("button"))
+              .map((child) => child.outerHTML)
+          );
+        },
+        undefined,
+        { timeout: 20_000 },
+      )
+      .then((handle) => handle.jsonValue());
+    const firstWords = Date.now() - sent;
+    await agentSays(page, "Started ");
+    const end = await page.evaluate(() => {
+      globalThis.streamWatch.disconnect();
+      const rows = document.querySelectorAll("#messages .message.agent");
+      const last = rows[rows.length - 1];
+      return {
+        blocks: [...last.children]
+          .filter((child) => !child.matches("button"))
+          .map((child) => child.outerHTML),
+        started: Number(/Started (\d+)/.exec(last.textContent)?.[1]),
+        changes: globalThis.streamChanges,
+      };
+    });
+    // The blocks finished at half are as the whole answer draws them.
+    const finished = half.slice(0, -1);
+    expect(
+      finished.length >= 3 &&
+        finished.every((block, at) => block === end.blocks[at]),
+      `The answer at half was ${JSON.stringify(half).slice(0, 600)}, whole ${JSON.stringify(end.blocks).slice(0, 600)}.`,
+    );
+    expect(
+      end.started < sent,
+      `Claude Code started ${end.started - sent} ms after the message, not ahead of it.`,
+    );
+    expect(
+      end.changes < 200,
+      `The chat changed ${end.changes} times for 400 pieces, not once a frame.`,
+    );
+    console.log(
+      `A streamed answer of 400 pieces: Claude Code started ${sent - end.started} ms ahead of the message, its first 200 pieces shown after ${firstWords} ms, the chat changed ${end.changes} times.`,
+    );
+  } finally {
+    await page.evaluate(
+      (settings) => window.app.setSettings(settings),
+      restore,
+    );
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
