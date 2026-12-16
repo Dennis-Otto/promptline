@@ -170,6 +170,62 @@ describe("the parts of an assembly guide", () => {
     );
     assert.equal(partsPicture(design, []), null);
   });
+
+  it("draw their objects in the order of the layers, each as often as a layer holds it", () => {
+    const twice = {
+      ...design,
+      layers: [
+        { ...design.layers[0], objects: ["b", "a"] },
+        { ...design.layers[1], objects: ["c", "b"] },
+      ],
+    } as unknown as Document;
+    const drawn = (ids: readonly string[]) =>
+      [
+        ...(partsPicture(twice, ids)?.svg ?? "").matchAll(/<rect id="(\w+)"/g),
+      ].map((match) => match[1]);
+    // b, a on the first layer, then c and b again on the second; d on none.
+    assert.deepEqual(drawn(["c", "a", "b", "d", "a"]), ["b", "a", "c", "b"]);
+    assert.deepEqual(drawn(["a"]), ["a"]);
+  });
+
+  it("take time to their number, not its square", () => {
+    // A design of many parts cut, each part's picture of its own: before, each went
+    // through every object of the design.
+    const many = (count: number) =>
+      ({
+        ...base,
+        layers: [
+          {
+            ...base.layers[0],
+            id: "cut",
+            process: "cut",
+            objects: Array.from({ length: count }, (_, at) => `p${at}`),
+          },
+        ],
+        objects: Object.fromEntries(
+          Array.from({ length: count }, (_, at) => [
+            `p${at}`,
+            rect(`p${at}`, (at % 50) * 6, Math.floor(at / 50) * 6, 5, 5),
+          ]),
+        ),
+      }) as unknown as Document;
+    const best = (work: () => void) =>
+      Math.min(
+        ...[0, 1].map(() => {
+          const started = performance.now();
+          work();
+          return performance.now() - started;
+        }),
+      );
+    const [small, large] = [many(1000), many(8000)];
+    const eighth = best(() => guideParts(small));
+    const all = best(() => guideParts(large));
+    assert.equal(guideParts(large).length, 8000);
+    assert.ok(
+      all < eighth * 16 + 50,
+      `The parts of 8000 objects took ${Math.round(all)} ms, of 1000 ${Math.round(eighth)} ms.`,
+    );
+  });
 });
 
 const PICTURE = "data:image/png;base64,iVBORw0KGgo=";
