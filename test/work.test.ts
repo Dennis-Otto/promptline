@@ -3,6 +3,7 @@ import { describe, it, mock } from "node:test";
 import { Worker } from "node:worker_threads";
 import { deflateSync, strFromU8, unzipSync } from "fflate";
 import { mainFont, mainFontBytes } from "../src/main/font.ts";
+import { gifOf } from "../src/main/solidcraft/views.ts";
 import {
   checkReport,
   designOf,
@@ -193,6 +194,19 @@ describe("the long work of the main process", () => {
         ),
       }),
       [],
+    );
+  });
+
+  it("makes the GIF of the frames of a view, as gifOf", async () => {
+    const frames = [0, 90].map((red) => ({
+      pixels: new Uint8Array([red, 20, 30, 255, 40, 50, 60, 255]),
+      time: 100,
+    }));
+    const gif = gifOf(frames, 2, 1);
+    assert.deepEqual(JOBS.gif({ frames, width: 2, height: 1 }), gif);
+    assert.deepEqual(
+      await inlineWork.run("gif", { frames, width: 2, height: 1 }),
+      gif,
     );
   });
 

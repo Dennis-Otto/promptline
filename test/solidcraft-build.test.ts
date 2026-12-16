@@ -13,6 +13,7 @@ import {
   type ViewAsk,
   viewPoses,
 } from "../src/main/solidcraft/build.ts";
+import { gifOf } from "../src/main/solidcraft/views.ts";
 import type { Assembly } from "../src/shared/document/assembly.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { textOf } from "../src/shared/i18n.ts";
@@ -1141,14 +1142,25 @@ describe("SolidCraft as the app uses it", () => {
         };
       },
     });
+    // The GIFs that the host asked for, made here as the work thread would.
+    const gifs: { frames: number; width: number; height: number }[] = [];
     return {
       fake,
       kept,
-      host: solidcraftHost(fake.link, FOLDER, {
-        write: kept.write,
-        read: kept.readFile,
-        codec: fakeCodec,
-      }),
+      gifs,
+      host: solidcraftHost(
+        fake.link,
+        FOLDER,
+        {
+          write: kept.write,
+          read: kept.readFile,
+          codec: fakeCodec,
+        },
+        async (frames, width, height) => {
+          gifs.push({ frames: frames.length, width, height });
+          return gifOf(frames, width, height);
+        },
+      ),
     };
   }
 
@@ -1161,7 +1173,7 @@ describe("SolidCraft as the app uses it", () => {
   });
 
   it("shows the last build where the design didn't change and SolidCraft still has it open", async () => {
-    const { host: solid, fake } = host();
+    const { host: solid, fake, gifs } = host();
     const document = boxDocument();
     const first = await solid.view(document, project, still);
     assert.ok(first.built);
@@ -1176,6 +1188,9 @@ describe("SolidCraft as the app uses it", () => {
     assert.equal(again.built, null);
     assert.equal(again.view.kind, "animation");
     assert.equal(again.view.frames, 3);
+    // Its GIF made where the host was told, of all its frames: the picture alone needs none.
+    assert.equal(gifs.length, 1);
+    assert.equal(gifs[0]?.frames, 3);
     assert.equal(builds(), 1);
     // The tab of the design comes to the front.
     assert.deepEqual(

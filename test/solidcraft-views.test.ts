@@ -977,7 +977,10 @@ describe("a step of a guide, aimed at its new parts", () => {
     const views: CapturedView[] = [];
     for (const step of steps) {
       views.push(
-        madeView(fakeCodec, await takeView(window.link, step, PARTS, memo)),
+        await madeView(
+          fakeCodec,
+          await takeView(window.link, step, PARTS, memo),
+        ),
       );
     }
     assert.equal(views.length, 3);
