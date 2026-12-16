@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Joint, Placement } from "../src/shared/document/assembly.ts";
+import type {
+  Joint,
+  Placement,
+  Vector,
+} from "../src/shared/document/assembly.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import type { ChosenPart } from "../src/shared/solid/build.ts";
 import {
+  boxesHolding,
   FIT_LENGTH,
   FIT_SHARE,
   FIT_STEP,
@@ -197,6 +202,93 @@ describe("the fit of the assembled parts", () => {
   it("takes the name that the build gives a part", () => {
     const [fit] = partFits([chosen(BASE, BASE_PLACED, "Base 2")], 3);
     assert.equal(fit?.name, "Base 2");
+  });
+});
+
+describe("the parts round a point of the world", () => {
+  /** The boxes that hold a point, each looked at, as the fit looked before. */
+  const eachBox = (
+    boxes: readonly { min: Vector; max: Vector }[],
+    [x, y, z]: Vector,
+  ) =>
+    boxes.flatMap(({ min, max }, at) =>
+      x >= min[0] - 1e-6 &&
+      x <= max[0] + 1e-6 &&
+      y >= min[1] - 1e-6 &&
+      y <= max[1] + 1e-6 &&
+      z >= min[2] - 1e-6 &&
+      z <= max[2] + 1e-6
+        ? [at]
+        : [],
+    );
+
+  it("are those whose boxes hold it, a hair round each, by a grid of the boxes", () => {
+    let seed = 11;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const boxes = Array.from({ length: 300 }, () => {
+      const min: Vector = [random() * 400, random() * 400, random() * 50];
+      return {
+        min,
+        max: [
+          min[0] + random() * 60,
+          min[1] + random() * 3,
+          min[2] + random() * 40,
+        ] as Vector,
+      };
+    });
+    // One round all of them, one at no place, and one along an edge of another.
+    boxes.push({ min: [-10, -10, -10], max: [500, 500, 100] });
+    boxes.push({ min: [Number.NaN, 0, 0], max: [1, 1, 1] });
+    boxes.push({ min: [400, 0, 0], max: [410, 3, 3] });
+    const holding = boxesHolding(boxes);
+    const points: Vector[] = [
+      ...Array.from(
+        { length: 500 },
+        (): Vector => [random() * 450, random() * 450, random() * 90],
+      ),
+      [400 - 5e-7, 1, 1],
+      [410 + 5e-7, 3, 3],
+      [410 + 2e-6, 3, 3],
+      [Number.NaN, 0, 0],
+    ];
+    for (const point of points) {
+      assert.deepEqual(holding(point), eachBox(boxes, point));
+    }
+    assert.deepEqual(boxesHolding([])([0, 0, 0]), []);
+  });
+
+  it("take as long for the parts of an assembly together as each alone, not their square", () => {
+    // 150 walls lying flat in rows, each point of each in the plane of all the others:
+    // before, each point was tested against every other part, 20 times as long.
+    const placed = Array.from({ length: 150 }, (_, at) =>
+      chosen(WALL, {
+        at: [(at % 20) * 60, Math.floor(at / 20) * 60, 3],
+        facing: "up",
+        turn: 0,
+      }),
+    );
+    // The quickest of two runs, as a busy computer slows one now and then.
+    const best = (work: () => void) =>
+      Math.min(
+        ...[0, 1].map(() => {
+          const started = performance.now();
+          work();
+          return performance.now() - started;
+        }),
+      );
+    const alone = best(() => {
+      for (const one of placed) {
+        partFits([one], 3);
+      }
+    });
+    const together = best(() => partFits(placed, 3));
+    assert.ok(
+      together < alone * 4 + 50,
+      `The fit of 150 parts took ${Math.round(together)} ms, each alone ${Math.round(alone)} ms.`,
+    );
   });
 });
 

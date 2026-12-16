@@ -7,7 +7,11 @@
  */
 
 import { formatNumber, type Locale, type Text } from "../../shared/i18n.ts";
-import type { ModelJoint, SolidModel } from "../../shared/solid/model.ts";
+import type {
+  FaceLayer,
+  ModelJoint,
+  SolidModel,
+} from "../../shared/solid/model.ts";
 import { escapeHtml } from "../html.ts";
 
 /** How many pixels a mm of the marks of a face takes at most. */
@@ -78,6 +82,51 @@ export function facePixels(
     Math.max(1, Math.round(width * density)),
     Math.max(1, Math.round(height * density)),
   ];
+}
+
+/** A picture on a face, as the model names it. */
+export type PictureLayer = Extract<FaceLayer, { readonly kind: "picture" }>;
+
+/**
+ * How a picture lies on the picture of a face of `pixels` for `width` by `height` mm:
+ * the matrix from the picture's own mm to the pixels of the face, as the canvas takes
+ * it, and how many pixels its sides take there, which is all the view decodes of it.
+ */
+export function pictureOnFace(
+  layer: PictureLayer,
+  width: number,
+  height: number,
+  pixels: readonly [number, number],
+): {
+  readonly matrix: readonly [number, number, number, number, number, number];
+  readonly pixels: readonly [number, number];
+} {
+  const across = pixels[0] / Math.max(width, 1e-3);
+  const down = pixels[1] / Math.max(height, 1e-3);
+  const [a, b, c, d, e, f] = layer.transform;
+  const matrix = [
+    across * a,
+    down * b,
+    across * c,
+    down * d,
+    across * e,
+    down * f,
+  ] as const;
+  return {
+    matrix,
+    pixels: [
+      Math.max(1, Math.ceil(Math.hypot(matrix[0], matrix[1]) * layer.width)),
+      Math.max(1, Math.ceil(Math.hypot(matrix[2], matrix[3]) * layer.height)),
+    ],
+  };
+}
+
+/** The key of the picture of a face: the same marks at the same size make the same picture. */
+export function faceKey(
+  layers: readonly FaceLayer[],
+  pixels: readonly [number, number],
+): string {
+  return JSON.stringify([pixels, layers]);
 }
 
 /**

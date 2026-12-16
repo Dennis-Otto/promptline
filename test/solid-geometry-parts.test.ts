@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { BackSide } from "../src/shared/document/assembly.ts";
+import { inZone } from "../src/shared/document/bed.ts";
 import type { Document, DrawObject } from "../src/shared/document/model.ts";
 import { apply } from "../src/shared/document/operations.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
@@ -264,6 +265,104 @@ describe("the parts of a design", () => {
     assert.deepEqual(faceObjects(document, frontArea(wing)), ["decal"]);
   });
 
+  it("are worked out once for a document, and only for the plates that an edit changed", () => {
+    // A document that no other came between, as the parts of each plate are kept.
+    const start = apply(PARTS, {
+      type: "update-object",
+      id: "shelf",
+      patch: { transform: moved(331, 10) },
+    }).document;
+    const first = solidParts(start);
+    const again = solidParts(start);
+    assert.notEqual(again, first);
+    assert.deepEqual(again, first);
+    again.pop();
+    assert.equal(solidParts(start).length, first.length);
+    const plates = (all: readonly SolidPart[]): [SolidPart[], SolidPart[]] => [
+      all.filter((part) => part.plate === 0),
+      all.filter((part) => part.plate === 1),
+    ];
+    const [front, back] = plates(first);
+    // The shelf moved on the second plate: the parts of the first are the same.
+    const shelf = apply(start, {
+      type: "update-object",
+      id: "shelf",
+      patch: { transform: moved(332, 10) },
+    }).document;
+    const [front2, back2] = plates(solidParts(shelf));
+    assert.ok(front2.every((part, at) => part === front[at]));
+    assert.notEqual(back2[0], back[0]);
+    assert.equal(back2[0]?.box.x, 332);
+    // A part moved on the first: the same parts, but a new one for the part that moved.
+    const plate = apply(shelf, {
+      type: "update-object",
+      id: "plate",
+      patch: { transform: moved(121, 0) },
+    }).document;
+    const [front3, back3] = plates(solidParts(plate));
+    assert.equal(back3[0], back2[0]);
+    front3.forEach((part, at) => {
+      if (part.id === "plate") {
+        assert.notEqual(part, front2[at]);
+      } else {
+        assert.equal(part, front2[at]);
+      }
+    });
+    assert.deepEqual(
+      front3.map((part) => part.box.x),
+      front2.map((part) => part.box.x + (part.id === "plate" ? 1 : 0)),
+    );
+    // One more cut on the first plate: one more part.
+    const more = apply(plate, {
+      type: "add-object",
+      layer: plate.layers[0]?.id as string,
+      index: 0,
+      object: rect("extra", 200, 100, 5, 5),
+    }).document;
+    assert.equal(solidParts(more).length, first.length + 1);
+  });
+
+  it("take time to the number of parts of a plate, not its square", () => {
+    // Parts in a grid on one plate, each with a slot and a hole: before, each outline
+    // was tested against every other, and 1600 parts took seconds.
+    const gridOf = (count: number) => {
+      const side = Math.ceil(Math.sqrt(count));
+      return {
+        ...design([
+          [
+            layer("cut", "cut"),
+            Array.from({ length: count }, (_, at) =>
+              path(`p${at}`, "M0 0 H8 V8 H5 V6 H3 V8 H0 Z M2 2 H4 V4 H2 Z", {
+                transform: moved((at % side) * 10, Math.floor(at / side) * 10),
+              }),
+            ),
+          ],
+        ]),
+        artboard: { width: 1000, height: 1000 },
+      };
+    };
+    // The quickest of two runs, each of a drawing of its own, as the parts are kept
+    // for a drawing and the outlines for an object.
+    let found = 0;
+    const timeOf = (count: number) =>
+      Math.min(
+        ...[0, 1].map(() => {
+          const drawing = gridOf(count);
+          const started = performance.now();
+          found = solidParts(drawing).length;
+          return performance.now() - started;
+        }),
+      );
+    const quarter = timeOf(400);
+    const all = timeOf(1600);
+    assert.equal(found, 1600);
+    assert.ok(
+      all < quarter * 8 + 50,
+      `The parts took ${Math.round(all)} ms for 1600 parts and ${Math.round(quarter)} ms for 400.`,
+    );
+    assert.ok(all < 10_000, `The parts took ${Math.round(all)} ms.`);
+  });
+
   it("are none for a design without cuts", () => {
     assert.deepEqual(
       solidParts(
@@ -364,6 +463,112 @@ describe("the pieces of loops", () => {
     assert.deepEqual(pieceLoops(reversed), [
       { outline: 0, holes: [] },
       { outline: 2, holes: [1] },
+    ]);
+  });
+
+  /** The pieces as found by testing each loop against each, as they were found before. */
+  function eachAgainstEach(all: readonly (readonly Point[])[]) {
+    const around = all.map((loop, index) =>
+      all.flatMap((other, at) =>
+        at !== index && inZone([other], loop[0] as Point) ? [at] : [],
+      ),
+    );
+    const parent = around.map((list) =>
+      list.reduce(
+        (best, at) =>
+          best < 0 ||
+          (around[at] as number[]).length > (around[best] as number[]).length
+            ? at
+            : best,
+        -1,
+      ),
+    );
+    return all.flatMap((_, index) =>
+      (around[index] as number[]).length % 2 === 0
+        ? [
+            {
+              outline: index,
+              holes: all.flatMap((__, at) =>
+                parent[at] === index ? [at] : [],
+              ),
+            },
+          ]
+        : [],
+    );
+  }
+
+  it("are those of testing each loop against each, in a plate of many parts and holes", () => {
+    // Parts in a grid, each with holes and islands in the holes, a frame round them
+    // all, odd shapes across their edges, and loops that touch where they meet.
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const many: Point[][] = [square(-5, -5, 410)];
+    for (let row = 0; row < 8; row += 1) {
+      for (let column = 0; column < 8; column += 1) {
+        const [x, y] = [column * 50, row * 50];
+        many.push(square(x, y, 40));
+        many.push(square(x + 5, y + 5, 15));
+        many.push(square(x + 8, y + 8, 5));
+        many.push(square(x + 40, y + 10, 10));
+        const corners = 3 + Math.floor(random() * 6);
+        many.push(
+          Array.from({ length: corners }, (_, at): Point => {
+            const turn = (at / corners) * Math.PI * 2;
+            const reach = 5 + random() * 30;
+            return [
+              x + 30 + Math.cos(turn) * reach,
+              y + 30 + Math.sin(turn) * reach,
+            ];
+          }),
+        );
+      }
+    }
+    for (let left = many.length - 1; left > 0; left -= 1) {
+      const other = Math.floor(random() * (left + 1));
+      [many[left], many[other]] = [
+        many[other] as Point[],
+        many[left] as Point[],
+      ];
+    }
+    assert.deepEqual(pieceLoops(many), eachAgainstEach(many));
+    // A frame whose corner lies where no other loop is, round small loops far from it.
+    const corner = [
+      square(0, 0, 1000),
+      ...Array.from({ length: 80 }, (_, at) =>
+        square(900 + (at % 9) * 10, 900 + Math.floor(at / 9) * 10, 5),
+      ),
+    ];
+    assert.deepEqual(pieceLoops(corner), eachAgainstEach(corner));
+    assert.deepEqual(
+      pieceLoops(many.slice(0, 1)),
+      eachAgainstEach(many.slice(0, 1)),
+    );
+  });
+
+  it("put a loop without points or whose first point lies at no place inside none", () => {
+    const nowhere: Point[] = [
+      [Number.NaN, 0],
+      [10, 10],
+      [0, 10],
+    ];
+    const endless: Point[] = [
+      [Number.POSITIVE_INFINITY, 0],
+      [5, 5],
+      [0, 5],
+    ];
+    // As testing each against each: a loop at no place counts as each crossing says.
+    const odd = [square(0, 0, 100), nowhere, endless, square(10, 10, 10)];
+    assert.deepEqual(pieceLoops(odd), eachAgainstEach(odd));
+    assert.deepEqual(pieceLoops([square(0, 0, 100), [], square(10, 10, 10)]), [
+      { outline: 0, holes: [2] },
+      { outline: 1, holes: [] },
+    ]);
+    assert.deepEqual(pieceLoops([[], nowhere]), [
+      { outline: 0, holes: [] },
+      { outline: 1, holes: [] },
     ]);
   });
 });
@@ -557,6 +762,37 @@ describe("the faces of a part", () => {
       ),
       [],
     );
+    // A face without an outline holds nothing.
+    assert.deepEqual(
+      faceObjects(MARKED, {
+        plate: 0,
+        box: { x: 0, y: 0, width: 0, height: 0 },
+        outline: [],
+      }),
+      [],
+    );
+  });
+
+  it("take as many marks as testing each against the outline, by the box round it", () => {
+    // Marks on every side of the base, on its edges and corners, and in its slot.
+    const spots = Array.from({ length: 13 * 13 }, (_, at) =>
+      rect(`spot-${at}`, (at % 13) * 5 - 6, Math.floor(at / 13) * 5 - 6, 2, 2),
+    );
+    const document = design([
+      [layer("cut", "cut"), [path("base", BASE_D)]],
+      [layer("engrave", "engrave-vector"), spots],
+    ]);
+    const base = partsById(document).base as SolidPart;
+    const inside = spots.flatMap((spot) =>
+      inZone(
+        [base.outline],
+        [(spot.transform[4] as number) + 1, (spot.transform[5] as number) + 1],
+      )
+        ? [spot.id]
+        : [],
+    );
+    assert.deepEqual(faceObjects(document, frontArea(base)), inside);
+    assert.ok(inside.length > 50 && inside.length < spots.length);
   });
 });
 
