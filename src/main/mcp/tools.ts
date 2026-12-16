@@ -1447,8 +1447,16 @@ function scanLook(workspace: Workspace): BlankLook | undefined {
  * and y of its top left corner on the canvas in mm, the ids of its objects and how
  * long the laser runs it, in seconds.
  */
-function plateEntry(document: Document, plate: PlateSummary) {
+/**
+ * How many ids of its objects a plate lists among the others: the thousands of L made
+ * list_plates 119 KB, more than an agent takes; list_plates with the plate lists all.
+ */
+export const LISTED_PLATE_OBJECTS = 200;
+
+function plateEntry(document: Document, plate: PlateSummary, all = false) {
   const artboard = plateArtboard(document, plate.at);
+  const objects = plateObjects(document, plate.at);
+  const cut = !all && objects.length > LISTED_PLATE_OBJECTS;
   const back = backOf(document, plate.at) ?? backAt(document, plate.at);
   const blank = back ? blankOf(document, back) : null;
   return {
@@ -1468,7 +1476,13 @@ function plateEntry(document: Document, plate: PlateSummary) {
           ...(blank ? { blank } : {}),
         }
       : {}),
-    objects: plateObjects(document, plate.at),
+    objects: cut ? objects.slice(0, LISTED_PLATE_OBJECTS) : objects,
+    ...(cut
+      ? {
+          objectCount: objects.length,
+          more: `the first ${LISTED_PLATE_OBJECTS} of ${objects.length} objects: list_plates with plate ${plate.at + 1} lists all`,
+        }
+      : {}),
     seconds: Math.round(plate.seconds),
   };
 }
@@ -2691,6 +2705,12 @@ export function isToolImage(result: unknown): result is ToolImage {
 
 /** The most holes of a part whose boxes list_parts gives. */
 const LISTED_HOLES = 24;
+
+/**
+ * How many parts list_parts lists at a time: a drawing of thousands of parts, 1.3 MB of
+ * them at L, was more than an agent takes from a tool; offset lists the next ones.
+ */
+export const LISTED_PARTS = 150;
 
 /** Where a joint stands in a view of show_3d. */
 const jointAt = z.object({
@@ -7312,17 +7332,31 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "list_plates",
     title: "List the plates",
-    description:
-      "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects and how long the laser runs it, in seconds.",
-    input: {},
+    description: `Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects (the first ${LISTED_PLATE_OBJECTS} of a plate of more, with objectCount; with plate, that plate alone with all) and how long the laser runs it, in seconds.`,
+    input: {
+      plate: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "Only this plate, counted from 1, with the ids of all its objects",
+        ),
+    },
     readOnly: true,
-    run: (workspace) => {
+    run: (workspace, { plate }) => {
       const document = workspace.history.document;
+      const plates = plateSummaries(document);
+      if (plate !== undefined && plate > plates.length) {
+        throw new DocumentError(
+          `The drawing has ${plates.length} plate(s), so there is no plate ${plate}.`,
+        );
+      }
       return {
         shown: shownPlate(workspace) + 1,
-        plates: plateSummaries(document).map((plate) =>
-          plateEntry(document, plate),
-        ),
+        plates: plates
+          .filter((each) => plate === undefined || each.at === plate - 1)
+          .map((each) => plateEntry(document, each, plate !== undefined)),
       };
     },
   }),
@@ -8364,7 +8398,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "list_parts",
     title: "List the parts to build in 3D",
-    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon.`,
+    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon. Lists ${LISTED_PARTS} parts at a time: where there are more, total and more say so, and offset lists the next.`,
     input: {
       plate: z
         .number()
@@ -8372,72 +8406,90 @@ export const TOOLS: readonly Tool[] = [
         .min(1)
         .optional()
         .describe("Only the parts of this plate, counted from 1"),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          `How many parts to pass over, for those after the first ${LISTED_PARTS}`,
+        ),
     },
     readOnly: true,
-    run: (workspace, { plate }) => {
+    run: (workspace, { plate, offset = 0 }) => {
       const document = workspace.history.document;
       const thickness = buildThickness(document, libraryOf(workspace));
       const placed = document.assembly?.parts ?? {};
       const left = document.assembly?.left ?? {};
       const round = (value: number) => Math.round(value * 100) / 100;
+      const all = solidParts(document).filter(
+        (part) => plate === undefined || part.plate === plate - 1,
+      );
+      const after = all.length - offset - LISTED_PARTS;
       return {
         thickness,
-        parts: solidParts(document)
-          .filter((part) => plate === undefined || part.plate === plate - 1)
-          .map((part) => {
-            const placement = placed[part.id];
-            const plateName = document.plateNames?.[part.plate];
-            return {
-              id: part.id,
-              name: part.name,
-              plate: part.plate + 1,
-              ...(plateName ? { plateName } : {}),
-              x: round(part.box.x - plateLeft(document, part.plate)),
-              y: round(part.box.y - plateTop(document, part.plate)),
-              width: round(part.box.width),
-              height: round(part.box.height),
-              area: Math.round(part.area),
-              holes: part.holes,
-              // Each hole's box on the plate, and its middle in the world, half
-              // through the material, where a hinge's axis goes through it.
-              holeBoxes: part.holeLines.slice(0, LISTED_HOLES).map((line) => {
-                const xs = line.map((point) => point[0]);
-                const ys = line.map((point) => point[1]);
-                const [left, top] = [Math.min(...xs), Math.min(...ys)];
-                const [width, height] = [
-                  Math.max(...xs) - left,
-                  Math.max(...ys) - top,
-                ];
-                return {
-                  x: round(left - plateLeft(document, part.plate)),
-                  y: round(top - plateTop(document, part.plate)),
-                  width: round(width),
-                  height: round(height),
-                  ...(placement
-                    ? {
-                        middle: worldPoint(
-                          frameOf(placement),
-                          [
-                            left + width / 2 - part.box.x,
-                            top + height / 2 - part.box.y,
-                          ],
-                          (thickness ?? 0) / 2,
-                        ).map(round),
-                      }
-                    : {}),
-                };
-              }),
-              ...(placement
-                ? {
-                    placed: {
-                      ...placement,
-                      box: worldBox(placement, part.box, thickness ?? 0),
-                    },
-                  }
-                : {}),
-              ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
-            };
-          }),
+        ...(all.length > LISTED_PARTS || offset > 0
+          ? { total: all.length, offset }
+          : {}),
+        ...(after > 0
+          ? {
+              more: `${after} more part(s): list_parts with offset ${offset + LISTED_PARTS}, or with a plate`,
+            }
+          : {}),
+        parts: all.slice(offset, offset + LISTED_PARTS).map((part) => {
+          const placement = placed[part.id];
+          const plateName = document.plateNames?.[part.plate];
+          return {
+            id: part.id,
+            name: part.name,
+            plate: part.plate + 1,
+            ...(plateName ? { plateName } : {}),
+            x: round(part.box.x - plateLeft(document, part.plate)),
+            y: round(part.box.y - plateTop(document, part.plate)),
+            width: round(part.box.width),
+            height: round(part.box.height),
+            area: Math.round(part.area),
+            holes: part.holes,
+            // Each hole's box on the plate, and its middle in the world, half
+            // through the material, where a hinge's axis goes through it.
+            holeBoxes: part.holeLines.slice(0, LISTED_HOLES).map((line) => {
+              const xs = line.map((point) => point[0]);
+              const ys = line.map((point) => point[1]);
+              const [left, top] = [Math.min(...xs), Math.min(...ys)];
+              const [width, height] = [
+                Math.max(...xs) - left,
+                Math.max(...ys) - top,
+              ];
+              return {
+                x: round(left - plateLeft(document, part.plate)),
+                y: round(top - plateTop(document, part.plate)),
+                width: round(width),
+                height: round(height),
+                ...(placement
+                  ? {
+                      middle: worldPoint(
+                        frameOf(placement),
+                        [
+                          left + width / 2 - part.box.x,
+                          top + height / 2 - part.box.y,
+                        ],
+                        (thickness ?? 0) / 2,
+                      ).map(round),
+                    }
+                  : {}),
+              };
+            }),
+            ...(placement
+              ? {
+                  placed: {
+                    ...placement,
+                    box: worldBox(placement, part.box, thickness ?? 0),
+                  },
+                }
+              : {}),
+            ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
+          };
+        }),
       };
     },
   }),
