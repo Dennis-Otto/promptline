@@ -68,6 +68,14 @@ describe("the price of a job", () => {
     // rates and quantity, also as another object of the same values.
     assert.equal(priceOf(document, DEFAULT_RATES, 10), price);
     assert.equal(priceOf(document, { ...DEFAULT_RATES }, 10), price);
+    // The settings whole, as the window passes them, ask the same rates.
+    assert.equal(priceOf(document, { ...DEFAULT_SETTINGS }, 10), price);
+    const inked = priceOf(
+      document,
+      { ...DEFAULT_RATES, varnishInkPrice: 99 },
+      10,
+    );
+    assert.notEqual(inked, price);
     const dearer = priceOf(document, { ...DEFAULT_RATES, margin: 50 }, 10);
     assert.notEqual(dearer, price);
     assert.ok((dearer?.total ?? 0) > price.total);

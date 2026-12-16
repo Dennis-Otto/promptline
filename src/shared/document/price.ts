@@ -110,7 +110,15 @@ export function priceOf(
   rates: Rates,
   quantity: number,
 ): Price | null {
-  const asked = JSON.stringify([rates, quantity]);
+  // The rates alone, as the window passes all of its settings for them.
+  const asked = JSON.stringify([
+    rates.hourlyRate,
+    rates.setupCost,
+    rates.materialPrice,
+    rates.margin,
+    inkPrices(rates),
+    quantity,
+  ]);
   const known = prices.get(document);
   if (known?.asked === asked) {
     return known.price;
