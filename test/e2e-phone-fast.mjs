@@ -287,20 +287,29 @@ export async function phoneLargeDrawingSteps(
         },
       ]),
     );
-    await phone.waitForFunction(
-      () =>
-        document.getElementById("phone-large-3")?.getAttribute("data-name") ===
-        "Renamed on the computer",
-      null,
-      { timeout: 10_000 },
-    );
+    const shownOnPhone = await phone
+      .waitForFunction(
+        () =>
+          document
+            .getElementById("phone-large-3")
+            ?.getAttribute("data-name") === "Renamed on the computer",
+        null,
+        { timeout: 10_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
     const changeShown = Date.now() - renamed;
-    const sent = await change;
-    expect(
-      sent?.alone === true && sent.bytes < 4_000,
-      `A change of one object went to the phone as ${JSON.stringify(sent)}.`,
-    );
+    const sent = await Promise.race([
+      change,
+      new Promise((done) => setTimeout(() => done(null), 10_000)),
+    ]);
     await page.evaluate(() => window.app.undo());
+    expect(
+      shownOnPhone && sent?.alone === true && sent.bytes < 4_000,
+      `A change of one object went to the phone as ${JSON.stringify(sent)}, shown: ${shownOnPhone}.`,
+    );
     // Each picture small, as a JPEG where it is opaque and a PNG where it is clear,
     // kept a year, and none without the cookie of a paired phone.
     const pictures = await phone.evaluate(async () => {

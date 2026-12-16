@@ -319,33 +319,39 @@ function drawRows(rows: readonly string[]) {
 
 /**
  * The words that the agent writes, a few more each moment: their row alone drawn
- * anew, once a frame at most, the rest of the chat as it is.
+ * anew, ten times a second at most, the rest of the chat as it is. Each drawing lays
+ * out the chat again, which a phone of a few years ago can't do for every word.
  */
 let writingSoon = false;
+let writingDrawn = 0;
+const WRITING_EVERY = 100;
 function showWriting() {
   if (writingSoon) {
     return;
   }
   writingSoon = true;
-  requestAnimationFrame(() => {
-    writingSoon = false;
-    const at = drawnRows.findIndex((row) => row.startsWith(WRITING_ROW));
-    const row = messages.children[at];
-    if (at < 0 || !row || !writing.trim()) {
-      showChat();
-      return;
-    }
-    const atEnd =
-      messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
-    const html = writingRowHtml(writing);
-    row.outerHTML = html;
-    const rows = [...drawnRows];
-    rows[at] = html;
-    drawnRows = rows;
-    if (atEnd) {
-      messages.scrollTop = messages.scrollHeight;
-    }
-  });
+  const wait = Math.max(0, writingDrawn + WRITING_EVERY - performance.now());
+  window.setTimeout(() => requestAnimationFrame(drawWriting), wait);
+}
+function drawWriting() {
+  writingSoon = false;
+  writingDrawn = performance.now();
+  const at = drawnRows.findIndex((row) => row.startsWith(WRITING_ROW));
+  const row = messages.children[at];
+  if (at < 0 || !row || !writing.trim()) {
+    showChat();
+    return;
+  }
+  const atEnd =
+    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+  const html = writingRowHtml(writing);
+  row.outerHTML = html;
+  const rows = [...drawnRows];
+  rows[at] = html;
+  drawnRows = rows;
+  if (atEnd) {
+    messages.scrollTop = messages.scrollHeight;
+  }
 }
 
 /**
@@ -740,9 +746,11 @@ function showPhotos() {
 }
 
 /**
- * The view that the canvas draws, by its viewBox: while a finger or the wheel moves it,
- * the drawing as drawn moves and zooms by a transform, which costs no drawing of its
- * thousands of paths, until the gesture ends and it draws the view anew.
+ * The view that the canvas draws, by its viewBox: while a finger moves it, the drawing
+ * as drawn moves by a transform, which costs no drawing of its thousands of paths, until
+ * the gesture ends and it draws the view anew. A zoom draws anew at once, as a drawing
+ * scaled up by a transform is drawn again larger all the same; the pictures fit to the
+ * view once the gesture ends.
  */
 let placed: View | null = null;
 /** The wheel that zooms, which draws the view once it rests. */
@@ -763,7 +771,13 @@ function placeCanvas(moving = false) {
     shownBox.height === size.height
   ) {
     drawing.classList.add("moving");
-    drawing.style.transform = movedBy(placed, view);
+    if (view.scale === placed.scale) {
+      drawing.style.transform = movedBy(placed, view);
+    } else {
+      placed = view;
+      drawing.style.transform = "";
+      drawing.setAttribute("viewBox", viewBoxOf(view, size));
+    }
   } else {
     shownBox = size;
     placed = view;

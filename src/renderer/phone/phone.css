@@ -459,12 +459,6 @@ body[data-shown="chat"] .turn-bar .before {
 .messages li {
   margin: 0 0 8px;
 }
-/* The rows out of view are laid out only once they come near it, at the size they had,
-   so that a new message or a few new words cost the same in a chat of thousands. */
-.messages > li {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 48px;
-}
 .message {
   max-width: 85%;
   padding: 8px 12px;
