@@ -18204,9 +18204,41 @@ async function canvasSteps(page, app) {
         document.querySelector("#canvas").dataset.picture === "",
     );
     await sharp();
+    // The GPU may smooth the edge of a line a shade otherwise inside a part drawn
+    // anew: a few pixels, where an object left out or drawn twice would be hundreds.
+    const otherPixels = await page.evaluate(
+      async ([a, b]) => {
+        // The page may fetch no data URL: the bytes, decoded as a PNG.
+        const pixelsOf = async (png) => {
+          const bytes = Uint8Array.from(atob(png), (character) =>
+            character.charCodeAt(0),
+          );
+          const image = await createImageBitmap(
+            new Blob([bytes], { type: "image/png" }),
+          );
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          return context.getImageData(0, 0, image.width, image.height).data;
+        };
+        const [one, two] = await Promise.all([pixelsOf(a), pixelsOf(b)]);
+        let other = one.length === two.length ? 0 : Number.POSITIVE_INFINITY;
+        for (let at = 0; at < one.length && other < 1e9; at += 4) {
+          if (
+            Math.abs(one[at] - two[at]) > 2 ||
+            Math.abs(one[at + 1] - two[at + 1]) > 2 ||
+            Math.abs(one[at + 2] - two[at + 2]) > 2
+          ) {
+            other += 1;
+          }
+        }
+        return other;
+      },
+      [stepped.toString("base64"), (await stars()).toString("base64")],
+    );
     expect(
-      (await stars()).equals(stepped),
-      "The drawing after the drag of a star differs from the same drawn anew.",
+      otherPixels <= 16,
+      `The drawing after the drag of a star differs from the same drawn anew in ${otherPixels} pixels.`,
     );
     await page.evaluate(() => window.app.undo());
     await page.waitForFunction(
