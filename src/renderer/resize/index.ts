@@ -6,12 +6,10 @@
  */
 import { opaque } from "../../shared/document/ppi.ts";
 import type { Pixels } from "../../shared/png.ts";
-import type { LargePixels } from "../canvas/picture-cache.ts";
 import {
   answerResize,
   type Encoded,
   type ResizeMessage,
-  smallSize,
 } from "../resize-runner.ts";
 
 const scope = globalThis as unknown as {
@@ -66,33 +64,29 @@ function pixelsOf(bitmap: ImageBitmap): Pixels {
 }
 
 /**
- * A picture decoded by the browser off the page, whole and as a small copy, which the
- * browser makes smaller in high quality, so that its dots average to their greys.
+ * A picture decoded by the browser off the page at a size, made smaller in high
+ * quality, so that its dots average to their greys: the browser decodes a JPEG made
+ * smaller in fewer steps and memory than whole.
  */
 async function decode(
   bytes: Uint8Array,
   type: string,
-  side: number,
-): Promise<LargePixels> {
-  const whole = await createImageBitmap(
+  width: number,
+  height: number,
+): Promise<Pixels> {
+  const bitmap = await createImageBitmap(
     new Blob([bytes as Uint8Array<ArrayBuffer>], { type }),
-    { premultiplyAlpha: "none" },
-  );
-  try {
-    const size = smallSize(whole.width, whole.height, side);
-    const small = await createImageBitmap(whole, {
-      resizeWidth: size.width,
-      resizeHeight: size.height,
+    {
+      resizeWidth: width,
+      resizeHeight: height,
       resizeQuality: "high",
       premultiplyAlpha: "none",
-    });
-    try {
-      return { whole: pixelsOf(whole), small: pixelsOf(small) };
-    } finally {
-      small.close();
-    }
+    },
+  );
+  try {
+    return pixelsOf(bitmap);
   } finally {
-    whole.close();
+    bitmap.close();
   }
 }
 
@@ -110,12 +104,7 @@ scope.onmessage = (event) => {
         ? [reply.pixels.rgba.buffer as ArrayBuffer]
         : "encoded" in reply
           ? [reply.encoded.bytes.buffer as ArrayBuffer]
-          : "decoded" in reply
-            ? [
-                reply.decoded.whole.rgba.buffer as ArrayBuffer,
-                reply.decoded.small.rgba.buffer as ArrayBuffer,
-              ]
-            : [],
+          : [],
     ),
   );
 };

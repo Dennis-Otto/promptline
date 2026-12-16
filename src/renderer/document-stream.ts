@@ -55,26 +55,34 @@ export function framePace(): Pace {
 export class DocumentStream {
   readonly #whole: () => Promise<DocumentMessage>;
   readonly #show: (document: Document, message: DocumentMessage) => void;
+  readonly #same: ((message: DocumentMessage) => void) | undefined;
   readonly #pace: Pace | undefined;
   readonly #kept = new KeptDocuments();
   #asking = false;
+  /** The document shown last, and its tab. */
+  #shown: { document: Document; tab: number | undefined } | null = null;
   /** The newest document of a run, which shows with the next frame. */
   #waiting: { document: Document; message: DocumentMessage } | null = null;
   /** When the last document showed, and how long that took, in ms. */
-  #shown = { at: Number.NEGATIVE_INFINITY, took: 0 };
+  #showed = { at: Number.NEGATIVE_INFINITY, took: 0 };
 
   /**
    * @param whole asks the main process for the document whole.
    * @param show shows a document as it came, with its message.
+   * @param same takes the message of the very document of the tab shown last, as after
+   * a save, which changes the title but nothing of the drawing: a large drawing isn't
+   * drawn again for it. Without it, show shows that too.
    * @param pace when a document of a run shows; without it, each at once.
    */
   constructor(
     whole: () => Promise<DocumentMessage>,
     show: (document: Document, message: DocumentMessage) => void,
+    same?: (message: DocumentMessage) => void,
     pace?: Pace,
   ) {
     this.#whole = whole;
     this.#show = show;
+    this.#same = same;
     this.#pace = pace;
   }
 
@@ -128,7 +136,8 @@ export class DocumentStream {
     if (
       pace &&
       (this.#waiting ||
-        (pace.now() - this.#shown.at < RUN_GAP && this.#shown.took > SLOW_SHOW))
+        (pace.now() - this.#showed.at < RUN_GAP &&
+          this.#showed.took > SLOW_SHOW))
     ) {
       if (!this.#waiting) {
         pace.frame(() => this.#showWaiting());
@@ -148,12 +157,22 @@ export class DocumentStream {
   }
 
   #showNow(document: Document, message: DocumentMessage): void {
+    const shown = this.#shown;
+    this.#shown = { document, tab: message.tab };
+    if (
+      this.#same &&
+      shown?.document === document &&
+      shown.tab === message.tab
+    ) {
+      this.#same(message);
+      return;
+    }
     const started = this.#pace?.now() ?? 0;
     try {
       this.#show(document, message);
     } finally {
       const at = this.#pace?.now() ?? 0;
-      this.#shown = { at, took: at - started };
+      this.#showed = { at, took: at - started };
     }
   }
 }

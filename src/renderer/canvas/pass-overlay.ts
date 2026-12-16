@@ -42,6 +42,14 @@ function imageOf(kit: Kit, pixels: Pixels): KitImage | null {
   return image;
 }
 
+/**
+ * Forgets the picture drawn last without freeing it, as after CanvasKit was made anew:
+ * it went with the CanvasKit before.
+ */
+export function forgetPassOverlay(): void {
+  made = null;
+}
+
 /** Draws an overlay into the box of its picture, as the view shows it. */
 export function drawPassOverlay(
   kit: Kit,

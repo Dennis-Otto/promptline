@@ -17,7 +17,11 @@ import {
   type Document,
   type DrawObject,
 } from "../src/shared/document/model.ts";
-import { apply, type Operation } from "../src/shared/document/operations.ts";
+import {
+  apply,
+  applyAll,
+  type Operation,
+} from "../src/shared/document/operations.ts";
 import {
   type DocumentMessage,
   documentPatch,
@@ -215,6 +219,91 @@ describe("documentPatch and patched", () => {
   });
 });
 
+describe("documentPatch of steps that each run several operations", () => {
+  it("makes the document after any runs, also where an object comes back as it was", () => {
+    const ids = ["a", "b", "c", "d", "7"] as const;
+    const step = fc.record({
+      kind: fc.constantFrom("add", "remove", "move", "back"),
+      id: fc.constantFrom(...ids),
+      x: fc.integer({ min: -5, max: 5 }),
+      // Whether the run of operations ends after this one.
+      ends: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(
+        fc.array(step, { maxLength: 16 }),
+        fc.boolean(),
+        (steps, early) => {
+          const first = withObjects("a", "b", "c");
+          const layer = first.layers[0]?.id as string;
+          // The patch from a document that a run made before as well as from the first.
+          let before = first;
+          let document = first;
+          const present = new Map(Object.entries(first.objects));
+          const gone = new Map<string, DrawObject>();
+          let run: Operation[] = [];
+          const flush = () => {
+            document = applyAll(document, run).document;
+            run = [];
+            if (early && before === first) {
+              before = document;
+            }
+          };
+          for (const each of steps) {
+            const object = present.get(each.id);
+            const back = gone.get(each.id);
+            if (each.kind === "add" && !object) {
+              const added = rect(each.id, each.x);
+              run.push({ type: "add-object", object: added, layer, index: 0 });
+              present.set(each.id, added);
+            } else if (each.kind === "back" && !object && back) {
+              run.push({ type: "add-object", object: back, layer, index: 0 });
+              present.set(each.id, back);
+            } else if (each.kind === "remove" && object) {
+              run.push({ type: "remove-object", id: each.id });
+              present.delete(each.id);
+              gone.set(each.id, object);
+            } else if (each.kind === "move" && object) {
+              const moved = {
+                ...object,
+                transform: [1, 0, 0, 1, each.x, 1],
+              } as DrawObject;
+              run.push({
+                type: "update-object",
+                id: each.id,
+                patch: { transform: moved.transform },
+              });
+              present.set(each.id, moved);
+            }
+            if (each.ends) {
+              flush();
+            }
+          }
+          flush();
+          const patch = documentPatch(before, document);
+          const made = patched(before, patch);
+          assert.deepEqual(made, document);
+          assert.deepEqual(
+            Object.keys(made.objects),
+            Object.keys(document.objects),
+          );
+          // The same as the patch of a record that no step made, compared whole.
+          const whole = documentPatch(before, {
+            ...document,
+            objects: { ...document.objects },
+          });
+          assert.deepEqual(new Map(patch.objects), new Map(whole.objects));
+          assert.deepEqual(
+            [...patch.removed].sort(),
+            [...whole.removed].sort(),
+          );
+        },
+      ),
+      { numRuns: 400 },
+    );
+  });
+});
+
 describe("KeptDocuments", () => {
   it("keeps the last document of the tabs shown last, and of no tab as one of its own", () => {
     const kept = new KeptDocuments();
@@ -386,6 +475,38 @@ describe("DocumentStream", () => {
     assert.equal(shown[3]?.[1].tab, 1);
   });
 
+  it("tells of the very document shown again without showing it, as after a save", () => {
+    const feed = new DocumentFeed();
+    const window = {};
+    const shown: Document[] = [];
+    const same: DocumentMessage[] = [];
+    const stream = new DocumentStream(
+      async () => {
+        throw new Error("never asked");
+      },
+      (document) => shown.push(document),
+      (message) => same.push(message),
+    );
+    const first = withObjects("a");
+    const second = withObjects("a", "b");
+    stream.take(feed.message(window, first, { tab: 1, revision: 1 }));
+    // Saved: the same document, its title changed.
+    stream.take(feed.message(window, first, { tab: 1, revision: 1 }));
+    assert.deepEqual(shown, [first]);
+    assert.deepEqual(
+      same.map((message) => message.revision),
+      [1],
+    );
+    // Another tab, and back to the first with its document as it was: each shows.
+    stream.take(feed.message(window, second, { tab: 2, revision: 1 }));
+    stream.take(feed.message(window, first, { tab: 1, revision: 1 }));
+    assert.deepEqual(shown, [first, second, first]);
+    // The same document in another tab, as a copy of a tab, shows there.
+    stream.take(feed.message(window, first, { tab: 3, revision: 1 }));
+    assert.deepEqual(shown, [first, second, first, first]);
+    assert.equal(same.length, 1);
+  });
+
   /**
    * A main process that sends each document to a window through the feed, and answers
    * the window's question for the whole document a moment later, as IPC does.
@@ -460,6 +581,7 @@ describe("DocumentStream", () => {
     let time = 0;
     const frames: (() => void)[] = [];
     const shown: Document[] = [];
+    const same: DocumentMessage[] = [];
     const pace: Pace = {
       now: () => time,
       frame: (show) => frames.push(show),
@@ -472,13 +594,14 @@ describe("DocumentStream", () => {
         shown.push(document);
         time += took;
       },
+      (message) => same.push(message),
       pace,
     );
     const wait = (ms: number) => {
       time += ms;
     };
     const frame = () => frames.shift()?.();
-    return { stream, shown, frames, wait, frame };
+    return { stream, shown, same, frames, wait, frame };
   }
 
   it("shows the newest of a run once a frame where each document takes long to show", () => {
@@ -516,6 +639,10 @@ describe("DocumentStream", () => {
     fast.stream.take(feed.message(window, first));
     fast.stream.take(feed.message(window, second));
     assert.deepEqual(fast.shown, [first, second]);
+    // The very document shown last, as after a save, isn't drawn again, also in a run.
+    fast.stream.take(feed.message(window, second));
+    assert.deepEqual(fast.shown, [first, second]);
+    assert.equal(fast.same.length, 1);
     const slow = paced(SLOW_SHOW + 1);
     const other = new DocumentFeed();
     slow.stream.take(other.message(window, first, { tab: 1 }));
@@ -523,6 +650,13 @@ describe("DocumentStream", () => {
     slow.stream.forget(1);
     slow.frame();
     assert.deepEqual(slow.shown, [first]);
+    slow.stream.take(other.message(window, first, { tab: 2 }));
+    slow.frame();
+    assert.deepEqual(slow.shown, [first, first]);
+    slow.stream.take(other.message(window, first, { tab: 2 }));
+    slow.frame();
+    assert.deepEqual(slow.shown, [first, first]);
+    assert.equal(slow.same.length, 1);
   });
 
   it("waits for the next frame of the page, or a while where it draws none", async () => {

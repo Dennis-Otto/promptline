@@ -9,6 +9,7 @@
  * by its place among all the points of the path, part by part. Plain functions around
  * the solver, which loads its WASM once.
  */
+import { objectIndex } from "./lineage.ts";
 import type { Document, DrawObject, Id, Path } from "./model.ts";
 import type { Operation } from "./operations.ts";
 import { type Draft, type Point, parsePath, toPathData } from "./path-data.ts";
@@ -1037,10 +1038,7 @@ export function relinker(
   let solve: Solver | null = null;
   let loading = false;
   return (document) => {
-    const linked = Object.values(document.objects).some((object) =>
-      pathConstraints(object).some((each) => each.on),
-    );
-    if (!linked) {
+    if (pinnedPaths(document.objects).length === 0) {
       return [];
     }
     if (!solve) {
@@ -1061,6 +1059,11 @@ export function relinker(
     return linkOperations(document, solve);
   };
 }
+
+/** The ids of the paths with a point pinned on another object. */
+const pinnedPaths = objectIndex((object) =>
+  pathConstraints(object).some((each) => each.on),
+);
 
 /**
  * The point of another object nearest to a place on the artboard, within a distance
