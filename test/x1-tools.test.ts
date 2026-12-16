@@ -196,7 +196,7 @@ function fakeLaser(
       calls.push(["measureHeights", points]);
       return points.map(([x]) => 49 + x / 100);
     },
-    straightAgain: (taken, height) => {
+    straightAgain: async (taken, height) => {
       calls.push(["straightAgain", taken, height]);
       return taken === PHOTO.taken
         ? { photo: STRAIGHT, zone: ZONE, pieces: [] }

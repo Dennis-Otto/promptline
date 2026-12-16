@@ -242,10 +242,6 @@ const marksStandIn: StandInHost = {
       new Uint8Array(Buffer.from(src.slice(src.indexOf(",") + 1), "base64")),
     ),
 };
-const laser = marksLaser(
-  x1Laser(app.getPath("userData"), () => materials.list()),
-  marksStandIn,
-);
 // electron-updater, which reads many files of its own, loads only once the app looks
 // for an update or gets one, not before the window opens; what the app sets and
 // listens for meanwhile it takes on then. The look at the start waits until the window
@@ -313,6 +309,10 @@ const lateUpdater = (): Updater => {
 const work = new WorkPool(
   () => new Worker(new URL("./work/index.js", import.meta.url)),
 );
+const laser = marksLaser(
+  x1Laser(app.getPath("userData"), () => materials.list(), work),
+  marksStandIn,
+);
 
 startApp(
   {
@@ -369,16 +369,21 @@ startApp(
   ),
   // The token of the C1's pairing, sealed by the system's keychain, else not kept.
   marksCutter(
-    c1Cutter(app.getPath("userData"), codec, {
-      seal: (token) =>
-        safeStorage.isEncryptionAvailable()
-          ? safeStorage.encryptString(token).toString("base64")
-          : null,
-      open: (sealed) =>
-        safeStorage.isEncryptionAvailable()
-          ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
-          : "",
-    }),
+    c1Cutter(
+      app.getPath("userData"),
+      codec,
+      {
+        seal: (token) =>
+          safeStorage.isEncryptionAvailable()
+            ? safeStorage.encryptString(token).toString("base64")
+            : null,
+        open: (sealed) =>
+          safeStorage.isEncryptionAvailable()
+            ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
+            : "",
+      },
+      work,
+    ),
     marksStandIn,
   ),
   problems,

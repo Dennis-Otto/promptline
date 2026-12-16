@@ -10,8 +10,9 @@ import { connect } from "node:tls";
 import { MessageChannelMain, nativeImage, safeStorage } from "electron";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Material } from "../../shared/document/materials.ts";
+import type { Work } from "../work/jobs.ts";
 import type { Udp } from "./discovery.ts";
-import { Laser, type LaserRecord } from "./laser.ts";
+import { Laser, type LaserRecord, workVision } from "./laser.ts";
 import { type Clock, X1Link } from "./link.ts";
 import { LiveVideo } from "./live.ts";
 import { LiveAudience } from "./live-audience.ts";
@@ -247,6 +248,7 @@ function studioFile(serial: string, name: string): string | null {
 export function x1Laser(
   userData: string,
   materials?: () => readonly Material[],
+  work?: Work,
 ): Laser {
   return new Laser({
     link,
@@ -257,6 +259,8 @@ export function x1Laser(
     studioFile,
     now: () => new Date(),
     ...(materials ? { materials } : {}),
+    // The photos made straight and their material found in the thread of the work.
+    ...(work ? { vision: workVision(work) } : {}),
   });
 }
 
