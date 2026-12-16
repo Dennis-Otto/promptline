@@ -74,9 +74,10 @@ describe("a preview of the canvas for the agent", () => {
       await run({ region: { x: 10, y: 20, width: 30, height: 15 } }),
       "The region from 10, 20 mm of 30 × 15 mm at 650 dpi, 25.6 pixels per mm.",
     );
+    // Its pictures at the size that it shows them, not whole, as an export takes them.
     assert.deepEqual(asked[0]?.slice(2), [
       false,
-      { region: { x: 10, y: 20, width: 30, height: 15 } },
+      { region: { x: 10, y: 20, width: 30, height: 15 }, shrunk: true },
     ]);
     // A tiny region no sharper than 100 pixels per mm, in fewer pixels where asked.
     assert.match(
@@ -99,12 +100,12 @@ describe("a preview of the canvas for the agent", () => {
     assert.equal(view.outline, true);
     // As burnt into its material, and over the bed, which this document has no photo of.
     await run({ mode: "as-lasered" });
-    assert.deepEqual(asked[3]?.slice(2), [true, {}]);
+    assert.deepEqual(asked[3]?.slice(2), [true, { shrunk: true }]);
     assert.match(
       await run({ mode: "material" }),
       /, as material without a photo of the bed, which capture_bed takes\.$/,
     );
-    assert.deepEqual(asked[4]?.slice(2), [false, { bed: true }]);
+    assert.deepEqual(asked[4]?.slice(2), [false, { bed: true, shrunk: true }]);
     assert.match(await run({ mode: "drawing" }), /pixels per mm\.$/);
     // Over the photo of the bed, where the document has one.
     space.history.reset({

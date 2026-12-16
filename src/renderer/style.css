@@ -122,6 +122,25 @@ body {
   box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
 }
 
+/* The note that the canvas started again after CanvasKit broke, which goes by itself. */
+.canvas-renewed {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  translate: -50% 0;
+  max-width: 480px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #fff8e0;
+  color: #6b4e00;
+  font:
+    13px / 1.4 system-ui,
+    sans-serif;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+  pointer-events: none;
+}
+
 /* The translucent material of the controls, which blurs the drawing beneath them. */
 .glass {
   background: var(--material);
