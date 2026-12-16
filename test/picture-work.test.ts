@@ -38,6 +38,7 @@ import {
 } from "../src/shared/document/bleed.ts";
 import { engrave } from "../src/shared/document/dither.ts";
 import type { Picture } from "../src/shared/document/model.ts";
+import type { Point } from "../src/shared/document/path-data.ts";
 import {
   lanczosResized,
   sharperUpscale,
@@ -235,7 +236,7 @@ describe("the work on pictures, off the page", () => {
       ),
       null,
     );
-    const loops = [
+    const loops: Point[][] = [
       [
         [30, 40],
         [40, 40],
@@ -261,7 +262,7 @@ describe("the work on pictures, off the page", () => {
       },
     );
     // Nothing of it inside the outline, or nothing to read.
-    const away = [
+    const away: Point[][] = [
       [
         [0, 0],
         [5, 0],

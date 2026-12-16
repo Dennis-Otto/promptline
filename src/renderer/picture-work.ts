@@ -347,8 +347,15 @@ async function upscaleMade(
     : null;
 }
 
-/** The work on a picture done, with the tools given. */
-export async function pictureWorkDone(
+/** The work on a picture done, with the tools given: the result of its kind. */
+export function pictureWorkDone<Job extends PictureJob>(
+  job: Job,
+  tools: PictureTools,
+): Promise<PictureResult<Job["kind"]>> {
+  return workDone(job, tools) as Promise<PictureResult<Job["kind"]>>;
+}
+
+async function workDone(
   job: PictureJob,
   tools: PictureTools,
 ): Promise<PictureResult> {
