@@ -7,6 +7,17 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.5](https://github.com/Dennis-Otto/promptline/compare/v1.34.4...v1.34.5) (2026-12-16)
+
+
+### Performance
+
+* a step of a large drawing reads no picture, layer list or cut order again ([#559](https://github.com/Dennis-Otto/promptline/issues/559)) ([2d45503](https://github.com/Dennis-Otto/promptline/commit/2d455031a13395ec13ededee14cdc650f1516b3b))
+* open the 3D view in seconds, and assemble, fit, unfold and guide large designs fast ([#553](https://github.com/Dennis-Otto/promptline/issues/553)) ([b7f459e](https://github.com/Dennis-Otto/promptline/commit/b7f459e11828b1505598d9e7e9e1ffcce3130c40))
+* Promptline Lite sends only what changed, pictures as large as shown, and the app starts 2 s sooner ([#554](https://github.com/Dennis-Otto/promptline/issues/554)) ([ba36f4f](https://github.com/Dennis-Otto/promptline/commit/ba36f4f810e873556ef4d7c1d5fae4e949914c55))
+* see the photos of the X1 and the scans of the C1 and the O1 beside the window ([#555](https://github.com/Dennis-Otto/promptline/issues/555)) ([f7bbf26](https://github.com/Dennis-Otto/promptline/commit/f7bbf2619b62a00080ca732d2cffc4df69a5739f))
+* turn the 3D view smoothly with thousands of parts, the plain ones drawn in one batch ([#560](https://github.com/Dennis-Otto/promptline/issues/560)) ([220dbd7](https://github.com/Dennis-Otto/promptline/commit/220dbd728f766f1a8248f077e88d43e154451473))
+
 ## [1.34.4](https://github.com/Dennis-Otto/promptline/compare/v1.34.3...v1.34.4) (2026-12-16)
 
 ### Performance
