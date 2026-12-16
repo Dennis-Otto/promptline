@@ -1,0 +1,35 @@
+{
+  "version": 3,
+  "units": "mm",
+  "artboard": {
+    "width": 100,
+    "height": 100
+  },
+  "layers": [
+    {
+      "id": "layer-1",
+      "name": "Layer 1",
+      "visible": true,
+      "locked": false,
+      "process": "engrave-raster",
+      "objects": ["noise"]
+    }
+  ],
+  "objects": {
+    "noise": {
+      "id": "noise",
+      "kind": "image",
+      "name": "Noise",
+      "transform": [1, 0, 0, 1, 10, 10],
+      "style": {
+        "fill": null,
+        "stroke": null,
+        "strokeWidth": 0
+      },
+      "process": null,
+      "width": 40,
+      "height": 40,
+      "src": "promptline-blob:756ab4a2a0bf96485b29cc8b168b8e390508ed59bf19f5e4af8edd277776042b"
+    }
+  }
+}
