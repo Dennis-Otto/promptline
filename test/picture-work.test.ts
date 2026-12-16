@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   clearedPicture,
   clippedPicture,
+  compareRead,
   croppedPicture,
   depthMade,
   engravePicture,
@@ -150,6 +151,28 @@ describe("the work on pictures, off the page", () => {
     assert.equal(
       await pictureWorkDone(job, tools()),
       await engravePictureBy(dither, kit, picture(), raster, 10, 1_000_000),
+    );
+  });
+
+  it("reads the part of a picture that the sheet Compare engraves", async () => {
+    const raster = { mode: "atkinson" } as const;
+    const read = await pictureWorkDone(
+      { kind: "compare", picture: picture(), raster, lines: 10 },
+      tools(),
+    );
+    assert.deepEqual(read, compareRead(kit, picture(), raster, 10));
+    assert.equal(read?.whole, true);
+    assert.equal(
+      await pictureWorkDone(
+        {
+          kind: "compare",
+          picture: picture({ src: UNREADABLE }),
+          raster,
+          lines: 10,
+        },
+        tools(),
+      ),
+      null,
     );
   });
 

@@ -38,8 +38,10 @@ import type {
 import type { Pixels } from "../shared/png.ts";
 import { answer as ditherAnswer } from "./canvas/ditherer.ts";
 import {
+  type CompareRead,
   clearedPicture,
   clippedPicture,
+  compareRead,
   croppedPicture,
   type DepthAsk,
   depthInput,
@@ -74,6 +76,13 @@ export type PictureJob =
       readonly raster: Raster;
       readonly lines: number | undefined;
       readonly most: number;
+    }
+  | {
+      /** The part of it that the sheet Compare engraves, read in its dots. */
+      readonly kind: "compare";
+      readonly picture: Picture;
+      readonly raster: Raster;
+      readonly lines: number | undefined;
     }
   | {
       /** A part of the picture, in its own mm, engraved again where it is engraved. */
@@ -181,6 +190,7 @@ export interface Remade {
 /** What each piece of work gives; null where CanvasKit can't, or nothing comes of it. */
 export interface PictureResults {
   readonly engrave: string | null;
+  readonly compare: CompareRead | null;
   readonly crop: Remade | null;
   readonly background: Remade | null;
   readonly clip: Remade | null;
@@ -345,6 +355,8 @@ export async function pictureWorkDone(
         job.lines,
         job.most,
       );
+    case "compare":
+      return compareRead(kit, picture, job.raster, job.lines);
     case "crop": {
       const cropped = croppedPicture(kit, picture, job.area);
       return cropped

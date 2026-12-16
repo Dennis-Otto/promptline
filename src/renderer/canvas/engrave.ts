@@ -602,6 +602,69 @@ export interface Compared {
   readonly whole: boolean;
 }
 
+/** The pixels of the part of a picture that a comparison engraves, at its lines per mm. */
+export interface CompareRead {
+  readonly lines: number;
+  readonly area: Area;
+  readonly whole: boolean;
+  readonly pixels: Pixels;
+}
+
+/**
+ * The part of a picture that compareArea takes, read in its dots at the lines per mm
+ * of its raster, else the machine's; null where CanvasKit can't read the picture.
+ */
+export function compareRead(
+  kit: Kit,
+  picture: Picture,
+  raster: Raster,
+  machineLines = DOTS_PER_MM,
+): CompareRead | null {
+  const lines = linesOf(raster, { linesPerMm: machineLines });
+  const { dots, ...area } = compareArea(picture.width, picture.height, lines);
+  const rgba = picturePixels(kit, picture, dots, true, area);
+  return rgba
+    ? {
+        lines,
+        area,
+        whole: area.width === picture.width,
+        pixels: { rgba, ...dots },
+      }
+    : null;
+}
+
+/**
+ * The part of a picture that compareRead read, engraved in each mode, one after the
+ * other, by the dithering of the page and in the colours of the material. Each goes to
+ * `shown` as soon as it is ready, so that the sheet shows it at once; where `stopped`
+ * says so, no more follow.
+ */
+export async function compareDithered(
+  dither: Dither,
+  read: CompareRead,
+  raster: Raster,
+  modes: readonly RasterMode[],
+  tint: Tint,
+  shown: (mode: RasterMode, pixels: Pixels) => void,
+  stopped: () => boolean,
+): Promise<Compared> {
+  const { rgba, width, height } = read.pixels;
+  for (const mode of modes) {
+    if (stopped()) {
+      break;
+    }
+    const engraved = await dither(
+      rgba,
+      width,
+      height,
+      { ...raster, mode, linesPerMm: read.lines },
+      tint,
+    );
+    shown(mode, { rgba: engraved, width, height });
+  }
+  return { lines: read.lines, area: read.area, whole: read.whole };
+}
+
 /**
  * The picture engraved in each mode, one after the other, by the dithering of the
  * page and in the colours of the material: the part of it that compareArea takes, at
@@ -620,26 +683,10 @@ export async function compareEngravings(
   machineLines = DOTS_PER_MM,
   stopped: () => boolean = () => false,
 ): Promise<Compared | null> {
-  const lines = linesOf(raster, { linesPerMm: machineLines });
-  const { dots, ...area } = compareArea(picture.width, picture.height, lines);
-  const pixels = picturePixels(kit, picture, dots, true, area);
-  if (!pixels) {
-    return null;
-  }
-  for (const mode of modes) {
-    if (stopped()) {
-      break;
-    }
-    const rgba = await dither(
-      pixels,
-      dots.width,
-      dots.height,
-      { ...raster, mode, linesPerMm: lines },
-      tint,
-    );
-    shown(mode, { rgba, ...dots });
-  }
-  return { lines, area, whole: area.width === picture.width };
+  const read = compareRead(kit, picture, raster, machineLines);
+  return read
+    ? compareDithered(dither, read, raster, modes, tint, shown, stopped)
+    : null;
 }
 
 /**

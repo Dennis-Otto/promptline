@@ -445,7 +445,7 @@ import {
 } from "./canvas/draw.ts";
 import {
   type Compared,
-  compareEngravings,
+  compareDithered,
   DRAW_TRACE_PER_MM,
   pngOf,
   rasterEdit,
@@ -14833,23 +14833,30 @@ async function openCompare(
   if (!compareSheet.open) {
     compareSheet.showModal();
   }
-  const compared = await compareEngravings(
-    dither,
-    kit,
+  // Read off the page, then each method engraved by the worker of the dithering.
+  const read = await pictureJobs({
+    kind: "compare",
     picture,
     raster,
-    modes,
-    tint,
-    (mode, pixels) => {
-      tiles.set(mode, pixels);
-      if (comparing?.run === run) {
-        placeTiles(mode);
-        showCompareStatus();
-      }
-    },
-    machine,
-    () => compareRuns !== run || !(forChat || compareSheet.open),
-  );
+    lines: machine,
+  });
+  const compared =
+    read &&
+    (await compareDithered(
+      dither,
+      read,
+      raster,
+      modes,
+      tint,
+      (mode, pixels) => {
+        tiles.set(mode, pixels);
+        if (comparing?.run === run) {
+          placeTiles(mode);
+          showCompareStatus();
+        }
+      },
+      () => compareRuns !== run || !(forChat || compareSheet.open),
+    ));
   if (!compared) {
     if (comparing?.run === run) {
       const status = compareForm.querySelector(".compare-count");
