@@ -365,6 +365,45 @@ describe("a model made ready to unfold", () => {
     assert.equal(clean.positions.length, 3);
   });
 
+  it("makes each point one with the first within the tolerance, in its cell of the grid or the next", () => {
+    // The grid has cells of twice the tolerance: 0.1 and 1.7 share one, yet lie apart;
+    // 1.9 lies within the tolerance of 1.7 alone, and 2.3, in the next cell, too.
+    const mesh: Mesh = {
+      positions: [
+        [0.1, 0, 0],
+        [1.7, 0, 0],
+        [1.9, 0, 0],
+        [2.3, 0, 0],
+        [0, 3, 0],
+        [0, -3, 0],
+        [-3, 0, 5],
+      ],
+      triangles: [
+        { corners: [0, 4, 6] },
+        { corners: [1, 4, 6] },
+        { corners: [2, 5, 6] },
+        { corners: [3, 5, 4] },
+      ],
+    };
+    const clean = cleanMesh(mesh, 1);
+    assert.deepEqual(clean.positions, [
+      [0.1, 0, 0],
+      [0, 3, 0],
+      [-3, 0, 5],
+      [1.7, 0, 0],
+      [0, -3, 0],
+    ]);
+    assert.deepEqual(
+      clean.triangles.map((triangle) => triangle.corners),
+      [
+        [0, 1, 2],
+        [3, 1, 2],
+        [3, 4, 2],
+        [3, 4, 1],
+      ],
+    );
+  });
+
   it("turns all triangles one way and outward, also a model turned inside out", () => {
     const box = shapeMesh({ kind: "box" });
     const inside: Mesh = {

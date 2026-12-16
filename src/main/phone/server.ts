@@ -22,7 +22,8 @@ import {
 } from "node:http";
 import { createServer as createSecureServer } from "node:https";
 import type { AddressInfo, Server } from "node:net";
-import { gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gzip, gzipSync } from "node:zlib";
 import { type ChatLog, pictureKeyOf } from "../../shared/chat-log.ts";
 import type { Document } from "../../shared/document/model.ts";
 import type { Locale } from "../../shared/i18n.ts";
@@ -623,6 +624,9 @@ export function photoOf(
 }
 
 /** Starts the server, at the first port of PORT_TRIES that is free, and resolves once it listens. */
+/** Data packed with gzip in a thread of Node's pool, which leaves the app's own free. */
+const gzipped = promisify(gzip);
+
 export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
   const every = options.every ?? 400;
   const heartbeat = options.heartbeat ?? HEARTBEAT;
@@ -954,20 +958,23 @@ export async function startPhone(options: PhoneOptions): Promise<RunningPhone> {
           "picture",
           url.searchParams.get("save"),
         );
-      // The design as a 3D model, for the 3D view of the phone: with its pictures it can
-      // be large, so it comes packed where the browser takes it, as they all do.
+      // The design as a 3D model, for the 3D view of the phone: its pictures come by
+      // their keys, but the outlines of thousands of parts are megabytes all the same,
+      // so it comes packed where the browser takes it, as they all do, in a thread of
+      // Node's, not in the app's own, which a second of packing would hold up.
       case "GET /api/model": {
         const data = Buffer.from(JSON.stringify(options.model()));
         const packed = /\bgzip\b/.test(
           String(request.headers["accept-encoding"] ?? ""),
         );
+        const body = packed ? await gzipped(data) : data;
         response
           .writeHead(200, {
             "content-type": "application/json",
             "cache-control": "no-store",
             ...(packed ? { "content-encoding": "gzip" } : {}),
           })
-          .end(packed ? gzipSync(data) : data);
+          .end(body);
         return;
       }
       // An assembly guide of the chat step by step, its pictures and the outlines of its
