@@ -772,16 +772,18 @@ function placeCanvas(moving = false) {
   ) {
     drawing.classList.add("moving");
     if (view.scale === placed.scale) {
+      drawing.classList.add("panning");
       drawing.style.transform = movedBy(placed, view);
     } else {
       placed = view;
+      drawing.classList.remove("panning");
       drawing.style.transform = "";
       drawing.setAttribute("viewBox", viewBoxOf(view, size));
     }
   } else {
     shownBox = size;
     placed = view;
-    drawing.classList.remove("moving");
+    drawing.classList.remove("moving", "panning");
     drawing.style.transform = "";
     drawing.setAttribute("viewBox", viewBoxOf(view, size));
     picturesSoon();

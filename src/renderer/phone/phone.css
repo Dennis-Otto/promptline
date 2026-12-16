@@ -817,6 +817,10 @@ body[data-shown="chat"] .turn-bar .before {
   background: var(--bg);
   stroke: none;
   transform-origin: 0 0;
+}
+/* A layer of its own only while a finger moves it: a layer that keeps one paints far
+   beyond the screen, which costs every zoom and change of a large drawing. */
+.drawing-view.panning {
   will-change: transform;
 }
 #canvas {
