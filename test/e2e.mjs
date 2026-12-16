@@ -21368,6 +21368,65 @@ async function upscaleSteps(page, app) {
         otherSize.height === 128,
       `upscale_picture without the model answered ${JSON.stringify(local)} and made ${otherSize.width} × ${otherSize.height}.`,
     );
+    // Off the page: a photo of 900 × 600 made four times larger by Lanczos, engraved
+    // again, while the window keeps drawing. On the page it stood still for seconds.
+    const big = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 900;
+      canvas.height = 600;
+      const context = canvas.getContext("2d");
+      const shade = context.createLinearGradient(0, 0, 900, 600);
+      shade.addColorStop(0, "#202020");
+      shade.addColorStop(1, "#e0e0e0");
+      context.fillStyle = shade;
+      context.fillRect(0, 0, 900, 600);
+      return canvas.toDataURL("image/jpeg", 0.9);
+    });
+    await put([{ ...placed("coarse-big", "Gross", 70), src: big }], false);
+    await page.evaluate(() => {
+      // The longest that a timer of 5 ms waited: how long the window stood still.
+      globalThis.e2eStill = { worst: 0, last: performance.now() };
+      globalThis.e2eStillTimer = setInterval(() => {
+        const now = performance.now();
+        globalThis.e2eStill.worst = Math.max(
+          globalThis.e2eStill.worst,
+          now - globalThis.e2eStill.last,
+        );
+        globalThis.e2eStill.last = now;
+      }, 5);
+    });
+    const bigStarted = Date.now();
+    const bigMade = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "upscale_picture",
+          arguments: { id: "Gross", factor: 4 },
+        }),
+      ),
+    );
+    const bigTook = Date.now() - bigStarted;
+    const still = await page.evaluate(() => {
+      clearInterval(globalThis.e2eStillTimer);
+      return Math.round(globalThis.e2eStill.worst);
+    });
+    const bigSize = await rgbaAt(
+      page,
+      await page.evaluate(
+        async () => (await window.app.document()).objects["coarse-big"].src,
+      ),
+      [[0.5, 0.5]],
+    );
+    // A shared runner is slower, and its page waits for the main process at times.
+    expect(
+      bigMade.factor === 4 &&
+        bigSize.width === 3600 &&
+        bigSize.height === 2400 &&
+        still < 1_000,
+      `Four times larger, the photo is ${bigSize.width} × ${bigSize.height} (${JSON.stringify(bigMade)}), and the window stood still for ${still} ms.`,
+    );
+    console.log(
+      `A photo of 900 × 600 made four times larger in ${bigTook} ms; the window stood still ${still} ms at most.`,
+    );
     // A photo sharp enough keeps its own pixels, its pixels per inch beside the button
     // that keeps it at 500: smaller then, by Lanczos alone.
     const sharp = await page.evaluate(() => {

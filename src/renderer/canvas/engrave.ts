@@ -346,50 +346,67 @@ function depthUrl(
   return png ? urlOf(png) : null;
 }
 
+/** How a depth map is asked for: by the model, or from the map that the picture model drew. */
+export interface DepthAsk {
+  readonly method: DepthMethod;
+  readonly invert: boolean;
+  readonly drawn?: string | undefined;
+}
+
 /**
- * The depth map of a picture, made as large as the picture's own pixels and engraved
- * as the raster says, off the page by `dither`: estimated by the model from the picture at the model's size, or
- * from the map that the picture model drew where `drawn` gives it, near white unless
- * `invert`; null where CanvasKit can't read or write it, or the model made none.
+ * What a depth map of a picture is made from: the map that the picture model drew,
+ * read in grey as large as the picture but no larger than needed, near white unless
+ * `invert`, where `drawn` gives it; else the pixels of the picture at the size of the
+ * model, on white, for the model to estimate. Null where CanvasKit can't read it.
  */
-export async function depthMade(
-  dither: Dither,
+export function depthInput(
   kit: Kit,
   picture: Picture,
-  ask: {
-    readonly method: DepthMethod;
-    readonly invert: boolean;
-    readonly drawn?: string | undefined;
-  },
-  estimate: EstimateDepth,
-  raster: Raster,
-  machineLines = DOTS_PER_MM,
-): Promise<MadeDepth | null> {
+  ask: DepthAsk,
+): { readonly map: DepthPixels } | { readonly pixels: DepthPixels } | null {
   const own = pictureSize(dataUrlBytes(picture.original ?? picture.src));
   if (!own) {
     return null;
   }
-  let map: DepthPixels | null = null;
   if (ask.drawn) {
     // The picture model's map, as large as the picture but no larger than needed.
     const size = within(own, DEPTH_LONGEST);
     const drawn = picturePixels(kit, cameAs(picture, ask.drawn), size, true);
-    map = drawn && {
-      rgba: depthGreys(
-        greys(drawn, size.width, size.height),
-        size.width,
-        size.height,
-        ask.invert,
-      ),
-      ...size,
-    };
-  } else {
-    const size = depthInputSize(own);
-    const pixels = picturePixels(kit, picture, size, true);
-    map =
-      pixels && (await estimate(pixels, size.width, size.height, ask.invert));
+    return drawn
+      ? {
+          map: {
+            rgba: depthGreys(
+              greys(drawn, size.width, size.height),
+              size.width,
+              size.height,
+              ask.invert,
+            ),
+            ...size,
+          },
+        }
+      : null;
   }
-  const src = map && depthUrl(kit, map, within(own, Number.POSITIVE_INFINITY));
+  const size = depthInputSize(own);
+  const pixels = picturePixels(kit, picture, size, true);
+  return pixels ? { pixels: { rgba: pixels, ...size } } : null;
+}
+
+/**
+ * The depth map of a picture made as large as the picture's own pixels from its map,
+ * and engraved as the raster says by `dither`; null where CanvasKit can't read or
+ * write it.
+ */
+export async function depthOf(
+  dither: Dither,
+  kit: Kit,
+  picture: Picture,
+  map: DepthPixels,
+  ask: DepthAsk,
+  raster: Raster,
+  machineLines = DOTS_PER_MM,
+): Promise<MadeDepth | null> {
+  const own = pictureSize(dataUrlBytes(picture.original ?? picture.src));
+  const src = own && depthUrl(kit, map, within(own, Number.POSITIVE_INFINITY));
   if (!src) {
     return null;
   }
@@ -401,6 +418,37 @@ export async function depthMade(
     machineLines,
   );
   return { src, engraved, method: ask.method, invert: ask.invert };
+}
+
+/**
+ * The depth map of a picture, made as large as the picture's own pixels and engraved
+ * as the raster says, off the page by `dither`: estimated by the model from the picture at the model's size, or
+ * from the map that the picture model drew where `drawn` gives it, near white unless
+ * `invert`; null where CanvasKit can't read or write it, or the model made none.
+ */
+export async function depthMade(
+  dither: Dither,
+  kit: Kit,
+  picture: Picture,
+  ask: DepthAsk,
+  estimate: EstimateDepth,
+  raster: Raster,
+  machineLines = DOTS_PER_MM,
+): Promise<MadeDepth | null> {
+  const input = depthInput(kit, picture, ask);
+  const map =
+    input &&
+    ("map" in input
+      ? input.map
+      : await estimate(
+          input.pixels.rgba,
+          input.pixels.width,
+          input.pixels.height,
+          ask.invert,
+        ));
+  return map
+    ? depthOf(dither, kit, picture, map, ask, raster, machineLines)
+    : null;
 }
 
 /** The most pixels of a read that the next engraving of the same picture takes again: 4 million, 16 MB. */

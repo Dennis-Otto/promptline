@@ -144,7 +144,23 @@ await build({
   minify: true,
   logLevel: "warning",
 });
-// The WebAssembly of ONNX Runtime Web, on one thread with SIMD, which the worker loads.
+// The worker of the work on pictures, off the page: CanvasKit and ONNX Runtime Web of
+// its own, which load their WebAssembly from beside it, as the page and the worker of
+// depth maps do.
+await build({
+  entryPoints: ["src/renderer/pictures/index.ts"],
+  outfile: "dist/renderer/picture-worker.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  external: ["fs", "path", "node:module"],
+  alias: { canvaskit: "canvaskit-wasm" },
+  define: { "import.meta.url": "self.location.href" },
+  minify: true,
+  logLevel: "warning",
+});
+// The WebAssembly of ONNX Runtime Web, on one thread with SIMD, which the workers load.
 copyFileSync(
   "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
   "dist/renderer/ort-wasm-simd-threaded.wasm",
