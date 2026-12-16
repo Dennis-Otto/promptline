@@ -16694,6 +16694,48 @@ async function model3dSteps(page, app) {
       strokeWidth: 0,
       layer: engrave.id,
     });
+    // A blue picture engraved on the second lid, which the view takes from the document
+    // in the window and from the phone's server by its key, not from the model.
+    const lid2 = partOf(boxes[1].panels[5]);
+    const pictured = await page.evaluate(
+      async ({ layer, x, y, width, height }) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 64;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "#1030e0";
+        context.fillRect(0, 0, 64, 64);
+        return window.app.edit("A blue picture on the second lid", [
+          {
+            type: "add-object",
+            layer,
+            index: 0,
+            object: {
+              id: "lid-picture",
+              kind: "image",
+              name: "Blue",
+              transform: [1, 0, 0, 1, x, y],
+              style: { fill: null, stroke: null, strokeWidth: 0 },
+              process: null,
+              width,
+              height,
+              src: canvas.toDataURL("image/png"),
+            },
+          },
+        ]);
+      },
+      {
+        layer: engrave.id,
+        x: lid2.x + lid2.width * 0.2,
+        y: lid2.y + lid2.height * 0.2,
+        width: lid2.width * 0.6,
+        height: lid2.height * 0.6,
+      },
+    );
+    expect(
+      !pictured,
+      `The picture on the second lid was refused: ${pictured}.`,
+    );
     await call("place_parts", { parts, thickness: 3 });
     await call("set_joints", { joints });
     const offered = await call("offer_3d_view", { title: "Five boxes" });
@@ -16712,6 +16754,9 @@ async function model3dSteps(page, app) {
     const mirror = [W * 0.75, D - lid.height * 0.25, H];
     const dark = ([r, g, b]) => r + g + b < 200;
     const wood = ([r, , b]) => r > 140 && r > b + 30;
+    // The middle of the picture on the second lid, which lies as the first does.
+    const picture = [W + GAP + lid2.width * 0.5, D - lid2.height * 0.5, H];
+    const blue = ([r, g, b]) => b > r + 60 && b > g + 30;
 
     // The window: the entry of the chat opens the view.
     await page.click('[data-panel="chat"]');
@@ -16787,10 +16832,18 @@ async function model3dSteps(page, app) {
         at.map(([x, y]) => [x / box.width, y / box.height]),
       );
     };
-    const [onMark, onMirror] = await sample(page, sheet, [mark, mirror]);
+    const [onMark, onMirror, onPicture] = await sample(page, sheet, [
+      mark,
+      mirror,
+      picture,
+    ]);
     expect(
       dark(onMark) && wood(onMirror),
       `The engraving shows on top of the first lid, not mirrored: ${onMark} at it, ${onMirror} across.`,
+    );
+    expect(
+      blue(onPicture),
+      `The picture on the second lid shows ${onPicture} in the window.`,
     );
     // A drag turns the model, the wheel zooms, Reset brings the view back.
     const first = await state(page, sheet);
@@ -16975,13 +17028,18 @@ async function model3dSteps(page, app) {
           !scriptBefore && scriptAfter,
           `The phone loaded the 3D code ${scriptBefore ? "before" : "not even after"} it opened.`,
         );
-        const [phoneMark, phoneMirror] = await sample(phone, phoneStage, [
-          mark,
-          mirror,
-        ]);
+        const [phoneMark, phoneMirror, phonePicture] = await sample(
+          phone,
+          phoneStage,
+          [mark, mirror, picture],
+        );
         expect(
           dark(phoneMark) && wood(phoneMirror),
           `On the phone the engraving shows ${phoneMark}, across ${phoneMirror}.`,
+        );
+        expect(
+          blue(phonePicture),
+          `On the phone the picture on the second lid shows ${phonePicture}.`,
         );
         const touches = (moves) =>
           phone.evaluate(

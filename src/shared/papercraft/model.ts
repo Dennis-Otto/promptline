@@ -145,12 +145,22 @@ export function unfoldModel(request: UnfoldModel): Unfolding {
     tabs: request.tabs,
     numbers: request.numbers,
   };
+  // The net of each way tried, as the best of them needs no laying out again.
+  const nets = new WeakMap<Unfolded, Net>();
+  const netFor = (made: Unfolded): Net => {
+    let net = nets.get(made);
+    if (!net) {
+      net = netOf(solid, made, options);
+      nets.set(made, net);
+    }
+    return net;
+  };
   const unfolded = unfold(solid, {
     room,
     tries: TRIES,
-    worse: (made) => netOf(solid, made, options).crowded,
+    worse: (made) => netFor(made).crowded,
   });
-  const net = netOf(solid, unfolded, options);
+  const net = netFor(unfolded);
   const { min, max } = boundsOf(solid.positions);
   const mm = (value: number) => Math.round(value * 10) / 10;
   return {

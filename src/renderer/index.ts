@@ -5835,6 +5835,11 @@ async function openModelSheet(title: string, flyIn = false) {
       touch: false,
       most: WINDOW_PIXELS,
       assemble: () => void assembleIn3d(),
+      // Each picture on a face from the window's own drawing, not through the model.
+      pictureSource: (layer) => {
+        const picture = current?.objects[layer.id];
+        return picture?.kind === "image" ? picture.src : null;
+      },
     });
     // Parts just assembled come together from apart, as the user watches.
     if (flyIn) {

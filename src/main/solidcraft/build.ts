@@ -59,6 +59,7 @@ import { bodyMesh } from "./mesh.ts";
 import {
   type CapturedView,
   captureView,
+  type GifMaker,
   madeView,
   takeView,
   type ViewCodec,
@@ -855,12 +856,14 @@ interface LastBuild {
  * parts, poses and cameras. A view holds the window only while it takes its pictures:
  * it makes them into its JPEG or GIF while the next one takes its own; and the views of
  * one build share what it doesn't change, such as the camera that fits the model,
- * until the user changes the design in SolidCraft.
+ * until the user changes the design in SolidCraft. The GIF of an animation comes from
+ * `gif`: in the app from the thread of the long work, as it takes seconds.
  */
 export function solidcraftHost(
   link: Pick<Solidcraft, "status" | "call" | "command">,
   folder: string,
   files: Pick<BuildOptions, "write" | "read" | "codec">,
+  gif?: GifMaker,
 ): SolidcraftHost {
   let queue: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -952,7 +955,7 @@ export function solidcraftHost(
           }
         }
       });
-      return { view: madeView(codec, taken), built };
+      return { view: await madeView(codec, taken, gif), built };
     },
     readBack: (document, project) =>
       inTurn(async () => {

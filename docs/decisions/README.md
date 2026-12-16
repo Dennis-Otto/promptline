@@ -67,3 +67,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0510](0510-prints-on-the-o1-are-passes-of-one-picture-each-a-project-of-its-own.md) | Prints on top of each other on the O1 are passes of one picture, each a project of xTool Studio of its own | accepted |
 | [0522](0522-blanks-on-a-scan-are-traced-exactly-along-their-rim.md) | Blanks on a scan are traced exactly along their rim | accepted |
 | [0532](0532-pictures-at-the-size-the-view-shows.md) | The canvas decodes each picture at the size that it shows it | accepted |
+| [0548](0548-the-project-file-keeps-each-picture-as-an-entry-of-its-own.md) | The project file keeps each picture as an entry of its own, and the document keeps its pictures in memory as data URLs | accepted |

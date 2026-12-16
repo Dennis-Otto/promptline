@@ -736,7 +736,7 @@ function rgba(image: ViewImage): Uint8Array {
  * the pixels that stay as they were left clear, so that only what moves takes room.
  */
 export function gifOf(
-  frames: readonly { readonly pixels: Uint8Array; readonly time: number }[],
+  frames: GifFrames,
   width: number,
   height: number,
 ): Uint8Array {
@@ -852,11 +852,36 @@ export async function takeView(
   return { frames, orbit: request.orbit, shots };
 }
 
+/** The frames of a GIF, each of its pixels and how long it shows. */
+export type GifFrames = readonly {
+  readonly pixels: Uint8Array;
+  readonly time: number;
+}[];
+
+/**
+ * Who makes the GIF of a view: in the app the thread of the long work, as the GIF of a
+ * long animation takes seconds; here, as in the tests, gifOf itself.
+ */
+export type GifMaker = (
+  frames: GifFrames,
+  width: number,
+  height: number,
+) => Promise<Uint8Array>;
+
+/** The GIF made here, by gifOf. */
+const gifHere: GifMaker = async (frames, width, height) =>
+  gifOf(frames, width, height);
+
 /**
  * A view as the chat shows it, made of the pictures of the window that it took: the
- * model cut out of them, as a JPEG of one frame, or a GIF of all.
+ * model cut out of them, as a JPEG of one frame, or a GIF of all. Between the frames,
+ * each some 25 ms, the main process answers the window; the GIF comes from `gif`.
  */
-export function madeView(codec: ViewCodec, taken: TakenView): CapturedView {
+export async function madeView(
+  codec: ViewCodec,
+  taken: TakenView,
+  gif: GifMaker = gifHere,
+): Promise<CapturedView> {
   const { frames, shots } = taken;
   const box = modelBox(codec, shots);
   const still = new Uint8Array(
@@ -867,13 +892,19 @@ export function madeView(codec: ViewCodec, taken: TakenView): CapturedView {
   }
   const longest = taken.orbit ? ORBIT_PIXELS : ANIMATION_PIXELS;
   const size = fittedSize(box.width, box.height, longest);
-  const moving = shots.frames.map((frame, at) => ({
-    pixels: rgba(cut(codec.createFromBuffer(Buffer.from(frame)), box, longest)),
-    time: (frames[at] as ViewFrame).time,
-  }));
+  const moving: { pixels: Uint8Array; time: number }[] = [];
+  for (const [at, frame] of shots.frames.entries()) {
+    await new Promise((resolve) => setImmediate(resolve));
+    moving.push({
+      pixels: rgba(
+        cut(codec.createFromBuffer(Buffer.from(frame)), box, longest),
+      ),
+      time: (frames[at] as ViewFrame).time,
+    });
+  }
   return {
     kind: "animation",
-    bytes: gifOf(moving, size.width, size.height),
+    bytes: await gif(moving, size.width, size.height),
     still,
     frames: frames.length,
   };
