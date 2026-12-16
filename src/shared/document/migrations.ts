@@ -95,6 +95,9 @@ export function platesInRows(raw: RawDocument): RawDocument {
  */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = {
   1: platesInRows,
+  // The format 3 changed the file, not the document: its pictures are entries of
+  // their own, which unpackProjectFile puts back before the document comes here.
+  2: (raw) => raw,
 };
 
 /**

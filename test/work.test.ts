@@ -1,26 +1,34 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 import { Worker } from "node:worker_threads";
-import { unzipSync } from "fflate";
+import { deflateSync, strFromU8, unzipSync } from "fflate";
 import { mainFont, mainFontBytes } from "../src/main/font.ts";
 import {
   checkReport,
+  designOf,
   inlineWork,
   JOBS,
   packTabs,
 } from "../src/main/work/jobs.ts";
 import {
   answer,
+  SIDE_BY_SIDE,
+  SIDE_IDLE,
+  SIDE_THREADS,
   THREAD_FAILURES,
   transferOf,
   type WorkerLike,
+  WorkPool,
   type WorkReply,
   type WorkRequest,
   WorkThread,
 } from "../src/main/work/thread.ts";
+import { digestOf } from "../src/main/written-files.ts";
+import { zipFiles } from "../src/main/zip-pack.ts";
 import { type ChatLog, EMPTY_CHAT } from "../src/shared/chat-log.ts";
 import { checkDocument } from "../src/shared/document/check.ts";
 import { packProject, unpackProjectFile } from "../src/shared/document/file.ts";
+import { DEFAULT_MODULES } from "../src/shared/document/materials.ts";
 import {
   type Document,
   DocumentError,
@@ -31,6 +39,7 @@ import { personalRequest } from "../src/shared/document/personalize.ts";
 import { DEFAULT_RATES, priceOf } from "../src/shared/document/price.ts";
 import { startDocument } from "../src/shared/document/start.ts";
 import { textOutline } from "../src/shared/document/text.ts";
+import { documentXs } from "../src/shared/document/xs.ts";
 
 const CHAT: ChatLog = {
   session: "s-1",
@@ -198,6 +207,119 @@ describe("the long work of the main process", () => {
     assert.equal(price?.quantity, 2);
   });
 
+  it("previews and measures the prints of a picture whose PNG it can't read as nothing, and a scan it can't read as grey", () => {
+    const broken = { png: new Uint8Array([1, 2, 3]) };
+    const ask = {
+      pixels: broken,
+      scan: null,
+      box: null,
+      picture: { transform: [1, 0, 0, 1, 0, 0], width: 10, height: 10 },
+      size: { width: 10, height: 10 },
+      prints: [],
+      mirror: false,
+      white: true,
+    } as const;
+    assert.equal(JOBS.passPreview(ask), null);
+    // Nor are the shares of its masks measured.
+    assert.deepEqual(
+      JOBS.passShares({
+        pixels: broken,
+        size: ask.size,
+        masks: [{ start: "all" }],
+      }),
+      [null],
+    );
+    const grey = JOBS.passPreview({
+      ...ask,
+      pixels: { width: 2, height: 1, rgba: new Uint8Array(8).fill(255) },
+      scan: broken,
+      box: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    assert.equal(grey?.onScan, false);
+    assert.deepEqual([grey?.width, grey?.height], [2, 1]);
+  });
+
+  it("makes the files of a project of xTool Studio and the digest of its design, which the main process zips", async () => {
+    const document = drawing();
+    const made = JOBS.xs({
+      document,
+      name: "Box",
+      now: 1000,
+      modules: DEFAULT_MODULES,
+    });
+    // The design is the digest that Promptline notes beside each file it sent.
+    assert.equal(
+      made.design,
+      digestOf(new TextEncoder().encode(JSON.stringify(document))),
+    );
+    const inks = {
+      passes: new Map([
+        ["photo", { ink: "white" as const, mask: { start: "all" as const } }],
+      ]),
+      depths: new Map(),
+    };
+    assert.equal(
+      designOf(document, inks),
+      digestOf(
+        new TextEncoder().encode(
+          `${JSON.stringify(document)}${JSON.stringify([["photo", { ink: "white", mask: { start: "all" } }]])}`,
+        ),
+      ),
+    );
+    // The files are those of documentXs, but for the ids, which are new each time.
+    let next = 0;
+    const plain = documentXs(document, "Box", 1000, () => {
+      next += 1;
+      return `id-${next}`;
+    });
+    const files = unzipSync(await zipFiles(made.files, Date.now()));
+    const same = (bytes: Uint8Array, ids: string[]) =>
+      ids.reduce(
+        (text: string, id, at) => text.replaceAll(id, `<${at}>`),
+        strFromU8(bytes),
+      );
+    const project = (zipped: Record<string, Uint8Array>) =>
+      JSON.parse(strFromU8(zipped["project.json"] as Uint8Array));
+    const ids = (zipped: Record<string, Uint8Array>): string[] => {
+      const read = project(zipped);
+      return [read.activeCanvasId, read.projectId, read.projectTraceID];
+    };
+    assert.deepEqual(
+      same(files["project.json"] as Uint8Array, ids(files)),
+      same(
+        unzipSync(plain.bytes)["project.json"] as Uint8Array,
+        ids(unzipSync(plain.bytes)),
+      ),
+    );
+    assert.equal(
+      Object.keys(files).length,
+      Object.keys(unzipSync(plain.bytes)).length,
+    );
+    assert.deepEqual(made.skipped, plain.skipped);
+    // The bytes of the files move to the main process rather than being copied.
+    const reply = answer({
+      id: 9,
+      job: "xs",
+      input: { document, name: "Box", now: 1, modules: DEFAULT_MODULES },
+    });
+    const output = (reply as { output: { files: Record<string, Uint8Array> } })
+      .output;
+    assert.deepEqual(
+      new Set(transferOf(reply)),
+      new Set(Object.values(output.files).map((file) => file.buffer)),
+    );
+    // A view into a buffer shared with others stays copied.
+    const shared = new Uint8Array(8);
+    assert.deepEqual(
+      transferOf({
+        id: 10,
+        output: { files: { a: shared.subarray(0, 4), b: "text" } },
+      }),
+      [],
+    );
+    assert.deepEqual(transferOf({ id: 11, output: null }), []);
+  });
+
   it("says what becomes of the names of a series, in the fonts that come with it", () => {
     const start = drawing();
     const layer = start.layers[0] as Document["layers"][number];
@@ -252,6 +374,19 @@ describe("the long work of the main process", () => {
     assert.equal(failed.error.name, "DocumentError");
     assert.deepEqual(transferOf(failed), []);
     assert.deepEqual(transferOf({ id: 6, output: { findings: [] } }), []);
+    // The pixels of a picture move too, where they have a buffer of their own.
+    const rgba = new Uint8Array(8);
+    assert.deepEqual(
+      transferOf({ id: 7, output: { width: 2, height: 1, rgba } }),
+      [rgba.buffer],
+    );
+    assert.deepEqual(
+      transferOf({
+        id: 8,
+        output: { width: 1, height: 1, rgba: rgba.subarray(0, 4) },
+      }),
+      [],
+    );
   });
 
   it("runs the jobs in a thread that starts at the first, and gives back what it answers", async () => {
@@ -386,6 +521,90 @@ describe("a job that says how far it is", () => {
       assert.deepEqual(stages, ["rough", "fitted"]);
     } finally {
       await work.close();
+    }
+  });
+});
+
+describe("a pool of threads", () => {
+  it("runs a job side by side on the least busy thread after the first, the others on the first in turn", async () => {
+    assert.ok(SIDE_THREADS >= 1 && SIDE_THREADS <= 4);
+    assert.deepEqual([...SIDE_BY_SIDE], ["deflate"]);
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const threads: FakeThread[] = [];
+      const pool = new WorkPool(() => {
+        const thread = new FakeThread();
+        threads.push(thread);
+        return thread;
+      }, 2);
+      const bytes = new TextEncoder().encode("a picture ".repeat(50));
+      const one = pool.run("deflate", bytes);
+      const two = pool.run("deflate", bytes);
+      // The first side thread is busy with one, so the second takes the next; the
+      // first thread, for the jobs in turn, starts at its own first job.
+      assert.equal(threads.length, 2);
+      const checked = pool.run("check", { document: drawing(), machines: [] });
+      assert.equal(threads.length, 3);
+      const [first, second, inTurn] = threads as [
+        FakeThread,
+        FakeThread,
+        FakeThread,
+      ];
+      assert.deepEqual(
+        threads.map((thread) => thread.posted.map((request) => request.job)),
+        [["deflate"], ["deflate"], ["check"]],
+      );
+      second.reply(0);
+      assert.deepEqual(await two, deflateSync(bytes));
+      // The second is free again and takes the third.
+      const three = pool.run("deflate", bytes);
+      assert.equal(second.posted.length, 2);
+      first.reply(0);
+      second.reply(1);
+      inTurn.reply(0);
+      assert.deepEqual(await one, deflateSync(bytes));
+      assert.deepEqual(await three, deflateSync(bytes));
+      assert.deepEqual(await checked, checkReport(drawing(), []));
+      // A side thread that waited long enough for its next job ends; the next starts it again.
+      mock.timers.tick(SIDE_IDLE - 1);
+      assert.equal(first.terminated, 0);
+      const four = pool.run("deflate", bytes);
+      mock.timers.tick(SIDE_IDLE);
+      assert.deepEqual(
+        threads.map((thread) => thread.terminated),
+        [0, 1, 0],
+      );
+      first.reply(1);
+      await four;
+      mock.timers.tick(SIDE_IDLE);
+      assert.equal(first.terminated, 1);
+      assert.equal(inTurn.terminated, 0);
+      const five = pool.run("deflate", bytes);
+      assert.equal(threads.length, 4);
+      // Closed, it does what its threads left itself.
+      await pool.close();
+      assert.deepEqual(await five, deflateSync(bytes));
+      assert.equal(inTurn.terminated, 1);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("deflates in threads of node:worker_threads as deflateSync does, with one at least", async () => {
+    const pool = new WorkPool(
+      () => new Worker(new URL("../src/main/work/index.ts", import.meta.url)),
+      0,
+    );
+    try {
+      const bytes = new TextEncoder().encode("a picture ".repeat(5000));
+      const [one, two] = await Promise.all([
+        pool.run("deflate", bytes),
+        pool.run("deflate", bytes),
+      ]);
+      assert.deepEqual(one, deflateSync(bytes));
+      assert.deepEqual(two, deflateSync(bytes));
+    } finally {
+      await pool.close();
     }
   });
 });
