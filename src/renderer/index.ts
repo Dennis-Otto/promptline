@@ -115,6 +115,7 @@ import {
   stickerGap,
 } from "../shared/document/bleed.ts";
 import { breakApartEdit, breakable } from "../shared/document/break.ts";
+import { MISSED_BASE } from "../shared/document/carried.ts";
 import {
   type Finding,
   leanDocument,
@@ -539,6 +540,7 @@ import {
   workingText,
 } from "./chat-models.ts";
 import { ChatRows } from "./chat-rows.ts";
+import { type Grown, grownStep } from "./chat-stream.ts";
 import {
   type CheckListState,
   checkListHtml,
@@ -573,7 +575,7 @@ import {
   tabMenu,
   tabsHtml,
 } from "./doc-tabs.ts";
-import { DocumentStream } from "./document-stream.ts";
+import { DocumentStream, framePace } from "./document-stream.ts";
 import { failureMessage, showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
@@ -775,7 +777,6 @@ import {
   historyForKey,
   jobTime,
   layerRows,
-  markdownHtml,
   mount,
   nestLookText,
   offeredReplies,
@@ -3626,6 +3627,8 @@ const documents = new DocumentStream(
     shownRevision = message.revision;
     void showHistory();
   },
+  // The steps of a run, such as of run_tools, show once a frame where each takes long.
+  framePace(),
 );
 window.app.onDocumentChanged((message) => documents.take(message));
 
@@ -6079,6 +6082,23 @@ mediaSheet.addEventListener("cancel", (event) => {
   }
 });
 
+// The agent starts for the next message as the user starts to write it: Claude Code
+// takes seconds to start and to list the tools, which the message then needn't wait
+// for. The main process starts it only where none that fits waits, and no turn runs;
+// typing asks again now and then, as after the stop button, where the field kept focus.
+const WARM_AGAIN = 5_000;
+let warmed = Number.NEGATIVE_INFINITY;
+function warmChat(): void {
+  warmed = performance.now();
+  window.app.warmChat(filesOf(pending).length > 0);
+}
+input.addEventListener("focus", warmChat);
+input.addEventListener("input", () => {
+  if (performance.now() - warmed >= WARM_AGAIN) {
+    warmChat();
+  }
+});
+
 // Enter sends, Shift+Enter starts a new line; Enter that finishes a composed character
 // of an input method only finishes it.
 input.addEventListener("keydown", (event) => {
@@ -7282,6 +7302,43 @@ function keepPinned() {
  * grows at the end of the chat, or a new one.
  */
 function showDelta(kind: "thinking" | "text", words: string) {
+  // The pieces of a frame go together, as an answer streams in hundreds of them.
+  const last = undrawnWords.at(-1);
+  if (last?.kind === kind) {
+    last.words += words;
+  } else {
+    undrawnWords.push({ kind, words });
+  }
+  if (wordsFrame === 0) {
+    wordsFrame = requestAnimationFrame(drawWords);
+    // A hidden window draws no frames: its words come all the same.
+    wordsTimer = setTimeout(drawWords, WORDS_LATEST);
+  }
+}
+/** The longest that words wait for a frame of the window, in ms. */
+const WORDS_LATEST = 100;
+/** The words of the agent that came since the chat drew them, in their order. */
+let undrawnWords: { kind: "thinking" | "text"; words: string }[] = [];
+let wordsFrame = 0;
+let wordsTimer: ReturnType<typeof setTimeout> | undefined;
+/** What each growing thought or message shows already, so that only its newest block is drawn again. */
+const grownWords = new WeakMap<Element, Grown>();
+/** Draws the words that came since the last frame, before anything else of the agent shows. */
+function drawWords() {
+  cancelAnimationFrame(wordsFrame);
+  clearTimeout(wordsTimer);
+  wordsFrame = 0;
+  const pieces = undrawnWords;
+  undrawnWords = [];
+  for (const { kind, words } of pieces) {
+    growWords(kind, words);
+  }
+  if (pieces.length > 0) {
+    keepPinned();
+  }
+}
+/** Words onto the thought or the message that grows at the end of the chat, or a new one. */
+function growWords(kind: "thinking" | "text", words: string) {
   const last = messages.lastElementChild as HTMLElement | null;
   const growing =
     last?.dataset.live &&
@@ -7297,10 +7354,20 @@ function showDelta(kind: "thinking" | "text", words: string) {
   }
   // Only the words change, so that a thought that the user closed stays closed.
   growing.dataset.text = said;
-  (growing.querySelector(".thought-text") ?? growing).innerHTML = markdownHtml(
-    kind === "text" ? shownWords(said) : said,
-  );
-  keepPinned();
+  const place = growing.querySelector(".thought-text") ?? growing;
+  const source = kind === "text" ? shownWords(said) : said;
+  const step = grownStep(grownWords.get(place), source);
+  if (step.whole) {
+    place.innerHTML = step.finished;
+  } else {
+    while (place.children.length > step.kept) {
+      place.lastElementChild?.remove();
+    }
+    place.insertAdjacentHTML("beforeend", step.finished);
+  }
+  const blocks = place.children.length;
+  place.insertAdjacentHTML("beforeend", step.tail);
+  grownWords.set(place, { source, cut: step.cut, blocks });
 }
 /** A whole thought: in place of the one that grew, closed, or a new one where none did. */
 function showThought(thought: string) {
@@ -7330,6 +7397,10 @@ function showEntry(entry: ChatEntry | ChatEvent) {
     row.remove();
   }
   offerReplies(entry);
+  // The words that came before anything else show first, in their place.
+  if (entry.type !== "delta") {
+    drawWords();
+  }
   if (entry.type === "user") {
     show(userMessageHtml(entry.prompt, entry.chips, text, entry.steered));
     return;
@@ -7437,6 +7508,8 @@ function showPendingChat() {
     return;
   }
   pendingChat = null;
+  // Words not drawn yet were of the chat shown before, as its growing row was.
+  undrawnWords = [];
   // The newest block first, the older ones as the chat is read further up.
   chatRows = new ChatRows(log.entries);
   undrawn = null;
@@ -13692,7 +13765,15 @@ function layeredStep(asked: Document, id: string, options: LayeredOptions) {
 
 // The geometry that the chat asks for: the page computes the step on the document
 // that the main process sends, as only the page has CanvasKit.
-window.app.onGeometry(({ id, request, document: asked }) => {
+// The document of a request comes as a patch on the last one that the page got, else
+// whole; where the page hasn't the one patched, it says so and gets it whole.
+window.app.onGeometry((carried) => {
+  const { id, request } = carried;
+  const asked = documents.carried(carried);
+  if (!asked) {
+    window.app.answerGeometry(id, MISSED_BASE);
+    return;
+  }
   void answerOf(asked, request, () => window.app.geometryProgress(id)).then(
     (answer) => window.app.answerGeometry(id, answer),
   );
@@ -13964,8 +14045,16 @@ async function answerOf(
 
 // The picture of the artboard that the export asks for, drawn by CanvasKit: its
 // pictures whole for an export, and at the size that it shows them, decoded off the
-// page first, for a preview of the chat.
-window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
+// page first, for a preview of the chat. Its document comes as a patch on the last one
+// that the page got, else whole; where the page hasn't the one patched, it says so and
+// gets it whole.
+window.app.onPicture((carried) => {
+  const { id, dpi, look, view } = carried;
+  const asked = documents.carried(carried);
+  if (!asked) {
+    window.app.answerPicture(id, MISSED_BASE);
+    return;
+  }
   void rasterizeReady(
     kit,
     asked,

@@ -118,6 +118,42 @@ describe("a preview of the canvas for the agent", () => {
     assert.match(await run({ zoom: true }), /^The artboard of 210 × 297 mm/);
   });
 
+  it("goes as a smaller JPEG where one is, but as lasered or as outlines", async () => {
+    assert.ok(preview);
+    const JPEG = new Uint8Array([0xff, 0xd8]);
+    const compacted: Uint8Array[] = [];
+    let smaller = true;
+    const space: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "Test agent",
+      changed: () => {},
+      picture: async () => PNG,
+      compact: (png) => {
+        compacted.push(png);
+        return smaller ? { image: JPEG, type: "image/jpeg" } : null;
+      },
+    };
+    const drawn = await preview.run(space, {} as never);
+    assert.ok(isToolImage(drawn));
+    assert.equal(drawn.image, JPEG);
+    assert.equal(drawn.type, "image/jpeg");
+    assert.deepEqual(compacted, [PNG]);
+    const lasered = await preview.run(space, { mode: "as-lasered" } as never);
+    assert.ok(isToolImage(lasered));
+    assert.equal(lasered.image, PNG);
+    assert.equal(lasered.type, undefined);
+    assert.equal(compacted.length, 1);
+    const outlined = await preview.run(space, { mode: "outline" } as never);
+    assert.ok(isToolImage(outlined));
+    assert.equal(outlined.type, undefined);
+    assert.equal(compacted.length, 1);
+    smaller = false;
+    const kept = await preview.run(space, { mode: "material" } as never);
+    assert.ok(isToolImage(kept));
+    assert.equal(kept.image, PNG);
+    assert.equal(kept.type, undefined);
+  });
+
   it("measures the box of what a document draws, with a margin", () => {
     assert.equal(contentBox(createDocument()), null);
     const box = contentBox(welcomeDocument()) as {
