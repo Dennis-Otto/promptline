@@ -248,21 +248,28 @@ const laser = marksLaser(
 );
 // electron-updater, which reads many files of its own, loads only once the app looks
 // for an update or gets one, not before the window opens; what the app sets and
-// listens for meanwhile it takes on then.
+// listens for meanwhile it takes on then. The look at the start waits until the window
+// has loaded: loading it holds the main process most of a second, which the first
+// requests of the window would wait for.
+const UPDATER_AFTER = 8000;
 const lateUpdater = (): Updater => {
   const set: Partial<Pick<Updater, "autoDownload" | "autoInstallOnAppQuit">> =
     {};
   const heard: [string, (...args: never[]) => void][] = [];
   let loaded: Promise<Updater> | null = null;
   const real = () => {
-    loaded ??= import("electron-updater").then(({ default: updater }) => {
-      const found = updater.autoUpdater as unknown as Updater;
-      Object.assign(found, set);
-      for (const [event, listener] of heard) {
-        found.on(event, listener);
-      }
-      return found;
-    });
+    loaded ??= new Promise((settled) =>
+      setTimeout(settled, Math.max(0, UPDATER_AFTER - performance.now())),
+    )
+      .then(() => import("electron-updater"))
+      .then(({ default: updater }) => {
+        const found = updater.autoUpdater as unknown as Updater;
+        Object.assign(found, set);
+        for (const [event, listener] of heard) {
+          found.on(event, listener);
+        }
+        return found;
+      });
     return loaded;
   };
   return {

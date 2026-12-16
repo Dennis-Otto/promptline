@@ -31,7 +31,7 @@ The window of the app showed 3 to 4 seconds after the start on a busy computer, 
 ### The main process
 
 1. **The files of tsc**, as before.
-2. **One bundle by esbuild**, with Electron, electron-updater, planegcs and pdf.js outside it, as they find files of their own; electron-updater loaded only once the app looks for an update.
+2. **One bundle by esbuild**, with Electron, electron-updater, planegcs and pdf.js outside it, as they find files of their own; electron-updater loaded only once the app looks for an update, and for the look at the start not before 8 seconds after it, when the window has loaded: its load holds the main process most of a second.
 3. **Node's compile cache** for the bundle: measured slower in Electron (750 ms against 520 ms for the import).
 
 ## Decision
