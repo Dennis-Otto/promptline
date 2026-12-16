@@ -65,6 +65,18 @@ describe("the search of the chat", () => {
     ]);
   });
 
+  it("folds the text of a long chat at once, a budget", () => {
+    // 2 MB of German and English: about 2 ms at once, 200 ms letter by letter.
+    const long = "Die Rätselbox hat 12 Teile. Make the LID 5 mm wider. ".repeat(
+      40_000,
+    );
+    const started = performance.now();
+    const folded = foldCase(long);
+    const took = performance.now() - started;
+    assert.equal(folded.length, long.length);
+    assert.ok(took < 60, `Folding 2 MB took ${Math.round(took)} ms.`);
+  });
+
   it("folds Σ as each letter alone, whatever its place", () => {
     assert.equal(foldCase("ΟΔΟΣ"), "οδοσ");
     assert.equal(foldCase("A Box"), "a box");
