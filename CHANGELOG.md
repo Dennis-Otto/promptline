@@ -7,6 +7,15 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.34.4](https://github.com/Dennis-Otto/promptline/compare/v1.34.3...v1.34.4) (2026-12-16)
+
+
+### Performance
+
+* keep each picture of a project file as an entry of its own ([#548](https://github.com/Dennis-Otto/promptline/issues/548)) ([cd135c6](https://github.com/Dennis-Otto/promptline/commit/cd135c6bc27299a9afa57c8c97cafd4b09d0310e))
+* make the files for xTool Studio and the masks of print passes beside the window ([#547](https://github.com/Dennis-Otto/promptline/issues/547)) ([86174aa](https://github.com/Dennis-Otto/promptline/commit/86174aab752df6a95869eeb4124b955dcfd83833))
+* the chat answers sooner, streams smoothly, and the agent's steps keep up with a large drawing ([#549](https://github.com/Dennis-Otto/promptline/issues/549)) ([10a9467](https://github.com/Dennis-Otto/promptline/commit/10a94675157f33e9c975e76a080d407a17cae33a))
+
 ## [1.34.3](https://github.com/Dennis-Otto/promptline/compare/v1.34.2...v1.34.3) (2026-12-15)
 
 ### Bug fixes
