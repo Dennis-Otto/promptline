@@ -1863,7 +1863,7 @@ export function startApp(
       // The view of the window, which the agent reads and sets as the user's clicks do.
       view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
-      compare: pageCompare(ipcMain, pageWindow),
+      compare: pageCompare(ipcMain, pageWindow, GEOMETRY_TIMEOUT, carry),
       attachment: attached.read,
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),

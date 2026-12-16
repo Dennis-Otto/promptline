@@ -15008,7 +15008,13 @@ compareForm.addEventListener("click", (event) => {
 });
 
 // The chat's compare_engraving: the same sheet, and small previews of the methods.
-window.app.onCompare(({ id, request, document: asked }) => {
+window.app.onCompare((carried) => {
+  const { id, request } = carried;
+  const asked = documents.carried(carried);
+  if (!asked) {
+    window.app.answerCompare(id, MISSED_BASE);
+    return;
+  }
   void compareAnswer(asked, request).then((answer) =>
     window.app.answerCompare(id, answer),
   );

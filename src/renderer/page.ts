@@ -43,6 +43,7 @@ import type { Box } from "../shared/camera/samples.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
+import type { CarriedDocument } from "../shared/document/carried.ts";
 import type {
   CompareAnswer,
   CompareRequest,
@@ -533,11 +534,12 @@ export interface AppApi {
   answerWebp(id: number, answer: Uint8Array | string): void;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
-    listener: (asked: {
-      readonly id: number;
-      readonly request: CompareRequest;
-      readonly document: Document;
-    }) => void,
+    listener: (
+      asked: CarriedDocument & {
+        readonly id: number;
+        readonly request: CompareRequest;
+      },
+    ) => void,
   ): void;
   /** Answers with the previews of the methods, or with why the page couldn't compare them. */
   answerCompare(id: number, answer: CompareAnswer | string): void;
