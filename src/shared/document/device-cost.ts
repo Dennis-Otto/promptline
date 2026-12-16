@@ -269,6 +269,44 @@ export function bySteps(document: Document): boolean {
   );
 }
 
+/**
+ * The cost of each step reckoned last, by the key of the step, with what of the drawing
+ * it depends on. The inspector shows the price of each new drawing, and each step's job
+ * of a large drawing on several devices took about 150 ms to make anew, though a step
+ * of the drawing changes the objects of few steps.
+ */
+const keptCosts = new Map<
+  string,
+  { readonly of: readonly unknown[]; readonly cost: StepCost }
+>();
+
+/**
+ * What the cost of a step depends on: every field of the drawing but its objects, the
+ * step and those of its plate, its objects, the helpers, which a job of its plate
+ * holds, the rates and the offsets.
+ */
+function costInputs(
+  document: Document,
+  step: DeviceStep,
+  steps: readonly DeviceStep[],
+  helpers: readonly DrawObject[],
+  rates: readonly unknown[],
+): unknown[] {
+  const { objects: _objects, ...fields } = document;
+  const { ids, ...about } = step;
+  const plate = steps
+    .filter((each) => each.plate === step.plate)
+    .map((each) => [each.key, each.at, each.device, each.after]);
+  return [
+    ...Object.entries(fields).flat(),
+    JSON.stringify([about, plate, rates]),
+    ids.length,
+    ...ids,
+    ...ids.map((id) => document.objects[id]),
+    ...helpers,
+  ];
+}
+
 /** The time and the cost of each step of the drawing, in their order. */
 export function stepCosts(
   document: Document,
@@ -276,7 +314,31 @@ export function stepCosts(
   prices: InkPrices,
   offsets: Offsets = {},
 ): StepCost[] {
-  return projectSteps(document).map((step) =>
-    stepCost(document, step, hourlyRate, prices, offsets),
+  const steps = projectSteps(document);
+  const helpers = Object.values(document.objects).filter(
+    (object) =>
+      object.helper === true ||
+      object.variant === "B" ||
+      object.variant === "C",
   );
+  const rates = [hourlyRate, prices, offsets];
+  const costs = steps.map((step) => {
+    const of = costInputs(document, step, steps, helpers, rates);
+    const kept = keptCosts.get(step.key);
+    const cost =
+      kept &&
+      kept.of.length === of.length &&
+      kept.of.every((input, at) => input === of[at])
+        ? kept.cost
+        : stepCost(document, step, hourlyRate, prices, offsets);
+    keptCosts.set(step.key, { of, cost });
+    return { ...cost, step };
+  });
+  // The steps that are gone are forgotten.
+  for (const key of keptCosts.keys()) {
+    if (!steps.some((step) => step.key === key)) {
+      keptCosts.delete(key);
+    }
+  }
+  return costs;
 }
