@@ -198,6 +198,82 @@ export function slotsOf(
   return slot;
 }
 
+/** A box in the world, in mm. */
+type WorldBox = { readonly min: Vector; readonly max: Vector };
+
+/** The most cells of the grid of boxesHolding that one box takes; a larger one is tested for every point. */
+const WIDE_CELLS = 64;
+
+/**
+ * The boxes that hold a point of the world, by their places in the list, in order, from
+ * a grid of them: a point in the material of a part lies in its box, so that the few
+ * boxes round a point are all that need a closer look, not every part of a large
+ * assembly. A hair round each box, far more than the rounding of the points of the
+ * world, keeps a point on its side.
+ */
+export function boxesHolding(
+  boxes: readonly WorldBox[],
+): (point: Vector) => number[] {
+  const hair = 1e-6;
+  const sideOf = (box: WorldBox) =>
+    Math.max(
+      box.max[0] - box.min[0],
+      box.max[1] - box.min[1],
+      box.max[2] - box.min[2],
+    );
+  // Cells as large as the longest side of the middle box.
+  const sides = boxes
+    .map(sideOf)
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b);
+  const cell = Math.max(1, sides[Math.floor(sides.length / 2)] ?? 1);
+  const cellOf = (value: number) => Math.floor(value / cell);
+  const cells = new Map<string, number[]>();
+  const wide: number[] = [];
+  boxes.forEach(({ min, max }, at) => {
+    const [i0, j0, k0] = [min[0], min[1], min[2]].map((value) =>
+      cellOf(value - hair),
+    ) as [number, number, number];
+    const [i1, j1, k1] = [max[0], max[1], max[2]].map((value) =>
+      cellOf(value + hair),
+    ) as [number, number, number];
+    // A box at no place, or over many cells, is tested for every point.
+    if (!((i1 - i0 + 1) * (j1 - j0 + 1) * (k1 - k0 + 1) <= WIDE_CELLS)) {
+      wide.push(at);
+      return;
+    }
+    for (let i = i0; i <= i1; i += 1) {
+      for (let j = j0; j <= j1; j += 1) {
+        for (let k = k0; k <= k1; k += 1) {
+          const key = `${i},${j},${k}`;
+          const list = cells.get(key);
+          if (list) {
+            list.push(at);
+          } else {
+            cells.set(key, [at]);
+          }
+        }
+      }
+    }
+  });
+  return ([x, y, z]) => {
+    const near = cells.get(`${cellOf(x)},${cellOf(y)},${cellOf(z)}`) ?? [];
+    return [...near, ...wide]
+      .filter((at) => {
+        const { min, max } = boxes[at] as WorldBox;
+        return (
+          x >= min[0] - hair &&
+          x <= max[0] + hair &&
+          y >= min[1] - hair &&
+          y <= max[1] + hair &&
+          z >= min[2] - hair &&
+          z <= max[2] + hair
+        );
+      })
+      .sort((a, b) => a - b);
+  };
+}
+
 /** How the placed parts fit: each with its slots, the empty ones, the fingers inside others. */
 export function partFits(
   placed: readonly ChosenPart[],
@@ -207,20 +283,26 @@ export function partFits(
   const boxes = placed.map((each) =>
     worldBox(each.placement, each.part.box, thickness),
   );
+  const holding = boxesHolding(boxes);
   return placed.map((chosen, index) => {
     const frame = frames[index] as Frame;
     const box = boxes[index] as { min: Vector; max: Vector };
-    const others = placed.flatMap((other, at) =>
-      at === index ? [] : [{ other, frame: frames[at] as Frame }],
-    );
+    // Whether another part's material holds a point: of those whose box holds it.
     const filled = (point: Point) => {
       const world = worldPoint(
         frame,
         [point[0] - chosen.part.box.x, point[1] - chosen.part.box.y],
         thickness / 2,
       );
-      return others.some((each) =>
-        within(each.other, each.frame, thickness, world),
+      return holding(world).some(
+        (at) =>
+          at !== index &&
+          within(
+            placed[at] as ChosenPart,
+            frames[at] as Frame,
+            thickness,
+            world,
+          ),
       );
     };
     let slots = 0;

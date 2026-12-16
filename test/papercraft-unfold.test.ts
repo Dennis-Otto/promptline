@@ -261,6 +261,52 @@ describe("the geometry of the flat net", () => {
     assert.ok(fits(long, 12, 12));
     assert.ok(!fits(long, 5, 5));
   });
+
+  it("fits points as fitScale finds it, at once where they are too large or too long", () => {
+    let seed = 5;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (let at = 0; at < 400; at += 1) {
+      const corners = 3 + Math.floor(random() * 8);
+      const [width, height] = [5 + random() * 30, 5 + random() * 30];
+      const points = Array.from({ length: corners }, (): Point => {
+        const turn = random() * Math.PI * 2;
+        const reach = random() * 25;
+        return [Math.cos(turn) * reach * 1.6, Math.sin(turn) * reach * 0.4];
+      });
+      assert.equal(
+        fits(points, width, height),
+        fitScale(points, width, height).scale >= 1,
+        JSON.stringify({ points, width, height }),
+      );
+    }
+    // Larger than the sheet, and longer than its diagonal though thin.
+    assert.ok(
+      !fits(
+        [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+          [0, 10],
+        ],
+        11,
+        9,
+      ),
+    );
+    assert.ok(
+      !fits(
+        [
+          [0, 0],
+          [30, 30],
+          [30, 30.1],
+        ],
+        20,
+        20,
+      ),
+    );
+  });
 });
 
 describe("the hull and the plates of the 3D view", () => {
@@ -447,20 +493,27 @@ describe("a model unfolded", () => {
     );
   });
 
-  it("scores the ways by what the caller counts worse, and tries once at least", () => {
+  it("scores the ways by what the caller counts worse, each once, where they have as many pieces, and tries once at least", () => {
     const solid = shapeSolid({ kind: "icosphere", detail: 1 });
-    let asked = 0;
-    const unfolded = unfold(solid, {
-      tries: 0,
-      worse: (each) => {
-        asked += 1;
-        return each.seams.length;
-      },
-    });
-    assert.equal(asked, 1);
+    const asked: Unfolded[] = [];
+    const worse = (each: Unfolded) => {
+      asked.push(each);
+      return each.seams.length;
+    };
+    // One way alone: nothing to weigh it against.
+    const unfolded = unfold(solid, { tries: 0, worse });
+    assert.equal(asked.length, 0);
     assert.equal(unfolded.pieces.length, 1);
-    const all = unfold(solid, { tries: 40 });
+    // Ways of one piece each: each asked once, and the best by it kept.
+    const all = unfold(solid, { tries: 40, worse });
     assert.equal(all.pieces.length, 1);
+    assert.ok(asked.length > 1);
+    assert.equal(new Set(asked).size, asked.length);
+    assert.ok(asked.includes(all));
+    assert.equal(
+      all.seams.length,
+      Math.min(...asked.map((each) => each.seams.length)),
+    );
   });
 
   it("leaves the open edges of an open model uncut and unglued", () => {

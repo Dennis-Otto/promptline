@@ -23,6 +23,59 @@ export interface DocumentPatch {
    * without those removed and with those added at the end.
    */
   readonly order?: readonly Id[];
+  /**
+   * The fields of objects of the patch that hold the very same long text as the object
+   * before, as the data URL of a picture that a step moved: the patch holds them
+   * empty, and the window takes them from the object it has.
+   */
+  readonly same?: readonly (readonly [Id, readonly string[]])[];
+}
+
+/** The fewest characters of a text that a patch sends no second time. */
+export const SAME_LEAST = 4096;
+
+/**
+ * An object for a patch, its long texts that the object before holds already empty,
+ * which the list of the same takes: a move of a picture of 500 PPI sent its megabytes
+ * again, and a move of all pictures of a large drawing 67 MB.
+ */
+function sent(
+  id: Id,
+  object: DrawObject,
+  was: DrawObject,
+  same: [Id, string[]][],
+): DrawObject {
+  const own = object as unknown as Record<string, unknown>;
+  const before = was as unknown as Record<string, unknown>;
+  let fields: string[] | null = null;
+  for (const key of Object.keys(own)) {
+    const value = own[key];
+    if (
+      typeof value === "string" &&
+      value.length >= SAME_LEAST &&
+      before[key] === value
+    ) {
+      fields ??= [];
+      fields.push(key);
+    }
+  }
+  if (!fields) {
+    return object;
+  }
+  const lean: Record<string, unknown> = { ...own };
+  for (const field of fields) {
+    lean[field] = "";
+  }
+  same.push([id, fields]);
+  return lean as unknown as DrawObject;
+}
+
+/** A patch with the list of the same where it has any. */
+function withSame(
+  patch: DocumentPatch,
+  same: readonly (readonly [Id, readonly string[]])[],
+): DocumentPatch {
+  return same.length > 0 ? { ...patch, same } : patch;
 }
 
 /**
@@ -49,6 +102,7 @@ export function documentPatch(
   // Where steps made the record from the one before, only the ids they changed, which
   // keep the order: the time of a step of one object among ten thousand is that of one.
   const changed = changedSince(old, after.objects);
+  const same: [Id, string[]][] = [];
   if (changed) {
     const objects: [Id, DrawObject][] = [];
     const removed: Id[] = [];
@@ -58,11 +112,13 @@ export function documentPatch(
         if (Object.hasOwn(old, id)) {
           removed.push(id);
         }
-      } else if (!Object.hasOwn(old, id) || old[id] !== object) {
+      } else if (!Object.hasOwn(old, id)) {
         objects.push([id, object]);
+      } else if (old[id] !== object) {
+        objects.push([id, sent(id, object, old[id] as DrawObject, same)]);
       }
     }
-    return { keys, fields, objects, removed };
+    return withSame({ keys, fields, objects, removed }, same);
   }
   // Else loops of their own over the records, without the lists that entries and
   // filters make: each object is compared once.
@@ -70,8 +126,10 @@ export function documentPatch(
   const objects: [Id, DrawObject][] = [];
   for (const id of order) {
     const object = after.objects[id] as DrawObject;
-    if (!Object.hasOwn(old, id) || old[id] !== object) {
+    if (!Object.hasOwn(old, id)) {
       objects.push([id, object]);
+    } else if (old[id] !== object) {
+      objects.push([id, sent(id, object, old[id] as DrawObject, same)]);
     }
   }
   // The order that the window makes of its own, which most steps keep: those that
@@ -87,9 +145,12 @@ export function documentPatch(
       kept = false;
     }
   }
-  return kept
-    ? { keys, fields, objects, removed }
-    : { keys, fields, objects, removed, order };
+  return withSame(
+    kept
+      ? { keys, fields, objects, removed }
+      : { keys, fields, objects, removed, order },
+    same,
+  );
 }
 
 /**
@@ -107,6 +168,15 @@ export function patched(before: Document, patch: DocumentPatch): Document {
     return before;
   }
   const changed = new Map(patch.objects);
+  // The long texts that the patch left empty, from the objects before.
+  for (const [id, fields] of patch.same ?? []) {
+    const whole = { ...changed.get(id) } as Record<string, unknown>;
+    const own = before.objects[id] as unknown as Record<string, unknown>;
+    for (const field of fields) {
+      whole[field] = own[field];
+    }
+    changed.set(id, whole as unknown as DrawObject);
+  }
   let objects = before.objects;
   if (patch.order) {
     objects = Object.fromEntries(

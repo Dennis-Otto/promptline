@@ -54,6 +54,22 @@ function outlinesOfIds(document: Document, ids: readonly Id[]): Outlines {
  * its outline yet.
  */
 export function outlineBox(object: DrawObject): Bounds | null {
+  if (outlineBoxes.has(object)) {
+    return outlineBoxes.get(object) as Bounds | null;
+  }
+  const box = outlineBoxAnew(object);
+  outlineBoxes.set(object, box);
+  return box;
+}
+
+/**
+ * The box of each object as outlineBox found it, which never changes for the same
+ * object: the box around the parts of a drawing, for its price at every step, took a
+ * third of a second for 10,000 objects, most of it for those turned.
+ */
+const outlineBoxes = new WeakMap<DrawObject, Bounds | null>();
+
+function outlineBoxAnew(object: DrawObject): Bounds | null {
   const [a, b, c, d, e, f] = object.transform;
   if (object.kind === "ellipse") {
     const across = Math.hypot(a * object.radiusX, c * object.radiusY);

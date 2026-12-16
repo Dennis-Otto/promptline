@@ -495,7 +495,7 @@ describe("startApp", () => {
         throw new Error("unused");
       },
       measureHeights: async () => [49.3],
-      straightAgain: () => null,
+      straightAgain: async () => null,
       captureMeasured: async () => {
         throw new Error("unused");
       },
@@ -4134,7 +4134,7 @@ describe("the chat of the app", () => {
       },
       alignCamera: unused,
       measureHeights: async () => [],
-      straightAgain: () => null,
+      straightAgain: async () => null,
       captureMeasured: unused,
       captureMosaic: unused,
       cancelMosaic: () => {},
@@ -7041,7 +7041,7 @@ describe("alignment marks in the app", () => {
         },
         alignCamera: unused,
         measureHeights: async () => [],
-        straightAgain: () => null,
+        straightAgain: async () => null,
         captureMeasured: unused,
         captureMosaic: unused,
         cancelMosaic: () => {},
@@ -7124,7 +7124,7 @@ describe("alignment marks in the app", () => {
           throw new Error("unused");
         },
         measureHeights: async () => [],
-        straightAgain: () => null,
+        straightAgain: async () => null,
         captureMeasured: async () => {
           throw new Error("unused");
         },

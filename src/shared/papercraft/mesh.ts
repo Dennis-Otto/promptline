@@ -146,16 +146,22 @@ export function scaled(mesh: Mesh, factor: number): Mesh {
  */
 export function cleanMesh(mesh: Mesh, tolerance: number): Mesh {
   const cell = tolerance * 2;
-  const cells = new Map<string, number[]>();
+  // The points of each cell of the grid, by its column, row and layer: numbers, not the
+  // text of 27 keys for each point, which took seconds for a model of 20,000 triangles.
+  const cells = new Map<number, Map<number, Map<number, number[]>>>();
   const positions: Vec3[] = [];
   const index = mesh.positions.map((point) => {
-    const key = point.map((value) => Math.floor(value / cell));
+    const [x, y, z] = point.map((value) => Math.floor(value / cell)) as [
+      number,
+      number,
+      number,
+    ];
     for (let dx = -1; dx <= 1; dx += 1) {
-      for (let dy = -1; dy <= 1; dy += 1) {
-        for (let dz = -1; dz <= 1; dz += 1) {
-          const near = cells.get(
-            `${(key[0] as number) + dx},${(key[1] as number) + dy},${(key[2] as number) + dz}`,
-          );
+      const column = cells.get(x + dx);
+      for (let dy = -1; dy <= 1 && column; dy += 1) {
+        const row = column.get(y + dy);
+        for (let dz = -1; dz <= 1 && row; dz += 1) {
+          const near = row.get(z + dz);
           const found = near?.find(
             (at) => length(minus(positions[at] as Vec3, point)) <= tolerance,
           );
@@ -167,8 +173,22 @@ export function cleanMesh(mesh: Mesh, tolerance: number): Mesh {
     }
     const at = positions.length;
     positions.push(point);
-    const own = key.join(",");
-    cells.set(own, [...(cells.get(own) ?? []), at]);
+    let column = cells.get(x);
+    if (!column) {
+      column = new Map();
+      cells.set(x, column);
+    }
+    let row = column.get(y);
+    if (!row) {
+      row = new Map();
+      column.set(y, row);
+    }
+    const own = row.get(z);
+    if (own) {
+      own.push(at);
+    } else {
+      row.set(z, [at]);
+    }
     return at;
   });
   const seen = new Set<string>();

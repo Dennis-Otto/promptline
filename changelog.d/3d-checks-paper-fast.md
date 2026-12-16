@@ -1,0 +1,3 @@
+### Performance
+
+- **Assembling, checking the fit and unfolding into paper take a fraction of the time, with the very same results.** Assembling the parts of a large plate in 3D, which took a minute for a thousand parts, takes a second; the check of how the parts of an assembly fit looks only at the parts beside each point, not at every part. Unfolding a model of 20,000 triangles into a net for the C1 takes about half the time, and a detailed net of 1,000 faces about a third: the model is cleaned up and simplified in fewer steps, and of the ways tried only those that could be the best are laid out with their tabs. Every part, fit, net, tab and fold line stays exactly as it was.

@@ -273,6 +273,7 @@ export function bench({
   v = 2,
   home = true,
   record = PAIRED,
+  vision = keptVision,
 }: {
   thick?: number;
   honeycomb?: number;
@@ -283,8 +284,10 @@ export function bench({
   v?: number;
   home?: boolean;
   record?: LaserRecord;
+  /** How the laser sees its photos: the camera's own where null. */
+  vision?: Vision | null;
 } = {}) {
-  const setup = service(record);
+  const setup = service(record, undefined, vision);
   const { x1 } = setup;
   const state = { x: 100, y: 50, v };
   const moves: Record<string, number>[] = [];

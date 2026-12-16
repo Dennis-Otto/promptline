@@ -3,10 +3,13 @@ import { describe, it } from "node:test";
 import { Vector3 } from "three";
 import {
   controlsHtml,
+  faceKey,
   facePixels,
   jointStep,
   jointValueText,
   MARK_DENSITY,
+  type PictureLayer,
+  pictureOnFace,
   sizedSvg,
   svgUrl,
 } from "../src/renderer/model3d/controls.ts";
@@ -49,6 +52,7 @@ import { frameOf, type Vector } from "../src/shared/document/assembly.ts";
 import type { Point } from "../src/shared/document/path-data.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import type {
+  FaceLayer,
   ModelJoint,
   ModelPart,
   SolidModel,
@@ -63,6 +67,7 @@ function plate(
 ): ModelPart {
   return {
     id: "plate",
+    key: "1|3|{}",
     name: "Plate",
     width: 40,
     height: 20,
@@ -228,7 +233,12 @@ describe("the triangles of a part in the 3D view", () => {
     // A back turned over sideways: its left is the front's right.
     assert.deepEqual(uvAt(mesh, BACK, [0, 0, 0]), [1, 1]);
     const upsideDown = partMesh(
-      plate(BOX, [], { back: { svg: "<svg/>", flip: "upside-down" } }),
+      plate(BOX, [], {
+        back: {
+          layers: [{ kind: "svg", svg: "<svg/>" }],
+          flip: "upside-down",
+        },
+      }),
       3,
     );
     assert.deepEqual(uvAt(upsideDown, BACK, [0, 0, 0]), [0, 0]);
@@ -617,6 +627,56 @@ describe("the controls round the 3D view", () => {
     assert.equal(
       decodeURIComponent(url.slice("data:image/svg+xml;charset=utf-8,".length)),
       svg,
+    );
+  });
+
+  it("draw a picture on a face where it lies, decoded only as large as it is drawn there", () => {
+    const photo: PictureLayer = {
+      kind: "picture",
+      id: "photo",
+      key: "k",
+      width: 20,
+      height: 10,
+      transform: [1, 0, 0, 1, 5, 2],
+    };
+    // A face of 40 × 20 mm in 320 × 160 pixels: 8 pixels a mm both ways.
+    assert.deepEqual(pictureOnFace(photo, 40, 20, [320, 160]), {
+      matrix: [8, 0, 0, 8, 40, 16],
+      pixels: [160, 80],
+    });
+    // Turned a quarter and half as large: its width runs down the face.
+    const turned = pictureOnFace(
+      { ...photo, transform: [0, 0.5, -0.5, 0, 30, 0] },
+      40,
+      20,
+      [320, 160],
+    );
+    assert.deepEqual(turned.matrix, [0, 4, -4, 0, 240, 0]);
+    assert.deepEqual(turned.pixels, [80, 40]);
+    // A picture without size still gives at least a pixel.
+    assert.deepEqual(
+      pictureOnFace({ ...photo, width: 0, height: 0 }, 40, 20, [320, 160])
+        .pixels,
+      [1, 1],
+    );
+  });
+
+  it("know a face's picture again by its marks and its size, never by its data", () => {
+    const drawing: FaceLayer = { kind: "svg", svg: "<svg/>" };
+    const photo: PictureLayer = {
+      kind: "picture",
+      id: "photo",
+      key: "k",
+      width: 20,
+      height: 10,
+      transform: [1, 0, 0, 1, 5, 2],
+    };
+    const layers = [drawing, photo];
+    assert.equal(faceKey(layers, [320, 160]), faceKey([...layers], [320, 160]));
+    assert.notEqual(faceKey(layers, [320, 160]), faceKey(layers, [160, 80]));
+    assert.notEqual(
+      faceKey(layers, [320, 160]),
+      faceKey([drawing, { ...photo, key: "other" }], [320, 160]),
     );
   });
 });

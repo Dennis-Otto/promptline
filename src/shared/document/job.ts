@@ -61,6 +61,30 @@ const orders = new WeakMap<
   Document,
   { label: string; operations: Operation[] } | null
 >();
+/**
+ * The order reckoned last, and what of the document it depends on: the id, the list
+ * and the objects of each layer that cuts. A step that changes none of them, as each
+ * step of a drawing whose cuts stay, keeps it, where the inspector asked it of each
+ * new document and a large drawing took a tenth of a second for it.
+ */
+let lastOrder: {
+  readonly of: readonly unknown[];
+  readonly edit: { label: string; operations: Operation[] } | null;
+} | null = null;
+
+/** What of a document its order of the cuts depends on. */
+function orderInputs(document: Document): unknown[] {
+  const inputs: unknown[] = [];
+  for (const layer of document.layers) {
+    if (layer.process === "cut") {
+      inputs.push(layer.id, layer.objects);
+      for (const id of layer.objects) {
+        inputs.push(document.objects[id]);
+      }
+    }
+  }
+  return inputs;
+}
 
 /**
  * How long the laser runs the document, by the laser of each layer: an engraved area
@@ -392,7 +416,14 @@ export function cutOrderEdit(
       operations: Operation[];
     } | null;
   }
-  const edit = orderOf(document);
+  const of = orderInputs(document);
+  const edit =
+    lastOrder &&
+    lastOrder.of.length === of.length &&
+    lastOrder.of.every((input, at) => input === of[at])
+      ? lastOrder.edit
+      : orderOf(document);
+  lastOrder = { of, edit };
   orders.set(document, edit);
   return edit;
 }
@@ -404,9 +435,9 @@ function orderOf(
     .filter((layer) => layer.process === "cut")
     .flatMap((layer) => {
       // Each move takes the next object to its place; those before it are in theirs,
-      // and the others keep their order behind them. So the object at a place is the
-      // first of the layer not placed yet: found in one pass, not by moving them all
-      // in a list for each, which took seconds for a layer of thousands.
+      // and the others after them in the order of the layer. So the object at the
+      // place is the first of the layer not yet placed, found without moving any: a
+      // copy of the list moved at each step took seconds for 10,000 cuts.
       const placed = new Set<Id>();
       let first = 0;
       return cutOrder(document, layer.objects).flatMap((id, index) => {
@@ -415,7 +446,6 @@ function orderOf(
         }
         placed.add(id);
         if (layer.objects[first] === id) {
-          first += 1;
           return [];
         }
         return [{ type: "move-object" as const, id, layer: layer.id, index }];
