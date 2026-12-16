@@ -2552,7 +2552,7 @@ export interface BedLaser {
   /** The heights that the red dot measures at points of the bed, in mm. */
   measureHeights(points: readonly BedPoint[]): Promise<number[]>;
   /** The overview camera's last photo, taken at a time, made straight again at a height. */
-  straightAgain(taken: string, height: number): Capture | null;
+  straightAgain(taken: string, height: number): Promise<Capture | null>;
   /**
    * A detail photo of an area by the close camera, once `ask` lets the head move, made
    * straight at a height that the red dot measured, else for the thickness.
@@ -10791,7 +10791,7 @@ export const TOOLS: readonly Tool[] = [
       const photo = bed?.photo;
       const again =
         photo?.camera === "far"
-          ? laser.straightAgain(photo.taken, height)
+          ? await laser.straightAgain(photo.taken, height)
           : null;
       step(workspace, MEASURE_LABEL, [
         {

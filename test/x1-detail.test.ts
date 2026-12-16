@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import {
   BED_Z,
   DOT_ZERO_Z,
@@ -15,6 +16,8 @@ import {
   MOSAIC_SETTLE,
   SCALES,
   SECONDS_PER_MARK,
+  type Vision,
+  workVision,
 } from "../src/main/x1/laser.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { Point } from "../src/shared/document/bed.ts";
@@ -109,6 +112,38 @@ describe("a measurement of the height by the red dot", () => {
     assert.deepEqual(x1.puts[0], ["near", 200]);
     assert.deepEqual(x1.puts.at(-1), ["near", 0]);
     assert.equal(laser.status().busy, false);
+  });
+
+  it("lays, matches and joins its photos in the thread of the work as it does here", async () => {
+    const asked: string[] = [];
+    const work: Work = {
+      run: async (job, input, progress) => {
+        asked.push(job);
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    const take = async (vision: Vision | null) => {
+      const { clock, laser, encoded, previews } = bench({ vision });
+      const made = await passing(
+        clock,
+        MOSAIC_LIGHT_WAIT,
+        laser.captureMosaic(AREA, 3, async () => true),
+      );
+      return { made, encoded, previews };
+    };
+    // The camera's own vision here, and the same functions in the thread.
+    const there = await take(workVision(work));
+    const here = await take(null);
+    assert.deepEqual(there, here);
+    // Each photo laid, how they lie against each other, the detail photo joined, and
+    // the material found on it.
+    assert.deepEqual(asked, [
+      "laid",
+      "laid",
+      "mosaicFit",
+      "mosaicImage",
+      "onBed",
+    ]);
   });
 
   it("moves nothing where the user declines, the area lies beyond the bed, or the lid is open", async () => {

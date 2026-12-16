@@ -8,6 +8,7 @@ import { Agent, request } from "node:https";
 import path from "node:path";
 import { checkServerIdentity, type PeerCertificate } from "node:tls";
 import type { Rgba } from "../../shared/camera/lens.ts";
+import type { Work } from "../work/jobs.ts";
 import type { Udp } from "../x1/discovery.ts";
 import { LaserError } from "../x1/link.ts";
 import {
@@ -208,6 +209,7 @@ export function c1Cutter(
     jpeg(image: Rgba): Uint8Array;
   },
   sealing: Sealing,
+  work?: Work,
 ): Cutter {
   const kept = store(path.join(userData, "c1.json"), sealing);
   const standIn = () => process.env.PROMPTLINE_C1_STAND_IN;
@@ -244,5 +246,6 @@ export function c1Cutter(
     },
     codec,
     now: () => new Date(),
+    ...(work ? { work } : {}),
   });
 }

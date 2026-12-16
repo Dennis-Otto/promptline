@@ -194,6 +194,26 @@ export function onBoard(
 }
 
 /**
+ * What a scan of the C1 made straight onto its mat shows, at `scale` pixels per mm, its
+ * corner at a point of the artboard: the material without the bare mat, by its colour
+ * beside its grid where that shows, and no holders, as nothing holds a sheet on the mat.
+ */
+export function onMat(
+  image: Rgba,
+  scale: number,
+  corner: Point = [0, 0],
+): OnBed {
+  const colour = matColour(image, scale);
+  return onBed(
+    colour ? withoutMat(image, colour) : image,
+    scale,
+    corner,
+    undefined,
+    { bed: false },
+  );
+}
+
+/**
  * What the photo of the bed under the drawing shows, found again from its pixels: on a
  * photo of the X1, the material within the reach of its laser, the artboard of a size
  * from 0, 0; on a scan of the C1, the material without the bare mat and no holders, as
@@ -215,14 +235,7 @@ export function foundAgain(
     return onBoard(image, scale, corner);
   }
   if (photo.camera === "scan") {
-    const colour = matColour(image, scale);
-    return onBed(
-      colour ? withoutMat(image, colour) : image,
-      scale,
-      corner,
-      undefined,
-      { bed: false },
-    );
+    return onMat(image, scale, corner);
   }
   return onBed(image, scale, corner, {
     x: -photo.x,
