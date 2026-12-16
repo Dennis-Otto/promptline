@@ -124,6 +124,74 @@ describe("the job of the laser", () => {
     ]);
   });
 
+  it("keeps the order of the cuts through steps that change no cut", () => {
+    const document = made([
+      {
+        layer: { process: "cut" },
+        objects: [rect("far", 200, 0, 50, 50), rect("near", 0, 0, 50, 50)],
+      },
+      { layer: { process: "score" }, objects: [rect("mark", 90, 90, 2, 2)] },
+    ]);
+    const edit = cutOrderEdit(document);
+    assert.ok(edit);
+    const moveOf = (id: string, x: number) => ({
+      type: "update-object" as const,
+      id,
+      patch: { transform: [1, 0, 0, 1, x, 0] as const },
+    });
+    // A step of the mark alone: the very order.
+    const marked = applyAll(document, [moveOf("mark", 5)]).document;
+    assert.equal(cutOrderEdit(marked), edit);
+    // A cut moved, a cut layer changed, a layer that cuts no more: each anew.
+    const moved = applyAll(marked, [moveOf("far", 300)]).document;
+    assert.notEqual(cutOrderEdit(moved), edit);
+    assert.deepEqual(cutOrderEdit(moved), edit);
+    const shorter = applyAll(moved, [
+      { type: "remove-object", id: "near" },
+    ]).document;
+    assert.equal(cutOrderEdit(shorter), null);
+    const scored = applyAll(document, [
+      { type: "update-layer", id: "layer-1", patch: { process: "score" } },
+    ]).document;
+    assert.equal(cutOrderEdit(scored), null);
+  });
+
+  it("moves each cut to its place as a copy of the list moved at each step does", () => {
+    const at = fc.record({
+      x: fc.integer({ min: 0, max: 300 }),
+      y: fc.integer({ min: 0, max: 200 }),
+      size: fc.integer({ min: 1, max: 80 }),
+    });
+    fc.assert(
+      fc.property(fc.array(at, { maxLength: 40 }), (places) => {
+        const document = made([
+          {
+            layer: { process: "cut" },
+            objects: places.map(({ x, y, size }, number) =>
+              rect(`r${number}`, x, y, size, size),
+            ),
+          },
+        ]);
+        const layer = document.layers[0] as Layer;
+        const order = cutOrder(document, layer.objects);
+        // The moves as a list that is moved at each step makes them.
+        const now = [...layer.objects];
+        const moves = order.flatMap((id, index) => {
+          if (now[index] === id) {
+            return [];
+          }
+          now.splice(now.indexOf(id), 1);
+          now.splice(index, 0, id);
+          return [{ type: "move-object", id, layer: layer.id, index }];
+        });
+        const edit = cutOrderEdit(document);
+        assert.deepEqual(edit?.operations ?? [], moves);
+        const ordered = applyAll(document, edit?.operations ?? []).document;
+        assert.deepEqual(ordered.layers[0]?.objects, order);
+      }),
+    );
+  });
+
   it("estimates how long it runs, by the laser of each layer", () => {
     const filled = { fill: "#000000", stroke: null, strokeWidth: 0 };
     const picture = {

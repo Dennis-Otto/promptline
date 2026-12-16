@@ -3,8 +3,11 @@
  * decision 0449 says: three.js draws the model of src/shared/solid/model.ts with WebGL,
  * only while something changes, so that it costs nothing at rest. The page loads this
  * module only when the view opens: the window as a chunk of its own, the phone as
- * model3d.js. What it computes comes from the plain functions beside it, which the tests
- * take; this file only ties them to the page, as the step App of the e2e test covers it.
+ * model3d.js. A model that changed keeps what the view drew of each part that didn't,
+ * and each picture on a face is decoded once, off the page's thread, at the size that
+ * the face shows it, not at its 500 pixels per inch. What it computes comes from the
+ * plain functions beside it, which the tests take; this file only ties them to the
+ * page, as the step App of the e2e test covers it.
  */
 import {
   AmbientLight,
@@ -26,11 +29,14 @@ import {
 import type { Vector } from "../../shared/document/assembly.ts";
 import type { Locale, Text } from "../../shared/i18n.ts";
 import { WOOD } from "../../shared/solid/build.ts";
-import type { SolidModel } from "../../shared/solid/model.ts";
+import type { FaceLayer, SolidModel } from "../../shared/solid/model.ts";
 import {
   controlsHtml,
+  faceKey,
   facePixels,
   jointValueText,
+  type PictureLayer,
+  pictureOnFace,
   sizedSvg,
   svgUrl,
 } from "./controls.ts";
@@ -61,6 +67,11 @@ export interface ModelViewOptions {
   readonly most: number;
   /** Assembles the parts by their joints, for the button beside parts that lie flat. */
   readonly assemble?: () => void;
+  /**
+   * Where the data of a picture on a face loads from: the window's own drawing has it,
+   * the phone loads it by its key; null for one that is gone.
+   */
+  readonly pictureSource: (layer: PictureLayer) => string | null;
 }
 
 /** What the e2e test and the agent read of the view. */
@@ -80,6 +91,11 @@ export interface ModelProbe {
     readonly drawMs: number;
     readonly pictures: number;
     readonly loading: number;
+    /** How many times the model was laid out, and how long the last took, in ms. */
+    readonly builds: number;
+    readonly buildMs: number;
+    /** The bytes of the pictures of faces on the graphics card, their smaller copies included. */
+    readonly textureBytes: number;
   };
 }
 
@@ -94,47 +110,54 @@ export interface ModelView {
   dispose(): void;
 }
 
-/** A part as the view draws it: its mesh and its box at rest. */
+/** A part as the view draws it: its mesh, its box at rest, the key of its shape and the faces on it. */
 interface DrawnPart {
   readonly mesh: Mesh;
   readonly min: Vector;
   readonly max: Vector;
+  readonly key: string;
+  /** The materials of its laser side, its back and its walls, which a picture of a face takes. */
+  readonly materials: Material[];
+  /** The key of the picture on its laser side and on its back; null for plain wood. */
+  readonly faces: [string | null, string | null];
 }
 
-/** The pictures of faces by their SVG, which a change elsewhere keeps. */
-type Pictures = Map<string, Promise<Texture | null>>;
+/** A picture loaded and decoded, as an image of the page; null where it doesn't load. */
+async function loaded(
+  source: string,
+  decode: (image: HTMLImageElement) => Promise<ImageBitmap | HTMLImageElement>,
+): Promise<ImageBitmap | HTMLImageElement | null> {
+  const image = new Image();
+  image.decoding = "async";
+  image.src = source;
+  try {
+    // The browser decodes it off the page's thread.
+    await image.decode();
+    return await decode(image);
+  } catch {
+    return null;
+  }
+}
 
-/** The picture of the marks of a face, on the wood, as a texture; null where it doesn't load. */
-function facePicture(
-  svg: string,
-  width: number,
-  height: number,
-  most: number,
-  anisotropy: number,
-): Promise<Texture | null> {
-  const [pixelsX, pixelsY] = facePixels(width, height, most);
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = pixelsX;
-      canvas.height = pixelsY;
-      const context = canvas.getContext("2d");
-      if (!context) {
-        resolve(null);
-        return;
-      }
-      context.fillStyle = WOOD;
-      context.fillRect(0, 0, pixelsX, pixelsY);
-      context.drawImage(image, 0, 0, pixelsX, pixelsY);
-      const texture = new CanvasTexture(canvas);
-      texture.colorSpace = SRGBColorSpace;
-      texture.anisotropy = anisotropy;
-      resolve(texture);
-    };
-    image.onerror = () => resolve(null);
-    image.src = svgUrl(sizedSvg(svg, pixelsX, pixelsY));
-  });
+/** A canvas of the picture of a face, on the wood, its marks drawn as given from the bottom up. */
+function drawnFace(
+  pixels: readonly [number, number],
+  drawn: readonly ((context: CanvasRenderingContext2D) => void)[],
+): HTMLCanvasElement | null {
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = pixels;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return null;
+  }
+  context.fillStyle = WOOD;
+  context.fillRect(0, 0, pixels[0], pixels[1]);
+  context.imageSmoothingQuality = "high";
+  for (const draw of drawn) {
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    draw(context);
+  }
+  return canvas;
 }
 
 /** Opens the view of a model in a stage, its controls in their own element. */
@@ -173,7 +196,13 @@ export function mountModel(
   const wood = new MeshLambertMaterial({ color: WOOD });
   const edge = new MeshLambertMaterial({ color: EDGE });
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const pictures: Pictures = new Map();
+  // The pictures of faces by their keys, and the pictures on them decoded at the size
+  // that a face shows them, by their keys and that size: a change elsewhere keeps both.
+  const pictures = new Map<string, Promise<Texture | null>>();
+  const decoded = new Map<
+    string,
+    Promise<ImageBitmap | HTMLImageElement | null>
+  >();
   let model = first;
   let drawn = new Map<string, DrawnPart>();
   let moved = 0;
@@ -184,6 +213,9 @@ export function mountModel(
   let frames = 0;
   let drawMs = 0;
   let loading = 0;
+  let builds = 0;
+  let buildMs = 0;
+  let textureBytes = 0;
   let pending = 0;
   let disposed = false;
   let signature = "";
@@ -244,82 +276,223 @@ export function mountModel(
     }
   };
 
-  const textureOf = (
-    svg: string,
-    width: number,
-    height: number,
-  ): Promise<Texture | null> => {
-    let made = pictures.get(svg);
+  /** A picture on a face, decoded at the size that the face shows it. */
+  const pictureOf = (
+    layer: PictureLayer,
+    pixels: readonly [number, number],
+  ): Promise<ImageBitmap | HTMLImageElement | null> => {
+    const key = `${layer.key}@${pixels[0]}x${pixels[1]}`;
+    let made = decoded.get(key);
     if (!made) {
-      loading += 1;
-      made = facePicture(svg, width, height, options.most, anisotropy).then(
-        (texture) => {
-          loading -= 1;
-          return texture;
-        },
-      );
-      pictures.set(svg, made);
+      const source = options.pictureSource(layer);
+      made = source
+        ? loaded(source, (image) =>
+            createImageBitmap(image, {
+              resizeWidth: Math.min(pixels[0], image.naturalWidth),
+              resizeHeight: Math.min(pixels[1], image.naturalHeight),
+              resizeQuality: "high",
+            }),
+          )
+        : Promise.resolve(null);
+      decoded.set(key, made);
     }
     return made;
   };
 
-  const build = () => {
-    for (const part of drawn.values()) {
-      scene.remove(part.mesh);
-      part.mesh.geometry.dispose();
-      for (const material of part.mesh.material as Material[]) {
-        if (material !== wood && material !== edge) {
-          material.dispose();
-        }
+  /** The picture of the marks of a face, on the wood, as a texture; null where it doesn't load. */
+  const faceTexture = async (
+    layers: readonly FaceLayer[],
+    pixels: readonly [number, number],
+    width: number,
+    height: number,
+  ): Promise<Texture | null> => {
+    const drawn = await Promise.all(
+      layers.map(
+        async (
+          layer,
+        ): Promise<((context: CanvasRenderingContext2D) => void) | null> => {
+          if (layer.kind === "svg") {
+            const image = await loaded(
+              svgUrl(sizedSvg(layer.svg, pixels[0], pixels[1])),
+              async (svg) => svg,
+            );
+            return image
+              ? (context) =>
+                  context.drawImage(image, 0, 0, pixels[0], pixels[1])
+              : null;
+          }
+          const placed = pictureOnFace(layer, width, height, pixels);
+          const image = await pictureOf(layer, placed.pixels);
+          return image
+            ? (context) => {
+                context.setTransform(...placed.matrix);
+                context.drawImage(image, 0, 0, layer.width, layer.height);
+              }
+            : null;
+        },
+      ),
+    );
+    const canvas = drawnFace(
+      pixels,
+      drawn.filter((draw) => draw !== null),
+    );
+    if (!canvas) {
+      return null;
+    }
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = anisotropy;
+    // With the smaller copies that the card makes of it, a third more.
+    textureBytes += Math.round((pixels[0] * pixels[1] * 4 * 4) / 3);
+    texture.addEventListener("dispose", () => {
+      textureBytes -= Math.round((pixels[0] * pixels[1] * 4 * 4) / 3);
+    });
+    return texture;
+  };
+
+  const textureOf = (
+    key: string,
+    layers: readonly FaceLayer[],
+    pixels: readonly [number, number],
+    width: number,
+    height: number,
+  ): Promise<Texture | null> => {
+    let made = pictures.get(key);
+    if (!made) {
+      loading += 1;
+      made = faceTexture(layers, pixels, width, height).then((texture) => {
+        loading -= 1;
+        return texture;
+      });
+      pictures.set(key, made);
+    }
+    return made;
+  };
+
+  /** The geometry of a part, as three.js takes it. */
+  const geometryOf = (part: SolidModel["parts"][number]) => {
+    const triangles = partMesh(part, model.thickness);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new BufferAttribute(triangles.positions, 3),
+    );
+    geometry.setAttribute("normal", new BufferAttribute(triangles.normals, 3));
+    geometry.setAttribute("uv", new BufferAttribute(triangles.uvs, 2));
+    geometry.setIndex(new BufferAttribute(triangles.indices, 1));
+    for (const group of triangles.groups) {
+      geometry.addGroup(group.start, group.count, group.material);
+    }
+    return { geometry, min: triangles.min, max: triangles.max };
+  };
+
+  /** Drops a part that the view drew: its geometry, and the materials of its faces. */
+  const drop = (part: DrawnPart) => {
+    scene.remove(part.mesh);
+    part.mesh.geometry.dispose();
+    for (const material of part.materials) {
+      if (material !== wood && material !== edge) {
+        material.dispose();
       }
     }
+  };
+
+  /**
+   * The parts of the model as the view draws them: a part whose shape and place didn't
+   * change keeps its mesh, and a face whose marks didn't change keeps its picture.
+   */
+  const build = () => {
+    const started = performance.now();
+    const before = drawn;
     drawn = new Map();
     const used = new Set<string>();
+    const pictured = new Set<string>();
     for (const part of model.parts) {
-      const triangles = partMesh(part, model.thickness);
-      const geometry = new BufferGeometry();
-      geometry.setAttribute(
-        "position",
-        new BufferAttribute(triangles.positions, 3),
-      );
-      geometry.setAttribute(
-        "normal",
-        new BufferAttribute(triangles.normals, 3),
-      );
-      geometry.setAttribute("uv", new BufferAttribute(triangles.uvs, 2));
-      geometry.setIndex(new BufferAttribute(triangles.indices, 1));
-      for (const group of triangles.groups) {
-        geometry.addGroup(group.start, group.count, group.material);
+      const kept = before.get(part.id);
+      let shown: DrawnPart;
+      if (kept && kept.key === part.key) {
+        before.delete(part.id);
+        shown = kept;
+      } else {
+        const { geometry, min, max } = geometryOf(part);
+        const materials: Material[] = [wood, wood, edge];
+        const mesh = new Mesh(geometry, materials);
+        mesh.matrixAutoUpdate = false;
+        scene.add(mesh);
+        shown = {
+          mesh,
+          min,
+          max,
+          key: part.key,
+          materials,
+          faces: [null, null],
+        };
       }
-      const materials: Material[] = [wood, wood, edge];
-      const mesh = new Mesh(geometry, materials);
-      mesh.matrixAutoUpdate = false;
-      scene.add(mesh);
-      drawn.set(part.id, { mesh, min: triangles.min, max: triangles.max });
-      const faces = [
-        { at: 0, svg: part.front },
-        { at: 1, svg: part.back?.svg ?? null },
-      ];
-      for (const face of faces) {
-        if (face.svg === null) {
-          continue;
-        }
-        used.add(face.svg);
-        void textureOf(face.svg, part.width, part.height).then((texture) => {
-          if (texture && !disposed && drawn.get(part.id)?.mesh === mesh) {
-            materials[face.at] = new MeshLambertMaterial({ map: texture });
-            redraw();
+      drawn.set(part.id, shown);
+      const pixels = facePixels(part.width, part.height, options.most);
+      const faces = [part.front, part.back?.layers ?? null];
+      faces.forEach((layers, at) => {
+        const key = layers ? faceKey(layers, pixels) : null;
+        if (key === shown.faces[at]) {
+          if (key) {
+            used.add(key);
           }
-        });
-      }
+          return;
+        }
+        shown.faces[at] = key;
+        const old = shown.materials[at] as Material;
+        if (old !== wood) {
+          old.dispose();
+        }
+        shown.materials[at] = wood;
+        if (!(key && layers)) {
+          redraw();
+          return;
+        }
+        used.add(key);
+        void textureOf(key, layers, pixels, part.width, part.height).then(
+          (texture) => {
+            if (
+              texture &&
+              !disposed &&
+              drawn.get(part.id) === shown &&
+              shown.faces[at] === key
+            ) {
+              shown.materials[at] = new MeshLambertMaterial({ map: texture });
+              redraw();
+            }
+          },
+        );
+      });
     }
-    // The pictures of faces that the model no longer has go.
-    for (const [svg, made] of pictures) {
-      if (!used.has(svg)) {
-        pictures.delete(svg);
+    // The parts that the model no longer has, or that changed, go.
+    for (const part of before.values()) {
+      drop(part);
+    }
+    // The pictures of faces that the model no longer has go, and the pictures decoded
+    // for them alone.
+    for (const [key, made] of pictures) {
+      if (!used.has(key)) {
+        pictures.delete(key);
         void made.then((texture) => texture?.dispose());
       }
     }
+    for (const part of model.parts) {
+      for (const layers of [part.front, part.back?.layers]) {
+        for (const layer of layers ?? []) {
+          if (layer.kind === "picture") {
+            pictured.add(layer.key);
+          }
+        }
+      }
+    }
+    for (const key of decoded.keys()) {
+      if (!pictured.has(key.slice(0, key.lastIndexOf("@")))) {
+        decoded.delete(key);
+      }
+    }
+    builds += 1;
+    buildMs = performance.now() - started;
   };
 
   const showControls = () => {
@@ -454,6 +627,9 @@ export function mountModel(
       drawMs,
       pictures: pictures.size,
       loading,
+      builds,
+      buildMs,
+      textureBytes,
     }),
   };
   (stage as HTMLElement & { model3d?: ModelProbe }).model3d = probe;
@@ -507,11 +683,12 @@ export function mountModel(
       controls.removeEventListener("input", onInput);
       controls.removeEventListener("click", onClick);
       for (const part of drawn.values()) {
-        part.mesh.geometry.dispose();
+        drop(part);
       }
       for (const made of pictures.values()) {
         void made.then((texture) => texture?.dispose());
       }
+      decoded.clear();
       wood.dispose();
       edge.dispose();
       renderer.dispose();

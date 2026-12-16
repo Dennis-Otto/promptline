@@ -23,6 +23,7 @@ import {
   type DrawObject,
   type Id,
   type Layer,
+  layerHolding,
   type Matrix,
   type PlateBack,
   type Process,
@@ -104,11 +105,6 @@ export function sidedNames(
 /** The process that a machine applies to an object on a layer: its own, or the layer's. */
 function processIn(layer: Layer, object: DrawObject): Process {
   return object.process ?? layer.process;
-}
-
-/** The layer that holds an object. */
-function layerHolding(document: Document, id: Id): Layer {
-  return document.layers.find((layer) => layer.objects.includes(id)) as Layer;
 }
 
 /**
