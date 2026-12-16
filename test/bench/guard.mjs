@@ -55,8 +55,8 @@ export const GUARD_BUDGETS = {
   /** What the main process sends the page for that edit: a patch, never the document. */
   editIpcKb: 64,
   /** Everything selected with the keys, until the canvas and the panels showed it. */
-  selectAllMs: 1_500,
-  /** A part dragged over the canvas, a move each frame: the 95th percentile of its frames. */
+  selectAllMs: 400,
+  /** A part dragged over the canvas with its group, a move each frame: the 95th percentile of its frames. */
   dragFrameMs: 100,
   /** run_tools with ten changes, until the agent has its answer. */
   runTools10Ms: 4_000,
