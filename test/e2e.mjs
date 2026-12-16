@@ -19983,8 +19983,20 @@ async function nestLiveSteps(page, app) {
   });
   expect(!refused, `The parts to nest were refused: ${refused}.`);
   const ids = Array.from({ length: 20 }, (_, at) => `live-${at}`);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     globalThis.liveLooks = [];
+    // A look comes as what it changes in the document that the window has.
+    const base = (await window.app.document()).objects;
+    const objectsOf = (look) => {
+      if (look.document) {
+        return look.document.objects;
+      }
+      const objects = { ...base, ...Object.fromEntries(look.patch.objects) };
+      for (const id of look.patch.removed) {
+        delete objects[id];
+      }
+      return objects;
+    };
     window.app.onNestProgress((look) =>
       globalThis.liveLooks.push(
         look?.kind === "nesting"
@@ -19995,7 +20007,7 @@ async function nestLiveSteps(page, app) {
               at: performance.now(),
               detail: document.querySelector("#nest-look .try")?.textContent,
               stop: !document.querySelector("#nest-look .nest-stop")?.hidden,
-              laid: Object.values(look.document.objects).filter(
+              laid: Object.values(objectsOf(look)).filter(
                 (object) => object.transform[4] < 2000,
               ).length,
             }
