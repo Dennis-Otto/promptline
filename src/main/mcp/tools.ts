@@ -1028,6 +1028,10 @@ export interface Workspace {
   readonly fonts?: FontSource | undefined;
   /** A picture of the artboard as the window draws it, for the agent to look at. */
   readonly picture?: AskPicture | undefined;
+  /** A smaller JPEG for a PNG of a preview, where one is; none in the tests. */
+  readonly compact?:
+    | ((png: Uint8Array) => { image: Uint8Array; type: "image/jpeg" } | null)
+    | undefined;
   /**
    * A picture engraved in each raster method by the window, which shows them in its
    * sheet Compare as they come, for the agent to look at too.
@@ -11415,8 +11419,15 @@ export const TOOLS: readonly Tool[] = [
         mode && mode !== "drawing"
           ? `, as ${mode}${bed && !document.bed?.photo ? " without a photo of the bed, which capture_bed takes" : ""}`
           : "";
+      // As a smaller JPEG where one is, but as lasered, whose dots show as they are,
+      // and as outlines, whose hairlines would lose their colour in a JPEG.
+      const small =
+        mode === "as-lasered" || mode === "outline"
+          ? null
+          : (workspace.compact?.(picture) ?? null);
       return {
-        image: picture,
+        image: small?.image ?? picture,
+        ...(small ? { type: small.type } : {}),
         text: `${what} at ${Math.round(dpi)} dpi, ${round(dpi / 25.4)} pixels per mm${ids ? `, only ${ids.join(", ")}` : ""}${how}.`,
       } satisfies ToolImage;
     },
