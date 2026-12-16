@@ -101,6 +101,31 @@ describe("a step drawn anew only where it changed the drawing", () => {
     });
   });
 
+  it("draws a picture that reaches in anew whole, not cut by the edge", () => {
+    const picture = (id: string, x: number, y: number) =>
+      ({
+        ...rect(id, x, y, 30),
+        kind: "image",
+        src: "data:image/png;base64,AA==",
+        style: { fill: null, stroke: null, strokeWidth: 0 },
+      }) as unknown as DrawObject;
+    // A picture under r6 from 30 to 60 mm, and one far from it.
+    const pictured = drawing([
+      picture("under", 30, 30),
+      picture("far", 300, 200),
+      ...many,
+    ]);
+    const after = changed(pictured, rect("r6", 60, 45));
+    // The part of the move, 74 to 146 across, 74 to 116 down, grows to the whole of
+    // the picture, 60 to 120 pixels and 6 around it, and leaves the far one.
+    assert.deepEqual(region(pictured, after), {
+      x: 54,
+      y: 54,
+      width: 92,
+      height: 72,
+    });
+  });
+
   it("draws nothing anew for what draws nothing, or where the canvas doesn't show it", () => {
     const path = {
       ...rect("p", 0, 0),

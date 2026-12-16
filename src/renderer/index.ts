@@ -11243,7 +11243,7 @@ function showLayers(shown: Document, stepped = false) {
       shows && treePartsShown,
       modulesOf(settings),
     );
-    if (!stepped || rows !== shownRows) {
+    if (!stepped || rows !== rowsShown()) {
       shownRows = rows;
       layerList.innerHTML = rows;
       treeWritten += 1;
@@ -11251,9 +11251,34 @@ function showLayers(shown: Document, stepped = false) {
     }
   }
 }
-/** What the material picker and the list of the layers show, as written last. */
+/**
+ * What the material picker and the list of the layers show, as written last; the rows
+ * null since a part of a tree opened or closed, until a step asks for them.
+ */
 let shownPicker = "";
-let shownRows = "";
+let shownRows: string | null = "";
+/** The document whose rows the list of the layers shows. */
+let rowsDocument: Document | undefined;
+/**
+ * The rows that the list of the layers shows: worked out where a part of a tree opened
+ * or closed since they were written, once a step compares them, not each time a part
+ * scrolls into view.
+ */
+function rowsShown(): string {
+  if (shownRows === null) {
+    shownRows = rowsDocument
+      ? layerRows(
+          rowsDocument,
+          text,
+          { selection: [], collapsed: collapsedGroups },
+          library.materials,
+          treePartsShown,
+          modulesOf(settings),
+        )
+      : "";
+  }
+  return shownRows;
+}
 /**
  * The parts of the large trees that show in full, by layer: the first of each, and
  * those that scrolled near the view. The others wait as placeholders as high as their
@@ -11286,16 +11311,8 @@ function placeTreeRests() {
 }
 /** The list of the layers as written, with the parts of the trees that show now. */
 function treeWrittenAgain() {
-  if (current) {
-    shownRows = layerRows(
-      current,
-      text,
-      { selection: [], collapsed: collapsedGroups },
-      library.materials,
-      treePartsShown,
-      modulesOf(settings),
-    );
-  }
+  shownRows = null;
+  rowsDocument = current;
   treeWritten += 1;
   if (current) {
     markTree(stillThere(current, selection));

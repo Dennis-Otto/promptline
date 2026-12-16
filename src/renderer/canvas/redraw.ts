@@ -148,6 +148,27 @@ export function redrawRegion(
   if (left > right) {
     return { x: 0, y: 0, width: 0, height: 0 };
   }
+  // A picture that reaches in is drawn anew whole, not cut by the edge of the part:
+  // the GPU samples a picture that a clip cuts a little otherwise, by a shade.
+  const reached = {
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
+  };
+  for (const layer of after.layers) {
+    for (const id of layer.objects) {
+      const object = after.objects[id] as DrawObject;
+      const cover =
+        object.kind === "image" && coverOf(object, view, boxOf, lineWidth);
+      if (cover && overlap(cover, reached)) {
+        left = Math.min(left, cover.x);
+        top = Math.min(top, cover.y);
+        right = Math.max(right, cover.x + cover.width);
+        bottom = Math.max(bottom, cover.y + cover.height);
+      }
+    }
+  }
   const x = Math.max(0, Math.floor(left));
   const y = Math.max(0, Math.floor(top));
   const region = {
