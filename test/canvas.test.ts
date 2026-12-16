@@ -5,6 +5,7 @@ import {
   ANCHOR,
   BED_VEIL,
   DARK,
+  DECODED_DRAW,
   DECODING_TINT,
   decodeOffPage,
   decodingPictures,
@@ -19,6 +20,7 @@ import {
   drawSelection,
   drawSnapMark,
   FINDING_COLOR,
+  forgetKit,
   GUIDE_COLOR,
   HANDLE,
   HANDLE_END,
@@ -28,6 +30,8 @@ import {
   LIGHT,
   PROCESS_LINES,
   pathBounds,
+  pictureBytes,
+  picturesReady,
   RESERVED_TINT,
   ROTATE_GAP,
   TURNED,
@@ -37,7 +41,9 @@ import {
 import type { Canvas, Kit } from "../src/renderer/canvas/kit.ts";
 import {
   MAX_PIXELS,
+  nothingCanvas,
   rasterize,
+  rasterizeReady,
   rasterizeView,
   rasterSize,
 } from "../src/renderer/canvas/raster.ts";
@@ -412,6 +418,87 @@ describe("the picture of the artboard", () => {
       ),
       /no surface/,
     );
+  });
+
+  it("draws a preview for the chat with its pictures at the size that it shows them, decoded off the page first", async () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const fake = rasterKit(true, png);
+    Object.assign(fake.kit, {
+      ColorType: { RGBA_8888: "rgba" },
+      AlphaType: { Unpremul: "unpremul" },
+      ColorSpace: { SRGB: "srgb" },
+      MakeImage: (info: { width: number; height: number }) => ({
+        width: () => info.width,
+        height: () => info.height,
+        delete: () => {},
+      }),
+      MakeImageFromEncoded: () => assert.fail("nothing decodes on the page"),
+    });
+    // A picture of 8000 × 4000 pixels, by the head of its PNG, 20 mm wide.
+    const head = Buffer.alloc(40);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(head);
+    head.writeUInt32BE(13, 8);
+    head.write("IHDR", 12, "latin1");
+    head.writeUInt32BE(8000, 16);
+    head.writeUInt32BE(4000, 20);
+    const withPicture = applyAll(
+      createDocument({ width: 25.4, height: 50.8 }),
+      [
+        {
+          type: "add-object",
+          layer: "layer-1",
+          index: 0,
+          object: {
+            id: "preview-picture",
+            kind: "image",
+            name: "preview-picture",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: null, strokeWidth: 0 },
+            process: null,
+            width: 20,
+            height: 10,
+            src: `data:image/png;base64,${head.toString("base64")}`,
+          },
+        },
+      ],
+    ).document;
+    const asked: string[] = [];
+    decodeOffPage({
+      decode: async (_src, width, height) => {
+        asked.push(`${width} × ${height}`);
+        return { width, height, rgba: new Uint8Array(0) };
+      },
+      decoded: () => {},
+    });
+    try {
+      // At 25.4 dpi it shows 20 pixels wide: 500 × 250, halved four times.
+      assert.equal(
+        await rasterizeReady(fake.kit, withPicture, 25.4, null, {
+          shrunk: true,
+        }),
+        png,
+      );
+      assert.deepEqual(asked, ["500 × 250"]);
+      assert.ok(fake.calls.includes("image [0,0,500,250] [0,0,20,10]"));
+      // Without shrunk, as for an export, nothing is decoded first.
+      fake.calls.length = 0;
+      assert.equal(await rasterizeReady(fake.kit, document, 25.4, null), png);
+      assert.match(
+        String(
+          await rasterizeReady(fake.kit, document, 100_000, null, {
+            shrunk: true,
+          }),
+        ),
+        /lower density/,
+      );
+      assert.deepEqual(asked, ["500 × 250"]);
+    } finally {
+      decodeOffPage(null);
+    }
+    // The canvas that draws nothing answers as a canvas does.
+    const none = nothingCanvas(30, 20);
+    assert.equal(none.save(), 0);
+    assert.deepEqual([...none.getDeviceClipBounds()], [0, 0, 30, 20]);
   });
 });
 
@@ -1623,14 +1710,14 @@ describe("pictures on the canvas", () => {
   it("keeps the picture drawn last, however many others came after it was decoded", () => {
     const fake = fakeKit();
     const decoded: string[] = [];
-    // Pictures of 10000 × 5000 pixels, of which two fit, not three.
+    // Pictures of 4000 × 4000 pixels, of which two fit, not three.
     const kit = {
       ...fake.kit,
       MakeImageFromEncoded: (bytes: Uint8Array) => {
         decoded.push(Buffer.from(bytes).toString());
         return {
-          width: () => 10_000,
-          height: () => 5000,
+          width: () => 4000,
+          height: () => 4000,
           delete: () => fake.calls.push("image.delete"),
         };
       },
@@ -1654,7 +1741,7 @@ describe("pictures on the canvas", () => {
     assert.ok(fake.calls.includes("image.delete"));
   });
 
-  it("decodes a large picture off the page, showing what its object showed before until it comes", async () => {
+  it("decodes each picture off the page at the size that the canvas shows it, showing what it has until it comes", async () => {
     const fake = fakeKit();
     const made: string[] = [];
     const image = (name: string, width: number, height: number) => ({
@@ -1666,8 +1753,7 @@ describe("pictures on the canvas", () => {
       },
       delete: () => made.push(`delete ${name}`),
     });
-    let wholeFails = false;
-    let smallFails = false;
+    let takes = true;
     const kit = {
       ...fake.kit,
       ColorType: { RGBA_8888: "rgba" },
@@ -1678,12 +1764,11 @@ describe("pictures on the canvas", () => {
         return image("here", 6000, 3000);
       },
       MakeImage: (info: { width: number; height: number }) => {
-        const small = info.width <= 2048;
-        if (small ? smallFails : wholeFails) {
+        if (!takes) {
           return null;
         }
         made.push(`made ${info.width} × ${info.height}`);
-        return image(small ? "small" : "whole", info.width, info.height);
+        return image("level", info.width, info.height);
       },
     } as unknown as Kit;
     /** A PNG of so many pixels by its head alone, as srcPixels reads it. */
@@ -1700,8 +1785,8 @@ describe("pictures on the canvas", () => {
     const answers: ((pixels: unknown) => void)[] = [];
     let redrawn = 0;
     decodeOffPage({
-      decode: (src) => {
-        asked.push(src);
+      decode: (src, width, height) => {
+        asked.push(`${src.length} ${width} × ${height}`);
         return new Promise((resolve) => answers.push(resolve as never));
       },
       decoded: () => {
@@ -1717,12 +1802,12 @@ describe("pictures on the canvas", () => {
       answers[at]?.(value);
       await new Promise((resolve) => setImmediate(resolve));
     };
-    const place = (src: string, scale: number) => {
+    const place = (src: string, scale: number, id = "big") => {
       fake.calls.length = 0;
       const document = applyAll(createDocument(), [
         {
-          ...picture("big", ""),
-          object: { ...picture("big", "").object, src },
+          ...picture(id, ""),
+          object: { ...picture(id, "").object, src },
         },
       ]).document;
       const drawn = drawDocument(kit, fake.canvas, document, {
@@ -1739,7 +1824,9 @@ describe("pictures on the canvas", () => {
       };
     };
     try {
-      // While the worker decodes it, the box shows faintly, and it is asked once.
+      assert.equal(DECODED_DRAW, 30);
+      // Shown 20 pixels wide, a picture of 6000 × 3000 comes at 375 × 188, halved four
+      // times; while the worker decodes it, the box shows faintly, and it is asked once.
       const first = large(6000, 1);
       const waiting = place(first, 1);
       assert.equal(decodingPictures(), 1);
@@ -1747,97 +1834,94 @@ describe("pictures on the canvas", () => {
       assert.deepEqual(waiting.images, []);
       assert.ok(waiting.tinted);
       place(first, 1);
-      assert.deepEqual(asked, [first]);
-      // Once it comes, the canvas draws again, the small copy with its mipmaps where
-      // the picture shows no larger than it.
-      await answer(0, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
+      assert.deepEqual(asked, [`${first.length} 375 × 188`]);
+      // Once it comes, it is kept with its mipmaps, and the canvas draws again.
+      await answer(0, pixels(375, 188));
       assert.equal(redrawn, 1);
       assert.equal(decodingPictures(), 0);
       assert.deepEqual(made, [
-        "made 6000 × 3000",
-        "made 2048 × 1024",
-        "mipmaps of small",
-        "delete small",
+        "made 375 × 188",
+        "mipmaps of level",
+        "delete level",
       ]);
-      assert.deepEqual(place(first, 100).images, [
-        "image [0,0,2048,1024] [0,0,20,10]",
+      assert.ok(pictureBytes() > 0);
+      assert.deepEqual(place(first, 1).images, [
+        "image [0,0,375,188] [0,0,20,10]",
       ]);
-      // Larger, whole: its mipmaps once, the first time that it shows smaller than it
-      // is, and none where it shows at its pixels or larger.
+      // Shown 2000 pixels wide, it comes at 3000 × 1500; until then the coarser shows.
       made.length = 0;
-      assert.deepEqual(place(first, 200).images, [
+      const zoomed = place(first, 100);
+      assert.deepEqual(zoomed.images, ["image [0,0,375,188] [0,0,20,10]"]);
+      assert.ok(!zoomed.tinted);
+      assert.equal(asked[1], `${first.length} 3000 × 1500`);
+      // A worker that failed leaves it to the page, which decodes it whole once; the
+      // whole then draws it at every size, and the worker isn't asked again.
+      await answer(1, null);
+      assert.deepEqual(made, [
+        `decoded here ${33 + 1}`,
+        "mipmaps of here",
+        "delete here",
+      ]);
+      assert.equal(redrawn, 2);
+      assert.deepEqual(place(first, 100).images, [
         "image [0,0,6000,3000] [0,0,20,10]",
       ]);
-      place(first, 250);
-      place(first, 400);
-      assert.deepEqual(made, ["mipmaps of whole", "delete whole"]);
-      // Its object takes another large picture: the one before shows until it comes.
+      assert.equal(asked.length, 2);
+      // Its object takes another picture: the one before shows until it comes.
       const second = large(6000, 2);
-      const meanwhile = place(second, 400);
-      assert.deepEqual(meanwhile.images, ["image [0,0,6000,3000] [0,0,20,10]"]);
+      const meanwhile = place(second, 1);
+      assert.deepEqual(meanwhile.images, ["image [0,0,375,188] [0,0,20,10]"]);
       assert.ok(!meanwhile.tinted);
-      // A worker that failed leaves it to the page.
+      // Pixels that CanvasKit takes not: the page decodes it whole.
+      takes = false;
       made.length = 0;
-      await answer(1, null);
+      await answer(2, pixels(375, 188));
       assert.deepEqual(made, [
         `decoded here ${33 + 2}`,
         "mipmaps of here",
         "delete here",
       ]);
-      assert.equal(redrawn, 2);
-      assert.deepEqual(place(second, 1).images, [
-        "image [0,0,6000,3000] [0,0,20,10]",
-      ]);
-      // A picture for an export or for the chat waits for none: decoded here at once,
-      // and what the worker brings after is let go.
+      takes = true;
+      // An export takes each picture whole, decoded here at once, and frees it once
+      // drawn: forty of them kept took more than CanvasKit's memory.
       const third = large(6000, 3);
-      place(third, 1);
       made.length = 0;
-      drawnAtOnce(() => place(third, 1));
+      const exported = drawnAtOnce(() => place(third, 1));
+      assert.deepEqual(exported.images, ["image [0,0,6000,3000] [0,0,20,10]"]);
       assert.deepEqual(made, [
         `decoded here ${33 + 3}`,
         "mipmaps of here",
         "delete here",
+        "delete here with mipmaps",
       ]);
+      // A whole picture that the window keeps draws an export without decoding.
       made.length = 0;
-      await answer(2, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
-      assert.equal(made.length, 0);
-      assert.equal(redrawn, 3);
-      // Pixels that CanvasKit takes not: whole, which the page decodes then, or small,
-      // which leaves the whole alone.
-      wholeFails = true;
+      drawnAtOnce(() => place(first, 1));
+      assert.deepEqual(made, []);
+      // A preview for the chat takes the size that it shows: the worker decodes what
+      // it needs first, and the drawing then decodes nothing on the page.
       const fourth = large(6000, 4);
-      place(fourth, 1);
+      const ready = picturesReady(kit, () => place(fourth, 1));
+      assert.equal(asked.at(-1), `${fourth.length} 375 × 188`);
+      await answer(3, pixels(375, 188));
+      await ready;
       made.length = 0;
-      await answer(3, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
-      assert.deepEqual(made, [
-        "made 2048 × 1024",
-        "delete small",
-        `decoded here ${33 + 4}`,
-        "mipmaps of here",
-        "delete here",
+      assert.deepEqual(drawnAtOnce(() => place(fourth, 1), false).images, [
+        "image [0,0,375,188] [0,0,20,10]",
       ]);
-      [wholeFails, smallFails] = [false, true];
+      assert.deepEqual(made, []);
+      // Nothing to wait for where all is kept; a preview without it decodes it whole here.
+      await picturesReady(kit, () => place(fourth, 1));
       const fifth = large(6000, 5);
-      place(fifth, 1);
+      drawnAtOnce(() => place(fifth, 1), false);
+      assert.equal(made[0], `decoded here ${33 + 5}`);
+      // A picture without a head that says its pixels decodes here.
       made.length = 0;
-      await answer(4, { whole: pixels(6000, 3000), small: pixels(2048, 1024) });
-      assert.deepEqual(made, ["made 6000 × 3000"]);
-      assert.deepEqual(place(fifth, 1).images, [
-        "image [0,0,6000,3000] [0,0,20,10]",
-      ]);
-      // A picture of fewer pixels, or one without a head that says how many, decodes
-      // here as before.
-      made.length = 0;
-      place(large(4000, 6), 1);
       place(
         `data:image/png;base64,${Buffer.from("plain bytes").toString("base64")}`,
         1,
       );
-      assert.equal(
-        made.filter((each) => each.startsWith("decoded here")).length,
-        2,
-      );
+      assert.equal(made[0], "decoded here 11");
       // The objects drawn longest ago are forgotten beyond a number.
       const others = applyAll(
         createDocument(),
@@ -1850,15 +1934,64 @@ describe("pictures on the canvas", () => {
         offsetX: 0,
         offsetY: 0,
       });
-      // Without the worker, a large picture decodes here too.
+      // Without the worker, a picture decodes here; a preview decodes nothing before,
+      // and its drawing frees each picture once drawn.
       decodeOffPage(null);
       made.length = 0;
       place(large(6000, 7), 1);
       assert.equal(made[0], `decoded here ${33 + 7}`);
-      assert.equal(asked.length, 5);
+      made.length = 0;
+      await picturesReady(kit, () => place(large(6000, 8), 1));
+      assert.deepEqual(made, []);
+      drawnAtOnce(() => place(large(6000, 8), 1), false);
+      assert.deepEqual(made, [
+        `decoded here ${33 + 8}`,
+        "mipmaps of here",
+        "delete here",
+        "delete here with mipmaps",
+      ]);
+      assert.equal(asked.length, 4);
+      // After CanvasKit was made anew, nothing of the one before is kept or freed.
+      made.length = 0;
+      forgetKit(kit);
+      assert.equal(pictureBytes(), 0);
+      assert.deepEqual(made, []);
     } finally {
       decodeOffPage(null);
     }
+  });
+
+  it("decodes no picture that lies beyond what the canvas shows", () => {
+    const fake = fakeKit(true, [0, 0, 100, 100]);
+    let decoded = 0;
+    const kit = {
+      ...fake.kit,
+      MakeImageFromEncoded: (bytes: Uint8Array) => {
+        decoded += 1;
+        return fake.kit.MakeImageFromEncoded(bytes);
+      },
+    } as typeof fake.kit;
+    const at = (id: string, x: number, y: number) => ({
+      ...picture(id, `beyond ${id}`),
+      object: {
+        ...picture(id, `beyond ${id}`).object,
+        transform: [1, 0, 0, 1, x, y] as const,
+      },
+    });
+    // Left, right, above and below the canvas; and one on it.
+    const document = applyAll(createDocument(), [
+      at("left", -50, 0),
+      at("right", 150, 0),
+      at("above", 0, -50),
+      at("below", 0, 150),
+      at("shown", 10, 10),
+    ]).document;
+    const view = { scale: 1, offsetX: 0, offsetY: 0 };
+    assert.deepEqual(drawDocument(kit, fake.canvas, document, view), {
+      objects: 5,
+      skipped: 0,
+    });
+    assert.equal(decoded, 1);
   });
 
   it("draws a depth map on a sheet of the artboard, so the photo under it doesn't show through", () => {

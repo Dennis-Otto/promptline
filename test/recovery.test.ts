@@ -71,6 +71,56 @@ describe("the copy for after a crash", () => {
     assert.throws(() => readFileSync(file), /ENOENT/);
   });
 
+  it("packs no copy again of what the copy on the disk holds", async () => {
+    const folder = tempFolder("promptline-recovery-");
+    const file = path.join(folder, "recovery.promptline");
+    const store = recoveryFile(file);
+    const keep = recoveryKeeper(store);
+    const document = { name: "the drawing" };
+    const chat = { name: "its chat" };
+    let packs = 0;
+    const project = (parts?: readonly unknown[]) => ({
+      dirty: true,
+      ...(parts ? { parts } : {}),
+      packed: async () => {
+        packs += 1;
+        return new Uint8Array([packs]);
+      },
+    });
+    await keep(project([document, chat]));
+    assert.equal(packs, 1);
+    // The same document and chat: the copy stays as it is.
+    await keep(project([document, chat]));
+    assert.equal(packs, 1);
+    // A step made another document, the chat grew, or a tab came with changes.
+    await keep(project([{ ...document }, chat]));
+    await keep(project([document, { ...chat }]));
+    await keep(project([document, chat, document, chat]));
+    assert.equal(packs, 4);
+    // Without parts, each copy is made.
+    await keep(project());
+    await keep(project());
+    assert.equal(packs, 6);
+    // A copy dropped is made again, the same parts or not.
+    await keep(project([document, chat]));
+    store.clear();
+    await keep(project([document, chat]));
+    assert.equal(packs, 8);
+    assert.deepEqual([...readFileSync(file)], [8]);
+    // A copy that couldn't be written is tried again.
+    const lost = recoveryKeeper(
+      recoveryFile(path.join(folder, "gone", "recovery.promptline")),
+    );
+    await lost(project([document, chat]));
+    await lost(project([document, chat]));
+    assert.equal(packs, 10);
+    // Once there are no changes, the copy goes, and the next changes make one again.
+    await keep({ dirty: false, packed: made([]) });
+    assert.equal(existsSync(file), false);
+    await keep(project([document, chat]));
+    assert.equal(packs, 11);
+  });
+
   it("lets a copy go that is due while the one before is still being kept", async () => {
     const folder = tempFolder("promptline-recovery-");
     const file = path.join(folder, "recovery.promptline");

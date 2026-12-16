@@ -8,6 +8,7 @@
  */
 import { boxOf } from "./check.ts";
 import { polylines } from "./dxf.ts";
+import { objectIndex } from "./lineage.ts";
 import type {
   Along,
   ArcFrom,
@@ -249,16 +250,25 @@ export function alongOperations(
   document: Document,
   fontOf: (family: string) => OutlineFont | null,
 ): Operation[] {
-  return Object.values(document.objects).flatMap((object): Operation[] =>
-    object.kind !== "text"
-      ? []
-      : object.along
-        ? onCurve(document, object, object.along, fontOf)
-        : object.arcFrom
-          ? byRadius(document, object, object.arcFrom, fontOf)
-          : [],
-  );
+  // Each step asks, and most objects are no text along a curve: only those are looked at.
+  const operations: Operation[] = [];
+  for (const id of curvedTexts(document.objects)) {
+    const object = document.objects[id] as TextObject;
+    if (object.along) {
+      operations.push(...onCurve(document, object, object.along, fontOf));
+    } else {
+      operations.push(
+        ...byRadius(document, object, object.arcFrom as ArcFrom, fontOf),
+      );
+    }
+  }
+  return operations;
 }
+
+/** The ids of the texts along a curve or round a radius. */
+const curvedTexts = objectIndex(
+  (object) => object.kind === "text" && Boolean(object.along || object.arcFrom),
+);
 
 /** The change that puts a text along a curve onto it as it is now, if any. */
 function onCurve(

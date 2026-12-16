@@ -3086,7 +3086,8 @@ async function templatePicture(
     shown,
     (PREVIEW_PIXELS * 25.4) / Math.max(region.width, region.height),
     false,
-    { region },
+    // Its pictures at the size that it shows them, not whole, as an export takes them.
+    { region, shrunk: true },
   );
   if (!(picture instanceof Uint8Array)) {
     throw new DocumentError(
@@ -3246,7 +3247,8 @@ async function partPicture(
       (REFERENCE_PIXELS * 25.4) / Math.max(region.width, region.height),
     ),
     false,
-    { region },
+    // Its pictures at the size that it shows them, not whole, as an export takes them.
+    { region, shrunk: true },
   );
   if (!(bytes instanceof Uint8Array)) {
     throw new DocumentError(
@@ -11392,6 +11394,9 @@ export const TOOLS: readonly Tool[] = [
           ...(area ? { region: area } : {}),
           ...(mode === "outline" ? { outline: true } : {}),
           ...(bed ? { bed } : {}),
+          // A preview: its pictures at the size that it shows them, decoded off the
+          // page, not whole, as an export takes them.
+          shrunk: true,
         },
       );
       if (!(picture instanceof Uint8Array)) {

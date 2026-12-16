@@ -64,6 +64,7 @@ import {
   leftOutLine,
   type ObjectReference,
 } from "../shared/attachments.ts";
+import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
@@ -195,6 +196,7 @@ import {
   cropArea,
   cropEdit,
   isWebp,
+  pictureSize,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -304,7 +306,12 @@ import {
   platesOf,
   removePlateEdit,
 } from "../shared/document/plates.ts";
-import { encodedUrl, ppiEdit, ppiPixels } from "../shared/document/ppi.ts";
+import {
+  encodedUrl,
+  modelWorth,
+  ppiEdit,
+  ppiPixels,
+} from "../shared/document/ppi.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -319,6 +326,7 @@ import {
   sharperUpscale,
   upscaleFactor,
 } from "../shared/document/sharp-upscale.ts";
+import { srcPixels } from "../shared/document/sharpness.ts";
 import { sidedNames } from "../shared/document/sides.ts";
 import {
   isSingleLine,
@@ -425,6 +433,7 @@ import { arcForSigned, MAX_BEND, snapBend } from "./bend.ts";
 import { typedC1 } from "./c1-row.ts";
 import { type DitherWorker, ditherer } from "./canvas/ditherer.ts";
 import {
+  DECODED_DRAW,
   DISTANCE_COLOR,
   type Drawn,
   type DrawPart,
@@ -439,9 +448,11 @@ import {
   drawPoints,
   drawSelection,
   drawSnapMark,
+  forgetKit,
   LINE_PIXELS,
   type PointsOverlay,
   pathBounds,
+  pictureBytes,
   ROTATE_GAP,
   RULER_GUIDE_COLOR,
 } from "./canvas/draw.ts";
@@ -476,9 +487,20 @@ import {
   type Tick,
   zoomPercent,
 } from "./canvas/grid.ts";
-import { drawPassOverlay, type PassOverlay } from "./canvas/pass-overlay.ts";
-import { SMALL_SIDE } from "./canvas/picture-cache.ts";
-import { rasterize, rasterizeView } from "./canvas/raster.ts";
+import {
+  heapBytes,
+  isKitTrap,
+  kitLife,
+  MOST_RENEWALS,
+  RENEW_WAIT,
+  showRenewed,
+} from "./canvas/kit-life.ts";
+import {
+  drawPassOverlay,
+  forgetPassOverlay,
+  type PassOverlay,
+} from "./canvas/pass-overlay.ts";
+import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
 import {
   drawScene,
   PANELS_GAP,
@@ -552,7 +574,7 @@ import {
   tabsHtml,
 } from "./doc-tabs.ts";
 import { DocumentStream } from "./document-stream.ts";
-import { showFailure } from "./failure.ts";
+import { failureMessage, showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
 import { type FitWorker, fitter } from "./fitter.ts";
@@ -1266,16 +1288,26 @@ const keepProblem = (reason: unknown) => {
     })
     .catch(() => {});
 };
+// A trap of CanvasKit, such as when its memory ran out, starts the canvas again
+// (kit-life.ts) instead of leaving it dead; it fails only where that didn't help.
+let renewKit: ((reason: unknown) => boolean) | null = null;
 addEventListener("error", (event) => {
   keepProblem(event.error ?? event.message);
-  showFailure(document, event.error ?? event.message, locale);
+  if (!renewKit?.(event.error ?? event.message)) {
+    showFailure(document, event.error ?? event.message, locale);
+  }
 });
 addEventListener("unhandledrejection", (event) => {
   keepProblem(event.reason);
-  showFailure(document, event.reason, locale);
+  if (!renewKit?.(event.reason)) {
+    showFailure(document, event.reason, locale);
+  }
 });
 
-const kit = await CanvasKitInit({ locateFile: (file) => `./${file}` });
+const kitFile = (file: string) => `./${file}`;
+// CanvasKit through a stand-in, which takes the new one where it is made anew.
+const life = kitLife(await CanvasKitInit({ locateFile: kitFile }));
+const kit = life.kit;
 // How the page reads a picture and draws it off the page, to write a WebP again.
 const picturePage: PicturePage = {
   read: (blob) => createImageBitmap(blob),
@@ -1321,16 +1353,77 @@ const drawing = surfaces(kit, () => {
 const canvas = document.querySelector("#canvas") as HTMLCanvasElement;
 // The picture of the last drawing of a large document, which a moving view shows.
 const scenes = new Scenes();
-// Large pictures, such as one of 300 × 300 mm at 500 PPI, decoded off the page by the
-// worker of the resizes, so that the window never stands still for one; the canvas
-// draws again once each is, without the picture of its drawing before.
+// The pictures of the canvas, each at the size that it shows them, decoded off the page
+// by a worker of their own, so that the window never stands still for one, nor waits
+// for a picture that the keeper of 500 PPI makes another size; the canvas draws again
+// once they are, once for those that come together, without the picture of its
+// drawing before.
+const decoder = resizeRunner(
+  () => new Worker("resize-worker.js") as unknown as ResizeWorker,
+);
+let decodedSoon = false;
 decodeOffPage({
-  decode: (src) => resizer.decode(src, SMALL_SIDE),
+  decode: (src, width, height) => decoder.decode(src, width, height),
   decoded: () => {
-    scenes.forget();
-    liveRedraw();
+    if (!decodedSoon) {
+      decodedSoon = true;
+      setTimeout(() => {
+        decodedSoon = false;
+        scenes.forget();
+        liveRedraw();
+      }, DECODED_DRAW);
+    }
   },
 });
+// CanvasKit made anew where it trapped, the canvas drawn again; told once.
+let renewing = false;
+renewKit = (reason) => {
+  if (!isKitTrap(reason)) {
+    return false;
+  }
+  if (renewing) {
+    return true;
+  }
+  if (life.renewals >= MOST_RENEWALS) {
+    return false;
+  }
+  renewing = true;
+  // While it starts again, marked for the end-to-end test; where it doesn't within a
+  // while, the window says that the canvas failed rather than staying dead in silence.
+  document.body.dataset.canvasRenewing = String(life.renewals + 1);
+  let late: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    late = undefined;
+    showFailure(
+      document,
+      new Error(
+        `CanvasKit didn't start again within ${RENEW_WAIT / 1000} s after: ${failureMessage(reason)}`,
+      ),
+      locale,
+    );
+  }, RENEW_WAIT);
+  void CanvasKitInit({ locateFile: kitFile })
+    .then((fresh) => {
+      if (late === undefined) {
+        // Too late: the window said that it failed.
+        return;
+      }
+      life.renew(fresh);
+      // What the drawings kept went with the CanvasKit before.
+      forgetKit(kit);
+      forgetPassOverlay();
+      scenes.drop();
+      drawing.renewed();
+      showRenewed(document, text("canvas.renewed"), life.renewals);
+      repaint();
+    })
+    .catch((why: unknown) => showFailure(document, why, locale))
+    .finally(() => {
+      clearTimeout(late);
+      renewing = false;
+      delete document.body.dataset.canvasRenewing;
+    });
+  return true;
+};
 const dark = matchMedia("(prefers-color-scheme: dark)");
 let current: Document | undefined;
 // The picture of each tab with a large drawing, taken after each drawing, which shows
@@ -2400,8 +2493,11 @@ function draw(shown: Document, frame: Frame = "whole") {
     ? lookOf(documentMaterial(shown)).material
     : "";
   canvas.dataset.outline = String(outlineView);
-  // How many large pictures are still on their way from the worker that decodes them.
+  // How many pictures are still on their way from the worker that decodes them, and
+  // the MB that the decoded ones and all of CanvasKit's memory take.
   canvas.dataset.decoding = String(decodingPictures());
+  canvas.dataset.pictureMb = String(Math.round(pictureBytes() / 2 ** 20));
+  canvas.dataset.heapMb = String(Math.round(heapBytes(kit) / 2 ** 20));
   drawRulers(view);
   // The guides of the rulers, with the one being dragged where it is.
   const rulerGuides = guideDrag
@@ -3523,6 +3619,12 @@ const documents = new DocumentStream(
         hidePicture();
       }),
     );
+  },
+  // The very document drawn already, as after a save: its revision and its history,
+  // without drawing a large drawing again for a title that changed.
+  (message) => {
+    shownRevision = message.revision;
+    void showHistory();
   },
 );
 window.app.onDocumentChanged((message) => documents.take(message));
@@ -13690,7 +13792,11 @@ async function ppiStep(
   }
   const unscaled = picture.unscaled;
   const { original: _original, ...rest } = picture;
-  const pixels = ownPixels(kit, { ...rest, src: unscaled });
+  // Its pixels decoded by the worker off the page, not by CanvasKit in its memory.
+  const size = srcPixels(unscaled, pictureSize);
+  const pixels =
+    (size && (await decoder.decode(unscaled, size.width, size.height))) ??
+    ownPixels(kit, { ...rest, src: unscaled });
   if (!pixels) {
     return null;
   }
@@ -13702,7 +13808,9 @@ async function ppiStep(
     { width: request.width, height: request.height },
     {
       resize: resizer.resize,
-      run: request.method === "model" ? runTile : undefined,
+      // The model not for a picture that prints no colour, as varnish alone.
+      run:
+        request.method === "model" && modelWorth(picture) ? runTile : undefined,
       larger: ppiLarger.get(unscaled),
       progress: look,
     },
@@ -13849,17 +13957,26 @@ async function answerOf(
   return edit ? { label: edit.label, operations: edit.operations } : null;
 }
 
-// The picture of the artboard that the export asks for, drawn by CanvasKit.
+// The picture of the artboard that the export asks for, drawn by CanvasKit: its
+// pictures whole for an export, and at the size that it shows them, decoded off the
+// page first, for a preview of the chat.
 window.app.onPicture(({ id, document: asked, dpi, look, view }) => {
-  window.app.answerPicture(
-    id,
-    rasterize(
-      kit,
-      asked,
-      dpi,
-      look ? lookOf(documentMaterial(asked)) : null,
-      view,
-    ),
+  void rasterizeReady(
+    kit,
+    asked,
+    dpi,
+    look ? lookOf(documentMaterial(asked)) : null,
+    view,
+  ).then(
+    (answer) => window.app.answerPicture(id, answer),
+    (why: unknown) => {
+      // A trap of CanvasKit here starts the canvas again too.
+      renewKit?.(why);
+      window.app.answerPicture(
+        id,
+        `The window couldn't draw the picture: ${failureMessage(why)}`,
+      );
+    },
   );
 });
 
@@ -13885,9 +14002,7 @@ void fetch("fonts/Inter-Regular.woff")
 const fonts = new Map<string, OutlineFont>();
 /** The bytes of a data URL. */
 function bytesOfUrl(url: string): ArrayBuffer {
-  return Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (character) =>
-    character.charCodeAt(0),
-  ).buffer;
+  return dataUrlBytes(url).buffer as ArrayBuffer;
 }
 /**
  * The font of a family, read once: one that the document keeps, or one of this
@@ -18620,10 +18735,7 @@ function passPicture(src: string, side = PASS_SIDE): Promise<Pixels | null> {
   }
   const made = (async () => {
     try {
-      const comma = src.indexOf(",");
-      const bytes = Uint8Array.from(atob(src.slice(comma + 1)), (character) =>
-        character.charCodeAt(0),
-      );
+      const bytes = dataUrlBytes(src) as Uint8Array<ArrayBuffer>;
       const bitmap = await createImageBitmap(
         new Blob([bytes], { type: src.slice(5, src.indexOf(";")) }),
       );
