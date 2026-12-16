@@ -18124,8 +18124,12 @@ async function canvasSteps(page, app) {
     );
     await sharp();
     const dragged = await pictures();
+    // After the step, a drawing of the same shows its picture as it was.
+    const afterDrag = dragged.slice(dragged.indexOf("under"));
     expect(
-      dragged.includes("under") && dragged.at(-1) === "stepped",
+      dragged.includes("under") &&
+        afterDrag.includes("stepped") &&
+        !afterDrag.includes(""),
       `The drag of a star showed ${JSON.stringify(dragged)}, not the star over the others and then the step drawn anew where it changed.`,
     );
     // Drawn anew only where the star was and is, exactly as the whole drawn anew: the

@@ -2487,10 +2487,11 @@ function draw(shown: Document, frame: Frame = "whole") {
     !scene && gesture && current && scenes.slow()
       ? changedObjects(current, shown)
       : null;
-  // A frame of a step of a slow drawing, such as a move of an object or an agent's:
-  // the picture of the drawing before it, and the part of the canvas that it changes.
+  // A frame of a step of a slow drawing, such as a move of an object, a nudge or an
+  // agent's: the picture of the drawing before it, and the part of the canvas that it
+  // changes.
   const before =
-    !scene && !moved && frame === "whole"
+    !scene && !moved && frame !== "view"
       ? scenes.before(surface, shows, view)
       : null;
   const region =

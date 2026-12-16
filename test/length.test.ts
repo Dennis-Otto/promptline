@@ -51,7 +51,7 @@ describe("the length of the paths", () => {
     near(outlineLength(open), 5);
     near(outlineLength({ ...open, d: "M0 0 L3 0 L3 4 Z" } as DrawObject), 12);
     // Moved, path data keeps its length; turned or scaled, it is measured anew.
-    const moved = (transform: number[], d = "M0 0 L3 4") =>
+    const moved = (transform: DrawObject["transform"], d = "M0 0 L3 4") =>
       outlineLength({ ...open, d, transform } as DrawObject);
     near(moved([1, 0, 0, 1, 90, 40]), 5);
     near(moved([3, 0, 0, 3, 90, 40]), 15);
