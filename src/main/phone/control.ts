@@ -93,6 +93,11 @@ export class PhoneControl {
     return this.status();
   }
 
+  /** Tells the pages of the phones that the chat or the drawing changed, which they get a moment later. */
+  update(): void {
+    this.running?.changed();
+  }
+
   /** Whether the page of a phone is open and in front. */
   watching(): boolean {
     return this.running?.watching() ?? false;

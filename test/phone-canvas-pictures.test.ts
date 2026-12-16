@@ -12,10 +12,7 @@ import {
   PhonePictures,
   phoneShrinker,
 } from "../src/main/phone/canvas-pictures.ts";
-import {
-  canvasPictureAddresses,
-  withPictureData,
-} from "../src/renderer/phone/view.ts";
+import { drawnPictures, withPictureData } from "../src/renderer/phone/view.ts";
 import type { ChatEntry } from "../src/shared/chat-log.ts";
 import { pictureSize } from "../src/shared/document/image.ts";
 import type { Document, Picture } from "../src/shared/document/model.ts";
@@ -30,6 +27,11 @@ import {
   photoKey,
 } from "../src/shared/phone.ts";
 import { call, listen, served, until } from "./phone-helpers.ts";
+
+/** The addresses of the pictures of an SVG of the canvas, each once. */
+function addressesOf(svg: string): string[] {
+  return [...new Set(drawnPictures(svg).map((picture) => picture.address))];
+}
 
 /**
  * A JPEG as far as its header goes, of `width` × `height` pixels, with `padding` bytes
@@ -183,7 +185,7 @@ describe("the pictures of the canvas of the phone", () => {
     assert.ok(inline.length > 50_000_000, `${inline.length}`);
     assert.equal(svg.includes("data:"), false);
     assert.ok(svg.length < 20_000, `${svg.length}`);
-    const addresses = canvasPictureAddresses(svg);
+    const addresses = addressesOf(svg);
     assert.equal(addresses.length, 40);
     const first = drawing.objects["picture-0"] as Picture;
     assert.equal(
@@ -195,7 +197,7 @@ describe("the pictures of the canvas of the phone", () => {
       pictureOf("a", first.src),
       pictureOf("b", first.src, 1),
     ]);
-    assert.equal(canvasPictureAddresses(phoneCanvas(twice).svg).length, 1);
+    assert.equal(addressesOf(phoneCanvas(twice).svg).length, 1);
     // An SVG drawn as a picture gets their data back, as far as the phone has it.
     const one = addresses[0] as string;
     const filled = withPictureData(
@@ -384,7 +386,7 @@ describe("Promptline Lite with a drawing of 60 MB", () => {
       const canvas = JSON.parse((second as string).slice(6)).canvas;
       assert.ok((second as string).length < 24_000, `${second?.length}`);
       assert.equal(canvas.svg.includes("data:"), false);
-      const addresses = canvasPictureAddresses(canvas.svg);
+      const addresses = addressesOf(canvas.svg);
       assert.equal(addresses.length, 40);
       page.close();
     } finally {
@@ -423,7 +425,7 @@ describe("Promptline Lite with a drawing of 60 MB", () => {
     try {
       set.document(photographed);
       const cookie = await pair();
-      const addresses = canvasPictureAddresses(phoneCanvas(drawing).svg);
+      const addresses = addressesOf(phoneCanvas(drawing).svg);
       for (const address of addresses) {
         assert.equal(
           (await call(running.port, "GET", address)).status,
