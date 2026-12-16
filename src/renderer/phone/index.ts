@@ -562,12 +562,14 @@ function takeCanvasChange(change: PhoneCanvasChange) {
     if (picked.length > 0) {
       showPicks();
     }
+    // A picture of a changed object comes back at once, in the size that it had: the
+    // browser keeps it, and the object never shows without it.
     if (
       change.hunks.some((hunk) =>
         hunk.lines.some((line) => line.includes("<image")),
       )
     ) {
-      picturesSoon();
+      loadPictures();
     }
   }
 }

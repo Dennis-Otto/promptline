@@ -306,6 +306,29 @@ export async function phoneLargeDrawingSteps(
       new Promise((done) => setTimeout(() => done(null), 10_000)),
     ]);
     await page.evaluate(() => window.app.undo());
+    // The name back on the phone, and its picture with it, without a gap.
+    const undone = await phone
+      .waitForFunction(
+        () => {
+          const object = document.getElementById("phone-large-3");
+          const shown = 'image[href^="/api/canvas-picture"]';
+          return (
+            object !== null &&
+            object.getAttribute("data-name") !== "Renamed on the computer" &&
+            (object.matches(shown) || object.querySelector(shown) !== null)
+          );
+        },
+        null,
+        { timeout: 10_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    expect(
+      undone,
+      "The undo of the rename didn't reach the phone with its picture.",
+    );
     expect(
       shownOnPhone && sent?.alone === true && sent.bytes < 4_000,
       `A change of one object went to the phone as ${JSON.stringify(sent)}, shown: ${shownOnPhone}.`,
