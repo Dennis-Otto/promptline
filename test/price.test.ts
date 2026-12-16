@@ -64,8 +64,13 @@ describe("the price of a job", () => {
     const total = (5 + 10 * (0.25 + price.laser)) * 1.3;
     assert.ok(Math.abs(price.total - total) < 1e-9);
     assert.ok(Math.abs(price.each - total / 10) < 1e-9);
-    // The same document again: the box is known.
-    assert.deepEqual(priceOf(document, DEFAULT_RATES, 10), price);
+    // The same document again, as each paint asks: the very price kept, for the same
+    // rates and quantity, also as another object of the same values.
+    assert.equal(priceOf(document, DEFAULT_RATES, 10), price);
+    assert.equal(priceOf(document, { ...DEFAULT_RATES }, 10), price);
+    const dearer = priceOf(document, { ...DEFAULT_RATES, margin: 50 }, 10);
+    assert.notEqual(dearer, price);
+    assert.ok((dearer?.total ?? 0) > price.total);
     // A quantity is a whole number from 1 to the most.
     assert.equal(priceOf(document, DEFAULT_RATES, 0)?.quantity, 1);
     assert.equal(priceOf(document, DEFAULT_RATES, 2.6)?.quantity, 3);
