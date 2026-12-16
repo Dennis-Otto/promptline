@@ -40,7 +40,7 @@ import type { Weeding } from "./weeding.ts";
 
 /**
  * The version of the format of a document, which the project file names: 3 since the
- * file keeps each picture as an entry of its own (decision record 0543), 2 since the
+ * file keeps each picture as an entry of its own (decision record 0548), 2 since the
  * plates lie in rows of PLATE_COLUMNS, 1 while they lay side by side in one row.
  */
 export const FORMAT_VERSION = 3;

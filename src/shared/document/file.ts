@@ -3,7 +3,7 @@
  * the document as JSON, and its chat beside it. From the format 3 on, each picture,
  * photo and font of the document and the chat is an entry of its own, its bytes as
  * they are under the SHA-256 of them, which the JSON names in its place (decision
- * record 0543). A document read from a file is built again operation by operation,
+ * record 0548). A document read from a file is built again operation by operation,
  * so that it passes every check that a step of the user or of an agent passes.
  */
 
