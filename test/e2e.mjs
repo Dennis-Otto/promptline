@@ -4918,9 +4918,9 @@ async function steps(page, app) {
     drawnShapes,
     { timeout: 5_000 },
   );
-  // Selected, the picture is engraved by the page with CanvasKit: Atkinson's dots at
-  // 10 per mm, made by the worker off the page, which undo takes back to the picture
-  // as it came.
+  // Selected, the picture is engraved off the page, by the worker of the pictures with
+  // CanvasKit of its own: Atkinson's dots at 10 per mm, which undo takes back to the
+  // picture as it came.
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
@@ -4933,7 +4933,9 @@ async function steps(page, app) {
     { state: "attached", timeout: 5_000 },
   );
   expect(
-    page.workers().some((worker) => worker.url().endsWith("/dither.js")),
+    page
+      .workers()
+      .some((worker) => worker.url().endsWith("/picture-worker.js")),
     `The dots came from no worker: ${page.workers().map((worker) => worker.url())}.`,
   );
   await page.evaluate(() => window.app.undo());

@@ -893,6 +893,51 @@ describe("the worker of pictures, from the page", () => {
     assert.equal(none.asked.length, 2);
   });
 
+  it("starts the worker early where a piece will likely come, and ends it without one", async () => {
+    const fake = fakeWorker();
+    const own = page();
+    const clock = timers();
+    let started = 0;
+    const work = pictureWork(
+      () => {
+        started += 1;
+        return fake.worker;
+      },
+      own.here,
+      undefined,
+      1000,
+      clock.wait,
+      clock.forget,
+    );
+    work.warm();
+    assert.equal(started, 1);
+    assert.equal(clock.waiting.size, 1);
+    // Warm again: the same worker, its end put off.
+    work.warm();
+    assert.equal(started, 1);
+    assert.equal(clock.waiting.size, 1);
+    // The piece that came takes the warm worker.
+    const done = work(trace());
+    await settled();
+    assert.equal(clock.waiting.size, 0);
+    assert.equal(fake.posted.length, 1);
+    // Warm while it works: no end before the answer.
+    work.warm();
+    assert.equal(clock.waiting.size, 0);
+    fake.reply({ id: 1, result: "made" });
+    assert.equal(await done, "made");
+    clock.fire();
+    assert.equal(fake.ended(), 1);
+    // After it ended, warm starts another; where workers can't start, nothing.
+    work.warm();
+    assert.equal(started, 2);
+    const none = pictureWork(() => {
+      throw new Error("no workers");
+    }, own.here);
+    none.warm();
+    assert.equal(await none(trace()), "here");
+  });
+
   it("ends the worker a while after the last piece, with the timers of the page", async () => {
     const fake = fakeWorker();
     const work = pictureWork(() => fake.worker, page().here, undefined, 1);

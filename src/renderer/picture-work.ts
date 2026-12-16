@@ -507,10 +507,16 @@ export interface PictureWorker {
 }
 
 /** Does a piece of work on a picture; `progress` hears how many of how many tiles the model did. */
-export type PictureWork = <Job extends PictureJob>(
+export type PictureWork = (<Job extends PictureJob>(
   job: Job,
   progress?: (done: number, total: number) => void,
-) => Promise<PictureResult<Job["kind"]>>;
+) => Promise<PictureResult<Job["kind"]>>) & {
+  /**
+   * Starts the worker where none runs, for a piece of work that will likely come, so
+   * that CanvasKit is loaded and compiled by then; it ends a while later without one.
+   */
+  readonly warm: () => void;
+};
 
 /** How the page does a piece of work itself, where no worker does it. */
 export type PictureHere = (
@@ -525,9 +531,9 @@ export const PICTURE_IDLE = 60_000;
 export const PICTURE_FAILURES = 2;
 
 /**
- * The work on the pictures of the page, by a worker that it starts at the first piece
- * and ends a while after the last, with the model that makes pictures sharp where a
- * piece asks for it, given to each worker once. Where the worker can't do a piece, the
+ * The work on the pictures of the page, by a worker that it starts at the first piece,
+ * or earlier where warm() expects one, and ends a while after the last, with the model
+ * that makes pictures sharp where a piece asks for it, given to each worker once. Where the worker can't do a piece, the
  * page does it; where the worker fails, the page does what waits, and the next piece
  * starts a new one, until workers failed PICTURE_FAILURES times.
  */
@@ -628,10 +634,8 @@ export function pictureWork(
     });
     return modelled;
   };
-  return (async (
-    job: PictureJob,
-    progress: (done: number, total: number) => void = () => {},
-  ) => {
+  /** The worker, started where none runs, its time to end put off. */
+  const awake = () => {
     if (timer !== null) {
       forget(timer);
       timer = null;
@@ -639,7 +643,13 @@ export function pictureWork(
     if (!worker && failures < PICTURE_FAILURES) {
       worker = begin();
     }
-    const running = worker;
+    return worker;
+  };
+  const work = async (
+    job: PictureJob,
+    progress: (done: number, total: number) => void = () => {},
+  ) => {
+    const running = awake();
     if (!running) {
       return here(job, progress);
     }
@@ -655,5 +665,12 @@ export function pictureWork(
       waiting.set(id, { job, progress, done });
       running.postMessage(message, picturesMoved(message));
     });
+  };
+  return Object.assign(work, {
+    warm: () => {
+      if (awake()) {
+        rest();
+      }
+    },
   }) as PictureWork;
 }

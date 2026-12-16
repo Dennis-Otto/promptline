@@ -2719,6 +2719,11 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (inspection.font) {
     void fontFor(inspection.font);
   }
+  // A selected picture is likely engraved, cropped or traced next: the worker of the
+  // pictures loads CanvasKit meanwhile.
+  if (selected.some((id) => shown.objects[id]?.kind === "image")) {
+    pictureJobs.warm();
+  }
   // A marker of a gradient that is gone is no longer selected.
   const stops = inspection.gradient?.value?.stops.length ?? 0;
   if (selectedStop !== null && selectedStop >= stops) {
@@ -7651,6 +7656,16 @@ async function send(
     (item) => "file" in item || referenceOf(item.object.id),
   );
   lastMessage = { prompt, items, choice };
+  // The agent likely works on a picture of the drawing, or on one it is sent: the
+  // worker of the pictures loads CanvasKit while it thinks.
+  if (
+    items.some((item) => "file" in item) ||
+    Object.values(current?.objects ?? {}).some(
+      (object) => object.kind === "image",
+    )
+  ) {
+    pictureJobs.warm();
+  }
   const chips = items.map(chipOf);
   const references = items.flatMap((item, at) =>
     "object" in item
