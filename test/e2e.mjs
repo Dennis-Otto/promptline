@@ -4782,6 +4782,13 @@ async function steps(page, app) {
     "#doc-tabs [data-tab]",
     (tabs) => tabs.length,
   );
+  // The chat of the project, which shows again as its tab does, from the entries that
+  // the window kept of it and those that came since.
+  const chatShown = () =>
+    page.$eval("#messages", (list) =>
+      [...list.children].map((row) => row.textContent).join("\n"),
+    );
+  const chatBefore = await chatShown();
   /** Drops a file of the disk onto the canvas, as one dragged from the Explorer. */
   const dropFile = async (chosen) => {
     await page.evaluate(() => {
@@ -4832,6 +4839,21 @@ async function steps(page, app) {
       document.querySelectorAll("#layers .layer").length === 2,
     [name, xsTabs],
     { timeout: 5_000 },
+  );
+  await page
+    .waitForFunction(
+      (before) =>
+        [...document.querySelector("#messages").children]
+          .map((row) => row.textContent)
+          .join("\n") === before,
+      chatBefore,
+      { timeout: 5_000 },
+    )
+    .catch(() => {});
+  const chatAfter = await chatShown();
+  expect(
+    chatBefore.length > 0 && chatAfter === chatBefore,
+    `The chat of the project showed again with its tab: ${chatAfter.length} characters, ${chatBefore.length} before.`,
   );
   // A project of xTool Creative Space, the older app of xTool, opens the same way,
   // with a layer for each process and the values of the laser of each object.

@@ -41,6 +41,7 @@ import type {
 } from "../shared/attachments.ts";
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { ChatMessage } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
 import type {
@@ -291,8 +292,11 @@ export interface AppApi {
   ): Promise<boolean>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
-  /** Calls the listener with the chat of a project that was opened or started. */
-  onChatReplaced(listener: (log: ChatLog) => void): void;
+  /**
+   * Calls the listener with the chat of a project that was opened or started, or of a
+   * tab shown, whole or as the entries after those of the chat of the tab got last.
+   */
+  onChatReplaced(listener: (message: ChatMessage) => void): void;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
