@@ -9,20 +9,16 @@
  * pairing pins. The token of the pairing is kept sealed where the store keeps it. Jobs
  * stay in xTool Studio.
  */
-import { onBed } from "../../shared/camera/found.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import {
   C1_MAT,
   CALIBRATED_DPI,
   c1Affine,
-  MAT_SCALE,
-  matColour,
   matLength,
   matOrigin,
-  matScan,
-  withoutMat,
 } from "../../shared/camera/scan.ts";
 import type { ScanProgress } from "../../shared/device-scan.ts";
+import { inlineWork, type Work } from "../work/jobs.ts";
 import type { FoundLaser, Udp } from "../x1/discovery.ts";
 import type { Capture, LaserStatus } from "../x1/laser.ts";
 import { type Clock, LaserError } from "../x1/link.ts";
@@ -90,6 +86,8 @@ export interface CutterDeps {
     jpeg(image: Rgba): Uint8Array;
   };
   now(): Date;
+  /** The thread of the work, which makes a scan straight and finds what lies on it; here without it. */
+  readonly work?: Work;
 }
 
 /** The last scan of the C1 on the mat, with the material found on it and its zone. */
@@ -373,24 +371,17 @@ export class Cutter {
     // last scan at 300 dpi, 3888 pixels across, unless it says otherwise.
     const dpi = scan.dpi ?? (raw.width > 6000 ? 600 : 300);
     const size = { width: C1_MAT.width, height: matLength(raw, dpi) };
-    const image = matScan(
+    // Made straight, and the material found on it without the bare mat, in the thread
+    // of the work: seconds for a scan of a whole mat.
+    const { image, zone, pieces, outlines } = await (
+      this.deps.work ?? inlineWork
+    ).run("matScanned", {
       raw,
       affine,
-      dpi / CALIBRATED_DPI,
-      matOrigin(calibration),
+      ratio: dpi / CALIBRATED_DPI,
+      origin: matOrigin(calibration),
       size,
-      MAT_SCALE,
-    );
-    // The bare mat is no material; where the grid shows nowhere, a sheet covers it.
-    const colour = matColour(image, MAT_SCALE);
-    // A scan shows no frame of a bed, and nothing holds the sheets down on the mat.
-    const { zone, pieces, outlines } = onBed(
-      colour ? withoutMat(image, colour) : image,
-      MAT_SCALE,
-      [0, 0],
-      undefined,
-      { bed: false },
-    );
+    });
     const jpeg = this.deps.codec.jpeg(image);
     return {
       photo: {

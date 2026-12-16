@@ -527,7 +527,7 @@ export function laserHandlers(
       const photo = bed?.photo;
       const again =
         photo?.camera === "far"
-          ? laser.straightAgain(photo.taken, height)
+          ? await laser.straightAgain(photo.taken, height)
           : null;
       changed(
         history.commit({

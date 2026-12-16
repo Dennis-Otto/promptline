@@ -9,7 +9,7 @@
  * laser.
  */
 import type { Point } from "../document/bed.ts";
-import type { Rgba } from "./lens.ts";
+import { type Camera, type Rgba, straightened, type View } from "./lens.ts";
 
 /** An area of the bed in mm from the laser's origin. */
 export interface Area {
@@ -597,6 +597,54 @@ export function frameView(
     height: (bottom - top) / scale,
     at: [left, top],
   };
+}
+
+/** A raw photo of the close camera to lay onto a detail photo, as laidPhoto takes it. */
+export interface LaidAsk {
+  readonly mosaic: Mosaic;
+  readonly photo: Rgba;
+  readonly camera: Camera;
+  /** Where the camera's frame lies on the bed, in mm. */
+  readonly frame: Frame;
+  /** The depth in the camera's frame to make the photo straight at. */
+  readonly z: number;
+  /** Whether to give the detail photo so far, small, as the window shows it. */
+  readonly preview: boolean;
+}
+
+/** What laidPhoto gives: the detail photo with the photo laid, its grey, and the preview asked. */
+export interface Laid {
+  readonly mosaic: Mosaic;
+  /** Null where the frame misses the detail photo, which it then leaves as it was. */
+  readonly grey: GreyTile | null;
+  readonly preview: { readonly image: Rgba; readonly scale: number } | null;
+}
+
+/**
+ * Lays a raw photo of the close camera onto a detail photo, made straight at a depth
+ * onto the detail photo's own pixels where its frame lies; and its grey there, to
+ * match it with its neighbours. The detail photo is changed where it lies, and given
+ * back, so that the thread of the work, which gets a copy, gives its own.
+ */
+export function laidPhoto(
+  { mosaic, photo, camera, frame, z, preview }: LaidAsk,
+  straighten: (photo: Rgba, camera: Camera, view: View) => Rgba = straightened,
+): Laid {
+  const view = frameView(mosaic, frame);
+  let grey: GreyTile | null = null;
+  if (view) {
+    const image = straighten(photo, camera, {
+      left: view.left,
+      top: view.top,
+      width: view.width,
+      height: view.height,
+      z,
+      scale: mosaic.scale,
+    });
+    layPhoto(mosaic, image, view.at, frame);
+    grey = greyTile(image, view.at, mosaic.scale);
+  }
+  return { mosaic, grey, preview: preview ? mosaicPreview(mosaic) : null };
 }
 
 /**
