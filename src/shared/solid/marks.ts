@@ -15,6 +15,7 @@ import {
   type Document,
   type DrawObject,
   type Id,
+  type Layer,
   type Picture,
   type Process,
   plateCornerOf,
@@ -22,7 +23,7 @@ import {
 } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
 import { plateObjects } from "../document/plate-objects.ts";
-import type { Bounds } from "../document/region.ts";
+import { type Bounds, boundsOf } from "../document/region.ts";
 import { elementOf, gradientElement, svgNumber } from "../document/svg.ts";
 import type { SolidPart } from "./parts.ts";
 
@@ -122,38 +123,123 @@ export function backArea(
   };
 }
 
-/** The marks of a plate in the order that the canvas draws them, each with its layer's process. */
-function plateMarks(
-  document: Document,
-  plate: number,
-): { object: DrawObject; process: Process }[] {
-  const on = new Set(plateObjects(document, plate));
-  return document.layers
-    .filter((layer) => layer.visible)
-    .flatMap((layer) =>
-      layer.objects.flatMap((id) => {
-        const object = document.objects[id] as DrawObject;
-        return on.has(id) && madeBy(object, layer.process, MARKING)
-          ? [{ object, process: layer.process }]
-          : [];
-      }),
-    );
+/** A mark of a plate: its object, its layer's process, and the middle of its box, null without one. */
+export interface PlateMark {
+  readonly object: DrawObject;
+  readonly process: Process;
+  readonly middle: Point | null;
 }
 
-/** Whether the middle of an object's box lies inside an outline. */
-function lies(object: DrawObject, outline: readonly Point[]): boolean {
-  const box = boxOf(object);
-  return (
-    box !== null &&
-    inZone([outline], [box.x + box.width / 2, box.y + box.height / 2])
-  );
+/** The middle of the box of each object, kept by the object, which an edit elsewhere leaves as it is. */
+const middles = new WeakMap<DrawObject, Point | null>();
+
+function middleOf(object: DrawObject): Point | null {
+  let middle = middles.get(object);
+  if (middle === undefined) {
+    const box = boxOf(object);
+    middle = box ? [box.x + box.width / 2, box.y + box.height / 2] : null;
+    middles.set(object, middle);
+  }
+  return middle;
+}
+
+/** The layer of each object of a document, as worked out once for it. */
+const layersOf = new WeakMap<Document, ReadonlyMap<Id, Layer>>();
+
+/** The layer of each object, by its id, for a document. */
+export function layerOfObjects(document: Document): ReadonlyMap<Id, Layer> {
+  let found = layersOf.get(document);
+  if (!found) {
+    const layers = new Map<Id, Layer>();
+    for (const layer of document.layers) {
+      for (const id of layer.objects) {
+        layers.set(id, layer);
+      }
+    }
+    found = layers;
+    layersOf.set(document, found);
+  }
+  return found;
+}
+
+/** The marks of each plate of a document, as worked out once for it. */
+const kept = new WeakMap<Document, Map<number, readonly PlateMark[]>>();
+
+/**
+ * The marks of each plate as last worked out: a plate whose marks are the same objects
+ * of the same processes as then gets the very same list, so that what was made of its
+ * marks, such as the pictures of the faces of the 3D view, is known to be the same.
+ */
+const lastMarks = new Map<number, readonly PlateMark[]>();
+
+/**
+ * The marks of a plate in the order that the canvas draws them, each with its layer's
+ * process; kept for the document, as each face of each part of a plate looks at them.
+ */
+export function plateMarks(
+  document: Document,
+  plate: number,
+): readonly PlateMark[] {
+  let plates = kept.get(document);
+  if (!plates) {
+    plates = new Map();
+    kept.set(document, plates);
+  }
+  let marks = plates.get(plate);
+  if (!marks) {
+    // The objects of the plate in the order of the layers, as the canvas draws them.
+    const layers = layerOfObjects(document);
+    const found = plateObjects(document, plate).flatMap((id) => {
+      const layer = layers.get(id) as Layer;
+      const object = document.objects[id] as DrawObject;
+      return layer.visible && madeBy(object, layer.process, MARKING)
+        ? [{ object, process: layer.process }]
+        : [];
+    });
+    const last = lastMarks.get(plate);
+    marks =
+      last &&
+      last.length === found.length &&
+      last.every((mark, at) => {
+        const now = found[at] as { object: DrawObject; process: Process };
+        return mark.object === now.object && mark.process === now.process;
+      })
+        ? last
+        : found.map((each) => ({ ...each, middle: middleOf(each.object) }));
+    lastMarks.set(plate, marks);
+    plates.set(plate, marks);
+  }
+  return marks;
+}
+
+/** The marks of a plate whose middles lie inside the outline of a face. */
+function onFace(document: Document, face: FaceArea): PlateMark[] {
+  // A point outside the box of the outline lies outside it: only those inside, with a
+  // hair round it, are tested against the outline itself.
+  const box = boundsOf([face.outline]);
+  if (!box) {
+    return [];
+  }
+  const hair =
+    1e-9 * (1 + Math.abs(box.x) + Math.abs(box.y) + box.width + box.height);
+  return plateMarks(document, face.plate).filter(({ middle }) => {
+    if (!middle) {
+      return false;
+    }
+    const [x, y] = middle;
+    return (
+      x >= box.x - hair &&
+      x <= box.x + box.width + hair &&
+      y >= box.y - hair &&
+      y <= box.y + box.height + hair &&
+      inZone([face.outline], middle)
+    );
+  });
 }
 
 /** The objects that mark a face: those of its plate whose middle lies inside its outline. */
 export function faceObjects(document: Document, face: FaceArea): Id[] {
-  return plateMarks(document, face.plate)
-    .filter(({ object }) => lies(object, face.outline))
-    .map(({ object }) => object.id);
+  return onFace(document, face).map(({ object }) => object.id);
 }
 
 /** The kind of a picture's file by its data URL, as SolidCraft takes it. */
@@ -204,7 +290,26 @@ function boxSvg(box: Bounds, defs: readonly string[], inner: string): string {
 
 /** What lies on a face, from the bottom up, as the canvas draws it. */
 export function faceMarks(document: Document, face: FaceArea): MarkRun[] {
-  const runs: MarkRun[] = [];
+  return faceRuns(document, face, pictureOf);
+}
+
+/**
+ * What lies on a face, from the bottom up as the canvas draws it: the drawings between
+ * two pictures as one SVG of the face's box, and each picture as the caller takes it,
+ * from the picture and the top left corner of the face's box.
+ */
+export function faceRuns<P>(
+  document: Document,
+  face: FaceArea,
+  picture: (image: Picture, corner: Point) => P,
+): (
+  | { readonly kind: "svg"; readonly svg: string; readonly ids: readonly Id[] }
+  | { readonly kind: "picture"; readonly picture: P }
+)[] {
+  const runs: (
+    | { kind: "svg"; svg: string; ids: Id[] }
+    | { kind: "picture"; picture: P }
+  )[] = [];
   let elements: string[] = [];
   let defs: string[] = [];
   let ids: Id[] = [];
@@ -220,15 +325,12 @@ export function faceMarks(document: Document, face: FaceArea): MarkRun[] {
     defs = [];
     ids = [];
   };
-  for (const { object, process } of plateMarks(document, face.plate)) {
-    if (!lies(object, face.outline)) {
-      continue;
-    }
+  for (const { object, process } of onFace(document, face)) {
     if (object.kind === "image") {
       flush();
       runs.push({
         kind: "picture",
-        picture: pictureOf(object, [face.box.x, face.box.y]),
+        picture: picture(object, [face.box.x, face.box.y]),
       });
       continue;
     }
@@ -245,31 +347,6 @@ export function faceMarks(document: Document, face: FaceArea): MarkRun[] {
   }
   flush();
   return runs;
-}
-
-/**
- * What lies on a face as one SVG of its box, from the bottom up as the canvas draws it,
- * its pictures inside it: a browser draws them there, as Promptline's own 3D view lays
- * the marks on the face, which SolidCraft doesn't. Null for a face without marks.
- */
-export function faceSvg(document: Document, face: FaceArea): string | null {
-  const elements: string[] = [];
-  const defs: string[] = [];
-  for (const { object, process } of plateMarks(document, face.plate)) {
-    if (!lies(object, face.outline)) {
-      continue;
-    }
-    const gradientId = `gradient-${defs.length + 1}`;
-    const gradient = gradientElement(object, gradientId);
-    const element = elementOf(object, process, gradient ? gradientId : null);
-    if (element) {
-      if (gradient) {
-        defs.push(gradient);
-      }
-      elements.push(element);
-    }
-  }
-  return elements.length > 0 ? boxSvg(face.box, defs, elements.join("")) : null;
 }
 
 /**

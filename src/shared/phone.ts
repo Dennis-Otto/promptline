@@ -633,7 +633,6 @@ export function canvasPictureKey(src: string): string {
   return `${src.length.toString(36)}-${first.toString(36)}-${second.toString(36)}`;
 }
 
-/** The address of a picture of the canvas on the server of the phone, by its key. */
 /**
  * The sizes that the phone asks a picture of the canvas in, by the pixels of its longer
  * side: the smallest that is as large as the picture shows on its screen, so that a
@@ -647,6 +646,7 @@ export function phonePictureSize(pixels: number): number {
   return PHONE_PICTURE_SIZES.find((size) => size >= pixels) ?? 2048;
 }
 
+/** The address of a picture of the canvas on the server of the phone, by its key. */
 export function canvasPictureAddress(key: string): string {
   return `/api/canvas-picture?key=${encodeURIComponent(key)}`;
 }

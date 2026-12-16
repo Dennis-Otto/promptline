@@ -16,6 +16,7 @@ import {
   type DrawObject,
   IDENTITY,
   type Id,
+  type Layer,
   type Process,
   platesOf,
 } from "../document/model.ts";
@@ -35,7 +36,7 @@ import {
   pieceLoops,
 } from "../document/region.ts";
 import { elementOf, svgNumber } from "../document/svg.ts";
-import { madeBy } from "./marks.ts";
+import { layerOfObjects, madeBy } from "./marks.ts";
 
 /**
  * The processes whose closed outlines cut a part out of the plate: the laser's cut
@@ -136,8 +137,21 @@ function closes(draft: Draft): boolean {
   );
 }
 
+/** The closed outlines that each object cuts, kept by the object, which an edit elsewhere leaves as it is. */
+const cutLoops = new WeakMap<DrawObject, readonly CutLoop[]>();
+
 /** The closed outlines that an object cuts, in mm on the artboard. */
-function loopsOf(object: DrawObject): CutLoop[] {
+function loopsOf(object: DrawObject): readonly CutLoop[] {
+  let loops = cutLoops.get(object);
+  if (!loops) {
+    loops = readLoops(object);
+    cutLoops.set(object, loops);
+  }
+  return loops;
+}
+
+/** The closed outlines that an object cuts, read from its shape. */
+function readLoops(object: DrawObject): CutLoop[] {
   if (object.kind === "rect" || object.kind === "ellipse") {
     const points = outlinesOf(object).loops[0] as readonly Point[];
     const element = elementOf(object, "cut") as string;
@@ -165,17 +179,15 @@ function plateMade(
   plate: number,
   processes: readonly Process[],
 ): DrawObject[] {
-  const on = new Set(plateObjects(document, plate));
-  return document.layers
-    .filter((layer) => layer.visible)
-    .flatMap((layer) =>
-      layer.objects.flatMap((id) => {
-        const object = document.objects[id] as DrawObject;
-        return on.has(id) && madeBy(object, layer.process, processes)
-          ? [object]
-          : [];
-      }),
-    );
+  // The objects of the plate in the order of the layers, as the canvas draws them.
+  const layers = layerOfObjects(document);
+  return plateObjects(document, plate).flatMap((id) => {
+    const layer = layers.get(id) as Layer;
+    const object = document.objects[id] as DrawObject;
+    return layer.visible && madeBy(object, layer.process, processes)
+      ? [object]
+      : [];
+  });
 }
 
 /** A point of the material of a part: inside its outline and in none of its holes. */
@@ -203,55 +215,122 @@ function insideOf(loops: readonly (readonly Point[])[], box: Bounds): Point {
  * its name; a part keeps its id while the design changes elsewhere.
  */
 export function solidParts(document: Document): SolidPart[] {
+  let parts = kept.get(document);
+  if (!parts) {
+    parts = Array.from({ length: platesOf(document) }, (_, plate) =>
+      partsOfPlate(plate, plateMade(document, plate, CUTTING).flatMap(loopsOf)),
+    ).flat();
+    kept.set(document, parts);
+  }
+  return [...parts];
+}
+
+/** The parts of each document, as worked out once for it. */
+const kept = new WeakMap<Document, readonly SolidPart[]>();
+
+/**
+ * The parts of each plate as last worked out, by the outlines that they came from: a
+ * plate whose outlines are the same as then, the same objects in the same order, has
+ * the same parts, so that an edit on one plate works out the parts of that one alone.
+ */
+const lastOfPlate = new Map<
+  number,
+  { readonly loops: readonly CutLoop[]; readonly parts: readonly SolidPart[] }
+>();
+
+/** The parts of a plate from the closed outlines that it cuts, in the order of the layers. */
+function partsOfPlate(
+  plate: number,
+  loops: readonly CutLoop[],
+): readonly SolidPart[] {
+  const last = lastOfPlate.get(plate);
+  if (
+    last &&
+    last.loops.length === loops.length &&
+    last.loops.every((loop, at) => loop === loops[at])
+  ) {
+    return last.parts;
+  }
+  const parts = readParts(plate, loops);
+  lastOfPlate.set(plate, { loops, parts });
+  return parts;
+}
+
+/** The parts of a plate worked out from its outlines. */
+function readParts(plate: number, loops: readonly CutLoop[]): SolidPart[] {
   const parts: SolidPart[] = [];
-  for (let plate = 0; plate < platesOf(document); plate += 1) {
-    const loops = plateMade(document, plate, CUTTING).flatMap(loopsOf);
-    const pieces = pieceLoops(loops.map((loop) => loop.points));
-    // How many parts each object gives, which says whether a name needs a number.
-    const counts = new Map<Id, number>();
-    for (const piece of pieces) {
-      const object = (loops[piece.outline] as CutLoop).object.id;
-      counts.set(object, (counts.get(object) ?? 0) + 1);
+  const pieces = pieceLoops(loops.map((loop) => loop.points));
+  // How many parts each object gives, which says whether a name needs a number.
+  const counts = new Map<Id, number>();
+  for (const piece of pieces) {
+    const object = (loops[piece.outline] as CutLoop).object.id;
+    counts.set(object, (counts.get(object) ?? 0) + 1);
+  }
+  const numbered = new Map<Id, number>();
+  for (const piece of pieces) {
+    const outline = loops[piece.outline] as CutLoop;
+    const holes = piece.holes.map((at) => loops[at] as CutLoop);
+    const several = (counts.get(outline.object.id) as number) > 1;
+    const number = (numbered.get(outline.object.id) ?? 0) + 1;
+    numbered.set(outline.object.id, number);
+    const id = several
+      ? `${outline.object.id}:${outline.index}`
+      : outline.object.id;
+    const name = several
+      ? `${outline.object.name} ${number}`
+      : outline.object.name;
+    // The same outline with the same holes, id and name is the same part as before.
+    const last = partsByOutline.get(outline);
+    if (
+      last &&
+      last.part.plate === plate &&
+      last.part.id === id &&
+      last.part.name === name &&
+      last.holes.length === holes.length &&
+      last.holes.every((hole, at) => hole === holes[at])
+    ) {
+      parts.push(last.part);
+      continue;
     }
-    const numbered = new Map<Id, number>();
-    for (const piece of pieces) {
-      const outline = loops[piece.outline] as CutLoop;
-      const holes = piece.holes.map((at) => loops[at] as CutLoop);
-      const lines = [outline.points, ...holes.map((hole) => hole.points)];
-      const box = boundsOf([outline.points]) as Bounds;
-      const several = (counts.get(outline.object.id) as number) > 1;
-      const number = (numbered.get(outline.object.id) ?? 0) + 1;
-      numbered.set(outline.object.id, number);
-      parts.push({
-        id: several
-          ? `${outline.object.id}:${outline.index}`
-          : outline.object.id,
-        name: several
-          ? `${outline.object.name} ${number}`
-          : outline.object.name,
-        plate,
-        box,
-        area:
-          middleOf(outline.points).area -
-          holes.reduce((sum, hole) => sum + middleOf(hole.points).area, 0),
-        holes: holes.length,
-        inside: insideOf(lines, box),
-        elements: [outline.element, ...holes.map((hole) => hole.element)],
-        outline: outline.points,
-        holeLines: holes.map((hole) => hole.points),
-        centroid: centroidOf(
-          outline.points,
-          holes.map((hole) => hole.points),
-        ),
-        sources: [outline, ...holes].map((loop) => ({
-          object: loop.object.id,
-          index: loop.index,
-        })),
-      });
-    }
+    const lines = [outline.points, ...holes.map((hole) => hole.points)];
+    const box = boundsOf([outline.points]) as Bounds;
+    const part: SolidPart = {
+      id,
+      name,
+      plate,
+      box,
+      area:
+        middleOf(outline.points).area -
+        holes.reduce((sum, hole) => sum + middleOf(hole.points).area, 0),
+      holes: holes.length,
+      inside: insideOf(lines, box),
+      elements: [outline.element, ...holes.map((hole) => hole.element)],
+      outline: outline.points,
+      holeLines: holes.map((hole) => hole.points),
+      centroid: centroidOf(
+        outline.points,
+        holes.map((hole) => hole.points),
+      ),
+      sources: [outline, ...holes].map((loop) => ({
+        object: loop.object.id,
+        index: loop.index,
+      })),
+    };
+    partsByOutline.set(outline, { holes, part });
+    parts.push(part);
   }
   return parts;
 }
+
+/**
+ * The part last made of each outline, with its holes: an edit of one part of a plate
+ * of many works out that one again, and keeps the others, the very same parts, so that
+ * what was made of them, such as their shapes in 3D, is known to be the same.
+ */
+const partsByOutline = new WeakMap<
+  CutLoop,
+  { readonly holes: readonly CutLoop[]; readonly part: SolidPart }
+>();
 
 /** The outline and the holes of a part as SVG in mm, its top left corner that of its box. */
 export function partSvg(part: SolidPart): string {

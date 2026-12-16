@@ -24,6 +24,41 @@ export function partLetter(at: number): string {
   return at < 26 ? letter : `A${letter}`;
 }
 
+/** Where an object lies: its layer, and its place among the objects of all layers. */
+interface Place {
+  readonly id: string;
+  readonly layer: Document["layers"][number];
+  readonly order: number;
+}
+
+const places = new WeakMap<Document, Map<string, Place[]>>();
+
+/**
+ * Where each object of a document lies, once per document: a guide draws each of its
+ * thousands of parts by itself, and would else go through all the layers for each.
+ */
+function placesOf(document: Document): Map<string, Place[]> {
+  let found = places.get(document);
+  if (!found) {
+    found = new Map();
+    let order = 0;
+    for (const layer of document.layers) {
+      for (const id of layer.objects) {
+        const place = { id, layer, order };
+        order += 1;
+        const own = found.get(id);
+        if (own) {
+          own.push(place);
+        } else {
+          found.set(id, [place]);
+        }
+      }
+    }
+    places.set(document, found);
+  }
+  return found;
+}
+
 /**
  * The objects as a picture of their own, an SVG fitted to what they draw with a
  * margin, and their size in mm: each outline in a dark grey, filled in the accent
@@ -45,25 +80,24 @@ export function partsPicture(
   }
   const margin = Math.max(box.width, box.height) * 0.04;
   const line = Math.max(box.width, box.height) / 160;
-  const wanted = new Set(ids);
-  const elements = document.layers.flatMap((layer) =>
-    layer.objects
-      .filter((id) => wanted.has(id))
-      .map((id) =>
-        elementOf(
-          {
-            ...(document.objects[id] as DrawObject),
-            style: {
-              fill: highlighted ? HIGHLIGHT_FILL : "#ffffff",
-              stroke: highlighted ? HIGHLIGHT_LINE : OUTLINE,
-              strokeWidth: line,
-              gradient: null,
-            },
-          } as DrawObject,
-          layer.process,
-        ),
+  const places = placesOf(document);
+  const elements = [...new Set(ids)]
+    .flatMap((id) => places.get(id) ?? [])
+    .sort((a, b) => a.order - b.order)
+    .map(({ id, layer }) =>
+      elementOf(
+        {
+          ...(document.objects[id] as DrawObject),
+          style: {
+            fill: highlighted ? HIGHLIGHT_FILL : "#ffffff",
+            stroke: highlighted ? HIGHLIGHT_LINE : OUTLINE,
+            strokeWidth: line,
+            gradient: null,
+          },
+        } as DrawObject,
+        layer.process,
       ),
-  );
+    );
   const view = [
     box.x - margin,
     box.y - margin,

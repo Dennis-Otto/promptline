@@ -403,5 +403,7 @@ startApp(
       read: (file) => readFileSync(file),
       codec: nativeImage,
     },
+    // The GIF of an animation, seconds of work, in the thread of the long work.
+    (frames, width, height) => work.run("gif", { frames, width, height }),
   ),
 );

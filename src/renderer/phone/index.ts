@@ -4,6 +4,7 @@
 // the canvas. What decides is in view.ts.
 import { type Locale, plateTitle, textOf } from "../../shared/i18n.ts";
 import {
+  canvasPictureAddress,
   changedLines,
   guideAddress,
   guidePictureAddress,
@@ -1578,6 +1579,8 @@ async function openModel(title: string) {
       locale,
       touch: true,
       most: PHONE_PIXELS,
+      // Each picture on a face by its key, made small by the app, as the canvas loads it.
+      pictureSource: (layer) => canvasPictureAddress(layer.key),
     });
   } catch (error) {
     if (mine === modelOpening) {
