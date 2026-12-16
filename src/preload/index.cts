@@ -88,6 +88,8 @@ contextBridge.exposeInMainWorld("app", {
     },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
+    // Starts the agent for the message that the user starts to write, with files or not.
+    warmChat: (files: boolean): void => ipcRenderer.send("chat-warm", files),
     // Ends the try of the turn that hangs, which then sends its message once more.
     retryChat: (): Promise<void> => ipcRenderer.invoke("chat-retry"),
     // A message for the turn that runs, with its files, which its agent reads at its next step.

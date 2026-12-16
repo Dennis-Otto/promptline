@@ -172,6 +172,11 @@ The page says: ${JSON.stringify(shown)}`);
     { ...NO_UPSCALE_MODEL, ...ownTemp },
   );
   const original = await page.evaluate(() => window.app.settings());
+  // A command that no system has keeps Claude Code out of the test, as the field of the
+  // chat starts it ahead once it has the focus; the steps of the chat give stand-ins.
+  await page.evaluate(() =>
+    window.app.setSettings({ claudeCommand: "promptline-no-such-agent" }),
+  );
   try {
     await page.evaluate(() => window.app.setSettings({ language: "de" }));
     await page.waitForFunction(
@@ -464,7 +469,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -6146,6 +6151,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await depthSteps(page, app);
   await upscaleSteps(page, app);
   await batchSteps(page);
+  await streamSteps(page);
   await answerUndoSteps(page, app);
   await materialTestSteps(page, app);
   await photoSteps(page);
@@ -24518,6 +24524,105 @@ async function longChatSteps(page, app) {
       );
     }
     rmSync(folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A long answer of Claude Code as it streams, from a stand-in that sends it in 400
+ * pieces: Claude Code starts as the user clicks into the field, before the message, so
+ * that the message needn't wait for its start; the answer grows block by block, each
+ * finished block drawn once and kept as the whole answer draws it, and a frame draws
+ * all the pieces that came since the one before, not each piece on its own.
+ */
+async function streamSteps(page) {
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "The streamed answer goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-stream-"));
+  const restore = await useEchoAgent(page, home, "stream-claude");
+  const field = '.composer textarea[name="prompt"]';
+  try {
+    await page.click('[data-panel="chat"]');
+    await page.evaluate(() => document.activeElement?.blur());
+    // The click into the field starts Claude Code, which the message then finds.
+    await page.focus(field);
+    await page.waitForTimeout(2000);
+    await page.fill(field, "Write a long answer");
+    // Each change of the chat as the page saw it, a frame's drawing being one.
+    await page.evaluate(() => {
+      globalThis.streamChanges = 0;
+      globalThis.streamWatch = new MutationObserver(() => {
+        globalThis.streamChanges += 1;
+      });
+      globalThis.streamWatch.observe(document.querySelector("#messages"), {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    });
+    const sent = Date.now();
+    await page.press(field, "Enter");
+    // Half the answer: the stand-in holds after its first 200 pieces. The blocks of a
+    // row are its children but its buttons.
+    const half = await page
+      .waitForFunction(
+        () => {
+          const live = document.querySelector(
+            "#messages .message.agent[data-live]",
+          );
+          const said = live?.dataset.text ?? "";
+          return (
+            said.split(/\s+/).filter(Boolean).length >= 200 &&
+            [...live.children]
+              .filter((child) => !child.matches("button"))
+              .map((child) => child.outerHTML)
+          );
+        },
+        undefined,
+        { timeout: 20_000 },
+      )
+      .then((handle) => handle.jsonValue());
+    const firstWords = Date.now() - sent;
+    await agentSays(page, "Started ");
+    const end = await page.evaluate(() => {
+      globalThis.streamWatch.disconnect();
+      const rows = document.querySelectorAll("#messages .message.agent");
+      const last = rows[rows.length - 1];
+      return {
+        blocks: [...last.children]
+          .filter((child) => !child.matches("button"))
+          .map((child) => child.outerHTML),
+        started: Number(/Started (\d+)/.exec(last.textContent)?.[1]),
+        changes: globalThis.streamChanges,
+      };
+    });
+    // The blocks finished at half are as the whole answer draws them.
+    const finished = half.slice(0, -1);
+    expect(
+      finished.length >= 3 &&
+        finished.every((block, at) => block === end.blocks[at]),
+      `The answer at half was ${JSON.stringify(half).slice(0, 600)}, whole ${JSON.stringify(end.blocks).slice(0, 600)}.`,
+    );
+    expect(
+      end.started < sent,
+      `Claude Code started ${end.started - sent} ms after the message, not ahead of it.`,
+    );
+    expect(
+      end.changes < 200,
+      `The chat changed ${end.changes} times for 400 pieces, not once a frame.`,
+    );
+    console.log(
+      `A streamed answer of 400 pieces: Claude Code started ${sent - end.started} ms ahead of the message, its first 200 pieces shown after ${firstWords} ms, the chat changed ${end.changes} times.`,
+    );
+  } finally {
+    await page.evaluate(
+      (settings) => window.app.setSettings(settings),
+      restore,
+    );
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 

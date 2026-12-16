@@ -13,6 +13,10 @@ import {
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
 import { LATE, PAGE_TIMEOUT } from "../src/main/page.ts";
 import {
+  type CarriedDocument,
+  MISSED_BASE,
+} from "../src/shared/document/carried.ts";
+import {
   COMPARE_MODES,
   type CompareAnswer,
   type CompareRequest,
@@ -263,6 +267,87 @@ describe("the picture of the window", () => {
     fake.answer(fake.webContents, 5, png);
     assert.equal(await close, png);
     assert.equal(fake.answers.size, 0);
+  });
+});
+
+describe("the document of a request to the window", () => {
+  /** A patch that the fake page takes as on a document that it has, or not. */
+  const patch: CarriedDocument = {
+    tab: 1,
+    base: 7,
+    patch: { keys: [], fields: {}, objects: [], removed: [] },
+  };
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  it("goes as the carry makes it, and whole again where the page hadn't the one patched", async () => {
+    const fake = fakePage();
+    const carried: unknown[] = [];
+    const ask = pagePicture(
+      fake.ipc,
+      () => fake.page,
+      1000,
+      (asked) => {
+        carried.push(asked);
+        return patch;
+      },
+    );
+    const png = new Uint8Array([137, 80]);
+    const first = ask(document, 300);
+    assert.deepEqual(carried, [document]);
+    assert.deepEqual(fake.sent, [
+      ["picture", { id: 1, ...patch, dpi: 300, look: false }],
+    ]);
+    fake.answer(fake.webContents, 1, png);
+    assert.equal(await first, png);
+    // The page hadn't it: whole, once.
+    const second = ask(document, 300);
+    fake.answer(fake.webContents, 2, MISSED_BASE);
+    await settled();
+    assert.deepEqual(fake.sent.at(-1), [
+      "picture",
+      { id: 3, document, dpi: 300, look: false },
+    ]);
+    fake.answer(fake.webContents, 3, png);
+    assert.equal(await second, png);
+    // Why else it drew none comes back as it is.
+    const third = ask(document, 300);
+    fake.answer(fake.webContents, 4, "too large");
+    assert.deepEqual(await third, { unavailable: "too large" });
+    assert.equal(fake.sent.length, 4);
+    // A carry that gives the document whole sends it so, once.
+    const whole = pagePicture(
+      fake.ipc,
+      () => fake.page,
+      1000,
+      (asked) => ({
+        document: asked,
+      }),
+    );
+    const fourth = whole(document, 300);
+    fake.answer(fake.webContents, 1, MISSED_BASE);
+    assert.deepEqual(await fourth, { unavailable: MISSED_BASE });
+  });
+
+  it("carries the document of the geometry the same way", async () => {
+    const fake = fakePage();
+    const ask = pageGeometry(
+      fake.ipc,
+      () => fake.page,
+      GEOMETRY_TIMEOUT,
+      GEOMETRY_LONGEST,
+      SHARPEN_TIMEOUT,
+      () => patch,
+    );
+    const asked = ask(request, document);
+    assert.deepEqual(fake.sent, [["geometry", { id: 1, request, ...patch }]]);
+    fake.answer(fake.webContents, 1, MISSED_BASE);
+    await settled();
+    assert.deepEqual(fake.sent.at(-1), [
+      "geometry",
+      { id: 2, request, document },
+    ]);
+    fake.answer(fake.webContents, 2, null);
+    assert.equal(await asked, null);
   });
 });
 

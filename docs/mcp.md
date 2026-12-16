@@ -185,7 +185,7 @@ A tool that adds or moves objects answers with their box, x, y, width and height
 Each round of the model makes the user wait, many seconds each, far longer than the tools themselves. `run_tools` takes a list of calls, each a tool by its name with its arguments as it takes them alone, and a label, such as "Namen eintragen", and runs them in order in one call:
 
 - **One step.** All its changes are one step of the history under its label, which one undo takes back. A step that the user makes meanwhile stays a step of its own between them.
-- **Live.** The window draws each change as it happens, with a short pause after it, so that the user sees the changes come one by one.
+- **Live.** The window draws each change as it happens, with a short pause after it, so that the user sees the changes come one by one. Where the drawing is so large that the window takes longer to draw a change than the next takes to come, it draws the newest with the next frame, once for all that came meanwhile, so that it keeps up with the agent instead of falling ever further behind: ten changes at M showed 8.4 s after they were asked, as the window drew each one in turn.
 - **All or nothing.** Where a call fails, the calls after it don't run, and the changes before it are taken back, so that the drawing is as it was. The error names the call and why it failed, with the answers of the calls before it. A call that names no tool, has wrong arguments or can't run inside `run_tools` stops it before any call runs.
 - **Answers.** It returns the answer of each call in order. An answer over 3,000 characters is cut short: its lists to their first 10 items, its long texts, and else its JSON; the tool called alone answers in full. The pictures of `render_preview` and the like follow the answer.
 - **What it takes.** The tools that read, `render_preview`, the geometry of the window (`combine_shapes`, `add_contour` and the like) and the nestings (`nest_objects`, `import_svg` with fill, `count_fits` with place) run inside it, each in turn; a nesting shows its tries as it searches, and Escape ends it and with it the whole call.
@@ -215,11 +215,11 @@ A finding that a file or a template brought is marked as such (`source`), and th
 
 ### Previews
 
-`render_preview` draws a picture for the agent, 768 pixels on its longer side unless `pixels` asks for 128 to 1600:
+`render_preview` draws a picture for the agent, 768 pixels on its longer side unless `pixels` asks for 128 to 1600, as a JPEG of high quality where that weighs much less than the PNG, but as lasered, whose dots show as they are, and as outlines, whose hairlines would lose their colour: each picture goes with every request of the agent after it, so its bytes slow each of them, and the previews of the chats were half as large so:
 
 - **Where:** the artboard; some objects or groups alone (`ids`); with `zoom`, only their box with a small margin, at the full size of the picture; or a region in mm (`region`), such as 30 mm around a place of the check, at up to 2540 dpi, so that a gap of 1 mm shows as a gap.
 - **How** (`mode`): as the window draws it (`drawing`); as the hairlines of the outlines in the colour of their process, without fills, so that holes and the openings of letters show as the laser follows them (`outline`: cut red, score blue, engrave black, a picture grey, no process light grey); over the photo of the bed, which `capture_bed` takes (`material`); or as it looks burnt into its material (`as-lasered`).
-- **Time:** the window gets only the part of the photo of the bed that a picture shows, no finer than the picture shows it, and none for a picture without the bed, so that a large photo no longer goes to it whole with each picture; it draws the pictures of the drawing at the size that the preview shows them, decoded in the background, not whole at 500 PPI as an export takes them, so that a preview of forty such pictures takes a second rather than 17; it has half a minute for a picture, as pictures asked at once wait for each other. Where it is still busy, such as with a 3D view, the error tells the agent to ask again itself in a moment, one picture at a time, and never to ask the user to free the window.
+- **Time:** the window gets only the part of the photo of the bed that a picture shows, no finer than the picture shows it, and none for a picture without the bed, so that a large photo no longer goes to it whole with each picture; it gets the drawing as what differs from the last drawing that it got, as it has that one already, not whole with all its pictures, which were 29 MB at M and 67 MB at L for each picture, and so does each request of geometry, such as `combine_shapes` or `add_contour`; a window that lost it, as after it loaded again, says so and gets it whole; it draws the pictures of the drawing at the size that the preview shows them, decoded in the background, not whole at 500 PPI as an export takes them, so that a preview of forty such pictures takes a second rather than 17; it has half a minute for a picture, as pictures asked at once wait for each other. Where it is still busy, such as with a 3D view, the error tells the agent to ask again itself in a moment, one picture at a time, and never to ask the user to free the window.
 
 ### Raster engraving
 
@@ -268,16 +268,16 @@ claude mcp add --transport http promptline http://127.0.0.1:47321/mcp --header "
 
 ## The chat in the window
 
-The chat on the right sends each message to the `claude` that you installed and signed in to, with your own subscription, as [decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md) decides. Promptline starts it once for the chat and gives it each message as a line of its input, so that only the first message waits for Claude Code to start ([one process for the chat](#one-process-for-the-chat)):
+The chat on the right sends each message to the `claude` that you installed and signed in to, with your own subscription, as [decision 0004](decisions/0004-the-agents-are-the-command-line-tools-of-the-user.md) decides. Promptline starts it once for the chat, as you click into the field to write, and gives it each message as a line of its input, so that no message waits for Claude Code to start ([one process for the chat](#one-process-for-the-chat)):
 
-- in print mode with a stream of JSON, whose steps the chat shows as they come: each call of a tool as soon as it starts, and the answer word by word (`--include-partial-messages`);
+- in print mode with a stream of JSON, whose steps the chat shows as they come: each call of a tool as soon as it starts, and the answer word by word (`--include-partial-messages`), the words of a frame drawn together, and only the paragraph that still grows drawn again;
 - with its thoughts as summaries (`--thinking-display summarized`), which the chat shows as they grow and then folds away under their heading; a Claude Code that doesn't know the option ends at once, and Promptline starts it again without it;
 - with the MCP server of Promptline as its only tools (`--strict-mcp-config`), under a token that the app makes at each start and that no other client knows;
 - in a folder of its own under the data of the app, so that it reads no `CLAUDE.md` of a project;
 - with the message on stdin, never on the command line;
 - with `--resume` where a new process takes over the chat, so that one chat is one session of Claude Code;
 - without the tools and skills of Claude Code itself (`--tools`, `--disable-slash-commands`), only Read where files go with the message, which makes each request about a tenth as long;
-- with the tools of Promptline at once (`ENABLE_TOOL_SEARCH=false`), not behind a search for them that would cost a round of the model at every message;
+- with the tools of Promptline at once (`ENABLE_TOOL_SEARCH=false`), not behind a search for them that would cost a round of the model at every message; the server makes their list once for all the agents that connect;
 - at the pace that the list under the chat chooses: **Fast**, **Balanced** or **Thorough**, which `--effort` passes on as low, medium or high, and Codex as its `model_reasoning_effort`.
 
 ### Files with a message
@@ -378,7 +378,7 @@ Read further up than a few lines, an arrow down shows over the end of the chat; 
 
 ### One process for the chat
 
-Claude Code runs as `claude -p --input-format stream-json --output-format stream-json` and waits for the next message after each answer. A new process takes over, with `--resume` and the session of the chat, where a message needs what only a start sets: another pace, the tool Read for files that go with it, another command or another session, such as the chat of another tab. Another model needs no new process: Promptline asks for it with a `set_model` request of the protocol of Claude Code, and starts a new process only where that isn't answered within ten seconds. The stop button ends the process with all that it started; the next message starts a new one. A process that ended between two messages hands the message on to a new one.
+Claude Code runs as `claude -p --input-format stream-json --output-format stream-json` and waits for the next message after each answer. A new process takes over, with `--resume` and the session of the chat, where a message needs what only a start sets: another pace, the tool Read for files that go with it, another command or another session, such as the chat of another tab. Another model needs no new process: Promptline asks for it with a `set_model` request of the protocol of Claude Code, and starts a new process only where that isn't answered within ten seconds. The stop button ends the process with all that it started; the next message starts a new one. A process that ended between two messages hands the message on to a new one. As you click into the field or write, and no turn runs, Promptline starts the process for the next message ahead of it, where none that fits waits: after the app starts, after the stop button, in another tab, with files or without, so that the message needn't wait the seconds of the start of Claude Code and the list of its tools. The model for it is the one that the list under the chat chose, the strongest for **Automatic**; a message for another model asks for it by `set_model` as above.
 
 ### Writing while the agent works
 
