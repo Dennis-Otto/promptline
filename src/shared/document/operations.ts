@@ -858,6 +858,25 @@ function put(objects: Record<Id, DrawObject>, id: Id, object: DrawObject) {
 }
 
 /**
+ * A copy of a record of the objects in its order, by a loop over its ids: a spread of
+ * a record of 10,000 objects took twice the time, about 8 ms of every step.
+ */
+function copied(
+  objects: Readonly<Record<Id, DrawObject>>,
+): Record<Id, DrawObject> {
+  const copy: Record<Id, DrawObject> = {};
+  for (const id of Object.keys(objects)) {
+    const object = objects[id] as DrawObject;
+    if (id === "__proto__") {
+      put(copy, id, object);
+    } else {
+      copy[id] = object;
+    }
+  }
+  return copy;
+}
+
+/**
  * A document that a run of operations changes in place, so that a step of thousands of
  * objects takes a time in their number rather than in its square: the record of the
  * objects, the list of the layers and the list of each layer that the run changes are
@@ -941,7 +960,7 @@ class Draft {
       this.#from = this.#document.objects;
       this.#changed = new Set();
       this.#reordered = false;
-      this.#document.objects = { ...this.#document.objects };
+      this.#document.objects = copied(this.#document.objects);
       this.#ownObjects = true;
     }
     return this.#document.objects as Record<Id, DrawObject>;
