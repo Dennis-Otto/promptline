@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   PLACEHOLDER_URL,
+  SVG_ANSWER_CHARS,
   TOOLS,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
@@ -612,6 +613,37 @@ describe("the tools of the pictures of the chat", () => {
       changed: () => {},
     };
     assert.equal("pictures" in (run(plain, "export_svg", {}) as object), false);
+    // An SVG longer than an agent takes comes as its length and the ways to less.
+    const long = withPicture();
+    long.commit({
+      label: "A long path",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: long.document.layers[0]?.id as string,
+          index: 0,
+          object: {
+            id: "long",
+            kind: "path",
+            name: "Long",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            d: `M0 0${" L1.25 1.25".repeat(SVG_ANSWER_CHARS / 10)}`,
+          },
+        },
+      ] as Operation[],
+    });
+    const cut = run(
+      { history: long, client: "codex", changed: () => {} },
+      "export_svg",
+      {},
+    ) as { svg?: string; chars: number; tooLong: string; pictures: object[] };
+    assert.equal(cut.svg, undefined);
+    assert.ok(cut.chars > SVG_ANSWER_CHARS);
+    assert.match(cut.tooLong, /export_svg with ids/);
+    assert.equal(cut.pictures.length, 1);
   });
 
   it("wait for the pictures at 500 pixels per inch before they write the drawing out", async () => {

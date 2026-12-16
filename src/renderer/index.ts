@@ -3950,8 +3950,11 @@ window.app.onAgentView((asked) => {
     spacingSelect.value = asked.spacing;
     spacingSelect.dispatchEvent(new Event("change"));
   }
-  // The selection shows, and a view comes where the canvas had none yet.
-  repaint();
+  // The selection shows, and a view comes where the canvas had none yet; else nothing
+  // changed that the switches didn't draw themselves, and a paint at L takes seconds.
+  if (asked.select || !view) {
+    repaint();
+  }
   const from = view as View;
   const target = asked.region
     ? fitBox(asked.region, canvas.width, canvas.height, insets())

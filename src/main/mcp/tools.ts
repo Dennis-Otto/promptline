@@ -1922,6 +1922,12 @@ function settledPictures(workspace: Workspace): Promise<boolean> | null {
 }
 
 /** The SVG of the drawing or of the objects named, or the user's save of it. */
+/**
+ * The longest SVG that export_svg gives as text, about 20,000 tokens of path data: an
+ * agent takes no more from a tool, and the SVG of L is 3.9 MB without its pictures.
+ */
+export const SVG_ANSWER_CHARS = 50_000;
+
 function exportSvg(
   workspace: Workspace,
   {
@@ -1961,8 +1967,15 @@ function exportSvg(
       return key;
     },
   );
+  const long = svg.length > SVG_ANSWER_CHARS;
   return {
-    svg,
+    // Longer than an agent takes: how long, and the ways to what it asked for.
+    ...(long
+      ? {
+          chars: svg.length,
+          tooLong: `The SVG has ${svg.length} characters, more than you can read at once: export_svg with ids of fewer objects gives theirs, get_document reads the drawing, and export_file with svg makes the file for the user.`,
+        }
+      : { svg }),
     skipped,
     ...(pictures.size > 0
       ? {
@@ -4311,8 +4324,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "export_svg",
     title: "Read or save the SVG for xTool Studio",
-    description:
-      'The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.',
+    description: `The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. An SVG of more than ${SVG_ANSWER_CHARS} characters comes as its length and tooLong instead, which says how to read less of it. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.`,
     input: {
       ids: z
         .array(z.string())

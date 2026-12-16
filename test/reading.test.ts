@@ -611,8 +611,7 @@ describe("the parts that get_document reads", () => {
       radiusX: 1,
       radiusY: 1,
     } as DrawObject;
-    const box = objectBox(ellipse);
-    assert.ok(box);
+    const box = objectBox(ellipse) as { x: number };
     box.x = 99;
     assert.equal(objectBox(ellipse)?.x, -1);
     assert.deepEqual(objectBox(large().objects.photo as DrawObject), {
