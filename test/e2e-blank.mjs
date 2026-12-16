@@ -101,14 +101,21 @@ export async function traceBlankSteps(
   // The looks of the search as the canvas shows them, with whether the sheet gave way.
   await page.evaluate(() => {
     globalThis.traceLooks = [];
-    window.app.onNestProgress((look) => {
+    window.app.onNestProgress(async (look) => {
       if (look?.kind === "trace") {
-        globalThis.traceLooks.push({
+        const seen = {
           stage: look.stage,
           window: look.window === true,
           sheet: document.querySelector("#laser-sheet")?.open === true,
-          paths: look.document.layers.at(-1)?.objects.length ?? 0,
-        });
+          paths: 0,
+        };
+        globalThis.traceLooks.push(seen);
+        // A look comes as what it changes in the document that the window has.
+        const layers =
+          look.document?.layers ??
+          look.patch.fields.layers ??
+          (await window.app.document()).layers;
+        seen.paths = layers.at(-1)?.objects.length ?? 0;
       }
     });
   });

@@ -37,7 +37,7 @@ import { ProviderKeys } from "./provider-keys.ts";
 import { solidcraftHost } from "./solidcraft/build.ts";
 import { solidcraft } from "./solidcraft/index.ts";
 import type { Updater } from "./updates.ts";
-import { WorkThread } from "./work/thread.ts";
+import { WorkPool } from "./work/thread.ts";
 import { codec, x1Laser, x1Live } from "./x1/index.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -249,7 +249,8 @@ const laser = marksLaser(
 );
 // The long work, such as packing a large project, in a thread of its own, which loads
 // from the app's archive as the main process does.
-const work = new WorkThread(
+// Large pictures of an export are deflated side by side on threads beside it.
+const work = new WorkPool(
   () => new Worker(new URL("./work/index.js", import.meta.url)),
 );
 

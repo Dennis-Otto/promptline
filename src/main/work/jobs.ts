@@ -4,7 +4,8 @@
  * parts: plain functions of what they are given, so that a thread of its own runs
  * them (thread.ts), while the window keeps answering, and the tests run them here.
  */
-import { strToU8, zipSync } from "fflate";
+import { randomUUID } from "node:crypto";
+import { deflateSync, strToU8, zipSync } from "fflate";
 import {
   type BlankStage,
   type BlanksFound,
@@ -18,16 +19,28 @@ import {
   checkReport as findingsOf,
   MIN_GAP,
 } from "../../shared/document/check.ts";
+import { documentDxf } from "../../shared/document/dxf.ts";
 import { packProject, unpackProjectFile } from "../../shared/document/file.ts";
 import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
+import type { ProcessModules } from "../../shared/document/materials.ts";
 import type { Document } from "../../shared/document/model.ts";
-import type { Box, Placed } from "../../shared/document/pass-look.ts";
+import {
+  BOARD_GREY,
+  type Box,
+  type LookPrint,
+  materialLook,
+  type Placed,
+  scanUnder,
+  shrunkPixels,
+} from "../../shared/document/pass-look.ts";
 import {
   maskShare,
+  PREVIEW_SIDE,
   passMask,
   passPixels,
+  smallerSize,
 } from "../../shared/document/pass-mask.ts";
 import { registerOnScan } from "../../shared/document/pass-register.ts";
 import { jobFonts } from "../../shared/document/personal-job.ts";
@@ -36,15 +49,21 @@ import {
   personalPlan,
 } from "../../shared/document/personalize.ts";
 import { priceOf, type Rates } from "../../shared/document/price.ts";
-import type { PassInk, PassMask } from "../../shared/document/print-passes.ts";
+import type {
+  Finish,
+  PassInk,
+  PassMask,
+} from "../../shared/document/print-passes.ts";
+import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
 import {
   type UnfoldModel,
   unfoldModel,
 } from "../../shared/papercraft/model.ts";
-import { encodePng, type Pixels } from "../../shared/png.ts";
+import { decodePng, encodePng, type Pixels } from "../../shared/png.ts";
 import { jobFont } from "../font.ts";
 import { newProblems } from "../review.ts";
 import { type GifFrames, gifOf } from "../solidcraft/views.ts";
+import { digestOf } from "../written-files.ts";
 
 /** A project as its file keeps it: the document and its chat. */
 export interface Packed {
@@ -152,6 +171,44 @@ export function packTabs(tabs: readonly Packed[], app: string): Uint8Array {
       );
 }
 
+/** What a project of xTool Studio is made of: the document, its name, the time and the modules of the X1. */
+export interface XsAsk {
+  readonly document: Document;
+  readonly name: string;
+  readonly now: number;
+  readonly modules: ProcessModules;
+  readonly inks?: PassInks | undefined;
+}
+
+/** A project of xTool Studio before it is zipped: its design, its files and what it left out. */
+export interface XsMade {
+  /** The digest of the design, by which Promptline knows a file that it sent before. */
+  readonly design: string;
+  readonly files: Record<string, Uint8Array>;
+  readonly skipped: string[];
+}
+
+/**
+ * The digest of a design for xTool Studio: of the document as JSON, and of the inks of
+ * its print where it prints passes, as Promptline notes it beside each file it wrote.
+ */
+export function designOf(document: Document, inks?: PassInks): string {
+  return digestOf(
+    new TextEncoder().encode(
+      JSON.stringify(document) +
+        (inks ? JSON.stringify([...inks.passes, ...inks.depths]) : ""),
+    ),
+  );
+}
+
+/** The design and the files of a project of xTool Studio, each id new. */
+export function xsMade({ document, name, now, modules, inks }: XsAsk): XsMade {
+  return {
+    design: designOf(document, inks),
+    ...xsFiles(document, name, now, randomUUID, modules, inks),
+  };
+}
+
 /** What findBlanks looks at: a scan at a scale in pixels per mm, and how to look. */
 export interface BlankSearch {
   readonly photo: Rgba;
@@ -165,6 +222,12 @@ export interface BlankSearch {
  * a second, which the main process hears each step by.
  */
 export const JOBS = {
+  /** The design and the files of a project of xTool Studio, which the main process zips. */
+  xs: (ask: XsAsk): XsMade => xsMade(ask),
+  /** A file deflated as zipSync deflates it, on one of the threads side by side (thread.ts). */
+  deflate: (bytes: Uint8Array): Uint8Array => deflateSync(bytes),
+  /** The document as a file of DXF, and the names of the objects that it left out. */
+  dxf: (document: Document) => documentDxf(document),
   /** The project file of a document and its chat. */
   pack: ({ document, chat, app }: Packed & { readonly app: string }) =>
     packProject(document, app, chat),
@@ -243,25 +306,102 @@ export const JOBS = {
   /**
    * The picture of a print pass as xTool Studio prints it, as a PNG: its mask, made on
    * the picture's own pixels from its recipe, in the alpha, mirrored where the stack
-   * mirrors (pass-mask.ts).
+   * mirrors (pass-mask.ts); a PNG read here first, rather than in the main process;
+   * null where it can't be read.
    */
   passPicture: ({
-    pixels,
+    pixels: source,
     size,
     mask,
     ink,
     mirror,
   }: {
-    pixels: Pixels;
+    pixels: PassSource;
     size: { width: number; height: number };
     mask: PassMask;
     ink: PassInk;
     mirror: boolean;
-  }): Uint8Array =>
-    encodePng(
-      passPixels(pixels, passMask(pixels, size, mask), ink, mirror),
-      true,
-    ),
+  }): Uint8Array | null => {
+    const pixels = readSource(source);
+    return (
+      pixels &&
+      encodePng(
+        passPixels(pixels, passMask(pixels, size, mask), ink, mirror),
+        true,
+      )
+    );
+  },
+  /**
+   * A picture at most `side` pixels on its longer side, as the window shows its mask
+   * (pass-cover.ts); a PNG read here first; null where it can't be read.
+   */
+  smallPicture: ({
+    pixels: source,
+    side,
+  }: {
+    pixels: PassSource;
+    side: number;
+  }): Pixels | null => smallOf(source, side),
+  /**
+   * The share of the picture, in % to a tenth, that each mask prints on, measured on its
+   * small copy as the window shows the mask; nulls where it can't be read (pass-tools.ts).
+   */
+  passShares: ({
+    pixels: source,
+    size,
+    masks,
+  }: {
+    pixels: PassSource;
+    size: { width: number; height: number };
+    masks: readonly PassMask[];
+  }): (number | null)[] => {
+    const pixels = smallOf(source, PREVIEW_SIDE);
+    return pixels
+      ? masks.map(
+          (mask) =>
+            Math.round(maskShare(passMask(pixels, size, mask)) * 1000) / 10,
+        )
+      : masks.map(() => null);
+  },
+  /**
+   * The prints of a picture on the material, as preview_print_passes shows them: on the
+   * scan of the board under it where it can be read, else on grey, as a PNG of the
+   * picture's small copy; null where the picture can't be read.
+   */
+  passPreview: (ask: PassPreview): PassPreviewMade | null => {
+    const source = smallOf(ask.pixels, PREVIEW_SIDE);
+    if (!source) {
+      return null;
+    }
+    const { width, height } = source;
+    const scan = ask.scan && readSource(ask.scan);
+    const material =
+      scan && ask.box
+        ? scanUnder(scan, ask.box, ask.picture, false, width, height)
+        : {
+            width,
+            height,
+            rgba: Uint8Array.from({ length: width * height * 4 }, (_, at) =>
+              at % 4 === 3 ? 255 : (BOARD_GREY[at % 4] as number),
+            ),
+          };
+    const prints: LookPrint[] = ask.prints.map((pass) => ({
+      ink: pass.ink,
+      finish: pass.finish,
+      pixels: passPixels(
+        source,
+        passMask(source, ask.size, pass.mask),
+        pass.ink,
+        ask.mirror,
+      ),
+    }));
+    return {
+      png: encodePng(materialLook(material, prints, ask.white)),
+      width,
+      height,
+      onScan: scan !== null,
+    };
+  },
   /** The share of a picture, 0 to 1, that the mask of a pass prints on, as passMask makes it (pass-cover.ts). */
   passShare: ({
     pixels,
@@ -309,6 +449,54 @@ export type JobProgress<Name extends JobName> = Parameters<
   : never;
 
 /** Who runs the jobs: a thread of its own in the app, or the main process itself. */
+/** The pixels of a picture, or the bytes of a PNG that the thread reads itself. */
+export type PassSource = Pixels | { readonly png: Uint8Array };
+
+/** The pixels of a source, a PNG read; null where it can't be read. */
+function readSource(source: PassSource): Pixels | null {
+  return "png" in source ? decodePng(source.png) : source;
+}
+
+/** A source read and made at most `side` pixels on its longer side; null where unread. */
+function smallOf(source: PassSource, side: number): Pixels | null {
+  const pixels = readSource(source);
+  if (!pixels) {
+    return null;
+  }
+  const size = smallerSize(pixels.width, pixels.height, side);
+  return shrunkPixels(pixels, size.width, size.height);
+}
+
+/** What preview_print_passes asks of the thread (pass-tools.ts). */
+export interface PassPreview {
+  /** The picture. */
+  readonly pixels: PassSource;
+  /** The scan of the board, where the bed has one. */
+  readonly scan: PassSource | null;
+  /** Where the scan lies on the canvas, in mm. */
+  readonly box: Box | null;
+  readonly picture: Placed;
+  /** The picture's size as placed, in mm. */
+  readonly size: { readonly width: number; readonly height: number };
+  /** The passes that show, in their order. */
+  readonly prints: readonly {
+    readonly ink: PassInk;
+    readonly finish?: Finish | undefined;
+    readonly mask: PassMask;
+  }[];
+  readonly mirror: boolean;
+  /** Whether the white shows. */
+  readonly white: boolean;
+}
+
+/** The preview as a PNG, its size in pixels, and whether it lies on the scan. */
+export interface PassPreviewMade {
+  readonly png: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly onScan: boolean;
+}
+
 export interface Work {
   run<Name extends JobName>(
     job: Name,
