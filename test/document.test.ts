@@ -8,6 +8,7 @@ import {
   type Transaction,
 } from "../src/shared/document/history.ts";
 import {
+  checkObject,
   createDocument,
   DEFAULT_STYLE,
   type Document,
@@ -323,6 +324,109 @@ describe("the objects", () => {
       { type: "move-object", id: "r", layer: "layer-1", index: 2 },
       /index 2 .* 0 to 1/,
     );
+  });
+
+  it("finds the layer of each object of a large drawing at once, the first that names it", () => {
+    const base = createDocument();
+    const ids = Array.from({ length: 20_000 }, (_, at) => `o${at}`);
+    // Each layer counts how often its list of objects is read.
+    let reads = 0;
+    const counted = (layer: Layer, objects: string[]): Layer =>
+      Object.defineProperty({ ...layer }, "objects", {
+        enumerable: true,
+        get: () => {
+          reads += 1;
+          return objects;
+        },
+      });
+    const large: Document = {
+      ...base,
+      layers: [
+        counted(base.layers[0] as Layer, ids.slice(0, 10_000)),
+        counted({ ...(base.layers[0] as Layer), id: "layer-2" }, [
+          ...ids.slice(10_000),
+          "o0",
+        ]),
+      ],
+      objects: Object.fromEntries(ids.map((id) => [id, rect(id)])),
+    };
+    const held = ids.map((id) => layerHolding(large, id).id);
+    assert.equal(held[0], "layer-1");
+    assert.equal(held[9_999], "layer-1");
+    assert.equal(held[10_000], "layer-2");
+    // Each list once for all objects, where a search read them for each object.
+    assert.equal(reads, 2);
+    // A step that moves an object gives a new list of layers, and the layer anew.
+    const moved = applyAll(large, [
+      { type: "move-object", id: "o1", layer: "layer-2", index: 0 },
+    ]).document;
+    assert.equal(layerHolding(moved, "o1").id, "layer-2");
+    assert.equal(layerHolding(large, "o1").id, "layer-1");
+  });
+
+  it("checks an object once, as objects never change, and undo brings back the same", () => {
+    let reads = 0;
+    const src = `data:image/png;base64,${"A".repeat(1_000)}`;
+    const picture = {
+      ...common,
+      id: "p",
+      kind: "image",
+      width: 10,
+      height: 10,
+      get src() {
+        reads += 1;
+        return src;
+      },
+    } as unknown as DrawObject;
+    checkObject(picture);
+    const first = reads;
+    assert.ok(first > 0);
+    checkObject(picture);
+    assert.equal(reads, first);
+    // A step that removes the picture, undone, puts back the very object, unread.
+    let document = applyAll(createDocument(), [
+      { type: "add-object", object: picture, layer: "layer-1", index: 0 },
+    ]).document;
+    const removed = applyAll(document, [{ type: "remove-object", id: "p" }]);
+    reads = 0;
+    document = applyAll(removed.document, removed.inverses).document;
+    assert.equal(document.objects.p, picture);
+    assert.equal(reads, 0);
+    // A copy is another object, and checked.
+    assert.throws(
+      () =>
+        checkObject({
+          ...picture,
+          src: "data:image/gif;base64,AAAA",
+        } as DrawObject),
+      /is a data URL of PNG or JPEG/,
+    );
+  });
+
+  it("copies a record of the objects in its order, an id __proto__ as an object", () => {
+    const base = applyAll(createDocument(), [
+      { type: "add-object", object: rect("7"), layer: "layer-1", index: 0 },
+      { type: "add-object", object: rect("a"), layer: "layer-1", index: 1 },
+    ]).document;
+    // No operation adds one, but a record may hold it as an own key.
+    const objects = { ...base.objects };
+    Object.defineProperty(objects, "__proto__", {
+      value: rect("__proto__"),
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    const document = { ...base, objects } as Document;
+    const moved = applyAll(document, [
+      { type: "update-object", id: "a", patch: { name: "moved" } },
+    ]).document;
+    assert.deepEqual(Object.keys(moved.objects), ["7", "a", "__proto__"]);
+    assert.equal(Object.getPrototypeOf(moved.objects), Object.prototype);
+    assert.equal(
+      Object.getOwnPropertyDescriptor(moved.objects, "__proto__")?.value,
+      Object.getOwnPropertyDescriptor(document.objects, "__proto__")?.value,
+    );
+    assert.equal(moved.objects["7"], document.objects["7"]);
   });
 
   it("finds no layer of an object that no layer holds", () => {
