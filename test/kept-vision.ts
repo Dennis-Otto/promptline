@@ -1,15 +1,17 @@
 /**
  * The laser's vision for its tests: the camera's own onBed and straightened, which keep
  * what they made for the same photo and arguments in the process of a test file and give
- * a copy of it again. The same photo of the same bed always comes out the same, and the
+ * a copy of it again, and the camera's own detail photo, which makes its photos straight
+ * by them. The same photo of the same bed always comes out the same, and the
  * tests of the laser take many such, each with a laser of its own: the material on a
  * photo of the whole bed takes seconds where the tests count every step of it. Each
  * photo that a test file sees first still goes through the camera's own code.
  */
 import { createHash } from "node:crypto";
-import type { Vision } from "../src/main/x1/laser.ts";
+import { VISION, type Vision } from "../src/main/x1/laser.ts";
 import { onBed } from "../src/shared/camera/found.ts";
 import { type Rgba, straightened } from "../src/shared/camera/lens.ts";
+import { laidPhoto } from "../src/shared/camera/mosaic.ts";
 
 /** Whether an argument is a photo, whose pixels go into the key as bytes. */
 const isPhoto = (value: unknown): value is Rgba =>
@@ -47,6 +49,15 @@ function kept<T>(
   return copy(made.get(key) as T);
 }
 
+/** A photo made straight, given as it came out the first time. */
+const keptStraightened = (...args: Parameters<typeof straightened>): Rgba =>
+  kept(
+    "straightened",
+    args,
+    () => straightened(...args),
+    (image) => ({ ...image, data: image.data.slice() }),
+  );
+
 /** The camera's vision, each photo seen again given as it came out the first time. */
 export const keptVision: Vision = {
   onBed: (...args) =>
@@ -56,11 +67,8 @@ export const keptVision: Vision = {
       () => onBed(...args),
       (found) => structuredClone(found),
     ),
-  straightened: (...args) =>
-    kept(
-      "straightened",
-      args,
-      () => straightened(...args),
-      (image) => ({ ...image, data: image.data.slice() }),
-    ),
+  straightened: keptStraightened,
+  laid: (ask) => laidPhoto(ask, keptStraightened),
+  fit: VISION.fit,
+  image: VISION.image,
 };
