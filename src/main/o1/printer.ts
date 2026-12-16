@@ -22,16 +22,10 @@ import {
   type O1Board,
 } from "../../shared/camera/board.ts";
 import type { Rgba } from "../../shared/camera/lens.ts";
-import {
-  BOARD_SCALE,
-  STUDIO_TONE,
-  stitchBoard,
-  toned,
-  toneTable,
-} from "../../shared/camera/stitch.ts";
+import { BOARD_SCALE } from "../../shared/camera/stitch.ts";
 import type { ScanProgress } from "../../shared/device-scan.ts";
 import type { BedPhoto } from "../../shared/document/bed.ts";
-import { type BlankSearch, inlineWork } from "../work/jobs.ts";
+import { type BlankSearch, inlineWork, type StripsAsk } from "../work/jobs.ts";
 import { discover, type FoundLaser, type Udp } from "../x1/discovery.ts";
 import type { Capture, Codec, LaserStatus } from "../x1/laser.ts";
 import { type Clock, FILE_TYPE, LaserError, type X1Link } from "../x1/link.ts";
@@ -51,9 +45,6 @@ export const PERIPHERALS = "/v1/project/device/peripheral-status";
 
 /** The boards that the O1 says lie in it, by its number for each; 3 is the board for textiles. */
 const PALLETS: Readonly<Record<number, O1Board>> = { 1: "o1", 2: "o1-small" };
-
-/** The curve by which xTool Studio makes its stitched scans brighter. */
-const TONE = toneTable(STUDIO_TONE);
 
 /** What of the link to the O1 the printer uses, so that a stand-in can take its place. */
 export type PrinterLink = Pick<
@@ -110,6 +101,11 @@ export interface PrinterDeps {
         progress?: (stage: BlankStage) => void,
       ) => Promise<BlanksFound>)
     | undefined;
+  /**
+   * Stitches the strips of a scan onto the board, made brighter as xTool Studio makes
+   * them: in a thread of its own in the app, here where none is given.
+   */
+  stitch?: ((ask: StripsAsk) => Promise<Rgba | null>) | undefined;
 }
 
 /**
@@ -124,6 +120,10 @@ export interface BoardScan extends Capture {
 
 /** Shows the blanks of a scan as they are found: the scan, and what the stage found. */
 export type BlankLook = (photo: BedPhoto, stage: BlankStage) => void;
+
+/** Stitches the strips of a scan in the main process itself, as the tests do. */
+export const stitchHere = (ask: StripsAsk): Promise<Rgba | null> =>
+  inlineWork.run("stitchedBoard", ask);
 
 /** Finds the blanks on a scan in the main process itself, as the tests do. */
 export const blanksHere = (
@@ -289,8 +289,13 @@ export class Printer {
         (bytes) => this.deps.codec.decode(bytes),
       );
       const size = { width: BOARD_WIDTH, height: BOARD_HEIGHTS[board] };
+      // Stitched and made brighter in the thread of the work: seconds for a large board.
       const image = strips.every((strip) => strip !== null)
-        ? stitchBoard(strips as Rgba[], plan.geometry, size)
+        ? await (this.deps.stitch ?? stitchHere)({
+            strips: strips as Rgba[],
+            geometry: plan.geometry,
+            size,
+          })
         : null;
       if (!image) {
         throw new LaserError(
@@ -299,7 +304,7 @@ export class Printer {
         );
       }
       const scan = await this.#onBoard(
-        toned(image, TONE),
+        image,
         BOARD_SCALE,
         board,
         new Date(this.deps.clock.now()),

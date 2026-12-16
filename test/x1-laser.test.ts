@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import {
   ALIGNMENT,
   BED_Z,
@@ -11,6 +12,7 @@ import {
   RETAKE_WAIT,
   RETAKES,
   WORK,
+  workVision,
 } from "../src/main/x1/laser.ts";
 import { CAMERA_LIVE, type LaserError } from "../src/main/x1/link.ts";
 import { LiveVideo } from "../src/main/x1/live.ts";
@@ -164,6 +166,25 @@ describe("the X1 of the user", () => {
     );
   });
 
+  it("sees its photos in the thread of the work as it sees them here", async () => {
+    const asked: string[] = [];
+    const work: Work = {
+      run: async (job, input, progress) => {
+        asked.push(job);
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    const here = service(PAIRED, undefined, null);
+    const there = service(PAIRED, undefined, workVision(work));
+    assert.deepEqual(
+      await there.laser.capture("far", 3),
+      await here.laser.capture("far", 3),
+    );
+    assert.deepEqual(asked, ["straightened", "onBed"]);
+    // The photo made straight, pixel for pixel.
+    assert.deepEqual(there.encoded.at(-1), here.encoded.at(-1));
+  });
+
   it("takes a photo of the bed in the light it wants, made straight, with the material on it", async () => {
     // The camera's own vision, as the app gives none: the other tests keep what it made.
     const { laser, x1 } = service(PAIRED, undefined, null);
@@ -301,16 +322,22 @@ describe("the X1 of the user", () => {
   it("makes the overview camera's last photo straight again at a height measured since, without a second shot", async () => {
     const { laser, x1, encoded, setNow } = service(PAIRED);
     // No photo yet, and the close camera's photo is none that a height changes.
-    assert.equal(laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31), null);
+    assert.equal(
+      await laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31),
+      null,
+    );
     const near = await laser.capture("near", 3);
-    assert.equal(laser.straightAgain(near.photo.taken, 49.31), null);
+    assert.equal(await laser.straightAgain(near.photo.taken, 49.31), null);
     const older = await laser.capture("far", 3);
     setNow("2026-12-05T12:05:00.000Z");
     const last = await laser.capture("far", 3);
     const requests = x1.requests.length;
     // Only the last photo of the overview camera is kept.
-    assert.equal(laser.straightAgain(older.photo.taken, 49.31), null);
-    const again = laser.straightAgain(last.photo.taken, 49.31) as Capture;
+    assert.equal(await laser.straightAgain(older.photo.taken, 49.31), null);
+    const again = (await laser.straightAgain(
+      last.photo.taken,
+      49.31,
+    )) as Capture;
     assert.equal(last.photo.taken, "2026-12-05T12:05:00.000Z");
     assert.deepEqual(again.photo, last.photo);
     assert.deepEqual([again.zone.length, again.pieces.length], [1, 1]);
@@ -322,7 +349,7 @@ describe("the X1 of the user", () => {
     // It stays the last photo, which a later height makes straight once more.
     setNow("2026-12-05T12:10:00.000Z");
     assert.equal(
-      laser.straightAgain(last.photo.taken, 59)?.photo.taken,
+      (await laser.straightAgain(last.photo.taken, 59))?.photo.taken,
       last.photo.taken,
     );
     assert.deepEqual(encoded.at(-1), straightAt(DOT_ZERO_Z - 59));
