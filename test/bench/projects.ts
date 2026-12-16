@@ -15,6 +15,7 @@ import { packProject } from "../../src/shared/document/file.ts";
 import {
   type Document,
   type DrawObject,
+  FORMAT_VERSION,
   type Group,
   type Id,
   type Layer,
@@ -254,7 +255,7 @@ function emptyOf(shape: BenchShape): Document {
     machines.pop();
   }
   return {
-    version: 2,
+    version: FORMAT_VERSION,
     units: "mm",
     artboard: { width: 615, height: 320, machine: "x1" },
     layers: [],
