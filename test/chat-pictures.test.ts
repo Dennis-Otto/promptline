@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   ChatPictures,
+  COMPACT_QUALITY,
+  compacter,
   fileKey,
   type PictureCodec,
   pictureType,
@@ -33,6 +35,43 @@ import { call, JPEG, served } from "./phone-helpers.ts";
 
 const text = textOf("en");
 const PNG = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 1]).toString("base64")}`;
+
+describe("a picture for the agent made smaller", () => {
+  /** A codec of a picture of `pixels` whose JPEG weighs `jpeg` bytes. */
+  const codecOf = (pixels: number[], jpeg: number, empty = false) => {
+    const qualities: number[] = [];
+    return {
+      qualities,
+      codec: {
+        createFromBuffer: () => ({
+          isEmpty: () => empty,
+          toBitmap: () => Buffer.from(pixels),
+          toJPEG: (quality: number) => {
+            qualities.push(quality);
+            return Buffer.alloc(jpeg, 7);
+          },
+        }),
+      },
+    };
+  };
+  const png = new Uint8Array(100);
+  const opaque = [1, 2, 3, 255, 4, 5, 6, 255];
+
+  it("goes as a JPEG where it is opaque and the JPEG weighs much less", () => {
+    const { codec, qualities } = codecOf(opaque, 40);
+    const small = compacter(codec)(png);
+    assert.equal(small?.type, "image/jpeg");
+    assert.equal(small?.image.length, 40);
+    assert.deepEqual(qualities, [COMPACT_QUALITY]);
+  });
+
+  it("stays a PNG where it is clear in places, the JPEG not much smaller, or unread", () => {
+    assert.equal(compacter(codecOf([1, 2, 3, 254], 40).codec)(png), null);
+    assert.equal(compacter(codecOf(opaque, 80).codec)(png), null);
+    assert.equal(compacter(codecOf(opaque, 40, true).codec)(png), null);
+    assert.equal(compacter()(png), null);
+  });
+});
 
 describe("the pictures of the chat", () => {
   it("keeps a slideshow by the file, the key and the preview of each picture", () => {
