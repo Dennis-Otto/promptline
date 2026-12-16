@@ -189,7 +189,7 @@ import {
   type Raster,
   unadjusted,
 } from "../../shared/document/dither.ts";
-import { documentDxf } from "../../shared/document/dxf.ts";
+import { withoutPixels } from "../../shared/document/dxf.ts";
 import { featureTree } from "../../shared/document/features.ts";
 import {
   FIT_MARGIN,
@@ -380,6 +380,7 @@ import {
   DocumentError,
   type DrawObject,
   type Generated,
+  isReserved,
   type Layer,
   MAX_BLANK_MARGIN,
   MAX_CENTRE_DISTANCE,
@@ -2073,6 +2074,11 @@ async function noPartsOnHolders(workspace: Workspace): Promise<void> {
     throw new DocumentError(
       `The photo of the bed found holders that hold the material down, such as clamps, which no area keeps free: ${open.map((number) => `holder ${number}`).join(", ")}. Keep them free with reserve_area and holders: true first, then check_document names each part on one or nearer to it than the gap; move those, as nest_objects does, which lays no part there. Where the user says that a holder is gone, keep it free all the same or make its area a plain helper with update_object and reserved: false.`,
     );
+  }
+  // Without an area kept free, no part lies on one: the whole check, seconds for a
+  // large drawing, has nothing to find.
+  if (!Object.values(document.objects).some(isReserved)) {
+    return;
   }
   const check = await (workspace.work ?? inlineWork).run("check", {
     document: leanDocument(document),
@@ -4345,10 +4351,14 @@ export const TOOLS: readonly Tool[] = [
         }
         bytes = drawn;
       } else {
+        // A DXF in the thread of the work, without the pixels of the pictures, which it leaves out.
         const made =
           format === "dxf"
             ? (({ dxf, skipped }) => ({ text: dxf, skipped }))(
-                documentDxf(chosen),
+                await (workspace.work ?? inlineWork).run(
+                  "dxf",
+                  withoutPixels(chosen),
+                ),
               )
             : (({ svg, skipped }) => ({ text: svg, skipped }))(
                 documentSvg(chosen),

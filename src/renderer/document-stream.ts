@@ -7,6 +7,7 @@
 import type { Document } from "../shared/document/model.ts";
 import {
   type DocumentMessage,
+  type DocumentPatch,
   KeptDocuments,
   patched,
 } from "../shared/document/patch.ts";
@@ -61,6 +62,20 @@ export class DocumentStream {
         },
       );
     }
+  }
+
+  /**
+   * A drawing that the main process sent as what it changes in a document of a tab, such
+   * as a try of a nesting: made from that document where the window has it, by its
+   * number; null where it hasn't. Kept nowhere, as no step made it.
+   */
+  patchedOf(
+    tab: number | undefined,
+    base: number,
+    patch: DocumentPatch,
+  ): Document | null {
+    const kept = this.#kept.of(tab);
+    return kept?.number === base ? patched(kept.document, patch) : null;
   }
 
   /** Forgets the document of a tab that closed; a patch of it asks for it whole. */

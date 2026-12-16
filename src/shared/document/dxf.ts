@@ -7,7 +7,7 @@
  */
 
 import { kept } from "../kept.ts";
-import type { Document, DrawObject, Matrix, Process } from "./model.ts";
+import type { Document, DrawObject, Id, Matrix, Process } from "./model.ts";
 import { parsePath } from "./path-data.ts";
 import { tabbedPolylines } from "./tabs.ts";
 
@@ -126,8 +126,23 @@ export function polylines(
   }
   const d =
     object.kind === "path" || object.kind === "text" ? object.d : undefined;
-  return d ? keptLines(d) : null;
+  if (!d) {
+    return null;
+  }
+  // An object is never changed, only replaced: its outline is kept with it, also
+  // where a drawing has more paths than keptLines keeps, as the price and the check
+  // ask for every path of the drawing after each change.
+  if (!linesOf.has(object)) {
+    linesOf.set(object, keptLines(d));
+  }
+  return linesOf.get(object) as { points: Point[]; closed: boolean }[] | null;
 }
+
+/** The outlines of each path and text, by the object, for as long as it is there. */
+const linesOf = new WeakMap<
+  DrawObject,
+  { points: Point[]; closed: boolean }[] | null
+>();
 
 /**
  * How many outlines of path data polylines keeps, by their data: the inspector, the
@@ -181,6 +196,29 @@ function pathLines(d: string): { points: Point[]; closed: boolean }[] | null {
 /** A name of a layer as DXF takes it: letters, digits, - and _, without spaces. */
 export function dxfName(name: string): string {
   return name.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 31) || "Layer";
+}
+
+/**
+ * The document as DXF reads it, which leaves its pictures out: its pictures without
+ * their pixels, and without its fonts, its photo of the bed and its style reference,
+ * so that it goes to the thread of the work small and at once.
+ */
+export function withoutPixels(document: Document): Document {
+  const objects: Record<Id, DrawObject> = {};
+  for (const [id, object] of Object.entries(document.objects)) {
+    if (object.kind === "image") {
+      const { original: _original, unscaled: _unscaled, ...picture } = object;
+      objects[id] = { ...picture, src: "" };
+    } else {
+      objects[id] = object;
+    }
+  }
+  const { fonts: _fonts, styleReference: _reference, ...rest } = document;
+  return {
+    ...rest,
+    objects,
+    ...(document.bed ? { bed: { ...document.bed, photo: undefined } } : {}),
+  };
 }
 
 /** The document as a file of DXF, and the names of the objects that it left out. */
