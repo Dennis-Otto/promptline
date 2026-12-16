@@ -322,9 +322,12 @@ describe("the X1 of the user", () => {
   it("makes the overview camera's last photo straight again at a height measured since, without a second shot", async () => {
     const { laser, x1, encoded, setNow } = service(PAIRED);
     // No photo yet, and the close camera's photo is none that a height changes.
-    assert.equal(laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31), null);
+    assert.equal(
+      await laser.straightAgain("2026-12-05T12:00:00.000Z", 49.31),
+      null,
+    );
     const near = await laser.capture("near", 3);
-    assert.equal(laser.straightAgain(near.photo.taken, 49.31), null);
+    assert.equal(await laser.straightAgain(near.photo.taken, 49.31), null);
     const older = await laser.capture("far", 3);
     setNow("2026-12-05T12:05:00.000Z");
     const last = await laser.capture("far", 3);

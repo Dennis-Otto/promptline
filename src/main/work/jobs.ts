@@ -30,6 +30,13 @@ import {
   mosaicPairs,
 } from "../../shared/camera/mosaic.ts";
 import { type Affine, MAT_SCALE, matScan } from "../../shared/camera/scan.ts";
+import {
+  STUDIO_TONE,
+  type StripGeometry,
+  stitchBoard,
+  toned,
+  toneTable,
+} from "../../shared/camera/stitch.ts";
 import type { ChatLog } from "../../shared/chat-log.ts";
 import { keysOf } from "../../shared/document/acknowledge.ts";
 import {
@@ -251,6 +258,16 @@ export interface BedAsk {
   readonly inside?: Area | undefined;
   readonly options?: MaterialOptions | undefined;
 }
+
+/** The strips of a scan of the O1 and the board that they lie on, in mm (o1/printer.ts). */
+export interface StripsAsk {
+  readonly strips: readonly Rgba[];
+  readonly geometry: StripGeometry;
+  readonly size: { readonly width: number; readonly height: number };
+}
+
+/** The curve by which xTool Studio makes its stitched scans brighter. */
+const STUDIO_TABLE = toneTable(STUDIO_TONE);
 
 /** What findBlanks looks at: a scan at a scale in pixels per mm, and how to look. */
 export interface BlankSearch {
@@ -485,6 +502,14 @@ export const JOBS = {
   }) => mosaicFit(corners, mosaicPairs(greys, scale)),
   /** A detail photo as a picture (laser.ts). */
   mosaicImage: (mosaic: Mosaic): Rgba => mosaicImage(mosaic),
+  /**
+   * The strips of the O1's scan stitched onto its board, made brighter as xTool Studio
+   * makes them; null where they don't stitch (o1/printer.ts).
+   */
+  stitchedBoard: ({ strips, geometry, size }: StripsAsk): Rgba | null => {
+    const image = stitchBoard(strips, geometry, size);
+    return image && toned(image, STUDIO_TABLE);
+  },
   findBlanks: (
     { photo, scale, board, point }: BlankSearch,
     progress?: (stage: BlankStage) => void,
