@@ -7,6 +7,18 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.36.0](https://github.com/Dennis-Otto/promptline/compare/v1.35.0...v1.36.0) (2026-12-19)
+
+
+### Features
+
+* **guide:** draw the 3D pictures of an assembly guide in Promptline, with shadows ([#572](https://github.com/Dennis-Otto/promptline/issues/572)) ([f2f1ad5](https://github.com/Dennis-Otto/promptline/commit/f2f1ad50b4c0e37196322784a4ce54c5ea6fb00f))
+
+
+### Performance
+
+* quick work on the canvas of a large drawing: steps drawn by parts, the layers panel in parts, a large selection looked at once ([#576](https://github.com/Dennis-Otto/promptline/issues/576)) ([d03e3ec](https://github.com/Dennis-Otto/promptline/commit/d03e3ec76a6e2b54a85bcb44679ee40779310f69))
+
 ## [1.35.0](https://github.com/Dennis-Otto/promptline/compare/v1.34.5...v1.35.0) (2026-12-19)
 
 ### Features
