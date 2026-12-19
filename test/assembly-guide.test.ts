@@ -117,13 +117,16 @@ const de = textOf("de");
 const en = textOf("en");
 
 describe("the parts of an assembly guide", () => {
-  it("are lettered A to Z, then AA to AZ", () => {
-    assert.deepEqual([0, 1, 25, 26, 51].map(partLetter), [
+  it("are lettered A to Z, then AA to AZ, BA to ZZ and so on, as a spreadsheet's columns", () => {
+    assert.deepEqual([0, 1, 25, 26, 51, 52, 701, 702].map(partLetter), [
       "A",
       "B",
       "Z",
       "AA",
       "AZ",
+      "BA",
+      "ZZ",
+      "AAA",
     ]);
   });
 

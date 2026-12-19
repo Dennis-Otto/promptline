@@ -804,6 +804,16 @@ import {
   solidModel,
 } from "../../shared/solid/model.ts";
 import { moveProblems } from "../../shared/solid/moves.ts";
+import {
+  guideLettering,
+  LEAST_MARGIN,
+  LETTER_FONT,
+  LETTER_LAYER,
+  LETTER_SIZE,
+  type LetterMismatch,
+  type LetterPlace,
+  letterEdit,
+} from "../../shared/solid/part-letters.ts";
 import { type SolidPart, solidParts } from "../../shared/solid/parts.ts";
 import { takeOver } from "../../shared/solid/take-over.ts";
 import {
@@ -2479,6 +2489,27 @@ function guideRefusalText(refusal: GuideRefusal): string {
     case "borrowed":
       return `Step ${refusal.steps.join(", ")} shows only pictures that other steps show too, and the user wants a picture of each step itself: take a 3D picture of the model as it stands at the step with show_3d, its still with the parts so far and the new parts of the step as focus, or give a photo of the chat that shows the step.`;
   }
+}
+
+/**
+ * Why the parts of a guide don't match the letters that label_parts scored on them: each
+ * part with its letter and the guide's, and what mends it.
+ */
+function letterMismatchText(
+  mismatches: readonly LetterMismatch[],
+  asked: boolean,
+): string {
+  const each = mismatches
+    .map(
+      ({ part, engraved, guide }) =>
+        `${part.name} (${part.id}) carries ${engraved}, ${guide === null ? "which no part of the guide names" : `the guide gives it ${guide}`}`,
+    )
+    .join("; ");
+  return `The letters scored on the parts aren't those of the guide: ${each}. ${
+    asked
+      ? "Give the parts in the order of their letters, or score the guide's letters with label_parts, these parts as its guide."
+      : "Score them anew with label_parts, which takes the letters in the order of place_parts, or give the parts as their letters have them."
+  }`;
 }
 
 /**
@@ -8041,7 +8072,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_assembly_guide",
     title: "Make an assembly guide",
     description:
-      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, and how many steps turn a blank over (turns).",
+      "Makes an assembly guide of the design as a PDF, detailed and easy to follow, which the chat offers the user to download and to open: a cover with the title, a picture (one of the chat, else the whole design), how long it takes, how hard it is and how many parts and steps; a page of what the user needs, the tools and material to tick off and the parts, each with a letter, its outline, its count and its size in mm; then the numbered steps, each with its words, the parts that it takes by their letters with their outlines, one or more pictures of the chat, which every step has, such as a 3D picture of the parts so far from show_3d (its still, with parts, and the new parts of the step as focus, which aims the camera at them and outlines them), a photo or a generated picture, and a tip or a caution. Of the new pictures of a slideshow, only those that the user chose with Use This One go in, unless the user named them in the chat, whose words said then gives. Without parts, each group of the design is a part, else each object on a layer that is cut; where label_parts scored the letters onto the parts, the parts are those of the letters, in their order, each with its copies, given parts must give each part the letter that it carries, and the list of the parts says that the letters are scored on them. Write the steps short and plain, one action each, in the user's language, naming the parts by their letters, such as \"Glue side wall B into the slots of base A.\", and give the language. The chat shows the PDF with a button to download it, so tell the user that it is there. It refuses 3D pictures of a model whose check says that it lacks parts that the laser cuts, such as a hook glued in a lid, or the back of a part: place them, each on the part that it is glued on, or leave out with why what doesn't belong in the finished piece, such as a test cut, and take the pictures anew. A guide it refuses names every reason at once, each picture to take anew among them. A drawing with plates of two sides (set_plate_back) gets at its start a step for each that turns the blank over between its two jobs, with its picture, which Promptline writes in the guide's language: don't write it yourself. Returns its file, and how many steps turn a blank over (turns).",
     input: {
       title: z
         .string()
@@ -8085,10 +8116,10 @@ export const TOOLS: readonly Tool[] = [
             count: z.number().int().min(1).max(999).optional(),
           }),
         )
-        .max(52)
+        .max(GUIDE_LIMITS.parts)
         .optional()
         .describe(
-          "The parts in the order of their letters A, B, C…; each group of the design, else each object cut, unless given",
+          "The parts in the order of their letters A, B, C…; those of the letters that label_parts scored on the parts, else each group of the design, else each object cut, unless given",
         ),
       steps: z
         .array(
@@ -8127,9 +8158,21 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      const parts = guideParts(document, args.parts);
+      // The parts by the letters that label_parts scored on them, where it did.
+      const lettering = guideLettering(
+        document,
+        buildThickness(document, libraryOf(workspace)) ??
+          checkThickness(document),
+        args.parts,
+      );
+      const parts = guideParts(document, lettering.parts);
       // Each reason at once: the agent tried seven times, mending one reason a time.
       const reasons: string[] = [];
+      if (lettering.mismatches.length > 0) {
+        reasons.push(
+          letterMismatchText(lettering.mismatches, args.parts !== undefined),
+        );
+      }
       const check = (test: () => void) => {
         try {
           test();
@@ -8225,6 +8268,7 @@ export const TOOLS: readonly Tool[] = [
         language,
         time: args.time,
         difficulty: args.difficulty,
+        ...(lettering.lettered ? { lettered: true } : {}),
         tools: args.tools ?? [],
         cover: args.picture ? named(args.picture) : null,
         design: design?.svg ?? null,
@@ -8782,6 +8826,147 @@ export const TOOLS: readonly Tool[] = [
           why,
         })),
         ...marked,
+      };
+    },
+  }),
+  tool({
+    name: "label_parts",
+    title: "Score the letters of the parts",
+    description: `Scores the letter of each part onto it as a fine mark where the assembled piece hides it, so that a kit of many parts goes together by its assembly guide: each part that place_parts placed takes A to Z, then AA, AB and so on, in the order that place_parts placed them, copies of one outline, however turned, the same letter, as make_assembly_guide then counts them; with guide, the letters of the parts of a guide, given as make_assembly_guide takes them. Each letter is a text in the single-line font ${LETTER_FONT}, its capitals ${LETTER_SIZE.least} to ${LETTER_SIZE.most} mm high by the size of its part unless size gives them, on the layer ${LETTER_LAYER}, a new one that scores, at low power, unless layer names another. It goes on a face that Promptline's own 3D model shows hidden once the piece is assembled, as it looks into the piece or lies under another part, at a place with room for it, clear of holes, slots, fingers and other marks by margin (the thickness of the material, 1.5 to 3 mm, unless given): the laser side first, else the back where place_parts gave one, which the job of the back engraves anyway; upright on a wall, read from the front on a lying face; smaller where its part has no room for more, down to ${LETTER_SIZE.smallest} mm and a margin of ${LEAST_MARGIN} mm. A part with no hidden place takes its letter ${LETTER_SIZE.shown} mm high at the edge where it shows least, and shows names it with why, and what engraving it on the back takes where that looks into the piece: a back that place_parts gives it, on a plate of two sides of set_plate_back, whose second job engraves it. The check of the marks leaves the letters alone, as marks to build by, and make_assembly_guide then takes the parts by their letters, and says in its list of the parts that the letters are scored on them. parts letters only those, the others keeping theirs; a part lettered again loses its letter of before; remove takes the letters of the parts away, all of them without parts. One step of the history, which undo takes back. Returns the layer, each part with its letter, its face, its plate counted from 1, the height of the letter, its box on the canvas and how it hides; the parts that show their letter, with why; those without room; and those that the parts of guide don't name.`,
+    input: {
+      guide: z
+        .array(
+          z.object({
+            name: z.string().min(1).max(80),
+            ids: z.array(z.string()).min(1).describe(GROUPED),
+            count: z.number().int().min(1).max(999).optional(),
+          }),
+        )
+        .max(GUIDE_LIMITS.parts)
+        .optional()
+        .describe(
+          "The parts of an assembly guide in the order of their letters, as make_assembly_guide takes them, whose letters the placed parts of their objects take; in the order of place_parts unless given",
+        ),
+      parts: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The ids of the placed parts to letter, or whose letters go, as list_parts gives them; all unless given",
+        ),
+      size: mm(
+        "How high the capitals of each letter are; by the size of its part unless given",
+      )
+        .min(1)
+        .max(10)
+        .optional(),
+      margin: mm(
+        "How far each letter keeps from the edge, from holes and from other marks; the thickness of the material, 1.5 to 3, unless given",
+      )
+        .min(0)
+        .max(20)
+        .optional(),
+      layer: z
+        .string()
+        .min(1)
+        .optional()
+        .describe(
+          `The layer of the letters, by its id or its name; ${LETTER_LAYER} unless given, a new one that scores where none has the name`,
+        ),
+      remove: z
+        .boolean()
+        .optional()
+        .describe(
+          "Whether the letters of the parts go instead, all of them without parts",
+        ),
+    },
+    readOnly: false,
+    run: (workspace, args) => {
+      const document = workspace.history.document;
+      const thickness =
+        buildThickness(document, libraryOf(workspace)) ??
+        checkThickness(document);
+      const edit = letterEdit(document, thickness, args);
+      const named = (part: SolidPart) => `${part.name} (${part.id})`;
+      const roomless = edit.places.filter((place) => !place.spot);
+      if (edit.operations.length === 0) {
+        throw new DocumentError(
+          [
+            ...(edit.unlettered.length > 0
+              ? [
+                  `The parts of guide name none of these placed parts: ${edit.unlettered.map(named).join(", ")}.`,
+                ]
+              : []),
+            ...(roomless.length > 0
+              ? [
+                  `These parts have no room for a letter ${LETTER_SIZE.smallest} mm high with a margin of ${LEAST_MARGIN} mm: ${roomless.map((place) => named(place.part)).join(", ")}.`,
+                ]
+              : []),
+          ].join(" "),
+        );
+      }
+      const lettered = edit.places.filter((place) => place.spot);
+      step(
+        workspace,
+        args.remove
+          ? `Take away ${edit.removed} part letter${edit.removed === 1 ? "" : "s"}`
+          : `Score the letters of ${lettered.length} part${lettered.length === 1 ? "" : "s"}`,
+        edit.operations,
+      );
+      if (args.remove) {
+        return { removed: edit.removed };
+      }
+      const spotOf = (place: LetterPlace) =>
+        place.spot as NonNullable<LetterPlace["spot"]>;
+      const shows = lettered.filter(
+        (place) => spotOf(place).hiding.kind === "shows",
+      );
+      return {
+        layer: edit.layer,
+        letters: lettered.map((place) => {
+          const spot = spotOf(place);
+          return {
+            id: place.part.id,
+            name: place.part.name,
+            letter: place.letter,
+            face: spot.face === "laser" ? "laser side" : "back",
+            plate: spot.plate + 1,
+            size: spot.size,
+            box: boxReport(spot.box),
+            hides:
+              spot.hiding.kind === "inside"
+                ? "faces into the piece"
+                : spot.hiding.kind === "covered"
+                  ? `under ${named(spot.hiding.by)}`
+                  : "shows",
+          };
+        }),
+        ...(edit.removed > 0 ? { replaced: edit.removed } : {}),
+        ...(shows.length > 0
+          ? {
+              shows: shows.map((place) => {
+                const spot = spotOf(place);
+                const plate = place.part.plate + 1;
+                const back = place.hiddenBack
+                  ? place.hiddenBack.twoSided
+                    ? ` Its back looks into the piece, which the job of the back of plate ${plate} engraves: give the part its back with place_parts, where list_plates shows it turned over, and letter it again.`
+                    : ` Its back looks into the piece, but the laser reaches it only in a second job: set_plate_back makes plate ${plate} one of two sides, place_parts gives the part its back there, and lettered again it goes on the back.`
+                  : "";
+                return `${named(place.part)} has no face that the assembled piece hides with room for its letter, so ${place.letter} is ${spot.size} mm high at an edge of its ${spot.face === "laser" ? "laser side" : "back"}, where it shows least.${back}`;
+              }),
+            }
+          : {}),
+        ...(roomless.length > 0
+          ? { noRoom: roomless.map((place) => named(place.part)) }
+          : {}),
+        ...(edit.unlettered.length > 0
+          ? { unlettered: edit.unlettered.map(named) }
+          : {}),
+        ...((workspace.guides?.list().length ?? 0) > 0
+          ? {
+              guide:
+                "The chat has a guide made before the letters: make it anew with make_assembly_guide, which takes the parts by their letters and says that they are scored on them.",
+            }
+          : {}),
       };
     },
   }),

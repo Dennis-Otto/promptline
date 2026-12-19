@@ -324,6 +324,7 @@ const EN = {
   "chat.tool.preview_print_passes": "Show the prints on the material",
   "chat.tool.list_parts": "List the parts",
   "chat.tool.place_parts": "Place parts in 3D",
+  "chat.tool.label_parts": "Score the part letters",
   "chat.tool.build_in_solidcraft": "Build in SolidCraft",
   "chat.tool.set_joints": "Set the joints in 3D",
   "chat.tool.show_3d": "Show in 3D",
@@ -383,6 +384,8 @@ const EN = {
   "guide.need": "What you need",
   "guide.tools": "Tools and material",
   "guide.parts": "Parts",
+  "guide.lettered":
+    "Each part has its letter scored on it, on a face that won't show once the piece is put together.",
   "guide.steps": "Steps",
   "guide.step": "Step {n}",
   "guide.time": "Time",
@@ -3989,6 +3992,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.preview_print_passes": "Drucke auf dem Material zeigen",
   "chat.tool.list_parts": "Teile auflisten",
   "chat.tool.place_parts": "Teile in 3D platzieren",
+  "chat.tool.label_parts": "Teilebuchstaben ritzen",
   "chat.tool.build_in_solidcraft": "In SolidCraft bauen",
   "chat.tool.set_joints": "Gelenke in 3D festlegen",
   "chat.tool.show_3d": "In 3D zeigen",
@@ -4049,6 +4053,8 @@ const DE: Record<MessageKey, string> = {
   "guide.need": "Was du brauchst",
   "guide.tools": "Werkzeug und Material",
   "guide.parts": "Teile",
+  "guide.lettered":
+    "Jedes Teil trägt seinen Buchstaben fein geritzt, auf einer Seite, die nach dem Zusammenbau nicht zu sehen ist.",
   "guide.steps": "Schritte",
   "guide.step": "Schritt {n}",
   "guide.time": "Dauer",

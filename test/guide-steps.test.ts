@@ -174,6 +174,11 @@ describe("a guide kept beside its PDF", () => {
       steps: [{ text: "Sand it.", parts: [], pictures: [] }],
     };
     assert.deepEqual(guideSourceFrom(least), least);
+    // A guide of parts that carry their letters says so.
+    assert.deepEqual(guideSourceFrom({ ...kept, lettered: true }), {
+      ...SOURCE,
+      lettered: true,
+    });
     const step = SOURCE.steps[0];
     const part = SOURCE.parts[0];
     for (const wrong of [
@@ -187,6 +192,7 @@ describe("a guide kept beside its PDF", () => {
       { ...SOURCE, time: "x".repeat(41) },
       { ...SOURCE, finish: null },
       { ...SOURCE, difficulty: "tough" },
+      { ...SOURCE, lettered: "yes" },
       { ...SOURCE, cover: "photo.png" },
       { ...SOURCE, design: 3 },
       { ...SOURCE, tools: "Leim" },
@@ -228,6 +234,8 @@ describe("a guide kept beside its PDF", () => {
       guideOf({ ...SOURCE, cover: null, design: null }, url).cover,
       null,
     );
+    assert.equal(guide.lettered, undefined);
+    assert.equal(guideOf({ ...SOURCE, lettered: true }, url).lettered, true);
   });
 
   it("names a picture by its bytes, and shows it as a data URL of its kind", () => {
@@ -1173,7 +1181,14 @@ describe("a guide step by step on the phone", () => {
     );
     assert.match(
       needHtml({ ...guide, tools: [] }, link, en),
-      /^<h4 class="guide-need-heading">Parts<\/h4>/,
+      /^<h4 class="guide-need-heading">Parts<\/h4><ul/,
+    );
+    // Where the parts carry their letters, it says so above them.
+    const lettered = phoneGuide({ ...SOURCE, lettered: true });
+    assert.equal(lettered.lettered, true);
+    assert.match(
+      needHtml({ ...lettered, tools: [] }, link, de),
+      /^<h4 class="guide-need-heading">Teile<\/h4><p class="guide-lettered">Jedes Teil trägt seinen Buchstaben fein geritzt, auf einer Seite, die nach dem Zusammenbau nicht zu sehen ist\.<\/p><ul class="guide-need-parts">/,
     );
   });
 
