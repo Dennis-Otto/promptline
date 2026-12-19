@@ -13,6 +13,7 @@ import {
   type Dialogs,
   MAX_IMPORT,
   PICTURE_DPI,
+  PLATES_AT_ONCE,
   Project,
   type Unsaved,
 } from "../src/main/project.ts";
@@ -1015,6 +1016,75 @@ describe("the plates of an order, saved", () => {
       ),
     );
     assert.equal(readdirSync(folder).length, 5);
+  });
+
+  it("are made and zipped a few at once, and written in their order", async () => {
+    const folder = tempFolder("promptline-plates-at-once-");
+    const plate = welcomeDocument();
+    const { fake } = dialogs({ folder });
+    let making = 0;
+    let most = 0;
+    // Each plate made a tick later, so that the next ones start meanwhile.
+    const work: Work = {
+      run: async (job, input, progress) => {
+        if (job !== "xs") {
+          return inlineWork.run(job, input, progress);
+        }
+        making += 1;
+        most = Math.max(most, making);
+        await new Promise((go) => setTimeout(go, 1));
+        making -= 1;
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    const opened = new Project(
+      new History(plate),
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      work,
+    );
+    const count = PLATES_AT_ONCE + 2;
+    const files = await opened.savePlates(
+      Array.from({ length: count }, () => plate),
+    );
+    assert.equal(most, PLATES_AT_ONCE);
+    assert.deepEqual(
+      files?.map((file) => path.basename(file)),
+      Array.from(
+        { length: count },
+        (_, at) => `Untitled – plate ${at + 1} of ${count}.xs`,
+      ),
+    );
+    // A plate that can't be made fails the save, the plates made meanwhile unwritten.
+    const failing = new Project(
+      new History(plate),
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        run: async (job, input, progress) => {
+          if (job === "xs") {
+            throw new Error("No thread");
+          }
+          return inlineWork.run(job, input, progress);
+        },
+      },
+    );
+    await assert.rejects(failing.savePlates([plate, plate]), /No thread/);
+    assert.equal(readdirSync(folder).length, count);
   });
 });
 

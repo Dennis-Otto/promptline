@@ -164,7 +164,7 @@ npm start
       <img src="docs/images/screenshots/start.png" alt="A new tab of Promptline on the working area of the X1: the start page asks What do you want to make?, with a field for the message, ideas such as Name plate, Coasters, Box, Sticker from a photo, Key rings and Christmas ornament, and buttons that open the sample project or start empty; the chat waits on the right." width="1280">
     </picture>
 
-3. Talk to the chat until the design is right, and change it by hand where you like. Pair your machine in the sheet *xTool devices* to lay a photo or a scan of the material under the drawing.
+3. Talk to the chat until the design is right, and change it by hand where you like. Under each task, the chat says how long it took and how much of the limits of your Claude or ChatGPT plan it used, and under the field what is left of them ([What a task costs](docs/check-and-chat.md#what-a-task-costs)). Pair your machine in the sheet *xTool devices* to lay a photo or a scan of the material under the drawing.
 4. When the design is ready, *Open in xTool Studio* in the title bar takes it over to xTool Studio, where you start the job.
 
 A project that you saved, a file `.promptline`, opens with a double click, as the files of any other app do. To write to the agent from your phone, choose **File > Phone…** and scan the QR code, as [On your phone](docs/phone.md) shows.
@@ -190,7 +190,7 @@ The [website](https://dennis-otto.github.io/promptline/) has every guide:
 - [Parametric design](docs/parametric.md): parameters, formulas, parts and constraints
 - [xTool devices](docs/xtool-devices.md): the X1, the O1 and the C1 in your network, and the plates of a drawing
 - [Agents over MCP](docs/mcp.md): the tools of the chat, the plates [in 3D in SolidCraft](docs/mcp.md#3d-in-solidcraft), and Claude Code, Claude Desktop and Cursor with the tools of Promptline
-- [The check and the chat](docs/check-and-chat.md): the findings of the check with their places, areas kept free, and how the chat checks the work of the agent
+- [The check and the chat](docs/check-and-chat.md): the findings of the check with their places, areas kept free, how the chat checks the work of the agent, and what each task cost
 - [On your phone](docs/phone.md): Promptline Lite, the chat, the canvas and the live video in the browser of your phone
 - [Releases and installers](docs/releases.md) and the [security design](docs/security.md)
 - [Performance](docs/performance.md): how fast Promptline is with a large project, what is slow and what to change first

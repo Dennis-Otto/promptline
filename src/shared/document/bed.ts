@@ -404,6 +404,92 @@ export function inZone(
   return inside;
 }
 
+/** The most bands of a zoneTest, and how many edges it takes for each band. */
+const ZONE_BANDS = 1024;
+const BAND_EDGES = 4;
+
+/**
+ * A test of whether a point lies in a zone, which tells it as inZone does, to the last
+ * bit, made once for the many points that a check asks about one zone: the edges of its
+ * loops sorted into bands across it, so that a point looks only at the edges of its
+ * band. A wheel of two thousand points has some ten edges in a band, and inZone looked
+ * at all of them for each point.
+ */
+export function zoneTest(
+  zone: readonly (readonly Point[])[],
+): (point: Point) => boolean {
+  // The edges in the order of inZone, each from its point to the one before it; a
+  // level edge crosses no row of points, as inZone counts.
+  const edges: number[] = [];
+  for (const loop of zone) {
+    for (
+      let at = 0, before = loop.length - 1;
+      at < loop.length;
+      before = at, at += 1
+    ) {
+      const [x1, y1] = loop[at] as Point;
+      const [x0, y0] = loop[before] as Point;
+      if (y0 !== y1) {
+        edges.push(x0, y0, x1, y1);
+      }
+    }
+  }
+  if (!edges.every(Number.isFinite)) {
+    return (point) => inZone(zone, point);
+  }
+  // Without an edge, top lies below bottom, and no point lies between them.
+  let [top, bottom] = [Infinity, -Infinity];
+  for (let at = 1; at < edges.length; at += 2) {
+    top = Math.min(top, edges[at] as number);
+    bottom = Math.max(bottom, edges[at] as number);
+  }
+  const count = Math.max(
+    1,
+    Math.min(ZONE_BANDS, Math.ceil(edges.length / 4 / BAND_EDGES)),
+  );
+  const height = (bottom - top) / count;
+  const bandOf = (y: number) =>
+    Math.min(count - 1, Math.floor((y - top) / height));
+  const bands = Array.from({ length: count }, (): number[] => []);
+  for (let at = 0; at < edges.length; at += 4) {
+    const [y0, y1] = [edges[at + 1] as number, edges[at + 3] as number];
+    // An edge crosses the row of a point from the lower of its ends up to, not
+    // including, the higher, so it lies in each band from that of one to the other.
+    for (
+      let band = bandOf(Math.min(y0, y1));
+      band <= bandOf(Math.max(y0, y1));
+      band += 1
+    ) {
+      (bands[band] as number[]).push(
+        edges[at] as number,
+        y0,
+        edges[at + 2] as number,
+        y1,
+      );
+    }
+  }
+  return ([x, y]) => {
+    // Above or below all edges, no edge crosses its row.
+    if (!(y >= top && y < bottom)) {
+      return false;
+    }
+    const band = bands[bandOf(y)] as number[];
+    let inside = false;
+    for (let at = 0; at < band.length; at += 4) {
+      const [x0, y0, x1, y1] = [
+        band[at] as number,
+        band[at + 1] as number,
+        band[at + 2] as number,
+        band[at + 3] as number,
+      ];
+      if (y1 > y !== y0 > y && x < ((x0 - x1) * (y - y1)) / (y0 - y1) + x1) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+}
+
 /** The area of a zone in mm², holes taken away. */
 export function zoneArea(zone: readonly (readonly Point[])[]): number {
   // Holes turn against their outlines, so the signed areas add up; the outlines of the

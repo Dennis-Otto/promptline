@@ -29,6 +29,7 @@ import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
+import type { KnownLimits, TaskCost } from "../shared/agent-usage.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
   GuideEditRefusal,
@@ -41,8 +42,10 @@ import type {
 } from "../shared/attachments.ts";
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { ChatMessage } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
+import type { CarriedDocument } from "../shared/document/carried.ts";
 import type {
   CompareAnswer,
   CompareRequest,
@@ -86,6 +89,7 @@ import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { SolidModel } from "../shared/solid/model.ts";
+import { costRowHtml } from "../shared/usage-text.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -241,6 +245,10 @@ export interface AppApi {
   onTurnsChanged(
     listener: (turns: Readonly<Record<string, TurnState>>) => void,
   ): void;
+  /** The limits of the user's plans as the agents told them last, Codex's read anew from its files. */
+  agentLimits(): Promise<KnownLimits>;
+  /** Calls the listener with the limits of the plans as an agent tells them anew. */
+  onAgentLimits(listener: (limits: KnownLimits) => void): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
   warmChat(files: boolean): void;
@@ -292,8 +300,11 @@ export interface AppApi {
   ): Promise<boolean>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
-  /** Calls the listener with the chat of a project that was opened or started. */
-  onChatReplaced(listener: (log: ChatLog) => void): void;
+  /**
+   * Calls the listener with the chat of a project that was opened or started, or of a
+   * tab shown, whole or as the entries after those of the chat of the tab got last.
+   */
+  onChatReplaced(listener: (message: ChatMessage) => void): void;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
@@ -533,11 +544,12 @@ export interface AppApi {
   answerWebp(id: number, answer: Uint8Array | string): void;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
-    listener: (asked: {
-      readonly id: number;
-      readonly request: CompareRequest;
-      readonly document: Document;
-    }) => void,
+    listener: (
+      asked: CarriedDocument & {
+        readonly id: number;
+        readonly request: CompareRequest;
+      },
+    ) => void,
   ): void;
   /** Answers with the previews of the methods, or with why the page couldn't compare them. */
   answerCompare(id: number, answer: CompareAnswer | string): void;
@@ -627,6 +639,8 @@ export type FileCommand =
 export type ChatEvent =
   /** The steps that an answer made, by its id, which the chat takes back as one. */
   | { readonly type: "changes"; readonly turn: string; readonly count: number }
+  /** What a task cost, under its last answer: how long it took, its tokens and the share of the limits. */
+  | ({ readonly type: "cost" } & TaskCost)
   | { readonly type: "session"; readonly id: string }
   /** A whole message of the agent, and the answers that it offers to send next. */
   | {
@@ -975,6 +989,8 @@ export function chatEventHtml(
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
     case "steered":
       return userMessageHtml(event.prompt, event.chips, text, true);
+    case "cost":
+      return costRowHtml(event, text);
     case "changes":
       // The steps of the answer, which the chat takes back as one while the history
       // has them: what it offers follows the history (turnStateHtml).
