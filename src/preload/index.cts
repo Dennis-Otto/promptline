@@ -355,6 +355,15 @@ contextBridge.exposeInMainWorld("app", {
     },
     answerWebp: (id: number, answer: unknown): void =>
         ipcRenderer.send("webp-answer", id, answer),
+    // The 3D pictures of render_3d, which the page draws with three.js and shadows.
+    onModelStills: (listener: (asked: unknown) => void): void => {
+        ipcRenderer.on("model-stills", (_event, asked) => listener(asked));
+    },
+    answerModelStills: (id: number, answer: unknown): void =>
+        ipcRenderer.send("model-stills-answer", id, answer),
+    // That the page drew one more of them, so that the main process waits on.
+    modelStillsProgress: (id: number): void =>
+        ipcRenderer.send("model-stills-progress", id),
     // The raster methods of a picture side by side, which the chat asks for.
     onCompare: (listener: (asked: unknown) => void): void => {
         ipcRenderer.on("compare", (_event, asked) => listener(asked));

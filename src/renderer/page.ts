@@ -26,6 +26,7 @@ import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { SeriesCalls } from "../main/o1/series-ipc.ts";
 import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
+import type { StillsRequest } from "../main/stills.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
@@ -531,6 +532,17 @@ export interface AppApi {
   ): void;
   /** Answers with the picture written again, or with why the page couldn't read the WebP. */
   answerWebp(id: number, answer: Uint8Array | string): void;
+  /** Calls the listener with each request of render_3d for pictures of the model. */
+  onModelStills(
+    listener: (asked: StillsRequest & { readonly id: number }) => void,
+  ): void;
+  /** Answers with the pictures as JPEGs and their sheet, or with why the page couldn't draw them. */
+  answerModelStills(
+    id: number,
+    answer: { pictures: Uint8Array[]; sheet: Uint8Array } | string,
+  ): void;
+  /** Says that the page drew one more of the pictures, so that the main process waits on. */
+  modelStillsProgress(id: number): void;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
     listener: (asked: {
