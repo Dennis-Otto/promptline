@@ -19343,14 +19343,24 @@ canvas.addEventListener("pointerup", () => {
 // that measures the offset between two devices once.
 // docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
 /** The bar of the steps as the drawing and the offsets kept have it, hidden for a drawing of one device. */
+/** What the step bar was written of last. */
+let stepsAsked: readonly unknown[] = [];
 function showSteps() {
   const bar = document.querySelector<HTMLElement>("#step-bar");
   if (!bar) {
     return;
   }
-  const html = current
-    ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
-    : "";
+  // Written anew where the drawing, its offsets, the language or what the bar said
+  // changed: every paint asks, and the bar reckons the price of each step.
+  const asked = [current, settings.deviceOffsets, locale, stepSaid];
+  const html =
+    stepsAsked.length === asked.length &&
+    stepsAsked.every((each, at) => each === asked[at])
+      ? (bar.dataset.shown ?? "")
+      : current
+        ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
+        : "";
+  stepsAsked = asked;
   if (bar.dataset.shown !== html) {
     bar.innerHTML = html;
     bar.dataset.shown = html;
