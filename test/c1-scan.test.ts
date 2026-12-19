@@ -21,6 +21,7 @@ import {
   UcpClient,
   type UcpSession,
 } from "../src/main/c1/ucp.ts";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
 import type { LaserIpc } from "../src/main/x1/ipc.ts";
 import type { LaserError } from "../src/main/x1/link.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
@@ -37,6 +38,7 @@ function memoryCodec() {
       return new Uint8Array([kept.length - 1]);
     },
     decode: (bytes: Uint8Array) => kept[bytes[0] as number] ?? null,
+    kept,
   };
 }
 
@@ -44,7 +46,11 @@ function memoryCodec() {
 const MAT = standInMat();
 
 /** A cutter paired with the stand-in, which counts the waits between its questions. */
-function cutterOn(options: Partial<C1StandInOptions> = {}, paired = true) {
+function cutterOn(
+  options: Partial<C1StandInOptions> = {},
+  paired = true,
+  work?: Work,
+) {
   const codec = memoryCodec();
   const c1 = new StandInC1(() => codec.jpeg(MAT), options);
   const waits: number[] = [];
@@ -59,8 +65,9 @@ function cutterOn(options: Partial<C1StandInOptions> = {}, paired = true) {
     store: { read: () => (paired ? STAND_IN_C1 : null), write: () => {} },
     codec,
     now: () => new Date("2026-12-14T09:00:00Z"),
+    ...(work ? { work } : {}),
   });
-  return { c1, cutter, waits };
+  return { c1, cutter, waits, codec };
 }
 
 /** The operations that the stand-in was asked, without the services of the pairing. */
@@ -266,6 +273,23 @@ describe("the C1's own scan of its mat", () => {
       "2026-12-14T09:00:00.000Z",
     );
     assert.equal(cutter.status().busy, false);
+  });
+
+  it("makes the scan straight and finds the material on it in the thread of the work, the very same", async () => {
+    const here = cutterOn();
+    const scanned = await here.cutter.scan(async () => true);
+    const asked: string[] = [];
+    const work: Work = {
+      run: async (job, input, progress) => {
+        asked.push(job);
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    const there = cutterOn({}, true, work);
+    assert.deepEqual(await there.cutter.scan(async () => true), scanned);
+    assert.deepEqual(asked, ["matScanned"]);
+    // The photo of the scan, pixel for pixel.
+    assert.deepEqual(there.codec.kept.at(-1), here.codec.kept.at(-1));
   });
 
   it("starts nothing where the user says no", async () => {

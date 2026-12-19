@@ -16759,6 +16759,13 @@ async function model3dSteps(page, app) {
     // The middle of the picture on the second lid, which lies as the first does.
     const picture = [W + GAP + lid2.width * 0.5, D - lid2.height * 0.5, H];
     const blue = ([r, g, b]) => b > r + 60 && b > g + 30;
+    // The middle of the third lid, plain wood, which the view draws with the other plain
+    // parts in one batch.
+    const plainLid = [
+      2 * (W + GAP) + lid2.width * 0.5,
+      D - lid2.height * 0.5,
+      H,
+    ];
 
     // The window: the entry of the chat opens the view.
     await page.click('[data-panel="chat"]');
@@ -16834,10 +16841,11 @@ async function model3dSteps(page, app) {
         at.map(([x, y]) => [x / box.width, y / box.height]),
       );
     };
-    const [onMark, onMirror, onPicture] = await sample(page, sheet, [
+    const [onMark, onMirror, onPicture, onPlain] = await sample(page, sheet, [
       mark,
       mirror,
       picture,
+      plainLid,
     ]);
     expect(
       dark(onMark) && wood(onMirror),
@@ -16846,6 +16854,10 @@ async function model3dSteps(page, app) {
     expect(
       blue(onPicture),
       `The picture on the second lid shows ${onPicture} in the window.`,
+    );
+    expect(
+      wood(onPlain) && Math.abs(onPlain[0] - onMirror[0]) < 30,
+      `The plain third lid shows ${onPlain}, the wood of the first ${onMirror}.`,
     );
     // A drag turns the model, the wheel zooms, Reset brings the view back.
     const first = await state(page, sheet);

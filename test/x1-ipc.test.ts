@@ -163,7 +163,7 @@ function fakeLaser() {
       }
       return points.map(([x]) => (x > 200 ? 51.31 : 49.31));
     },
-    straightAgain: (taken, height) => {
+    straightAgain: async (taken, height) => {
       calls.push(["straightAgain", taken, height]);
       return last.kept
         ? {

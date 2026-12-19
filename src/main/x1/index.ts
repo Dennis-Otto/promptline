@@ -10,8 +10,9 @@ import { connect } from "node:tls";
 import { MessageChannelMain, nativeImage, safeStorage } from "electron";
 import type { Rgba } from "../../shared/camera/lens.ts";
 import type { Material } from "../../shared/document/materials.ts";
+import type { Work } from "../work/jobs.ts";
 import type { Udp } from "./discovery.ts";
-import { Laser, type LaserRecord } from "./laser.ts";
+import { Laser, type LaserRecord, workVision } from "./laser.ts";
 import { type Clock, X1Link } from "./link.ts";
 import { LiveVideo } from "./live.ts";
 import { LiveAudience } from "./live-audience.ts";
@@ -162,27 +163,37 @@ export const codec = {
   },
 };
 
-/** The record in a file, its token encrypted where the system can, otherwise not kept. */
+/**
+ * The record in a file, its token encrypted where the system can, otherwise not kept.
+ * It is read once until it is written again: the status of the laser asks for it each
+ * time a phone looks, many times a second while the agent writes.
+ */
 export function store<Kept extends { readonly token: string }>(
   file: string,
 ): { read(): Kept | null; write(record: Kept | null): void } {
+  let kept: { readonly record: Kept | null } | null = null;
+  const read = (): Kept | null => {
+    try {
+      const raw = JSON.parse(readFileSync(file, "utf8")) as Kept & {
+        secret?: string;
+      };
+      const token =
+        raw.secret && safeStorage.isEncryptionAvailable()
+          ? safeStorage.decryptString(Buffer.from(raw.secret, "base64"))
+          : "";
+      const { secret: _secret, ...record } = raw;
+      return { ...record, token } as unknown as Kept;
+    } catch {
+      return null;
+    }
+  };
   return {
     read() {
-      try {
-        const raw = JSON.parse(readFileSync(file, "utf8")) as Kept & {
-          secret?: string;
-        };
-        const token =
-          raw.secret && safeStorage.isEncryptionAvailable()
-            ? safeStorage.decryptString(Buffer.from(raw.secret, "base64"))
-            : "";
-        const { secret: _secret, ...record } = raw;
-        return { ...record, token } as unknown as Kept;
-      } catch {
-        return null;
-      }
+      kept ??= { record: read() };
+      return kept.record;
     },
     write(record) {
+      kept = null;
       if (!record) {
         writeFileSync(file, "null\n", { mode: 0o600 });
         return;
@@ -237,6 +248,7 @@ function studioFile(serial: string, name: string): string | null {
 export function x1Laser(
   userData: string,
   materials?: () => readonly Material[],
+  work?: Work,
 ): Laser {
   return new Laser({
     link,
@@ -247,6 +259,8 @@ export function x1Laser(
     studioFile,
     now: () => new Date(),
     ...(materials ? { materials } : {}),
+    // The photos made straight and their material found in the thread of the work.
+    ...(work ? { vision: workVision(work) } : {}),
   });
 }
 

@@ -23,7 +23,6 @@ import {
   shell,
   systemPreferences,
 } from "electron";
-import updater from "electron-updater";
 import { type Attachment, safeName } from "../shared/attachments.ts";
 import { type AgentProcess, withTreeKill } from "./agents/claude.ts";
 import { ProcessWatch } from "./agents/watch.ts";
@@ -243,15 +242,76 @@ const marksStandIn: StandInHost = {
       new Uint8Array(Buffer.from(src.slice(src.indexOf(",") + 1), "base64")),
     ),
 };
-const laser = marksLaser(
-  x1Laser(app.getPath("userData"), () => materials.list()),
-  marksStandIn,
-);
+// electron-updater, which reads many files of its own, loads only once the app looks
+// for an update or gets one, not before the window opens; what the app sets and
+// listens for meanwhile it takes on then. The look at the start waits until the window
+// has loaded: loading it holds the main process most of a second, which the first
+// requests of the window would wait for.
+const UPDATER_AFTER = 8000;
+const lateUpdater = (): Updater => {
+  const set: Partial<Pick<Updater, "autoDownload" | "autoInstallOnAppQuit">> =
+    {};
+  const heard: [string, (...args: never[]) => void][] = [];
+  let loaded: Promise<Updater> | null = null;
+  const real = () => {
+    loaded ??= new Promise((settled) =>
+      setTimeout(settled, Math.max(0, UPDATER_AFTER - performance.now())),
+    )
+      .then(() => import("electron-updater"))
+      .then(({ default: updater }) => {
+        const found = updater.autoUpdater as unknown as Updater;
+        Object.assign(found, set);
+        for (const [event, listener] of heard) {
+          found.on(event, listener);
+        }
+        return found;
+      });
+    return loaded;
+  };
+  return {
+    set autoDownload(value: boolean) {
+      set.autoDownload = value;
+      void loaded?.then((found) => {
+        found.autoDownload = value;
+      });
+    },
+    get autoDownload() {
+      return set.autoDownload ?? true;
+    },
+    set autoInstallOnAppQuit(value: boolean) {
+      set.autoInstallOnAppQuit = value;
+      void loaded?.then((found) => {
+        found.autoInstallOnAppQuit = value;
+      });
+    },
+    get autoInstallOnAppQuit() {
+      return set.autoInstallOnAppQuit ?? true;
+    },
+    on(event, listener) {
+      if (loaded) {
+        void loaded.then((found) => found.on(event, listener));
+      } else {
+        heard.push([event, listener]);
+      }
+      return this;
+    },
+    checkForUpdates: () => real().then((found) => found.checkForUpdates()),
+    downloadUpdate: () => real().then((found) => found.downloadUpdate()),
+    quitAndInstall: () => {
+      void real().then((found) => found.quitAndInstall());
+    },
+  };
+};
+
 // The long work, such as packing a large project, in a thread of its own, which loads
 // from the app's archive as the main process does.
 // Large pictures of an export are deflated side by side on threads beside it.
 const work = new WorkPool(
   () => new Worker(new URL("./work/index.js", import.meta.url)),
+);
+const laser = marksLaser(
+  x1Laser(app.getPath("userData"), () => materials.list(), work),
+  marksStandIn,
 );
 
 startApp(
@@ -271,7 +331,7 @@ startApp(
     clipboard,
     ClipboardItem,
     shell,
-    autoUpdater: updater.autoUpdater as unknown as Updater,
+    autoUpdater: lateUpdater(),
   },
   {
     renderer: path.join(here, "..", "renderer"),
@@ -309,16 +369,21 @@ startApp(
   ),
   // The token of the C1's pairing, sealed by the system's keychain, else not kept.
   marksCutter(
-    c1Cutter(app.getPath("userData"), codec, {
-      seal: (token) =>
-        safeStorage.isEncryptionAvailable()
-          ? safeStorage.encryptString(token).toString("base64")
-          : null,
-      open: (sealed) =>
-        safeStorage.isEncryptionAvailable()
-          ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
-          : "",
-    }),
+    c1Cutter(
+      app.getPath("userData"),
+      codec,
+      {
+        seal: (token) =>
+          safeStorage.isEncryptionAvailable()
+            ? safeStorage.encryptString(token).toString("base64")
+            : null,
+        open: (sealed) =>
+          safeStorage.isEncryptionAvailable()
+            ? safeStorage.decryptString(Buffer.from(sealed, "base64"))
+            : "",
+      },
+      work,
+    ),
     marksStandIn,
   ),
   problems,

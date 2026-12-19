@@ -35,18 +35,17 @@ import {
   type Area,
   emptyMosaic,
   type Frame,
-  frameView,
   type GreyTile,
-  greyTile,
+  type Laid,
+  type LaidAsk,
   LIGHT_SECONDS,
-  layPhoto,
+  laidPhoto,
   type Mosaic,
   type MosaicPlan,
   mosaicFit,
   mosaicImage,
   mosaicPairs,
   mosaicPlan,
-  mosaicPreview,
   refitted,
 } from "../../shared/camera/mosaic.ts";
 import {
@@ -65,6 +64,7 @@ import {
 import { MACHINES, type Machine } from "../../shared/document/machines.ts";
 import type { Material } from "../../shared/document/materials.ts";
 import type { LivePlace } from "../../shared/live.ts";
+import type { Work } from "../work/jobs.ts";
 import { discover, type FoundLaser, type Udp, X1_CODE } from "./discovery.ts";
 import {
   type Clock,
@@ -342,12 +342,55 @@ export interface Codec {
 }
 
 /**
- * How the laser sees a photo: the material on a straight photo of the bed, and a photo
- * made straight, as the camera's modules make them.
+ * How the laser sees a photo: the material on a straight photo of the bed, a photo
+ * made straight, and the photos of the close camera laid, matched and joined into a
+ * detail photo, as the camera's modules make them.
  */
 export interface Vision {
-  readonly onBed: typeof onBed;
-  readonly straightened: typeof straightened;
+  readonly onBed: (
+    ...args: Parameters<typeof onBed>
+  ) => ReturnType<typeof onBed> | Promise<ReturnType<typeof onBed>>;
+  readonly straightened: (
+    ...args: Parameters<typeof straightened>
+  ) => Rgba | Promise<Rgba>;
+  /** A photo laid onto a detail photo, which comes back with it: use the one given back. */
+  readonly laid: (ask: LaidAsk) => Laid | Promise<Laid>;
+  /** How the photos of a detail photo lie against each other, by their greys. */
+  readonly fit: (
+    corners: readonly Point[],
+    greys: readonly GreyTile[],
+    scale: number,
+  ) => ReturnType<typeof mosaicFit> | Promise<ReturnType<typeof mosaicFit>>;
+  /** The detail photo as a picture. */
+  readonly image: (mosaic: Mosaic) => Rgba | Promise<Rgba>;
+}
+
+/** How the laser sees its photos here, as the camera's modules do. */
+export const VISION: Vision = {
+  onBed,
+  straightened,
+  laid: (ask) => laidPhoto(ask),
+  fit: (corners, greys, scale) => mosaicFit(corners, mosaicPairs(greys, scale)),
+  image: mosaicImage,
+};
+
+/**
+ * How the laser sees its photos in the thread of the work: the camera's own functions,
+ * run there, so that the window keeps answering while a photo of the whole bed is made
+ * straight and the material on it found, seconds each, and while each photo of a
+ * detail photo is laid.
+ */
+export function workVision(work: Work): Vision {
+  return {
+    straightened: (photo, camera, view) =>
+      work.run("straightened", { photo, camera, view }),
+    onBed: (photo, scale, corner, inside, options) =>
+      work.run("onBed", { photo, scale, corner, inside, options }),
+    laid: (ask) => work.run("laid", ask),
+    fit: (corners, greys, scale) =>
+      work.run("mosaicFit", { corners, greys, scale }),
+    image: (mosaic) => work.run("mosaicImage", mosaic),
+  };
 }
 
 /** What the service takes from the system, so that the tests give fakes. */
@@ -659,39 +702,9 @@ interface MosaicTile {
   readonly grey: GreyTile;
 }
 
-/**
- * Lays a raw photo of the close camera onto a detail photo, made straight at a depth
- * onto the detail photo's own pixels where its frame lies, its corner at a point of
- * the bed; and its grey there, to match it with its neighbours. Null where the frame
- * misses the detail photo, which it then leaves as it was.
- */
-function laid(
-  mosaic: Mosaic,
-  photo: Rgba,
-  model: Camera,
-  corner: Point,
-  z: number,
-): GreyTile | null {
-  const frame: Frame = {
-    x: corner[0],
-    y: corner[1],
-    width: NEAR_FRAME.width,
-    height: NEAR_FRAME.height,
-  };
-  const view = frameView(mosaic, frame);
-  if (!view) {
-    return null;
-  }
-  const image = straightened(photo, model, {
-    left: view.left,
-    top: view.top,
-    width: view.width,
-    height: view.height,
-    z,
-    scale: mosaic.scale,
-  });
-  layPhoto(mosaic, image, view.at, frame);
-  return greyTile(image, view.at, mosaic.scale);
+/** The frame of the close camera on the bed, its corner at a point of the bed. */
+function nearFrame([x, y]: Point): Frame {
+  return { x, y, width: NEAR_FRAME.width, height: NEAR_FRAME.height };
 }
 
 export class Laser {
@@ -716,7 +729,7 @@ export class Laser {
 
   constructor(deps: LaserDeps) {
     this.deps = deps;
-    this.#vision = deps.vision ?? { onBed, straightened };
+    this.#vision = deps.vision ?? VISION;
   }
 
   status(): LaserStatus {
@@ -1151,16 +1164,16 @@ export class Laser {
    * The straight photo of a raw one, and its size in mm: at the height that the red dot
    * measured, as xTool Studio makes it, else for material of a thickness on the bed.
    */
-  #straightened(
+  async #straightened(
     shot: Shot,
     record: LaserRecord,
     thickness: number,
     height?: number,
-  ): { image: Rgba; size: { width: number; height: number } } {
+  ): Promise<{ image: Rgba; size: { width: number; height: number } }> {
     const { photo, model } = shot;
     const far = shot.camera === "far";
     const size = far ? model.frame : NEAR_FRAME;
-    const image = this.#vision.straightened(photo, model, {
+    const image = await this.#vision.straightened(photo, model, {
       left: 0,
       top: 0,
       width: size.width,
@@ -1187,7 +1200,7 @@ export class Laser {
   }> {
     const shot = await this.#shoot(link, record, camera);
     return {
-      ...this.#straightened(shot, record, thickness),
+      ...(await this.#straightened(shot, record, thickness)),
       corner: shot.corner,
       model: shot.model,
     };
@@ -1198,15 +1211,20 @@ export class Laser {
    * within the laser's reach, the zone where objects belong, and the material that its
    * largest piece looks like; also the pieces as found, in mm from the photo's corner.
    */
-  #captured(
+  async #captured(
     shot: Shot,
     record: LaserRecord,
     thickness: number,
     height?: number,
     taken?: string,
-  ): { capture: Capture; pieces: readonly Piece[] } {
-    const { image, size } = this.#straightened(shot, record, thickness, height);
-    const found = this.#found(
+  ): Promise<{ capture: Capture; pieces: readonly Piece[] }> {
+    const { image, size } = await this.#straightened(
+      shot,
+      record,
+      thickness,
+      height,
+    );
+    const found = await this.#found(
       image,
       SCALES[shot.camera],
       shot.corner,
@@ -1233,20 +1251,27 @@ export class Laser {
    * that the red dot measured since, as xTool Studio does: null where its last photo is
    * another, or there is none.
    */
-  straightAgain(taken: string, height: number): Capture | null {
+  async straightAgain(taken: string, height: number): Promise<Capture | null> {
     const last = this.#lastShot;
     if (!last || last.taken !== taken) {
       return null;
     }
-    return this.#captured(last.shot, last.record, last.thickness, height, taken)
-      .capture;
+    return (
+      await this.#captured(
+        last.shot,
+        last.record,
+        last.thickness,
+        height,
+        taken,
+      )
+    ).capture;
   }
 
   /**
    * The capture of a straight photo of a scale in px/mm, whose corner lies at a point
    * of the bed, as #captured makes it.
    */
-  #found(
+  async #found(
     image: Rgba,
     scale: number,
     corner: Point,
@@ -1254,7 +1279,7 @@ export class Laser {
     camera: BedCamera,
     thickness: number,
     taken = this.deps.now().toISOString(),
-  ): { capture: Capture; pieces: readonly Piece[] } {
+  ): Promise<{ capture: Capture; pieces: readonly Piece[] }> {
     // Material only within the laser's reach, from the photo's corner.
     const reach = {
       x: -corner[0],
@@ -1262,7 +1287,7 @@ export class Laser {
       width: WORK.width,
       height: WORK.height,
     };
-    const { zone, pieces, holders, outlines, found } = this.#vision.onBed(
+    const { zone, pieces, holders, outlines, found } = await this.#vision.onBed(
       image,
       scale,
       corner,
@@ -1314,7 +1339,7 @@ export class Laser {
     return this.#alone(() =>
       this.#session(async (link, record) => {
         const shot = await this.#shoot(link, record, camera);
-        return this.#captured(shot, record, thickness, height).capture;
+        return (await this.#captured(shot, record, thickness, height)).capture;
       }),
     );
   }
@@ -1340,7 +1365,7 @@ export class Laser {
     return this.#alone(() =>
       this.#session(async (link, record) => {
         const shot = await this.#shoot(link, record, "far");
-        const first = this.#captured(shot, record, thickness, height);
+        const first = await this.#captured(shot, record, thickness, height);
         const at = measurePoint(first.pieces, shot.corner, aim);
         if (!at) {
           return { ...first.capture, measured: { result: "no-piece" } };
@@ -1365,7 +1390,7 @@ export class Laser {
             },
           };
         }
-        const second = this.#captured(
+        const second = await this.#captured(
           shot,
           record,
           thickness,
@@ -1422,7 +1447,7 @@ export class Laser {
       this.#cancelled = false;
       return this.#session(async (link, record) => {
         await lidClosed(link);
-        const mosaic = emptyMosaic(plan.area, plan.scale);
+        let mosaic = emptyMosaic(plan.area, plan.scale);
         const tiles: MosaicTile[] = [];
         const of = plan.stops.length;
         const { names, level } = LIGHTS.near;
@@ -1447,17 +1472,34 @@ export class Laser {
             await this.deps.clock.wait(MOSAIC_SETTLE);
             const shot = await this.#shoot(link, record, "near");
             const z = this.#nearDepth(record, thickness, height, shot.bed);
-            const grey = laid(mosaic, shot.photo, shot.model, shot.corner, z);
-            if (grey) {
+            // Laid, and the detail photo so far made small, in the thread of the work.
+            const now = await this.#vision.laid({
+              mosaic,
+              photo: shot.photo,
+              camera: shot.model,
+              frame: nearFrame(shot.corner),
+              z,
+              preview: true,
+            });
+            mosaic = now.mosaic;
+            if (now.grey) {
               tiles.push({
                 bytes: shot.bytes,
                 model: shot.model,
                 corner: shot.corner,
                 z,
-                grey,
+                grey: now.grey,
               });
             }
-            progress(done + 1, of, this.#preview(mosaic, thickness));
+            progress(
+              done + 1,
+              of,
+              this.#preview(
+                mosaic,
+                now.preview as NonNullable<Laid["preview"]>,
+                thickness,
+              ),
+            );
           }
         } finally {
           if (before) {
@@ -1468,8 +1510,8 @@ export class Laser {
             await quietly(() => move(link, { x: 0, y: 0 }));
           }
         }
-        const { capture } = this.#found(
-          this.#matched(mosaic, tiles),
+        const { capture } = await this.#found(
+          await this.#matched(mosaic, tiles),
           plan.scale,
           [plan.area.x, plan.area.y],
           { width: plan.area.width, height: plan.area.height },
@@ -1485,18 +1527,16 @@ export class Laser {
    * The detail photo with its photos matched where they overlap, each made straight
    * again from its file as they agree; as laid where none matches.
    */
-  #matched(mosaic: Mosaic, tiles: readonly MosaicTile[]): Rgba {
-    const fit = mosaicFit(
+  async #matched(mosaic: Mosaic, tiles: readonly MosaicTile[]): Promise<Rgba> {
+    const fit = await this.#vision.fit(
       tiles.map((tile) => tile.corner),
-      mosaicPairs(
-        tiles.map((tile) => tile.grey),
-        mosaic.scale,
-      ),
+      tiles.map((tile) => tile.grey),
+      mosaic.scale,
     );
     if (fit.scale === 0 && fit.shifts.every(([x, y]) => x === 0 && y === 0)) {
-      return mosaicImage(mosaic);
+      return this.#vision.image(mosaic);
     }
-    const again = emptyMosaic(mosaic.area, mosaic.scale);
+    let again = emptyMosaic(mosaic.area, mosaic.scale);
     for (const [at, tile] of tiles.entries()) {
       const { corner, z } = refitted(
         tile.corner,
@@ -1504,14 +1544,26 @@ export class Laser {
         cameraCentre(tile.model)[2],
         { scale: fit.scale, shift: fit.shifts[at] as Point },
       );
-      laid(again, turnedLeft(this.#decoded(tile.bytes)), tile.model, corner, z);
+      again = (
+        await this.#vision.laid({
+          mosaic: again,
+          photo: turnedLeft(this.#decoded(tile.bytes)),
+          camera: tile.model,
+          frame: nearFrame(corner),
+          z,
+          preview: false,
+        })
+      ).mosaic;
     }
-    return mosaicImage(again);
+    return this.#vision.image(again);
   }
 
   /** The detail photo so far, small, as a photo of the bed for the window to show. */
-  #preview(mosaic: Mosaic, thickness: number): BedPhoto {
-    const { image, scale } = mosaicPreview(mosaic);
+  #preview(
+    mosaic: Mosaic,
+    { image, scale }: NonNullable<Laid["preview"]>,
+    thickness: number,
+  ): BedPhoto {
     return {
       src: `data:image/png;base64,${Buffer.from(this.deps.codec.png(image)).toString("base64")}`,
       x: mosaic.area.x,

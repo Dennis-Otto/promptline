@@ -6,6 +6,7 @@
  * main process, as before.
  */
 import { availableParallelism } from "node:os";
+import type { Laid } from "../../shared/camera/mosaic.ts";
 import { DocumentError } from "../../shared/document/model.ts";
 import {
   inlineWork,
@@ -55,8 +56,8 @@ export function answer(
 
 /**
  * The bytes of an answer that move to the main process rather than being copied: its
- * output where it is bytes, the pixels of a picture, or the bytes of its files, as
- * those of a project of xTool Studio, each that has a buffer of its own, once.
+ * output where it is bytes, the pixels of a picture or of a photo, or the bytes of its
+ * files, as those of a project of xTool Studio, each that has a buffer of its own, once.
  */
 export function transferOf(reply: WorkReply): ArrayBuffer[] {
   if (!("output" in reply)) {
@@ -72,6 +73,28 @@ export function transferOf(reply: WorkReply): ArrayBuffer[] {
     rgba.byteLength === rgba.buffer.byteLength
   ) {
     return [rgba.buffer as ArrayBuffer];
+  }
+  // A photo or a scan, as the camera's code keeps its pixels, alone or with what it shows.
+  const photo = output as { data?: unknown; image?: { data?: unknown } } | null;
+  const data = photo?.data ?? photo?.image?.data;
+  if (
+    data instanceof Uint8ClampedArray &&
+    data.byteLength === data.buffer.byteLength
+  ) {
+    return [data.buffer as ArrayBuffer];
+  }
+  // A detail photo of the close camera, with the grey of the photo laid on it and its preview.
+  const laid = output as Partial<Laid> | null;
+  if (laid?.mosaic) {
+    const { mosaic, grey, preview } = laid;
+    return [
+      mosaic.detail,
+      mosaic.weights,
+      mosaic.light.colours,
+      mosaic.light.weights,
+      ...(grey ? [grey.grey, grey.seen] : []),
+      ...(preview ? [preview.image.data] : []),
+    ].map((each) => each.buffer as ArrayBuffer);
   }
   const files = (output as { files?: unknown } | null)?.files;
   return files && typeof files === "object"

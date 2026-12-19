@@ -1,6 +1,6 @@
 {
   "name": "promptline",
-  "version": "1.34.4",
+  "version": "1.34.5",
   "private": true,
   "description": "Desktop app for the xTool X1 laser, the O1 printer and the C1 cutter: an AI-first vector editor whose chat with Claude Code or Codex draws parametric designs in mm, checks them for the machine, builds them in 3D and opens them in xTool Studio.",
   "homepage": "https://github.com/Dennis-Otto/promptline#readme",
@@ -14,6 +14,7 @@
   "license": "AGPL-3.0-or-later",
   "author": "Dennis Otto",
   "type": "module",
+  "sideEffects": false,
   "main": "dist/main/index.js",
   "engines": {
     "node": ">=24"

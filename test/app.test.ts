@@ -495,7 +495,7 @@ describe("startApp", () => {
         throw new Error("unused");
       },
       measureHeights: async () => [49.3],
-      straightAgain: () => null,
+      straightAgain: async () => null,
       captureMeasured: async () => {
         throw new Error("unused");
       },
@@ -1316,11 +1316,14 @@ describe("the MCP server of the app", () => {
       };
       options.progress?.({ kind: "nesting", document: tried, tries: 2 });
       const events = await phone.ask("GET", "/api/events");
-      assert.deepEqual(
-        (await eventsUntil(events, "canvas")).find((part) => "canvas" in part)
-          ?.canvas,
-        JSON.parse(JSON.stringify(phoneCanvas(tried))),
-      );
+      // As the phone has it, with the version that a change after it names.
+      const { version, ...shown } = (
+        (await eventsUntil(events, "canvas")).find(
+          (part) => "canvas" in part,
+        ) as { canvas: { version?: number } }
+      ).canvas;
+      assert.equal(typeof version, "number");
+      assert.deepEqual(shown, JSON.parse(JSON.stringify(phoneCanvas(tried))));
       options.progress?.(null);
     } finally {
       await phone.quit();
@@ -4134,7 +4137,7 @@ describe("the chat of the app", () => {
       },
       alignCamera: unused,
       measureHeights: async () => [],
-      straightAgain: () => null,
+      straightAgain: async () => null,
       captureMeasured: unused,
       captureMosaic: unused,
       cancelMosaic: () => {},
@@ -7041,7 +7044,7 @@ describe("alignment marks in the app", () => {
         },
         alignCamera: unused,
         measureHeights: async () => [],
-        straightAgain: () => null,
+        straightAgain: async () => null,
         captureMeasured: unused,
         captureMosaic: unused,
         cancelMosaic: () => {},
@@ -7124,7 +7127,7 @@ describe("alignment marks in the app", () => {
           throw new Error("unused");
         },
         measureHeights: async () => [],
-        straightAgain: () => null,
+        straightAgain: async () => null,
         captureMeasured: async () => {
           throw new Error("unused");
         },
