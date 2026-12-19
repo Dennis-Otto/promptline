@@ -307,25 +307,77 @@ export function partSteps(build: PartBuild, thickness: number): SolidStep[] {
     },
     { command: "appearance.assign", params: { bodies: [name], color: WOOD } },
   ];
-  for (const decal of build.decals) {
-    steps.push({
+  steps.push(...build.decals.flatMap((decal) => decalSteps(name, decal)));
+  steps.push({ command: "component.activate", params: { component: "root" } });
+  return steps;
+}
+
+/**
+ * The faces of a part that its pictures lie on, by the index that SolidCraft gives each
+ * in its body: a pick by its point alone is refused where the face of another part lies
+ * on the same place, as the layers of parts glued on each other do.
+ */
+export type PartFaces = ReadonlyMap<DecalPlan["side"], number>;
+
+/** The step that lays a picture on its face, and the one that mirrors it where it is mirrored. */
+function decalSteps(
+  name: string,
+  decal: DecalPlan & { readonly file: string },
+  faces: PartFaces = new Map(),
+): SolidStep[] {
+  const index = faces.get(decal.side);
+  const steps: SolidStep[] = [
+    {
       command: "canvas.decal",
       params: {
         path: decal.file,
-        face: decal.pick,
+        face:
+          index === undefined
+            ? decal.pick
+            : { face: decal.pick, body: name, index },
         width: decal.width,
         angle: decalAngle(decal.right, decal.normal),
         ...(decal.resolution === null ? {} : { resolution: decal.resolution }),
         name: decal.name,
       },
+    },
+  ];
+  if (decal.mirrored) {
+    steps.push({
+      command: "canvas.edit",
+      params: { canvas: decal.name, flip: true },
     });
-    if (decal.mirrored) {
-      steps.push({
-        command: "canvas.edit",
-        params: { canvas: decal.name, flip: true },
-      });
-    }
   }
-  steps.push({ command: "component.activate", params: { component: "root" } });
   return steps;
+}
+
+/**
+ * The steps that lay the pictures of a part on its body once it is built: in its own
+ * component, each on the face of its body that SolidCraft gave for its side, else on
+ * the face at its point.
+ */
+export function pictureSteps(build: PartBuild, faces: PartFaces): SolidStep[] {
+  return [
+    { command: "component.activate", params: { component: build.name } },
+    ...build.decals.flatMap((decal) => decalSteps(build.name, decal, faces)),
+    { command: "component.activate", params: { component: "root" } },
+  ];
+}
+
+/**
+ * The step that asks SolidCraft for the face of a part's body that the pictures of a
+ * side lie on: its one flat face that looks the way of the side, out of the material.
+ */
+export function faceStep(build: PartBuild, side: DecalPlan["side"]): SolidStep {
+  const decal = build.decals.find((each) => each.side === side) as DecalPlan;
+  return {
+    command: "model.select",
+    params: {
+      kind: "face",
+      body: build.name,
+      type: "plane",
+      normal: decal.normal,
+      mode: "one",
+    },
+  };
 }

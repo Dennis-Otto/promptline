@@ -48,8 +48,32 @@ function transformed(matrix: Matrix, x: number, y: number): [number, number] {
   ];
 }
 
+/**
+ * The boxes of the objects, by the way they are measured and by the object, which
+ * never changes: the frame of a large selection, its handles under the pointer and the
+ * selection drawn ask for the boxes of thousands of objects in each frame.
+ */
+const boxes = new WeakMap<PathBounds, WeakMap<DrawObject, Box | null>>();
+
 /** The box around an object on the artboard, in mm; null for one that the canvas doesn't draw. */
 export function boundsOf(
+  object: DrawObject,
+  pathBounds: PathBounds,
+): Box | null {
+  let kept = boxes.get(pathBounds);
+  if (!kept) {
+    kept = new WeakMap();
+    boxes.set(pathBounds, kept);
+  }
+  let box = kept.get(object);
+  if (box === undefined) {
+    box = measuredBounds(object, pathBounds);
+    kept.set(object, box);
+  }
+  return box;
+}
+
+function measuredBounds(
   object: DrawObject,
   pathBounds: PathBounds,
 ): Box | null {
