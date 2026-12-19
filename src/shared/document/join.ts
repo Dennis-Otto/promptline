@@ -168,15 +168,30 @@ function pathsOf(document: Document, ids: readonly Id[]) {
 }
 
 /**
+ * Whether path data is closed in each of its parts, as its letters tell without reading
+ * its numbers: each part begins with its only move and ends with a close.
+ */
+function closedThroughout(d: string): boolean {
+  const parts = d.split(/[Zz]/);
+  return (
+    parts.length > 1 &&
+    (parts.at(-1) as string).trim() === "" &&
+    parts.slice(0, -1).every((part) => /^\s*[Mm][^Mm]*$/.test(part))
+  );
+}
+
+/**
  * The open parts of path data, in the path's own coordinates, read once for each path
  * data: a move leaves it as it was, and the closed parts never join, so that a large
- * selection of outlines asks for nothing more.
+ * selection of outlines asks for nothing more; path data closed throughout isn't read.
  */
 const openPartsOf = kept(
   (d) =>
-    (parsePath(d) ?? []).filter(
-      (part) => !part.closed && part.anchors.length > 1,
-    ),
+    closedThroughout(d)
+      ? []
+      : (parsePath(d) ?? []).filter(
+          (part) => !part.closed && part.anchors.length > 1,
+        ),
   KEPT_PATHS,
 );
 
