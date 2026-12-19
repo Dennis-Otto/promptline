@@ -10,6 +10,7 @@ import {
 import type { ReadBack } from "../src/main/solidcraft/back.ts";
 import type { BuildResult, ViewAsk } from "../src/main/solidcraft/build.ts";
 import type { CapturedView } from "../src/main/solidcraft/views.ts";
+import type { Placement } from "../src/shared/document/assembly.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -351,6 +352,86 @@ describe("the parts to build in 3D, from the chat", () => {
       ["bottom", "lid"],
     );
     assert.equal(space.history.document.assembly?.thickness, 4);
+  });
+
+  it("tilts a part about a line through its corner or through a point given, and says where it lies and looks", async () => {
+    const { space, call } = workspace();
+    // The front leans back by 30 degrees about its bottom edge, along x at the floor.
+    const placed = await call("place_parts", {
+      parts: [
+        {
+          id: "front",
+          at: [0, 0, 43],
+          facing: "front",
+          tilt: { axis: [2, 0, 0], degrees: -30, through: [50, 0, 0] },
+        },
+        // About its own corner, which stays; a tilt of 0 degrees is none.
+        {
+          id: "lid",
+          at: [0, 60, 46],
+          facing: "up",
+          tilt: { axis: [0, 1, 0], degrees: 90 },
+        },
+        {
+          id: "bottom",
+          at: [0, 60, 3],
+          facing: "up",
+          tilt: { axis: [0, 0, 1], degrees: 0, through: [9, 9, 9] },
+        },
+      ],
+      thickness: 3,
+    });
+    const parts = space.history.document.assembly?.parts ?? {};
+    const front = parts.front as Placement;
+    assert.deepEqual(front.tilt, { axis: [1, 0, 0], degrees: -30 });
+    assert.equal(front.at[0], 0);
+    assert.ok(Math.abs(front.at[1] - 21.5) < 1e-9);
+    assert.ok(Math.abs(front.at[2] - 43 * Math.cos(Math.PI / 6)) < 1e-9);
+    assert.deepEqual(parts.lid, {
+      at: [0, 60, 46],
+      facing: "up",
+      turn: 0,
+      tilt: { axis: [0, 1, 0], degrees: 90 },
+    });
+    assert.deepEqual(parts.bottom, BOX_PARTS.bottom);
+    const reply = placed.placed as {
+      id: string;
+      at?: number[];
+      normal?: number[];
+    }[];
+    // A tilted part with its corner after the tilt and the way its laser side looks.
+    assert.deepEqual(
+      reply.find((part) => part.id === "front")?.normal,
+      [0, -0.866, 0.5],
+    );
+    assert.deepEqual(reply.find((part) => part.id === "front")?.at, front.at);
+    assert.deepEqual(
+      reply.find((part) => part.id === "lid")?.normal,
+      [1, 0, 0],
+    );
+    assert.equal(
+      "normal" in (reply.find((part) => part.id === "bottom") ?? {}),
+      false,
+    );
+    // A line without a direction tilts about nothing.
+    assert.throws(
+      () =>
+        call("place_parts", {
+          parts: [
+            {
+              id: "front",
+              at: [0, 0, 43],
+              facing: "front",
+              tilt: { axis: [0, 0, 0], degrees: 10 },
+            },
+          ],
+        }),
+      {
+        name: "DocumentError",
+        message:
+          "The tilt of front has no axis: give the direction of the line that the part turns about, not all 0.",
+      },
+    );
   });
 
   it("clears the placed parts, and the assembly with them where no thickness stays", async () => {

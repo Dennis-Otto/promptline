@@ -771,7 +771,10 @@ import {
   MAX_JOINT_NAME,
   MAX_JOINTS,
   MAX_LEFT_REASON,
+  MIN_TILT_AXIS,
   type Placement,
+  tiltedPoint,
+  unitAxis,
   worldBox,
   worldPoint,
 } from "../../shared/document/assembly.ts";
@@ -8511,7 +8514,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "place_parts",
     title: "Place parts in 3D",
-    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, and the parts left out with why.`,
+    description: `Places parts of list_parts in the world, so that build_in_solidcraft builds the design assembled: exactly as the laser cuts them, never other parts; agree with the user how they go together, and which move. The world is in mm: x to the right, y to the back, z up; the floor is z = 0. A part lies by its laser side, the face that the laser worked on, which shows its engraving: facing says which way that side faces, and its material lies behind it, as thick as the material. at is where the top left corner of the part's box, as its plate shows it, lies on the laser side. Without turn, the plate's right and down go: up, to +x and -y (the plate seen from above, its top edge at the back); down, to +x and +y (laser side underneath); front (towards -y), to +x and -z (upright, read from the front); back (+y), to -x and -z; right (+x), to +y and -z; left (-x), to -y and -z. turn turns it about the way that it faces, anticlockwise as one looks at its laser side: a front turned by 90 stands on its left edge. A part that lies at an angle, as a windscreen leaning on its pillars, a sloping roof or a tread in a groove of a wheel, takes tilt besides: it turns after its facing and turn about a line, by degrees, anticlockwise as one looks from the tip of the line's axis back along it, as a hinge of set_joints turns. The line goes through the corner at, which stays, or through a point given as through, such as a point of the edge that the part leans on: at then is where the corner lies before the tilt, as if the part stood straight. So a windscreen facing front, standing on its bottom edge along x, leans back by 30° with tilt { axis: [1, 0, 0], degrees: -30, through: a point of that edge }; never fake an angle with a joint. So for a box of 400 × 280 × 200 mm outside, of 6 mm wood, its laser sides out: the bottom faces down at [0, 0, 0] (its top edge at the front); the front faces front at [0, 0, 200]; the back faces back at [400, 280, 200]; the left faces left at [0, 280, 200]; the right faces right at [400, 0, 200]; a lid faces up at [0, 280, 206] on top. Which face is the laser side matters: its engravings show there. Read the names of the plates: a plate named inside, such as "Deckel innen", holds the face that faces into the box, so a lid of it faces down, its laser side inside, and its engravings show when it opens. Where another plate holds the part turned over to engrave its back, as "Deckel außen (gewendet)", give it as back: the plate, where the top left corner of the part's box lies on it turned over, and how it was turned over; its engravings then show on the back. Fingers and slots meet where the outlines say: read their sizes with list_parts and render_preview; build_in_solidcraft checks the model against the plates. Place every part that the laser cuts for the build, the small ones too: axles, pins, knobs, blocks and a hook glued on, where they are glued or put on, as engraved marks on the plates often show. The parts of a plate named as a test, a sample, a spare or a jig stay out by themselves; leave_out leaves out others that don't belong to the build, each with why, as build_in_solidcraft names each part that misses otherwise. Until a part is placed, the build lays all of them flat as on their plates. Give on for a part glued or fixed on another, such as a hook glued on a lid, a knob or pins on a latch, or a wheel fixed on its axle, so that it moves with it as the joints of set_joints move that part; a part glued on another has no joint of its own. The joints of set_joints stay while their parts stay placed. One step of the history. Returns each placed part with its box in the world, min and max, a tilted one with its corner after the tilt and the normal of its laser side, and the parts left out with why.`,
     input: {
       parts: z
         .array(
@@ -8532,6 +8535,31 @@ export const TOOLS: readonly Tool[] = [
               .optional()
               .describe(
                 "How far it turns about the way that it faces, in degrees, anticlockwise as one looks at its laser side; 0 unless given",
+              ),
+            tilt: z
+              .object({
+                axis: z
+                  .tuple([z.number(), z.number(), z.number()])
+                  .describe(
+                    "The direction of the line that it turns about, x, y and z, as from `from` to `to` of a hinge; not all 0",
+                  ),
+                degrees: z
+                  .number()
+                  .min(-360)
+                  .max(360)
+                  .describe(
+                    "How far it turns, anticlockwise as one looks from the tip of the axis back along it",
+                  ),
+                through: z
+                  .tuple([z.number(), z.number(), z.number()])
+                  .optional()
+                  .describe(
+                    "A point of the line in mm, such as one of the edge that it leans on; at is then where the corner lies before the tilt. Unless given, the line goes through the corner at, which stays",
+                  ),
+              })
+              .optional()
+              .describe(
+                "How it turns besides about a line, to lie at an angle; none for a part that faces one of the six ways",
               ),
             back: z
               .object({
@@ -8655,12 +8683,32 @@ export const TOOLS: readonly Tool[] = [
         delete kept[part.id];
         left[part.id] = part.why;
       }
+      const flat = parts.filter(
+        (part) =>
+          part.tilt !== undefined &&
+          Math.hypot(...part.tilt.axis) < MIN_TILT_AXIS,
+      );
+      if (flat.length > 0) {
+        throw new DocumentError(
+          `The tilt of ${flat.map((part) => part.id).join(", ")} has no axis: give the direction of the line that the part turns about, not all 0.`,
+        );
+      }
       for (const part of parts) {
         delete left[part.id];
+        const tilt = part.tilt?.degrees
+          ? {
+              axis: unitAxis(part.tilt.axis),
+              degrees: part.tilt.degrees,
+            }
+          : null;
         kept[part.id] = {
-          at: part.at,
+          at:
+            tilt && part.tilt?.through
+              ? tiltedPoint(part.at, part.tilt.through, tilt)
+              : part.at,
           facing: part.facing,
           turn: part.turn ?? 0,
+          ...(tilt ? { tilt } : {}),
           ...(part.back
             ? {
                 back: {
@@ -8739,6 +8787,14 @@ export const TOOLS: readonly Tool[] = [
             id,
             name: (known.get(id) as SolidPart).name,
             box: worldBox(placement, (known.get(id) as SolidPart).box, built),
+            ...(placement.tilt
+              ? {
+                  at: placement.at,
+                  normal: frameOf(placement).normal.map(
+                    (value) => Math.round(value * 1000) / 1000 + 0,
+                  ),
+                }
+              : {}),
           }),
         ),
         left: Object.entries(after.assembly?.left ?? {}).map(([id, why]) => ({
@@ -8893,7 +8949,7 @@ export const TOOLS: readonly Tool[] = [
     name: "assemble_parts",
     title: "Assemble the parts in 3D",
     description:
-      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, and the model as offer_3d_view returns it.",
+      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, a finger into a gap of an edge, two open slots crossed into each other at any angle, as the treads round a wheel, tilted where they stand between the axes, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, also of plates drawn in another app, with the ribs of a press fit or a little off square. A part goes on where most of its slots and tabs meet at once, copies of a part alike, and comes off again with the parts on it where its slots stay empty. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, and the model as offer_3d_view returns it.",
     input: {
       on: z
         .array(
