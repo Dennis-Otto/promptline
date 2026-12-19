@@ -21743,7 +21743,8 @@ async function upscaleSteps(page, app) {
       "the picture made again at its new size",
     );
     const scaled = await sizeOf();
-    const { svg } = JSON.parse(
+    // The SVG names the picture by its key, with its pixels as its file holds them.
+    const { svg, pictures } = JSON.parse(
       textOf(
         await client.callTool({
           name: "export_svg",
@@ -21751,10 +21752,14 @@ async function upscaleSteps(page, app) {
         }),
       ),
     );
-    const href = /href="(data:image\/jpeg;base64,[^"]+)"/.exec(svg)?.[1] ?? "";
-    const exported = href
-      ? await rgbaAt(page, href, [[0.5, 0.5]])
-      : { width: 0, height: 0 };
+    const listed = pictures?.[0];
+    const exported =
+      listed?.type === "jpeg" &&
+      listed.ids.includes("coarse-photo") &&
+      svg.includes(`href="${listed.key}"`) &&
+      !svg.includes("base64")
+        ? { width: listed.pixels[0], height: listed.pixels[1] }
+        : { width: 0, height: 0 };
     const refused = await client.callTool({
       name: "upscale_picture",
       arguments: { id: "Grob" },
