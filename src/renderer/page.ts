@@ -87,6 +87,7 @@ import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { SolidModel } from "../shared/solid/model.ts";
+import type { ProductRequest } from "../shared/solid/product.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -543,6 +544,23 @@ export interface AppApi {
   ): void;
   /** Says that the page drew one more of the pictures, so that the main process waits on. */
   modelStillsProgress(id: number): void;
+  /** Calls the listener with each request of render_product for a product picture or an animation. */
+  onModelProduct(
+    listener: (asked: ProductRequest & { readonly id: number }) => void,
+  ): void;
+  /** Answers with the file and its preview, or with why the page couldn't draw it. */
+  answerModelProduct(
+    id: number,
+    answer: { bytes: Uint8Array | null; preview: Uint8Array } | string,
+  ): void;
+  /** Says that the page drew one more frame, so that the main process waits on. */
+  modelProductProgress(id: number): void;
+  /** Sends the pixels of a frame of a GIF, by the ticket of its request. */
+  modelProductFrame(ticket: number, at: number, pixels: Uint8Array): void;
+  /** Makes a product picture for the command of the 3D view: its file and name, or why not. */
+  productPicture(
+    asked: Readonly<Record<string, unknown>>,
+  ): Promise<{ file: string; name: string } | { error: string }>;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
     listener: (asked: {

@@ -1,0 +1,867 @@
+/**
+ * The product pictures and animations of render_product, drawn in the page with
+ * three.js as the pictures of a guide are (model3d/index.ts), but as a maker
+ * photographs what they sell: the piece in the colour and the grain of its material,
+ * its engravings burnt in and its prints in their colours, in the soft light of a
+ * studio (RoomEnvironment through PMREMGenerator) with a key light whose soft shadow
+ * falls on an unseen floor, and a gentle contact shadow where the piece stands on it;
+ * on white, on light grey with a soft gradient, or clear. No edges drawn, no arrows,
+ * no colour of new parts. Each frame is drawn one after another: a picture becomes a
+ * JPEG or a PNG, each frame of a GIF goes to the main process as its pixels, and the
+ * frames of a video play into a MediaRecorder at their pace. What it computes comes
+ * from src/shared/solid/product.ts, which the tests take; this file only ties it to
+ * the page, as the e2e test covers it.
+ */
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  DirectionalLight,
+  DoubleSide,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshDepthMaterial,
+  MeshStandardMaterial,
+  NeutralToneMapping,
+  OrthographicCamera,
+  PCFShadowMap,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PMREMGenerator,
+  RepeatWrapping,
+  Scene,
+  ShaderMaterial,
+  ShadowMaterial,
+  SRGBColorSpace,
+  type Texture,
+  Vector3,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { HorizontalBlurShader } from "three/examples/jsm/shaders/HorizontalBlurShader.js";
+import { VerticalBlurShader } from "three/examples/jsm/shaders/VerticalBlurShader.js";
+import type { Text } from "../../shared/i18n.ts";
+import { eyeOf as aimEye } from "../../shared/solid/aim.ts";
+import type { FaceLayer, ModelPart } from "../../shared/solid/model.ts";
+import {
+  formatKind,
+  GRAIN_MM,
+  GRAIN_PIXELS,
+  grainOffset,
+  grainTile,
+  type ProductFinish,
+  type ProductRequest,
+  VIDEO_FPS,
+} from "../../shared/solid/product.ts";
+import {
+  facePixels,
+  type PictureLayer,
+  pictureOnFace,
+  sizedSvg,
+  svgUrl,
+} from "../model3d/controls.ts";
+import { partMesh } from "../model3d/mesh.ts";
+import { poseMatrices } from "../model3d/motion.ts";
+
+/** What the product pictures need of the page. */
+export interface ProductOptions {
+  readonly text: Text;
+  /** The longest side of the picture of a face, in pixels. */
+  readonly most: number;
+  /** Where the data of a picture on a face loads from; null for one that is gone. */
+  readonly pictureSource: (layer: PictureLayer) => string | null;
+  /** Takes the pixels of a frame of a GIF as RGBA, as it is drawn. */
+  readonly frame: (at: number, pixels: Uint8Array) => void;
+  /** Says how many frames are drawn of how many, so that the main process waits on and the chat shows it. */
+  readonly progress: (done: number, of: number) => void;
+}
+
+/** The file of a picture or a video, null for a GIF whose frames went one by one, and a JPEG of it to look at. */
+export interface ProductDrawn {
+  readonly bytes: Uint8Array | null;
+  readonly preview: Uint8Array;
+}
+
+/** The angle of view from top to bottom, in degrees: a long lens, as for product photos, so that the piece keeps its shape. */
+const FOV = 24;
+
+/** How much of the picture the piece fills, at most, along its width and its height: room round it, as a shop shows a product. */
+const FILL = 0.78;
+
+/** The longer side of the preview for the agent, in pixels. */
+const PREVIEW_PIXELS = 768;
+
+/** How each finish takes the light. */
+const FINISHES: Readonly<
+  Record<ProductFinish, { roughness: number; metalness: number }>
+> = {
+  wood: { roughness: 0.74, metalness: 0 },
+  matte: { roughness: 0.86, metalness: 0 },
+  gloss: { roughness: 0.16, metalness: 0 },
+  metal: { roughness: 0.36, metalness: 0.55 },
+};
+
+/** The light grey of the background, lighter at the top, and the glow behind the piece. */
+const GREY_TOP = "#f5f5f4";
+const GREY_BOTTOM = "#d9d9d7";
+
+/** A picture loaded and decoded, at most at a size; null where it doesn't load. */
+async function loaded(
+  source: string,
+  size: readonly [number, number] | null,
+): Promise<ImageBitmap | HTMLImageElement | null> {
+  const image = new Image();
+  image.decoding = "async";
+  image.src = source;
+  try {
+    await image.decode();
+    return size
+      ? await createImageBitmap(image, {
+          resizeWidth: Math.min(size[0], image.naturalWidth),
+          resizeHeight: Math.min(size[1], image.naturalHeight),
+          resizeQuality: "high",
+        })
+      : image;
+  } catch {
+    return null;
+  }
+}
+
+/** A canvas as the bytes of a JPEG or a PNG. */
+async function encoded(
+  canvas: HTMLCanvasElement,
+  type: "image/jpeg" | "image/png",
+): Promise<Uint8Array> {
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, type, 0.93),
+  );
+  if (!blob) {
+    throw new Error("The page made no file of the picture.");
+  }
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** A canvas made smaller, its longer side at most so many pixels, on white. */
+function smaller(canvas: HTMLCanvasElement, most: number): HTMLCanvasElement {
+  const scale = Math.min(1, most / Math.max(canvas.width, canvas.height));
+  const small = document.createElement("canvas");
+  small.width = Math.max(1, Math.round(canvas.width * scale));
+  small.height = Math.max(1, Math.round(canvas.height * scale));
+  const context = small.getContext("2d") as CanvasRenderingContext2D;
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, small.width, small.height);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(canvas, 0, 0, small.width, small.height);
+  return small;
+}
+
+/** The kinds of a video that the page records, the best first. */
+const VIDEO_TYPES = {
+  webm: ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"],
+  mp4: ["video/mp4;codecs=avc1.640028", "video/mp4;codecs=avc1", "video/mp4"],
+} as const;
+
+/** The kind of a video that this page records in a format; null for none. */
+export function videoType(format: "webm" | "mp4"): string | null {
+  return (
+    VIDEO_TYPES[format].find((type) => MediaRecorder.isTypeSupported(type)) ??
+    null
+  );
+}
+
+/** Waits until a time of performance.now(). */
+function until(time: number): Promise<void> {
+  return new Promise((resolve) =>
+    setTimeout(resolve, Math.max(0, time - performance.now())),
+  );
+}
+
+/**
+ * A video of frames, played at their pace into a MediaRecorder of a canvas: each
+ * decoded while the one before shows, then shown for its time, so that the video runs
+ * evenly however long a frame took to draw.
+ */
+async function recorded(
+  frames: readonly Blob[],
+  width: number,
+  height: number,
+  type: string,
+  progress: (done: number) => void,
+): Promise<Uint8Array> {
+  const screen = document.createElement("canvas");
+  screen.width = width;
+  screen.height = height;
+  const context = screen.getContext("2d") as CanvasRenderingContext2D;
+  const stream = screen.captureStream(0);
+  const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+  const recorder = new MediaRecorder(stream, {
+    mimeType: type,
+    videoBitsPerSecond: Math.min(
+      40_000_000,
+      Math.round(width * height * VIDEO_FPS * 0.15),
+    ),
+  });
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (event) => {
+    if (event.data.size > 0) {
+      chunks.push(event.data);
+    }
+  };
+  const stopped = new Promise<void>((resolve) => {
+    recorder.onstop = () => resolve();
+  });
+  const show = async (at: number) => {
+    const bitmap = await createImageBitmap(frames[at] as Blob);
+    return () => {
+      context.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      track.requestFrame();
+    };
+  };
+  // The first frame shows before the recorder starts and again once it runs, as a
+  // recorder of Chromium starts with the first frame that it gets.
+  const first = await show(0);
+  first();
+  recorder.start();
+  track.requestFrame();
+  const start = performance.now();
+  const each = 1000 / VIDEO_FPS;
+  progress(1);
+  for (let at = 1; at < frames.length; at += 1) {
+    const next = await show(at);
+    await until(start + at * each);
+    next();
+    progress(at + 1);
+  }
+  await until(start + frames.length * each);
+  recorder.stop();
+  await stopped;
+  stream.getTracks().forEach((each) => {
+    each.stop();
+  });
+  const bytes = new Uint8Array(await new Blob(chunks, { type }).arrayBuffer());
+  // A recorder that got no frame leaves only the header of the file.
+  if (bytes.length < 1024) {
+    throw new Error(
+      "the window recorded no frames of the video: keep the window of Promptline open, or take a GIF",
+    );
+  }
+  return bytes;
+}
+
+/** The tile of the grain of wood as a canvas, to multiply the wood with. */
+function grainCanvas(wood: string, grain: string): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = GRAIN_PIXELS;
+  canvas.height = GRAIN_PIXELS;
+  const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+  context.putImageData(
+    new ImageData(
+      grainTile(wood, grain, GRAIN_PIXELS) as Uint8ClampedArray<ArrayBuffer>,
+      GRAIN_PIXELS,
+    ),
+    0,
+    0,
+  );
+  return canvas;
+}
+
+/**
+ * The camera of a frame, close enough that the piece fills the picture as FILL says:
+ * from the direction of the frame, at the distance where the sphere round it fits,
+ * then nearer until its corners fill the picture; moved so that they lie in its middle
+ * where `centre` says, else round the middle given, as a turn round the piece keeps it.
+ */
+function fitted(
+  corners: readonly Vector3[],
+  yaw: number,
+  pitch: number,
+  aspect: number,
+  middle: Vector3,
+  radius: number,
+  centre: boolean,
+): { readonly target: Vector3; readonly distance: number } {
+  const camera = new PerspectiveCamera(FOV, aspect, 1, 1000);
+  camera.up.set(0, 0, 1);
+  const eye = new Vector3(...aimEye(yaw, pitch));
+  const half = (FOV * Math.PI) / 360;
+  const across = Math.atan(Math.tan(half) * aspect);
+  const round = Math.max(radius, 1);
+  let distance = round / Math.sin(Math.min(half, across));
+  const target = middle.clone();
+  const place = () => {
+    camera.position.copy(target).addScaledVector(eye, distance);
+    camera.lookAt(target);
+    camera.near = Math.max(0.1, distance - round * 4);
+    camera.far = distance + round * 4;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  };
+  place();
+  for (let step = 0; step < 3 && corners.length > 0; step += 1) {
+    let [left, right, bottom, top] = [1, -1, 1, -1];
+    for (const corner of corners) {
+      const at = corner.clone().project(camera);
+      left = Math.min(left, at.x);
+      right = Math.max(right, at.x);
+      bottom = Math.min(bottom, at.y);
+      top = Math.max(top, at.y);
+    }
+    let spread: number;
+    if (centre) {
+      spread = Math.max((right - left) / 2, (top - bottom) / 2, 1e-3);
+      const shifted = new Vector3((left + right) / 2, (bottom + top) / 2, 0)
+        .setZ(target.clone().project(camera).z)
+        .unproject(camera);
+      target.copy(shifted);
+    } else {
+      spread = Math.max(-left, right, -bottom, top, 1e-3);
+    }
+    distance *= spread / FILL;
+    place();
+  }
+  return { target, distance };
+}
+
+/** A part as the product shows it: its mesh and the corners of its box at rest. */
+interface ShownPart {
+  readonly mesh: Mesh;
+  readonly corners: readonly Vector3[];
+}
+
+/**
+ * A product picture or an animation of the model, as its plan says: a JPEG or a PNG of
+ * a picture, the frames of a GIF one by one through `frame`, or a WebM or an MP4 of a
+ * video; with a JPEG of its first frame, of an assembly its last, to look at.
+ */
+export async function renderProduct(
+  request: ProductRequest,
+  options: ProductOptions,
+): Promise<ProductDrawn> {
+  const { model, plan, look, background, format, width, height } = request;
+  const kind = formatKind(format);
+  const video =
+    format === "webm" || format === "mp4" ? videoType(format) : null;
+  if ((format === "webm" || format === "mp4") && !video) {
+    throw new Error(
+      `this window records no ${format.toUpperCase()}: take ${format === "mp4" ? "webm" : "mp4"} or gif`,
+    );
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const attributes: WebGLContextAttributes = {
+    antialias: true,
+    alpha: true,
+    premultipliedAlpha: true,
+    preserveDrawingBuffer: true,
+    powerPreference: "high-performance",
+  };
+  const context = canvas.getContext("webgl2", attributes);
+  if (!context) {
+    throw new Error(options.text("model3d.noWebgl"));
+  }
+  const renderer = new WebGLRenderer({ canvas, context, ...attributes });
+  renderer.setPixelRatio(1);
+  renderer.setSize(width, height, false);
+  renderer.setClearColor(0x000000, 0);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  renderer.toneMapping = NeutralToneMapping;
+  renderer.toneMappingExposure = 1;
+  const disposables: { dispose(): void }[] = [];
+  const kept = <T extends { dispose(): void }>(made: T): T => {
+    disposables.push(made);
+    return made;
+  };
+  const scene = new Scene();
+  // The soft light of a studio all round, its ceiling above the piece: z is up here.
+  const pmrem = kept(new PMREMGenerator(renderer));
+  const room = new RoomEnvironment();
+  scene.environment = kept(pmrem.fromScene(room, 0.04)).texture;
+  room.dispose();
+  scene.environmentRotation.set(Math.PI / 2, 0, 0);
+  scene.environmentIntensity = 0.85;
+  // A key light above and to the left of the camera, whose soft shadow falls behind.
+  const lamp = new DirectionalLight("#fffaf2", 1.7);
+  lamp.castShadow = true;
+  const shadowPixels = plan.frames.length > 1 ? 2048 : 4096;
+  lamp.shadow.mapSize.set(shadowPixels, shadowPixels);
+  lamp.shadow.radius = 7;
+  scene.add(lamp, lamp.target);
+  const floor = new Mesh(
+    kept(new PlaneGeometry(1, 1)),
+    kept(new ShadowMaterial({ color: "#000000", opacity: 0.16 })),
+  );
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // The contact shadow: the piece seen from above in a narrow band over the floor,
+  // darker the nearer the floor, blurred, on a plane just over the floor.
+  const contactPixels = 512;
+  const contactTarget = kept(
+    new WebGLRenderTarget(contactPixels, contactPixels),
+  );
+  contactTarget.texture.generateMipmaps = false;
+  const blurTarget = kept(new WebGLRenderTarget(contactPixels, contactPixels));
+  blurTarget.texture.generateMipmaps = false;
+  const contactPlane = new Mesh(
+    kept(new PlaneGeometry(1, 1)),
+    kept(
+      new MeshBasicMaterial({
+        map: contactTarget.texture,
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+      }),
+    ),
+  );
+  contactPlane.renderOrder = 1;
+  scene.add(contactPlane);
+  const darkness = { value: 0.62 };
+  const depthMaterial = kept(new MeshDepthMaterial());
+  depthMaterial.onBeforeCompile = (shader) => {
+    shader.uniforms.darkness = darkness;
+    shader.fragmentShader = `uniform float darkness;\n${shader.fragmentShader.replace(
+      "gl_FragColor = vec4( vec3( 1.0 - fragCoordZ ), opacity );",
+      "gl_FragColor = vec4( vec3( 0.0 ), clamp( fragCoordZ * darkness, 0.0, 1.0 ) );",
+    )}`;
+  };
+  depthMaterial.depthTest = false;
+  depthMaterial.depthWrite = false;
+  depthMaterial.transparent = true;
+  const across = {
+    tDiffuse: { value: contactTarget.texture as Texture },
+    h: { value: 0 },
+  };
+  const down = {
+    tDiffuse: { value: blurTarget.texture as Texture },
+    v: { value: 0 },
+  };
+  const horizontal = kept(
+    new ShaderMaterial({ ...HorizontalBlurShader, uniforms: across }),
+  );
+  horizontal.depthTest = false;
+  const vertical = kept(
+    new ShaderMaterial({ ...VerticalBlurShader, uniforms: down }),
+  );
+  vertical.depthTest = false;
+  const blurPlane = new Mesh(kept(new PlaneGeometry(1, 1)), horizontal);
+  const contactCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  contactCamera.up.set(0, 1, 0);
+
+  const finish = FINISHES[look.finish];
+  const anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const grain = look.grain ? grainCanvas(look.wood, look.grain) : null;
+  const grainTexture = grain ? kept(new CanvasTexture(grain)) : null;
+  if (grainTexture) {
+    grainTexture.colorSpace = SRGBColorSpace;
+    grainTexture.wrapS = RepeatWrapping;
+    grainTexture.wrapT = RepeatWrapping;
+    grainTexture.anisotropy = anisotropy;
+  }
+  const burnt = new Set(look.burnt);
+  /**
+   * The picture of a face: the wood, its marks from the bottom up, an engraved picture
+   * burnt in (its light the wood, its dark the burn), a printed one in its colours, and
+   * the grain over all of it, as the grain shows through an engraving; null for a face
+   * without marks, which takes the tile of the grain itself.
+   */
+  const faceTexture = async (
+    layers: readonly FaceLayer[] | null,
+    part: ModelPart,
+  ): Promise<Texture | null> => {
+    if (!layers?.length) {
+      return null;
+    }
+    const pixels = facePixels(part.width, part.height, options.most);
+    const face = document.createElement("canvas");
+    [face.width, face.height] = pixels;
+    const drawing = face.getContext("2d") as CanvasRenderingContext2D;
+    drawing.fillStyle = look.wood;
+    drawing.fillRect(0, 0, pixels[0], pixels[1]);
+    drawing.imageSmoothingQuality = "high";
+    const marks = await Promise.all(
+      layers.map(async (layer) => {
+        if (layer.kind === "svg") {
+          return {
+            layer,
+            image: await loaded(
+              svgUrl(sizedSvg(layer.svg, pixels[0], pixels[1])),
+              null,
+            ),
+            placed: null,
+          };
+        }
+        const placed = pictureOnFace(layer, part.width, part.height, pixels);
+        const source = options.pictureSource(layer);
+        return {
+          layer,
+          image: source ? await loaded(source, placed.pixels) : null,
+          placed,
+        };
+      }),
+    );
+    for (const { layer, image, placed } of marks) {
+      if (!image) {
+        continue;
+      }
+      if (!placed) {
+        drawing.drawImage(image, 0, 0, pixels[0], pixels[1]);
+        continue;
+      }
+      drawing.save();
+      drawing.setTransform(...placed.matrix);
+      if (layer.kind === "picture" && burnt.has(layer.id)) {
+        drawing.filter = "grayscale(1)";
+        drawing.globalCompositeOperation = "multiply";
+        drawing.drawImage(image, 0, 0, layer.width, layer.height);
+        drawing.filter = "none";
+        drawing.globalCompositeOperation = "lighten";
+        drawing.fillStyle = look.burn;
+        drawing.fillRect(0, 0, layer.width, layer.height);
+      } else {
+        drawing.drawImage(image, 0, 0, layer.width, layer.height);
+      }
+      drawing.restore();
+    }
+    if (grain) {
+      const pattern = drawing.createPattern(grain, "repeat") as CanvasPattern;
+      const density = pixels[0] / Math.max(part.width, 1e-3);
+      const [across, down] = grainOffset(part.id);
+      pattern.setTransform(
+        new DOMMatrix()
+          .scale((density * GRAIN_MM) / GRAIN_PIXELS)
+          .translate(-across * GRAIN_PIXELS, -down * GRAIN_PIXELS),
+      );
+      drawing.globalCompositeOperation = "multiply";
+      drawing.fillStyle = pattern;
+      drawing.fillRect(0, 0, pixels[0], pixels[1]);
+      drawing.globalCompositeOperation = "source-over";
+    }
+    const texture = kept(new CanvasTexture(face));
+    texture.colorSpace = SRGBColorSpace;
+    texture.anisotropy = anisotropy;
+    return texture;
+  };
+  /** The tile of the grain on a face without marks, as large as on the others. */
+  const plainGrain = (part: ModelPart): Texture | null => {
+    if (!grainTexture) {
+      return null;
+    }
+    const map = kept(grainTexture.clone());
+    map.repeat.set(part.width / GRAIN_MM, part.height / GRAIN_MM);
+    map.offset.set(...grainOffset(part.id));
+    return map;
+  };
+  const surface = (map: Texture | null, color: string) =>
+    kept(
+      new MeshStandardMaterial({ ...finish, color, ...(map ? { map } : {}) }),
+    );
+  const walls = kept(
+    new MeshStandardMaterial({
+      color: look.edge,
+      roughness: 0.9,
+      metalness: look.finish === "metal" ? finish.metalness : 0,
+    }),
+  );
+  const shownAnywhere = new Set(plan.frames.flatMap((frame) => frame.shown));
+  const parts = new Map<string, ShownPart>();
+  await Promise.all(
+    model.parts
+      .filter((part) => shownAnywhere.has(part.id))
+      .map(async (part) => {
+        const triangles = partMesh(part, model.thickness);
+        const geometry = kept(new BufferGeometry());
+        geometry.setAttribute(
+          "position",
+          new BufferAttribute(triangles.positions, 3),
+        );
+        geometry.setAttribute(
+          "normal",
+          new BufferAttribute(triangles.normals, 3),
+        );
+        geometry.setAttribute("uv", new BufferAttribute(triangles.uvs, 2));
+        geometry.setIndex(new BufferAttribute(triangles.indices, 1));
+        for (const group of triangles.groups) {
+          geometry.addGroup(group.start, group.count, group.material);
+        }
+        const [front, back] = await Promise.all([
+          faceTexture(part.front, part),
+          faceTexture(part.back?.layers ?? null, part),
+        ]);
+        // A face with marks shows its picture, which holds the wood; one without, the wood and its grain.
+        const faces = [front, back].map((map) =>
+          map ? surface(map, "#ffffff") : surface(plainGrain(part), look.wood),
+        );
+        const mesh = new Mesh(geometry, [...faces, walls]);
+        mesh.matrixAutoUpdate = false;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        const { min, max } = triangles;
+        const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
+          (bits) =>
+            new Vector3(
+              bits & 1 ? max[0] : min[0],
+              bits & 2 ? max[1] : min[1],
+              bits & 4 ? max[2] : min[2],
+            ),
+        );
+        parts.set(part.id, { mesh, corners });
+      }),
+  );
+
+  const matrices = poseMatrices(model, plan.pose);
+  /** Lays out the parts of a frame, and gives the corners of what shows. */
+  const laid = (at: number): Vector3[] => {
+    const frame = plan.frames[at] as (typeof plan.frames)[number];
+    const shown = new Set(frame.shown);
+    const corners: Vector3[] = [];
+    for (const [id, part] of parts) {
+      part.mesh.visible = shown.has(id);
+      if (!part.mesh.visible) {
+        continue;
+      }
+      const matrix = new Matrix4()
+        .makeTranslation(...(frame.moves[id] ?? [0, 0, 0]))
+        .multiply(matrices.get(id) ?? new Matrix4());
+      part.mesh.matrix.copy(matrix);
+      part.mesh.matrixWorldNeedsUpdate = true;
+      corners.push(
+        ...part.corners.map((corner) => corner.clone().applyMatrix4(matrix)),
+      );
+    }
+    return corners;
+  };
+  const aspect = width / height;
+  const boxOf = (corners: readonly Vector3[]) => {
+    const low = new Vector3(Infinity, Infinity, Infinity);
+    const high = new Vector3(-Infinity, -Infinity, -Infinity);
+    for (const corner of corners) {
+      low.min(corner);
+      high.max(corner);
+    }
+    return {
+      middle: low.clone().add(high).multiplyScalar(0.5),
+      radius: Math.max(1, low.distanceTo(high) / 2),
+    };
+  };
+  // The camera of each frame: a turn keeps one distance round the middle of the
+  // piece, an assembly frames the piece whole, as it stands at its end.
+  const last = laid(plan.frames.length - 1);
+  const whole = boxOf(last);
+  const cameras = plan.frames.map((frame) => ({
+    yaw: frame.yaw,
+    pitch: frame.pitch,
+  }));
+  let shots: { target: Vector3; distance: number }[];
+  if (plan.turning) {
+    const each = cameras.map((camera) =>
+      fitted(
+        last,
+        camera.yaw,
+        camera.pitch,
+        aspect,
+        whole.middle,
+        whole.radius,
+        false,
+      ),
+    );
+    const distance = Math.max(...each.map((shot) => shot.distance));
+    shots = each.map(() => ({ target: whole.middle.clone(), distance }));
+  } else {
+    const shot = fitted(
+      last,
+      (cameras[0] as { yaw: number }).yaw,
+      (cameras[0] as { pitch: number }).pitch,
+      aspect,
+      whole.middle,
+      whole.radius,
+      true,
+    );
+    shots = cameras.map(() => shot);
+  }
+  const camera = new PerspectiveCamera(FOV, aspect, 1, 1000);
+  camera.up.set(0, 0, 1);
+  const reach = whole.radius * 2.2;
+
+  /** The contact shadow of the parts as they lie now. */
+  const contact = (middle: Vector3) => {
+    const size = whole.radius * 3;
+    const band = Math.max(whole.radius * 0.3, model.thickness * 4);
+    contactCamera.left = -size / 2;
+    contactCamera.right = size / 2;
+    contactCamera.top = size / 2;
+    contactCamera.bottom = -size / 2;
+    contactCamera.near = 0;
+    contactCamera.far = band;
+    contactCamera.position.set(middle.x, middle.y, plan.floor + band);
+    contactCamera.lookAt(middle.x, middle.y, plan.floor);
+    contactCamera.updateProjectionMatrix();
+    contactCamera.updateMatrixWorld();
+    contactPlane.position.set(middle.x, middle.y, plan.floor + 0.02);
+    contactPlane.scale.set(size, size, 1);
+    contactPlane.updateMatrixWorld();
+    blurPlane.position.set(middle.x, middle.y, plan.floor + band / 2);
+    blurPlane.scale.set(size, size, 1);
+    blurPlane.updateMatrixWorld();
+    floor.visible = false;
+    contactPlane.visible = false;
+    scene.overrideMaterial = depthMaterial;
+    renderer.setRenderTarget(contactTarget);
+    renderer.clear();
+    renderer.render(scene, contactCamera);
+    scene.overrideMaterial = null;
+    // Blurred twice, the second time less, as a soft shadow fades from its middle.
+    for (const amount of [2.6, 1]) {
+      blurPlane.material = horizontal;
+      across.h.value = amount / contactPixels;
+      renderer.setRenderTarget(blurTarget);
+      renderer.clear();
+      renderer.render(blurPlane, contactCamera);
+      blurPlane.material = vertical;
+      down.v.value = amount / contactPixels;
+      renderer.setRenderTarget(contactTarget);
+      renderer.clear();
+      renderer.render(blurPlane, contactCamera);
+    }
+    renderer.setRenderTarget(null);
+    floor.visible = true;
+    contactPlane.visible = true;
+  };
+
+  // The picture as the file has it, on its background.
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const outContext = out.getContext("2d", {
+    alpha: background === "transparent",
+    willReadFrequently: format === "gif",
+  }) as CanvasRenderingContext2D;
+  const composed = () => {
+    outContext.clearRect(0, 0, width, height);
+    if (background === "white") {
+      outContext.fillStyle = "#ffffff";
+      outContext.fillRect(0, 0, width, height);
+    } else if (background === "grey") {
+      const fall = outContext.createLinearGradient(0, 0, 0, height);
+      fall.addColorStop(0, GREY_TOP);
+      fall.addColorStop(1, GREY_BOTTOM);
+      outContext.fillStyle = fall;
+      outContext.fillRect(0, 0, width, height);
+      const glow = outContext.createRadialGradient(
+        width / 2,
+        height * 0.46,
+        0,
+        width / 2,
+        height * 0.46,
+        Math.max(width, height) * 0.62,
+      );
+      glow.addColorStop(0, "rgba(255, 255, 255, 0.5)");
+      glow.addColorStop(1, "rgba(255, 255, 255, 0)");
+      outContext.fillStyle = glow;
+      outContext.fillRect(0, 0, width, height);
+    }
+    outContext.drawImage(canvas, 0, 0);
+  };
+
+  const of = plan.frames.length;
+  const videoFrames: Blob[] = [];
+  let bytes: Uint8Array | null = null;
+  let preview: Uint8Array | null = null;
+  // The preview of an assembly is the piece whole, at its end; of the others the first frame.
+  const previewAt = plan.turning || of === 1 ? 0 : of - 1;
+  try {
+    let contactKey = "";
+    for (let at = 0; at < of; at += 1) {
+      laid(at);
+      const frame = plan.frames[at] as (typeof plan.frames)[number];
+      const shot = shots[at] as { target: Vector3; distance: number };
+      // Anew only where the parts moved since the last frame.
+      const key = JSON.stringify([frame.shown, frame.moves]);
+      if (key !== contactKey) {
+        contact(whole.middle);
+        contactKey = key;
+      }
+      const eye = new Vector3(...aimEye(frame.yaw, frame.pitch));
+      camera.position.copy(shot.target).addScaledVector(eye, shot.distance);
+      camera.lookAt(shot.target);
+      camera.near = Math.max(0.1, shot.distance - whole.radius * 4);
+      camera.far = shot.distance + whole.radius * 4;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      // The key light above, a little to the left of the camera and in front of the
+      // piece, so that its shadow falls softly behind and to the right.
+      const up = new Vector3(0, 0, 1);
+      const left = new Vector3().crossVectors(eye, up).normalize();
+      const way = eye
+        .clone()
+        .multiplyScalar(0.55)
+        .addScaledVector(up, 1.35)
+        .addScaledVector(left, 0.75)
+        .normalize();
+      lamp.target.position.copy(whole.middle);
+      lamp.position.copy(whole.middle).addScaledVector(way, reach * 2);
+      lamp.target.updateMatrixWorld();
+      lamp.updateMatrixWorld();
+      const shadow = lamp.shadow.camera;
+      shadow.left = -reach;
+      shadow.right = reach;
+      shadow.top = reach;
+      shadow.bottom = -reach;
+      shadow.near = 0.1;
+      shadow.far = reach * 4;
+      shadow.updateProjectionMatrix();
+      lamp.shadow.bias = -0.0004;
+      lamp.shadow.normalBias = (reach * 2) / shadowPixels;
+      lamp.shadow.needsUpdate = true;
+      floor.position.set(whole.middle.x, whole.middle.y, plan.floor - 0.02);
+      floor.scale.set(reach * 20, reach * 20, 1);
+      floor.updateMatrixWorld();
+      renderer.render(scene, camera);
+      composed();
+      if (at === previewAt) {
+        preview = await encoded(smaller(out, PREVIEW_PIXELS), "image/jpeg");
+      }
+      if (kind === "picture") {
+        bytes = await encoded(
+          out,
+          format === "png" ? "image/png" : "image/jpeg",
+        );
+      } else if (kind === "gif") {
+        const pixels = outContext.getImageData(0, 0, width, height).data;
+        options.frame(at, new Uint8Array(pixels.buffer));
+      } else {
+        videoFrames.push(
+          await new Promise<Blob>((resolve, reject) =>
+            out.toBlob(
+              (blob) =>
+                blob
+                  ? resolve(blob)
+                  : reject(new Error("The page made no frame of the video.")),
+              "image/jpeg",
+              0.95,
+            ),
+          ),
+        );
+      }
+      options.progress(at + 1, video ? of * 2 : of);
+    }
+    if (video) {
+      bytes = await recorded(videoFrames, width, height, video, (done) =>
+        options.progress(of + done, of * 2),
+      );
+    }
+    return { bytes, preview: preview as Uint8Array };
+  } finally {
+    for (const made of disposables) {
+      made.dispose();
+    }
+    lamp.shadow.dispose();
+    renderer.dispose();
+    renderer.forceContextLoss();
+  }
+}

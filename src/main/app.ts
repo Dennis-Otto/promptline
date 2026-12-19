@@ -233,7 +233,12 @@ import { MaterialStore, markedBox } from "./material-store.ts";
 import { AllowedClients, claudeCommand } from "./mcp/clients.ts";
 import { livePause } from "./mcp/run-tools.ts";
 import { type McpOptions, type RunningMcp, startMcp } from "./mcp/server.ts";
-import { AGENT_PIXELS, type BedLaser, TOOLS } from "./mcp/tools.ts";
+import {
+  AGENT_PIXELS,
+  type BedLaser,
+  productFromWindow,
+  TOOLS,
+} from "./mcp/tools.ts";
 import {
   inProcessThread,
   Nesting,
@@ -285,6 +290,7 @@ import {
   stepOfPrint,
 } from "./print-passes.ts";
 import { ISSUES, Problems, problemReport } from "./problems.ts";
+import { pageProduct } from "./product.ts";
 import {
   type ChatHolder,
   PROJECT_COMMANDS,
@@ -1423,6 +1429,12 @@ export function startApp(
       }
       return kept.file;
     };
+    /** A file that the agent or a command made, on a card of the chat as the guide is. */
+    const offerFile = async (bytes: Uint8Array, name: string) =>
+      offered(keptDownload(bytes, name, folders.exports()), name);
+    // The product pictures and animations that the window draws, for render_product
+    // and the command of the 3D view, a GIF made in the thread of the long work.
+    const product = pageProduct(ipcMain, pageWindow, work);
     // The pictures of the chat for the phone, small as the codec of Electron makes them.
     const shrink = shrinker(electron.nativeImage);
     const shownPictures = new ChatPictures(attached.read, (bytes) =>
@@ -1884,6 +1896,8 @@ export function startApp(
       keep: attached.keep,
       // The 3D pictures of render_3d, which the window draws with shadows.
       stills: pageStills(ipcMain, pageWindow),
+      // The product pictures of render_product, a GIF made in the thread of the long work.
+      product,
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,
@@ -2068,8 +2082,7 @@ export function startApp(
         read: (file) => keptGuideOf(file),
       },
       // A file that the agent exported, on a card of the chat as the guide is.
-      offerFile: async (bytes, name) =>
-        offered(keptDownload(bytes, name, folders.exports()), name),
+      offerFile,
       laser,
       // The agent's photo with its thickness asks the user as the window's does.
       confirmMove: (move) => dialogs.measure(move),
@@ -2300,6 +2313,21 @@ export function startApp(
     // The design as a 3D model, which the 3D view of the window turns: docs/mcp.md.
     ipcMain.handle("model3d", () =>
       solidModel(history.document, materials.list()),
+    );
+    // A product picture from the command of the 3D view, as render_product makes it:
+    // on a card of the chat, by the same checks.
+    ipcMain.handle("product-picture", (_event, asked: unknown) =>
+      productFromWindow(
+        {
+          history,
+          client: "Promptline",
+          changed,
+          materials,
+          product,
+          offerFile,
+        },
+        asked,
+      ),
     );
     // A picture of the chat whole, for the sheet of its pictures, which has it small;
     // only one that the chat holds, else none.

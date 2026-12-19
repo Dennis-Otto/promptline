@@ -749,7 +749,7 @@ import {
   type MenuState,
 } from "./menu.ts";
 import { WINDOW_PIXELS } from "./model3d/controls.ts";
-import type { ModelView } from "./model3d/index.ts";
+import type { ModelProbe, ModelView } from "./model3d/index.ts";
 // A project made on several devices: the bar of its steps and the sheet of the offset.
 import {
   type OffsetSheetState,
@@ -5865,6 +5865,79 @@ messages.addEventListener("click", (event) => {
   if (button) {
     void openModelSheet(button.dataset.title ?? "");
   }
+});
+// A product picture of the model from where the view looks now, for a shop or
+// Instagram, as render_product makes it, on a card of the chat: docs/mcp.md.
+const productForm = modelSheet.querySelector(
+  ".model3d-product",
+) as HTMLFormElement;
+const productStatus = productForm.querySelector(
+  ".model3d-product-status",
+) as HTMLElement;
+/** Whether the command waits for its picture, which then says how far it is. */
+let productWaiting = false;
+(
+  modelSheet.querySelector(".model3d-product-open") as HTMLButtonElement
+).addEventListener("click", () => {
+  productForm.hidden = !productForm.hidden;
+});
+productForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (productWaiting) {
+    return;
+  }
+  const asked = new FormData(productForm);
+  const [motion, kind] = String(asked.get("motion")).split(":");
+  const background = String(asked.get("background"));
+  const state = (
+    modelStage as HTMLElement & { model3d?: ModelProbe }
+  ).model3d?.state();
+  const degrees = (radians: number) => (radians * 180) / Math.PI;
+  // A video as Instagram takes it where the window records one, else as WebM.
+  const format =
+    kind === "video"
+      ? MediaRecorder.isTypeSupported("video/mp4;codecs=avc1")
+        ? "mp4"
+        : "webm"
+      : kind === "gif"
+        ? "gif"
+        : background === "transparent"
+          ? "png"
+          : "jpeg";
+  const title =
+    (modelSheet.querySelector("#model-title") as HTMLElement).textContent ||
+    text("model3d.productTitle");
+  productWaiting = true;
+  productStatus.textContent = text("model3d.productMaking");
+  void window.app
+    .productPicture({
+      title,
+      motion,
+      format,
+      background,
+      shape: String(asked.get("shape")),
+      ...(state
+        ? {
+            turn: ((((-degrees(state.yaw) + 180) % 360) + 360) % 360) - 180,
+            tilt: Math.min(90, Math.max(-30, degrees(state.pitch))),
+          }
+        : {}),
+    })
+    .then(
+      (made) => {
+        productStatus.textContent =
+          "error" in made
+            ? made.error
+            : text("model3d.productMade", { name: made.name });
+      },
+      (error: unknown) => {
+        productStatus.textContent =
+          error instanceof Error ? error.message : String(error);
+      },
+    )
+    .finally(() => {
+      productWaiting = false;
+    });
 });
 // The view follows the design as the user or the agent changes it, once it settles.
 window.app.onDocumentChanged(() => {
@@ -14110,6 +14183,51 @@ window.app.onModelStills(({ id, model, plans, width, height }) => {
         window.app.answerModelStills(
           id,
           `the window couldn't draw the model: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
+});
+
+// The product pictures and animations of render_product, drawn with three.js in the
+// light of a studio, each frame one after another: the row of the tool in the chat and
+// the command of the 3D view say how far it is. The code comes as its chunk the first time.
+window.app.onModelProduct(({ id, ...asked }) => {
+  const rows = () =>
+    [...messages.querySelectorAll<HTMLElement>("li.tool:not([data-ok])")].at(
+      -1,
+    );
+  const progress = (done: number, of: number) => {
+    const line = text("chat.productProgress", { done, of });
+    rows()?.setAttribute("data-progress", line);
+    if (productWaiting) {
+      productStatus.textContent = `${text("model3d.productMaking")} ${line}`;
+    }
+    window.app.modelProductProgress(id);
+  };
+  void import("./product/index.ts")
+    .then((viewer) =>
+      viewer.renderProduct(asked, {
+        text,
+        most: WINDOW_PIXELS,
+        // Each picture on a face from the window's own drawing, as the 3D view takes it.
+        pictureSource: (layer) => {
+          const picture = current?.objects[layer.id];
+          return picture?.kind === "image" ? picture.src : null;
+        },
+        frame: (at, pixels) =>
+          window.app.modelProductFrame(asked.ticket, at, pixels),
+        progress,
+      }),
+    )
+    .then(
+      (drawn) =>
+        window.app.answerModelProduct(id, {
+          bytes: drawn.bytes,
+          preview: drawn.preview,
+        }),
+      (error: unknown) =>
+        window.app.answerModelProduct(
+          id,
+          `the window couldn't draw the product picture: ${error instanceof Error ? error.message : String(error)}`,
         ),
     );
 });
