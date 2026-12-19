@@ -7,6 +7,29 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.35.0](https://github.com/Dennis-Otto/promptline/compare/v1.34.5...v1.35.0) (2026-12-19)
+
+
+### Features
+
+* **chat:** show the quota left and what each task cost ([#573](https://github.com/Dennis-Otto/promptline/issues/573)) ([512e20d](https://github.com/Dennis-Otto/promptline/commit/512e20ddd0997b3d4b8e720faab440f72000d9b1))
+
+
+### Bug fixes
+
+* a command right after a step of the chat acts on that step ([#571](https://github.com/Dennis-Otto/promptline/issues/571)) ([385eb0c](https://github.com/Dennis-Otto/promptline/commit/385eb0c27d83227c70dfadf9e92c9854ac91bc4e))
+
+
+### Performance
+
+* a tab shown again gets only the messages of its chat that came since ([#565](https://github.com/Dennis-Otto/promptline/issues/565)) ([4fe165e](https://github.com/Dennis-Otto/promptline/commit/4fe165e3f5e18b516a5c11fbe93856709157e99d))
+* **check:** tell the fit of pins and slots ten times faster ([#575](https://github.com/Dennis-Otto/promptline/issues/575)) ([0f87c74](https://github.com/Dennis-Otto/promptline/commit/0f87c74439ba52b36177d4f4596af27efb1d8d9f))
+* keep the cost of each step of a drawing on several devices ([#569](https://github.com/Dennis-Otto/promptline/issues/569)) ([73a7b9d](https://github.com/Dennis-Otto/promptline/commit/73a7b9d6ec548ffc831f681f2b6ee2ce4b18fb4a))
+* save the plates for xTool Studio in half the time, and draw the PNG export beside the window ([#581](https://github.com/Dennis-Otto/promptline/issues/581)) ([0b5b73e](https://github.com/Dennis-Otto/promptline/commit/0b5b73e86a0e4c0394daa8fde3c5f8e637bdd8d2))
+* search a long chat without blocking it, and read a large drawing in answers an agent takes ([#570](https://github.com/Dennis-Otto/promptline/issues/570)) ([bff45d5](https://github.com/Dennis-Otto/promptline/commit/bff45d5ab4f684d0e9805dd35542ccc23a58cce8))
+* **solidcraft:** never let a build of SolidCraft hold up the chat ([#574](https://github.com/Dennis-Otto/promptline/issues/574)) ([f0117b2](https://github.com/Dennis-Otto/promptline/commit/f0117b2253248fd63f09a486e1e2907e8c393cda))
+* work on pictures off the page, and make them sharp on several tiles at once ([#577](https://github.com/Dennis-Otto/promptline/issues/577)) ([3d020ed](https://github.com/Dennis-Otto/promptline/commit/3d020ed390bda3bb3dc3986de277cb71e92f6a17))
+
 ## [1.34.5](https://github.com/Dennis-Otto/promptline/compare/v1.34.4...v1.34.5) (2026-12-16)
 
 ### Performance
