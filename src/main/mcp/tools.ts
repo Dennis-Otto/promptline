@@ -279,6 +279,7 @@ import { MAX_POCKETS } from "../../shared/document/jig-shape.ts";
 import { cutOrderEdit } from "../../shared/document/job.ts";
 import { joinEdit, worldParts } from "../../shared/document/join.ts";
 import { keepSlotsEdit } from "../../shared/document/keep-slots.ts";
+import { kerfPlan, kerfTestHint } from "../../shared/document/kerf-apply.ts";
 import {
   kerfTestEdit,
   materialKerfTest,
@@ -1672,6 +1673,8 @@ function materialEntry(material: Material) {
     own: !builtIn(material.id),
     thickness: material.thickness,
     ...(material.kerf ? { kerf: material.kerf } : {}),
+    // Whether a kerf test or the user told the kerf; else it is an estimate.
+    ...(material.kerfMeasured ? { kerfMeasured: true } : {}),
     processes: Object.fromEntries(
       MATERIAL_PROCESSES.flatMap((process) => {
         const presets = presetsOf(material, process);
@@ -3978,7 +3981,7 @@ export const TOOLS: readonly Tool[] = [
     name: "check_document",
     title: "Check the design for the machine",
     description:
-      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects.",
+      "What xTool Studio would get wrong, each finding with its places: every object or pair that it names, with x, y in mm where it is and a key. Errors: objects beyond the artboard or beyond the working area of the machine that the artboard names, processes that the machine doesn't offer, parts on an area kept free (reserve_area) or nearer to it than the gap. Warnings: parts off the material, parts of different layers or groups that overlap, parts to cut nearer to each other than the gap (gap, in mm, 1 unless given), open paths to cut, objects that lie on each other or share a line and would be cut twice, parts to cut whose outlines cross, details or gaps narrower than the kerf of the layer or the finest detail of the machine (size, in mm), webs of material between the cuts of a part narrower than holds, as between a hole and the edge of its part or between two holes (thin-web, size: the least web in mm, 80 % of the thickness of the material, at least 1.5 mm, plus the kerf; the thickness of the assembly, else of the material, else 3 mm), holes of the parts that place_parts placed that don't fit the part through them, as a pin or an axle: larger than the hole (pin-tight, size: how far in mm it reaches into the material around the hole, more than 0.2 and the kerf by which the outlines of a box or a kit of add_mechanism overlap as a press fit) or loose in it (pin-loose, size: how much of the hole it fills, in %, under 85, as a square axle in a round hole; a slot to slide in is left out, and so is a hole that turns on its pin by a hinge of the assembly, as the knuckles of a lid or the discs of a lock), each with the hole and the part through it, at the middle of the hole, parts to cut smaller than 0.5 mm, text that stays out of the export, pictures with too few pixels for their size and process (coarse, size in dpi), which bring_picture_to_500_ppi keeps at 500 pixels per inch, or upscale_picture makes sharp; a generated picture is measured against 500, and one that keeps 500 never counts as coarse. Notes: layers without a process, hidden ones. A part is a group, or an object to cut that is in none. A finding with source: true came as it is with a file or a template that the user put in. Look at a place with render_preview and a region around it; fix what is a slip with the other tools and check again; let what is meant so stand with acknowledge_findings. Also the length in mm of the paths that the machine follows, by process, and how long the job takes in seconds by the laser of each layer, of each process and of the moves between the objects. Where the drawing's material is cut, nobody measured its kerf yet and parts of the design fit by it, such as a box, a kit of add_mechanism or a press fit, kerfTest offers a kerf test before the first large cut: a hint, not a finding, with the parts and what to say.",
     input: {
       gap: mm(
         "The least gap between parts and from areas kept free, 1 unless given",
@@ -3995,13 +3998,20 @@ export const TOOLS: readonly Tool[] = [
     },
     readOnly: true,
     // Off the main process: in a large design the check takes long.
-    run: (workspace, { gap, accepted }) =>
-      (workspace.work ?? inlineWork).run("check", {
-        document: leanDocument(workspace.history.document),
-        machines: workspace.machines?.() ?? [],
-        gap,
-        accepted,
-      }),
+    run: (workspace, { gap, accepted }) => {
+      const document = workspace.history.document;
+      // The offer of a kerf test, from the user's library, which the work doesn't have.
+      const kerfTest = kerfTestHint(document, libraryOf(workspace));
+      return then(
+        (workspace.work ?? inlineWork).run("check", {
+          document: leanDocument(document),
+          machines: workspace.machines?.() ?? [],
+          gap,
+          accepted,
+        }),
+        (report) => (kerfTest ? { ...report, kerfTest } : report),
+      );
+    },
   }),
   tool({
     name: "acknowledge_findings",
@@ -5046,7 +5056,7 @@ export const TOOLS: readonly Tool[] = [
     name: "list_materials",
     title: "List the materials",
     description:
-      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
+      "The materials of the user's library, which set_material takes: Promptline's, as the user edited them, and the user's own (own: true), each with its id, its name in English and German, its label as every material picker of the window shows it (the name, with the thickness after it where the name lacks it), its thickness and kerf in mm, kerfMeasured where a kerf test or the user told the kerf, which is an estimate without it, and for each process (cut, score, engrave-vector, engrave-raster) its presets, first the standard values, then the user's own such as Dark, each with power in %, speed in mm/s and passes, for the CO2 of 55 W; under modules the standard values for another module, such as 20@blue, where it has them; and how many example photos the recognition of a photo of the bed compares with. Also the material of the drawing, and whether the library has it.",
     input: {},
     readOnly: true,
     run: (workspace) => {
@@ -5139,7 +5149,7 @@ export const TOOLS: readonly Tool[] = [
     name: "update_material",
     title: "Change a material",
     description:
-      "Changes a material of the library: its name, its thickness, its kerf, or the standard values of its processes, null taking a process away. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
+      "Changes a material of the library: its name, its thickness, its kerf, or the standard values of its processes, null taking a process away. A kerf given counts as measured (kerfMeasured), as the slot of make_kerf_test that fits tells it or the user names it, so give one only from them; where the drawing is of the material, the answer says what apply_kerf would bring to it. A material of Promptline's keeps the user's change, until restore_materials brings it back as it came.",
     input: {
       id: z.string(),
       name: z.string().min(1).max(MAX_MATERIAL_NAME).optional(),
@@ -5153,16 +5163,38 @@ export const TOOLS: readonly Tool[] = [
     readOnly: false,
     run: (workspace, { id, name, thickness, kerf, laser }) => {
       const library = changingLibrary(workspace);
-      const { kerf: before, ...material } = materialById(workspace, id);
+      const {
+        kerf: before,
+        kerfMeasured,
+        ...material
+      } = materialById(workspace, id);
       const next = kerf === undefined ? before : kerf || undefined;
       library.save({
         ...material,
         ...(name === undefined ? {} : { name: { en: name, de: name } }),
         ...(thickness === undefined ? {} : { thickness }),
         ...(next === undefined ? {} : { kerf: next }),
+        ...(kerf !== undefined || kerfMeasured ? { kerfMeasured: true } : {}),
         laser: patchedLaser(material.laser, laser),
       });
-      return { id };
+      // What of the drawing of this material would take the new kerf.
+      const document = workspace.history.document;
+      const plan =
+        kerf !== undefined &&
+        chosenMaterial(document, libraryOf(workspace))?.id === material.id
+          ? kerfPlan(document, kerf)
+          : null;
+      return {
+        id,
+        ...(plan && plan.changes.length > 0
+          ? {
+              design: {
+                changes: plan.changes,
+                hint: `The drawing is of this material: apply_kerf brings what changes lists to ${kerf} mm in one step; offer it to the user, or do it where they asked for it.`,
+              },
+            }
+          : {}),
+      };
     },
   }),
   tool({
@@ -6829,7 +6861,7 @@ export const TOOLS: readonly Tool[] = [
     name: "make_kerf_test",
     title: "Make a kerf test",
     description:
-      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
+      "Lays out a kerf test as one step: a comb with a row of slots open at its top and a tab to push into them, cut on a layer of their own without a kerf, with the material's values to cut. Each slot is narrower than the tab by twice the kerf that its engraved number says, 0.05 to 0.35 mm a step of 0.05 mm apart unless given: the narrowest slot that the cut tab still goes into, tight, tells the kerf of the material, which update_material then keeps with that number, and apply_kerf brings the design to. Of the drawing's material unless named. Promptline never lasers it: the user cuts it in xTool Studio. Returns the group, the comb, the tab and the kerfs of the slots.",
     input: {
       material: z
         .string()
@@ -6887,6 +6919,42 @@ export const TOOLS: readonly Tool[] = [
           };
         },
       ),
+  }),
+  tool({
+    name: "apply_kerf",
+    title: "Bring the design to the kerf",
+    description:
+      "Brings the design to the kerf of its material, as once a kerf test told it, so that its joints fit: each box of add_finger_box and each kit of add_mechanism that makes up for a kerf of its own is drawn again from its numbers with it, each panel and part where it lies, nested or turned; each layer to cut with a kerf, which the export makes up for, takes it, and so does a parameter named kerf or Fuge that is a number, with every field that follows it. The holes and pins of a press fit take it with their groups. Kerf tests, inlays and groups without a kerf of their own stay as they are, and so do a box or a kit whose paths were changed since its numbers drew them, and a kit whose numbers don't take the kerf, each with why. The kerf is that of the drawing's material in the user's library unless given, as update_material keeps it from the slot of make_kerf_test that fits. One step that undo takes back. Returns the kerf, each change with its kerf before (from) and after (to), and what stayed (left).",
+    input: {
+      kerf: mm(
+        "The kerf, 0 for none; that of the drawing's material unless given",
+      )
+        .min(0)
+        .max(MAX_KERF)
+        .optional(),
+    },
+    readOnly: false,
+    run: (workspace, { kerf }) => {
+      const document = workspace.history.document;
+      const material = chosenMaterial(document, libraryOf(workspace));
+      const own = material?.material;
+      // A kerf that the material doesn't know is no kerf of 0 mm, unless it was measured so.
+      if (kerf === undefined && !(own?.kerf || own?.kerfMeasured)) {
+        throw new DocumentError(
+          "The drawing has no material of the library with a kerf: give the kerf, or have the user cut a kerf test of make_kerf_test and keep the slot that fits with update_material.",
+        );
+      }
+      const plan = kerfPlan(document, kerf ?? own?.kerf ?? 0);
+      if (plan.operations.length > 0) {
+        step(workspace, plan.label, plan.operations);
+      }
+      return {
+        kerf: plan.kerf,
+        ...(material ? { material: material.id } : {}),
+        changed: plan.changes,
+        left: plan.left,
+      };
+    },
   }),
   tool({
     name: "add_layer",

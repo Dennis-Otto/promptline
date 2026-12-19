@@ -119,7 +119,7 @@ The button in the title bar names the device that the drawing is set up for. A c
   <img src="docs/images/screenshots/material-test.png" alt="The sheet Material test from the + menu: the material of the library and the process, the powers and the speeds from one value to another in so many rows and columns around the material's values, the passes, the size of a cell and the space between, and how many cells and how large the grid will be." width="1280">
 </picture>
 
-A grid of every power with every speed around the values of your material, each cell on a layer of its own with its values, labelled, which xTool Studio takes over as it is. Lasered there, a click on the best cell and *Save as Preset…* keep its values as a preset of the material, such as *Dark*; a kerf test does the same for the kerf.
+A grid of every power with every speed around the values of your material, each cell on a layer of its own with its values, labelled, which xTool Studio takes over as it is. Lasered there, a click on the best cell and *Save as Preset…* keep its values as a preset of the material, such as *Dark*; a kerf test does the same for the kerf, and brings every box and kit of the design that makes up for a kerf of its own to the one that fits, in one step.
 
 ### Every command at hand
 

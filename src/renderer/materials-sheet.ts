@@ -261,8 +261,9 @@ export type SheetMaterial =
 
 /**
  * The material as the fields of its details say it, by their names: the name, which
- * keeps the names of both languages where it stays, the thickness, the kerf, the
- * standard values of each process and each preset with its name.
+ * keeps the names of both languages where it stays, the thickness, the kerf, measured
+ * once the user changed it, the standard values of each process and each preset with
+ * its name.
  */
 export function sheetMaterial(
   material: Material,
@@ -322,6 +323,7 @@ export function sheetMaterial(
   }
   const {
     kerf: _kerf,
+    kerfMeasured,
     presets: _presets,
     ...rest
   } = material as Material & { kerf?: number };
@@ -333,6 +335,10 @@ export function sheetMaterial(
       thickness,
       laser,
       ...(kerf > 0 ? { kerf } : {}),
+      // A kerf that the user types in is their own, no longer an estimate.
+      ...(kerfMeasured || kerf !== (material.kerf ?? 0)
+        ? { kerfMeasured: true }
+        : {}),
       ...(Object.keys(presets).length > 0 ? { presets } : {}),
     },
   };

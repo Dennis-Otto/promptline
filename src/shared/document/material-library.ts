@@ -310,6 +310,7 @@ export function materialFrom(raw: unknown): Material | null {
     laser,
     ...(Object.keys(modules).length > 0 ? { modules } : {}),
     ...(kerfOk(kerf) ? { kerf } : {}),
+    ...(material.kerfMeasured === true ? { kerfMeasured: true } : {}),
     ...(Object.keys(presets).length > 0 ? { presets } : {}),
     ...(samples.length > 0 ? { samples } : {}),
   };

@@ -270,6 +270,12 @@ export interface Material {
   >;
   /** The width in mm that the laser burns away where it cuts; none for one it doesn't cut. */
   readonly kerf?: number;
+  /**
+   * Whether the user measured the kerf, by the slot of a kerf test that fits or by a
+   * kerf of their own typed in, so that it is no longer an estimate; none for a kerf
+   * that is only estimated, as Promptline brings its materials.
+   */
+  readonly kerfMeasured?: true;
   /** The user's own presets of each process, besides the standard values. */
   readonly presets?: Partial<Record<Process, readonly Preset[]>>;
   /** The user's example photos of it, which the recognition of a photo compares with. */
