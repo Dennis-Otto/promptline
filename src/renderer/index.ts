@@ -837,6 +837,7 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -14043,11 +14044,19 @@ async function answerOf(
   return edit ? { label: edit.label, operations: edit.operations } : null;
 }
 
+// The pictures of the artboard for an export, drawn and encoded by a worker with
+// CanvasKit of its own, byte for byte as the page draws them, so that the window
+// stays to be used meanwhile; it gives its memory back a while after the last.
+const drawOffPage = rasterer(
+  () => new Worker("raster.js") as unknown as RasterWorker,
+  (why) => console.warn("The worker that draws pictures failed:", why),
+);
+
 // The picture of the artboard that the export asks for, drawn by CanvasKit: its
-// pictures whole for an export, and at the size that it shows them, decoded off the
-// page first, for a preview of the chat. Its document comes as a patch on the last one
-// that the page got, else whole; where the page hasn't the one patched, it says so and
-// gets it whole.
+// pictures whole for an export, by the worker, and at the size that it shows them,
+// decoded off the page first, for a preview of the chat, or with the look of its
+// material, on the page. Its document comes as a patch on the last one that the page
+// got, else whole; where the page hasn't the one patched, it says so and gets it whole.
 window.app.onPicture((carried) => {
   const { id, dpi, look, view } = carried;
   const asked = documents.carried(carried);
@@ -14055,23 +14064,34 @@ window.app.onPicture((carried) => {
     window.app.answerPicture(id, MISSED_BASE);
     return;
   }
-  void rasterizeReady(
-    kit,
-    asked,
-    dpi,
-    look ? lookOf(documentMaterial(asked)) : null,
-    view,
-  ).then(
-    (answer) => window.app.answerPicture(id, answer),
-    (why: unknown) => {
-      // A trap of CanvasKit here starts the canvas again too.
-      renewKit?.(why);
-      window.app.answerPicture(
-        id,
-        `The window couldn't draw the picture: ${failureMessage(why)}`,
-      );
-    },
-  );
+  void (
+    drawsOffPage(look, view)
+      ? drawOffPage(asked, dpi, view)
+      : Promise.resolve(null)
+  )
+    .then(
+      (drawn) =>
+        drawn ??
+        // Where the worker failed, the page draws it, as before.
+        rasterizeReady(
+          kit,
+          asked,
+          dpi,
+          look ? lookOf(documentMaterial(asked)) : null,
+          view,
+        ),
+    )
+    .then(
+      (answer) => window.app.answerPicture(id, answer),
+      (why: unknown) => {
+        // A trap of CanvasKit here starts the canvas again too.
+        renewKit?.(why);
+        window.app.answerPicture(
+          id,
+          `The window couldn't draw the picture: ${failureMessage(why)}`,
+        );
+      },
+    );
 });
 
 // A WebP that came in, which the main process reads not, written again as the PNG or
