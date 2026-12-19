@@ -407,6 +407,9 @@ const SCENES = [
   [/key ring|anhänger/i, series],
 ];
 
+/** What the turns cost so far, as Claude Code adds it up for its session. */
+let spent = 0;
+
 async function answer(prompt) {
   emit({ type: "system", subtype: "init" });
   const german = /[äöüß]|\b(ein|eine|für|aus|und)\b/i.test(prompt);
@@ -417,7 +420,21 @@ async function answer(prompt) {
     } else {
       await say(german ? "Erledigt." : "Done.");
     }
-    emit({ type: "result", subtype: "success", is_error: false, result: "" });
+    // The same tokens for each turn, so that the row of its cost comes out the same.
+    spent += 0.27;
+    emit({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "",
+      usage: {
+        input_tokens: 2140,
+        cache_creation_input_tokens: 6200,
+        cache_read_input_tokens: 41_800,
+        output_tokens: 3350,
+      },
+      total_cost_usd: spent,
+    });
   } catch (error) {
     process.stderr.write(`${error.stack}\n`);
     emit({

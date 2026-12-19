@@ -248,7 +248,7 @@ describe("the pixels of a picture's data URL", () => {
       }),
       null,
     );
-    assert.deepEqual(read, [72_000, 100_029]);
+    assert.deepEqual(read, [768, 72_000, 100_029]);
     const size = srcPixels(far, pictureSize);
     assert.deepEqual([size?.width, size?.height], [1200, 900]);
   });

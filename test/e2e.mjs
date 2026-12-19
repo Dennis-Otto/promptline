@@ -469,7 +469,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -4986,6 +4986,12 @@ async function steps(page, app) {
     png.signature === "PNG" && png.width === 7264 && png.height === 3780,
     `The exported PNG is ${JSON.stringify(png)} rather than 7264 × 3780 pixels.`,
   );
+  // A worker with CanvasKit of its own drew it, byte for byte as the page would
+  // (test/rasterer.test.ts), while the window stayed to be used.
+  expect(
+    page.workers().some((worker) => worker.url().endsWith("/raster.js")),
+    `The PNG came from no worker: ${page.workers().map((worker) => worker.url())}.`,
+  );
   // Import brings the exported shapes back onto a layer of their own, named after the
   // file, as one step that undo takes back.
   await app.evaluate(({ dialog }, chosen) => {
@@ -5068,9 +5074,9 @@ async function steps(page, app) {
     drawnShapes,
     { timeout: 5_000 },
   );
-  // Selected, the picture is engraved by the page with CanvasKit: Atkinson's dots at
-  // 10 per mm, made by the worker off the page, which undo takes back to the picture
-  // as it came.
+  // Selected, the picture is engraved off the page, by the worker of the pictures with
+  // CanvasKit of its own: Atkinson's dots at 10 per mm, which undo takes back to the
+  // picture as it came.
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
@@ -5083,7 +5089,9 @@ async function steps(page, app) {
     { state: "attached", timeout: 5_000 },
   );
   expect(
-    page.workers().some((worker) => worker.url().endsWith("/dither.js")),
+    page
+      .workers()
+      .some((worker) => worker.url().endsWith("/picture-worker.js")),
     `The dots came from no worker: ${page.workers().map((worker) => worker.url())}.`,
   );
   await page.evaluate(() => window.app.undo());
@@ -6109,6 +6117,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
+  await newestDocumentSteps(page, app);
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
   await largePictureSteps(page);
@@ -15318,6 +15327,203 @@ async function roundTraceSteps(page, app) {
   });
 }
 
+/**
+ * A command right after a step acts on the drawing of that step, also where the window
+ * shows the step only with its next frame: as it does for a step that comes right after
+ * one that took long to show, in a window behind others that draws no frames for a
+ * while (the installer of 1.34.5 on macOS). Select All from the menu, sent as the step
+ * comes, and ⌘A / Ctrl+A, pressed as it comes, each select the objects of that step,
+ * not those of the step before it.
+ */
+async function newestDocumentSteps(page, app) {
+  const mac =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin";
+  // Each show of the drawing takes 60 ms, as one of a large drawing does, and the frames
+  // come late: a step that comes right after another waits for its frame.
+  await page.evaluate(() => {
+    const query = Document.prototype.querySelector;
+    const frame = window.requestAnimationFrame;
+    globalThis.newestHooks = { query, frame };
+    Document.prototype.querySelector = function (selectors) {
+      if (selectors === "#panel-history") {
+        const until = performance.now() + 60;
+        let spins = 0;
+        while (performance.now() < until) {
+          spins += 1;
+        }
+        globalThis.newestSpins = spins;
+      }
+      return query.call(this, selectors);
+    };
+    window.requestAnimationFrame = (run) =>
+      setTimeout(() => run(performance.now()), 250);
+    if (!globalThis.newestListens) {
+      globalThis.newestListens = true;
+      window.app.onDocumentChanged((message) =>
+        globalThis.newestProbe?.(message),
+      );
+    }
+  });
+  // Select All from the menu of the main process, sent right after the second step.
+  const menuAfterStep = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const send = contents.send;
+      let left = 2;
+      contents.send = (channel, ...args) => {
+        send.call(contents, channel, ...args);
+        left -= channel === "document-changed" ? 1 : 0;
+        if (left === 0) {
+          delete contents.send;
+          send.call(contents, "menu-command", "select-all");
+        }
+      };
+    });
+  const tries = [];
+  try {
+    for (const [at, way] of ["menu", "key", "menu", "key"].entries()) {
+      if (way === "menu") {
+        await menuAfterStep();
+      }
+      const made = await page.evaluate(
+        async ({ way, mac, at }) => {
+          const canvas = document.querySelector("#canvas");
+          const shown = await window.app.document();
+          const layer = shown.layers[0].id;
+          const rect = (id, x) => ({
+            type: "add-object",
+            layer,
+            index: 0,
+            object: {
+              id,
+              kind: "rect",
+              name: id,
+              transform: [1, 0, 0, 1, 20 + 3 * x, 20],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              width: 2,
+              height: 2,
+              cornerRadius: 0,
+            },
+          });
+          // Each try makes one more than the one before, so that its count is its own.
+          const count = at + 2;
+          let seen = 0;
+          let held = null;
+          let probed;
+          const second = new Promise((resolve) => {
+            probed = resolve;
+          });
+          globalThis.newestProbe = () => {
+            seen += 1;
+            if (seen < 2) {
+              return;
+            }
+            globalThis.newestProbe = null;
+            probed();
+            // Shown at once, the canvas would have drawn the objects of the step by now.
+            held =
+              Number(canvas.dataset.objects) +
+                Number(canvas.dataset.skipped) !==
+              count;
+            if (way === "key") {
+              canvas.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "a",
+                  code: "KeyA",
+                  ctrlKey: !mac,
+                  metaKey: mac,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            }
+          };
+          // Both steps at once, as two of a run come: the second right after the first.
+          const refused = await Promise.all([
+            window.app.edit("Newest, before", [
+              ...Object.keys(shown.objects).map((id) => ({
+                type: "remove-object",
+                id,
+              })),
+              rect(`newest-before-${at}`, 0),
+            ]),
+            window.app.edit("Newest, after", [
+              { type: "remove-object", id: `newest-before-${at}` },
+              ...Array.from({ length: count }, (_, k) =>
+                rect(`newest-after-${at}-${k}`, k + 1),
+              ),
+            ]),
+          ]);
+          // The answers to the steps may come before their documents.
+          await Promise.race([
+            second,
+            new Promise((resolve) => setTimeout(resolve, 5_000)),
+          ]);
+          return { held, seen, refused: refused.filter(Boolean) };
+        },
+        { way, mac, at },
+      );
+      expect(
+        made.refused.length === 0 && made.held !== null,
+        `The steps for Select All by ${way} went as ${JSON.stringify(made)}.`,
+      );
+      const wanted = Array.from(
+        { length: at + 2 },
+        (_, k) => `newest-after-${at}-${k}`,
+      )
+        .sort()
+        .join(" ");
+      const chosen = () =>
+        page.$eval("#canvas", (canvas) =>
+          canvas.dataset.selected.split(" ").sort().join(" "),
+        );
+      await page
+        .waitForFunction(
+          (wanted) =>
+            document
+              .querySelector("#canvas")
+              .dataset.selected.split(" ")
+              .sort()
+              .join(" ") === wanted,
+          wanted,
+          { timeout: 5_000 },
+        )
+        .catch(() => undefined);
+      const selected = await chosen();
+      expect(
+        selected === wanted,
+        `Select All by ${way} right after a step selected "${selected}", not its objects ${wanted}; the step ${made.held ? "waited for its frame" : "showed at once"}.`,
+      );
+      tries.push({ way, held: made.held });
+    }
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => {
+      delete BrowserWindow.getAllWindows()[0].webContents.send;
+    });
+    await page.evaluate(async () => {
+      Document.prototype.querySelector = globalThis.newestHooks.query;
+      window.requestAnimationFrame = globalThis.newestHooks.frame;
+      globalThis.newestProbe = null;
+      const shown = await window.app.document();
+      await window.app.edit(
+        "Clear the newest",
+        Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+      );
+    });
+  }
+  // A step that waited proves that the command showed it first.
+  const waited = tries.filter((each) => each.held);
+  expect(
+    waited.some((each) => each.way === "menu") &&
+      waited.some((each) => each.way === "key"),
+    `No step waited for its frame for Select All by both ways: ${JSON.stringify(tries)}; the slow shows of the step no longer make it wait.`,
+  );
+  console.log(
+    `Newest document: Select All right after a step chose its objects in ${tries.length} tries by the menu and by the key, the step waiting for its frame in ${waited.length}.`,
+  );
+}
+
 /** The alpha of a picture of PNG at points given as parts of its width and height, and its size in pixels. */
 function alphasAt(page, src, points) {
   return page.evaluate(
@@ -15408,15 +15614,15 @@ async function backgroundSteps(page, app) {
       "remove-background",
     ),
   );
-  await page.waitForFunction(
-    async (before) =>
-      (await window.app.document()).objects.sticker?.src !== before,
-    src,
-    { timeout: 5_000 },
-  );
-  const cleared = await page.evaluate(
-    async () => (await window.app.document()).objects.sticker?.src,
-  );
+  // The worker of the pictures clears it off the page; the test waits, as the page doesn't.
+  const cleared = (
+    await documentWhen(
+      page,
+      (shown) => shown.objects.sticker?.src !== src,
+      5_000,
+      "the background of the sticker to go",
+    )
+  ).objects.sticker?.src;
   // A corner, the ring, and the white inside the ring.
   const points = [
     [0.02, 0.03],
@@ -15523,13 +15729,13 @@ async function contourHolesSteps(page, app) {
     (await page.evaluate(() => window.app.document())).objects,
   );
   await page.click('#panel-inspector [data-act="contour:out"]');
-  await page.waitForFunction(
-    async (count) =>
-      Object.keys((await window.app.document()).objects).length > count,
-    before.length,
-    { timeout: 10_000 },
+  // The picture is traced off the page first; the test waits, as the page doesn't.
+  const shown = await documentWhen(
+    page,
+    (shown) => Object.keys(shown.objects).length > before.length,
+    10_000,
+    "the contour of the picture",
   );
-  const shown = await page.evaluate(() => window.app.document());
   const added = Object.keys(shown.objects).filter((id) => !before.includes(id));
   // The box stays ticked while the inspector draws anew, as the next contour reads it.
   const ticked = await page.evaluate(
@@ -20804,6 +21010,23 @@ async function chatPictureSteps(page, app) {
   }
 }
 
+/**
+ * The drawing once `check` holds for it, asked again and again from the test: a
+ * predicate of waitForFunction that returns a promise holds at once.
+ */
+async function documentWhen(page, check, ms, what) {
+  let shown = null;
+  await until(
+    async () => {
+      shown = await page.evaluate(() => window.app.document());
+      return check(shown);
+    },
+    ms,
+    what,
+  );
+  return shown;
+}
+
 /** Waits in the test, not in the page, until `check` holds, or fails after `ms`. */
 async function until(check, ms, what) {
   const end = Date.now() + ms;
@@ -21605,6 +21828,65 @@ async function upscaleSteps(page, app) {
         otherSize.width === 192 &&
         otherSize.height === 128,
       `upscale_picture without the model answered ${JSON.stringify(local)} and made ${otherSize.width} × ${otherSize.height}.`,
+    );
+    // Off the page: a photo of 900 × 600 made four times larger by Lanczos, engraved
+    // again, while the window keeps drawing. On the page it stood still for seconds.
+    const big = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 900;
+      canvas.height = 600;
+      const context = canvas.getContext("2d");
+      const shade = context.createLinearGradient(0, 0, 900, 600);
+      shade.addColorStop(0, "#202020");
+      shade.addColorStop(1, "#e0e0e0");
+      context.fillStyle = shade;
+      context.fillRect(0, 0, 900, 600);
+      return canvas.toDataURL("image/jpeg", 0.9);
+    });
+    await put([{ ...placed("coarse-big", "Gross", 70), src: big }], false);
+    await page.evaluate(() => {
+      // The longest that a timer of 5 ms waited: how long the window stood still.
+      globalThis.e2eStill = { worst: 0, last: performance.now() };
+      globalThis.e2eStillTimer = setInterval(() => {
+        const now = performance.now();
+        globalThis.e2eStill.worst = Math.max(
+          globalThis.e2eStill.worst,
+          now - globalThis.e2eStill.last,
+        );
+        globalThis.e2eStill.last = now;
+      }, 5);
+    });
+    const bigStarted = Date.now();
+    const bigMade = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "upscale_picture",
+          arguments: { id: "Gross", factor: 4 },
+        }),
+      ),
+    );
+    const bigTook = Date.now() - bigStarted;
+    const still = await page.evaluate(() => {
+      clearInterval(globalThis.e2eStillTimer);
+      return Math.round(globalThis.e2eStill.worst);
+    });
+    const bigSize = await rgbaAt(
+      page,
+      await page.evaluate(
+        async () => (await window.app.document()).objects["coarse-big"].src,
+      ),
+      [[0.5, 0.5]],
+    );
+    // A shared runner is slower, and its page waits for the main process at times.
+    expect(
+      bigMade.factor === 4 &&
+        bigSize.width === 3600 &&
+        bigSize.height === 2400 &&
+        still < 1_000,
+      `Four times larger, the photo is ${bigSize.width} × ${bigSize.height} (${JSON.stringify(bigMade)}), and the window stood still for ${still} ms.`,
+    );
+    console.log(
+      `A photo of 900 × 600 made four times larger in ${bigTook} ms; the window stood still ${still} ms at most.`,
     );
     // A photo sharp enough keeps its own pixels, its pixels per inch beside the button
     // that keeps it at 500: smaller then, by Lanczos alone.

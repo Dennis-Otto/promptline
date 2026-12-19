@@ -88,6 +88,8 @@ async function launch(theme, sync) {
       ...process.env,
       PROMPTLINE_USER_DATA: data,
       PROMPTLINE_DEMO_SYNC: sync,
+      // The time under each answer, which the pictures would otherwise measure anew.
+      PROMPTLINE_TASK_MS: "38000",
     },
   });
   const page = await app.firstWindow();
