@@ -846,6 +846,7 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -14534,6 +14535,28 @@ async function answerOf(
   return edit ? { label: edit.label, operations: edit.operations } : null;
 }
 
+// The pictures of the artboard for an export, drawn and encoded by a worker with
+// CanvasKit of its own, byte for byte as the page draws them, so that the window
+// stays to be used meanwhile; the page draws the others, and those where it failed.
+const drawOffPage = rasterer(
+  () => new Worker("raster.js") as unknown as RasterWorker,
+  (why) => console.warn("The worker that draws pictures failed:", why),
+);
+const exportPicture = async (
+  asked: Document,
+  dpi: number,
+  look: boolean | undefined,
+  view: Parameters<typeof drawOffPage>[2],
+) =>
+  (drawsOffPage(look, view) ? await drawOffPage(asked, dpi, view) : null) ??
+  rasterizeReady(
+    kit,
+    asked,
+    dpi,
+    look ? lookOf(documentMaterial(asked)) : null,
+    view,
+  );
+
 // The picture of the artboard that the export asks for, drawn by CanvasKit: its
 // pictures whole for an export, and at the size that it shows them, decoded off the
 // page first, for a preview of the chat. Its document comes as a patch on the last one
@@ -14546,13 +14569,7 @@ window.app.onPicture((carried) => {
     window.app.answerPicture(id, MISSED_BASE);
     return;
   }
-  void rasterizeReady(
-    kit,
-    asked,
-    dpi,
-    look ? lookOf(documentMaterial(asked)) : null,
-    view,
-  ).then(
+  void exportPicture(asked, dpi, look, view).then(
     (answer) => window.app.answerPicture(id, answer),
     (why: unknown) => {
       // A trap of CanvasKit here starts the canvas again too.

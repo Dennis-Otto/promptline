@@ -4986,6 +4986,12 @@ async function steps(page, app) {
     png.signature === "PNG" && png.width === 7264 && png.height === 3780,
     `The exported PNG is ${JSON.stringify(png)} rather than 7264 × 3780 pixels.`,
   );
+  // A worker with CanvasKit of its own drew it, byte for byte as the page would
+  // (test/rasterer.test.ts), while the window stayed to be used.
+  expect(
+    page.workers().some((worker) => worker.url().endsWith("/raster.js")),
+    `The PNG came from no worker: ${page.workers().map((worker) => worker.url())}.`,
+  );
   // Import brings the exported shapes back onto a layer of their own, named after the
   // file, as one step that undo takes back.
   await app.evaluate(({ dialog }, chosen) => {
