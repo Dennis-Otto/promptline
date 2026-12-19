@@ -253,7 +253,7 @@ pictures/9b02…7d4a.png
 | `keyMaxMs`: the slowest key typed in the chat | 100 ms | 17 ms | 35 ms |
 | `idleCores`: main process, page and GPU while nothing happens | 0.15 | 0.01 | 0.05 |
 
-The quiet run took the fixed piece of work in 190 ms, so its budgets counted once; the run under load, while other tests ran, took it in 549 ms, so its budgets of time counted 2.89 times, and it passed too. The two budgets of the canvas came with #CANVAS_PR, measured in a run whose fixed piece of work took 244 ms (164 ms and 34 ms), here as on the machine of the budgets; before it, selecting everything took 367 ms and the drag's frames 100 ms at M. Where an operation takes a frame or two, such as a key, the budget is more than three times, as frames come in steps of 17 ms.
+The quiet run took the fixed piece of work in 190 ms, so its budgets counted once; the run under load, while other tests ran, took it in 549 ms, so its budgets of time counted 2.89 times, and it passed too. The two budgets of the canvas came with #576, measured in a run whose fixed piece of work took 244 ms (164 ms and 34 ms), here as on the machine of the budgets; before it, selecting everything took 367 ms and the drag's frames 100 ms at M. Where an operation takes a frame or two, such as a key, the budget is more than three times, as frames come in steps of 17 ms.
 
 - **A slower machine** gets more time: the guard times a fixed piece of work first, and multiplies each budget of time by how much longer it takes than on the machine of the budgets, up to four times. The bytes of IPC and the idle CPU don't scale.
 - **The budgets follow the fixes:** once a fix of the list makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained.

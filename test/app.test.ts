@@ -44,6 +44,7 @@ import type { HeadMove } from "../src/main/x1/laser.ts";
 import type { LiveHost } from "../src/main/x1/live-ipc.ts";
 import type { Rgba } from "../src/shared/camera/lens.ts";
 import type { ChatEntry, ChatLog } from "../src/shared/chat-log.ts";
+import type { ChatMessage } from "../src/shared/chat-patch.ts";
 import { markGroups, marksEdit } from "../src/shared/document/align-marks.ts";
 import { depthEdit } from "../src/shared/document/depth.ts";
 import { packProject } from "../src/shared/document/file.ts";
@@ -3423,14 +3424,31 @@ describe("the chat of the app", () => {
     // A new project starts with an empty chat, which the windows are told of.
     await fake.handlers.get("project")?.(...([{}, "new"] as never[]));
     assert.deepEqual(log(), { session: null, entries: [] });
-    assert.ok(
-      fake.sent.some(
-        ([channel, sent]) =>
-          channel === "chat-replaced" &&
-          JSON.stringify(sent) ===
-            JSON.stringify({ session: null, entries: [] }),
-      ),
+    const replaced = () =>
+      fake.sent
+        .filter(([channel]) => channel === "chat-replaced")
+        .at(-1)?.[1] as ChatMessage | undefined;
+    assert.deepEqual(replaced()?.log, { session: null, entries: [] });
+    // A tab shown again sends only the entries that came since the window got its chat.
+    await chat?.(...([event, "Hello", [], []] as never[]));
+    const entries = log().entries;
+    assert.ok(entries.length > 0);
+    await fake.handlers.get("project")?.(...([{}, "new-tab"] as never[]));
+    await fake.handlers.get("project")?.(...([{}, "previous-tab"] as never[]));
+    await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
+    await fake.handlers.get("project")?.(...([{}, "previous-tab"] as never[]));
+    const again = replaced();
+    assert.equal(again?.on?.kept, entries.length);
+    assert.deepEqual(again?.log.entries, []);
+    // A window that asked for the chat whole, as its page loaded again, gets it whole.
+    const window = fake.windows[0];
+    fake.handlers.get("chat-log")?.(
+      ...([{ sender: window?.webContents }] as never[]),
     );
+    await fake.handlers.get("project")?.(...([{}, "next-tab"] as never[]));
+    await fake.handlers.get("project")?.(...([{}, "previous-tab"] as never[]));
+    assert.deepEqual(replaced()?.log.entries, entries);
+    assert.equal(replaced()?.on, undefined);
   });
 
   it("stops the turn that runs when the page asks, and nothing when none runs", async () => {
@@ -5492,7 +5510,11 @@ describe("the project of the app", () => {
     assert.throws(() => readFileSync(file), /ENOENT/);
     // Every two minutes the changes are kept, packed and written beside the window's work.
     ticks[0]?.();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // It is packed asynchronously, which takes its time on a busy computer; the
+    // copy shows whole, as it is renamed into place once written.
+    for (let at = 0; at < 1000 && !existsSync(file); at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     assert.ok(readFileSync(file).length > 0);
     // Closed without saving, as the user wants: no copy.
     fake.answer(1);
