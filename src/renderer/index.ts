@@ -67,6 +67,7 @@ import {
 import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import { ChatStream } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
 import {
@@ -3136,6 +3137,7 @@ function showTabs(list: TabList) {
     if (!list.tabs.some((tab) => tab.id === id)) {
       pictures.forget(id);
       documents.forget(id);
+      chats.forget(id);
     }
   }
   knownTabs = new Set(list.tabs.map((tab) => tab.id));
@@ -7661,7 +7663,10 @@ messages.addEventListener("click", (event) => {
     void send(lastMessage.prompt, lastMessage.items, lastMessage.choice);
   }
 });
-window.app.onChatReplaced(showChat);
+// The chat of each tab as it shows: whole, or the entries that came since the window
+// got it last, on the chat it kept of the tab.
+const chats = new ChatStream(() => window.app.chatLog(), showChat);
+window.app.onChatReplaced((message) => chats.take(message));
 void window.app.chatLog().then(showChat);
 (composer.querySelector(".stop") as HTMLElement).addEventListener(
   "click",
