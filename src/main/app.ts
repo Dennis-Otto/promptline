@@ -322,7 +322,9 @@ import {
   type ViewAsk,
 } from "./solidcraft/build.ts";
 import { solidcraftHandlers } from "./solidcraft/ipc.ts";
+import { chatProgress } from "./solidcraft/progress.ts";
 import { keptView } from "./solidcraft/views.ts";
+import { pageStills } from "./stills.ts";
 import {
   firstStyleStep,
   STYLE_PIXELS,
@@ -929,8 +931,16 @@ export function startApp(
   > &
     Partial<Pick<Printer, "blanks">>,
   // SolidCraft, which builds the design in 3D in its window; none in most tests.
-  solid?: SolidcraftHost,
+  solidcraft?: SolidcraftHost,
 ): void {
+  // Each build in SolidCraft shows in the chat of each window how far it has come.
+  const solid =
+    solidcraft &&
+    chatProgress(solidcraft, (event) => {
+      for (const window of electron.BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+    });
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
   // Each step puts the texts along a curve onto it, in the fonts that the app knows.
@@ -1902,6 +1912,8 @@ export function startApp(
         ),
       // The pictures that the tools show the agent, as files of the chat.
       keep: attached.keep,
+      // The 3D pictures of render_3d, which the window draws with shadows.
+      stills: pageStills(ipcMain, pageWindow),
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,
@@ -1994,6 +2006,9 @@ export function startApp(
                   file: designFile(opened.file),
                   library: materials.list(),
                 }),
+              // What SolidCraft does now, which the chat's calls don't wait behind.
+              busy: () => solid.busy(),
+              idle: () => solid.idle(),
               // A view of the model in the chat of each window and of the phone: kept
               // as a file, by its key, with a small preview, as a slideshow's pictures.
               view: async (document: Document, ask: ViewAsk, title: string) => {

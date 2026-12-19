@@ -26,6 +26,7 @@ import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { SeriesCalls } from "../main/o1/series-ipc.ts";
 import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
+import type { StillsRequest } from "../main/stills.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
@@ -542,6 +543,17 @@ export interface AppApi {
   ): void;
   /** Answers with the picture written again, or with why the page couldn't read the WebP. */
   answerWebp(id: number, answer: Uint8Array | string): void;
+  /** Calls the listener with each request of render_3d for pictures of the model. */
+  onModelStills(
+    listener: (asked: StillsRequest & { readonly id: number }) => void,
+  ): void;
+  /** Answers with the pictures as JPEGs and their sheet, or with why the page couldn't draw them. */
+  answerModelStills(
+    id: number,
+    answer: { pictures: Uint8Array[]; sheet: Uint8Array } | string,
+  ): void;
+  /** Says that the page drew one more of the pictures, so that the main process waits on. */
+  modelStillsProgress(id: number): void;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
     listener: (
@@ -731,6 +743,18 @@ export type ChatEvent =
       /** How many of its pictures are there already, while it runs. */
       readonly ready?: number;
       readonly why?: string;
+    }
+  /** A build in SolidCraft: how far it came, while it runs; nothing once it is done. */
+  | {
+      readonly type: "solidcraft-job";
+      readonly id: string;
+      readonly kind: "build" | "view";
+      readonly state: "running" | "done";
+      readonly started: number;
+      readonly done: number;
+      readonly total: number;
+      readonly part: string | null;
+      readonly stage: "check" | "joints" | "picture" | null;
     };
 
 /** A picture of a slideshow: its file, and its data, or its preview where the chat kept only that. */
@@ -1005,6 +1029,8 @@ export function chatEventHtml(
       return downloadHtml(event, text);
     case "picture-job":
       return pictureJobHtml(event, text);
+    case "solidcraft-job":
+      return solidcraftJobHtml(event, text);
     default:
       return null;
   }
@@ -1235,6 +1261,29 @@ function pictureJobHtml(
     ? ` ${text("chat.pictureRefused")}`
     : "";
   return `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why }) + refused)}</li>`;
+}
+
+/**
+ * A build in SolidCraft in the chat, as a job of pictures shows: a ring that turns with
+ * the time that it runs, and how many parts SolidCraft built of how many and which last,
+ * or what it does after them; nothing once it is done. Each event of a build takes the
+ * place of the one before, by data-job.
+ */
+function solidcraftJobHtml(
+  job: Extract<ChatEvent, { type: "solidcraft-job" }>,
+  text: Text,
+): string | null {
+  if (job.state !== "running") {
+    return null;
+  }
+  const said =
+    job.stage !== null
+      ? text(`chat.solidcraft.${job.stage}`, { total: job.total })
+      : job.total > 0
+        ? text("chat.solidcraft.parts", { done: job.done, total: job.total }) +
+          (job.part === null ? "" : ` · ${job.part}`)
+        : text(`chat.solidcraft.${job.kind}`);
+  return `<li class="tool picture-job solidcraft-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span></li>`;
 }
 
 /**

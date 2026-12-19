@@ -7706,8 +7706,9 @@ function showEntry(entry: ChatEntry | ChatEvent) {
       ?.setAttribute("data-ok", String(entry.ok));
     return;
   }
-  // Each event of a job of pictures takes the place of the one before.
-  if (entry.type === "picture-job") {
+  // Each event of a job of pictures, or of a build in SolidCraft, takes the place of
+  // the one before.
+  if (entry.type === "picture-job" || entry.type === "solidcraft-job") {
     messages.querySelector(`[data-job="${CSS.escape(entry.id)}"]`)?.remove();
   }
   // The new pictures of a job whose slideshow shows already join it, which grows as
@@ -14478,6 +14479,38 @@ window.app.onWebp(({ id, bytes, type }) => {
   void webpAs(bytes, type, picturePage).then((answer) =>
     window.app.answerWebp(id, answer),
   );
+});
+
+// The 3D pictures of render_3d, drawn with three.js as the 3D view draws the model, lit
+// with shadows; the code of the view comes as its chunk the first time.
+window.app.onModelStills(({ id, model, plans, width, height }) => {
+  void import("./model3d/index.ts")
+    .then((viewer) =>
+      viewer.renderStills(model, plans, {
+        text,
+        width,
+        height,
+        most: WINDOW_PIXELS,
+        // Each picture on a face from the window's own drawing, as the 3D view takes it.
+        pictureSource: (layer) => {
+          const picture = current?.objects[layer.id];
+          return picture?.kind === "image" ? picture.src : null;
+        },
+        progress: () => window.app.modelStillsProgress(id),
+      }),
+    )
+    .then(
+      (drawn) =>
+        window.app.answerModelStills(id, {
+          pictures: [...drawn.pictures],
+          sheet: drawn.sheet,
+        }),
+      (error: unknown) =>
+        window.app.answerModelStills(
+          id,
+          `the window couldn't draw the model: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
 });
 
 // The text tool: a click writes a text there, which the inspector then changes; its
