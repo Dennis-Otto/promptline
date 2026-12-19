@@ -864,6 +864,18 @@ const EN = {
     "{count} hole(s) are smaller than the part through them, which reaches {size} mm into the material: it doesn't go in or splits the part.",
   "check.pin-loose":
     "{count} hole(s) are only {size} % filled by the part through them: it turns loose or doesn't grip.",
+  "check.mark-covered":
+    "{count} mark(s) are {size} % covered by another part once the piece is assembled: move the mark to a free place of its face, or the part.",
+  "check.mark-facing-in":
+    "{count} mark(s) lie on the side of their part that faces into the assembled piece, while its other side shows: turn the part over, or put the marks on its back.",
+  "check.mark-upside-down":
+    "{count} text(s) or picture(s) stand on their heads on a wall of the assembled piece: turn them half round.",
+  "check.mark-sideways":
+    "{count} text(s) or picture(s) lie on their sides on a wall of the assembled piece: turn them upright.",
+  "check.mark-unreadable":
+    "{count} text(s) or picture(s) on a lying face of the assembled piece read from a side where the parts round them hide them: turn them to read from where they show.",
+  "check.mark-across":
+    "{count} text(s) or picture(s) on a lying face of the assembled piece read across the others: turn them to read as those do.",
   "check.reserved":
     "{count} object(s) lie on an area kept free, or nearer to it than {size} mm.",
   "check.overlap": "{count} part(s) lie on each other.",
@@ -4518,6 +4530,18 @@ const DE: Record<MessageKey, string> = {
     "{count} Bohrung(en) sind kleiner als das Teil darin, das {size} mm ins Material ragt: Es geht nicht hinein oder sprengt das Teil.",
   "check.pin-loose":
     "{count} Bohrung(en) füllt das Teil darin nur zu {size} %: Es dreht sich lose oder greift nicht.",
+  "check.mark-covered":
+    "{count} Markierung(en) sind im zusammengebauten Stück zu {size} % von einem anderen Teil verdeckt: Verschieb die Markierung an eine freie Stelle ihrer Fläche oder das Teil.",
+  "check.mark-facing-in":
+    "{count} Markierung(en) liegen auf der Seite ihres Teils, die ins zusammengebaute Stück zeigt, während man seine andere Seite sieht: Dreh das Teil um oder setz die Markierungen auf seine Rückseite.",
+  "check.mark-upside-down":
+    "{count} Text(e) oder Bild(er) stehen an einer Wand des zusammengebauten Stücks auf dem Kopf: Dreh sie um 180°.",
+  "check.mark-sideways":
+    "{count} Text(e) oder Bild(er) liegen an einer Wand des zusammengebauten Stücks auf der Seite: Richte sie auf.",
+  "check.mark-unreadable":
+    "{count} Text(e) oder Bild(er) auf einer liegenden Fläche des zusammengebauten Stücks liest man von einer Seite, die die Teile ringsum verdecken: Dreh sie so, dass man sie von dort liest, wo man sie sieht.",
+  "check.mark-across":
+    "{count} Text(e) oder Bild(er) auf einer liegenden Fläche des zusammengebauten Stücks liest man quer zu den übrigen: Dreh sie so, dass man sie wie die anderen liest.",
   "check.reserved":
     "{count} Objekt(e) liegen auf einer freigehaltenen Fläche oder näher als {size} mm daran.",
   "check.overlap": "{count} Teil(e) liegen übereinander.",
