@@ -6087,6 +6087,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await fillRuleSteps(page);
   await cleanUpSteps(page, app);
   await roundTraceSteps(page, app);
+  await newestDocumentSteps(page, app);
   await backgroundSteps(page, app);
   await pictureOnPartSteps(page, app);
   await largePictureSteps(page);
@@ -15294,6 +15295,193 @@ async function roundTraceSteps(page, app) {
       })),
     ]);
   });
+}
+
+/**
+ * A command right after a step acts on the drawing of that step, also where the window
+ * shows the step only with its next frame: as it does for a step that comes right after
+ * one that took long to show, in a window behind others that draws no frames for a
+ * while (the installer of 1.34.5 on macOS). Select All from the menu, sent as the step
+ * comes, and ⌘A / Ctrl+A, pressed as it comes, each select the objects of that step,
+ * not those of the step before it.
+ */
+async function newestDocumentSteps(page, app) {
+  const mac =
+    (await page.evaluate(() => document.body.dataset.platform)) === "darwin";
+  // Each show of the drawing takes 60 ms, as one of a large drawing does, and the frames
+  // come late: a step that comes right after another waits for its frame.
+  await page.evaluate(() => {
+    const query = Document.prototype.querySelector;
+    const frame = window.requestAnimationFrame;
+    globalThis.newestHooks = { query, frame };
+    Document.prototype.querySelector = function (selectors) {
+      if (selectors === "#panel-history") {
+        const until = performance.now() + 60;
+        let spins = 0;
+        while (performance.now() < until) {
+          spins += 1;
+        }
+        globalThis.newestSpins = spins;
+      }
+      return query.call(this, selectors);
+    };
+    window.requestAnimationFrame = (run) =>
+      setTimeout(() => run(performance.now()), 250);
+    if (!globalThis.newestListens) {
+      globalThis.newestListens = true;
+      window.app.onDocumentChanged((message) =>
+        globalThis.newestProbe?.(message),
+      );
+    }
+  });
+  // Select All from the menu of the main process, sent right after the second step.
+  const menuAfterStep = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const send = contents.send;
+      let left = 2;
+      contents.send = (channel, ...args) => {
+        send.call(contents, channel, ...args);
+        left -= channel === "document-changed" ? 1 : 0;
+        if (left === 0) {
+          delete contents.send;
+          send.call(contents, "menu-command", "select-all");
+        }
+      };
+    });
+  const tries = [];
+  try {
+    for (const [at, way] of ["menu", "key", "menu", "key"].entries()) {
+      if (way === "menu") {
+        await menuAfterStep();
+      }
+      const made = await page.evaluate(
+        async ({ way, mac, at }) => {
+          const canvas = document.querySelector("#canvas");
+          const shown = await window.app.document();
+          const layer = shown.layers[0].id;
+          const rect = (id, x) => ({
+            type: "add-object",
+            layer,
+            index: 0,
+            object: {
+              id,
+              kind: "rect",
+              name: id,
+              transform: [1, 0, 0, 1, 20 + 3 * x, 20],
+              style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+              process: null,
+              width: 2,
+              height: 2,
+              cornerRadius: 0,
+            },
+          });
+          // Each try makes one more than the one before, so that its count is its own.
+          const count = at + 2;
+          let seen = 0;
+          let held = null;
+          globalThis.newestProbe = () => {
+            seen += 1;
+            if (seen < 2) {
+              return;
+            }
+            globalThis.newestProbe = null;
+            // Shown at once, the canvas would have drawn the objects of the step by now.
+            held =
+              Number(canvas.dataset.objects) +
+                Number(canvas.dataset.skipped) !==
+              count;
+            if (way === "key") {
+              canvas.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "a",
+                  code: "KeyA",
+                  ctrlKey: !mac,
+                  metaKey: mac,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            }
+          };
+          // Both steps at once, as two of a run come: the second right after the first.
+          const refused = await Promise.all([
+            window.app.edit("Newest, before", [
+              ...Object.keys(shown.objects).map((id) => ({
+                type: "remove-object",
+                id,
+              })),
+              rect(`newest-before-${at}`, 0),
+            ]),
+            window.app.edit("Newest, after", [
+              { type: "remove-object", id: `newest-before-${at}` },
+              ...Array.from({ length: count }, (_, k) =>
+                rect(`newest-after-${at}-${k}`, k + 1),
+              ),
+            ]),
+          ]);
+          return { held, refused: refused.filter(Boolean) };
+        },
+        { way, mac, at },
+      );
+      expect(
+        made.refused.length === 0 && made.held !== null,
+        `The steps for Select All by ${way} went as ${JSON.stringify(made)}.`,
+      );
+      const wanted = Array.from(
+        { length: at + 2 },
+        (_, k) => `newest-after-${at}-${k}`,
+      )
+        .sort()
+        .join(" ");
+      const chosen = () =>
+        page.$eval("#canvas", (canvas) =>
+          canvas.dataset.selected.split(" ").sort().join(" "),
+        );
+      await page
+        .waitForFunction(
+          (wanted) =>
+            document
+              .querySelector("#canvas")
+              .dataset.selected.split(" ")
+              .sort()
+              .join(" ") === wanted,
+          wanted,
+          { timeout: 5_000 },
+        )
+        .catch(() => undefined);
+      const selected = await chosen();
+      expect(
+        selected === wanted,
+        `Select All by ${way} right after a step selected "${selected}", not its objects ${wanted}; the step ${made.held ? "waited for its frame" : "showed at once"}.`,
+      );
+      tries.push({ way, held: made.held });
+    }
+  } finally {
+    await app.evaluate(({ BrowserWindow }) => {
+      delete BrowserWindow.getAllWindows()[0].webContents.send;
+    });
+    await page.evaluate(async () => {
+      Document.prototype.querySelector = globalThis.newestHooks.query;
+      window.requestAnimationFrame = globalThis.newestHooks.frame;
+      globalThis.newestProbe = null;
+      const shown = await window.app.document();
+      await window.app.edit(
+        "Clear the newest",
+        Object.keys(shown.objects).map((id) => ({ type: "remove-object", id })),
+      );
+    });
+  }
+  // A step that waited proves that the command showed it first.
+  const waited = tries.filter((each) => each.held);
+  expect(
+    waited.some((each) => each.way === "menu") &&
+      waited.some((each) => each.way === "key"),
+    `No step waited for its frame for Select All by both ways: ${JSON.stringify(tries)}; the slow shows of the step no longer make it wait.`,
+  );
+  console.log(
+    `Newest document: Select All right after a step chose its objects in ${tries.length} tries by the menu and by the key, the step waiting for its frame in ${waited.length}.`,
+  );
 }
 
 /** The alpha of a picture of PNG at points given as parts of its width and height, and its size in pixels. */
