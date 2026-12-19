@@ -22,6 +22,7 @@ import {
   zoneArea,
   zoneCells,
   zoneProblem,
+  zoneTest,
 } from "../src/shared/document/bed.ts";
 import { boxOf, checkDocument, offZone } from "../src/shared/document/check.ts";
 import {
@@ -386,6 +387,87 @@ describe("the bed of the laser", () => {
       9600,
     );
     assert.equal(zoneArea([]), 0);
+  });
+
+  it("tells what lies in a zone as inZone does, by bands, for many points", () => {
+    // A wheel of many short edges with a square hole, a star that crosses itself, a
+    // loop with level edges and points on its edges and corners.
+    const wheel: Point[] = Array.from({ length: 2000 }, (_, at) => {
+      const angle = (at / 2000) * 2 * Math.PI;
+      const radius = 40 + 3 * Math.sin(at / 7);
+      return [50 + radius * Math.cos(angle), 50 + radius * Math.sin(angle)];
+    });
+    const star: Point[] = Array.from({ length: 5 }, (_, at) => {
+      const angle = (at * 4 * Math.PI) / 5;
+      return [50 + 30 * Math.cos(angle), 50 + 30 * Math.sin(angle)];
+    });
+    const zones: Point[][][] = [
+      [wheel, square(40, 40, 20)],
+      [star],
+      RING,
+      [
+        [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+          [20, 10],
+          [20, 20],
+          [0, 20],
+        ],
+      ],
+      [square(0, 0, 100), square(10, 10, 10), square(80, 80, 10)],
+    ];
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (const zone of zones) {
+      const test = zoneTest(zone);
+      const corners = zone.flat();
+      const points: Point[] = [
+        ...corners,
+        ...corners.map(([x, y]): Point => [x + 1e-9, y - 1e-9]),
+        ...Array.from(
+          { length: 4000 },
+          (): Point => [-10 + 120 * random(), -10 + 120 * random()],
+        ),
+      ];
+      for (const point of points) {
+        assert.equal(test(point), inZone(zone, point), `${point}`);
+      }
+    }
+  });
+
+  it("tells that nothing lies in a zone without an edge, and asks inZone of one that isn't finite", () => {
+    for (const zone of [
+      [],
+      [[]],
+      [[[5, 5]]],
+      [
+        [
+          [0, 5],
+          [10, 5],
+        ],
+      ],
+    ] as Point[][][]) {
+      assert.equal(zoneTest(zone)([5, 5]), false);
+    }
+    const broken: Point[][] = [
+      [
+        [0, 0],
+        [10, Number.NaN],
+        [10, 10],
+        [0, 10],
+      ],
+    ];
+    for (const point of [
+      [5, 5],
+      [5, 9],
+      [-1, 5],
+    ] as Point[]) {
+      assert.equal(zoneTest(broken)(point), inZone(broken, point));
+    }
   });
 
   it("removes the photo or the scan with all that was found on it, the heights kept", () => {

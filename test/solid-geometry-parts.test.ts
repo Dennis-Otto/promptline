@@ -383,6 +383,40 @@ describe("the SVG of a part", () => {
     );
   });
 
+  it("draws a run of many short lines as fewer, within a hundredth of a mm, unless that changes its area", () => {
+    /** A circle flattened into 720 lines, as a curve that a design keeps as many points. */
+    const flat = (x: number, y: number, radius: number) =>
+      `M ${Array.from({ length: 720 }, (_, at) =>
+        [
+          x + radius * Math.cos((Math.PI * at) / 360),
+          y + radius * Math.sin((Math.PI * at) / 360),
+        ]
+          .map((value) => value.toFixed(4))
+          .join(" "),
+      ).join(" L ")} Z`;
+    const lines = (svg: string) => svg.split(" L ").length - 1;
+    const parts = solidParts(
+      design([
+        [
+          layer("cut", "cut"),
+          [
+            path("disc", flat(50, 50, 20)),
+            // A ring whose square hole leaves little material: its fewer lines would
+            // change its area by more than SolidCraft's check allows of a little.
+            path("ring", flat(150, 50, 20)),
+            rect("hole", 136, 36, 28, 28),
+          ],
+        ],
+      ]),
+    );
+    const disc = parts.find((each) => each.id === "disc") as SolidPart;
+    const ring = parts.find((each) => each.id === "ring") as SolidPart;
+    assert.ok(lines(partSvg(disc)) < 150, String(lines(partSvg(disc))));
+    assert.equal(lines(partSvg(ring)), 719);
+    // The part itself, its area and its outline, stays as the laser cuts it.
+    assert.equal(disc.outline.length, 720);
+  });
+
   it("leaves its holes open by the rule of even and odd", () => {
     const svg = partSvg(byId.plate as SolidPart);
     assert.match(svg, /translate\(-120 0\)/);
