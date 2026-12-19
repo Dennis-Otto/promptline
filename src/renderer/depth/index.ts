@@ -6,14 +6,13 @@
  */
 import * as ort from "onnxruntime-web/wasm";
 import { answerDepth, type DepthMessage } from "../depth.ts";
-import { answerUpscale, type UpscaleMessage } from "../upscale-runner.ts";
 
 const scope = globalThis as unknown as {
   readonly origin: string;
   readonly location: { readonly href: string };
   onmessage:
     | ((event: {
-        readonly data: DepthMessage | UpscaleMessage;
+        readonly data: DepthMessage;
         readonly origin: string;
       }) => void)
     | null;
@@ -41,31 +40,6 @@ scope.onmessage = (event) => {
       executionProviders: ["wasm"],
       graphOptimizationLevel: "all",
     });
-    return;
-  }
-  // A tile of a picture made sharp, by Real-ESRGAN in an instance of its own.
-  if (message.type === "upscale") {
-    void answerUpscale(message, async (tensor, width, height) => {
-      if (!session) {
-        throw new Error("The worker has no model that makes pictures sharp.");
-      }
-      const loaded = await session;
-      const ran = await loaded.run({
-        [loaded.inputNames[0] as string]: new ort.Tensor("float32", tensor, [
-          1,
-          3,
-          height,
-          width,
-        ]),
-      });
-      return (ran[loaded.outputNames[0] as string] as ort.Tensor)
-        .data as Float32Array;
-    }).then((reply) =>
-      scope.postMessage(
-        reply,
-        "values" in reply ? [reply.values.buffer as ArrayBuffer] : [],
-      ),
-    );
     return;
   }
   void answerDepth(message, async (tensor, width, height) => {

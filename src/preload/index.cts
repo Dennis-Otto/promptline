@@ -86,6 +86,11 @@ contextBridge.exposeInMainWorld("app", {
     onTurnsChanged: (listener: (turns: unknown) => void): void => {
         ipcRenderer.on("turns-changed", (_event, turns) => listener(turns));
     },
+    // The limits of the user's plans as the agents told them last, and as they tell them anew.
+    agentLimits: (): Promise<unknown> => ipcRenderer.invoke("agent-limits"),
+    onAgentLimits: (listener: (limits: unknown) => void): void => {
+        ipcRenderer.on("agent-limits", (_event, limits) => listener(limits));
+    },
     // Ends the turn of the agent that runs.
     stopChat: (): Promise<void> => ipcRenderer.invoke("chat-stop"),
     // Starts the agent for the message that the user starts to write, with files or not.
@@ -103,8 +108,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("chat-steer", id, prompt, references, choice, files),
     // The chat of the project, which its file keeps, and the chat of one opened or new.
     chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
-    onChatReplaced: (listener: (log: unknown) => void): void => {
-        ipcRenderer.on("chat-replaced", (_event, log) => listener(log));
+    onChatReplaced: (listener: (message: unknown) => void): void => {
+        ipcRenderer.on("chat-replaced", (_event, message) => listener(message));
     },
     // A step by hand, which the main process checks and commits to the history.
     edit: (

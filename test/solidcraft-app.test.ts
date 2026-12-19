@@ -248,14 +248,33 @@ const BUILT: BuildResult = {
   joints: [],
 };
 
+/** What the app asked SolidCraft, without the functions that tell the chat how far a build came. */
+function withoutProgress(asked: unknown): unknown {
+  if (typeof asked !== "object" || asked === null || !("progress" in asked)) {
+    return asked;
+  }
+  const { progress, stage, ...rest } = asked as {
+    progress: unknown;
+    stage: unknown;
+  };
+  assert.equal(typeof progress, "function");
+  assert.equal(typeof stage, "function");
+  return rest;
+}
+
 /** SolidCraft as the app takes it, which answers as it is told and notes what it was asked. */
 function fakeHost(view: CapturedView) {
   const asked: unknown[][] = [];
   const read: ReadBack = { parts: [], added: [], thickness: 3 };
   const host: SolidcraftHost = {
     status: async () => ({ installed: true, running: true }),
+    busy: () => null,
+    idle: async () => {},
     build: async (document, project) => {
       asked.push(["build", document, project]);
+      // SolidCraft builds a part, then checks the model.
+      project.progress?.(1, 3, "Lid");
+      project.stage?.("check");
       return BUILT;
     },
     view: async (document, project, ask) => {
@@ -351,15 +370,58 @@ describe("SolidCraft in the app", () => {
       // the library of materials.
       const design = path.join(saving.folder, "Box.sc");
       const [build, readBack, view] = asked;
-      assert.deepEqual(build?.slice(1), [
+      assert.deepEqual(build?.slice(1).map(withoutProgress), [
         document,
         { name: "Box", file: design, library },
       ]);
+      // How far the build came, in the chat of each window, the row gone once it is done.
+      const rows = fake.sent
+        .filter(
+          ([channel, event]) =>
+            channel === "chat-event" &&
+            (event as { type: string }).type === "solidcraft-job",
+        )
+        .map(([, event]) => {
+          const { started, ...row } = event as { started: number };
+          assert.equal(typeof started, "number");
+          return row;
+        });
+      const row = {
+        type: "solidcraft-job",
+        id: "solidcraft-1",
+        kind: "build",
+        state: "running",
+        done: 0,
+        total: 0,
+        part: null,
+        stage: null,
+      };
+      assert.deepEqual(rows.slice(0, 4), [
+        row,
+        { ...row, done: 1, total: 3, part: "Lid" },
+        { ...row, done: 1, total: 3, part: "Lid", stage: "check" },
+        {
+          ...row,
+          done: 1,
+          total: 3,
+          part: "Lid",
+          stage: "check",
+          state: "done",
+        },
+      ]);
+      // The view's own row, as it may build.
+      assert.deepEqual(rows.slice(4), [
+        { ...row, id: "solidcraft-2", kind: "view" },
+        { ...row, id: "solidcraft-2", kind: "view", state: "done" },
+      ]);
+      // What SolidCraft does now, which the chat's calls don't wait behind.
+      assert.equal(solid.busy?.(), null);
+      await solid.idle?.();
       assert.deepEqual(readBack?.slice(1), [
         document,
         { file: design, library },
       ]);
-      assert.deepEqual(view?.slice(1), [
+      assert.deepEqual(view?.slice(1).map(withoutProgress), [
         document,
         { name: "Box", file: design, library },
         ASK,
@@ -475,7 +537,7 @@ describe("SolidCraft in the app", () => {
         textOf("en")("solidcraft.problem.body-missing", { part: "Lid" }),
       ],
     });
-    assert.deepEqual(asked[0]?.[2], {
+    assert.deepEqual(withoutProgress(asked[0]?.[2]), {
       name: "Box",
       file: path.join(saving.folder, "Box.sc"),
       library,
