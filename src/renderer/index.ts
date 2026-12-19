@@ -582,7 +582,7 @@ import {
   tabMenu,
   tabsHtml,
 } from "./doc-tabs.ts";
-import { DocumentStream, framePace } from "./document-stream.ts";
+import { DocumentStream, framePace, typesInField } from "./document-stream.ts";
 import { failureMessage, showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
@@ -3736,6 +3736,19 @@ const documents = new DocumentStream(
   framePace(),
 );
 window.app.onDocumentChanged((message) => documents.take(message));
+// A shortcut, a click or a drag acts on the newest document, not on one that waits for
+// its frame; a key that only types into a field leaves it to its frame.
+for (const type of ["keydown", "pointerdown", "pointerup"]) {
+  addEventListener(
+    type,
+    (event) => {
+      if (!typesInField(event as KeyboardEvent, typesText(event.target))) {
+        documents.flush();
+      }
+    },
+    { capture: true },
+  );
+}
 
 // The feature tree, while its panel shows: a click on an object selects it.
 const featureList = document.querySelector("#features") as HTMLUListElement;
@@ -4023,6 +4036,8 @@ function zoomToSelection() {
 // the selection, a zoom and the switches of the status bar, so that the user watches
 // it happen, and answers how the view stands then.
 window.app.onAgentView((asked) => {
+  // As the user's clicks, on the newest step, also one that came a moment ago.
+  documents.flush();
   if (!current) {
     window.app.answerAgentView(asked.id, "the window shows no drawing yet");
     return;
@@ -9014,6 +9029,8 @@ let copied: Copied[] = [];
 /** The SVG that Promptline last put onto the clipboard, to know its own copy again. */
 let lastCopied: string | null = null;
 async function run(command: MenuCommand) {
+  // A command acts on the newest document, also right after a step of the agent.
+  documents.flush();
   if (!current) {
     return;
   }
