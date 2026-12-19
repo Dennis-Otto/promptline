@@ -2992,6 +2992,8 @@ function fitsState(
   const job = fitting as NonNullable<typeof fitting>;
   return { count: job.count, done: job.done, capped: job.capped };
 }
+/** How long the steps rest before the count of how many more fit begins, in ms. */
+const FITS_LATER = 250;
 function startFitting(start: Document, part: string[], key: string) {
   const job: NonNullable<typeof fitting> = {
     document: start,
@@ -3009,28 +3011,36 @@ function startFitting(start: Document, part: string[], key: string) {
       row.outerHTML = fitsHtml(job, locale);
     }
   };
-  void countFits(
-    { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
-    (count) => {
-      if (fitting === job) {
-        job.count = count;
-        shown();
-      }
-    },
-  ).then((made) => {
+  // The count begins once the steps rest a moment: the worker takes a copy of the
+  // whole drawing, a tenth of a second at 10,000 objects, which each step of a drag,
+  // a nudge or an agent would pay otherwise.
+  setTimeout(() => {
     if (fitting !== job) {
       return;
     }
-    if (!made) {
-      fitOnPage(job);
-      return;
-    }
-    job.count = made.count;
-    job.capped = made.capped;
-    job.matrices = made.matrices;
-    job.done = true;
-    shown();
-  });
+    void countFits(
+      { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
+      (count) => {
+        if (fitting === job) {
+          job.count = count;
+          shown();
+        }
+      },
+    ).then((made) => {
+      if (fitting !== job) {
+        return;
+      }
+      if (!made) {
+        fitOnPage(job);
+        return;
+      }
+      job.count = made.count;
+      job.capped = made.capped;
+      job.matrices = made.matrices;
+      job.done = true;
+      shown();
+    });
+  }, FITS_LATER);
 }
 /** The count on the page, a few copies a frame, where no worker counts. */
 function fitOnPage(job: NonNullable<typeof fitting>) {
