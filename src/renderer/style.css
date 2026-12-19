@@ -579,6 +579,23 @@ body.sidebar-hidden #sidebar {
   margin-top: 6px;
 }
 
+/* What is left of the limits of the plan, a quiet line under the models; short in the
+   colour of a warning. */
+.chat-limits {
+  margin: 4px 2px 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-limits[hidden] {
+  display: none;
+}
+
+.chat-limits.short {
+  color: #ff9f0a;
+}
+
 .chat-models select {
   flex: 1 1 auto;
   field-sizing: content;
@@ -3574,6 +3591,16 @@ body.resizing-sidebar {
 }
 
 /* After a turn that changed the drawing: its steps, kept or taken back at once. */
+/* What a task cost, a quiet line under its last answer. */
+.cost-row {
+  margin: -2px 0 2px;
+  padding: 0 4px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
 .turn-row {
   display: flex;
   flex-wrap: wrap;

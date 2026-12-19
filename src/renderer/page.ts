@@ -29,6 +29,7 @@ import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
 import type { LiveRequest } from "../main/x1/live-ipc.ts";
+import type { KnownLimits, TaskCost } from "../shared/agent-usage.ts";
 import type { AskedAlert } from "../shared/alert.ts";
 import type {
   GuideEditRefusal,
@@ -88,6 +89,7 @@ import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { SolidModel } from "../shared/solid/model.ts";
+import { costRowHtml } from "../shared/usage-text.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -243,6 +245,10 @@ export interface AppApi {
   onTurnsChanged(
     listener: (turns: Readonly<Record<string, TurnState>>) => void,
   ): void;
+  /** The limits of the user's plans as the agents told them last, Codex's read anew from its files. */
+  agentLimits(): Promise<KnownLimits>;
+  /** Calls the listener with the limits of the plans as an agent tells them anew. */
+  onAgentLimits(listener: (limits: KnownLimits) => void): void;
   /** Ends the turn of the agent that runs. */
   stopChat(): Promise<void>;
   warmChat(files: boolean): void;
@@ -633,6 +639,8 @@ export type FileCommand =
 export type ChatEvent =
   /** The steps that an answer made, by its id, which the chat takes back as one. */
   | { readonly type: "changes"; readonly turn: string; readonly count: number }
+  /** What a task cost, under its last answer: how long it took, its tokens and the share of the limits. */
+  | ({ readonly type: "cost" } & TaskCost)
   | { readonly type: "session"; readonly id: string }
   /** A whole message of the agent, and the answers that it offers to send next. */
   | {
@@ -969,6 +977,8 @@ export function chatEventHtml(
       return `<li class="message failure">${escapeHtml(event.message)}</li>`;
     case "steered":
       return userMessageHtml(event.prompt, event.chips, text, true);
+    case "cost":
+      return costRowHtml(event, text);
     case "changes":
       // The steps of the answer, which the chat takes back as one while the history
       // has them: what it offers follows the history (turnStateHtml).
