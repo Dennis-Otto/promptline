@@ -20,6 +20,7 @@ import { textOf } from "../src/shared/i18n.ts";
 import type { BuildProblem } from "../src/shared/solid/check.ts";
 import {
   type Answer,
+  type Asked,
   assembledBox,
   BOX_PARTS,
   boxDocument,
@@ -178,6 +179,8 @@ describe("a build in SolidCraft", () => {
         }
         return null;
       },
+      // The face of Front's body that its pictures lie on.
+      "model.select": () => ({ count: 1, matches: [{ index: 7 }] }),
       "inspect.measure": () => ({
         bodies: [
           {
@@ -261,10 +264,44 @@ describe("a build in SolidCraft", () => {
     ]);
     assert.deepEqual(fake.asked[1]?.args, { document_id: "d1" });
     assert.deepEqual(fake.asked[3]?.args, { name, new_tab: true });
-    // The picture's middle moved where the plate has it, saved and read again.
+    // Front's body first, then its pictures on the face that SolidCraft gave for its
+    // laser side, by its index: a pick by its point alone is refused where the face of
+    // another part lies on the same place.
     const batches = fake.asked.filter((each) => each.tool === "batch");
-    assert.equal(batches.length, 4);
-    assert.deepEqual(batches[3]?.args, {
+    assert.equal(batches.length, 5);
+    assert.ok(
+      ((batches[2] as Asked).args.commands as { command: string }[]).every(
+        (step) => step.command !== "canvas.decal",
+      ),
+    );
+    assert.deepEqual(
+      fake.asked
+        .filter((each) => each.tool === "model.select")
+        .map((each) => each.args),
+      [
+        {
+          kind: "face",
+          body: "Front",
+          type: "plane",
+          normal: [0, 0, 1],
+          mode: "one",
+        },
+      ],
+    );
+    const pictures = batches[3]?.args.commands as {
+      command: string;
+      params: { face?: unknown; component?: string };
+    }[];
+    assert.deepEqual(pictures[0]?.params, { component: "Front" });
+    assert.deepEqual(pictures.at(-1)?.params, { component: "root" });
+    assert.deepEqual(
+      pictures.flatMap((step) =>
+        step.command === "canvas.decal" ? [step.params.face] : [],
+      ),
+      [1, 2, 3].map(() => ({ face: [60, -120, 3], body: "Front", index: 7 })),
+    );
+    // The picture's middle moved where the plate has it, saved and read again.
+    assert.deepEqual(batches[4]?.args, {
       commands: [
         {
           command: "canvas.edit",
@@ -550,6 +587,161 @@ describe("a build in SolidCraft", () => {
         },
       ],
     );
+  });
+
+  it("grounds, glues and joins only the parts that SolidCraft made, and keeps them where it refused one", async () => {
+    // A gift of a user: SolidCraft refused a layer of a wall, and the step that grounded
+    // all the parts named it, so that it failed and took the whole build with it.
+    const sweeps: { against: string[] }[] = [];
+    const fake = fakeLink({
+      batch: (args) => {
+        const steps = args.commands as {
+          command: string;
+          params: { name?: string; occurrence?: string };
+        }[];
+        if (steps[0]?.params.name === "Bottom") {
+          throw new Error("The sketch of Bottom doesn't close.");
+        }
+        if (steps.some((step) => step.params.occurrence === "Bottom:1")) {
+          throw new Error("invalid parameters: no occurrence `Bottom:1`");
+        }
+        return null;
+      },
+      "joint.sweep": (args) => {
+        sweeps.push(args as never);
+        return { stopped_at: null };
+      },
+    });
+    const document = assembledBox();
+    const built = await buildInSolidcraft(
+      fake.link,
+      {
+        ...document,
+        assembly: {
+          ...(document.assembly as Assembly),
+          parts: {
+            ...(document.assembly as Assembly).parts,
+            // The front is glued on the bottom.
+            front: {
+              ...(BOX_PARTS.front as NonNullable<typeof BOX_PARTS.front>),
+              on: "bottom",
+            },
+          },
+        },
+      },
+      options(files()),
+    );
+    assert.deepEqual(built.refused, [
+      { part: "Bottom", why: "The sketch of Bottom doesn't close." },
+    ]);
+    assert.equal(built.parts, 2);
+    const ground = fake.asked.find(
+      (each) =>
+        each.tool === "batch" &&
+        (each.args.commands as { command: string }[])[0]?.command ===
+          "occurrence.ground",
+    );
+    assert.deepEqual(
+      ((ground as Asked).args.commands as { params: unknown }[]).map(
+        (each) => each.params,
+      ),
+      [
+        { occurrence: "Lid:1", grounded: false },
+        { occurrence: "Front:1", grounded: true },
+      ],
+    );
+    // The lid's hinge moves on the front, which stays as the world does; the glue of the
+    // front on the bottom, which isn't there, is left out and named.
+    assert.deepEqual(
+      fake.asked
+        .filter((each) => each.tool === "joint.as_built")
+        .map((each) => [each.args.name, each.args.a, each.args.b]),
+      [["Lid", "Front:1", "Lid:1"]],
+    );
+    assert.deepEqual(built.joints, ["Lid"]);
+    assert.deepEqual(
+      built.problems.filter((problem) => problem.kind === "joint-left"),
+      [{ kind: "joint-left", joint: "Glued Front" }],
+    );
+    // The sweeps run against the parts that are there.
+    assert.deepEqual(
+      sweeps.map((each) => each.against),
+      [["Front:1"]],
+    );
+  });
+
+  it("lays the pictures of a part on the face at their point where SolidCraft gives none, and takes the part away where they fail", async () => {
+    const fake = fakeLink({
+      "model.select": () => {
+        throw new Error("unknown command");
+      },
+      batch: (args) => {
+        const [first] = args.commands as { command: string }[];
+        if (first?.command === "component.activate") {
+          throw new Error("The picture doesn't fit the face.");
+        }
+        return null;
+      },
+      // Where even the part can't go again, the build still says why it refused it.
+      "selection.delete": () => {
+        throw new Error("Nothing selected.");
+      },
+    });
+    const built = await buildInSolidcraft(
+      fake.link,
+      boxDocument(),
+      options(files()),
+    );
+    assert.deepEqual(built.refused, [
+      { part: "Front", why: "The picture doesn't fit the face." },
+    ]);
+    /** The faces that the pictures of a build were laid on. */
+    const faces = (asked: typeof fake.asked) =>
+      (
+        (
+          asked.find(
+            (each) =>
+              each.tool === "batch" &&
+              (each.args.commands as { command: string }[])[0]?.command ===
+                "component.activate",
+          ) as Asked
+        ).args.commands as { command: string; params: { face?: unknown } }[]
+      ).flatMap((step) =>
+        step.command === "canvas.decal" ? [step.params.face] : [],
+      );
+    // Each picture at its point, as SolidCraft found no one face.
+    assert.deepEqual(faces(fake.asked), [
+      [60, -120, 3],
+      [60, -120, 3],
+      [60, -120, 3],
+    ]);
+    // The part goes again, so that SolidCraft has it whole or not at all.
+    assert.deepEqual(
+      fake.asked
+        .filter((each) => each.tool === "selection.delete")
+        .map((each) => each.args),
+      [{ components: ["Front"] }],
+    );
+    // A SolidCraft that gives a face without its index answers as one that finds none.
+    const odd = fakeLink({ "model.select": () => ({ matches: [{}] }) });
+    await buildInSolidcraft(odd.link, boxDocument(), options(files()));
+    assert.deepEqual(faces(odd.asked)[0], [60, -120, 3]);
+  });
+
+  it("tells what it does after its parts: checks them, sweeps the joints and takes the picture", async () => {
+    const stages: string[] = [];
+    await buildInSolidcraft(fakeLink({ ...WINDOW }).link, assembledBox(), {
+      ...options(files(), { codec: fakeCodec }),
+      stage: (stage) => stages.push(stage),
+    });
+    assert.deepEqual(stages, ["check", "joints", "picture"]);
+    // Without joints or a codec, it checks alone.
+    const alone: string[] = [];
+    await buildInSolidcraft(fakeLink().link, boxDocument(), {
+      ...options(files()),
+      stage: (stage) => alone.push(stage),
+    });
+    assert.deepEqual(alone, ["check"]);
   });
 
   it("builds the placed parts without joints, and leaves the picture out where it fails", async () => {
@@ -1170,6 +1362,62 @@ describe("SolidCraft as the app uses it", () => {
     const built = await solid.build(boxDocument(), project);
     assert.equal(built.file, path.join(FOLDER, "Box.sc"));
     assert.ok(kept.written.has(path.join(FOLDER, "part-1.svg")));
+  });
+
+  it("says what it does while it builds, how far it came, and when it is done with all", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = fakeLink({
+      // SolidCraft takes a while over the lid.
+      batch: async (args) => {
+        const [first] = args.commands as { params: { name?: string } }[];
+        if (first?.params.name === "Lid") {
+          await held;
+        }
+        return null;
+      },
+    });
+    const solid = solidcraftHost(fake.link, FOLDER, {
+      write: () => {},
+      read: () => designZip(),
+    });
+    assert.equal(solid.busy(), null);
+    const told: string[] = [];
+    const building = solid.build(boxDocument(), {
+      ...project,
+      progress: (done, total, part) => told.push(`${done}/${total} ${part}`),
+      stage: (stage) => told.push(stage),
+    });
+    // A reading back waits behind it.
+    const reading = solid.readBack(boxDocument(), { file: null, library: [] });
+    while (told.length === 0) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    const busy = solid.busy();
+    assert.deepEqual(
+      { ...busy, started: typeof busy?.started },
+      {
+        kind: "build",
+        started: "number",
+        done: 1,
+        total: 3,
+        part: "Bottom",
+        stage: null,
+      },
+    );
+    let idle = false;
+    const done = solid.idle().then(() => {
+      idle = true;
+    });
+    release();
+    await building;
+    assert.deepEqual(told, ["1/3 Bottom", "2/3 Lid", "3/3 Front", "check"]);
+    await reading.catch(() => undefined);
+    await done;
+    assert.equal(idle, true);
+    assert.equal(solid.busy(), null);
   });
 
   it("shows the last build where the design didn't change and SolidCraft still has it open", async () => {
