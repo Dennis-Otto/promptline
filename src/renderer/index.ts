@@ -58,6 +58,7 @@ import type {
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
+import type { KnownLimits } from "../shared/agent-usage.ts";
 import {
   type Attachment,
   admitted,
@@ -67,6 +68,7 @@ import {
 import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import { ChatStream } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
 import {
@@ -426,6 +428,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
+import { limitsText } from "../shared/usage-text.ts";
 import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
@@ -522,12 +525,16 @@ import {
 import { awayFromEnd, followsEnd, toEndBehavior } from "./chat-end.ts";
 import {
   type ChatMedia,
+  countIn,
   findIn,
+  foldCase,
   foundText,
   isPdf,
   mediaHtml,
   mediaViewHtml,
   pictureName,
+  searchWords,
+  withoutPictureData,
 } from "./chat-find.ts";
 import {
   chatEffortOptions,
@@ -575,7 +582,7 @@ import {
   tabMenu,
   tabsHtml,
 } from "./doc-tabs.ts";
-import { DocumentStream, framePace } from "./document-stream.ts";
+import { DocumentStream, framePace, typesInField } from "./document-stream.ts";
 import { failureMessage, showFailure } from "./failure.ts";
 import { featuresHtml } from "./features-panel.ts";
 import { type FitsState, fitsHtml, fitsPart } from "./fits-view.ts";
@@ -837,6 +844,7 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
 import { type ResizeWorker, resizeRunner } from "./resize-runner.ts";
@@ -3136,6 +3144,7 @@ function showTabs(list: TabList) {
     if (!list.tabs.some((tab) => tab.id === id)) {
       pictures.forget(id);
       documents.forget(id);
+      chats.forget(id);
     }
   }
   knownTabs = new Set(list.tabs.map((tab) => tab.id));
@@ -3631,6 +3640,19 @@ const documents = new DocumentStream(
   framePace(),
 );
 window.app.onDocumentChanged((message) => documents.take(message));
+// A shortcut, a click or a drag acts on the newest document, not on one that waits for
+// its frame; a key that only types into a field leaves it to its frame.
+for (const type of ["keydown", "pointerdown", "pointerup"]) {
+  addEventListener(
+    type,
+    (event) => {
+      if (!typesInField(event as KeyboardEvent, typesText(event.target))) {
+        documents.flush();
+      }
+    },
+    { capture: true },
+  );
+}
 
 // The feature tree, while its panel shows: a click on an object selects it.
 const featureList = document.querySelector("#features") as HTMLUListElement;
@@ -3918,6 +3940,8 @@ function zoomToSelection() {
 // the selection, a zoom and the switches of the status bar, so that the user watches
 // it happen, and answers how the view stands then.
 window.app.onAgentView((asked) => {
+  // As the user's clicks, on the newest step, also one that came a moment ago.
+  documents.flush();
   if (!current) {
     window.app.answerAgentView(asked.id, "the window shows no drawing yet");
     return;
@@ -3946,8 +3970,11 @@ window.app.onAgentView((asked) => {
     spacingSelect.value = asked.spacing;
     spacingSelect.dispatchEvent(new Event("change"));
   }
-  // The selection shows, and a view comes where the canvas had none yet.
-  repaint();
+  // The selection shows, and a view comes where the canvas had none yet; else nothing
+  // changed that the switches didn't draw themselves, and a paint at L takes seconds.
+  if (asked.select || !view) {
+    repaint();
+  }
   const from = view as View;
   const target = asked.region
     ? fitBox(asked.region, canvas.width, canvas.height, insets())
@@ -5479,6 +5506,8 @@ const findCount = chatTools.querySelector(".chat-find-count") as HTMLElement;
 interface ChatHit {
   readonly range: Range | null;
   readonly entry: number;
+  /** Which place of its entry it is, for one not drawn yet. */
+  readonly nth: number;
 }
 /** The places that the search of the chat found, in their order, and the one shown. */
 let found: ChatHit[] = [];
@@ -5510,12 +5539,15 @@ function undrawnRows(): HTMLElement[] {
       row instanceof HTMLElement && Number(row.dataset.entry) < drawnFrom,
   );
 }
-/** Draws the block of the chat before the rows drawn, the row in view staying where it is. */
-function drawOlder() {
+/**
+ * Draws the block of the chat before the rows drawn, or all blocks back to a place at
+ * once, the row in view staying where it is.
+ */
+function drawOlder(to?: number) {
   if (!chatRows || drawnFrom === 0) {
     return;
   }
-  const from = chatRows.blockStart(drawnFrom);
+  const from = to ?? chatRows.blockStart(drawnFrom);
   const anchor = messages.firstElementChild;
   const top = anchor?.getBoundingClientRect().top ?? 0;
   messages.insertAdjacentHTML(
@@ -5547,56 +5579,225 @@ function fillChat() {
 }
 /** The row of the entry at a place of the log, its part of the chat drawn first. */
 function rowOfEntry(at: number): HTMLElement | null {
-  if (drawnFrom > at) {
-    while (drawnFrom > at) {
-      drawOlder();
+  if (chatRows && drawnFrom > at) {
+    // The blocks back to it in one go, which the page lays out once.
+    let from = drawnFrom;
+    while (from > at) {
+      from = chatRows.blockStart(from);
     }
+    drawOlder(from);
     drawn();
   }
   return messages.querySelector<HTMLElement>(`:scope > [data-entry="${at}"]`);
 }
+/** What the search of the chat doesn't read: buttons, icons, fields, what is hidden, the files of a slideshow, the tempo under an animation, and the state of a turn. */
+const UNFINDABLE =
+  "button, svg, select, textarea, [hidden], .slide-files, .gif-tempo, .turn-state";
 /**
  * The pieces of text of a row of the chat that its search reads: not those of its
  * buttons, its icons, what it hides, the tempo under an animation, or a thought that
- * is folded.
+ * is folded. One walk that passes over what it doesn't read, rather than a look up
+ * from each piece.
  */
 function findableText(row: Element): globalThis.Text[] {
   const pieces: globalThis.Text[] = [];
-  const walker = row.ownerDocument.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
-    acceptNode: (node) => {
-      const parent = node.parentElement;
-      const left = parent?.closest(
-        "button, svg, select, textarea, [hidden], .slide-files, .gif-tempo, .turn-state, details:not([open]) > :not(summary)",
-      );
-      return left && row.contains(left)
-        ? NodeFilter.FILTER_REJECT
-        : NodeFilter.FILTER_ACCEPT;
-    },
-  });
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    pieces.push(node as globalThis.Text);
-  }
+  const read = (element: Element) => {
+    if (element.matches(UNFINDABLE)) {
+      return;
+    }
+    // Of a folded thought only its summary.
+    const folded =
+      element.localName === "details" && !element.hasAttribute("open");
+    for (let node = element.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        pieces.push(node as globalThis.Text);
+      } else if (
+        node.nodeType === Node.ELEMENT_NODE &&
+        !(folded && (node as Element).localName !== "summary")
+      ) {
+        read(node as Element);
+      }
+    }
+  };
+  read(row);
   return pieces;
 }
 /**
- * Finds the words of the field in the chat anew, as the chat may have changed: from
- * the newest place, or near the one shown before.
+ * What the search read of the part of the chat not drawn yet: the text of each entry's
+ * row without regard to case, from its HTML without the data of its pictures, read a
+ * slice at a time once the field of the search has the focus or words, so that the
+ * page stays free. That part of a chat never changes, so it is read once per chat.
  */
-function findChat(fromNewest: boolean, scroll = true) {
+let chatIndex: {
+  readonly rows: ChatRows;
+  readonly texts: string[];
+  /** The entries from here up to the rows drawn are read. */
+  readFrom: number;
+} | null = null;
+/** How long a slice of the reading takes at most, in ms, before the page has its turn. */
+const INDEX_SLICE = 8;
+/** How many entries a slice reads at a time. */
+const INDEX_ENTRIES = 8;
+let indexing = false;
+/** Whether the search has read all of the chat not drawn yet. */
+function chatIndexed(): boolean {
+  return (
+    !chatRows ||
+    drawnFrom === 0 ||
+    (chatIndex?.rows === chatRows && chatIndex.readFrom === 0)
+  );
+}
+/** Reads the entries of the chat from one place to another into its index. */
+function readEntries(
+  index: NonNullable<typeof chatIndex>,
+  from: number,
+  to: number,
+) {
+  const template = document.createElement("template");
+  template.innerHTML = withoutPictureData(index.rows.html(from, to, text));
+  for (const row of template.content.children) {
+    const entry = Number((row as HTMLElement).dataset.entry);
+    if (entry >= from && entry < to) {
+      index.texts[entry] = foldCase(
+        findableText(row)
+          .map((piece) => piece.data)
+          .join(""),
+      );
+    }
+  }
+}
+/**
+ * Reads the part of the chat not drawn yet, a slice at a time, and then finds the words
+ * of the field in all of it, the place shown staying where one was.
+ */
+async function indexChat() {
+  if (indexing || chatIndexed()) {
+    return;
+  }
+  indexing = true;
+  try {
+    while (!chatIndexed()) {
+      const rows = chatRows as ChatRows;
+      if (chatIndex?.rows !== rows) {
+        chatIndex = {
+          rows,
+          texts: new Array(drawnFrom).fill(""),
+          readFrom: drawnFrom,
+        };
+      }
+      const index = chatIndex;
+      const started = performance.now();
+      let to = Math.min(index.readFrom, drawnFrom);
+      while (to > 0 && performance.now() - started < INDEX_SLICE) {
+        const from = Math.max(0, to - INDEX_ENTRIES);
+        readEntries(index, from, to);
+        to = from;
+      }
+      index.readFrom = to;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  } finally {
+    indexing = false;
+  }
+  if (findInput.value.trim()) {
+    // Where nothing was shown yet, the newest place, drawn and shown.
+    const shown = foundAt >= 0;
+    findChat(!shown, !shown);
+  }
+}
+/** The text of each row drawn that the search read, while the row stays as it was. */
+let rowTexts = new WeakMap<
+  Element,
+  { readonly pieces: globalThis.Text[]; readonly whole: string }
+>();
+/** Whether the rows drawn changed since the search last read them. */
+let rowsChanged = true;
+/** Forgets the text of each row that changed. */
+function forgetRows(records: readonly MutationRecord[]) {
+  for (const record of records) {
+    rowsChanged = true;
+    let node: Node | null = record.target;
+    while (node && node.parentNode !== messages) {
+      node = node.parentNode;
+    }
+    if (node) {
+      rowTexts.delete(node as Element);
+    }
+  }
+}
+const rowWatch = new MutationObserver(forgetRows);
+let watchingRows = false;
+/** Watches the rows drawn for changes while the search goes on, and only then. */
+function watchRows(on: boolean) {
+  if (on && !watchingRows) {
+    rowTexts = new WeakMap();
+    rowsChanged = true;
+    rowWatch.observe(messages, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["hidden", "open", "class"],
+    });
+  } else if (!on && watchingRows) {
+    rowWatch.disconnect();
+  }
+  watchingRows = on;
+}
+/** What the places found were found for, so that a step finds nothing again. */
+let foundFor: {
+  readonly words: string;
+  readonly rows: ChatRows | null;
+  readonly drawnFrom: number;
+  readonly readFrom: number;
+} | null = null;
+/**
+ * Finds the words of the field in the chat where it changed since: in the index of the
+ * part not drawn yet, then in the rows drawn, each read once while it stays as it was.
+ * Whether the places found changed.
+ */
+function searchChat(): boolean {
+  forgetRows(rowWatch.takeRecords());
   const query = findInput.value;
+  const words = searchWords(query);
+  const index = chatIndex?.rows === chatRows ? chatIndex : null;
+  const readFrom = index ? index.readFrom : -1;
+  if (
+    !rowsChanged &&
+    foundFor?.words === words &&
+    foundFor.rows === chatRows &&
+    foundFor.drawnFrom === drawnFrom &&
+    foundFor.readFrom === readFrom
+  ) {
+    return false;
+  }
   const hits: ChatHit[] = [];
-  if (query.trim()) {
-    // The part of the chat not drawn yet, from its log, then the rows drawn.
-    for (const row of undrawnRows()) {
-      const pieces = findableText(row).map((piece) => piece.data);
-      const entry = Number(row.dataset.entry);
-      hits.push(...findIn(pieces, query).map(() => ({ range: null, entry })));
+  if (words) {
+    // The part of the chat not drawn yet, as far as it was read, then the rows drawn.
+    for (let entry = 0; index && entry < drawnFrom; entry += 1) {
+      const count = countIn(index.texts[entry] ?? "", words);
+      for (let nth = 0; nth < count; nth += 1) {
+        hits.push({ range: null, entry, nth });
+      }
     }
     for (const row of messages.children) {
-      const pieces = findableText(row);
+      let read = rowTexts.get(row);
+      if (!read) {
+        const pieces = findableText(row);
+        read = {
+          pieces,
+          whole: foldCase(pieces.map((piece) => piece.data).join("")),
+        };
+        rowTexts.set(row, read);
+      }
+      if (!read.whole.includes(words)) {
+        continue;
+      }
+      const { pieces } = read;
       for (const place of findIn(
         pieces.map((piece) => piece.data),
         query,
+        read.whole,
       )) {
         const range = document.createRange();
         range.setStart(
@@ -5607,21 +5808,51 @@ function findChat(fromNewest: boolean, scroll = true) {
           pieces[place.end.part] as globalThis.Text,
           place.end.offset,
         );
-        hits.push({ range, entry: -1 });
+        hits.push({ range, entry: -1, nth: 0 });
       }
     }
   }
   found = hits;
-  foundAt =
-    hits.length === 0
-      ? -1
-      : fromNewest
-        ? hits.length - 1
-        : Math.min(Math.max(foundAt, 0), hits.length - 1);
+  rowsChanged = false;
+  foundFor = { words, rows: chatRows, drawnFrom, readFrom };
   CSS.highlights.set(
     "chat-find",
     new Highlight(...hits.flatMap((hit) => (hit.range ? [hit.range] : []))),
   );
+  return true;
+}
+/** Whether two places found are the same place. */
+function sameHit(one: ChatHit, other: ChatHit): boolean {
+  return one.range && other.range
+    ? one.range.startContainer === other.range.startContainer &&
+        one.range.startOffset === other.range.startOffset
+    : !one.range &&
+        !other.range &&
+        one.entry === other.entry &&
+        one.nth === other.nth;
+}
+/**
+ * Finds the words of the field in the chat, where the chat changed since: from the
+ * newest place, or the one shown before, else near it.
+ */
+function findChat(fromNewest: boolean, scroll = true) {
+  const searching = findInput.value.trim() !== "";
+  watchRows(searching);
+  if (searching) {
+    void indexChat();
+  }
+  const was = found[foundAt];
+  const changed = searchChat();
+  const same =
+    changed && was ? found.findIndex((hit) => sameHit(hit, was)) : -1;
+  foundAt =
+    found.length === 0
+      ? -1
+      : fromNewest
+        ? found.length - 1
+        : same >= 0
+          ? same
+          : Math.min(Math.max(foundAt, 0), found.length - 1);
   showFound(scroll);
 }
 /**
@@ -5647,13 +5878,17 @@ function showFound(scroll = true) {
   } else {
     CSS.highlights.delete("chat-find-now");
   }
-  findCount.textContent = findInput.value.trim()
-    ? foundText(foundAt, found.length, text)
-    : "";
+  // While the part not drawn yet is still being read, what it found so far, or … .
+  findCount.textContent = !findInput.value.trim()
+    ? ""
+    : found.length === 0 && !chatIndexed()
+      ? "…"
+      : foundText(foundAt, found.length, text);
 }
 /** Goes to the place before, -1, or after, 1, round at the ends. */
 function stepFound(step: number) {
-  findChat(false);
+  // Found anew only where the chat changed; shown once, at the place it goes to.
+  findChat(false, false);
   if (found.length > 0) {
     foundAt = (foundAt + step + found.length) % found.length;
     showFound();
@@ -5664,6 +5899,8 @@ function endFind() {
   findInput.value = "";
   found = [];
   foundAt = -1;
+  foundFor = null;
+  watchRows(false);
   CSS.highlights.delete("chat-find");
   CSS.highlights.delete("chat-find-now");
   findCount.textContent = "";
@@ -5675,6 +5912,8 @@ function openChatFind() {
   findInput.select();
 }
 findInput.addEventListener("input", () => findChat(true));
+// The part of the chat not drawn yet is read once the search may need it.
+findInput.addEventListener("focus", () => void indexChat());
 findInput.addEventListener("keydown", (event) => {
   if (
     event.key === "Enter" ||
@@ -7661,7 +7900,10 @@ messages.addEventListener("click", (event) => {
     void send(lastMessage.prompt, lastMessage.items, lastMessage.choice);
   }
 });
-window.app.onChatReplaced(showChat);
+// The chat of each tab as it shows: whole, or the entries that came since the window
+// got it last, on the chat it kept of the tab.
+const chats = new ChatStream(() => window.app.chatLog(), showChat);
+window.app.onChatReplaced((message) => chats.take(message));
 void window.app.chatLog().then(showChat);
 (composer.querySelector(".stop") as HTMLElement).addEventListener(
   "click",
@@ -8691,6 +8933,8 @@ let copied: Copied[] = [];
 /** The SVG that Promptline last put onto the clipboard, to know its own copy again. */
 let lastCopied: string | null = null;
 async function run(command: MenuCommand) {
+  // A command acts on the newest document, also right after a step of the agent.
+  documents.flush();
   if (!current) {
     return;
   }
@@ -10723,6 +10967,31 @@ const styleReferenceButton = document.querySelector(
 ) as HTMLButtonElement;
 const styleMenu = document.querySelector("#style-menu") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
+// What is left of the limits of the plan of the agent chosen, under the models, as the
+// agents told them last: anew after each turn, and from the files of Codex as it opens.
+const chatLimits = document.querySelector("#chat-limits") as HTMLElement;
+let agentLimits: KnownLimits = {};
+function showLimits() {
+  const limits = agentLimits[settings.chatAgent];
+  const shown = limits ? limitsText(limits, Date.now(), text) : null;
+  chatLimits.hidden = shown === null;
+  chatLimits.textContent = shown?.line ?? "";
+  chatLimits.title = shown?.hint ?? "";
+  chatLimits.classList.toggle("short", shown?.short === true);
+}
+function readLimits() {
+  void window.app.agentLimits().then((limits) => {
+    agentLimits = limits;
+    showLimits();
+  });
+}
+window.app.onAgentLimits((limits) => {
+  agentLimits = limits;
+  showLimits();
+});
+readLimits();
+// A window that starts anew shows all of it left, once its time came.
+setInterval(showLimits, 60_000);
 function showChatModels() {
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
@@ -10743,11 +11012,12 @@ function showChatModels() {
   if (working) {
     working.textContent = workingText(settings, locale);
   }
+  showLimits();
 }
 chatModelSelect.addEventListener("change", () => {
   const changes = chatModelChanges(chatModelSelect.value);
   if (changes) {
-    void window.app.setSettings(changes);
+    void window.app.setSettings(changes).then(readLimits);
   }
 });
 pictureModelSelect.addEventListener("change", () => {
@@ -14043,6 +14313,28 @@ async function answerOf(
   return edit ? { label: edit.label, operations: edit.operations } : null;
 }
 
+// The pictures of the artboard for an export, drawn and encoded by a worker with
+// CanvasKit of its own, byte for byte as the page draws them, so that the window
+// stays to be used meanwhile; the page draws the others, and those where it failed.
+const drawOffPage = rasterer(
+  () => new Worker("raster.js") as unknown as RasterWorker,
+  (why) => console.warn("The worker that draws pictures failed:", why),
+);
+const exportPicture = async (
+  asked: Document,
+  dpi: number,
+  look: boolean | undefined,
+  view: Parameters<typeof drawOffPage>[2],
+) =>
+  (drawsOffPage(look, view) ? await drawOffPage(asked, dpi, view) : null) ??
+  rasterizeReady(
+    kit,
+    asked,
+    dpi,
+    look ? lookOf(documentMaterial(asked)) : null,
+    view,
+  );
+
 // The picture of the artboard that the export asks for, drawn by CanvasKit: its
 // pictures whole for an export, and at the size that it shows them, decoded off the
 // page first, for a preview of the chat. Its document comes as a patch on the last one
@@ -14055,13 +14347,7 @@ window.app.onPicture((carried) => {
     window.app.answerPicture(id, MISSED_BASE);
     return;
   }
-  void rasterizeReady(
-    kit,
-    asked,
-    dpi,
-    look ? lookOf(documentMaterial(asked)) : null,
-    view,
-  ).then(
+  void exportPicture(asked, dpi, look, view).then(
     (answer) => window.app.answerPicture(id, answer),
     (why: unknown) => {
       // A trap of CanvasKit here starts the canvas again too.
@@ -15045,7 +15331,13 @@ compareForm.addEventListener("click", (event) => {
 });
 
 // The chat's compare_engraving: the same sheet, and small previews of the methods.
-window.app.onCompare(({ id, request, document: asked }) => {
+window.app.onCompare((carried) => {
+  const { id, request } = carried;
+  const asked = documents.carried(carried);
+  if (!asked) {
+    window.app.answerCompare(id, MISSED_BASE);
+    return;
+  }
   void compareAnswer(asked, request).then((answer) =>
     window.app.answerCompare(id, answer),
   );

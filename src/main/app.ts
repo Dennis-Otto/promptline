@@ -15,6 +15,13 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type * as Electron from "electron";
+import {
+  type AgentLimits,
+  addTokens,
+  type KnownLimits,
+  type TokenCount,
+  taskCost,
+} from "../shared/agent-usage.ts";
 import { guideFileName } from "../shared/assembly-guide.ts";
 import {
   type Attachment,
@@ -39,6 +46,7 @@ import {
   withJobPictures,
   withSession,
 } from "../shared/chat-log.ts";
+import { ChatFeed } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
@@ -115,6 +123,7 @@ import {
   withSketches,
 } from "../shared/sketch.ts";
 import { solidModel } from "../shared/solid/model.ts";
+import { readLimits, withLimits, writeLimits } from "./agent-limits.ts";
 import { pageView } from "./agent-view.ts";
 import {
   autoModel,
@@ -143,6 +152,7 @@ import {
   type CodexModel,
   codexModels,
 } from "./agents/codex-chat.ts";
+import { CodexRollouts } from "./agents/codex-usage.ts";
 import { readiness } from "./agents/readiness.ts";
 import {
   isPicture,
@@ -389,6 +399,8 @@ export interface AppPaths {
   window?: string;
   /** The file of the projects opened last; without it, they stay in memory. */
   recent?: string;
+  /** The file of the limits of the plans of the agents as they told them last; without it, they stay in memory. */
+  limits?: string;
   /** The file of the files written for xTool Studio beside the projects; without it, they stay in memory. */
   written?: string;
   /** The file of the recipes of the chat; without it, they stay in memory. */
@@ -853,6 +865,12 @@ export interface AgentHost {
   configFile(content: string): string;
   /** Saves the files that go with a message where the agent reads them, and returns their paths. */
   attachments(files: readonly Attachment[]): string[];
+  /**
+   * Whether the chat reads what the agents cost and the limits of the user's plan: it
+   * asks Claude Code for them at each turn and reads the files of the sessions of Codex
+   * in its home. The fakes of most tests leave it out, as their agents say nothing of it.
+   */
+  readonly usage?: boolean;
 }
 
 /** Starts the app: one window, with the defaults of Electron's security checklist. */
@@ -1176,6 +1194,9 @@ export function startApp(
     // Each window gets the document whole once, then what each step changed in it, and
     // whole again where its page asks, as after it loaded again.
     const feed = new DocumentFeed();
+    // The chat of each tab that each window got, so that a tab shown again sends only
+    // the entries that came since.
+    const chatFeed = new ChatFeed();
     const about = () => ({ tab: tabs?.active, revision: history.revision });
     ipcMain.handle("document-whole", (event) =>
       feed.whole(event.sender, history.document, about()),
@@ -1869,7 +1890,7 @@ export function startApp(
       // The view of the window, which the agent reads and sets as the user's clicks do.
       view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
-      compare: pageCompare(ipcMain, pageWindow),
+      compare: pageCompare(ipcMain, pageWindow, GEOMETRY_TIMEOUT, carry),
       attachment: attached.read,
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
@@ -2149,6 +2170,41 @@ export function startApp(
     // The chat of the project, which its file keeps: each message and each event of the
     // agent, and the session of Claude Code to go on with.
     let chatLog: ChatLog = EMPTY_CHAT;
+    // The limits of the user's plans as the agents told them last, which the chat shows
+    // as it opens, and the files of the sessions of Codex that tell them.
+    let knownLimits: KnownLimits = paths.limits ? readLimits(paths.limits) : {};
+    const rollouts = agents?.usage
+      ? new CodexRollouts(codexHome(environment))
+      : null;
+    // Whether they changed since the file was written, which a task writes once at its
+    // end, not at each limit that the agent tells while it streams.
+    let limitsChanged = false;
+    const keepLimits = (limits: AgentLimits) => {
+      const kept = withLimits(knownLimits, limits);
+      if (kept === knownLimits) {
+        return;
+      }
+      knownLimits = kept;
+      limitsChanged = true;
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.send("agent-limits", knownLimits);
+      }
+    };
+    const saveLimits = () => {
+      if (limitsChanged && paths.limits) {
+        writeLimits(paths.limits, knownLimits);
+      }
+      limitsChanged = false;
+    };
+    // The limits for the chat as it opens: those of Codex as its newest file ends.
+    ipcMain.handle("agent-limits", async () => {
+      const latest = await rollouts?.latest();
+      if (latest) {
+        keepLimits(latest);
+      }
+      saveLimits();
+      return knownLimits;
+    });
     /**
      * The sketches drawn in the chat among the files of a message, each by the path
      * that the agent reads it at: its note, its size in pixels, and the picture of the
@@ -2222,11 +2278,20 @@ export function startApp(
         openTurn = null;
         told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-replaced", moved);
+          window.webContents.send(
+            "chat-replaced",
+            chatFeed.message(window.webContents, tabs?.active, moved),
+          );
         }
       },
     };
-    ipcMain.handle("chat-log", () => chatLog);
+    // The chat whole, for a window that forgot what it had, as its page loaded again.
+    ipcMain.handle("chat-log", (event?: { sender?: object }) => {
+      if (event?.sender) {
+        chatFeed.forget(event.sender);
+      }
+      return chatLog;
+    });
     // A picture chosen in the slideshow of the chat stays in the chat, and goes onto
     // the drawing where the user wants it there.
     ipcMain.handle(
@@ -2425,8 +2490,10 @@ export function startApp(
     // The turn of the agent that runs, which the stop button of the chat ends.
     let turn: AbortController | null = null;
     claude = agents
-      ? new ClaudeChat((args, command) =>
-          agents.spawn(args, command, CLAUDE_ENVIRONMENT),
+      ? new ClaudeChat(
+          (args, command) => agents.spawn(args, command, CLAUDE_ENVIRONMENT),
+          undefined,
+          agents.usage === true,
         )
       : null;
     const chatting = claude;
@@ -2688,6 +2755,13 @@ export function startApp(
         );
         // The answers that the agent offered last, which a click sends as they are.
         const offered = offeredReplies(chatLog);
+        // What the task costs, from the message of the user to the end of its last
+        // turn: the tokens and dollars of its turns, and the limits at its start and end.
+        const started = Date.now();
+        let spent: TokenCount | null = null;
+        let usd: number | null = null;
+        let opening: AgentLimits | null = null;
+        let closing: AgentLimits | null = null;
         chatLog = logged(chatLog, {
           type: "user",
           agent,
@@ -2820,6 +2894,7 @@ export function startApp(
                 text,
                 signal,
                 steers,
+                rollouts ?? undefined,
               )
             : (claude as ClaudeChat).turn(
                 message,
@@ -2876,6 +2951,23 @@ export function startApp(
             // user ended says as it ends.
             if (chat.type === "stalled") {
               event.sender.send("chat-event", chat);
+              continue;
+            }
+            // What a turn cost counts for the task, that of a try ended too.
+            if (chat.type === "usage") {
+              spent = addTokens(spent, chat.tokens);
+              usd = chat.usd === null ? usd : (usd ?? 0) + chat.usd;
+              continue;
+            }
+            // The limits before the task are those that the agent told before anything
+            // else of it; those after, the last.
+            if (chat.type === "limits") {
+              if (chat.start && !(opening || closing)) {
+                opening = chat.limits;
+              } else {
+                closing = chat.limits;
+              }
+              keepLimits(chat.limits);
               continue;
             }
             if (tried.retry) {
@@ -2946,6 +3038,23 @@ export function startApp(
         const unread = waiting.map((each) => each.id);
         waiting = [];
         pushTurn();
+        // What the task cost, under its last answer, once, where the agent told any of
+        // it, not after one that didn't start; and the limits for the next start. A fixed
+        // time for the pictures of the README, which come out the same each run.
+        saveLimits();
+        if (spent !== null || usd !== null || closing !== null) {
+          emit({
+            type: "cost",
+            ...taskCost(
+              agent,
+              Number(environment.PROMPTLINE_TASK_MS) || Date.now() - started,
+              spent,
+              usd,
+              opening,
+              closing,
+            ),
+          });
+        }
         // The steps of the agent in this turn, which the chat keeps or takes back.
         const client = agent === "codex" ? "Codex" : "Claude Code";
         const made = history.steps

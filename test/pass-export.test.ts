@@ -5,12 +5,14 @@ import { describe, it } from "node:test";
 import { strFromU8, unzipSync } from "fflate";
 import {
   alignedToScan,
+  PASS_PICTURES_AT_ONCE,
   passPrints,
   pictureDecoder,
   printsInPasses,
 } from "../src/main/print-passes.ts";
 import { Project } from "../src/main/project.ts";
-import { inlineWork } from "../src/main/work/jobs.ts";
+import { inlineWork, type Work } from "../src/main/work/jobs.ts";
+import { SIDE_THREADS } from "../src/main/work/thread.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -205,6 +207,56 @@ describe("the pictures of the print passes", () => {
     assert.deepEqual(
       await passPrints(broken("depth"), inlineWork, pictureDecoder()),
       { unreadable: "Depth" },
+    );
+  });
+
+  it("are made side by side, a few at a time, and come in their order", async () => {
+    assert.equal(PASS_PICTURES_AT_ONCE, SIDE_THREADS + 1);
+    // More pictures than are made at once, each with three passes.
+    const many = Array.from({ length: PASS_PICTURES_AT_ONCE + 2 }, (_, at) =>
+      photo(presetPasses("acrylic"), {
+        id: `night-${at}`,
+        name: `Night ${at}`,
+      }),
+    );
+    const document = onO1(many);
+    let making = 0;
+    let most = 0;
+    const done: string[] = [];
+    // The work makes each picture a tick later, the last one first.
+    const work: Work = {
+      run: async (job, input, progress) => {
+        making += 1;
+        most = Math.max(most, making);
+        await new Promise((go) => setTimeout(go, 1));
+        making -= 1;
+        done.push(job);
+        return inlineWork.run(job, input, progress);
+      },
+    };
+    const prints = await passPrints(document, work, pictureDecoder());
+    assert.ok(Array.isArray(prints));
+    assert.equal(most, PASS_PICTURES_AT_ONCE);
+    assert.equal(done.length, many.length * prints.length);
+    // Each the same as made one after the other.
+    const alone = await passPrints(document, inlineWork, pictureDecoder());
+    assert.deepEqual(
+      prints.map((print) => Object.keys(print.document.objects)),
+      (alone as typeof prints).map((print) =>
+        Object.keys(print.document.objects),
+      ),
+    );
+    assert.deepEqual(
+      prints.map((print) =>
+        Object.values(print.document.objects).map(
+          (object) => (object as Picture).src,
+        ),
+      ),
+      (alone as typeof prints).map((print) =>
+        Object.values(print.document.objects).map(
+          (object) => (object as Picture).src,
+        ),
+      ),
     );
   });
 
@@ -494,6 +546,29 @@ describe("the prints of the passes in xTool Studio", () => {
       String(asked.at(-1)),
       /failed The files of the order couldn't be saved\. The picture Night/,
     );
+    // Where the work fails, the save fails too, the prints of the other plates made
+    // meanwhile not awaited.
+    const failing = new Project(
+      history,
+      fake,
+      "0.1.0",
+      () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        run: async (job, input, progress) => {
+          if (job === "passPicture") {
+            throw new Error("No thread");
+          }
+          return inlineWork.run(job, input, progress);
+        },
+      },
+    );
+    await assert.rejects(failing.saveXtool(), /No thread/);
     // Without passes, as before.
     const plain = opening(new History(onO1([photo()])), fake, []);
     assert.deepEqual(

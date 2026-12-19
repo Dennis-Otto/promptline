@@ -9,6 +9,7 @@ import {
 } from "../src/renderer/chat-end.ts";
 import {
   type ChatMedia,
+  countIn,
   fileVersions,
   findIn,
   foldCase,
@@ -17,6 +18,8 @@ import {
   mediaHtml,
   mediaViewHtml,
   pictureName,
+  searchWords,
+  withoutPictureData,
 } from "../src/renderer/chat-find.ts";
 import { textOf } from "../src/shared/i18n.ts";
 
@@ -60,6 +63,49 @@ describe("the search of the chat", () => {
     assert.deepEqual(findIn(["İ ist"], "IST"), [
       { start: { part: 0, offset: 2 }, end: { part: 0, offset: 5 } },
     ]);
+  });
+
+  it("folds the text of a long chat at once, a budget", () => {
+    // 2 MB of German and English: about 2 ms at once, 200 ms letter by letter.
+    const long = "Die Rätselbox hat 12 Teile. Make the LID 5 mm wider. ".repeat(
+      40_000,
+    );
+    const started = performance.now();
+    const folded = foldCase(long);
+    const took = performance.now() - started;
+    assert.equal(folded.length, long.length);
+    assert.ok(took < 60, `Folding 2 MB took ${Math.round(took)} ms.`);
+  });
+
+  it("folds Σ as each letter alone, whatever its place", () => {
+    assert.equal(foldCase("ΟΔΟΣ"), "οδοσ");
+    assert.equal(foldCase("A Box"), "a box");
+  });
+
+  it("counts the places of words in a text kept without regard to case, as findIn finds them", () => {
+    const whole = foldCase("A box, a BOX and a boxbox");
+    const words = searchWords("  Box ");
+    assert.equal(words, "box");
+    assert.equal(countIn(whole, words), findIn([whole], words).length);
+    assert.equal(countIn(whole, words), 4);
+    // One after another, as findIn: aaa holds aa once.
+    assert.equal(countIn("aaa", "aa"), findIn(["aaa"], "aa").length);
+    assert.equal(countIn("aaa", "aa"), 1);
+    assert.equal(countIn("a box", ""), 0);
+    // A text kept folded gives the same places as the pieces.
+    assert.deepEqual(
+      findIn(["Make it ", "BLUE"], "blue", "make it blue"),
+      findIn(["Make it ", "BLUE"], "blue"),
+    );
+  });
+
+  it("reads HTML of the chat without the data of its pictures, its text as it was", () => {
+    assert.equal(
+      withoutPictureData(
+        '<li><img src="data:image/png;base64,iVBOR" alt="A box"><p>&quot;data:x&quot; stays</p></li>',
+      ),
+      '<li><img src="" alt="A box"><p>&quot;data:x&quot; stays</p></li>',
+    );
   });
 
   it("says which place it shows of how many, or that it found none", () => {
