@@ -15380,12 +15380,17 @@ async function newestDocumentSteps(page, app) {
           const count = at + 2;
           let seen = 0;
           let held = null;
+          let probed;
+          const second = new Promise((resolve) => {
+            probed = resolve;
+          });
           globalThis.newestProbe = () => {
             seen += 1;
             if (seen < 2) {
               return;
             }
             globalThis.newestProbe = null;
+            probed();
             // Shown at once, the canvas would have drawn the objects of the step by now.
             held =
               Number(canvas.dataset.objects) +
@@ -15420,7 +15425,12 @@ async function newestDocumentSteps(page, app) {
               ),
             ]),
           ]);
-          return { held, refused: refused.filter(Boolean) };
+          // The answers to the steps may come before their documents.
+          await Promise.race([
+            second,
+            new Promise((resolve) => setTimeout(resolve, 5_000)),
+          ]);
+          return { held, seen, refused: refused.filter(Boolean) };
         },
         { way, mac, at },
       );
