@@ -15503,13 +15503,16 @@ async function contourHolesSteps(page, app) {
     (await page.evaluate(() => window.app.document())).objects,
   );
   await page.click('#panel-inspector [data-act="contour:out"]');
-  await page.waitForFunction(
-    async (count) =>
-      Object.keys((await window.app.document()).objects).length > count,
-    before.length,
-    { timeout: 10_000 },
+  // The picture is traced off the page first; the test waits, as the page doesn't.
+  let shown = null;
+  await until(
+    async () => {
+      shown = await page.evaluate(() => window.app.document());
+      return Object.keys(shown.objects).length > before.length;
+    },
+    10_000,
+    "the contour of the picture",
   );
-  const shown = await page.evaluate(() => window.app.document());
   const added = Object.keys(shown.objects).filter((id) => !before.includes(id));
   // The box stays ticked while the inspector draws anew, as the next contour reads it.
   const ticked = await page.evaluate(
