@@ -25,12 +25,13 @@ import {
   worldBox,
   worldPoint,
 } from "../document/assembly.ts";
-import { inZone } from "../document/bed.ts";
+import { zoneTest } from "../document/bed.ts";
 import type { Document, Id } from "../document/model.ts";
 import type { Point } from "../document/path-data.ts";
 import { KERF_WIDEST } from "../document/web.ts";
 import type { ChosenPart } from "./build.ts";
 import { glueGroups, holeShape } from "./moves.ts";
+import type { SolidPart } from "./parts.ts";
 
 /** How far apart the points along an edge lie, in mm. */
 export const FIT_STEP = 1;
@@ -89,9 +90,20 @@ export interface PartFit {
   readonly touches: boolean;
 }
 
+/**
+ * The test of the material of each part, made once for it: the check asks it about
+ * thousands of points, and a part is the same object until its drawing changes.
+ */
+const materials = new WeakMap<SolidPart, (point: Point) => boolean>();
+
 /** Whether a point of the plate is material of a part: inside its outline and in none of its holes. */
 function material(chosen: ChosenPart, point: Point): boolean {
-  return inZone([chosen.part.outline, ...chosen.part.holeLines], point);
+  let test = materials.get(chosen.part);
+  if (!test) {
+    test = zoneTest([chosen.part.outline, ...chosen.part.holeLines]);
+    materials.set(chosen.part, test);
+  }
+  return test(point);
 }
 
 /** Where a point of the world lies on a placed part's plate, and how deep in it. */
@@ -487,11 +499,12 @@ export function holeFits(
     // Only a part whose box meets that of this one may pass through its holes.
     const others = placed.flatMap((other, at) =>
       at !== index && meet(index, at)
-        ? [{ other, frame: frames[at] as Frame }]
+        ? [{ other, frame: frames[at] as Frame, box: boxes[at] as WorldBox }]
         : [],
     );
     return base.part.holeLines.flatMap((hole, number): HoleFit[] => {
       const box = lineBox(hole);
+      const inHole = zoneTest([hole]);
       const samples = Array.from(
         { length: HOLE_GRID ** 2 },
         (_, at): Point => [
@@ -499,14 +512,33 @@ export function holeFits(
           box.top +
             ((Math.floor(at / HOLE_GRID) + 0.5) * box.height) / HOLE_GRID,
         ],
-      ).filter((point) => inZone([hole], point));
+      ).filter(inHole);
+      const points = samples.map(world);
+      // Only a part whose box meets that of the points of the hole may fill it, a few
+      // of the many round a large part: a point in its material lies in its box, and a
+      // hair round the points keeps one that the rounding of the world moves.
+      const hair = 1e-6;
+      const spans = ([0, 1, 2] as const).map((axis) => {
+        let [least, most] = [Infinity, -Infinity];
+        for (const point of points) {
+          least = Math.min(least, point[axis]);
+          most = Math.max(most, point[axis]);
+        }
+        return [least - hair, most + hair] as const;
+      });
+      const near = others.filter(({ box }) =>
+        spans.every(
+          ([least, most], axis) =>
+            least <= (box.max[axis] as number) &&
+            (box.min[axis] as number) <= most,
+        ),
+      );
       // How many of the points each other part holds, and how many any of them does.
-      const held = others.map(() => 0);
+      const held = near.map(() => 0);
       let filled = 0;
-      for (const sample of samples) {
-        const point = world(sample);
+      for (const point of points) {
         let any = false;
-        others.forEach((each, at) => {
+        near.forEach((each, at) => {
           if (within(each.other, each.frame, thickness, point)) {
             held[at] = (held[at] as number) + 1;
             any = true;
@@ -518,13 +550,12 @@ export function holeFits(
       if (most === 0 || most < PIN_LEAST * samples.length) {
         return [];
       }
-      const pins = others.filter((_, at) => (held[at] as number) > 0);
+      const pins = near.filter((_, at) => (held[at] as number) > 0);
       // Out from each point of the edge, as far as a pin holds the material around it.
       const holds = (point: Point) =>
-        material(base, point) &&
         pins.some((each) =>
           within(each.other, each.frame, thickness, world(point)),
-        );
+        ) && material(base, point);
       // It ends at the edge of the part at the latest, where its material ends.
       let reach = 0;
       for (const { at, out } of edgeOut(hole)) {
@@ -538,7 +569,7 @@ export function holeFits(
         {
           part: base,
           hole: number,
-          pin: (others[held.indexOf(most)] as { other: ChosenPart }).other,
+          pin: (near[held.indexOf(most)] as { other: ChosenPart }).other,
           filled: filled / samples.length,
           reach: Math.round(reach * 100) / 100,
           slot: holeShape(hole)?.kind === "slot",
