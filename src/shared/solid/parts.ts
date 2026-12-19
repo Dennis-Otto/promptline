@@ -5,12 +5,15 @@
  * of even and odd. It doesn't matter whether they are parts of one path or objects of
  * their own, as the walls of a box and the holes for its axles are.
  *
- * Each part keeps its outline exactly, its curves as curves: SVG in mm, its top left
- * corner at 0, 0. What is engraved, scored or printed on it comes as a picture of the
- * same size, which lies on the face that the laser worked on. These are plain
- * functions, so that the window, the chat and the tests take the same parts.
+ * Each part keeps its outline, its curves as curves, a run of short straight lines as
+ * fewer within 0.01 mm, as a curve flattened into hundreds of them, which SolidCraft
+ * takes seconds to press into the wood: SVG in mm, its top left corner at 0, 0. What
+ * is engraved, scored or printed on it comes as a picture of the same size, which lies
+ * on the face that the laser worked on. These are plain functions, so that the window,
+ * the chat and the tests take the same parts.
  */
 import { inZone } from "../document/bed.ts";
+import { anchorArea, fewerLines } from "../document/fewer-lines.ts";
 import {
   type Document,
   type DrawObject,
@@ -62,7 +65,10 @@ export interface SolidPart {
   readonly holes: number;
   /** A point of its material on the artboard: inside its outline and in none of its holes. */
   readonly inside: Point;
-  /** Its outline and its holes as SVG elements in mm on the artboard. */
+  /**
+   * Its outline and its holes as SVG elements in mm on the artboard, as SolidCraft builds
+   * them: each run of short straight lines within MODEL_TOLERANCE of fewer as those.
+   */
   readonly elements: readonly string[];
   /** Its outline on the artboard, as short lines. */
   readonly outline: readonly Point[];
@@ -80,6 +86,18 @@ export interface SolidPart {
   }[];
 }
 
+/**
+ * How far a point of a run of straight lines of an outline may lie off the fewer lines
+ * that SolidCraft builds in their place, in mm: far finer than the laser cuts.
+ */
+export const MODEL_TOLERANCE = 0.01;
+
+/**
+ * How much the area of a part may change by its fewer lines, of its area; one that would
+ * change more, SolidCraft builds exactly, as its check of the volume allows 1 %.
+ */
+export const MODEL_AREA = 0.001;
+
 /** A closed outline that a layer cuts: where it comes from, its line and its element. */
 interface CutLoop {
   readonly object: DrawObject;
@@ -87,6 +105,9 @@ interface CutLoop {
   readonly index: number | null;
   readonly points: readonly Point[];
   readonly element: string;
+  /** Its element with fewer straight lines, as SolidCraft builds it, and how much larger that is, in mm². */
+  readonly model: string;
+  readonly grown: number;
 }
 
 /** The area and the middle of a closed line. */
@@ -173,7 +194,7 @@ function readLoops(object: DrawObject): CutLoop[] {
   if (object.kind === "rect" || object.kind === "ellipse") {
     const points = outlinesOf(object).loops[0] as readonly Point[];
     const element = elementOf(object, "cut") as string;
-    return [{ object, index: null, points, element }];
+    return [{ object, index: null, points, element, model: element, grown: 0 }];
   }
   const drafts =
     (object.kind === "path" || object.kind === "text") && object.d
@@ -185,9 +206,21 @@ function readLoops(object: DrawObject): CutLoop[] {
       object.transform,
     ) as string;
     const points = outlinesOfData(d, IDENTITY, true).loops[0];
-    return points && points.length > 2
-      ? [{ object, index, points, element: `<path d="${d}"/>` }]
-      : [];
+    if (!points || points.length < 3) {
+      return [];
+    }
+    const [drawn] = parsePath(d) as [Draft];
+    const fewer = fewerLines(drawn, MODEL_TOLERANCE);
+    return [
+      {
+        object,
+        index,
+        points,
+        element: `<path d="${d}"/>`,
+        model: `<path d="${toPathData([fewer])}"/>`,
+        grown: Math.abs(anchorArea(fewer)) - Math.abs(anchorArea(drawn)),
+      },
+    ];
   });
 }
 
@@ -312,17 +345,24 @@ function readParts(plate: number, loops: readonly CutLoop[]): SolidPart[] {
     }
     const lines = [outline.points, ...holes.map((hole) => hole.points)];
     const box = boundsOf([outline.points]) as Bounds;
+    const area =
+      middleOf(outline.points).area -
+      holes.reduce((sum, hole) => sum + middleOf(hole.points).area, 0);
+    // The fewer lines, unless they change the area of its material by more than a little.
+    const grown =
+      outline.grown - holes.reduce((sum, hole) => sum + hole.grown, 0);
+    const exact = Math.abs(grown) > area * MODEL_AREA;
     const part: SolidPart = {
       id,
       name,
       plate,
       box,
-      area:
-        middleOf(outline.points).area -
-        holes.reduce((sum, hole) => sum + middleOf(hole.points).area, 0),
+      area,
       holes: holes.length,
       inside: insideOf(lines, box),
-      elements: [outline.element, ...holes.map((hole) => hole.element)],
+      elements: [outline, ...holes].map((loop) =>
+        exact ? loop.element : loop.model,
+      ),
       outline: outline.points,
       holeLines: holes.map((hole) => hole.points),
       centroid: centroidOf(
