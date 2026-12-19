@@ -24,7 +24,7 @@ export const JPEG = "data:image/jpeg;base64,/9j/4AAQ";
 /** A picture of a kind that SolidCraft doesn't take. */
 export const WEBP = "data:image/webp;base64,UklGRg==";
 
-function rect(
+export function rect(
   id: string,
   name: string,
   x: number,

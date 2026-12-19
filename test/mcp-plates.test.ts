@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { plateNamed, TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
+import {
+  LISTED_PLATE_OBJECTS,
+  plateNamed,
+  TOOLS,
+  type Workspace,
+} from "../src/main/mcp/tools.ts";
 import {
   Nesting,
   type NestJob,
@@ -80,6 +85,47 @@ function workspace(count = 5, more: Partial<Workspace> = {}) {
   };
   return { space, call, looks };
 }
+
+describe("the plates of a large drawing", () => {
+  it("list the first ids of a plate of many objects, and all of one plate asked for", async () => {
+    const count = LISTED_PLATE_OBJECTS + 5;
+    const { space, call } = workspace(0);
+    const layer = space.history.document.layers[0]?.id as string;
+    space.history.commit({
+      label: "Many",
+      author: { kind: "user" },
+      operations: Array.from(
+        { length: count },
+        (_, index) =>
+          ({
+            type: "add-object",
+            layer,
+            index,
+            object: square(
+              `m${index}`,
+              (index % 15) * 6,
+              Math.floor(index / 15) * 6,
+              1,
+            ),
+          }) as Operation,
+      ),
+    });
+    const all = (await call("list_plates")) as {
+      plates: { objects: string[]; objectCount?: number; more?: string }[];
+    };
+    const [first] = all.plates;
+    assert.equal(first?.objects.length, LISTED_PLATE_OBJECTS);
+    assert.equal(first?.objectCount, count);
+    assert.match(first?.more ?? "", /list_plates with plate 1 lists all/);
+    const one = (await call("list_plates", { plate: 1 })) as {
+      plates: { objects: string[]; objectCount?: number }[];
+    };
+    assert.equal(one.plates.length, 1);
+    assert.equal(one.plates[0]?.objects.length, count);
+    assert.equal(one.plates[0]?.objectCount, undefined);
+    assert.throws(() => call("list_plates", { plate: 3 }), /no plate 3/);
+  });
+});
 
 describe("plates from the chat", () => {
   it("nests what doesn't fit onto further plates, and lists them", async () => {
