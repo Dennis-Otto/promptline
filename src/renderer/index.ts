@@ -19342,9 +19342,12 @@ canvas.addEventListener("pointerup", () => {
 // opening only its device's job in xTool Studio, ticked done by the user; and the sheet
 // that measures the offset between two devices once.
 // docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+/**
+ * What the step bar was written of last; none before the first, which the page asks
+ * for as it starts, before it comes to this line.
+ */
+let stepsAsked: readonly unknown[] | undefined;
 /** The bar of the steps as the drawing and the offsets kept have it, hidden for a drawing of one device. */
-/** What the step bar was written of last. */
-let stepsAsked: readonly unknown[] = [];
 function showSteps() {
   const bar = document.querySelector<HTMLElement>("#step-bar");
   if (!bar) {
@@ -19354,7 +19357,7 @@ function showSteps() {
   // changed: every paint asks, and the bar reckons the price of each step.
   const asked = [current, settings.deviceOffsets, locale, stepSaid];
   const html =
-    stepsAsked.length === asked.length &&
+    stepsAsked?.length === asked.length &&
     stepsAsked.every((each, at) => each === asked[at])
       ? (bar.dataset.shown ?? "")
       : current
