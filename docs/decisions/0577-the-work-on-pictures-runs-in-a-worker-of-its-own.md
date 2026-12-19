@@ -1,7 +1,7 @@
 # The work on pictures runs in a worker of its own
 
 - Status: accepted
-- Date: 2026-12-16
+- Date: 2026-12-19
 
 ## Context
 
