@@ -1,0 +1,3 @@
+### Performance
+
+- **Drags and nudges of a large drawing are smoother.** In a drawing of 10,000 paths and 45 pictures, a drag of a group of parts takes about 0.4 seconds instead of 0.7, its slowest frames 70 ms instead of 150 to 200, and a nudge shows in 0.16 seconds instead of 0.22: the first frame of a drag lifts the moved parts off the picture of the drawing instead of drawing all others again, and after each step the inspector no longer looks through the whole drawing for a cake topper, dimension lines or helpers that aren't there. The count of how many more of a part fit begins once the steps rest, and the bar of the steps of several devices is written anew only where it changed.
