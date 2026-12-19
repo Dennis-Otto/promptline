@@ -31,6 +31,7 @@ import {
   PROCESS_LINES,
   pathBounds,
   pictureBytes,
+  pictureFailed,
   picturesReady,
   RESERVED_TINT,
   ROTATE_GAP,
@@ -2031,6 +2032,8 @@ describe("pictures on the canvas", () => {
       decodes = true;
       assert.equal(told.at(-1), `${broken.length} false`);
       assert.deepEqual(place(broken, 1).drawn, { objects: 0, skipped: 1 });
+      assert.equal(pictureFailed(broken), true);
+      assert.equal(pictureFailed(first), false);
       // Without the worker, a picture decodes here; a preview decodes nothing before,
       // and its drawing frees each picture once drawn.
       decodeOffPage(null);

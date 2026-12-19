@@ -376,6 +376,11 @@ export function forgetKit(kit: Kit): void {
   measuredBounds.delete(kit);
 }
 
+/** Whether the data of a picture is known not to decode, so that the canvas skips it. */
+export function pictureFailed(src: string): boolean {
+  return pictures.failed(src);
+}
+
 /** How many bytes the decoded pictures take now, in CanvasKit's memory. */
 export function pictureBytes(): number {
   return pictures.bytes;

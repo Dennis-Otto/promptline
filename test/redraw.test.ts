@@ -196,6 +196,36 @@ describe("a step drawn anew only where it changed the drawing", () => {
     assert.equal(region(before, changed(before, rect("new", 5, 5))), null);
   });
 
+  it("draws a picture that takes other data where it is, unless either data fails", () => {
+    const picture = {
+      ...rect("p", 30, 30, 30),
+      kind: "image",
+      src: "data:old",
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+    } as unknown as DrawObject;
+    const pictured = drawing([picture, ...many]);
+    const after = changed(pictured, {
+      ...picture,
+      src: "data:new",
+    } as DrawObject);
+    const at = { x: 54, y: 54, width: 72, height: 72 };
+    assert.deepEqual(region(pictured, after), at);
+    const failing = (bad: string) =>
+      redrawRegion(
+        pictured,
+        after,
+        VIEW,
+        boxOf,
+        1.5,
+        1000,
+        800,
+        (src) => src === bad,
+      );
+    assert.deepEqual(failing("data:other"), at);
+    assert.equal(failing("data:old"), null);
+    assert.equal(failing("data:new"), null);
+  });
+
   it("draws the whole where the part would be most of the canvas", () => {
     // From the corner 350 mm, 706 × 706 pixels with its line, of 1000 × 800.
     const after = changed(before, rect("r0", 0, 0, 350));

@@ -44,14 +44,24 @@ const DRAWN = [
  * What of an object says whether the drawing draws it and counts it so, and where its
  * variant lies beside the artboard: an object that changes one of these, such as a
  * path that its data changes, draws the whole drawing, so that its count stays true.
+ * A picture that takes other data counts as it did, unless either data is known not to
+ * decode, which the drawing skips.
  */
-const COUNTED = ["kind", "d", "src", "process", "variant"] as const;
+const COUNTED = ["kind", "d", "process", "variant"] as const;
 
 /** Whether the drawing draws and counts an object as it did, as far as a step can change that. */
-function countedAlike(before: DrawObject, after: DrawObject): boolean {
+function countedAlike(
+  before: DrawObject,
+  after: DrawObject,
+  failed: (src: string) => boolean,
+): boolean {
   const one = before as unknown as Record<string, unknown>;
   const other = after as unknown as Record<string, unknown>;
-  return COUNTED.every((key) => one[key] === other[key]);
+  return (
+    COUNTED.every((key) => one[key] === other[key]) &&
+    (one.src === other.src ||
+      !(failed(one.src as string) || failed(other.src as string)))
+  );
 }
 
 /**
@@ -101,7 +111,8 @@ function overlap(one: Region, other: Region): boolean {
  * where each object that it changes was and is, in whole pixels within the canvas.
  * Null where the step draws the whole drawing: where it changes more than objects or
  * how one is counted, where a drawing of variants or of a turned front shows objects
- * apart from themselves, or where the part would be most of the canvas.
+ * apart from themselves, or where the part would be most of the canvas. `failed` tells
+ * the data of pictures that are known not to decode.
  */
 export function redrawRegion(
   before: Document,
@@ -111,6 +122,7 @@ export function redrawRegion(
   lineWidth: number,
   width: number,
   height: number,
+  failed: (src: string) => boolean = () => false,
 ): Region | null {
   if (DRAWN.some((key) => before[key] !== after[key])) {
     return null;
@@ -127,7 +139,7 @@ export function redrawRegion(
   for (const id of changed) {
     const was = before.objects[id];
     const is = after.objects[id] as DrawObject;
-    if (!was || !countedAlike(was, is)) {
+    if (!was || !countedAlike(was, is, failed)) {
       return null;
     }
     reach.add(coverOf(was, view, boxOf, lineWidth));

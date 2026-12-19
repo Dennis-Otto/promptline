@@ -444,6 +444,7 @@ import {
   type PointsOverlay,
   pathBounds,
   pictureBytes,
+  pictureFailed,
   ROTATE_GAP,
   RULER_GUIDE_COLOR,
   type Shown,
@@ -2550,6 +2551,7 @@ function draw(shown: Document, frame: Frame = "whole") {
           LINE_PIXELS * ratio,
           canvas.width,
           canvas.height,
+          pictureFailed,
         ));
   const stepped = before && region ? ([before, region] as const) : null;
   let drawn: Drawn;
