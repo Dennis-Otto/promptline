@@ -98,6 +98,7 @@ export function call(
 export function listen(
   port: number,
   cookie: string,
+  at = "/api/events",
 ): Promise<{
   parts: unknown[];
   raw: () => string;
@@ -117,7 +118,7 @@ export function listen(
       {
         host: "127.0.0.1",
         port,
-        path: "/api/events",
+        path: at,
         headers: { host: `127.0.0.1:${port}`, cookie },
       },
       (answer) => {
@@ -195,6 +196,7 @@ export async function served(
     working: boolean;
     waiting?: readonly PhoneWaiting[];
     epoch?: number;
+    writing?: string;
   } = {
     log: EMPTY_CHAT,
     working: false,
@@ -281,6 +283,7 @@ export async function served(
         working: boolean;
         waiting?: readonly PhoneWaiting[];
         epoch?: number;
+        writing?: string;
       }) => {
         chat = next;
       },

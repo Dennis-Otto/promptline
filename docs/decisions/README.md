@@ -68,3 +68,4 @@ Copy [the template](0000-template.md) to a file named after the number of your p
 | [0522](0522-blanks-on-a-scan-are-traced-exactly-along-their-rim.md) | Blanks on a scan are traced exactly along their rim | accepted |
 | [0532](0532-pictures-at-the-size-the-view-shows.md) | The canvas decodes each picture at the size that it shows it | accepted |
 | [0548](0548-the-project-file-keeps-each-picture-as-an-entry-of-its-own.md) | The project file keeps each picture as an entry of its own, and the document keeps its pictures in memory as data URLs | accepted |
+| [0554](0554-promptline-lite-gets-only-what-changed-and-the-main-process-starts-from-one-file.md) | Promptline Lite gets only what changed, and the main process starts from one file | accepted |
