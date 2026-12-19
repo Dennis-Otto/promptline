@@ -365,6 +365,9 @@ describe("the worker that draws the pictures of the page", () => {
     assert.equal(worker.ended, true);
     const crashed = draw(document, 300);
     const [, again] = workers as [FakeWorker, FakeWorker];
+    // The worker ended before fails no picture of the next one.
+    worker.onerror?.({});
+    assert.equal(again.ended, false);
     again.onerror?.({});
     assert.equal(await crashed, null);
     const refused = draw(document, 300);

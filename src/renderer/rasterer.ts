@@ -145,7 +145,12 @@ export function rasterer(
           }, idle);
         }
       };
-      started.onerror = () => end("the worker that draws pictures failed");
+      // A worker ended before says nothing of the one after it.
+      started.onerror = () => {
+        if (worker === started) {
+          end("the worker that draws pictures failed");
+        }
+      };
       return started;
     } catch {
       failed("no worker that draws pictures started");
