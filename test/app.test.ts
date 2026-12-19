@@ -5492,7 +5492,11 @@ describe("the project of the app", () => {
     assert.throws(() => readFileSync(file), /ENOENT/);
     // Every two minutes the changes are kept, packed and written beside the window's work.
     ticks[0]?.();
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // It is packed asynchronously, which takes its time on a busy computer; the
+    // copy shows whole, as it is renamed into place once written.
+    for (let at = 0; at < 1000 && !existsSync(file); at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     assert.ok(readFileSync(file).length > 0);
     // Closed without saving, as the user wants: no copy.
     fake.answer(1);
