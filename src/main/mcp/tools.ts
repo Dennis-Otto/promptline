@@ -13830,7 +13830,7 @@ export const TOOLS: readonly Tool[] = [
     name: "import_xs",
     title: "Import an xTool Studio project",
     description:
-      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups, each component of xTool Studio as a group of its parts. Into a document without objects, its layers and the working area of its machine take the place of the old ones; else its layers go on top, named after the file. Returns the ids of the new layers, how many objects came in, and what was left out, such as a text without outlines, a component whose parts the file doesn't hold, or a model of a canvas in 3D (a type that ends in _3D), which you tell the user.",
+      "Imports a project of xTool Studio, a file .xs, or of the older xTool Creative Space, a file .xcs, that the user sent with a message of the chat, by the path that the message names; don't read it yourself, as this tool reads it. Its objects come in where xTool Studio draws them, in mm: paths, lines, rectangles, circles, pictures and texts by the outlines of their letters, on a layer for each process with the power, speed and passes of the project, in their groups, each component of xTool Studio as a group of its parts. Every canvas of the project (a tab of xTool Studio) that holds objects comes onto a plate of its own, in the order of the tabs, named as the canvas is (list_plates, name_plate); never draw a canvas again by hand. Into a document without objects, its layers, its plates and the working area of its machine take the place of the old ones; else its layers go on top, named after the file, its first canvas onto the first plate and each further one onto a new plate after the last, as far as the plates go and none while the drawing has variants. Returns the ids of the new layers, how many objects came in, the plates that the canvases came onto (plate, counted from 1, the name of its canvas and how many objects), and what was left out, such as a text without outlines, a component whose parts the file doesn't hold, a model of a canvas in 3D (a type that ends in _3D) or a canvas that no plate took (CANVAS), which you tell the user.",
     input: {
       file: z
         .string()
@@ -13865,7 +13865,12 @@ export const TOOLS: readonly Tool[] = [
         name.replace(XTOOL_PROJECT, ""),
       );
       sourceStep(workspace, edit.label, edit.operations);
-      return { layers: edit.layers, objects, skipped: read.skipped };
+      return {
+        layers: edit.layers,
+        objects: edit.plates.reduce((sum, plate) => sum + plate.objects, 0),
+        plates: edit.plates,
+        skipped: [...read.skipped, ...edit.left],
+      };
     },
   }),
   tool({
