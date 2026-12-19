@@ -11,6 +11,7 @@ import {
   DEFAULT_INK_PRICES,
   HEAD_SPEED,
   INK_PER_MM2,
+  type InkPrices,
   inkCost,
   PRINT_SETUP,
   printInk,
@@ -25,6 +26,7 @@ import {
   GROUP_OFFSETS,
   GROUPS,
   MAX_OFFSET,
+  type Offsets,
   offsetCutDocument,
   offsetFor,
   offsetPrintDocument,
@@ -325,6 +327,102 @@ describe("the time and the cost of each device", () => {
       Math.abs(bladeSeconds([picture]) - Math.hypot(20, 15) / BLADE_SPEED) <
         1e-9,
     );
+  });
+
+  it("keep the cost of a step while nothing that it depends on changes", () => {
+    const document = printThenCut([
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 1,
+        object: rect("far", 200, 300, 10, 10),
+      },
+    ]);
+    const fresh = (drawn: Document, offsets = {}) =>
+      projectSteps(drawn).map((step) =>
+        stepCost(drawn, step, 60, DEFAULT_INK_PRICES, offsets),
+      );
+    const first = stepCosts(document, 60, DEFAULT_INK_PRICES);
+    assert.deepEqual(first, fresh(document));
+    // The print is kept through a step of the cut alone: its very ink.
+    const moved = applyAll(document, [
+      {
+        type: "update-object",
+        id: "far",
+        patch: { transform: [1, 0, 0, 1, 210, 300] },
+      },
+    ]).document;
+    const after = stepCosts(moved, 60, DEFAULT_INK_PRICES);
+    assert.equal(after[0]?.ink, first[0]?.ink);
+    assert.equal(after[0]?.step, projectSteps(moved)[0]);
+    assert.deepEqual(after, fresh(moved));
+    // Anything that a step depends on reckons it anew: its objects, a layer, the rates,
+    // the inks, the offsets, the devices of its plate, a helper.
+    const changes: [Document, number, InkPrices, Offsets][] = [
+      [
+        applyAll(moved, [
+          { type: "update-object", id: "art", patch: { width: 60 } },
+        ]).document,
+        60,
+        DEFAULT_INK_PRICES,
+        {},
+      ],
+      [
+        applyAll(moved, [
+          { type: "update-layer", id: "print", patch: { visible: false } },
+        ]).document,
+        60,
+        DEFAULT_INK_PRICES,
+        {},
+      ],
+      [moved, 90, DEFAULT_INK_PRICES, {}],
+      [moved, 60, { ...DEFAULT_INK_PRICES, whiteInkPrice: 1 }, {}],
+      [moved, 60, DEFAULT_INK_PRICES, { "o1>x1": { x: 2, y: 3 } }],
+      [
+        applyAll(moved, [
+          { type: "set-workflow", workflow: { cutters: ["c1"] } },
+        ]).document,
+        60,
+        DEFAULT_INK_PRICES,
+        {},
+      ],
+      [
+        applyAll(moved, [
+          {
+            type: "add-object",
+            layer: "print",
+            index: 1,
+            object: {
+              ...rect("help", 30, 30, 5, 5, true),
+              helper: true,
+            } as DrawObject,
+          },
+        ]).document,
+        60,
+        DEFAULT_INK_PRICES,
+        {},
+      ],
+    ];
+    for (const [drawn, rate, inks, offsets] of changes) {
+      const costs = stepCosts(drawn, rate, inks, offsets);
+      assert.deepEqual(
+        costs,
+        projectSteps(drawn).map((step) =>
+          stepCost(drawn, step, rate, inks, offsets),
+        ),
+      );
+    }
+    // A step that is gone is forgotten; it comes back anew.
+    const printless = applyAll(moved, [
+      { type: "remove-object", id: "art" },
+    ]).document;
+    assert.deepEqual(
+      stepCosts(printless, 60, DEFAULT_INK_PRICES).map(
+        (each) => each.step.device,
+      ),
+      ["x1"],
+    );
+    assert.deepEqual(stepCosts(moved, 60, DEFAULT_INK_PRICES), fresh(moved));
   });
 
   it("reckon each step of a project on its device, the X1's by its laser's time", () => {
