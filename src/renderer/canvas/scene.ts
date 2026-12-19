@@ -238,6 +238,17 @@ export class Scenes {
     return this.#under;
   }
 
+  /**
+   * The picture of the last drawing where it shows the same in the same view on the
+   * same surface, such as the drawing as it was when a drag begins; else null.
+   */
+  shown(surface: Surface, shows: readonly unknown[], view: View): Scene | null {
+    const scene = this.#scene;
+    return fits(scene, surface, shows) && sameView(scene.view, view)
+      ? scene
+      : null;
+  }
+
   /** The picture of all but the objects that a drag moves, where it shows the same; else null. */
   under(surface: Surface, shows: readonly unknown[]): Scene | null {
     return fits(this.#under, surface, shows) ? this.#under : null;

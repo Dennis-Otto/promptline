@@ -123,63 +123,113 @@ export function redrawRegion(
   ) {
     return null;
   }
-  let left = Number.POSITIVE_INFINITY;
-  let top = Number.POSITIVE_INFINITY;
-  let right = Number.NEGATIVE_INFINITY;
-  let bottom = Number.NEGATIVE_INFINITY;
+  const reach = new Reach();
   for (const id of changed) {
     const was = before.objects[id];
     const is = after.objects[id] as DrawObject;
     if (!was || !countedAlike(was, is)) {
       return null;
     }
-    for (const cover of [was, is].map((each) =>
-      coverOf(each, view, boxOf, lineWidth),
-    )) {
-      if (cover) {
-        left = Math.min(left, cover.x);
-        top = Math.min(top, cover.y);
-        right = Math.max(right, cover.x + cover.width);
-        bottom = Math.max(bottom, cover.y + cover.height);
-      }
+    reach.add(coverOf(was, view, boxOf, lineWidth));
+    reach.add(coverOf(is, view, boxOf, lineWidth));
+  }
+  return reach.region(after, view, boxOf, lineWidth, width, height);
+}
+
+/**
+ * The part of a canvas of a size where objects of a document lie, which a drag lifts
+ * off the picture of the drawing: there the drawing of the others is drawn anew. Null
+ * where the whole drawing of the others is drawn: where a drawing of variants or of a
+ * turned front shows objects apart from themselves, or where the part would be most of
+ * the canvas.
+ */
+export function liftedRegion(
+  document: Document,
+  lifted: ReadonlySet<Id>,
+  view: View,
+  boxOf: (object: DrawObject) => Box | null,
+  lineWidth: number,
+  width: number,
+  height: number,
+): Region | null {
+  if (
+    (document.plateBacks ?? []).length > 0 ||
+    variantsOf(document).length > 0
+  ) {
+    return null;
+  }
+  const reach = new Reach();
+  for (const id of lifted) {
+    const object = document.objects[id];
+    reach.add(object ? coverOf(object, view, boxOf, lineWidth) : null);
+  }
+  return reach.region(document, view, boxOf, lineWidth, width, height);
+}
+
+/** Where the drawings of some objects reach on the canvas, together. */
+class Reach {
+  left = Number.POSITIVE_INFINITY;
+  top = Number.POSITIVE_INFINITY;
+  right = Number.NEGATIVE_INFINITY;
+  bottom = Number.NEGATIVE_INFINITY;
+
+  /** Takes in what one more drawing covers, if it covers anything. */
+  add(cover: Region | null): void {
+    if (cover) {
+      this.left = Math.min(this.left, cover.x);
+      this.top = Math.min(this.top, cover.y);
+      this.right = Math.max(this.right, cover.x + cover.width);
+      this.bottom = Math.max(this.bottom, cover.y + cover.height);
     }
   }
-  // Objects that draw nothing, before and after: nothing to draw anew.
-  if (left > right) {
-    return { x: 0, y: 0, width: 0, height: 0 };
-  }
-  // A picture that reaches in is drawn anew whole, not cut by the edge of the part:
-  // the GPU samples a picture that a clip cuts a little otherwise, by a shade.
-  const reached = {
-    x: left,
-    y: top,
-    width: right - left,
-    height: bottom - top,
-  };
-  for (const layer of after.layers) {
-    for (const id of layer.objects) {
-      const object = after.objects[id] as DrawObject;
-      const cover =
-        object.kind === "image" && coverOf(object, view, boxOf, lineWidth);
-      if (cover && overlap(cover, reached)) {
-        left = Math.min(left, cover.x);
-        top = Math.min(top, cover.y);
-        right = Math.max(right, cover.x + cover.width);
-        bottom = Math.max(bottom, cover.y + cover.height);
+
+  /**
+   * The part of a canvas of a size that it covers, in whole pixels within the canvas,
+   * with the whole of each picture of the document that reaches in; none where nothing
+   * draws, and null where the part would be most of the canvas.
+   */
+  region(
+    document: Document,
+    view: View,
+    boxOf: (object: DrawObject) => Box | null,
+    lineWidth: number,
+    width: number,
+    height: number,
+  ): Region | null {
+    // Objects that draw nothing: nothing to draw anew.
+    if (this.left > this.right) {
+      return { x: 0, y: 0, width: 0, height: 0 };
+    }
+    // A picture that reaches in is drawn anew whole, not cut by the edge of the part:
+    // the GPU samples a picture that a clip cuts a little otherwise, by a shade.
+    const reached = {
+      x: this.left,
+      y: this.top,
+      width: this.right - this.left,
+      height: this.bottom - this.top,
+    };
+    for (const layer of document.layers) {
+      for (const id of layer.objects) {
+        const object = document.objects[id] as DrawObject;
+        const cover =
+          object.kind === "image" && coverOf(object, view, boxOf, lineWidth);
+        if (cover && overlap(cover, reached)) {
+          this.add(cover);
+        }
       }
     }
+    const x = Math.max(0, Math.floor(this.left));
+    const y = Math.max(0, Math.floor(this.top));
+    const region = {
+      x,
+      y,
+      width: Math.max(0, Math.min(width, Math.ceil(this.right)) - x),
+      height: Math.max(0, Math.min(height, Math.ceil(this.bottom)) - y),
+    };
+    return region.width * region.height > MOST_REDRAWN * width * height
+      ? null
+      : region;
   }
-  const x = Math.max(0, Math.floor(left));
-  const y = Math.max(0, Math.floor(top));
-  const region = {
-    x,
-    y,
-    width: Math.max(0, Math.min(width, Math.ceil(right)) - x),
-    height: Math.max(0, Math.min(height, Math.ceil(bottom)) - y),
-  };
-  return region.width * region.height > MOST_REDRAWN * width * height
-    ? null
-    : region;
 }
 
 /**

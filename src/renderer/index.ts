@@ -503,7 +503,7 @@ import {
   type PassOverlay,
 } from "./canvas/pass-overlay.ts";
 import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
-import { objectsWithin, redrawRegion } from "./canvas/redraw.ts";
+import { liftedRegion, objectsWithin, redrawRegion } from "./canvas/redraw.ts";
 import {
   drawScene,
   panelsDue,
@@ -2513,8 +2513,49 @@ function draw(shown: Document, frame: Frame = "whole") {
   } else if (moved && current) {
     const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
     let under = scenes.under(surface, rest);
+    // The first frame: the picture of the drawing as the drag began, drawn anew where
+    // the objects that it moves lay, without them; or all but them, drawn anew.
+    const start = under
+      ? null
+      : scenes.shown(surface, [current, ...shows.slice(1)], view);
+    const lifting =
+      start &&
+      liftedRegion(
+        current,
+        moved,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+        canvas.width,
+        canvas.height,
+      );
+    // The others count as in the drawing as it began, less what the moved ones count.
+    const others = { objects: 0, skipped: 0 };
     if (under) {
       drawScene(kit, surface.getCanvas(), under, view, colors.background, hole);
+    } else if (start && lifting) {
+      drawScene(kit, surface.getCanvas(), start, view, colors.background, hole);
+      surface.getCanvas().save();
+      surface
+        .getCanvas()
+        .clipRect(
+          kit.XYWHRect(lifting.x, lifting.y, lifting.width, lifting.height),
+          kit.ClipOp.Intersect,
+          false,
+        );
+      const within = objectsWithin(
+        current,
+        lifting,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+      );
+      for (const id of moved) {
+        within.delete(id);
+      }
+      drawOf(current, { redraw: within });
+      surface.getCanvas().restore();
+      under = scenes.drewUnder(surface, view, others, rest);
     } else {
       under = scenes.drewUnder(
         surface,
@@ -2524,6 +2565,10 @@ function draw(shown: Document, frame: Frame = "whole") {
       );
     }
     const over = drawOf(shown, { only: moved });
+    if (start && lifting) {
+      others.objects = start.drawn.objects - over.objects;
+      others.skipped = start.drawn.skipped - over.skipped;
+    }
     drawn = {
       objects: under.drawn.objects + over.objects,
       skipped: under.drawn.skipped + over.skipped,
