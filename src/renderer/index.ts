@@ -504,7 +504,7 @@ import {
   type PassOverlay,
 } from "./canvas/pass-overlay.ts";
 import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
-import { objectsWithin, redrawRegion } from "./canvas/redraw.ts";
+import { liftedRegion, objectsWithin, redrawRegion } from "./canvas/redraw.ts";
 import {
   drawScene,
   panelsDue,
@@ -2519,8 +2519,49 @@ function draw(shown: Document, frame: Frame = "whole") {
   } else if (moved && current) {
     const rest = [...shows.slice(1), current, view, [...moved].join(" ")];
     let under = scenes.under(surface, rest);
+    // The first frame: the picture of the drawing as the drag began, drawn anew where
+    // the objects that it moves lay, without them; or all but them, drawn anew.
+    const start = under
+      ? null
+      : scenes.shown(surface, [current, ...shows.slice(1)], view);
+    const lifting =
+      start &&
+      liftedRegion(
+        current,
+        moved,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+        canvas.width,
+        canvas.height,
+      );
+    // The others count as in the drawing as it began, less what the moved ones count.
+    const others = { objects: 0, skipped: 0 };
     if (under) {
       drawScene(kit, surface.getCanvas(), under, view, colors.background, hole);
+    } else if (start && lifting) {
+      drawScene(kit, surface.getCanvas(), start, view, colors.background, hole);
+      surface.getCanvas().save();
+      surface
+        .getCanvas()
+        .clipRect(
+          kit.XYWHRect(lifting.x, lifting.y, lifting.width, lifting.height),
+          kit.ClipOp.Intersect,
+          false,
+        );
+      const within = objectsWithin(
+        current,
+        lifting,
+        view,
+        measuredBox,
+        LINE_PIXELS * ratio,
+      );
+      for (const id of moved) {
+        within.delete(id);
+      }
+      drawOf(current, { redraw: within });
+      surface.getCanvas().restore();
+      under = scenes.drewUnder(surface, view, others, rest);
     } else {
       under = scenes.drewUnder(
         surface,
@@ -2530,6 +2571,10 @@ function draw(shown: Document, frame: Frame = "whole") {
       );
     }
     const over = drawOf(shown, { only: moved });
+    if (start && lifting) {
+      others.objects = start.drawn.objects - over.objects;
+      others.skipped = start.drawn.skipped - over.skipped;
+    }
     drawn = {
       objects: under.drawn.objects + over.objects,
       skipped: under.drawn.skipped + over.skipped,
@@ -2563,13 +2608,15 @@ function draw(shown: Document, frame: Frame = "whole") {
   } else {
     const started = performance.now();
     drawn = drawOf(shown);
-    // Before the guides and the selection come over it, the picture of a slow drawing.
+    // Before the guides and the selection come over it, the picture of a slow drawing,
+    // of this tab.
     scenes.drew(
       surface,
       view,
       drawn,
       shows,
       performance.now() - started + lastFlush,
+      shownTab,
     );
   }
   blurred = scene !== null && !sameView(scene.view, view);
@@ -2953,6 +3000,8 @@ function fitsState(
   const job = fitting as NonNullable<typeof fitting>;
   return { count: job.count, done: job.done, capped: job.capped };
 }
+/** How long the steps rest before the count of how many more fit begins, in ms. */
+const FITS_LATER = 250;
 function startFitting(start: Document, part: string[], key: string) {
   const job: NonNullable<typeof fitting> = {
     document: start,
@@ -2970,28 +3019,36 @@ function startFitting(start: Document, part: string[], key: string) {
       row.outerHTML = fitsHtml(job, locale);
     }
   };
-  void countFits(
-    { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
-    (count) => {
-      if (fitting === job) {
-        job.count = count;
-        shown();
-      }
-    },
-  ).then((made) => {
+  // The count begins once the steps rest a moment: the worker takes a copy of the
+  // whole drawing, a tenth of a second at 10,000 objects, which each step of a drag,
+  // a nudge or an agent would pay otherwise.
+  setTimeout(() => {
     if (fitting !== job) {
       return;
     }
-    if (!made) {
-      fitOnPage(job);
-      return;
-    }
-    job.count = made.count;
-    job.capped = made.capped;
-    job.matrices = made.matrices;
-    job.done = true;
-    shown();
-  });
+    void countFits(
+      { document: leanDocument(start), ids: part, boxes: unlinedBoxes(start) },
+      (count) => {
+        if (fitting === job) {
+          job.count = count;
+          shown();
+        }
+      },
+    ).then((made) => {
+      if (fitting !== job) {
+        return;
+      }
+      if (!made) {
+        fitOnPage(job);
+        return;
+      }
+      job.count = made.count;
+      job.capped = made.capped;
+      job.matrices = made.matrices;
+      job.done = true;
+      shown();
+    });
+  }, FITS_LATER);
 }
 /** The count on the page, a few copies a frame, where no worker counts. */
 function fitOnPage(job: NonNullable<typeof fitting>) {
@@ -11540,10 +11597,15 @@ const TREE_ROW = 26;
 const TREE_NEAR = 600;
 const treeRests = new IntersectionObserver(
   (entries) => {
+    let opened = false;
     for (const entry of entries) {
       if (entry.isIntersecting && entry.target.isConnected) {
-        openTreePart(entry.target as HTMLElement);
+        opened = openTreePart(entry.target as HTMLElement) || opened;
       }
+    }
+    // The selection is marked once for all the parts that came near together.
+    if (opened) {
+      treeWrittenAgain();
     }
   },
   { root: layersPanel, rootMargin: `${TREE_NEAR}px 0px` },
@@ -11566,11 +11628,11 @@ function treeWrittenAgain() {
   }
 }
 /** Shows a part of a tree in the place of its placeholder, with its selection marked. */
-function openTreePart(rest: HTMLElement) {
+function openTreePart(rest: HTMLElement): boolean {
   const layerId = rest.closest<HTMLElement>("ul.tree")?.dataset.layer;
   const layer = current?.layers.find((each) => each.id === layerId);
   if (!(current && layer && layerId)) {
-    return;
+    return false;
   }
   const part = Number(rest.dataset.part);
   treeRests.unobserve(rest);
@@ -11588,7 +11650,7 @@ function openTreePart(rest: HTMLElement) {
   const open = treePartsOpen.get(layerId) ?? new Set<number>();
   open.add(part);
   treePartsOpen.set(layerId, open);
-  treeWrittenAgain();
+  return true;
 }
 /**
  * Puts the parts of the trees that scrolled far out of the panel's view back into
@@ -11598,14 +11660,16 @@ function openTreePart(rest: HTMLElement) {
 function closeFarTreeParts() {
   const view = layersPanel.getBoundingClientRect();
   let closed = false;
-  for (const first of layerList.querySelectorAll<HTMLElement>(
-    "ul.tree > li[data-part]:not(.tree-rest)",
-  )) {
+  // Where each part lies, all measured before any closes, so that the page lays the
+  // panel out once rather than once for each part that it closes.
+  const parts = [
+    ...layerList.querySelectorAll<HTMLElement>(
+      "ul.tree > li[data-part]:not(.tree-rest)",
+    ),
+  ].flatMap((first) => {
     const part = Number(first.dataset.part);
-    const layerId = (first.parentElement as HTMLElement).dataset
-      .layer as string;
     if (part === 0) {
-      continue;
+      return [];
     }
     // The rows of the part, up to where the next part begins.
     const rows: HTMLElement[] = [first];
@@ -11618,6 +11682,11 @@ function closeFarTreeParts() {
     }
     const top = first.getBoundingClientRect().top;
     const bottom = (rows.at(-1) as HTMLElement).getBoundingClientRect().bottom;
+    return [{ first, part, rows, top, bottom }];
+  });
+  for (const { first, part, rows, top, bottom } of parts) {
+    const layerId = (first.parentElement as HTMLElement).dataset
+      .layer as string;
     if (
       bottom < view.top - 2 * TREE_NEAR ||
       top > view.bottom + 2 * TREE_NEAR
@@ -19551,15 +19620,28 @@ canvas.addEventListener("pointerup", () => {
 // opening only its device's job in xTool Studio, ticked done by the user; and the sheet
 // that measures the offset between two devices once.
 // docs/decisions/0503-a-project-on-several-devices-goes-step-by-step.md
+/**
+ * What the step bar was written of last; none before the first, which the page asks
+ * for as it starts, before it comes to this line.
+ */
+let stepsAsked: readonly unknown[] | undefined;
 /** The bar of the steps as the drawing and the offsets kept have it, hidden for a drawing of one device. */
 function showSteps() {
   const bar = document.querySelector<HTMLElement>("#step-bar");
   if (!bar) {
     return;
   }
-  const html = current
-    ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
-    : "";
+  // Written anew where the drawing, its offsets, the language or what the bar said
+  // changed: every paint asks, and the bar reckons the price of each step.
+  const asked = [current, settings.deviceOffsets, locale, stepSaid];
+  const html =
+    stepsAsked?.length === asked.length &&
+    stepsAsked.every((each, at) => each === asked[at])
+      ? (bar.dataset.shown ?? "")
+      : current
+        ? stepBarHtml(current, settings.deviceOffsets, locale, stepSaid)
+        : "";
+  stepsAsked = asked;
   if (bar.dataset.shown !== html) {
     bar.innerHTML = html;
     bar.dataset.shown = html;

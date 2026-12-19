@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  liftedRegion,
   MOST_REDRAWN,
   objectsWithin,
   redrawRegion,
@@ -228,5 +229,64 @@ describe("a step drawn anew only where it changed the drawing", () => {
       objectsWithin({ ...lacking, objects: {} }, part, VIEW, boxOf, 1.5).size,
       0,
     );
+  });
+});
+
+describe("the objects that a drag lifts off the picture of the drawing", () => {
+  const many = Array.from({ length: 20 }, (_, at) =>
+    rect(`r${at}`, (at % 5) * 40, Math.floor(at / 5) * 40),
+  );
+  const shown = drawing(many);
+  const lifted = (document: Document, ...ids: string[]) =>
+    liftedRegion(document, new Set(ids), VIEW, boxOf, 1.5, 1000, 800);
+
+  it("draws the others anew where the lifted ones lay, with the reach of their lines", () => {
+    // r6 at 40, 40 and r7 at 80, 40, 10 mm each: 80 to 180 pixels across, 80 to 100
+    // down, and 6 pixels of reach around.
+    assert.deepEqual(lifted(shown, "r6", "r7"), {
+      x: 74,
+      y: 74,
+      width: 112,
+      height: 32,
+    });
+    // A picture that reaches in, whole.
+    const picture = {
+      ...rect("under", 30, 30, 30),
+      kind: "image",
+      src: "data:image/png;base64,AA==",
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+    } as unknown as DrawObject;
+    assert.deepEqual(lifted(drawing([picture, ...many]), "r6"), {
+      x: 54,
+      y: 54,
+      width: 72,
+      height: 72,
+    });
+  });
+
+  it("draws nothing anew for what draws nothing, and the whole where it must", () => {
+    const path = {
+      ...rect("p", 0, 0),
+      kind: "path",
+      d: "M0",
+    } as unknown as DrawObject;
+    assert.deepEqual(lifted(drawing([...many, path]), "p", "gone"), {
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+    });
+    // Most of the canvas, a back of a plate, variants beside the artboard.
+    assert.equal(lifted(drawing([rect("big", 0, 0, 350)]), "big"), null);
+    const backed = {
+      ...shown,
+      plateBacks: [{ plate: 1 } as unknown as PlateBack],
+    };
+    assert.equal(lifted(backed, "r1"), null);
+    const variants = changed(shown, {
+      ...rect("r2", 80, 0),
+      variant: "B",
+    } as DrawObject);
+    assert.equal(lifted(variants, "r1"), null);
   });
 });

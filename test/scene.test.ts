@@ -183,6 +183,42 @@ describe("the picture of a slow drawing", () => {
     assert.equal(pictures[2]?.deleted, true);
   });
 
+  it("gives the picture of the drawing as a drag begins, where it shows the same", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    const shows = ["document", "colours"];
+    assert.equal(scenes.shown(surface, shows, VIEW), null);
+    scenes.drew(surface, VIEW, DRAWN, shows, 50);
+    assert.equal(scenes.shown(surface, shows, { ...VIEW })?.image, pictures[0]);
+    // Not of another document or look, in another view or on another surface.
+    assert.equal(scenes.shown(surface, ["moved", "colours"], VIEW), null);
+    assert.equal(scenes.shown(surface, ["document", "dark"], VIEW), null);
+    assert.equal(scenes.shown(surface, shows, { ...VIEW, scale: 3 }), null);
+    assert.equal(scenes.shown(fakeSurface().surface, shows, VIEW), null);
+    // It stays the picture of the drawing; the picture under the drag comes beside it.
+    scenes.drewUnder(surface, VIEW, DRAWN, ["document", "p1"]);
+    assert.equal(scenes.shown(surface, shows, VIEW)?.image, pictures[0]);
+    assert.equal(pictures[0]?.deleted, false);
+  });
+
+  it("keeps the picture of another tab while the tab shown draws documents of its own", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    scenes.drew(surface, VIEW, DRAWN, ["A", "colours"], 50, 1);
+    // The project of tab 2 opens in parts: each part lets the one before go, not A.
+    scenes.drew(surface, VIEW, DRAWN, ["B1", "colours"], 50, 2);
+    scenes.drew(surface, VIEW, DRAWN, ["B2", "colours"], 50, 2);
+    assert.deepEqual(
+      pictures.map((picture) => picture.deleted),
+      [false, true, false],
+    );
+    assert.equal(
+      scenes.usable(surface, ["A", "colours"], VIEW)?.image,
+      pictures[0],
+    );
+    assert.equal(scenes.usable(surface, ["B2", "colours"])?.image, pictures[2]);
+  });
+
   it("keeps the picture of another document, for a tab chosen again", () => {
     const scenes = new Scenes();
     const { surface, pictures } = fakeSurface();

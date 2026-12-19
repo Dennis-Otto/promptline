@@ -1815,6 +1815,17 @@ export function stacked(document: Document, ids: readonly Id[]): Id[] {
  * format, the lengths of the cuts and the check of the fabrication take it.
  */
 export function withoutHelpers(document: Document): Document {
+  // Kept for each document: the inspector asks for the lengths after every step.
+  const kept = unhelped.get(document);
+  if (kept) {
+    return kept;
+  }
+  const unhelpedNow = helpersGone(document);
+  unhelped.set(document, unhelpedNow);
+  return unhelpedNow;
+}
+const unhelped = new WeakMap<Document, Document>();
+function helpersGone(document: Document): Document {
   const helpers = Object.values(document.objects).filter(
     (object) =>
       object.helper === true ||
