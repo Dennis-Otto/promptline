@@ -482,6 +482,15 @@ body[data-shown="chat"] .turn-bar .before {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.messages .limit-row,
+.messages .progress-row {
+  color: var(--muted);
+  font-size: 13px;
+}
+.messages .progress-list {
+  margin: 2px 0;
+  padding-left: 18px;
+}
 .messages .turn-row {
   display: flex;
   flex-wrap: wrap;

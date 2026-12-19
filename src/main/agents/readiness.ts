@@ -91,24 +91,38 @@ export async function readiness(
   codexProgram: string | null,
   most: number = READINESS_WAIT,
 ): Promise<Readiness> {
-  const claude = async (): Promise<AgentState> => {
-    const status = await finished(run(["auth", "status"], claudeCommand), most);
-    const signedIn = status ? claudeSignedIn(status.out.trim()) : null;
-    if (signedIn !== null) {
-      return signedIn ? "ready" : "signed-out";
-    }
-    const version = await finished(run(["--version"], claudeCommand), most);
-    return version?.code === 0 && /\d+\.\d+/.test(version.out)
-      ? "ready"
-      : "missing";
-  };
-  const codex = async (): Promise<AgentState> => {
+  const [claude, codex] = await Promise.all([
+    agentReadiness("claude", run, claudeCommand, codexProgram, most),
+    agentReadiness("codex", run, claudeCommand, codexProgram, most),
+  ]);
+  return { claude, codex };
+}
+
+/**
+ * Whether one of the agents is ready, as readiness tells it, such as the one that may
+ * take over where a limit of the plan stopped the other.
+ */
+export async function agentReadiness(
+  agent: keyof Readiness,
+  run: RunAgent,
+  claudeCommand: string,
+  codexProgram: string | null,
+  most: number = READINESS_WAIT,
+): Promise<AgentState> {
+  if (agent === "codex") {
     if (codexProgram === null) {
       return "missing";
     }
     const status = await finished(run(["login", "status"], codexProgram), most);
     return status?.code === 0 ? "ready" : "signed-out";
-  };
-  const [claudeState, codexState] = await Promise.all([claude(), codex()]);
-  return { claude: claudeState, codex: codexState };
+  }
+  const status = await finished(run(["auth", "status"], claudeCommand), most);
+  const signedIn = status ? claudeSignedIn(status.out.trim()) : null;
+  if (signedIn !== null) {
+    return signedIn ? "ready" : "signed-out";
+  }
+  const version = await finished(run(["--version"], claudeCommand), most);
+  return version?.code === 0 && /\d+\.\d+/.test(version.out)
+    ? "ready"
+    : "missing";
 }

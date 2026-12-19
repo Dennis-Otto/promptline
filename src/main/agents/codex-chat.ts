@@ -9,6 +9,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Text } from "../../shared/i18n.ts";
+import { limitHitIn } from "../../shared/limit-stop.ts";
 import {
   type AgentProcess,
   agentTurn,
@@ -97,9 +98,13 @@ function contentText(content: unknown): string {
 /**
  * The events of the chat in one line of the stream of Codex: its thread as the
  * session, what it says, that it thinks, the tools of Promptline that it calls and how
- * they end, and the end of the turn; none for a line it doesn't know or that is no JSON.
+ * they end, and the end of the turn, with that a limit of the plan stopped it, as of
+ * `now`; none for a line it doesn't know or that is no JSON.
  */
-export function parseCodexLine(line: string): ChatEvent[] {
+export function parseCodexLine(
+  line: string,
+  now: number = Date.now(),
+): ChatEvent[] {
   let event: Record<string, unknown>;
   try {
     event = JSON.parse(line) as Record<string, unknown>;
@@ -115,10 +120,13 @@ export function parseCodexLine(line: string): ChatEvent[] {
       return [{ type: "done", ok: true, text: "" }];
     case "turn.failed": {
       const error = (event.error ?? {}) as { message?: unknown };
-      return [{ type: "done", ok: false, text: String(error.message ?? "") }];
+      const text = String(error.message ?? "");
+      return [...limitHit(text, now), { type: "done", ok: false, text }];
     }
-    case "error":
-      return [{ type: "error", message: String(event.message ?? "") }];
+    case "error": {
+      const message = String(event.message ?? "");
+      return [...limitHit(message, now), { type: "error", message }];
+    }
     case "item.started":
     case "item.completed":
       return itemEvents(
@@ -128,6 +136,12 @@ export function parseCodexLine(line: string): ChatEvent[] {
     default:
       return [];
   }
+}
+
+/** That a limit of the plan stopped Codex, where its error says so. */
+function limitHit(message: string, now: number): ChatEvent[] {
+  const hit = limitHitIn(message, now);
+  return hit ? [{ type: "limit-hit", resets: hit.resets }] : [];
 }
 
 /** The events of an item of a turn of Codex, as it starts or as it is done. */

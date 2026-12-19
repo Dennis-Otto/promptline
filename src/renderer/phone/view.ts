@@ -36,9 +36,11 @@ import {
   fileLine,
   iconOfSize,
   jobTime,
+  limitRowHtml,
   markdownHtml,
   modelButtonHtml,
   modelEntryHtml,
+  progressHtml,
   steerHtml,
   toolLabel,
   turnStateHtml,
@@ -357,6 +359,14 @@ export function phoneChatRows(
         break;
       case "cost":
         push(costRowHtml(entry, text));
+        break;
+      // A task that a limit stopped and where a task stands, as the window says them;
+      // the window counts down and offers the buttons.
+      case "limit":
+        push(limitRowHtml(entry, false, text));
+        break;
+      case "progress":
+        push(progressHtml(entry, text));
         break;
       case "changes":
         push(

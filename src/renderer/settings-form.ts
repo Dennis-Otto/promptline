@@ -137,6 +137,16 @@ export const SETTINGS_GROUPS: readonly Group[] = [
         hint: "settings.selfCheck.hint",
         control: { kind: "switch" },
       },
+      {
+        key: "limitResume",
+        hint: "settings.limitResume.hint",
+        control: { kind: "switch" },
+      },
+      {
+        key: "limitSwitch",
+        hint: "settings.limitSwitch.hint",
+        control: { kind: "switch" },
+      },
     ],
   },
   {

@@ -247,6 +247,38 @@ describe("Codex as the agent of the chat", () => {
       { type: "error", message: "gone" },
     ]);
     assert.deepEqual(line({ type: "error" }), [{ type: "error", message: "" }]);
+    // A limit of the plan that stopped it, with when it starts anew.
+    const now = Date.UTC(2026, 11, 19, 12);
+    assert.deepEqual(
+      parseCodexLine(
+        JSON.stringify({
+          type: "error",
+          message:
+            "You've hit your usage limit. Upgrade to Plus to continue using Codex (https://chatgpt.com/explore/plus), or try again in 1 hour 30 minutes.",
+        }),
+        now,
+      ).map((event) => event.type),
+      ["limit-hit", "error"],
+    );
+    assert.deepEqual(
+      parseCodexLine(
+        JSON.stringify({
+          type: "turn.failed",
+          error: {
+            message: "You've hit your usage limit. Try again in 45 minutes.",
+          },
+        }),
+        now,
+      ),
+      [
+        { type: "limit-hit", resets: now + 45 * 60_000 },
+        {
+          type: "done",
+          ok: false,
+          text: "You've hit your usage limit. Try again in 45 minutes.",
+        },
+      ],
+    );
     assert.deepEqual(line({ type: "item.completed" }), []);
     assert.deepEqual(
       line({

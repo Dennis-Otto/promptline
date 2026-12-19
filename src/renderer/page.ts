@@ -76,6 +76,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { LimitStop, Progress } from "../shared/limit-stop.ts";
 import type { LiveStatus } from "../shared/live.ts";
 import type { NestLook, SentLook } from "../shared/nest-look.ts";
 import type {
@@ -89,7 +90,7 @@ import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
 import type { SolidModel } from "../shared/solid/model.ts";
-import { costRowHtml } from "../shared/usage-text.ts";
+import { costRowHtml, durationText, resetText } from "../shared/usage-text.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -254,6 +255,8 @@ export interface AppApi {
   warmChat(files: boolean): void;
   /** Ends the try of the turn that hangs, which then sends its message once more. */
   retryChat(): Promise<void>;
+  /** The task that a limit stopped no longer goes on by itself once the limit starts anew. */
+  cancelChatResume(): Promise<void>;
   /**
    * Saves a file of the chat where the user chooses: by its file, else a picture by its
    * data URL; saved, cancelled, or gone where the chat holds it no more.
@@ -641,6 +644,10 @@ export type ChatEvent =
   | { readonly type: "changes"; readonly turn: string; readonly count: number }
   /** What a task cost, under its last answer: how long it took, its tokens and the share of the limits. */
   | ({ readonly type: "cost" } & TaskCost)
+  /** A limit of the user's plan stopped the agent: when the task goes on, and who may take over. */
+  | ({ readonly type: "limit" } & LimitStop)
+  /** Where the user's task stands, as the agent noted it: what is done and what is left. */
+  | ({ readonly type: "progress" } & Progress)
   | { readonly type: "session"; readonly id: string }
   /** A whole message of the agent, and the answers that it offers to send next. */
   | {
@@ -991,6 +998,10 @@ export function chatEventHtml(
       return userMessageHtml(event.prompt, event.chips, text, true);
     case "cost":
       return costRowHtml(event, text);
+    case "limit":
+      return limitRowHtml(event, true, text);
+    case "progress":
+      return progressHtml(event, text);
     case "changes":
       // The steps of the answer, which the chat takes back as one while the history
       // has them: what it offers follows the history (turnStateHtml).
@@ -1100,6 +1111,11 @@ export function toolRowHtml(
 export interface ChatContext {
   readonly ended: ReadonlyMap<string, boolean>;
   readonly tools: ReadonlySet<number>;
+  /**
+   * The place of the stop at a limit that the chat ends with, no message of the user
+   * after it, whose row offers to go on; -1 for none.
+   */
+  readonly limit: number;
 }
 
 /** The context of the rows of a chat, read once for all of them. */
@@ -1107,15 +1123,20 @@ export function chatContext(entries: readonly ChatEntry[]): ChatContext {
   const ended = new Map<string, boolean>();
   const tools = new Set<number>();
   const seen = new Set<string>();
+  let limit = -1;
   entries.forEach((entry, at) => {
     if (entry.type === "tool-result") {
       ended.set(entry.id, entry.ok);
     } else if (entry.type === "tool" && !seen.has(entry.id)) {
       seen.add(entry.id);
       tools.add(at);
+    } else if (entry.type === "limit") {
+      limit = at;
+    } else if (entry.type === "user") {
+      limit = -1;
     }
   });
-  return { ended, tools };
+  return { ended, tools, limit };
 }
 
 /** The row of the entry at a place of the chat, as HTML; empty for one that draws none. */
@@ -1141,9 +1162,75 @@ export function chatEntryHtml(
         : "";
     case "tool-result":
       return "";
+    case "limit":
+      return limitRowHtml(entry, at === context.limit, text);
     default:
       return chatEventHtml(entry, text) ?? "";
   }
+}
+
+/** The name of an agent of the chat, as the window shows it. */
+function agentName(agent: LimitStop["agent"]): string {
+  return agent === "codex" ? "Codex" : "Claude Code";
+}
+
+/** How long until the task goes on, as the row of a stop at a limit counts it down. */
+export function limitTimeText(ms: number, text: Text = ENGLISH): string {
+  return ` · ${ms > 0 ? text("limit.in", { left: durationText(ms, text) }) : text("limit.now")}`;
+}
+
+/**
+ * The row under a task that a limit of the user's plan stopped: that it stopped, and
+ * when the limit starts anew; while it is the last of the chat (`open`), when the
+ * task goes on by itself, counted down, with the button that cancels that, and the
+ * button that goes on with the other agent at once where it can take over.
+ */
+export function limitRowHtml(
+  stop: LimitStop,
+  open: boolean,
+  text: Text = ENGLISH,
+  now: number = Date.now(),
+): string {
+  const going = open && stop.resume && stop.resets !== null;
+  const time = stop.resets === null ? "" : resetText(stop.resets, now, text);
+  const when =
+    stop.resets === null
+      ? ""
+      : going
+        ? ` <span class="limit-when">${escapeHtml(text("limit.resumes", { time }))}</span><span class="limit-time">${escapeHtml(limitTimeText(stop.resets - now, text))}</span>`
+        : ` <span class="limit-when">${escapeHtml(text("limit.resets", { time }))}</span>`;
+  const buttons = open
+    ? [
+        ...(going
+          ? [
+              `<button type="button" class="limit-cancel">${escapeHtml(text("limit.cancel"))}</button>`,
+            ]
+          : []),
+        ...(stop.other
+          ? [
+              `<button type="button" class="limit-switch" data-agent="${stop.other}">${escapeHtml(text("limit.switch", { agent: agentName(stop.other) }))}</button>`,
+            ]
+          : []),
+      ]
+    : [];
+  const actions =
+    buttons.length > 0
+      ? `<span class="limit-actions">${buttons.join("")}</span>`
+      : "";
+  return `<li class="limit-row${open ? " open" : ""}" role="status"><span class="limit-text">${escapeHtml(text("limit.stopped", { agent: agentName(stop.agent) }))}</span>${when}${actions}</li>`;
+}
+
+/** Where the user's task stands, as the agent noted it: what is still to do, and what is done. */
+export function progressHtml(progress: Progress, text: Text = ENGLISH): string {
+  const left =
+    progress.left.length > 0
+      ? `<p class="progress-title">${escapeHtml(text("progress.left"))}</p><ul class="progress-list">${progress.left.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`
+      : "";
+  const done =
+    progress.done.length > 0
+      ? `<p class="progress-done">${escapeHtml(text("progress.done", { items: progress.done.join("; ") }))}</p>`
+      : "";
+  return `<li class="progress-row">${left}${done}</li>`;
 }
 
 /**

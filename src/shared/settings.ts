@@ -77,6 +77,10 @@ export interface Settings {
   readonly chatEffort: ChatEffort;
   /** Whether the agent gets the new problems of its turn back once, to fix them. */
   readonly selfCheck: boolean;
+  /** Whether a task that a limit of the plan stopped goes on by itself once the limit starts anew. */
+  readonly limitResume: boolean;
+  /** Whether the other agent takes over at once where a limit stops one, if it is set up and has quota. */
+  readonly limitSwitch: boolean;
   /** The port of the MCP server on this computer, which a restart takes up. */
   readonly mcpPort: number;
   /** Whether an installed app looks for a newer release by itself. */
@@ -130,6 +134,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pictureClear: false,
   chatEffort: "medium",
   selfCheck: true,
+  limitResume: true,
+  limitSwitch: false,
   mcpPort: 47321,
   checkForUpdates: true,
   sidebarWidth: 320,
@@ -301,6 +307,8 @@ const CHECKS: {
   },
   checkForUpdates: flag,
   selfCheck: flag,
+  limitResume: flag,
+  limitSwitch: flag,
   chatAgent: (value) =>
     CHAT_AGENTS.includes(value as ChatAgent) ? (value as ChatAgent) : null,
   // A slug as the catalog of Codex names its models, or its own default.

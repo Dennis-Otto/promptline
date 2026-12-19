@@ -473,6 +473,23 @@ const EN = {
     "What is left of the limits of your Claude plan, as Claude Code told it at {time}",
   "usage.hintCodex":
     "What is left of the limits of your ChatGPT plan, as Codex wrote it at {time}",
+  // When a limit of the plan runs short or stops the agent, and how the task goes on.
+  "limit.window.300": "5-hour limit",
+  "limit.window.10080": "weekly limit",
+  "limit.low":
+    "Only {share} of the {window} of {agent} is left, until {time}: Promptline asked it to keep a checkpoint and note what is still left.",
+  "limit.lowOpen":
+    "Only {share} of the {window} of {agent} is left: Promptline asked it to keep a checkpoint and note what is still left.",
+  "limit.stopped": "{agent} stopped at a limit of your plan.",
+  "limit.resumes": "It goes on by itself at {time}",
+  "limit.in": "in {left}",
+  "limit.now": "now",
+  "limit.resets": "The limit starts anew at {time}.",
+  "limit.cancel": "Don't go on by itself",
+  "limit.switch": "Continue with {agent}",
+  "limit.goOn": "Go on with the task.",
+  "progress.left": "Still to do",
+  "progress.done": "Done: {items}",
   "chat.keep": "Keep",
   "chat.before": "Before",
   "chat.beforeHint": "Hold to see the drawing as it was before this answer",
@@ -652,6 +669,7 @@ const EN = {
   "chat.tool.checkpoint": "Keep a checkpoint",
   "chat.tool.restore_checkpoint": "Go back to a checkpoint",
   "chat.tool.list_checkpoints": "List the checkpoints",
+  "chat.tool.note_progress": "Note where the task stands",
   "chat.tool.update_shape": "Change the numbers of a shape",
   "chat.tool.get_view": "Read the view",
   "chat.tool.set_view": "Change the view",
@@ -3173,6 +3191,14 @@ const EN = {
   "settings.selfCheck.hint":
     "After a turn that changed the drawing, Promptline checks it for the machine and lets the assistant fix new problems once.",
   "takes.selfCheck": "Takes on or off.",
+  "settings.limitResume": "Go on after a limit",
+  "settings.limitResume.hint":
+    "When the 5-hour or weekly limit of your plan stops a task, the chat goes on with it by itself once the limit starts anew, with a countdown that you can cancel.",
+  "takes.limitResume": "Takes on or off.",
+  "settings.limitSwitch": "Switch agents at a limit",
+  "settings.limitSwitch.hint":
+    "When a limit stops a task, the other agent takes over at once, where it is set up and has quota left: Claude Code for Codex, or Codex for Claude Code.",
+  "takes.limitSwitch": "Takes on or off.",
   "takes.codexModel": "Takes a model of Codex.",
   "takes.pictureModel": "Takes ChatGPT or none.",
   "takes.pictureStyle": "Takes one style of the list, or none.",
@@ -4161,6 +4187,23 @@ const DE: Record<MessageKey, string> = {
     "Was von den Limits deines Claude-Plans übrig ist, wie Claude Code es um {time} gesagt hat",
   "usage.hintCodex":
     "Was von den Limits deines ChatGPT-Plans übrig ist, wie Codex es um {time} geschrieben hat",
+  // Wenn ein Limit des Plans knapp wird oder den Agenten anhält, und wie die Aufgabe weitergeht.
+  "limit.window.300": "5-Stunden-Limits",
+  "limit.window.10080": "Wochenlimits",
+  "limit.low":
+    "Nur noch {share} des {window} von {agent} übrig, bis {time}: Promptline hat ihn gebeten, einen Zwischenstand zu merken und zu notieren, was noch offen ist.",
+  "limit.lowOpen":
+    "Nur noch {share} des {window} von {agent} übrig: Promptline hat ihn gebeten, einen Zwischenstand zu merken und zu notieren, was noch offen ist.",
+  "limit.stopped": "{agent} hat an einem Limit deines Plans angehalten.",
+  "limit.resumes": "Es geht um {time} von selbst weiter",
+  "limit.in": "in {left}",
+  "limit.now": "jetzt",
+  "limit.resets": "Das Limit beginnt um {time} neu.",
+  "limit.cancel": "Nicht von selbst weitermachen",
+  "limit.switch": "Mit {agent} weitermachen",
+  "limit.goOn": "Mach mit der Aufgabe weiter.",
+  "progress.left": "Noch zu tun",
+  "progress.done": "Erledigt: {items}",
   "chat.keep": "Behalten",
   "chat.before": "Vorher",
   "chat.beforeHint":
@@ -4341,6 +4384,7 @@ const DE: Record<MessageKey, string> = {
   "chat.tool.checkpoint": "Zwischenstand merken",
   "chat.tool.restore_checkpoint": "Zu einem Zwischenstand zurück",
   "chat.tool.list_checkpoints": "Zwischenstände auflisten",
+  "chat.tool.note_progress": "Stand der Aufgabe notieren",
   "chat.tool.update_shape": "Zahlen einer Form ändern",
   "chat.tool.get_view": "Ansicht lesen",
   "chat.tool.set_view": "Ansicht ändern",
@@ -6902,6 +6946,14 @@ const DE: Record<MessageKey, string> = {
   "settings.selfCheck.hint":
     "Nach einem Zug, der die Zeichnung geändert hat, prüft Promptline sie für die Maschine und lässt den Assistenten neue Probleme einmal beheben.",
   "takes.selfCheck": "Erlaubt ist an oder aus.",
+  "settings.limitResume": "Nach einem Limit weitermachen",
+  "settings.limitResume.hint":
+    "Hält das 5-Stunden- oder das Wochenlimit deines Plans eine Aufgabe an, macht der Chat von selbst damit weiter, sobald das Limit neu beginnt, mit einem Countdown, den du abbrechen kannst.",
+  "takes.limitResume": "Erlaubt ist an oder aus.",
+  "settings.limitSwitch": "Am Limit den Agenten wechseln",
+  "settings.limitSwitch.hint":
+    "Hält ein Limit eine Aufgabe an, übernimmt sofort der andere Agent, wenn er eingerichtet ist und noch Kontingent hat: Claude Code für Codex oder Codex für Claude Code.",
+  "takes.limitSwitch": "Erlaubt ist an oder aus.",
   "takes.codexModel": "Erlaubt ist ein Modell von Codex.",
   "takes.pictureModel": "Erlaubt ist ChatGPT oder keines.",
   "takes.pictureStyle": "Erlaubt ist ein Stil der Liste oder keiner.",

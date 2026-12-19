@@ -645,6 +645,11 @@ import { whyNothing } from "../../shared/document/why-nothing.ts";
 import { readXtool, XTOOL_PROJECT } from "../../shared/document/xcs-import.ts";
 import { xsImportEdit } from "../../shared/document/xs-import.ts";
 import { textOf } from "../../shared/i18n.ts";
+import {
+  MAX_PROGRESS_ITEM,
+  MAX_PROGRESS_ITEMS,
+  type Progress,
+} from "../../shared/limit-stop.ts";
 import type { LiveState, LiveStatus } from "../../shared/live.ts";
 import { mosaicLook, type NestLook } from "../../shared/nest-look.ts";
 import {
@@ -974,6 +979,11 @@ export interface Workspace {
    * client shows none.
    */
   readonly offerModel?: ((title: string) => void) | undefined;
+  /**
+   * Puts where the user's task stands into the chat, which keeps it for the agent that
+   * goes on after a limit of the plan. Without it, the client keeps none.
+   */
+  readonly noteProgress?: ((progress: Progress) => void) | undefined;
   /** The rates of the settings that a price is reckoned by; the defaults without it. */
   readonly rates?: (() => Rates) | undefined;
   /**
@@ -15226,6 +15236,36 @@ export const TOOLS: readonly Tool[] = [
       }
       workspace.changed(restored);
       return { restored: name, changed: restored !== before };
+    },
+  }),
+  tool({
+    name: "note_progress",
+    title: "Note where the task stands",
+    description:
+      "Notes where the user's task stands, in a few short items in the user's language: what is done and what is still left. The chat shows it and keeps it, and when a limit of the user's plan stops you, Promptline gives it to you as the task goes on after the reset, or to the other agent that takes over, which knows only what you leave: name what is left so that it can go on without asking. Call it when Promptline asks you to, as a limit runs short, and in a long task after each part that you finished; a new note takes the place of the one before. It changes nothing of the drawing.",
+    input: {
+      done: z
+        .array(z.string().trim().min(1).max(MAX_PROGRESS_ITEM))
+        .max(MAX_PROGRESS_ITEMS)
+        .optional()
+        .describe("What of the task is done, briefly"),
+      left: z
+        .array(z.string().trim().min(1).max(MAX_PROGRESS_ITEM))
+        .min(1)
+        .max(MAX_PROGRESS_ITEMS)
+        .describe(
+          "What of the task is still left, in order, each a step that can be done on its own",
+        ),
+    },
+    readOnly: true,
+    run: (workspace, { done = [], left }) => {
+      if (!workspace.noteProgress) {
+        throw new DocumentError(
+          "This client keeps no notes: the chat of Promptline does.",
+        );
+      }
+      workspace.noteProgress({ done, left });
+      return { noted: { done: done.length, left: left.length } };
     },
   }),
   tool({

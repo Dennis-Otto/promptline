@@ -469,7 +469,7 @@ async function steps(page, app) {
   );
   expect(
     calls.join() ===
-      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
+      "addMaterial,addMaterialSample,agentLimits,agentReadiness,allowMcpClient,answerAgentView,answerAlert,answerCompare,answerGeometry,answerPicture,answerWebp,appearance,cancelChatResume,cancelPictures,chat,chatLog,chatModels,chatPicture,checkUpdates,checkpoint,closeTab,contextMenu,copyText,cutter,deleteMaterial,deleteRecipe,deleteTemplate,depthMap,depthModel,document,documentWhole,downloadFile,downloadUpdate,dropFile,edit,exportSelection,fileMenu,fontBytes,fonts,geometryProgress,goToStep,guidePictures,guideRead,guideSave,history,inlay,installUpdate,laser,loadFont,materials,mcpClients,model3d,nest,nestCancel,onAgentLimits,onAgentView,onAlert,onChatEvent,onChatReplaced,onCompare,onCutterButton,onDepthProgress,onDocumentChanged,onGeometry,onLaserButton,onLiveFrames,onLiveState,onLiveView,onMaterials,onMenuCommand,onMosaicProgress,onNestProgress,onOpenSettings,onPicture,onPlateShown,onPrinterButton,onProjectChanged,onScanProgress,onSettingsChanged,onTabsChanged,onTurnsChanged,onUpdate,onUpdateOpen,onWebp,onWindowShown,openFile,openIssue,openRecent,openUpdatePage,orderFiles,papercraft,papercraftFile,pastePdf,personalize,personalizePlan,phone,pickPicture,picturePpi,plate,printPass,printer,problemReport,project,providerKeys,readClipboard,recentFiles,recipes,redo,redoTurn,regionEdit,removeProviderKey,renameTemplate,reportProblem,restoreMaterials,retryChat,revokeMcpClient,saveMaterial,saveRecipe,saveTemplate,selectTab,setProviderKey,setSettings,settings,solidcraft,steerChat,stopChat,styleReference,tabAction,tabs,templates,turnBefore,undo,undoTurn,updateState,upscaleModel,warmChat,workflow,writeClipboard",
     `The page reaches more than the calls of window.app: ${calls.join(", ")}`,
   );
   // What the status bar hides doesn't show, such as the live video, which no X1 paired
@@ -6162,6 +6162,7 @@ The folder holds: ${JSON.stringify(saved)}`,
   await batchSteps(page);
   await streamSteps(page);
   await answerUndoSteps(page, app);
+  await limitSteps(page);
   await materialTestSteps(page, app);
   await photoSteps(page);
   await codesSteps(page, app);
@@ -24464,6 +24465,147 @@ async function answerUndoSteps(page, app) {
       ...restore,
       selfCheck,
       language,
+    });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+/**
+ * A task that a limit of the plan stops, as the 5-hour limit of a user's plan ends one:
+ * a stand-in for Claude Code says that it hit its session limit, an hour before it
+ * starts anew, and the chat shows a row under the task instead of Try again, which
+ * says when the task goes on by itself and counts down to it, and offers Codex where it
+ * is set up on the computer that runs the test. Don't go on by itself
+ * leaves only when the limit starts anew, and the chat keeps that. A new task that the
+ * limit stops again goes on by itself once its time came, here two hours ahead on the
+ * clock of the page, with Go on with the task., and the agent reads where it stopped.
+ */
+async function limitSteps(page) {
+  if ((await page.evaluate(() => window.app.mcpClients())).url === null) {
+    console.log(
+      "The stop at a limit goes untested here: another Promptline holds the port of MCP.",
+    );
+    return;
+  }
+  const home = mkdtempSync(path.join(tmpdir(), "promptline-limit-"));
+  const restore = await useEchoAgent(page, home, "limit-claude");
+  const { language, limitResume } = await page.evaluate(() =>
+    window.app.settings(),
+  );
+  await page.evaluate(() =>
+    window.app.setSettings({ language: "en", limitResume: true }),
+  );
+  const field = '.composer textarea[name="prompt"]';
+  /** The row of the newest stop: its words, its buttons, and whether Try again shows. */
+  const row = () =>
+    page.evaluate(() => {
+      const rows = document.querySelectorAll("#messages .limit-row");
+      const last = rows[rows.length - 1];
+      return {
+        rows: rows.length,
+        open: last?.classList.contains("open") ?? false,
+        said: [".limit-text", ".limit-when", ".limit-time"]
+          .map((part) => last?.querySelector(part)?.textContent ?? "")
+          .join("|"),
+        buttons: [...(last?.querySelectorAll("button") ?? [])].map(
+          (button) => button.textContent,
+        ),
+        retry: document.querySelectorAll("#messages .retry-row").length,
+      };
+    });
+  const stoppedAgain = (count) =>
+    page.waitForFunction(
+      (before) =>
+        document.querySelectorAll("#messages .limit-row").length > before &&
+        document.querySelector("#messages .limit-row.open .limit-cancel") &&
+        !document.body.classList.contains("thinking"),
+      count,
+      { timeout: 20_000 },
+    );
+  try {
+    await page.click('[data-panel="chat"]');
+    const before = (await row()).rows;
+    await page.fill(field, "Build a box with a lid");
+    await page.press(field, "Enter");
+    await stoppedAgain(before);
+    const stopped = await row();
+    expect(
+      stopped.open &&
+        /^Claude Code stopped at a limit of your plan\.\|It goes on by itself at .+\| · in 1 h [01] min$/.test(
+          stopped.said,
+        ) &&
+        // Codex, where it is set up and signed in on this computer, takes over at a click.
+        [
+          "Don't go on by itself",
+          "Don't go on by itself|Continue with Codex",
+        ].includes(stopped.buttons.join("|")) &&
+        stopped.retry === 0,
+      `The stop at the limit shows as ${JSON.stringify(stopped)}.`,
+    );
+    // Cancelled: only when the limit starts anew, which the chat keeps.
+    await page.click("#messages .limit-row.open .limit-cancel");
+    let kept;
+    for (let at = 0; at < 50; at += 1) {
+      kept = await page.evaluate(async () =>
+        (await window.app.chatLog()).entries.at(-1),
+      );
+      if (kept?.resume === false) {
+        break;
+      }
+      await page.waitForTimeout(100);
+    }
+    const cancelled = await row();
+    expect(
+      /^Claude Code stopped at a limit of your plan\.\|The limit starts anew at .+\|$/.test(
+        cancelled.said,
+      ) &&
+        cancelled.buttons.every((button) => button === "Continue with Codex") &&
+        kept?.type === "limit" &&
+        kept.agent === "claude" &&
+        kept.resume === false &&
+        kept.resets > Date.now() + 3_500_000,
+      `The cancelled stop shows as ${JSON.stringify(cancelled)} and is kept as ${JSON.stringify(kept)}.`,
+    );
+    // Stopped again, it goes on by itself once its time came.
+    await page.fill(field, "Build a box with a lid");
+    await page.press(field, "Enter");
+    await stoppedAgain(cancelled.rows);
+    await page.evaluate(() => {
+      const real = Date.now;
+      globalThis.realDateNow = real;
+      Date.now = () => real.call(Date) + 7_200_000;
+    });
+    await agentSays(
+      page,
+      "Heard: Your work on the task stopped at a limit of the user's plan, which started anew",
+    );
+    const after = await page.evaluate(() => ({
+      open: document.querySelectorAll("#messages .limit-row.open").length,
+      user:
+        [...document.querySelectorAll("#messages .message.user")].at(-1)
+          ?.textContent ?? "",
+      heard:
+        [...document.querySelectorAll("#messages .message.agent")].at(-1)
+          ?.textContent ?? "",
+    }));
+    expect(
+      after.open === 0 &&
+        after.user.includes("Go on with the task.") &&
+        after.heard.includes("The user's message:") &&
+        after.heard.includes("Go on with the task."),
+      `The task went on as ${JSON.stringify(after)}.`,
+    );
+  } finally {
+    await page.evaluate(() => {
+      if (globalThis.realDateNow) {
+        Date.now = globalThis.realDateNow;
+        delete globalThis.realDateNow;
+      }
+    });
+    await page.evaluate((restored) => window.app.setSettings(restored), {
+      ...restore,
+      language,
+      limitResume,
     });
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
