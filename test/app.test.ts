@@ -105,6 +105,21 @@ function fakeElectron(
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
   // The pages of the windows, numbered as Electron numbers them.
   let pages = 0;
+  // The session of the window of Atomm, and what its cookies tell of a change.
+  const partitions: string[] = [];
+  let cookieChanged: Listener | undefined;
+  const atommSession = {
+    cookies: {
+      get: async () => [],
+      on: (_event: string, listener: Listener) => {
+        cookieChanged = listener;
+      },
+      removeListener: () => {},
+    },
+    setPermissionRequestHandler: () => {},
+    setPermissionCheckHandler: () => {},
+    on: () => {},
+  };
 
   class BrowserWindow {
     static getAllWindows = () => windows;
@@ -139,6 +154,7 @@ function fakeElectron(
       once: (event: string, listener: Listener) =>
         this.contentsListeners.set(event, listener),
       removeListener: (event: string) => this.contentsListeners.delete(event),
+      setWindowOpenHandler: () => {},
       isLoading: () => this.loading,
       getURL: () => this.url ?? "",
       printToPDF: async () => Buffer.from("%PDF-1.7"),
@@ -266,6 +282,10 @@ function fakeElectron(
           permission = handler;
         },
       },
+      fromPartition: (name: string) => {
+        partitions.push(name);
+        return atommSession;
+      },
     },
     systemPreferences: { getAccentColor: () => "ff2d55ff" },
     nativeTheme,
@@ -371,6 +391,10 @@ function fakeElectron(
     permission: () => permission,
     openHandler: () => openHandler,
     protocolHandler: () => protocolHandler,
+    partitions,
+    /** Atomm's page sets a cookie in the session of its window. */
+    atommCookie: (cookie: Record<string, string>) =>
+      cookieChanged?.(...([{}, cookie, "explicit", false] as never[])),
   };
 }
 
@@ -447,6 +471,48 @@ describe("startApp", () => {
     assert.equal(prevented, 0);
     navigate?.(...([event, "https://example.com/"] as never[]));
     assert.equal(prevented, 1);
+  });
+
+  it("opens Atomm for the user's own sign-in in a window whose pages alone go there, and keeps its downloads with the chat", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
+    await fake.becomeReady();
+    const atomm = fake.served[0]?.atomm;
+    assert.ok(atomm);
+    assert.deepEqual(fake.partitions, []);
+    assert.equal(await atomm.token(), null);
+    assert.deepEqual(fake.partitions, ["persist:atomm"]);
+    const signing = atomm.signIn("https://www.atomm.com/project/1");
+    const window = fake.windows.at(-1);
+    assert.ok(window);
+    assert.equal(window.url, "https://www.atomm.com/project/1");
+    assert.equal(
+      (window.options as { title: string }).title,
+      "Promptline \u2013 sign in at Atomm to download its projects",
+    );
+    fake.appListeners.get("web-contents-created")?.(
+      ...([{}, window.webContents] as never[]),
+    );
+    const navigate = window.contentsListeners.get("will-navigate");
+    let prevented = 0;
+    const event = {
+      preventDefault: () => {
+        prevented += 1;
+      },
+    };
+    navigate?.(...([event, "https://passport.xtool.com/#/login"] as never[]));
+    assert.equal(prevented, 0);
+    navigate?.(...([event, "https://example.com/"] as never[]));
+    assert.equal(prevented, 1);
+    fake.atommCookie({
+      name: "utoken",
+      value: "token-of-a-test",
+      domain: ".atomm.com",
+    });
+    assert.equal(await signing, "token-of-a-test");
+    const kept = atomm.keepFile(new Uint8Array([1, 2]), "Box.xs");
+    assert.equal(path.basename(kept), "Box.xs");
+    assert.deepEqual(readFileSync(kept), Buffer.from([1, 2]));
   });
 
   it("serves the files of its folder and nothing else", async () => {
