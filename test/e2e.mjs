@@ -5074,9 +5074,9 @@ async function steps(page, app) {
     drawnShapes,
     { timeout: 5_000 },
   );
-  // Selected, the picture is engraved by the page with CanvasKit: Atkinson's dots at
-  // 10 per mm, made by the worker off the page, which undo takes back to the picture
-  // as it came.
+  // Selected, the picture is engraved off the page, by the worker of the pictures with
+  // CanvasKit of its own: Atkinson's dots at 10 per mm, which undo takes back to the
+  // picture as it came.
   await page.click('[data-panel="layers"]');
   await page.click('#layers .node[data-object="image-1"] .name');
   await page.click('[data-panel="inspector"]');
@@ -5089,7 +5089,9 @@ async function steps(page, app) {
     { state: "attached", timeout: 5_000 },
   );
   expect(
-    page.workers().some((worker) => worker.url().endsWith("/dither.js")),
+    page
+      .workers()
+      .some((worker) => worker.url().endsWith("/picture-worker.js")),
     `The dots came from no worker: ${page.workers().map((worker) => worker.url())}.`,
   );
   await page.evaluate(() => window.app.undo());
@@ -15612,15 +15614,15 @@ async function backgroundSteps(page, app) {
       "remove-background",
     ),
   );
-  await page.waitForFunction(
-    async (before) =>
-      (await window.app.document()).objects.sticker?.src !== before,
-    src,
-    { timeout: 5_000 },
-  );
-  const cleared = await page.evaluate(
-    async () => (await window.app.document()).objects.sticker?.src,
-  );
+  // The worker of the pictures clears it off the page; the test waits, as the page doesn't.
+  const cleared = (
+    await documentWhen(
+      page,
+      (shown) => shown.objects.sticker?.src !== src,
+      5_000,
+      "the background of the sticker to go",
+    )
+  ).objects.sticker?.src;
   // A corner, the ring, and the white inside the ring.
   const points = [
     [0.02, 0.03],
@@ -15727,13 +15729,13 @@ async function contourHolesSteps(page, app) {
     (await page.evaluate(() => window.app.document())).objects,
   );
   await page.click('#panel-inspector [data-act="contour:out"]');
-  await page.waitForFunction(
-    async (count) =>
-      Object.keys((await window.app.document()).objects).length > count,
-    before.length,
-    { timeout: 10_000 },
+  // The picture is traced off the page first; the test waits, as the page doesn't.
+  const shown = await documentWhen(
+    page,
+    (shown) => Object.keys(shown.objects).length > before.length,
+    10_000,
+    "the contour of the picture",
   );
-  const shown = await page.evaluate(() => window.app.document());
   const added = Object.keys(shown.objects).filter((id) => !before.includes(id));
   // The box stays ticked while the inspector draws anew, as the next contour reads it.
   const ticked = await page.evaluate(
@@ -21008,6 +21010,23 @@ async function chatPictureSteps(page, app) {
   }
 }
 
+/**
+ * The drawing once `check` holds for it, asked again and again from the test: a
+ * predicate of waitForFunction that returns a promise holds at once.
+ */
+async function documentWhen(page, check, ms, what) {
+  let shown = null;
+  await until(
+    async () => {
+      shown = await page.evaluate(() => window.app.document());
+      return check(shown);
+    },
+    ms,
+    what,
+  );
+  return shown;
+}
+
 /** Waits in the test, not in the page, until `check` holds, or fails after `ms`. */
 async function until(check, ms, what) {
   const end = Date.now() + ms;
@@ -21809,6 +21828,65 @@ async function upscaleSteps(page, app) {
         otherSize.width === 192 &&
         otherSize.height === 128,
       `upscale_picture without the model answered ${JSON.stringify(local)} and made ${otherSize.width} × ${otherSize.height}.`,
+    );
+    // Off the page: a photo of 900 × 600 made four times larger by Lanczos, engraved
+    // again, while the window keeps drawing. On the page it stood still for seconds.
+    const big = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 900;
+      canvas.height = 600;
+      const context = canvas.getContext("2d");
+      const shade = context.createLinearGradient(0, 0, 900, 600);
+      shade.addColorStop(0, "#202020");
+      shade.addColorStop(1, "#e0e0e0");
+      context.fillStyle = shade;
+      context.fillRect(0, 0, 900, 600);
+      return canvas.toDataURL("image/jpeg", 0.9);
+    });
+    await put([{ ...placed("coarse-big", "Gross", 70), src: big }], false);
+    await page.evaluate(() => {
+      // The longest that a timer of 5 ms waited: how long the window stood still.
+      globalThis.e2eStill = { worst: 0, last: performance.now() };
+      globalThis.e2eStillTimer = setInterval(() => {
+        const now = performance.now();
+        globalThis.e2eStill.worst = Math.max(
+          globalThis.e2eStill.worst,
+          now - globalThis.e2eStill.last,
+        );
+        globalThis.e2eStill.last = now;
+      }, 5);
+    });
+    const bigStarted = Date.now();
+    const bigMade = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: "upscale_picture",
+          arguments: { id: "Gross", factor: 4 },
+        }),
+      ),
+    );
+    const bigTook = Date.now() - bigStarted;
+    const still = await page.evaluate(() => {
+      clearInterval(globalThis.e2eStillTimer);
+      return Math.round(globalThis.e2eStill.worst);
+    });
+    const bigSize = await rgbaAt(
+      page,
+      await page.evaluate(
+        async () => (await window.app.document()).objects["coarse-big"].src,
+      ),
+      [[0.5, 0.5]],
+    );
+    // A shared runner is slower, and its page waits for the main process at times.
+    expect(
+      bigMade.factor === 4 &&
+        bigSize.width === 3600 &&
+        bigSize.height === 2400 &&
+        still < 1_000,
+      `Four times larger, the photo is ${bigSize.width} × ${bigSize.height} (${JSON.stringify(bigMade)}), and the window stood still for ${still} ms.`,
+    );
+    console.log(
+      `A photo of 900 × 600 made four times larger in ${bigTook} ms; the window stood still ${still} ms at most.`,
     );
     // A photo sharp enough keeps its own pixels, its pixels per inch beside the button
     // that keeps it at 500: smaller then, by Lanczos alone.

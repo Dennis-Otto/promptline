@@ -108,10 +108,7 @@ import {
   pieceOutlinesEdit,
 } from "../shared/document/bed-shapes.ts";
 import {
-  bledPatch,
   bleedEdit,
-  bleedPixels,
-  bleedReach,
   bleeds,
   DEFAULT_BLEED,
   stickerGap,
@@ -174,6 +171,7 @@ import {
   DOTS_PER_MM,
   engravingRaster,
   linesOf,
+  MAX_RASTER_PIXELS,
   type Raster,
   type RasterMode,
   rasterProblem,
@@ -199,7 +197,6 @@ import {
   cropArea,
   cropEdit,
   isWebp,
-  pictureSize,
   upscaleEdit,
 } from "../shared/document/image.ts";
 import {
@@ -249,6 +246,7 @@ import type {
   DrawObject,
   Id,
   Matrix,
+  Picture,
   Process,
   RulerGuide,
 } from "../shared/document/model.ts";
@@ -267,7 +265,7 @@ import {
   topOpenLayer,
 } from "../shared/document/model.ts";
 import { normalizeEdit } from "../shared/document/normalize.ts";
-import type { Operation } from "../shared/document/operations.ts";
+import type { ObjectPatch, Operation } from "../shared/document/operations.ts";
 import { applyAll } from "../shared/document/operations.ts";
 import type { Order } from "../shared/document/order.ts";
 import { parameterEdit } from "../shared/document/parametric.ts";
@@ -309,12 +307,7 @@ import {
   platesOf,
   removePlateEdit,
 } from "../shared/document/plates.ts";
-import {
-  encodedUrl,
-  modelWorth,
-  ppiEdit,
-  ppiPixels,
-} from "../shared/document/ppi.ts";
+import { modelWorth, ppiEdit } from "../shared/document/ppi.ts";
 import { priceOf } from "../shared/document/price.ts";
 import {
   DEFAULT_REGISTRATION,
@@ -324,12 +317,6 @@ import {
 import { repeatEdit } from "../shared/document/repeat.ts";
 import { roundEdit } from "../shared/document/round.ts";
 import { filled, placeholders } from "../shared/document/series.ts";
-import {
-  modelUpscale,
-  sharperUpscale,
-  upscaleFactor,
-} from "../shared/document/sharp-upscale.ts";
-import { srcPixels } from "../shared/document/sharpness.ts";
 import { sidedNames } from "../shared/document/sides.ts";
 import {
   isSingleLine,
@@ -462,20 +449,8 @@ import {
 } from "./canvas/draw.ts";
 import {
   type Compared,
-  clearedPicture,
-  clippedPicture,
-  compareEngravings,
-  croppedPicture,
-  depthMade,
-  engravePicture,
-  engravePictureBy,
-  ownPixels,
-  pictureColors,
-  pictureDrawing,
-  pictureLayers,
-  pictureOutline,
-  pictureVectorized,
-  pixelsUrl,
+  compareDithered,
+  DRAW_TRACE_PER_MM,
   pngOf,
   rasterEdit,
 } from "./canvas/engrave.ts";
@@ -828,6 +803,12 @@ import {
   pictureType,
 } from "./phone-sheet.ts";
 import {
+  type PictureHere,
+  type PictureWorker,
+  pictureWork,
+  pictureWorkDone,
+} from "./picture-work.ts";
+import {
   plateBarHtml,
   plateBox,
   plateEdges,
@@ -997,7 +978,6 @@ import {
   type TransformPath,
 } from "./tools/transform.ts";
 import { updateBadge, updateSheetHtml } from "./update-view.ts";
-import { tileRunner, type UpscaleWorker } from "./upscale-runner.ts";
 import { variantPickAt, variantPicksHtml } from "./variant-picks.ts";
 import {
   readVectorizeSheet,
@@ -1338,17 +1318,38 @@ const estimateDepth = depthEstimator(
   () => window.app.depthModel(),
   (why) => console.warn("The worker of depth maps failed:", why),
 );
-// The tiles of pictures made sharp, by a worker of its own with Real-ESRGAN, which the
-// main process downloads once; it gives its memory back a while after the last tile.
-const runTile = tileRunner(
-  () => new Worker("depth-worker.js") as unknown as UpscaleWorker,
-  () => window.app.upscaleModel(),
-  (why) => console.warn("The worker that makes pictures sharp failed:", why),
-);
-// Pictures made another size and encoded off the page, by a worker of its own, for the
-// pictures kept at 500 pixels per inch.
+// Pictures made another size and encoded off the page, by a worker of its own, where
+// the page does the work on a picture itself.
 const resizer = resizeRunner(
   () => new Worker("resize-worker.js") as unknown as ResizeWorker,
+);
+/**
+ * The work on a picture done by the page itself, where no worker does it: with the
+ * page's CanvasKit, decoded, made another size and encoded by the workers of the
+ * canvas, without the model.
+ */
+const pictureHere: PictureHere = (job, progress) =>
+  pictureWorkDone(job, {
+    kit,
+    decode: (src, width, height) => decoder.decode(src, width, height),
+    resize: resizer.resize,
+    encode: (pixels) => resizer.encode(pixels),
+    progress,
+  });
+// The work on pictures off the page, by workers of their own with CanvasKit, so that
+// the canvas and the chat never wait for a picture: one for the steps of the window
+// and of the chat, such as an engraving, a trace or a crop, and one for the pictures
+// made larger and sharp, which the model takes tile by tile for minutes, with
+// Real-ESRGAN, which the main process downloads once. Each gives its memory back a
+// while after its last piece.
+const pictureJobs = pictureWork(
+  () => new Worker("picture-worker.js") as unknown as PictureWorker,
+  pictureHere,
+);
+const sharpening = pictureWork(
+  () => new Worker("picture-worker.js") as unknown as PictureWorker,
+  pictureHere,
+  () => window.app.upscaleModel(),
 );
 // Software draws on a layer above the canvas once the system took WebGL away from it;
 // the layer lets the pointer through, so that the canvas keeps every event.
@@ -2726,6 +2727,11 @@ function showInspector(shown: Document, selected: readonly string[]) {
   // The font of a selected text is read now, for its changes to come.
   if (inspection.font) {
     void fontFor(inspection.font);
+  }
+  // A selected picture is likely engraved, cropped or traced next: the worker of the
+  // pictures loads CanvasKit meanwhile.
+  if (selected.some((id) => shown.objects[id]?.kind === "image")) {
+    pictureJobs.warm();
   }
   // A marker of a gradient that is gone is no longer selected.
   const stops = inspection.gradient?.value?.stops.length ?? 0;
@@ -4634,126 +4640,139 @@ function setCropping(id: string | null) {
   }
   repaint();
 }
-/** The step that cuts a picture to a part in its own mm, engraved again where it was engraved; null where CanvasKit can't. */
-function cropStep(shown: Document, id: string, area: CropArea): Edit | null {
-  const picture = shown.objects[id];
-  const cropped =
-    picture?.kind === "image" ? croppedPicture(kit, picture, area) : null;
-  if (!(picture?.kind === "image" && cropped)) {
+/**
+ * A step of a picture of the window whose pixels a worker works on, off the page: made
+ * from the drawing as it is now, and taken where the picture is still as it was once
+ * the work is done; `made` hears of it before, `none` where nothing came of it. The
+ * step once taken, null where none was.
+ */
+async function pictureStep<Made extends Edit>(
+  id: string,
+  make: (shown: Document, picture: Picture) => Promise<Made | null>,
+  made: (step: Made) => void,
+  none: () => void,
+): Promise<Made | null> {
+  const shown = current;
+  const picture = shown?.objects[id];
+  const step =
+    shown && picture?.kind === "image" ? await make(shown, picture) : null;
+  if (!step) {
+    none();
     return null;
   }
+  if (current?.objects[id] !== picture) {
+    return null;
+  }
+  made(step);
+  await commit(step);
+  return step;
+}
+/** The step that cuts a picture to a part in its own mm, engraved again where it was engraved, off the page; null where CanvasKit can't. */
+async function cropStep(
+  shown: Document,
+  id: string,
+  area: CropArea,
+): Promise<Edit | null> {
+  const picture = shown.objects[id];
   // An engraved picture is engraved again from its part as it came.
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({
-          ...rest,
-          src: cropped,
-          width: area.width,
-          height: area.height,
-        }))(picture),
-        picture.raster,
-        machineLines(shown),
-      )
+  const cropped =
+    picture?.kind === "image"
+      ? await pictureJobs({
+          kind: "crop",
+          picture,
+          area,
+          lines: machineLines(shown),
+        })
+      : null;
+  return cropped
+    ? cropEdit(shown, id, area, cropped.src, cropped.engraved)
     : null;
-  return cropEdit(shown, id, area, cropped, engraved);
 }
 /**
  * The step that makes the plain background of a picture clear, made larger first where
- * asked, engraved again where it was engraved; null where it has none or CanvasKit can't.
+ * asked, engraved again where it was engraved, off the page; null where it has none or
+ * CanvasKit can't.
  */
-function backgroundStep(
+async function backgroundStep(
   shown: Document,
   id: string,
   tolerance: number,
   upscale: number,
-): Edit | null {
+): Promise<Edit | null> {
   const picture = shown.objects[id];
   const cleared =
     picture?.kind === "image"
-      ? clearedPicture(kit, picture, tolerance, upscale)
-      : null;
-  if (!(picture?.kind === "image" && cleared)) {
-    return null;
-  }
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({ ...rest, src: cleared.src }))(
+      ? await pictureJobs({
+          kind: "background",
           picture,
-        ),
-        picture.raster,
-        machineLines(shown),
-      )
+          tolerance,
+          upscale,
+          lines: machineLines(shown),
+        })
+      : null;
+  return cleared
+    ? backgroundEdit(shown, id, cleared.src, cleared.engraved)
     : null;
-  return backgroundEdit(shown, id, cleared.src, engraved);
 }
 /**
  * The step that lets the printed pictures of a sticker bleed: their edge pixels carried
  * outward by the reach in mm, beyond what each shows, on pictures grown by as much;
  * null where none takes a bleed, or CanvasKit can't read one.
  */
-function bleedStep(
+async function bleedStep(
   shown: Document,
   ids: readonly string[],
   reach: number,
-): Edit | null {
-  const patches = new Map<string, ReturnType<typeof bledPatch>>();
+): Promise<Edit | null> {
+  const patches = new Map<string, ObjectPatch>();
   for (const id of ids) {
     const picture = shown.objects[id];
-    const own =
+    // Its edge pixels carried outward off the page.
+    const patch =
       picture?.kind === "image" && bleeds(picture)
-        ? ownPixels(kit, picture)
+        ? await pictureJobs({ kind: "bleed", picture, reach })
         : null;
-    if (picture?.kind === "image" && own) {
-      const pixels = bleedReach(picture, own.width, reach);
-      const src = pixelsUrl(
-        kit,
-        bleedPixels(own.rgba, own.width, own.height, pixels),
-      );
-      if (src) {
-        patches.set(id, bledPatch(picture, own, pixels, src));
-      }
+    if (patch) {
+      patches.set(id, patch);
     }
   }
   return bleedEdit(shown, patches);
 }
 /**
  * The step that cuts a picture to the outlines of a part or a shape, engraved again
- * where it was engraved; null where nothing of it would be left, or CanvasKit can't.
+ * where it was engraved, off the page; null where nothing of it would be left, or
+ * CanvasKit can't.
  */
-function clipStep(
+async function clipStep(
   shown: Document,
   request: Extract<GeometryRequest, { kind: "clip" }>,
-): Edit | null {
+): Promise<Edit | null> {
   const id = request.ids[0] as string;
   const picture = shown.objects[id];
   const clipped =
     picture?.kind === "image"
-      ? clippedPicture(kit, picture, request.loops)
-      : null;
-  if (!(picture?.kind === "image" && clipped && clipped.shown > 0)) {
-    return null;
-  }
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({ ...rest, src: clipped.src }))(
+      ? await pictureJobs({
+          kind: "clip",
           picture,
-        ),
-        picture.raster,
-        machineLines(shown),
-      )
+          loops: request.loops,
+          lines: machineLines(shown),
+        })
+      : null;
+  return clipped
+    ? clipEdit(shown, id, request, clipped.src, clipped.engraved)
     : null;
-  return clipEdit(shown, id, request, clipped.src, engraved);
 }
-function cropTo(from: [number, number], to: [number, number]) {
-  const picture = current && cropping ? current.objects[cropping] : undefined;
+async function cropTo(from: [number, number], to: [number, number]) {
+  const shown = current;
+  const id = cropping;
+  const picture = shown && id ? shown.objects[id] : undefined;
   const area = picture?.kind === "image" ? cropArea(picture, from, to) : null;
-  const edit =
-    current && cropping && area ? cropStep(current, cropping, area) : null;
   setCropping(null);
-  void commit(edit);
+  const edit = shown && id && area ? await cropStep(shown, id, area) : null;
+  // Nothing where the picture changed while it was cut.
+  await commit(
+    edit && current?.objects[id as string] === picture ? edit : null,
+  );
 }
 
 // The guides of the rulers: a drag out of the top ruler places a horizontal one, out
@@ -5296,7 +5315,7 @@ const finish = async (event: PointerEvent) => {
     canvas.releasePointerCapture(event.pointerId);
   }
   if (done?.kind === "crop") {
-    cropTo(done.from, done.to);
+    void cropTo(done.from, done.to);
     return;
   }
   if (done?.kind === "marquee") {
@@ -7957,6 +7976,16 @@ async function send(
     (item) => "file" in item || referenceOf(item.object.id),
   );
   lastMessage = { prompt, items, choice };
+  // The agent likely works on a picture of the drawing, or on one it is sent: the
+  // worker of the pictures loads CanvasKit while it thinks.
+  if (
+    items.some((item) => "file" in item) ||
+    Object.values(current?.objects ?? {}).some(
+      (object) => object.kind === "image",
+    )
+  ) {
+    pictureJobs.warm();
+  }
   const chips = items.map(chipOf);
   const references = items.flatMap((item, at) =>
     "object" in item
@@ -9135,11 +9164,18 @@ async function run(command: MenuCommand) {
     }
     case "remove-background": {
       const only = stillThere(current, selection);
+      const picture = current.objects[only[0] as string];
       const made =
         only.length === 1
-          ? backgroundStep(current, only[0] as string, BACKGROUND_TOLERANCE, 1)
+          ? await backgroundStep(
+              current,
+              only[0] as string,
+              BACKGROUND_TOLERANCE,
+              1,
+            )
           : null;
-      if (made) {
+      // Nothing where the picture changed while its background went.
+      if (made && current?.objects[only[0] as string] === picture) {
         await commit(made);
       }
       return;
@@ -10480,23 +10516,23 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "trace:colors") {
       // The picture in six colours, each a drawing above it, as a color cutter takes them.
       const id = stillThere(current, selection)[0] as string;
-      const picture = current.objects[id];
-      const made =
-        picture?.kind === "image"
-          ? colorTracedEdit(
-              current,
-              id,
-              pictureColors(kit, picture, 6),
-              text("inspector.tracedOf", { name: picture.name }),
-            )
-          : null;
-      if (!made) {
-        act.title = text("inspector.traceColorsNothing");
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      selection = made.ids;
-      void commit(made);
+      void pictureStep(
+        id,
+        async (shown, picture) =>
+          colorTracedEdit(
+            shown,
+            id,
+            await pictureJobs({ kind: "colors", picture, count: 6 }),
+            text("inspector.tracedOf", { name: picture.name }),
+          ),
+        (made) => {
+          selection = made.ids;
+        },
+        () => {
+          act.title = text("inspector.traceColorsNothing");
+          act.setAttribute("aria-invalid", "true");
+        },
+      );
     } else if (what === "depth" || what === "depth:local") {
       void makeDepth("local");
     } else if (what === "depth:picture-model") {
@@ -10510,13 +10546,15 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "background") {
       // The plain background clear, from the edges inwards; else why not.
       const id = stillThere(current, selection)[0] as string;
-      const made = backgroundStep(current, id, BACKGROUND_TOLERANCE, 1);
-      if (!made) {
-        act.title = text("inspector.removeBackgroundNothing");
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      void commit(made);
+      void pictureStep(
+        id,
+        (shown) => backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1),
+        () => {},
+        () => {
+          act.title = text("inspector.removeBackgroundNothing");
+          act.setAttribute("aria-invalid", "true");
+        },
+      );
     } else if (what === "layered") {
       const id = stillThere(current, selection)[0] as string;
       if (current.objects[id]?.kind === "image") {
@@ -10531,27 +10569,31 @@ inspector.addEventListener("click", (event) => {
     } else if (what === "trace") {
       // The dark shapes of a picture as a drawing above it, at its threshold or 128.
       const id = stillThere(current, selection)[0] as string;
-      const picture = current.objects[id];
-      const d =
-        picture?.kind === "image"
-          ? pictureDrawing(kit, picture, picture.raster?.threshold ?? 128)
-          : null;
-      const made =
-        d && picture
-          ? tracedEdit(
-              current,
-              id,
-              d,
-              text("inspector.tracedOf", { name: picture.name }),
-            )
-          : null;
-      if (!made) {
-        act.title = text("inspector.traceNothing");
-        act.setAttribute("aria-invalid", "true");
-        return;
-      }
-      selection = [made.id];
-      void commit(made);
+      void pictureStep(
+        id,
+        async (shown, picture) => {
+          const d = await pictureJobs({
+            kind: "trace",
+            picture,
+            threshold: picture.raster?.threshold ?? 128,
+          });
+          return d
+            ? tracedEdit(
+                shown,
+                id,
+                d,
+                text("inspector.tracedOf", { name: picture.name }),
+              )
+            : null;
+        },
+        (made) => {
+          selection = [made.id];
+        },
+        () => {
+          act.title = text("inspector.traceNothing");
+          act.setAttribute("aria-invalid", "true");
+        },
+      );
     } else if (what === "raster:compare") {
       // Each method side by side, as it engraves; a click on one takes it.
       openCompare(stillThere(current, selection)[0] as string);
@@ -10613,29 +10655,41 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
-      const made = stickerEdit(
-        current,
-        ids,
-        offsetEdit(
-          current,
+      const shown = current;
+      const holes = contourHoles();
+      void tracingOf(shown, ids, holes).then(async (tracing) => {
+        // Nothing where the drawing changed while its pictures were traced.
+        if (current !== shown) {
+          return;
+        }
+        const made = stickerEdit(
+          shown,
           ids,
-          typed,
-          tracing,
-          (name) => text("inspector.contourOf", { name }),
-          contourHoles(),
-        ),
-        text("sticker.layer"),
-      );
-      // Its pictures bleed beyond the cut, in the same step.
-      const bled = made && bleedStep(current, ids, typed + DEFAULT_BLEED);
-      void commit(
-        made && bled
-          ? {
-              label: made.label,
-              operations: [...bled.operations, ...made.operations],
-            }
-          : made,
-      );
+          offsetEdit(
+            shown,
+            ids,
+            typed,
+            tracing,
+            (name) => text("inspector.contourOf", { name }),
+            holes,
+          ),
+          text("sticker.layer"),
+        );
+        // Its pictures bleed beyond the cut, in the same step.
+        const bled =
+          made && (await bleedStep(shown, ids, typed + DEFAULT_BLEED));
+        if (current !== shown) {
+          return;
+        }
+        await commit(
+          made && bled
+            ? {
+                label: made.label,
+                operations: [...bled.operations, ...made.operations],
+              }
+            : made,
+        );
+      });
     } else if (what.startsWith("contour:")) {
       const typed = parseMm(contourDistance);
       if (typed === null || typed <= 0) {
@@ -10644,16 +10698,23 @@ inspector.addEventListener("click", (event) => {
           ?.setAttribute("aria-invalid", "true");
         return;
       }
-      // A picture's contour follows what it shows, traced from its pixels.
-      void commit(
-        offsetEdit(
-          current,
-          stillThere(current, selection),
-          what === "contour:in" ? -typed : typed,
-          tracing,
-          (name) => text("inspector.contourOf", { name }),
-          contourHoles(),
-        ),
+      // A picture's contour follows what it shows, traced from its pixels off the page.
+      const shown = current;
+      const ids = stillThere(shown, selection);
+      const holes = contourHoles();
+      void tracingOf(shown, ids, holes).then((tracing) =>
+        current === shown
+          ? commit(
+              offsetEdit(
+                shown,
+                ids,
+                what === "contour:in" ? -typed : typed,
+                tracing,
+                (name) => text("inspector.contourOf", { name }),
+                holes,
+              ),
+            )
+          : undefined,
       );
     } else if (what === "save-machine" || what === "remove-machine") {
       const mm = (value: number) => formatNumber(locale, formatMm(value));
@@ -12952,13 +13013,13 @@ async function engraveAs(
   const picture = current.objects[id];
   const src =
     raster && picture?.kind === "image"
-      ? await engravePictureBy(
-          dither,
-          kit,
+      ? await pictureJobs({
+          kind: "engrave",
           picture,
           raster,
-          machineLines(current),
-        )
+          lines: machineLines(current),
+          most: MAX_RASTER_PIXELS,
+        })
       : null;
   const edit =
     current?.objects[id] === picture
@@ -13019,14 +13080,13 @@ async function showAdjusted(id: string, raster: Raster) {
     const picture = current.objects[next.id];
     const src =
       picture?.kind === "image"
-        ? await engravePictureBy(
-            dither,
-            kit,
+        ? await pictureJobs({
+            kind: "engrave",
             picture,
-            next.raster,
-            machineLines(current),
-            ADJUSTING_PIXELS,
-          )
+            raster: next.raster,
+            lines: machineLines(current),
+            most: ADJUSTING_PIXELS,
+          })
         : null;
     if (src && adjusting && current?.objects[next.id] === picture) {
       draw(
@@ -13052,14 +13112,34 @@ const iconGeometry: IconGeometry = {
   unite: (a, b) => geometry.combine(a, b, "union"),
 };
 
-/** The geometry in which a picture's outline is what it shows, traced from its pixels, with its holes where asked. */
-const tracing: Geometry = {
-  ...geometry,
-  outline: (object, holes) =>
-    object.kind === "image"
-      ? pictureOutline(kit, object, holes)
-      : geometry.outline(object),
-};
+/**
+ * The geometry in which a picture's outline is what it shows, traced from its pixels
+ * off the page, with its holes where asked: the outlines of the pictures among `ids`
+ * traced first, as a contour asks them.
+ */
+async function tracingOf(
+  document: Document,
+  ids: readonly Id[],
+  holes: boolean | undefined,
+): Promise<Geometry> {
+  const outlines = new Map<Id, string | null>();
+  for (const id of ids) {
+    const picture = document.objects[id];
+    if (picture?.kind === "image") {
+      outlines.set(
+        id,
+        await pictureJobs({ kind: "outline", picture, holes: holes === true }),
+      );
+    }
+  }
+  return {
+    ...geometry,
+    outline: (object) =>
+      object.kind === "image"
+        ? (outlines.get(object.id) ?? null)
+        : geometry.outline(object),
+  };
+}
 // The shapes of a large combination, outlined and combined by workers off the page,
 // each with CanvasKit of its own, so that the window stays to be used meanwhile.
 const combining = combiners(
@@ -13987,9 +14067,10 @@ function selectedPointHtml(shown: Document): string {
 
 /**
  * The step that makes a picture into a drawing for the laser, on a layer that lasers
- * it as it is, named in the language of the window; null where nothing is dark.
+ * it as it is, named in the language of the window, traced off the page; null where
+ * nothing is dark.
  */
-function vectorizeStep(
+async function vectorizeStep(
   asked: Document,
   id: string,
   options: {
@@ -14001,7 +14082,17 @@ function vectorizeStep(
 ) {
   const picture = asked.objects[id];
   const d =
-    picture?.kind === "image" ? pictureVectorized(kit, picture, options) : null;
+    picture?.kind === "image"
+      ? await pictureJobs({
+          kind: "vectorize",
+          picture,
+          options: {
+            mode: options.mode,
+            threshold: options.threshold,
+            smoothness: options.smoothness,
+          },
+        })
+      : null;
   return d && picture
     ? vectorizedEdit(asked, id, d, {
         mode: options.mode,
@@ -14018,12 +14109,28 @@ function vectorizeStep(
 
 /**
  * The step that makes a picture into sheets of plywood to stack, side by side below
- * it, named in the language of the window; null where the picture has one tone only.
+ * it, named in the language of the window, traced off the page; null where the
+ * picture has one tone only.
  */
-function layeredStep(asked: Document, id: string, options: LayeredOptions) {
+async function layeredStep(
+  asked: Document,
+  id: string,
+  options: LayeredOptions,
+) {
   const picture = asked.objects[id];
   const outlines =
-    picture?.kind === "image" ? pictureLayers(kit, picture, options) : null;
+    picture?.kind === "image"
+      ? await pictureJobs({
+          kind: "layers",
+          picture,
+          options: {
+            count: options.count,
+            mode: options.mode,
+            frame: options.frame,
+          },
+          perMm: DRAW_TRACE_PER_MM,
+        })
+      : null;
   return outlines
     ? layeredEdit(asked, id, outlines, options.frame, {
         sheet: (number) => text("layered.sheet", { number }),
@@ -14062,15 +14169,33 @@ async function depthStep(
   if (picture?.kind !== "image") {
     return null;
   }
-  const made = await depthMade(
-    dither,
-    kit,
-    picture,
-    request,
-    estimateDepth,
-    depthRasterOf(asked, request.replace),
-    machineLines(asked),
-  );
+  // Read and drawn off the page, estimated by the worker of depth maps between.
+  const ask = {
+    method: request.method,
+    invert: request.invert,
+    drawn: request.drawn,
+  };
+  const input = await pictureJobs({ kind: "depth-input", picture, ask });
+  const map =
+    input &&
+    ("map" in input
+      ? input.map
+      : await estimateDepth(
+          input.pixels.rgba,
+          input.pixels.width,
+          input.pixels.height,
+          ask.invert,
+        ));
+  const made = map
+    ? await pictureJobs({
+        kind: "depth",
+        picture,
+        map,
+        ask,
+        raster: depthRasterOf(asked, request.replace),
+        lines: machineLines(asked),
+      })
+    : null;
   if (!made) {
     return null;
   }
@@ -14085,7 +14210,8 @@ let upscaledLocally: string | null = null;
 /**
  * The step that makes a picture larger and sharp: by the model, tile by tile, as the
  * bar above the canvas shows, or by Lanczos where the main process has no model;
- * engraved again where it was engraved. Null where CanvasKit can't read the picture.
+ * engraved again where it was engraved; all of it off the page. Null where CanvasKit
+ * can't read the picture.
  */
 async function upscaleStep(
   asked: Document,
@@ -14093,35 +14219,24 @@ async function upscaleStep(
 ): Promise<Edit | null> {
   const id = request.ids[0] as string;
   const picture = asked.objects[id];
-  const pixels = picture?.kind === "image" ? ownPixels(kit, picture) : null;
-  if (!(picture?.kind === "image" && pixels)) {
+  if (picture?.kind !== "image") {
     return null;
   }
-  const factor = upscaleFactor(pixels.width, pixels.height, request.factor);
-  if (factor < 2) {
+  const made = await sharpening(
+    {
+      kind: "upscale",
+      picture,
+      factor: request.factor,
+      model: request.method === "model",
+      lines: machineLines(asked),
+    },
+    (done, total) => showDepthLook({ kind: "upscaling", done, total }),
+  );
+  if (!made) {
     return null;
   }
-  const made =
-    request.method === "model"
-      ? await modelUpscale(pixels, factor, runTile, (done, total) =>
-          showDepthLook({ kind: "upscaling", done, total }),
-        )
-      : null;
-  upscaledLocally = request.method === "model" && !made ? id : null;
-  const larger = made ?? sharperUpscale(pixels, factor);
-  const src = pixelsUrl(kit, larger);
-  if (!src) {
-    return null;
-  }
-  const engraved = picture.raster
-    ? engravePicture(
-        kit,
-        (({ original: _original, ...rest }) => ({ ...rest, src }))(picture),
-        picture.raster,
-        machineLines(asked),
-      )
-    : null;
-  return upscaleEdit(asked, id, src, engraved);
+  upscaledLocally = request.method === "model" && made.local ? id : null;
+  return upscaleEdit(asked, id, made.src, made.engraved);
 }
 /**
  * What the model made four times larger of the pictures that came last, by the picture
@@ -14134,8 +14249,8 @@ const ppiLarger = new Map<string, Pixels>();
  * The step that brings a picture to 500 pixels per inch of its size, from the picture
  * that it came as: by Lanczos where the main process asks it so, or what the model made
  * of it before; by the model tile by tile where it asks that; as the bar above the
- * canvas shows. Made another size and encoded in a worker, and engraved again where it
- * is engraved. Null where CanvasKit can't read the picture.
+ * canvas shows. Decoded, made another size, encoded and engraved again where it is
+ * engraved, all of it off the page. Null where the picture can't be read.
  */
 async function ppiStep(
   asked: Document,
@@ -14147,45 +14262,34 @@ async function ppiStep(
     return null;
   }
   const unscaled = picture.unscaled;
-  const { original: _original, ...rest } = picture;
-  // Its pixels decoded by the worker off the page, not by CanvasKit in its memory.
-  const size = srcPixels(unscaled, pictureSize);
-  const pixels =
-    (size && (await decoder.decode(unscaled, size.width, size.height))) ??
-    ownPixels(kit, { ...rest, src: unscaled });
-  if (!pixels) {
-    return null;
-  }
-  const look = (done: number, total: number) =>
-    showDepthLook({ kind: "ppi", name: picture.name, done, total });
-  look(0, 0);
-  const made = await ppiPixels(
-    pixels,
-    { width: request.width, height: request.height },
+  // What the model made of it before moves to the worker, and back with the answer.
+  const larger = ppiLarger.get(unscaled);
+  ppiLarger.delete(unscaled);
+  const made = await sharpening(
     {
-      resize: resizer.resize,
+      kind: "ppi",
+      // Made from what it came as: its pixels now and before an engraving stay here.
+      picture: (({ original: _original, ...rest }) => ({
+        ...rest,
+        src: unscaled,
+      }))(picture),
+      width: request.width,
+      height: request.height,
       // The model not for a picture that prints no colour, as varnish alone.
-      run:
-        request.method === "model" && modelWorth(picture) ? runTile : undefined,
-      larger: ppiLarger.get(unscaled),
-      progress: look,
+      model: request.method === "model" && modelWorth(picture),
+      larger,
+      lines: machineLines(asked),
     },
+    (done, total) =>
+      showDepthLook({ kind: "ppi", name: picture.name, done, total }),
   );
-  if (made.larger && !ppiLarger.has(unscaled)) {
+  if (made?.larger) {
     ppiLarger.set(unscaled, made.larger);
     for (const old of [...ppiLarger.keys()].slice(0, -2)) {
       ppiLarger.delete(old);
     }
   }
-  const encoded = await resizer.encode(made.pixels);
-  if (!encoded) {
-    return null;
-  }
-  const src = encodedUrl(encoded.bytes, encoded.type);
-  const engraved = picture.raster
-    ? engravePicture(kit, { ...rest, src }, picture.raster, machineLines(asked))
-    : null;
-  return ppiEdit(asked, id, src, engraved, made.method === "model");
+  return made ? ppiEdit(asked, id, made.src, made.engraved, made.sharp) : null;
 }
 
 /**
@@ -14201,13 +14305,13 @@ async function answerOf(
   if (request.kind === "combine") {
     edit = await combineShown(asked, request.ids, request.op, true, alive);
   } else if (request.kind === "bleed") {
-    edit = bleedStep(asked, request.ids, request.reach);
+    edit = await bleedStep(asked, request.ids, request.reach);
   } else if (request.kind === "contour") {
     edit = offsetEdit(
       asked,
       request.ids,
       request.distance,
-      tracing,
+      await tracingOf(asked, request.ids, request.holes),
       (name) => text("inspector.contourOf", { name }),
       request.holes,
     );
@@ -14237,11 +14341,11 @@ async function answerOf(
   } else if (request.kind === "icon") {
     edit = iconEdit(asked, request.icon, request.place, iconGeometry);
   } else if (request.kind === "crop") {
-    edit = cropStep(asked, request.ids[0] as string, request.area);
+    edit = await cropStep(asked, request.ids[0] as string, request.area);
   } else if (request.kind === "clip") {
-    edit = clipStep(asked, request);
+    edit = await clipStep(asked, request);
   } else if (request.kind === "background") {
-    edit = backgroundStep(
+    edit = await backgroundStep(
       asked,
       request.ids[0] as string,
       request.tolerance,
@@ -14255,15 +14359,19 @@ async function answerOf(
         ? colorTracedEdit(
             asked,
             id,
-            pictureColors(kit, picture, request.colors),
+            await pictureJobs({
+              kind: "colors",
+              picture,
+              count: request.colors,
+            }),
             text("inspector.tracedOf", { name: picture.name }),
           )
         : null;
   } else if (request.kind === "vectorize") {
-    edit = vectorizeStep(asked, request.ids[0] as string, request);
+    edit = await vectorizeStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "layered") {
     await sheetsLoaded();
-    edit = layeredStep(asked, request.ids[0] as string, request);
+    edit = await layeredStep(asked, request.ids[0] as string, request);
   } else if (request.kind === "depth") {
     edit = await depthStep(asked, request);
   } else if (request.kind === "upscale") {
@@ -14285,7 +14393,11 @@ async function answerOf(
     const picture = asked.objects[id];
     const d =
       picture?.kind === "image"
-        ? pictureDrawing(kit, picture, request.threshold)
+        ? await pictureJobs({
+            kind: "trace",
+            picture,
+            threshold: request.threshold,
+          })
         : null;
     edit =
       d && picture
@@ -14300,13 +14412,13 @@ async function answerOf(
     const picture = asked.objects[request.ids[0] as string];
     const src =
       request.raster && picture?.kind === "image"
-        ? await engravePictureBy(
-            dither,
-            kit,
+        ? await pictureJobs({
+            kind: "engrave",
             picture,
-            request.raster,
-            machineLines(asked),
-          )
+            raster: request.raster,
+            lines: machineLines(asked),
+            most: MAX_RASTER_PIXELS,
+          })
         : null;
     edit = rasterEdit(asked, request.ids[0] as string, request.raster, src);
   }
@@ -15011,16 +15123,20 @@ vectorForm.addEventListener("submit", (event) => {
     void send(vectorizeAsk(picture.name, choice, locale), []);
     return;
   }
-  const made = vectorizeStep(current, vectorPicture, choice);
-  if (!made) {
-    refusal.textContent = text("vectorize.nothing");
-    refusal.hidden = false;
-    return;
-  }
-  vectorSheet.close();
-  selection = [made.id];
-  void commit(made).then(() =>
-    choice.svg ? window.app.exportSelection([made.id]) : undefined,
+  const id = vectorPicture;
+  void pictureStep(
+    id,
+    (shown) => vectorizeStep(shown, id, choice),
+    (made) => {
+      vectorSheet.close();
+      selection = [made.id];
+    },
+    () => {
+      refusal.textContent = text("vectorize.nothing");
+      refusal.hidden = false;
+    },
+  ).then((made) =>
+    made && choice.svg ? window.app.exportSelection([made.id]) : undefined,
   );
 });
 
@@ -15112,23 +15228,30 @@ async function openCompare(
   if (!compareSheet.open) {
     compareSheet.showModal();
   }
-  const compared = await compareEngravings(
-    dither,
-    kit,
+  // Read off the page, then each method engraved by the worker of the dithering.
+  const read = await pictureJobs({
+    kind: "compare",
     picture,
     raster,
-    modes,
-    tint,
-    (mode, pixels) => {
-      tiles.set(mode, pixels);
-      if (comparing?.run === run) {
-        placeTiles(mode);
-        showCompareStatus();
-      }
-    },
-    machine,
-    () => compareRuns !== run || !(forChat || compareSheet.open),
-  );
+    lines: machine,
+  });
+  const compared =
+    read &&
+    (await compareDithered(
+      dither,
+      read,
+      raster,
+      modes,
+      tint,
+      (mode, pixels) => {
+        tiles.set(mode, pixels);
+        if (comparing?.run === run) {
+          placeTiles(mode);
+          showCompareStatus();
+        }
+      },
+      () => compareRuns !== run || !(forChat || compareSheet.open),
+    ));
   if (!compared) {
     if (comparing?.run === run) {
       const status = compareForm.querySelector(".compare-count");
@@ -15349,15 +15472,27 @@ function layeredChoice(): LayeredOptions | string {
   }
   return readLayeredSheet(values, locale);
 }
-function showLayeredPreview() {
+/** The preview that the sheet shows now, so that one made for numbers before shows not. */
+let layeredShown = 0;
+async function showLayeredPreview() {
   const picture = current?.objects[layeredPicture];
   const choice = layeredChoice();
   const refusal = layeredForm.querySelector(".refusal") as HTMLElement;
   const preview = layeredForm.querySelector(".layered-preview") as HTMLElement;
+  layeredShown += 1;
+  const shown = layeredShown;
   const outlines =
     picture?.kind === "image" && typeof choice !== "string"
-      ? pictureLayers(kit, picture, choice, PREVIEW_PER_MM)
+      ? await pictureJobs({
+          kind: "layers",
+          picture,
+          options: choice,
+          perMm: PREVIEW_PER_MM,
+        })
       : null;
+  if (shown !== layeredShown) {
+    return;
+  }
   refusal.hidden = outlines !== null;
   refusal.textContent =
     typeof choice === "string" ? choice : text("layered.oneTone");
@@ -15376,9 +15511,9 @@ async function openLayeredSheet(id: string) {
   layeredPicture = id;
   layeredForm.innerHTML = layeredSheetHtml(LAYERED_DEFAULTS, locale);
   layeredSheet.showModal();
-  showLayeredPreview();
+  await showLayeredPreview();
 }
-layeredForm.addEventListener("change", showLayeredPreview);
+layeredForm.addEventListener("change", () => void showLayeredPreview());
 layeredForm.addEventListener("click", (event) => {
   if ((event.target as HTMLElement).closest('[value="cancel"]')) {
     layeredSheet.close();
@@ -15387,19 +15522,22 @@ layeredForm.addEventListener("click", (event) => {
 layeredForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const choice = layeredChoice();
-  const made =
-    current && typeof choice !== "string"
-      ? layeredStep(current, layeredPicture, choice)
-      : null;
-  if (!made) {
-    showLayeredPreview();
+  const id = layeredPicture;
+  if (typeof choice === "string") {
+    void showLayeredPreview();
     return;
   }
-  layeredSheet.close();
-  selection = made.operations.flatMap((operation) =>
-    operation.type === "add-object" ? [operation.object.id] : [],
+  void pictureStep(
+    id,
+    (shown) => layeredStep(shown, id, choice),
+    (made) => {
+      layeredSheet.close();
+      selection = made.operations.flatMap((operation) =>
+        operation.type === "add-object" ? [operation.object.id] : [],
+      );
+    },
+    () => void showLayeredPreview(),
   );
-  void commit(made);
 });
 
 // The live preview of a sheet that makes something: what its numbers make, drawn on
@@ -17600,12 +17738,12 @@ stickerSheetForm.addEventListener("click", (event) => {
 let stickerBled: {
   readonly document: Document;
   readonly ids: string;
-  readonly edit: Edit | null;
+  readonly edit: Promise<Edit | null>;
 } | null = null;
 function stickerBleed(
   shown: Document,
   sticker: { readonly objects: string[]; readonly contours: string[] },
-): Edit | null {
+): Promise<Edit | null> {
   const ids = sticker.objects.join(" ");
   if (stickerBled?.document !== shown || stickerBled.ids !== ids) {
     stickerBled = {
@@ -17621,8 +17759,11 @@ function stickerBleed(
   return stickerBled.edit;
 }
 /** The sticker sheet that the sheet makes, or why it can't. */
-function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
-  if (!current) {
+async function stickerMade(): Promise<
+  ReturnType<typeof stickerSheetEdit> | string | null
+> {
+  const shown = current;
+  if (!shown) {
     return null;
   }
   const marks = (
@@ -17634,12 +17775,12 @@ function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
     if (typeof sheet === "string") {
       made = sheet;
     } else {
-      const ids = stillThere(current, selection);
+      const ids = stillThere(shown, selection);
       // A peel border is the contour at its distance, which CanvasKit computes.
       const borders = new Map<string, string>();
       if (sheet.cut === "through" && sheet.peel === "border") {
-        for (const id of stickerOf(current, ids).contours) {
-          const outline = geometry.outline(current.objects[id] as DrawObject);
+        for (const id of stickerOf(shown, ids).contours) {
+          const outline = geometry.outline(shown.objects[id] as DrawObject);
           const d = outline ? geometry.offset(outline, sheet.border) : null;
           if (d) {
             borders.set(id, d);
@@ -17647,9 +17788,9 @@ function stickerMade(): ReturnType<typeof stickerSheetEdit> | string | null {
         }
       }
       // The pictures of the sticker bleed beyond its cut first, where they don't yet.
-      const bled = stickerBleed(current, stickerOf(current, ids));
+      const bled = await stickerBleed(shown, stickerOf(shown, ids));
       const sheetMade = stickerSheetEdit(
-        bled ? applyAll(current, bled.operations).document : current,
+        bled ? applyAll(shown, bled.operations).document : shown,
         ids,
         sheet,
         {
@@ -17684,19 +17825,21 @@ stickerSheetForm.addEventListener("submit", (event) => {
     stickerSheetForm.querySelector('input[name="marks"]') as HTMLInputElement
   ).checked;
   const sheet = readStickerSheet(stickerSheetValues(), marks, locale);
-  if (
-    sheetDone(
-      stickerSheetDialog,
-      stickerSheetForm,
-      stickerMade(),
-      (made) => made.ids,
-    ) &&
-    typeof sheet !== "string"
-  ) {
-    // The sheet starts with these numbers the next time.
-    const { marks: _marks, ...kept } = sheet;
-    localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
-  }
+  void stickerMade().then((made) => {
+    if (
+      sheetDone(
+        stickerSheetDialog,
+        stickerSheetForm,
+        made,
+        (each) => each.ids,
+      ) &&
+      typeof sheet !== "string"
+    ) {
+      // The sheet starts with these numbers the next time.
+      const { marks: _marks, ...kept } = sheet;
+      localStorage.setItem(STICKER_SHEET_KEY, JSON.stringify(kept));
+    }
+  });
 });
 
 // The sheet that makes an inlay of the selected shapes: the materials of the base and
