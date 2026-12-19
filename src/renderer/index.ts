@@ -7706,8 +7706,9 @@ function showEntry(entry: ChatEntry | ChatEvent) {
       ?.setAttribute("data-ok", String(entry.ok));
     return;
   }
-  // Each event of a job of pictures takes the place of the one before.
-  if (entry.type === "picture-job") {
+  // Each event of a job of pictures, or of a build in SolidCraft, takes the place of
+  // the one before.
+  if (entry.type === "picture-job" || entry.type === "solidcraft-job") {
     messages.querySelector(`[data-job="${CSS.escape(entry.id)}"]`)?.remove();
   }
   // The new pictures of a job whose slideshow shows already join it, which grows as
