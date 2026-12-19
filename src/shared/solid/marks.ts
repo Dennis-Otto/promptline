@@ -9,7 +9,7 @@
  * Plain functions, so that the build, the check and the tests take the same marks.
  */
 import type { BackSide } from "../document/assembly.ts";
-import { inZone } from "../document/bed.ts";
+import { zoneTest } from "../document/bed.ts";
 import { boxOf } from "../document/check.ts";
 import {
   type Document,
@@ -232,9 +232,25 @@ function onFace(document: Document, face: FaceArea): PlateMark[] {
       x <= box.x + box.width + hair &&
       y >= box.y - hair &&
       y <= box.y + box.height + hair &&
-      inZone([face.outline], middle)
+      outlineTest(face.outline)(middle)
     );
   });
+}
+
+/**
+ * The zoneTest of each outline of a face, made once for it: the outline of a part's
+ * front is that of the part, which stays the same object while its drawing does, and
+ * each part of an assembly asks it about each mark of its plate.
+ */
+const outlineTests = new WeakMap<readonly Point[], (point: Point) => boolean>();
+
+function outlineTest(outline: readonly Point[]): (point: Point) => boolean {
+  let test = outlineTests.get(outline);
+  if (!test) {
+    test = zoneTest([outline]);
+    outlineTests.set(outline, test);
+  }
+  return test;
 }
 
 /** The objects that mark a face: those of its plate whose middle lies inside its outline. */

@@ -22,6 +22,7 @@ import {
   worldBox,
   worldPoint,
 } from "../document/assembly.ts";
+import { zoneTest } from "../document/bed.ts";
 import { boxOf } from "../document/check.ts";
 import { polylines } from "../document/dxf.ts";
 import type { Document, DrawObject, Id, Layer } from "../document/model.ts";
@@ -175,6 +176,8 @@ interface Loop {
    * meets only those of its row.
    */
   readonly rows: readonly (readonly number[])[];
+  /** Whether a point lies inside it, as inZone tells it, by a zoneTest made once for it. */
+  readonly inside: (point: Point) => boolean;
 }
 
 /** How many rows the lines of a loop are sorted into. */
@@ -190,7 +193,7 @@ function loopOf(points: readonly Point[]): Loop {
   const low: Point = [Math.min(...xs), Math.min(...ys)];
   const high: Point = [Math.max(...xs), Math.max(...ys)];
   const rows: number[][] = Array.from({ length: ROWS }, () => []);
-  const loop = { points, low, high, rows };
+  const loop = { points, low, high, rows, inside: zoneTest([points]) };
   points.forEach((point, at) => {
     const next = points[(at + 1) % points.length] as Point;
     const last = rowOf(loop, Math.max(point[1], next[1]));
@@ -214,17 +217,12 @@ function rowOf(loop: Pick<Loop, "low" | "high">, y: number): number {
   );
 }
 
-/** Whether a point lies inside a loop, by the rule of even and odd, as inZone of bed.ts has it. */
-function inLoop(loop: Loop, [x, y]: Point): boolean {
-  let inside = false;
-  for (const at of loop.rows[rowOf(loop, y)] as number[]) {
-    const [x0, y0] = loop.points[at] as Point;
-    const [x1, y1] = loop.points[(at + 1) % loop.points.length] as Point;
-    if (y1 > y !== y0 > y && x < ((x0 - x1) * (y - y1)) / (y0 - y1) + x1) {
-      inside = !inside;
-    }
-  }
-  return inside;
+/**
+ * Whether a point lies inside a loop, by the rule of even and odd, as inZone of bed.ts
+ * has it: the rays of the check ask it of each part they pass.
+ */
+function inLoop(loop: Loop, point: Point): boolean {
+  return loop.inside(point);
 }
 
 /** Whether a segment crosses a line of a loop. */

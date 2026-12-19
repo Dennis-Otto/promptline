@@ -217,13 +217,12 @@ export function frameOf(placement: Placement): Frame {
  * corner of the part's box, and how deep in the material, from its laser side.
  */
 export function worldPoint(frame: Frame, [x, y]: Point, depth = 0): Vector {
-  const [a, b, c] = plus(
-    frame.origin,
-    times(frame.x, x),
-    times(frame.down, y),
-    times(frame.normal, -depth),
-  );
-  return [clean(a), clean(b), clean(c)];
+  // The sum of plus, in its order from 0, without its vectors: the check asks it for
+  // hundreds of thousands of points.
+  const { origin, x: across, down, normal } = frame;
+  const axis = (at: 0 | 1 | 2) =>
+    clean(0 + origin[at] + across[at] * x + down[at] * y + normal[at] * -depth);
+  return [axis(0), axis(1), axis(2)];
 }
 
 /** The box in the world of a part of a size, as thick as the material, where it lies. */

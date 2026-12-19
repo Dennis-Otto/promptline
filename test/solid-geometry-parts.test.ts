@@ -322,6 +322,40 @@ describe("the parts of a design", () => {
     assert.equal(solidParts(more).length, first.length + 1);
   });
 
+  it("are the very same parts for a copy of the document, as a worker gets it, but where it changed", () => {
+    // Its picture on a layer that cuts gives no part, in the copy too.
+    const first = solidParts(PARTS);
+    const copy = structuredClone(PARTS);
+    assert.notEqual(copy.objects.shelf, PARTS.objects.shelf);
+    const again = solidParts(copy);
+    assert.equal(again.length, first.length);
+    for (const [at, part] of again.entries()) {
+      assert.equal(part, first[at]);
+    }
+    // A copy whose shelf moved: a new part for the shelf, the same for the others.
+    const shifted = structuredClone(
+      apply(PARTS, {
+        type: "update-object",
+        id: "shelf",
+        patch: {
+          transform: moved(
+            (PARTS.objects.shelf as DrawObject).transform[4] + 3,
+            (PARTS.objects.shelf as DrawObject).transform[5],
+          ),
+        },
+      }).document,
+    );
+    const after = solidParts(shifted);
+    after.forEach((part, at) => {
+      if (part.id === "shelf") {
+        assert.notEqual(part, first[at]);
+        assert.equal(part.box.x, (first[at] as SolidPart).box.x + 3);
+      } else {
+        assert.equal(part, first[at]);
+      }
+    });
+  });
+
   it("take time to the number of parts of a plate, not its square", () => {
     // Parts in a grid on one plate, each with a slot and a hole: before, each outline
     // was tested against every other, and 1600 parts took seconds.
