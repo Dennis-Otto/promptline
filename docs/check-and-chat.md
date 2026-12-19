@@ -1,10 +1,10 @@
 ---
-description: "How Promptline checks a design before it goes to xTool Studio: findings with their places across all layers, what a template brought, findings left as they are, areas kept free, and how the chat checks the agent's work, waits for it and answers a click fast."
+description: "How Promptline checks a design before it goes to xTool Studio: findings with their places across all layers, what a template brought, findings left as they are, areas kept free, and how the chat checks the agent's work, waits for it, answers a click fast and says what each task cost."
 ---
 
 # The check and the chat
 
-The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, and what the chat does when the agent is done, hangs, or only has to do a small thing.
+The check holds the design to the artboard and to the machine, as [Agents over MCP](mcp.md#the-check) lists its findings. This page says how the user and the agent work with it: where each finding is, which ones the user leaves as they are, which areas stay free, what the chat does when the agent is done, hangs, or only has to do a small thing, and what each task cost of the limits of your plan.
 
 ## Findings with their places
 
@@ -70,6 +70,21 @@ Where the agent says nothing for 60 seconds, other than while a tool of Promptli
 ## A click answered fast
 
 The buttons under an answer of the agent, such as **Öffne es in xTool Studio**, send what they say. A click on one that only goes on with what is there, as the rule of [the model Automatic](mcp.md#the-model-automatic) says, goes to the fastest model, Haiku, from any model that the list under the chat chose, and with Codex at the low effort. With the default of Claude Code it stays, as switching from it would start Claude Code anew, which takes longer than Haiku saves. A button that starts something new, such as **Erstelle eine neue Version**, goes as the chat chose.
+
+## What a task costs
+
+Under the last answer of each task, a quiet line says what it cost, such as *3 min 12 s · 1.2M tokens, 98 % from the cache · 4 % of the 5-hour limit · 1 % of the weekly limit*:
+
+- **How long it took,** from your message to the end of the last turn of the agent, the check after it and what you wrote meanwhile included, as Promptline measures it.
+- **Its tokens:** all that went in and came out, and the share that the agent read from its cache, which costs a plan far less.
+- **How much of the limits of your plan it used,** in points of the 5-hour and of the weekly limit, from what the agent told before the task and after it. Where a gauge shows whole points only, as that of Codex does, a task that moved it less than a point says *< 1 %*. Where the agent told no such limits, as Claude Code with a key of the API, the line says the estimate of Claude Code in dollars instead.
+
+Under the models below the field, a line shows what is left of the 5-hour and the weekly limit of the agent that you chose, and when each starts anew: *5 h: 76 % left until 15:43 · Week: 75 % left until 25/12*. It turns orange once less than a tenth of one is left, and shows the whole of a window once its time came. Its hint says when the agent told it.
+
+- **Codex** writes the tokens of its thread and the limits that the server of ChatGPT told after each answer into the file of each of its sessions, `sessions/YYYY/MM/DD/rollout-…-<thread>.jsonl` in its home (`CODEX_HOME`, else `~/.codex`). Promptline reads the end of the newest of these files as the chat opens and before each task, and the file of the thread after each run; the tokens of a run are those of the thread after it less those before it.
+- **Claude Code** answers the request `get_usage` of its protocol with the limits of your plan, with a decimal, and the result of each turn with its tokens and the estimate in dollars of the session so far. Promptline asks before the message and after the result, and waits at most three seconds for the answer after it. As the limits of Claude Code come only from Claude Code, the line under the field shows what it told last, which Promptline keeps in `agent-limits.json` in its data for the next start.
+
+A task of which the agent told nothing, as one whose agent didn't start, gets no such line. The limits are those of your account: what your other chats with the same agent used meanwhile, in a terminal or on another device, counts for the task as well. The line under the answer stays in the chat of the project, and the phone shows it too ([Promptline on the phone](phone.md)).
 
 ## Rules for the agent
 

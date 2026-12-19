@@ -2561,6 +2561,8 @@ describe("mount", () => {
     fontBytes: async () => null,
     loadFont: async () => null,
     chatLog: async () => ({ session: null, entries: [] }),
+    agentLimits: async () => ({}),
+    onAgentLimits: () => {},
     stopChat: async () => {},
     warmChat: () => {},
     retryChat: async () => {},
@@ -2842,6 +2844,55 @@ describe("the chat", () => {
       chatEventHtml({ type: "note", text: "Pictures <cancelled>." }),
       '<li class="message note">Pictures &lt;cancelled&gt;.</li>',
     );
+  });
+
+  it("shows a build in SolidCraft with how many parts it built, what it does then, and nothing once it is done", () => {
+    const row = {
+      type: "solidcraft-job",
+      id: "solidcraft-1",
+      kind: "build",
+      state: "running",
+      started: 42,
+      done: 0,
+      total: 0,
+      part: null,
+      stage: null,
+    } as const;
+    assert.equal(
+      chatEventHtml(row, textOf("de")),
+      '<li class="tool picture-job solidcraft-job" data-job="solidcraft-1" data-started="42"><span class="state" aria-label="Läuft"></span>' +
+        'SolidCraft beginnt den Bau<span class="job-time">0:00</span></li>',
+    );
+    const said = (
+      more: Partial<typeof row> | object,
+      locale: "en" | "de" = "en",
+    ) =>
+      /<\/span>([^<]*)<span class="job-time">/.exec(
+        chatEventHtml({ ...row, ...more }, textOf(locale)) ?? "",
+      )?.[1];
+    assert.equal(
+      said({ done: 87, total: 156, part: "Rad <3>" }, "de"),
+      "SolidCraft baut: 87 von 156 Teilen · Rad &lt;3&gt;",
+    );
+    assert.equal(
+      said({ done: 156, total: 156, part: "Rad 3", stage: "check" }),
+      "SolidCraft checks the model: 156 parts built",
+    );
+    assert.equal(
+      said({ done: 156, total: 156, stage: "joints" }, "de"),
+      "SolidCraft bewegt die Gelenke: 156 Teile gebaut",
+    );
+    assert.equal(
+      said({ stage: "picture" }),
+      "SolidCraft takes the picture of the model",
+    );
+    assert.equal(said({ kind: "view" }), "SolidCraft takes the view");
+    // A part that has no name yet says none.
+    assert.equal(
+      said({ done: 1, total: 3, part: null }),
+      "SolidCraft builds: 1 of 3 parts",
+    );
+    assert.equal(chatEventHtml({ ...row, state: "done" }), null);
   });
 
   it("shows a job of pictures with how many came and the button that cancels it, and nothing once it ended", () => {
