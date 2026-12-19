@@ -15388,15 +15388,15 @@ async function backgroundSteps(page, app) {
       "remove-background",
     ),
   );
-  await page.waitForFunction(
-    async (before) =>
-      (await window.app.document()).objects.sticker?.src !== before,
-    src,
-    { timeout: 5_000 },
-  );
-  const cleared = await page.evaluate(
-    async () => (await window.app.document()).objects.sticker?.src,
-  );
+  // The worker of the pictures clears it off the page; the test waits, as the page doesn't.
+  const cleared = (
+    await documentWhen(
+      page,
+      (shown) => shown.objects.sticker?.src !== src,
+      5_000,
+      "the background of the sticker to go",
+    )
+  ).objects.sticker?.src;
   // A corner, the ring, and the white inside the ring.
   const points = [
     [0.02, 0.03],
@@ -15504,12 +15504,9 @@ async function contourHolesSteps(page, app) {
   );
   await page.click('#panel-inspector [data-act="contour:out"]');
   // The picture is traced off the page first; the test waits, as the page doesn't.
-  let shown = null;
-  await until(
-    async () => {
-      shown = await page.evaluate(() => window.app.document());
-      return Object.keys(shown.objects).length > before.length;
-    },
+  const shown = await documentWhen(
+    page,
+    (shown) => Object.keys(shown.objects).length > before.length,
     10_000,
     "the contour of the picture",
   );
@@ -20785,6 +20782,23 @@ async function chatPictureSteps(page, app) {
     }, before);
     rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+/**
+ * The drawing once `check` holds for it, asked again and again from the test: a
+ * predicate of waitForFunction that returns a promise holds at once.
+ */
+async function documentWhen(page, check, ms, what) {
+  let shown = null;
+  await until(
+    async () => {
+      shown = await page.evaluate(() => window.app.document());
+      return check(shown);
+    },
+    ms,
+    what,
+  );
+  return shown;
 }
 
 /** Waits in the test, not in the page, until `check` holds, or fails after `ms`. */
