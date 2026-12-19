@@ -832,9 +832,13 @@ describe("the server of the phone", () => {
       assert.equal(first.canvas.photo, null);
       shown = true;
       await page.next(3);
-      const second = page.parts[2] as { canvas: { photo: unknown } };
-      assert.deepEqual(Object.keys(page.parts[2] as object), ["canvas"]);
-      assert.notEqual(second.canvas.photo, null);
+      // The drawing the same, the photo comes without it, as a change of the canvas.
+      const second = page.parts[2] as {
+        canvasChange: { canvas: { photo: unknown }; hunks: unknown[] };
+      };
+      assert.deepEqual(Object.keys(page.parts[2] as object), ["canvasChange"]);
+      assert.notEqual(second.canvasChange.canvas.photo, null);
+      assert.deepEqual(second.canvasChange.hunks, []);
       page.close();
     } finally {
       await running.close();
@@ -874,6 +878,7 @@ describe("the server of the phone", () => {
         working: true,
       });
       await page.next(3);
+      // What is new of the same chat, after what the phone has.
       assert.deepEqual(page.parts[2], {
         chat: {
           entries: [{ type: "text", text: "Hi" }],
@@ -881,6 +886,7 @@ describe("the server of the phone", () => {
           chat: 0,
           start: 0,
           first: 0,
+          patch: true,
         },
       });
       // A message written meanwhile shows at once, before the agent reads it; the
@@ -905,9 +911,10 @@ describe("the server of the phone", () => {
       set.locale("de");
       await page.next(5);
       assert.deepEqual(page.parts[4], { locale: "de" });
+      // A change of the drawing: the lines that changed, not the whole canvas again.
       set.document(withPhoto(startDocument()));
       await page.next(6);
-      assert.deepEqual(Object.keys(page.parts[5] as object), ["canvas"]);
+      assert.deepEqual(Object.keys(page.parts[5] as object), ["canvasChange"]);
       // Nothing changes: now and then a line that says the server is still there. It
       // comes after a few quiet ticks, later on a busy machine, so the test waits for it.
       await until(

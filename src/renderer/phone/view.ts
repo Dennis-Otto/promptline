@@ -14,6 +14,7 @@ import {
 } from "../../shared/document/model.ts";
 import { plateTitle, type Text } from "../../shared/i18n.ts";
 import {
+  type CanvasHunk,
   linkKey,
   type PhoneCanvas,
   type PhoneChat,
@@ -24,6 +25,7 @@ import {
   type PhoneMedia,
   type PhoneShortcut,
   type PhoneWaiting,
+  phonePictureSize,
   pictureAddress,
 } from "../../shared/phone.ts";
 import { lastReplies } from "../../shared/replies.ts";
@@ -212,6 +214,37 @@ export function phoneMediaHtml(media: PhoneMedia, text: Text): string {
   return grid + list;
 }
 
+/** How many answers of the agent the page keeps drawn as HTML, the latest used last. */
+export const KEPT_WORDS = 400;
+/** The answers of the agent drawn as HTML, by their words. */
+const drawnWords = new Map<string, string>();
+
+/**
+ * An answer of the agent as HTML, each drawn once while it is kept: the chat drawn anew
+ * as a message comes draws only what is new.
+ */
+export function wordsHtml(words: string): string {
+  let html = drawnWords.get(words);
+  if (html === undefined) {
+    html = markdownHtml(words);
+    if (drawnWords.size >= KEPT_WORDS) {
+      drawnWords.delete(drawnWords.keys().next().value as string);
+    }
+  } else {
+    drawnWords.delete(words);
+  }
+  drawnWords.set(words, html);
+  return html;
+}
+
+/** How the row of the words that the agent writes now starts. */
+export const WRITING_ROW = '<li class="message agent writing">';
+
+/** The row of the words that the agent writes now, as they stream. */
+export function writingRowHtml(writing: string): string {
+  return `${WRITING_ROW}${markdownHtml(writing)}</li>`;
+}
+
 /** What the chat of the phone shows besides its entries. */
 export interface PhoneChatShown {
   /**
@@ -223,6 +256,8 @@ export interface PhoneChatShown {
   readonly turns?: Readonly<Record<string, TurnState>>;
   /** Whether older entries wait on the server, which the row at the top loads. */
   readonly older?: boolean;
+  /** The words that the agent writes now, as they stream, after the entries; none where it writes none. */
+  readonly writing?: string;
 }
 
 /**
@@ -239,6 +274,21 @@ export function phoneChatHtml(
   jobs: readonly PhoneJob[] = [],
   now = 0,
 ): string {
+  return phoneChatRows(entries, text, waiting, shown, jobs, now).join("");
+}
+
+/**
+ * The chat as rows of HTML, each one element, as phoneChatHtml draws it: the page draws
+ * anew only the rows that changed.
+ */
+export function phoneChatRows(
+  entries: readonly PhoneEntry[],
+  text: Text,
+  waiting: readonly PhoneWaiting[] = [],
+  shown: PhoneChatShown = {},
+  jobs: readonly PhoneJob[] = [],
+  now = 0,
+): string[] {
   const rows: { html: string; at: number }[] = [];
   const calls = new Map<string, number>();
   entries.forEach((entry, at) => {
@@ -254,7 +304,7 @@ export function phoneChatHtml(
         );
         break;
       case "text":
-        push(`<li class="message agent">${markdownHtml(entry.text)}</li>`);
+        push(`<li class="message agent">${wordsHtml(entry.text)}</li>`);
         break;
       case "tool":
         if (!calls.has(entry.id)) {
@@ -311,24 +361,22 @@ export function phoneChatHtml(
         break;
     }
   });
-  const { start } = shown;
-  const older = shown.older
-    ? `<li class="older-row"><button type="button" class="older">${escapeHtml(text("phone.older"))}</button></li>`
-    : "";
-  return (
-    older +
-    rows
-      .map(({ html, at }) =>
-        start === undefined
-          ? html
-          : html.replace(/^<li\b/, `<li data-entry="${start + at}"`),
-      )
-      .join("") +
-    jobs.map((job) => jobRowHtml(job, text, now)).join("") +
-    waiting
-      .map((said, at) => steerHtml(`waiting-${at}`, said.prompt, text))
-      .join("")
-  );
+  const { start, writing } = shown;
+  return [
+    ...(shown.older
+      ? [
+          `<li class="older-row"><button type="button" class="older">${escapeHtml(text("phone.older"))}</button></li>`,
+        ]
+      : []),
+    ...rows.map(({ html, at }) =>
+      start === undefined
+        ? html
+        : html.replace(/^<li\b/, `<li data-entry="${start + at}"`),
+    ),
+    ...(writing?.trim() ? [writingRowHtml(writing)] : []),
+    ...jobs.map((job) => jobRowHtml(job, text, now)),
+    ...waiting.map((said, at) => steerHtml(`waiting-${at}`, said.prompt, text)),
+  ];
 }
 
 /**
@@ -465,11 +513,207 @@ export function sketchSvg(
 /** Where a picture of the canvas is named by its address, as phoneCanvas writes it. */
 const CANVAS_PICTURE = /href="(\/api\/canvas-picture\?key=[\w-]+)"/g;
 
-/** The addresses of the pictures of an SVG of the canvas, each once. */
-export function canvasPictureAddresses(svg: string): string[] {
-  return [
-    ...new Set([...svg.matchAll(CANVAS_PICTURE)].map((found) => found[1])),
-  ] as string[];
+/**
+ * An SVG of the canvas whose pictures load nothing yet: each keeps its address in
+ * `data-picture`, and the page gives it the size that it shows in once it shows it,
+ * those in view first (picturesToLoad).
+ */
+export function waitingPictures(svg: string): string {
+  return svg.replace(CANVAS_PICTURE, 'data-picture="$1"');
+}
+
+/**
+ * The address of a picture of the canvas at a size, made anew from its key alone, so
+ * that nothing but a key of the app's own pictures goes into an address of the page.
+ */
+export function canvasPictureAt(address: string, size: number): string | null {
+  const key = /^\/api\/canvas-picture\?key=([\w-]+)$/.exec(address)?.[1];
+  return key
+    ? `/api/canvas-picture?key=${encodeURIComponent(key)}&px=${size}`
+    : null;
+}
+
+/** A picture of the canvas on the screen: its address, its box there and the size that it has. */
+export interface ShownPicture {
+  readonly address: string;
+  readonly box: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  /** The size that it was given, of PHONE_PICTURE_SIZES; 0 for none yet. */
+  readonly size: number;
+}
+
+/**
+ * The pictures of the canvas to load, each with the size to load it in: those in a
+ * screen of `view` pixels or near it, whose size there on a screen of `ratio` device
+ * pixels to a pixel is larger than that which they have; none smaller than before,
+ * and none whose address is not that of a picture of the canvas.
+ */
+export function picturesToLoad(
+  pictures: readonly ShownPicture[],
+  view: { readonly width: number; readonly height: number },
+  ratio: number,
+): { address: string; size: number; at: number }[] {
+  const marginX = view.width / 2;
+  const marginY = view.height / 2;
+  return pictures.flatMap(({ address, box, size }, at) => {
+    const near =
+      box.left + box.width >= -marginX &&
+      box.top + box.height >= -marginY &&
+      box.left <= view.width + marginX &&
+      box.top <= view.height + marginY;
+    const wanted = phonePictureSize(Math.max(box.width, box.height) * ratio);
+    const larger = near && wanted > size && canvasPictureAt(address, wanted);
+    return larger ? [{ address: larger, size: wanted, at }] : [];
+  });
+}
+
+/**
+ * The id of a line of the SVG of the canvas that holds the whole elements of one
+ * object, as phoneCanvas writes them, one line each; null for another line, such as
+ * one that opens or closes a layer or a group.
+ */
+export function objectLineId(line: string): string | null {
+  const found = /^\s*<(\w+) id="([^"]*)"/.exec(line);
+  const trimmed = line.trimEnd();
+  return found && (trimmed.endsWith("/>") || trimmed.endsWith(`</${found[1]}>`))
+    ? unescapeXml(found[2] as string)
+    : null;
+}
+
+/** Text of XML as it reads, its five escapes undone. */
+function unescapeXml(text: string): string {
+  return text
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+}
+
+/**
+ * How the page draws a change of the canvas alone: the objects that go, by their ids,
+ * and where those that come go, before or after an object or first in a group or a
+ * layer; null where it draws the canvas whole, as where a layer or a group changed.
+ */
+export function linePatch(
+  before: readonly string[],
+  change: CanvasHunk,
+):
+  | { readonly remove: readonly string[]; readonly before: string }
+  | { readonly remove: readonly string[]; readonly after: string }
+  | { readonly remove: readonly string[]; readonly into: string }
+  | null {
+  const removed = before
+    .slice(change.from, change.from + change.drop)
+    .map(objectLineId);
+  const added = change.lines.map(objectLineId);
+  if ([...removed, ...added].some((id) => id === null)) {
+    return null;
+  }
+  const remove = removed as string[];
+  const next = objectLineId(before[change.from + change.drop] ?? "");
+  if (next !== null) {
+    return { remove, before: next };
+  }
+  const previous = before[change.from - 1] ?? "";
+  const after = objectLineId(previous);
+  if (after !== null) {
+    return { remove, after };
+  }
+  const opened = /^\s*<g id="([^"]*)"[^>]*[^/]>$/.exec(previous.trimEnd());
+  return opened ? { remove, into: unescapeXml(opened[1] as string) } : null;
+}
+
+/** A picture of the canvas in its SVG: its address and its box in mm. */
+export interface DrawnPicture {
+  readonly address: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The pictures of an SVG of the canvas, each with its box in mm, as phoneCanvas writes them. */
+export function drawnPictures(svg: string): DrawnPicture[] {
+  return [...svg.matchAll(/<image\b([^>]*)\/>/g)].flatMap((found) => {
+    const attributes = found[1] as string;
+    const address = /href="(\/api\/canvas-picture\?key=[\w-]+)"/.exec(
+      attributes,
+    )?.[1];
+    if (!address) {
+      return [];
+    }
+    const number = (name: string) =>
+      Number(new RegExp(` ${name}="([^"]*)"`).exec(attributes)?.[1] ?? 0);
+    const width = number("width");
+    const height = number("height");
+    const moved = /transform="(translate|matrix)\(([^)]*)\)"/.exec(attributes);
+    const values = (moved?.[2] ?? "").split(/[ ,]+/).map(Number);
+    const [a, b, c, d, e, f] =
+      moved?.[1] === "matrix" ? values : [1, 0, 0, 1, ...values, 0, 0];
+    const corners = [
+      [0, 0],
+      [width, 0],
+      [0, height],
+      [width, height],
+    ].map(([x, y]) => [
+      (a as number) * (x as number) +
+        (c as number) * (y as number) +
+        (e as number),
+      (b as number) * (x as number) +
+        (d as number) * (y as number) +
+        (f as number),
+    ]);
+    const xs = corners.map((corner) => corner[0] as number);
+    const ys = corners.map((corner) => corner[1] as number);
+    const left = Math.min(...xs);
+    const top = Math.min(...ys);
+    return [
+      {
+        address,
+        x: left,
+        y: top,
+        width: Math.max(...xs) - left,
+        height: Math.max(...ys) - top,
+      },
+    ];
+  });
+}
+
+/**
+ * The pictures that the background of a sketch of a frame needs, each with the size
+ * that it shows in on a pad of `pixels` device pixels across the frame: those in the
+ * frame, each once, as large as the largest of its places.
+ */
+export function sketchPictures(
+  svg: string,
+  frame: SketchFrame,
+  pixels: number,
+): Map<string, number> {
+  const scale = pixels / frame.width;
+  const wanted = new Map<string, number>();
+  for (const picture of drawnPictures(svg)) {
+    if (
+      picture.x + picture.width < frame.x ||
+      picture.y + picture.height < frame.y ||
+      picture.x > frame.x + frame.width ||
+      picture.y > frame.y + frame.height
+    ) {
+      continue;
+    }
+    const size = phonePictureSize(
+      Math.max(picture.width, picture.height) * scale,
+    );
+    wanted.set(
+      picture.address,
+      Math.max(size, wanted.get(picture.address) ?? 0),
+    );
+  }
+  return wanted;
 }
 
 /**
@@ -541,6 +785,16 @@ export function viewBoxOf(
   ]
     .map(tidy)
     .join(" ");
+}
+
+/**
+ * The CSS transform that moves a canvas drawn in one view to another, from its corner:
+ * as large and as far as the second view shows the drawing that the first one drew.
+ */
+export function movedBy(from: View, to: View): string {
+  const tidy = (value: number) => Math.round(value * 1000) / 1000 + 0;
+  const factor = to.scale / from.scale;
+  return `translate(${tidy(to.x - factor * from.x)}px, ${tidy(to.y - factor * from.y)}px) scale(${tidy(factor)})`;
 }
 
 /** The view that shows the whole artboard in a box, with its plates beside it, and a margin around. */

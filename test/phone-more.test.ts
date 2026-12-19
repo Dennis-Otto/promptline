@@ -345,12 +345,16 @@ describe("whether the page of the phone is in front", () => {
 
   it("is told by the control, with the address that a push opens", async () => {
     let watching = true;
+    let told = 0;
     const start = async (): Promise<RunningPhone> => ({
       port: 47323,
       securePort: null,
       connected: () => 1,
       watching: () => watching,
       drop: () => {},
+      changed: () => {
+        told += 1;
+      },
       close: async () => {},
     });
     let addresses = ["192.168.1.20", "10.0.0.5"];
@@ -363,8 +367,12 @@ describe("whether the page of the phone is in front", () => {
     );
     assert.equal(control.watching(), false);
     assert.equal(control.link(), null);
+    // Told of a change while the server is off, nothing hears it.
+    control.update();
     await control.set(true);
     assert.equal(control.watching(), true);
+    control.update();
+    assert.equal(told, 1);
     watching = false;
     assert.equal(control.watching(), false);
     assert.equal(control.link(), "http://192.168.1.20:47323/");

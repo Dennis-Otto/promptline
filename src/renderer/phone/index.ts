@@ -5,11 +5,14 @@
 import { type Locale, plateTitle, textOf } from "../../shared/i18n.ts";
 import {
   canvasPictureAddress,
+  changedLines,
   guideAddress,
   guidePictureAddress,
+  PHONE_ENTRIES,
   type PhoneActed,
   type PhoneAction,
   type PhoneCanvas,
+  type PhoneCanvasChange,
   type PhoneChat,
   type PhoneEntry,
   type PhoneExtras,
@@ -55,21 +58,24 @@ import { phoneLiveView } from "./live/index.ts";
 import { handoverCodeOf } from "./live/safari.ts";
 import {
   type Box,
-  canvasPictureAddresses,
+  canvasPictureAt,
   canvasSvg,
   fitView,
   installHint,
+  linePatch,
   lookSvg,
+  movedBy,
   objectChipsHtml,
   pairCodeOf,
   panView,
-  phoneChatHtml,
+  phoneChatRows,
   phoneMediaHtml,
   phoneRepliesHtml,
   photoPlate,
   photosHtml,
   pickAt,
   picksSvg,
+  picturesToLoad,
   pinchView,
   plateFrame,
   plateInView,
@@ -81,6 +87,7 @@ import {
   savedPictureName,
   shortcutFieldsHtml,
   shortcutsHtml,
+  sketchPictures,
   sketchSvg,
   staleBuild,
   stepViewed,
@@ -90,7 +97,10 @@ import {
   type Viewed,
   viewBetween,
   viewBoxOf,
+  WRITING_ROW,
+  waitingPictures,
   withPictureData,
+  writingRowHtml,
   zoomView,
 } from "./view.ts";
 import { type Point, type Size, swipeDirection, ZoomGesture } from "./zoom.ts";
@@ -272,9 +282,84 @@ const firstHeld = () => (older.length > 0 ? olderStart : (chat?.start ?? 0));
 /** Whether the app has older entries than those that the phone has. */
 const olderWaiting = () => chat !== null && firstHeld() > chat.first;
 
+/** The words that the agent writes now, as they stream; "" for none. */
+let writing = "";
+/** The rows of the chat as the page drew them last, each one element of #messages. */
+let drawnRows: readonly string[] = [];
+
 /**
- * The chat drawn anew: the older entries, then those that the app sends. At its end it
- * stays at its end; read further up, the row at the top of the view stays where it is.
+ * Draws the rows of the chat: only those between the first and the last that changed,
+ * so that a new entry or a few new words cost the same in a chat of thousands.
+ */
+function drawRows(rows: readonly string[]) {
+  const most = Math.min(rows.length, drawnRows.length);
+  let head = 0;
+  while (head < most && rows[head] === drawnRows[head]) {
+    head += 1;
+  }
+  let tail = 0;
+  while (
+    tail < most - head &&
+    rows[rows.length - 1 - tail] === drawnRows[drawnRows.length - 1 - tail]
+  ) {
+    tail += 1;
+  }
+  for (let at = drawnRows.length - tail - 1; at >= head; at -= 1) {
+    messages.children[at]?.remove();
+  }
+  const html = rows.slice(head, rows.length - tail).join("");
+  if (html) {
+    const after = messages.children[head];
+    if (after) {
+      after.insertAdjacentHTML("beforebegin", html);
+    } else {
+      messages.insertAdjacentHTML("beforeend", html);
+    }
+  }
+  drawnRows = rows;
+}
+
+/**
+ * The words that the agent writes, a few more each moment: their row alone drawn
+ * anew, ten times a second at most, the rest of the chat as it is. Each drawing lays
+ * out the chat again, which a phone of a few years ago can't do for every word.
+ */
+let writingSoon = false;
+let writingDrawn = 0;
+const WRITING_EVERY = 100;
+function showWriting() {
+  if (writingSoon) {
+    return;
+  }
+  writingSoon = true;
+  const wait = Math.max(0, writingDrawn + WRITING_EVERY - performance.now());
+  window.setTimeout(() => requestAnimationFrame(drawWriting), wait);
+}
+function drawWriting() {
+  writingSoon = false;
+  writingDrawn = performance.now();
+  const at = drawnRows.findIndex((row) => row.startsWith(WRITING_ROW));
+  const row = messages.children[at];
+  if (at < 0 || !row || !writing.trim()) {
+    showChat();
+    return;
+  }
+  const atEnd =
+    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+  const html = writingRowHtml(writing);
+  row.outerHTML = html;
+  const rows = [...drawnRows];
+  rows[at] = html;
+  drawnRows = rows;
+  if (atEnd) {
+    messages.scrollTop = messages.scrollHeight;
+  }
+}
+
+/**
+ * The chat drawn: the older entries, then those that the app sends, then the words
+ * that the agent writes now. At its end it stays at its end; read further up, the row
+ * at the top of the view stays where it is.
  */
 function showChat() {
   if (!chat) {
@@ -289,22 +374,27 @@ function showChat() {
         (row) => row.getBoundingClientRect().bottom > top,
       );
   const place = anchor?.getBoundingClientRect().top ?? 0;
-  messages.innerHTML = phoneChatHtml(
-    [...older, ...chat.entries],
-    text,
-    chat.waiting,
-    {
-      start: firstHeld(),
-      older: olderWaiting(),
-      ...(extras?.turns ? { turns: extras.turns } : {}),
-    },
-    extras?.jobs,
-    Date.now(),
+  drawRows(
+    phoneChatRows(
+      [...older, ...chat.entries],
+      text,
+      chat.waiting,
+      {
+        start: firstHeld(),
+        older: olderWaiting(),
+        ...(extras?.turns ? { turns: extras.turns } : {}),
+        writing,
+      },
+      extras?.jobs,
+      Date.now(),
+    ),
   );
   if (marked && Date.now() < marked.until) {
     pictureInChat(marked.key)?.classList.add("found");
   }
   replies.innerHTML = phoneRepliesHtml(chat);
+  // The rows of the tools pulse only while the agent works.
+  messages.toggleAttribute("data-working", chat.working);
   working.hidden = !chat.working;
   stopButton.hidden = !chat.working;
   const again = anchor
@@ -321,9 +411,31 @@ function showChat() {
 /**
  * The chat that the app sends: the entries that went past its newest ones stay as older
  * ones where the phone loaded older ones or is read further up, so that nothing above
- * the place read moves; another chat, as of another tab, starts anew.
+ * the place read moves; another chat, as of another tab, starts anew. A patch carries
+ * only the entries from its place on, which take the place of those the phone has.
  */
 function takeChat(next: PhoneChat) {
+  if (next.patch) {
+    if (chat?.chat === next.chat) {
+      // The phone has the entries from where the patch starts, as the app sent them:
+      // those from there on change; at the end of the chat, it keeps as many as the
+      // app sends, the oldest of them to load again as older ones.
+      const atEnd =
+        messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+      let entries = [
+        ...chat.entries.slice(0, Math.max(0, next.start - chat.start)),
+        ...next.entries,
+      ];
+      let start = chat.start;
+      if (atEnd && older.length === 0 && entries.length > PHONE_ENTRIES) {
+        start += entries.length - PHONE_ENTRIES;
+        entries = entries.slice(-PHONE_ENTRIES);
+      }
+      const { patch: _patch, ...rest } = next;
+      chat = { ...rest, start, entries };
+    }
+    return;
+  }
   const atEnd =
     messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
   if (chat?.chat !== next.chat) {
@@ -416,10 +528,168 @@ function showCanvas() {
   if (!canvas || $<HTMLElement>("#canvas").hidden) {
     return;
   }
-  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : canvasSvg(canvas)}<g class="picks"></g>`;
+  drawing.innerHTML = `${looking ? lookSvg(canvas, lookVersion) : waitingPictures(canvasSvg(canvas))}<g class="picks"></g>`;
   showPlateNames(looking ? null : canvas);
   placeCanvas();
   showPicks();
+}
+
+/** The lines of the SVG of the canvas, split once a change of them comes. */
+let canvasLines: string[] | null = null;
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/**
+ * A change of the canvas: the objects that changed drawn alone, the rest as it is, so
+ * that a step of the agent in a drawing of thousands costs what the step does. One
+ * that is not of the canvas that the page has listens anew, which brings the canvas.
+ */
+function takeCanvasChange(change: PhoneCanvasChange) {
+  if (!canvas || canvas.version !== change.base) {
+    connect();
+    return;
+  }
+  const before = canvasLines ?? canvas.svg.split("\n");
+  const lines = changedLines(before, change);
+  const { svg: _svg, version: _version, ...frame } = canvas;
+  const same = JSON.stringify(frame) === JSON.stringify(change.canvas);
+  canvasLines = lines;
+  canvas = { ...change.canvas, svg: lines.join("\n"), version: change.version };
+  if (looking) {
+    lookSoon();
+  } else if (!same || !drawChange(before, change)) {
+    showCanvas();
+  } else {
+    if (picked.length > 0) {
+      showPicks();
+    }
+    // A picture of a changed object comes back at once, in the size that it had: the
+    // browser keeps it, and the object never shows without it.
+    if (
+      change.hunks.some((hunk) =>
+        hunk.lines.some((line) => line.includes("<image")),
+      )
+    ) {
+      loadPictures();
+    }
+  }
+}
+
+/** The objects of a change drawn in their places; false where the canvas is drawn whole. */
+function drawChange(before: readonly string[], change: PhoneCanvasChange) {
+  const group = drawing.querySelector(":scope > g.drawing");
+  if (!group) {
+    return false;
+  }
+  const find = (id: string) => [
+    ...group.querySelectorAll(`[id="${CSS.escape(id)}"]`),
+  ];
+  // Each run in its place, found before any changes: else the canvas whole.
+  const places = change.hunks.map((hunk) => {
+    const plan = linePatch(before, hunk);
+    if (!plan) {
+      return null;
+    }
+    const anchor =
+      "before" in plan
+        ? find(plan.before)[0]
+        : "after" in plan
+          ? find(plan.after).at(-1)
+          : find(plan.into)[0];
+    const parent = "into" in plan ? anchor : anchor?.parentNode;
+    if (!(anchor && parent)) {
+      return null;
+    }
+    // Where the new ones go, once those that go are gone.
+    const next = () =>
+      "before" in plan
+        ? anchor
+        : "after" in plan
+          ? anchor.nextSibling
+          : anchor.firstChild;
+    return { hunk, remove: plan.remove, parent, next };
+  });
+  if (places.some((place) => place === null)) {
+    return false;
+  }
+  const found = places as NonNullable<(typeof places)[number]>[];
+  // All that goes first, as an object that moved comes again elsewhere by its id.
+  for (const element of found.flatMap(({ remove }) => remove.flatMap(find))) {
+    element.remove();
+  }
+  for (const { hunk, parent, next } of found) {
+    const holder = document.createElementNS(SVG_NS, "g");
+    holder.innerHTML = waitingPictures(hunk.lines.join("\n"));
+    const fragment = document.createDocumentFragment();
+    fragment.append(...holder.childNodes);
+    parent.insertBefore(fragment, next());
+  }
+  return true;
+}
+
+/**
+ * The pictures of the canvas, each as large as it shows on this screen and those in
+ * view first, a moment after the view rests: a canvas of many pictures loads a few
+ * small ones at first, and a picture zoomed into comes larger. A size loaded once
+ * stays in the browser, which takes it at once where the canvas is drawn anew.
+ */
+const loadedSizes = new Map<string, number>();
+let picturesTimer: number | undefined;
+function picturesSoon() {
+  window.clearTimeout(picturesTimer);
+  picturesTimer = window.setTimeout(loadPictures, 30);
+}
+function loadPictures() {
+  const images = [
+    ...drawing.querySelectorAll<SVGImageElement>("image[data-picture]"),
+  ];
+  if (images.length === 0) {
+    return;
+  }
+  const corner = drawing.getBoundingClientRect();
+  const shown = images.map((image) => {
+    const address = image.getAttribute("data-picture") as string;
+    let size = Number(image.getAttribute("data-size")) || 0;
+    const loaded = loadedSizes.get(address) ?? 0;
+    const known = canvasPictureAt(address, loaded);
+    if (loaded > size && known) {
+      image.setAttribute("href", known);
+      image.setAttribute("data-size", String(loaded));
+      size = loaded;
+    }
+    const rect = image.getBoundingClientRect();
+    return {
+      address,
+      box: {
+        left: rect.left - corner.left,
+        top: rect.top - corner.top,
+        width: rect.width,
+        height: rect.height,
+      },
+      size,
+    };
+  });
+  for (const { address, size, at } of picturesToLoad(
+    shown,
+    corner,
+    devicePixelRatio,
+  )) {
+    const image = images[at] as SVGImageElement;
+    const key = shown[at]?.address as string;
+    const shownBefore = image.hasAttribute("href");
+    image.setAttribute("data-size", String(size));
+    const done = () => {
+      loadedSizes.set(key, Math.max(size, loadedSizes.get(key) ?? 0));
+      image.setAttribute("href", address);
+    };
+    if (shownBefore) {
+      // A larger one in place of the smaller once it is there, without a gap.
+      const loading = new Image();
+      loading.src = address;
+      void loading.decode().then(done, done);
+    } else {
+      done();
+    }
+  }
 }
 
 /** The elements of the drawing that a tap may point at: its objects and groups, not its layers. */
@@ -480,15 +750,49 @@ function showPhotos() {
     );
 }
 
-function placeCanvas() {
+/**
+ * The view that the canvas draws, by its viewBox: while a finger moves it, the drawing
+ * as drawn moves by a transform, which costs no drawing of its thousands of paths, until
+ * the gesture ends and it draws the view anew. A zoom draws anew at once, as a drawing
+ * scaled up by a transform is drawn again larger all the same; the pictures fit to the
+ * view once the gesture ends.
+ */
+let placed: View | null = null;
+/** The wheel that zooms, which draws the view once it rests. */
+let wheelTimer: number | undefined;
+
+/** The canvas in its view; `moving` while a gesture or a glide goes on. */
+function placeCanvas(moving = false) {
   const size = box();
   // A tab that is hidden has no size: its view waits until it shows.
   if (!canvas || size.width === 0 || size.height === 0) {
     return;
   }
   view ??= fitView(size, canvas);
-  shownBox = size;
-  drawing.setAttribute("viewBox", viewBoxOf(view, size));
+  if (
+    moving &&
+    placed &&
+    shownBox?.width === size.width &&
+    shownBox.height === size.height
+  ) {
+    drawing.classList.add("moving");
+    if (view.scale === placed.scale) {
+      drawing.classList.add("panning");
+      drawing.style.transform = movedBy(placed, view);
+    } else {
+      placed = view;
+      drawing.classList.remove("panning");
+      drawing.style.transform = "";
+      drawing.setAttribute("viewBox", viewBoxOf(view, size));
+    }
+  } else {
+    shownBox = size;
+    placed = view;
+    drawing.classList.remove("moving", "panning");
+    drawing.style.transform = "";
+    drawing.setAttribute("viewBox", viewBoxOf(view, size));
+    picturesSoon();
+  }
   // The names of the plates over their corners, as large on the screen as the canvas
   // zooms.
   if (named) {
@@ -540,7 +844,7 @@ function glideToPlate(at: number) {
     }
     const share = Math.min(1, (now - start) / 260);
     view = viewBetween(from, to, share);
-    placeCanvas();
+    placeCanvas(share < 1);
     if (share < 1) {
       requestAnimationFrame(step);
     } else {
@@ -559,6 +863,11 @@ function take(part: Partial<PhoneState>) {
     text = textOf(locale);
     localize();
   }
+  if (part.writing !== undefined) {
+    writing = part.writing
+      ? writing.slice(0, part.writing.at) + part.writing.text
+      : "";
+  }
   if (part.chat) {
     const was = chat?.working === true;
     takeChat(part.chat);
@@ -569,6 +878,8 @@ function take(part: Partial<PhoneState>) {
     if (was && !part.chat.working) {
       signal();
     }
+  } else if (part.writing !== undefined) {
+    showWriting();
   }
   if (part.extras) {
     const first = extras === null;
@@ -578,6 +889,7 @@ function take(part: Partial<PhoneState>) {
     // A job of pictures that started, grew or ended shows in the chat at once.
     if (JSON.stringify(extras.jobs ?? []) !== jobsBefore) {
       showChat();
+      clockJobs();
     }
     showPictureOptions();
     showTurn();
@@ -597,7 +909,7 @@ function take(part: Partial<PhoneState>) {
       }
     }
   }
-  if (part.canvas && modelView) {
+  if ((part.canvas || part.canvasChange) && modelView) {
     // The 3D view follows the design, once it settles.
     window.clearTimeout(modelTimer);
     modelTimer = window.setTimeout(() => void refreshModel(), 300);
@@ -608,20 +920,27 @@ function take(part: Partial<PhoneState>) {
       canvas.width !== part.canvas.width ||
       canvas.height !== part.canvas.height;
     canvas = part.canvas;
+    canvasLines = null;
     if (resized) {
       view = null;
     }
     if (looking) {
-      // The window draws the look anew a moment after the drawing stops changing.
-      window.clearTimeout(lookTimer);
-      lookTimer = window.setTimeout(() => {
-        lookVersion += 1;
-        showCanvas();
-      }, 800);
+      lookSoon();
       return;
     }
     showCanvas();
+  } else if (part.canvasChange) {
+    takeCanvasChange(part.canvasChange);
   }
+}
+
+/** The window draws the look anew a moment after the drawing stops changing. */
+function lookSoon() {
+  window.clearTimeout(lookTimer);
+  lookTimer = window.setTimeout(() => {
+    lookVersion += 1;
+    showCanvas();
+  }, 800);
 }
 
 // The steps of the last turn of the agent: kept, taken back, or, while Before is held
@@ -812,7 +1131,7 @@ beforeButton.addEventListener("pointerdown", (event) => {
     .then((answer) => (answer.ok ? answer.json() : null))
     .then((before: PhoneCanvas | null) => {
       if (holding && before) {
-        drawing.innerHTML = canvasSvg(before);
+        drawing.innerHTML = waitingPictures(canvasSvg(before));
         showPlateNames(before);
         placeCanvas();
       }
@@ -932,12 +1251,14 @@ function signal() {
 function seen() {
   void post("/api/seen", { visible: !document.hidden }).catch(() => undefined);
 }
+// The network back, as after the phone changed it: the page listens anew at once.
+window.addEventListener("online", () => connect());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
     document.title = TITLE;
-    // Back in front, as after Promptline was started on the computer: at once, not
-    // only at the next try.
-    if (link.dataset.state !== "on") {
+    // Back in front, as after Promptline was started on the computer or the phone
+    // slept: at once, not only at the next try.
+    if (link.dataset.state !== "on" || Date.now() - heard > QUIET) {
       connect();
     }
   }
@@ -983,23 +1304,66 @@ function reached(on: boolean, answers = on) {
   }
 }
 
-/** Listens to the app; a phone that isn't paired is asked to scan the QR code or type the code. */
+/**
+ * When the page last heard the app, a part or its heartbeat (every 25 s): a stream that
+ * heard nothing for QUIET, as of a phone that slept or changed its network, listens
+ * anew at once as the page comes to the front, not only once the browser notices.
+ */
+let heard = 0;
+const QUIET = 40_000;
+/** The tries in a row that failed, after which the browser tries no more by itself, which saves the battery. */
+let failed = 0;
+const TRIES = 5;
+const TRY_LATER = 15_000;
+/** As soon as the browser would try again, by the retry that the app gives it. */
+const RETRY_AFTER = 1000;
+
+/**
+ * Listens to the app; a phone that isn't paired is asked to scan the QR code or type
+ * the code. The canvas that the page has goes along by its version: the app sends it
+ * not again where it is the same.
+ */
+/** The address of the events, with the version of the canvas that the phone has. */
+const eventsAddress = () =>
+  canvas?.version === undefined
+    ? "/api/events"
+    : `/api/events?canvas=${canvas.version}`;
 function connect() {
   clearTimeout(again);
   events?.close();
-  const source = new EventSource("/api/events");
+  const source = new EventSource(eventsAddress());
   events = source;
   source.addEventListener("open", () => {
+    heard = Date.now();
+    failed = 0;
     reached(true);
     showPaired(true);
     seen();
   });
+  source.addEventListener("beat", () => {
+    heard = Date.now();
+  });
   source.addEventListener("message", (event) => {
+    heard = Date.now();
     take(JSON.parse((event as MessageEvent<string>).data));
   });
   source.addEventListener("error", () => {
     reached(false);
-    if (source.readyState === EventSource.CLOSED) {
+    failed += 1;
+    if (source.readyState !== EventSource.CLOSED && failed >= TRIES) {
+      // The app is away, as the computer sleeps: the page tries again now and then,
+      // and at once as it comes to the front or the network comes back.
+      source.close();
+      again = setTimeout(connect, TRY_LATER);
+    } else if (
+      source.readyState !== EventSource.CLOSED &&
+      !source.url.endsWith(eventsAddress())
+    ) {
+      // The browser would try again by the address it had, with the canvas of then:
+      // the page tries by the one of now, so that a canvas it has comes not again.
+      source.close();
+      again = setTimeout(connect, RETRY_AFTER);
+    } else if (source.readyState === EventSource.CLOSED) {
       // The server said no: is the phone still paired?
       void fetch("/api/hello").then(
         (answer) => {
@@ -1326,16 +1690,25 @@ viewerChoose.addEventListener("click", () => {
       viewerChoose.disabled = false;
     });
 });
-// A job of pictures in the chat: the time it runs, every second, and its button that
-// cancels it, as in the window.
-window.setInterval(() => {
-  for (const time of messages.querySelectorAll<HTMLElement>(
-    ".picture-job .job-time",
-  )) {
-    const row = time.closest<HTMLElement>(".picture-job");
-    time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
+// A job of pictures in the chat: the time it runs, every second while one runs, and its
+// button that cancels it, as in the window. No timer wakes the phone while none runs.
+let jobClock: number | undefined;
+function clockJobs() {
+  const running = (extras?.jobs?.length ?? 0) > 0;
+  if (running && jobClock === undefined) {
+    jobClock = window.setInterval(() => {
+      for (const time of messages.querySelectorAll<HTMLElement>(
+        ".picture-job .job-time",
+      )) {
+        const row = time.closest<HTMLElement>(".picture-job");
+        time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
+      }
+    }, 1000);
+  } else if (!running && jobClock !== undefined) {
+    window.clearInterval(jobClock);
+    jobClock = undefined;
   }
-}, 1000);
+}
 messages.addEventListener("click", (event) => {
   const cancel = (event.target as Element).closest<HTMLButtonElement>(
     "[data-cancel-job]",
@@ -2017,13 +2390,23 @@ stopButton.addEventListener("click", () => void post("/api/stop"));
 
 /** A photo of the phone, shrunk to at most 2048 pixels, as JPEG. */
 async function shrink(file: File): Promise<{ name: string; data: string }> {
+  // Decoded, packed and turned to text by the browser beside the page, which stays
+  // free to scroll and type meanwhile.
   const bitmap = await createImageBitmap(file);
   const size = shrunk(bitmap.width, bitmap.height);
   const paper = document.createElement("canvas");
   paper.width = size.width;
   paper.height = size.height;
   paper.getContext("2d")?.drawImage(bitmap, 0, 0, size.width, size.height);
-  const url = paper.toDataURL("image/jpeg", 0.85);
+  bitmap.close();
+  const packed = await new Promise<Blob | null>((done) =>
+    paper.toBlob(done, "image/jpeg", 0.85),
+  );
+  const url = await new Promise<string>((done) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result as string);
+    reader.readAsDataURL(packed ?? new Blob());
+  });
   return {
     name: `${file.name.replace(/\.[^.]*$/, "") || "photo"}.jpg`,
     data: url.slice(url.indexOf(",") + 1),
@@ -2064,13 +2447,19 @@ async function drawingPicture(
     return null;
   }
   // An SVG drawn as a picture loads nothing of its own: the pictures of the canvas go
-  // into it with their data, small as the phone got them, which it kept.
+  // into it with their data, those in the frame alone, each as large as it shows on
+  // the pad, as the phone got them, which it kept.
   const svg = sketchSvg(canvas, size.width, size.height, frame);
   const urls = new Map<string, string>();
+  const wanted = sketchPictures(
+    canvas.svg,
+    frame,
+    size.width * devicePixelRatio,
+  );
   await Promise.all(
-    canvasPictureAddresses(svg).map(async (address) => {
+    [...wanted].map(async ([address, px]) => {
       try {
-        const blob = await (await fetch(address)).blob();
+        const blob = await (await fetch(`${address}&px=${px}`)).blob();
         urls.set(
           address,
           await new Promise<string>((done, failed) => {
@@ -2085,13 +2474,20 @@ async function drawingPicture(
       }
     }),
   );
+  // As a file of the page, not as an address of its text, which a drawing of thousands
+  // of objects makes long.
+  const address = URL.createObjectURL(
+    new Blob([withPictureData(svg, urls)], { type: "image/svg+xml" }),
+  );
   const picture = new Image();
-  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withPictureData(svg, urls))}`;
+  picture.src = address;
   try {
     await picture.decode();
     return picture;
   } catch {
     return null;
+  } finally {
+    URL.revokeObjectURL(address);
   }
 }
 /** Bytes as base64, as a message of the phone carries its files. */
@@ -2432,12 +2828,17 @@ drawing.addEventListener("pointermove", (event) => {
       [touching.get(a) as Spot, touching.get(b) as Spot],
     );
   }
-  placeCanvas();
+  placeCanvas(true);
 });
 for (const name of ["pointerup", "pointercancel"] as const) {
   drawing.addEventListener(name, (event) => {
     touching.delete(event.pointerId);
     start = view ? { view, spots: new Map(touching) } : null;
+    // The last finger lifts: the canvas draws the view that it moved to.
+    if (touching.size === 0 && drawing.classList.contains("moving")) {
+      placeCanvas();
+      showPicks();
+    }
     const tap = tapStart;
     tapStart = null;
     const spot = spotOf(event);
@@ -2466,7 +2867,12 @@ drawing.addEventListener(
     gliding += 1;
     if (view) {
       view = zoomView(view, spotOf(event), Math.exp(-event.deltaY / 300));
-      placeCanvas();
+      placeCanvas(true);
+      window.clearTimeout(wheelTimer);
+      wheelTimer = window.setTimeout(() => {
+        placeCanvas();
+        showPicks();
+      }, 150);
     }
   },
   { passive: false },
