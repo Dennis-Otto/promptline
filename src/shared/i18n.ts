@@ -6574,7 +6574,8 @@ const DE: Record<MessageKey, string> = {
   "takes.machineRate": "Erlaubt ist ein Betrag von 0 bis 10000 oder nichts.",
   "takes.labourRate": "Erlaubt ist ein Betrag von 0 bis 10000 oder nichts.",
   "takes.jobMinutes": "Erlaubt sind ganze Minuten von 0 bis 1440 oder nichts.",
-  "takes.quoteMargin": "Erlaubt ist ein Aufschlag von 0 bis 1000 % oder nichts.",
+  "takes.quoteMargin":
+    "Erlaubt ist ein Aufschlag von 0 bis 1000 % oder nichts.",
   "takes.vatRate": "Erlaubt ist ein Satz von 0 bis 100 % oder nichts.",
   "takes.currency": "Erlaubt ist ein Code aus drei Buchstaben, etwa EUR.",
   "settings.machines": "Eigene Maschinen",
