@@ -11579,10 +11579,15 @@ const TREE_ROW = 26;
 const TREE_NEAR = 600;
 const treeRests = new IntersectionObserver(
   (entries) => {
+    let opened = false;
     for (const entry of entries) {
       if (entry.isIntersecting && entry.target.isConnected) {
-        openTreePart(entry.target as HTMLElement);
+        opened = openTreePart(entry.target as HTMLElement) || opened;
       }
+    }
+    // The selection is marked once for all the parts that came near together.
+    if (opened) {
+      treeWrittenAgain();
     }
   },
   { root: layersPanel, rootMargin: `${TREE_NEAR}px 0px` },
@@ -11605,11 +11610,11 @@ function treeWrittenAgain() {
   }
 }
 /** Shows a part of a tree in the place of its placeholder, with its selection marked. */
-function openTreePart(rest: HTMLElement) {
+function openTreePart(rest: HTMLElement): boolean {
   const layerId = rest.closest<HTMLElement>("ul.tree")?.dataset.layer;
   const layer = current?.layers.find((each) => each.id === layerId);
   if (!(current && layer && layerId)) {
-    return;
+    return false;
   }
   const part = Number(rest.dataset.part);
   treeRests.unobserve(rest);
@@ -11627,7 +11632,7 @@ function openTreePart(rest: HTMLElement) {
   const open = treePartsOpen.get(layerId) ?? new Set<number>();
   open.add(part);
   treePartsOpen.set(layerId, open);
-  treeWrittenAgain();
+  return true;
 }
 /**
  * Puts the parts of the trees that scrolled far out of the panel's view back into
@@ -11637,14 +11642,16 @@ function openTreePart(rest: HTMLElement) {
 function closeFarTreeParts() {
   const view = layersPanel.getBoundingClientRect();
   let closed = false;
-  for (const first of layerList.querySelectorAll<HTMLElement>(
-    "ul.tree > li[data-part]:not(.tree-rest)",
-  )) {
+  // Where each part lies, all measured before any closes, so that the page lays the
+  // panel out once rather than once for each part that it closes.
+  const parts = [
+    ...layerList.querySelectorAll<HTMLElement>(
+      "ul.tree > li[data-part]:not(.tree-rest)",
+    ),
+  ].flatMap((first) => {
     const part = Number(first.dataset.part);
-    const layerId = (first.parentElement as HTMLElement).dataset
-      .layer as string;
     if (part === 0) {
-      continue;
+      return [];
     }
     // The rows of the part, up to where the next part begins.
     const rows: HTMLElement[] = [first];
@@ -11657,6 +11664,11 @@ function closeFarTreeParts() {
     }
     const top = first.getBoundingClientRect().top;
     const bottom = (rows.at(-1) as HTMLElement).getBoundingClientRect().bottom;
+    return [{ first, part, rows, top, bottom }];
+  });
+  for (const { first, part, rows, top, bottom } of parts) {
+    const layerId = (first.parentElement as HTMLElement).dataset
+      .layer as string;
     if (
       bottom < view.top - 2 * TREE_NEAR ||
       top > view.bottom + 2 * TREE_NEAR
