@@ -722,8 +722,10 @@ import {
   objectBox,
   PAGE,
   picturePpi,
+  readChanges,
   readDocument,
   SUMMARY_OBJECTS,
+  versionOf,
 } from "./reading.ts";
 import { KEPT_ITEMS, MAX_CALLS, MAX_RESULT, runTools } from "./run-tools.ts";
 
@@ -760,6 +762,7 @@ import {
 import type { MaterialGuess } from "../../shared/camera/recognise.ts";
 import { MAX_VIEW_TITLE } from "../../shared/chat-log.ts";
 import {
+  type BackSide,
   FACINGS,
   FLIPS,
   frameOf,
@@ -1488,6 +1491,16 @@ function plateEntry(document: Document, plate: PlateSummary, all = false) {
 }
 
 /**
+ * A plate as a tool that changes the plates answers it: how many objects it holds, not
+ * their ids, which list_plates gives; the ids of hundreds made each switch of the plate
+ * 2 kB of an answer.
+ */
+function plateBrief(document: Document, plate: PlateSummary) {
+  const { objects, ...entry } = plateEntry(document, plate, true);
+  return { ...entry, objectCount: objects.length };
+}
+
+/**
  * A plate of two sides as set_plate_back gives it back: the front and the back plate,
  * counted from 1, where each lies, how the blank turns over and is found, the blank in
  * mm from the corner of the front's plate, the line that it turns over about, and the
@@ -2057,8 +2070,10 @@ function shapeSummary(shape: BedShape, index: number) {
  * keeps it, its zone, the pieces of material found on the photo, and the holders,
  * each whether an area kept free covers it.
  */
-function bedSummary(workspace: Workspace) {
-  const document = workspace.history.document;
+function bedSummary(
+  workspace: Workspace,
+  document: Document = workspace.history.document,
+) {
   // In mm on the canvas, as the objects are, under the plate that the photo lies under.
   const bed = canvasBed(document);
   const photo = bed?.photo;
@@ -2081,11 +2096,15 @@ function bedSummary(workspace: Workspace) {
     found: bedFound(bed) && view.found,
     kept: bed?.kept ?? false,
     plate: bedPlate(document) + 1,
+    // Straight within half a mm, as the pieces: the steps of the pixels of a zone found
+    // on a photo made its outlines 56 kB of an answer.
     zone: bed?.zone
       ? {
           area: Math.round(zoneArea(bed.zone)),
           outlines: bed.zone.map((loop) =>
-            loop.map(([x, y]) => [tenth(x), tenth(y)]),
+            simplified([...loop, loop[0] as BedPoint], 0.5)
+              .slice(0, -1)
+              .map(([x, y]) => [tenth(x), tenth(y)]),
           ),
         }
       : null,
@@ -2725,6 +2744,95 @@ const LISTED_HOLES = 24;
  */
 export const LISTED_PARTS = 150;
 
+/** A value of the world in mm to a thousandth, as the boxes of list_parts give them. */
+const thousandth = (value: number) => Math.round(value * 1000) / 1000 + 0;
+
+/**
+ * A placement of place_parts as list_parts gives it: its corner and that of its back to
+ * a thousandth, where sums of the agent's had left the likes of -28.729999999999997.
+ */
+function placementEntry(placement: Placement): Placement {
+  return {
+    ...placement,
+    at: placement.at.map(thousandth) as unknown as Placement["at"],
+    ...(placement.back
+      ? {
+          back: {
+            ...placement.back,
+            at: placement.back.at.map(thousandth) as unknown as BackSide["at"],
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * The parts of a document as list_parts lists them, of one plate where it names one,
+ * and the thickness that a build takes: each part with its id, its name where it isn't
+ * the id, its plate, its box on the plate, its area, its holes with their boxes where it
+ * has any, where place_parts placed it and why it left it out, where it did.
+ */
+function partEntries(
+  workspace: Workspace,
+  document: Document,
+  plate: number | undefined,
+) {
+  const thickness = buildThickness(document, libraryOf(workspace));
+  const placed = document.assembly?.parts ?? {};
+  const left = document.assembly?.left ?? {};
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const parts = solidParts(document)
+    .filter((part) => plate === undefined || part.plate === plate - 1)
+    .map((part) => {
+      const placement = placed[part.id];
+      // Each hole's box on the plate, and its middle in the world, half through the
+      // material, where a hinge's axis goes through it.
+      const holeBoxes = part.holeLines.slice(0, LISTED_HOLES).map((line) => {
+        const xs = line.map((point) => point[0]);
+        const ys = line.map((point) => point[1]);
+        const [x, y] = [Math.min(...xs), Math.min(...ys)];
+        const [width, height] = [Math.max(...xs) - x, Math.max(...ys) - y];
+        return {
+          x: round(x - plateLeft(document, part.plate)),
+          y: round(y - plateTop(document, part.plate)),
+          width: round(width),
+          height: round(height),
+          ...(placement
+            ? {
+                middle: worldPoint(
+                  frameOf(placement),
+                  [x + width / 2 - part.box.x, y + height / 2 - part.box.y],
+                  (thickness ?? 0) / 2,
+                ).map(round),
+              }
+            : {}),
+        };
+      });
+      return {
+        id: part.id,
+        ...(part.name === part.id ? {} : { name: part.name }),
+        plate: part.plate + 1,
+        x: round(part.box.x - plateLeft(document, part.plate)),
+        y: round(part.box.y - plateTop(document, part.plate)),
+        width: round(part.box.width),
+        height: round(part.box.height),
+        area: Math.round(part.area),
+        holes: part.holes,
+        ...(holeBoxes.length > 0 ? { holeBoxes } : {}),
+        ...(placement
+          ? {
+              placed: {
+                ...placementEntry(placement),
+                box: worldBox(placement, part.box, thickness ?? 0),
+              },
+            }
+          : {}),
+        ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
+      };
+    });
+  return { thickness, parts };
+}
+
 /** Where a joint stands in a view of show_3d. */
 const jointAt = z.object({
   joint: z.string().describe("The name of a joint of set_joints"),
@@ -2930,17 +3038,31 @@ const process = z
   );
 
 /**
- * A short view of the document: the artboard, how many plates it takes and, where
- * several, the plate that the window shows (shown, counted from 0), and each layer
- * with its objects, each with its plate where there are several.
+ * The short view of a document without its layers and groups: what an answer of
+ * get_document with since compares, to give only the values that changed.
  */
-export function summary(document: Document, shown: number) {
+export function summaryBase(document: Document, shown: number) {
   const plates = platesOf(document);
   return {
     units: document.units,
     artboard: document.artboard,
     plates,
     ...(plates > 1 ? { shownPlate: shown + 1 } : {}),
+    parameters: parameterList(document),
+    guides: document.guides ?? [],
+  };
+}
+
+/**
+ * A short view of the document: the artboard, how many plates it takes and, where
+ * several, the plate that the window shows (shown, counted from 0), and each layer
+ * with its objects, each with its plate where there are several.
+ */
+export function summary(document: Document, shown: number) {
+  const { parameters, guides, ...head } = summaryBase(document, shown);
+  const { plates } = head;
+  return {
+    ...head,
     layers: [...document.layers].reverse().map((layer) => ({
       id: layer.id,
       name: layer.name,
@@ -2965,8 +3087,8 @@ export function summary(document: Document, shown: number) {
       id: group.id,
       name: group.name,
     })),
-    parameters: parameterList(document),
-    guides: document.guides ?? [],
+    parameters,
+    guides,
   };
 }
 
@@ -3906,7 +4028,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "get_document",
     title: "Read the document",
-    description: `The open document, kept short: no answer is longer than about ${ANSWER_CHARS} characters unless one object alone is. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides. From ${SUMMARY_OBJECTS} objects, where that would be longer, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects, name a layer, a group or ids, or ask for detail: get_document lists them a page at a time (offset, limit; next says where the next page starts, and a page stops early where it would be longer, which cut says), each with its layer, group and box, with detail every property in mm, with fields only those named, such as transform or style of many objects at once. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. summary false gives the whole document at once, with detail every property of every object, however long. Read only what the next step needs.`,
+    description: `The open document, kept short: no answer is longer than about ${ANSWER_CHARS} characters unless one object alone is. Below ${SUMMARY_OBJECTS} objects: the artboard, how many plates it takes and, of several, the plate that the window shows (shownPlate, which show_plate changes), the layers from the top with the id, kind and name of each object, the groups, the parameters and the guides. From ${SUMMARY_OBJECTS} objects, where that would be longer, or with summary true, a summary instead: each layer and each group with how many objects of which kinds it holds and its box on the artboard in mm, and the first objects outside groups on each layer. To see objects, name a layer, a group or ids, or ask for detail: get_document lists them a page at a time (offset, limit; next says where the next page starts, and a page stops early where it would be longer, which cut says), each with its layer, group and box, with detail every property in mm, with fields only those named, such as transform or style of many objects at once. A picture never comes with its pixels, only its type and its size in bytes and pixels: render_preview shows it; its ppi says its pixels per inch at its size now, whether it keeps 500 (kept), as a generated one does, and making while Promptline brings it there. Path data over ${LONGEST_DATA} characters is left out unless fields names d. summary false gives the whole document at once, with detail every property of every object, however long. Read only what the next step needs. Each answer carries the version of the drawing that it read: to read again what you read before, give that version as since, and the answer holds only what changed after it, by you or by the user in the window. Of a layer, a group, ids or a page, that is the objects of it that were added or changed, a page at a time as without since, and the ids of those that went (removed). Of the whole drawing, it is the values of the short view that changed, such as the artboard or the plates, the layers and groups added or changed (removedLayers, removedGroups, layerOrder where the order changed), the objects added or changed, each with its layer, group, plate and box, the ids of those that went, and in also the names of other fields that changed, such as assembly (list_parts reads it), bed (read_bed) or check; unchanged where nothing did. A version that is too old or unknown gives the whole answer, with sinceUnknown. Never read the whole drawing again in a turn: read it once, then with since.`,
     input: {
       detail: z
         .boolean()
@@ -3955,15 +4077,38 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           "Only these properties of each object listed, such as transform, style, d, width, process; also layer, group, plate and box (on the artboard, in mm)",
         ),
+      since: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+          "The version that an earlier answer of get_document, list_parts or read_bed gave: only what changed after it",
+        ),
     },
     readOnly: true,
-    run: (workspace, request) =>
-      readDocument(
-        workspace.history.document,
-        request,
-        (document) => summary(document, shownPlate(workspace)),
-        idsOf,
-      ),
+    run: (workspace, { since, ...request }) => {
+      const document = workspace.history.document;
+      const shown = shownPlate(workspace);
+      const { before, said } = versionOf(document, since);
+      return {
+        ...said,
+        ...(before
+          ? readChanges(
+              before,
+              document,
+              request,
+              (each) => summaryBase(each, shown),
+              idsOf,
+            )
+          : readDocument(
+              document,
+              request,
+              (each) => summary(each, shown),
+              idsOf,
+            )),
+      };
+    },
   }),
   tool({
     name: "get_feature_tree",
@@ -7378,7 +7523,7 @@ export const TOOLS: readonly Tool[] = [
     name: "show_plate",
     title: "Show a plate",
     description:
-      "Shows a plate of the drawing, as the user's click on it in the bar of the plates does, so that the user watches where you work: the window glides to it and marks it, the phone too, and the photo of the bed moves under it, as the material for it lies in the laser. It becomes the plate that the tools take where they name none: capture_bed and the scans lay their photo under it, open_in_xtool opens it, render_preview shows it and add_icon puts its icon into its middle. Name the plate by its number, counted from 1, or by its name, as the user or name_plate gave it. Show a plate when the user asks for one, and on your own before you work on a plate other than the one shown, such as before you put parts on it, look at it, photograph its material or open it in xTool Studio; list_plates and get_document say which plate shows. A plate that the drawing doesn't take is refused with the plates that it does; add_plate adds one, and the drafts of variants are no plates. Returns the plate, with its name where it has one, x and y of its top left corner on the canvas in mm, the ids of its objects and how long the laser runs it, and how many plates the drawing takes.",
+      "Shows a plate of the drawing, as the user's click on it in the bar of the plates does, so that the user watches where you work: the window glides to it and marks it, the phone too, and the photo of the bed moves under it, as the material for it lies in the laser. It becomes the plate that the tools take where they name none: capture_bed and the scans lay their photo under it, open_in_xtool opens it, render_preview shows it and add_icon puts its icon into its middle. Name the plate by its number, counted from 1, or by its name, as the user or name_plate gave it. Show a plate when the user asks for one, and on your own before you work on a plate other than the one shown, such as before you put parts on it, look at it, photograph its material or open it in xTool Studio; list_plates and get_document say which plate shows. A plate that the drawing doesn't take is refused with the plates that it does; add_plate adds one, and the drafts of variants are no plates. Returns the plate, with its name where it has one, x and y of its top left corner on the canvas in mm, how many objects it holds (objectCount; list_plates with the plate lists their ids) and how long the laser runs it, and how many plates the drawing takes.",
     input: {
       plate: z
         .union([
@@ -7401,7 +7546,7 @@ export const TOOLS: readonly Tool[] = [
       showPlateIn(workspace, at);
       const document = workspace.history.document;
       return {
-        ...plateEntry(document, plateSummaries(document)[at] as PlateSummary),
+        ...plateBrief(document, plateSummaries(document)[at] as PlateSummary),
         plates: platesOf(document),
       };
     },
@@ -7535,7 +7680,7 @@ export const TOOLS: readonly Tool[] = [
     name: "set_plate_machine",
     title: "Make a plate on another machine",
     description:
-      "Makes a plate after the first on a machine of its own, as each plate is a job of its own: x1 (the X1, 615 × 320 mm), c1 (the C1, 304.8 × 304.8 mm), o1 (the O1, 330 × 420 mm) or o1-small (the O1 on its small board, 330 × 122 mm); \"\" makes it on the artboard's machine again, which set_artboard chooses and which every plate without one of its own follows, the first plate always. So one project holds the parts that the X1 cuts and the prints of the O1 together, such as a box of wood and its printed lid. The plate takes the working area of its machine: the check, the processes that it offers, the nesting, the file for xTool Studio and open_in_xtool go by it, and the window shows it so. Where a machine makes the places of the plates larger or smaller, every plate moves with what lies on it, as one step; the photo of the bed under the plate goes where it came from another device. A back is made on its front's machine, which you choose instead; the O1 engraves no plate of two sides. Use it when the user wants parts of one project on another machine, rather than a second project. Returns the plates, each with its machine and size.",
+      "Makes a plate after the first on a machine of its own, as each plate is a job of its own: x1 (the X1, 615 × 320 mm), c1 (the C1, 304.8 × 304.8 mm), o1 (the O1, 330 × 420 mm) or o1-small (the O1 on its small board, 330 × 122 mm); \"\" makes it on the artboard's machine again, which set_artboard chooses and which every plate without one of its own follows, the first plate always. So one project holds the parts that the X1 cuts and the prints of the O1 together, such as a box of wood and its printed lid. The plate takes the working area of its machine: the check, the processes that it offers, the nesting, the file for xTool Studio and open_in_xtool go by it, and the window shows it so. Where a machine makes the places of the plates larger or smaller, every plate moves with what lies on it, as one step; the photo of the bed under the plate goes where it came from another device. A back is made on its front's machine, which you choose instead; the O1 engraves no plate of two sides. Use it when the user wants parts of one project on another machine, rather than a second project. Returns the plates, each with its machine, its size and how many objects it holds (objectCount; list_plates lists their ids).",
     input: {
       plate: z
         .union([
@@ -7563,7 +7708,7 @@ export const TOOLS: readonly Tool[] = [
       return {
         changed: edit !== null,
         plates: plateSummaries(document).map((each) =>
-          plateEntry(document, each),
+          plateBrief(document, each),
         ),
       };
     },
@@ -8412,7 +8557,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "list_parts",
     title: "List the parts to build in 3D",
-    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon. Lists ${LISTED_PARTS} parts at a time: where there are more, total and more say so, and offset lists the next.`,
+    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name where it isn't its id, its plate counted from 1, whose name plateNames gives by its number where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate in holeBoxes (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon. Lists ${LISTED_PARTS} parts at a time: where there are more, total and more say so, and offset lists the next. Each answer carries the version of the drawing that it read: with that version as since, list_parts lists only the parts whose entry changed after it, by you or by the user, and the ids of those that went (removed), the same call otherwise; a version too old or unknown lists them all, with sinceUnknown. Read the parts once, then with since.`,
     input: {
       plate: z
         .number()
@@ -8428,19 +8573,47 @@ export const TOOLS: readonly Tool[] = [
         .describe(
           `How many parts to pass over, for those after the first ${LISTED_PARTS}`,
         ),
+      since: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+          "The version that an earlier answer of list_parts, get_document or read_bed gave: only the parts that changed after it",
+        ),
     },
     readOnly: true,
-    run: (workspace, { plate, offset = 0 }) => {
+    run: (workspace, { plate, offset = 0, since }) => {
       const document = workspace.history.document;
-      const thickness = buildThickness(document, libraryOf(workspace));
-      const placed = document.assembly?.parts ?? {};
-      const left = document.assembly?.left ?? {};
-      const round = (value: number) => Math.round(value * 100) / 100;
-      const ofPlate = (part: SolidPart) =>
-        plate === undefined || part.plate === plate - 1;
-      const count = solidParts(document).filter(ofPlate).length;
+      const { before, said } = versionOf(document, since);
+      const { thickness, parts } = partEntries(workspace, document, plate);
+      let listed = parts;
+      let removed: string[] = [];
+      // Since a version: the parts whose entry is another now, and those that went.
+      if (before) {
+        const was = new Map(
+          partEntries(workspace, before, plate).parts.map((part) => [
+            part.id,
+            JSON.stringify(part),
+          ]),
+        );
+        listed = parts.filter(
+          (part) => was.get(part.id) !== JSON.stringify(part),
+        );
+        const now = new Set(parts.map((part) => part.id));
+        removed = [...was.keys()].filter((id) => !now.has(id));
+      }
+      const count = listed.length;
       const after = count - offset - LISTED_PARTS;
+      const page = listed.slice(offset, offset + LISTED_PARTS);
+      const named = [...new Set(page.map((part) => part.plate))].flatMap(
+        (number) => {
+          const name = document.plateNames?.[number - 1];
+          return name ? [[String(number), name] as const] : [];
+        },
+      );
       return {
+        ...said,
         thickness,
         ...(count > LISTED_PARTS || offset > 0 ? { total: count, offset } : {}),
         ...(after > 0
@@ -8448,63 +8621,9 @@ export const TOOLS: readonly Tool[] = [
               more: `${after} more part(s): list_parts with offset ${offset + LISTED_PARTS}, or with a plate`,
             }
           : {}),
-        parts: solidParts(document)
-          .filter(ofPlate)
-          .slice(offset, offset + LISTED_PARTS)
-          .map((part) => {
-            const placement = placed[part.id];
-            const plateName = document.plateNames?.[part.plate];
-            return {
-              id: part.id,
-              name: part.name,
-              plate: part.plate + 1,
-              ...(plateName ? { plateName } : {}),
-              x: round(part.box.x - plateLeft(document, part.plate)),
-              y: round(part.box.y - plateTop(document, part.plate)),
-              width: round(part.box.width),
-              height: round(part.box.height),
-              area: Math.round(part.area),
-              holes: part.holes,
-              // Each hole's box on the plate, and its middle in the world, half
-              // through the material, where a hinge's axis goes through it.
-              holeBoxes: part.holeLines.slice(0, LISTED_HOLES).map((line) => {
-                const xs = line.map((point) => point[0]);
-                const ys = line.map((point) => point[1]);
-                const [left, top] = [Math.min(...xs), Math.min(...ys)];
-                const [width, height] = [
-                  Math.max(...xs) - left,
-                  Math.max(...ys) - top,
-                ];
-                return {
-                  x: round(left - plateLeft(document, part.plate)),
-                  y: round(top - plateTop(document, part.plate)),
-                  width: round(width),
-                  height: round(height),
-                  ...(placement
-                    ? {
-                        middle: worldPoint(
-                          frameOf(placement),
-                          [
-                            left + width / 2 - part.box.x,
-                            top + height / 2 - part.box.y,
-                          ],
-                          (thickness ?? 0) / 2,
-                        ).map(round),
-                      }
-                    : {}),
-                };
-              }),
-              ...(placement
-                ? {
-                    placed: {
-                      ...placement,
-                      box: worldBox(placement, part.box, thickness ?? 0),
-                    },
-                  }
-                : {}),
-              ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
-            };
-          }),
+        ...(named.length > 0 ? { plateNames: Object.fromEntries(named) } : {}),
+        parts: page,
+        ...(removed.length > 0 ? { removed } : {}),
       };
     },
   }),
@@ -10231,19 +10350,48 @@ export const TOOLS: readonly Tool[] = [
     name: "read_bed",
     title: "Read the bed",
     description:
-      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near, scan or board, time, thickness, place), whether the canvas shows it (shown) and what was found on it (found), as the toggles Photo/Scan and Material detection of the status bar, and whether the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree). With photo, the photo itself too. Also whether an X1 and a C1 are paired.",
+      "What the document knows of the bed of the X1 or the mat of the C1: its photo (camera far, near, scan or board, time, thickness, place), whether the canvas shows it (shown) and what was found on it (found), as the toggles Photo/Scan and Material detection of the status bar, and whether the project keeps it, the zone where objects belong, its outlines in mm; every piece of material that the photo found, numbered from 1 in the order that a reader goes, with its box, area, holes and outline in mm; and every holder that holds one down, such as a clamp, numbered the same way, and whether an area kept free covers it (keptFree); the outlines straight within half a mm. With photo, the photo itself too. Also whether an X1 and a C1 are paired. Each answer carries the version of the drawing that it read: with that version as since, it gives the toggles and the pairs and of the rest only what changed after it, unchanged where nothing did; a version too old or unknown gives all, with sinceUnknown.",
     input: {
       photo: z.boolean().optional().describe("Also the photo, to look at"),
+      since: z
+        .string()
+        .min(1)
+        .max(40)
+        .optional()
+        .describe(
+          "The version that an earlier answer of read_bed, get_document or list_parts gave: only what changed after it",
+        ),
     },
     readOnly: true,
-    run: (workspace, { photo }) => {
-      const bed = workspace.history.document.bed;
-      const summary = {
-        ...bedSummary(workspace),
+    run: (workspace, { photo, since }) => {
+      const document = workspace.history.document;
+      const { before, said } = versionOf(document, since);
+      const bed = document.bed;
+      const found = bedSummary(workspace, document);
+      const status = {
+        shown: found.shown,
+        found: found.found,
         paired: workspace.laser?.status().paired ?? false,
         c1Paired: workspace.cutter?.status().paired ?? false,
         o1Paired: workspace.printer?.status().paired ?? false,
       };
+      let summary: Record<string, unknown> = { ...said, ...found, ...status };
+      // Since a version: the toggles and the pairs, which are no part of the drawing,
+      // and of the rest only what changed.
+      if (before) {
+        const was = bedSummary(workspace, before) as Record<string, unknown>;
+        const changed = Object.entries(found).filter(
+          ([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]),
+        );
+        summary = {
+          ...said,
+          ...status,
+          ...Object.fromEntries(changed),
+          ...(changed.length === 0
+            ? { unchanged: "The bed is as it was at that version." }
+            : {}),
+        };
+      }
       if (photo && bed?.photo) {
         const { src } = bed.photo;
         return {
@@ -11421,7 +11569,7 @@ export const TOOLS: readonly Tool[] = [
     name: "render_preview",
     title: "Look at the canvas",
     description:
-      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or of a drawing of several plates the whole plate that the window shows (show_plate), or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters. Returns the picture and what it shows.",
+      "A picture of the artboard as the window draws it, at most `pixels` (768 unless given) on its longer side: the whole artboard, or of a drawing of several plates the whole plate that the window shows (show_plate), or a region of it in mm at that full size, such as 30 mm around a place that check_document names, or with zoom the box of the objects or groups of ids, which it shows alone. Look at details with a region or zoom, never by changing the artboard. Modes: drawing, as the canvas shows it; outline, each shape as the hairline of its outline in the colour of its process (cut red, score blue, engrave black, a picture grey, no process light grey), without fills, so that holes, openings of letters and white lines show as the laser follows them; material, over the photo of the bed; as-lasered, as it looks burnt into its material. A fill never makes a hole closed or open for the laser: look with outline. Ask for small pictures, and for detail only where it matters: a picture costs tokens by its pixels, about 800 at 768 and 1,500 from about 1,100 on, the most that a model takes, whatever the JPEG; a region of a few hundred pixels shows a detail for less. Returns the picture and what it shows.",
     input: {
       ids: z
         .array(z.string())

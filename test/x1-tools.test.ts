@@ -955,7 +955,11 @@ describe("the tools of the X1's bed", () => {
 
   it("read the bed: nothing yet, then the photo and the zone", async () => {
     const bare = workspace();
-    assert.deepEqual(await bare.call("read_bed", { photo: true }), {
+    const { version, ...nothing } = await bare.call("read_bed", {
+      photo: true,
+    });
+    assert.match(String(version), /^\w+\.\d+$/);
+    assert.deepEqual(nothing, {
       photo: null,
       shown: false,
       found: false,
@@ -1005,10 +1009,79 @@ describe("the tools of the X1's bed", () => {
       ...createDocument(),
       bed: { shown: false, kept: true, photo: { ...PHOTO, src: png } },
     };
-    const image = (await workspace(undefined, document).call("read_bed", {
+    const { call } = workspace(undefined, document);
+    const image = (await call("read_bed", {
       photo: true,
     })) as unknown as ToolImage;
     assert.equal(image.type, "image/png");
+    // Since a version, the photo all the same, and what changed in its words.
+    const version = JSON.parse(image.text).version;
+    const again = (await call("read_bed", {
+      photo: true,
+      since: version,
+    })) as unknown as ToolImage;
+    assert.equal(again.type, "image/png");
+    assert.match(again.text, /"unchanged":"The bed is as it was/);
+  });
+
+  it("read the bed since a version, the zone straight within half a mm", async () => {
+    // A zone found on a photo, whose edge goes up and down by the pixels.
+    const document: Document = {
+      ...createDocument(),
+      bed: {
+        shown: false,
+        kept: true,
+        zone: [
+          [
+            [0, 0],
+            [10, 0.2],
+            [20, 0],
+            [30, 0.2],
+            [40, 0],
+            [40, 40],
+            [0, 40],
+          ],
+        ],
+      },
+    };
+    const { call } = workspace(undefined, document);
+    const read = (await call("read_bed")) as {
+      version: string;
+      zone: { outlines: number[][][] };
+    };
+    assert.deepEqual(read.zone.outlines, [
+      [
+        [0, 0],
+        [40, 0],
+        [40, 40],
+        [0, 40],
+      ],
+    ]);
+    // Nothing changed: the toggles and the pairs, which are no part of the drawing.
+    assert.deepEqual(await call("read_bed", { since: read.version }), {
+      version: read.version,
+      since: read.version,
+      shown: false,
+      found: true,
+      paired: false,
+      c1Paired: false,
+      o1Paired: false,
+      unchanged: "The bed is as it was at that version.",
+    });
+    // A new zone: that alone.
+    await call("set_material_zone", {
+      rectangles: [{ x: 0, y: 0, width: 20, height: 20 }],
+      margin: 0,
+    });
+    const changed = await call("read_bed", { since: read.version });
+    assert.deepEqual(
+      Object.keys(changed).filter((key) => !key.endsWith("aired")),
+      ["version", "since", "shown", "found", "zone"],
+    );
+    // A version unknown gives all of it.
+    const whole = await call("read_bed", { since: "elsewhere.1" });
+    assert.match(String(whole.sinceUnknown), /isn't known/);
+    assert.deepEqual(whole.pieces, []);
   });
 
   it("set the zone from sheets less their margin and from outlines, and clear it", async () => {
