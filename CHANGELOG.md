@@ -9,26 +9,44 @@ requests when there is none.
 
 ## [1.35.0](https://github.com/Dennis-Otto/promptline/compare/v1.34.5...v1.35.0) (2026-12-19)
 
-
 ### Features
 
-* **chat:** show the quota left and what each task cost ([#573](https://github.com/Dennis-Otto/promptline/issues/573)) ([512e20d](https://github.com/Dennis-Otto/promptline/commit/512e20ddd0997b3d4b8e720faab440f72000d9b1))
-
+- **The chat says what each task cost, and what is left of your plan.** Under the last answer of a task, a quiet line says how long it took, from your message to the end, how many tokens it took and how many of them came from the cache, and how much of the 5-hour and the weekly limit of your Claude or ChatGPT plan it used, or the estimate of Claude Code in dollars where your plan has no such limits. Under the field, a line shows what is left of the 5-hour and the weekly limit of the agent that you chose and when each starts anew, kept current after every task, in orange once less than a tenth is left. For Codex, Promptline reads it from the files that Codex keeps of its sessions as soon as the chat opens; for Claude Code, it asks Claude Code before and after each task. The line under the answer stays in the chat of the project and shows on the phone too.
+- The chat shows how far a build in SolidCraft has come: how many parts it built of how many, which last, and then that it checks the model, moves the joints or takes the picture.
 
 ### Bug fixes
 
-* a command right after a step of the chat acts on that step ([#571](https://github.com/Dennis-Otto/promptline/issues/571)) ([385eb0c](https://github.com/Dennis-Otto/promptline/commit/385eb0c27d83227c70dfadf9e92c9854ac91bc4e))
-
+- **A command right after a step of the chat acts on that step.** Where the window showed a step of the agent only with its next frame, as it does in a large drawing or in a window behind others, Select All, Delete, a shortcut, a click or the chat's own selection acted on the drawing before the step: Select All chose the objects that the step had just removed, and nothing stayed selected. The window now shows the newest step first. Keys that only type into a field still leave it to its frame, so the chat field stays as fast as before.
+- A part that SolidCraft refuses no longer takes the whole build with it: Promptline grounds, glues and joins only the parts that SolidCraft made, names the refused one and keeps the rest of the model.
+- The pictures of a layer glued on another, whose face lies where the other's does, now land on that layer in SolidCraft instead of the layer being refused as "ambiguous".
+- A large build in SolidCraft no longer stalls the chat: after five minutes the agent hears how many parts SolidCraft built so far, tells you, and waits with the new tool `wait_for_solidcraft` while SolidCraft goes on. Another call of SolidCraft while it is busy says at once what runs, instead of waiting behind it until the agent gives up.
 
 ### Performance
 
-* a tab shown again gets only the messages of its chat that came since ([#565](https://github.com/Dennis-Otto/promptline/issues/565)) ([4fe165e](https://github.com/Dennis-Otto/promptline/commit/4fe165e3f5e18b516a5c11fbe93856709157e99d))
-* **check:** tell the fit of pins and slots ten times faster ([#575](https://github.com/Dennis-Otto/promptline/issues/575)) ([0f87c74](https://github.com/Dennis-Otto/promptline/commit/0f87c74439ba52b36177d4f4596af27efb1d8d9f))
-* keep the cost of each step of a drawing on several devices ([#569](https://github.com/Dennis-Otto/promptline/issues/569)) ([73a7b9d](https://github.com/Dennis-Otto/promptline/commit/73a7b9d6ec548ffc831f681f2b6ee2ce4b18fb4a))
-* save the plates for xTool Studio in half the time, and draw the PNG export beside the window ([#581](https://github.com/Dennis-Otto/promptline/issues/581)) ([0b5b73e](https://github.com/Dennis-Otto/promptline/commit/0b5b73e86a0e4c0394daa8fde3c5f8e637bdd8d2))
-* search a long chat without blocking it, and read a large drawing in answers an agent takes ([#570](https://github.com/Dennis-Otto/promptline/issues/570)) ([bff45d5](https://github.com/Dennis-Otto/promptline/commit/bff45d5ab4f684d0e9805dd35542ccc23a58cce8))
-* **solidcraft:** never let a build of SolidCraft hold up the chat ([#574](https://github.com/Dennis-Otto/promptline/issues/574)) ([f0117b2](https://github.com/Dennis-Otto/promptline/commit/f0117b2253248fd63f09a486e1e2907e8c393cda))
-* work on pictures off the page, and make them sharp on several tiles at once ([#577](https://github.com/Dennis-Otto/promptline/issues/577)) ([3d020ed](https://github.com/Dennis-Otto/promptline/commit/3d020ed390bda3bb3dc3986de277cb71e92f6a17))
+- **Searching a long chat no longer holds up the window.** The search reads the older part of
+  the chat that is not drawn yet once, a little at a time, so that the window stays free while
+  you type; the next and previous match come at once, and going to a match far up draws the
+  chat up to it in one go.
+- **The agent reads a large drawing in pages it can take.** `export_svg` names each picture by a
+  key with its size instead of holding all its data, 39 MB in a large project, and says how
+  to read less where the SVG is still too long; `list_parts` lists
+  150 parts at a time and `list_plates` the first 200 objects of a plate, each saying how to
+  get the rest. `get_view` no longer draws the canvas
+  anew when it changes nothing, a wait of seconds in a large project, and the comparison of the
+  raster methods no longer sends the window the whole drawing with all its pictures.
+- **Switching tabs is quicker with a long chat.** A tab shown again sends the window only the messages of its chat that came since, instead of the whole chat with its pictures each time.
+- The check of a design with an assembly is several times faster: whether the pins fit their holes and the fingers their slots, Promptline now tells in a fraction of a second where a model of 156 parts with wheels of thousands of points took seconds, after each turn of the chat too.
+- **Work on pictures no longer holds up the window.** Bringing a picture to 500 PPI, making it larger, engraving it, cropping it, clearing its background, cutting it to a part, tracing it, vectorizing it, making a layered picture or a depth map of it, and the contour of a sticker now run in the background. The canvas keeps drawing and the chat keeps taking your typing while they work, also with dozens of large pictures in the drawing. The pictures that they make are the same as before.
+- **Pictures become sharp at 500 PPI about twice as fast.** The model that makes a picture larger and sharp now works on several parts of it at once, as many as your computer has cores to spare, at most three. The picture is the same as before.
+- **The price of a large drawing on several devices follows each step sooner.** The inspector reckons again only the steps whose objects, layers, devices or rates a step changed, instead of making the job of every step anew each time.
+- **Saving the plates for xTool Studio takes half the time.** The pictures of the O1's print passes
+  are made side by side, a few at a time, and several plates are packed at once, with the very same
+  files: a large project of ten plates and 14 files went from 11 s to 5.5 s, and from half a minute
+  to 8 s on a busy computer.
+- **A PNG export no longer holds up the window.** The picture of the artboard is drawn and encoded
+  beside the window, byte for byte as before, so the canvas and the chat keep answering while a
+  large drawing takes its seconds.
+- SolidCraft builds outlines of many short lines, such as wheels and rounded corners, up to five times faster: Promptline sends them as fewer lines within 0.01 mm. A model of 156 parts went from 214 s to 125 s without the window, and its design file now keeps its model, so that SolidCraft no longer computes it again when it opens the file.
 
 ## [1.34.5](https://github.com/Dennis-Otto/promptline/compare/v1.34.4...v1.34.5) (2026-12-16)
 
