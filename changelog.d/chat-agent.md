@@ -8,6 +8,6 @@
   key with its size instead of holding all its data, 39 MB in a large project, and says how
   to read less where the SVG is still too long; `list_parts` lists
   150 parts at a time and `list_plates` the first 200 objects of a plate, each saying how to
-  get the rest. `get_document` and `list_print_passes` keep what they worked out for objects
-  that did not change, and the comparison of the raster methods no longer sends the window the
-  whole drawing with all its pictures.
+  get the rest. `get_view` no longer draws the canvas
+  anew when it changes nothing, a wait of seconds in a large project, and the comparison of the
+  raster methods no longer sends the window the whole drawing with all its pictures.

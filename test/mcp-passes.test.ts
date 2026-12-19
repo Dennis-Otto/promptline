@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { refusedWhite } from "../src/main/mcp/pass-tools.ts";
 import { TOOLS, type Workspace } from "../src/main/mcp/tools.ts";
-import { inlineWork } from "../src/main/work/jobs.ts";
 import { History } from "../src/shared/document/history.ts";
 import {
   createDocument,
@@ -134,38 +133,6 @@ describe("the print passes from the chat", () => {
         .pictures.length,
       1,
     );
-  });
-
-  it("measures the shares of a picture once, and again where it failed or changed", async () => {
-    let runs = 0;
-    let fail = false;
-    const { call } = workspace(drawing(), {
-      work: {
-        run: async (kind: string, input: unknown) => {
-          runs += 1;
-          if (fail) {
-            fail = false;
-            throw new Error("The thread stopped.");
-          }
-          return inlineWork.run(kind as never, input as never);
-        },
-      } as Workspace["work"],
-    });
-    await call("add_print_pass", { id: "night", preset: "acrylic" });
-    // The same picture as add_print_pass measured: kept.
-    const before = runs;
-    await call("list_print_passes");
-    assert.equal(runs, before);
-    // A change measured again; one that failed, measured again by the next call.
-    fail = true;
-    await assert.rejects(
-      async () =>
-        call("update_print_pass", { id: "night", print: 1, hidden: true }),
-      /The thread stopped/,
-    );
-    await call("list_print_passes");
-    await call("list_print_passes", { id: "night" });
-    assert.equal(runs - before, 2);
   });
 
   it("adds a pass by its ink and name, in its place, and refuses a preset and an ink at once", async () => {
