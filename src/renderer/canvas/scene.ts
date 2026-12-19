@@ -62,6 +62,8 @@ export interface Scene {
   readonly surface: Surface;
   /** What it shows, such as the document and the way it was drawn, each by its identity. */
   readonly shows: readonly unknown[];
+  /** The tab that it was drawn for, whose picture stays where another tab draws. */
+  readonly of?: unknown;
 }
 
 /** The matrix that moves what was drawn in one view to where another view shows it. */
@@ -119,7 +121,9 @@ export class Scenes {
   /**
    * After a drawing of the whole canvas, which took so many ms: keeps a picture of the
    * surface as it is now, where the drawing was slow; none where it was quick. The
-   * picture before it stays where it shows another document.
+   * picture before it stays where it was drawn for another tab, by default of another
+   * document: not where the same tab drew another document of its own, as the parts of
+   * a project that opens, which would push out the picture of the tab before.
    */
   drew(
     surface: Surface,
@@ -127,10 +131,11 @@ export class Scenes {
     drawn: Drawn,
     shows: readonly unknown[],
     took: number,
+    of: unknown = shows[0],
   ): void {
     const last = this.#scene;
     this.#scene = null;
-    if (last && last.shows[0] !== shows[0]) {
+    if (last && last.of !== of) {
       this.#other?.image.delete();
       this.#other = last;
     } else {
@@ -146,6 +151,7 @@ export class Scenes {
         drawn,
         surface,
         shows,
+        of,
       };
     }
   }

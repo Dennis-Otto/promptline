@@ -2607,13 +2607,15 @@ function draw(shown: Document, frame: Frame = "whole") {
   } else {
     const started = performance.now();
     drawn = drawOf(shown);
-    // Before the guides and the selection come over it, the picture of a slow drawing.
+    // Before the guides and the selection come over it, the picture of a slow drawing,
+    // of this tab.
     scenes.drew(
       surface,
       view,
       drawn,
       shows,
       performance.now() - started + lastFlush,
+      shownTab,
     );
   }
   blurred = scene !== null && !sameView(scene.view, view);
