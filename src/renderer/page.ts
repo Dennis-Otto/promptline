@@ -42,8 +42,10 @@ import type {
 } from "../shared/attachments.ts";
 import type { Box } from "../shared/camera/samples.ts";
 import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { ChatMessage } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
+import type { CarriedDocument } from "../shared/document/carried.ts";
 import type {
   CompareAnswer,
   CompareRequest,
@@ -298,8 +300,11 @@ export interface AppApi {
   ): Promise<boolean>;
   /** The chat of the project, which its file keeps. */
   chatLog(): Promise<ChatLog>;
-  /** Calls the listener with the chat of a project that was opened or started. */
-  onChatReplaced(listener: (log: ChatLog) => void): void;
+  /**
+   * Calls the listener with the chat of a project that was opened or started, or of a
+   * tab shown, whole or as the entries after those of the chat of the tab got last.
+   */
+  onChatReplaced(listener: (message: ChatMessage) => void): void;
   /** Calls the listener with each event of the agent. */
   onChatEvent(listener: (event: ChatEvent) => void): void;
   /** Commits a step by hand; null, or why the document refused it. */
@@ -539,11 +544,12 @@ export interface AppApi {
   answerWebp(id: number, answer: Uint8Array | string): void;
   /** Calls the listener with each comparison of the raster methods of a picture that the chat asks for. */
   onCompare(
-    listener: (asked: {
-      readonly id: number;
-      readonly request: CompareRequest;
-      readonly document: Document;
-    }) => void,
+    listener: (
+      asked: CarriedDocument & {
+        readonly id: number;
+        readonly request: CompareRequest;
+      },
+    ) => void,
   ): void;
   /** Answers with the previews of the methods, or with why the page couldn't compare them. */
   answerCompare(id: number, answer: CompareAnswer | string): void;
@@ -725,6 +731,18 @@ export type ChatEvent =
       /** How many of its pictures are there already, while it runs. */
       readonly ready?: number;
       readonly why?: string;
+    }
+  /** A build in SolidCraft: how far it came, while it runs; nothing once it is done. */
+  | {
+      readonly type: "solidcraft-job";
+      readonly id: string;
+      readonly kind: "build" | "view";
+      readonly state: "running" | "done";
+      readonly started: number;
+      readonly done: number;
+      readonly total: number;
+      readonly part: string | null;
+      readonly stage: "check" | "joints" | "picture" | null;
     };
 
 /** A picture of a slideshow: its file, and its data, or its preview where the chat kept only that. */
@@ -999,6 +1017,8 @@ export function chatEventHtml(
       return downloadHtml(event, text);
     case "picture-job":
       return pictureJobHtml(event, text);
+    case "solidcraft-job":
+      return solidcraftJobHtml(event, text);
     default:
       return null;
   }
@@ -1229,6 +1249,29 @@ function pictureJobHtml(
     ? ` ${text("chat.pictureRefused")}`
     : "";
   return `<li class="message failure" data-job="${escapeHtml(job.id)}">${escapeHtml(text("chat.pictureJobFailed", { why }) + refused)}</li>`;
+}
+
+/**
+ * A build in SolidCraft in the chat, as a job of pictures shows: a ring that turns with
+ * the time that it runs, and how many parts SolidCraft built of how many and which last,
+ * or what it does after them; nothing once it is done. Each event of a build takes the
+ * place of the one before, by data-job.
+ */
+function solidcraftJobHtml(
+  job: Extract<ChatEvent, { type: "solidcraft-job" }>,
+  text: Text,
+): string | null {
+  if (job.state !== "running") {
+    return null;
+  }
+  const said =
+    job.stage !== null
+      ? text(`chat.solidcraft.${job.stage}`, { total: job.total })
+      : job.total > 0
+        ? text("chat.solidcraft.parts", { done: job.done, total: job.total }) +
+          (job.part === null ? "" : ` · ${job.part}`)
+        : text(`chat.solidcraft.${job.kind}`);
+  return `<li class="tool picture-job solidcraft-job" data-job="${escapeHtml(job.id)}" data-started="${job.started}"><span class="state" aria-label="${escapeHtml(text("chat.working"))}"></span>${escapeHtml(said)}<span class="job-time">0:00</span></li>`;
 }
 
 /**

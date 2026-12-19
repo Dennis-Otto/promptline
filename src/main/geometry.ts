@@ -214,9 +214,10 @@ export function pageCompare(
   ipc: Pick<Electron.IpcMain, "on" | "removeListener">,
   window: () => Electron.BrowserWindow | null,
   timeout: number = GEOMETRY_TIMEOUT,
+  carry?: Carry,
 ): AskCompare {
   const ask = askPage<
-    { request: CompareRequest; document: Document },
+    { request: CompareRequest } & CarriedDocument,
     CompareAnswer
   >(
     ipc,
@@ -232,5 +233,6 @@ export function pageCompare(
     },
     timeout,
   );
-  return (request, document) => ask({ request, document });
+  return (request, document) =>
+    carrying((carried) => ask({ request, ...carried }), document, carry);
 }

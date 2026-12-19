@@ -46,6 +46,7 @@ import {
   withJobPictures,
   withSession,
 } from "../shared/chat-log.ts";
+import { ChatFeed } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import { newPhoto } from "../shared/document/bed.ts";
 import { leanDocument } from "../shared/document/check.ts";
@@ -321,6 +322,7 @@ import {
   type ViewAsk,
 } from "./solidcraft/build.ts";
 import { solidcraftHandlers } from "./solidcraft/ipc.ts";
+import { chatProgress } from "./solidcraft/progress.ts";
 import { keptView } from "./solidcraft/views.ts";
 import {
   firstStyleStep,
@@ -928,8 +930,16 @@ export function startApp(
   > &
     Partial<Pick<Printer, "blanks">>,
   // SolidCraft, which builds the design in 3D in its window; none in most tests.
-  solid?: SolidcraftHost,
+  solidcraft?: SolidcraftHost,
 ): void {
+  // Each build in SolidCraft shows in the chat of each window how far it has come.
+  const solid =
+    solidcraft &&
+    chatProgress(solidcraft, (event) => {
+      for (const window of electron.BrowserWindow.getAllWindows()) {
+        window.webContents.send("chat-event", event);
+      }
+    });
   // The copy of a project with changes, for after a crash.
   const recovery = paths.recovery ? recoveryFile(paths.recovery) : null;
   // Each step puts the texts along a curve onto it, in the fonts that the app knows.
@@ -1192,6 +1202,9 @@ export function startApp(
     // Each window gets the document whole once, then what each step changed in it, and
     // whole again where its page asks, as after it loaded again.
     const feed = new DocumentFeed();
+    // The chat of each tab that each window got, so that a tab shown again sends only
+    // the entries that came since.
+    const chatFeed = new ChatFeed();
     const about = () => ({ tab: tabs?.active, revision: history.revision });
     ipcMain.handle("document-whole", (event) =>
       feed.whole(event.sender, history.document, about()),
@@ -1885,7 +1898,7 @@ export function startApp(
       // The view of the window, which the agent reads and sets as the user's clicks do.
       view: pageView(ipcMain, pageWindow),
       // The raster methods side by side, which the window's sheet Compare shows too.
-      compare: pageCompare(ipcMain, pageWindow),
+      compare: pageCompare(ipcMain, pageWindow, GEOMETRY_TIMEOUT, carry),
       attachment: attached.read,
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
@@ -1990,6 +2003,9 @@ export function startApp(
                   file: designFile(opened.file),
                   library: materials.list(),
                 }),
+              // What SolidCraft does now, which the chat's calls don't wait behind.
+              busy: () => solid.busy(),
+              idle: () => solid.idle(),
               // A view of the model in the chat of each window and of the phone: kept
               // as a file, by its key, with a small preview, as a slideshow's pictures.
               view: async (document: Document, ask: ViewAsk, title: string) => {
@@ -2271,11 +2287,20 @@ export function startApp(
         openTurn = null;
         told.clear();
         for (const window of BrowserWindow.getAllWindows()) {
-          window.webContents.send("chat-replaced", moved);
+          window.webContents.send(
+            "chat-replaced",
+            chatFeed.message(window.webContents, tabs?.active, moved),
+          );
         }
       },
     };
-    ipcMain.handle("chat-log", () => chatLog);
+    // The chat whole, for a window that forgot what it had, as its page loaded again.
+    ipcMain.handle("chat-log", (event?: { sender?: object }) => {
+      if (event?.sender) {
+        chatFeed.forget(event.sender);
+      }
+      return chatLog;
+    });
     // A picture chosen in the slideshow of the chat stays in the chat, and goes onto
     // the drawing where the user wants it there.
     ipcMain.handle(

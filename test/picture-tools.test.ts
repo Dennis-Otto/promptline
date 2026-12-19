@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   PLACEHOLDER_URL,
+  SVG_ANSWER_CHARS,
   TOOLS,
   type Workspace,
 } from "../src/main/mcp/tools.ts";
@@ -555,6 +556,94 @@ describe("the tools of the pictures of the chat", () => {
       async () => run(workspace, "upscale_picture", { id: "photo" }),
       /keeps 500 pixels per inch/,
     );
+  });
+
+  it("show the agent each picture of the SVG by its key, with its objects, pixels and size", () => {
+    const history = withPicture();
+    const layer = history.document.layers[0]?.id as string;
+    const picture = history.document.objects.photo;
+    assert.ok(picture?.kind === "image");
+    history.commit({
+      label: "Copy and an odd one",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer,
+          index: 1,
+          object: { ...picture, id: "copy" },
+        },
+        {
+          type: "add-object",
+          layer,
+          index: 2,
+          object: { ...picture, id: "odd", src: "data:image/png;base64,AAAA" },
+        },
+      ] as Operation[],
+    });
+    const workspace: Workspace = {
+      history,
+      client: "codex",
+      changed: () => {},
+    };
+    const { svg, pictures } = run(workspace, "export_svg", {}) as {
+      svg: string;
+      pictures: {
+        key: string;
+        ids: string[];
+        type: string;
+        pixels?: number[];
+        kb: number;
+      }[];
+    };
+    assert.doesNotMatch(svg, /base64/);
+    assert.equal(pictures.length, 2);
+    const [same, odd] = pictures;
+    assert.match(svg, new RegExp(`href="${same?.key}"`));
+    assert.deepEqual(same?.ids.sort(), ["copy", "photo"]);
+    assert.equal(same?.type, "png");
+    assert.deepEqual(same?.pixels, [4, 2]);
+    assert.equal(same?.kb, 0);
+    assert.deepEqual(odd?.ids, ["odd"]);
+    assert.equal("pixels" in (odd ?? {}), false);
+    // A drawing without pictures lists none.
+    const plain: Workspace = {
+      history: new History(welcomeDocument()),
+      client: "codex",
+      changed: () => {},
+    };
+    assert.equal("pictures" in (run(plain, "export_svg", {}) as object), false);
+    // An SVG longer than an agent takes comes as its length and the ways to less.
+    const long = withPicture();
+    long.commit({
+      label: "A long path",
+      author: { kind: "user" },
+      operations: [
+        {
+          type: "add-object",
+          layer: long.document.layers[0]?.id as string,
+          index: 0,
+          object: {
+            id: "long",
+            kind: "path",
+            name: "Long",
+            transform: [1, 0, 0, 1, 0, 0],
+            style: { fill: null, stroke: "#000000", strokeWidth: 0.1 },
+            process: null,
+            d: `M0 0${" L1.25 1.25".repeat(SVG_ANSWER_CHARS / 10)}`,
+          },
+        },
+      ] as Operation[],
+    });
+    const cut = run(
+      { history: long, client: "codex", changed: () => {} },
+      "export_svg",
+      {},
+    ) as { svg?: string; chars: number; tooLong: string; pictures: object[] };
+    assert.equal(cut.svg, undefined);
+    assert.ok(cut.chars > SVG_ANSWER_CHARS);
+    assert.match(cut.tooLong, /export_svg with ids/);
+    assert.equal(cut.pictures.length, 1);
   });
 
   it("wait for the pictures at 500 pixels per inch before they write the drawing out", async () => {
