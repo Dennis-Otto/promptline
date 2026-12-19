@@ -58,6 +58,7 @@ import type {
 import type { UpdateState } from "../main/updates.ts";
 import type { FoundLaser } from "../main/x1/discovery.ts";
 import type { LaserAnswer, MeasuredHeights } from "../main/x1/ipc.ts";
+import type { KnownLimits } from "../shared/agent-usage.ts";
 import {
   type Attachment,
   admitted,
@@ -426,6 +427,7 @@ import {
   type SketchNote,
   shownFrame,
 } from "../shared/sketch.ts";
+import { limitsText } from "../shared/usage-text.ts";
 import { visibleRegion, type Zoom } from "../shared/window-view.ts";
 import { addMatches, addMenuHtml } from "./add-menu.ts";
 import { type SliderKey, sliderKey, valueOfSlider } from "./adjust.ts";
@@ -10723,6 +10725,31 @@ const styleReferenceButton = document.querySelector(
 ) as HTMLButtonElement;
 const styleMenu = document.querySelector("#style-menu") as HTMLElement;
 let codexModels: readonly ListedModel[] | null = null;
+// What is left of the limits of the plan of the agent chosen, under the models, as the
+// agents told them last: anew after each turn, and from the files of Codex as it opens.
+const chatLimits = document.querySelector("#chat-limits") as HTMLElement;
+let agentLimits: KnownLimits = {};
+function showLimits() {
+  const limits = agentLimits[settings.chatAgent];
+  const shown = limits ? limitsText(limits, Date.now(), text) : null;
+  chatLimits.hidden = shown === null;
+  chatLimits.textContent = shown?.line ?? "";
+  chatLimits.title = shown?.hint ?? "";
+  chatLimits.classList.toggle("short", shown?.short === true);
+}
+function readLimits() {
+  void window.app.agentLimits().then((limits) => {
+    agentLimits = limits;
+    showLimits();
+  });
+}
+window.app.onAgentLimits((limits) => {
+  agentLimits = limits;
+  showLimits();
+});
+readLimits();
+// A window that starts anew shows all of it left, once its time came.
+setInterval(showLimits, 60_000);
 function showChatModels() {
   chatModelSelect.innerHTML = chatModelOptions(settings, codexModels, locale);
   pictureModelSelect.innerHTML = pictureModelOptions(settings, locale);
@@ -10743,11 +10770,12 @@ function showChatModels() {
   if (working) {
     working.textContent = workingText(settings, locale);
   }
+  showLimits();
 }
 chatModelSelect.addEventListener("change", () => {
   const changes = chatModelChanges(chatModelSelect.value);
   if (changes) {
-    void window.app.setSettings(changes);
+    void window.app.setSettings(changes).then(readLimits);
   }
 });
 pictureModelSelect.addEventListener("change", () => {

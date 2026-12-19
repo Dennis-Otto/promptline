@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -63,6 +64,7 @@ import { lookDpi, type PhoneStatus, phoneCanvas } from "../src/shared/phone.ts";
 import { encodePng } from "../src/shared/png.ts";
 import { REPLIES_NOTE } from "../src/shared/replies.ts";
 import { DEFAULT_SETTINGS, type Settings } from "../src/shared/settings.ts";
+import { tokenCountLine } from "./codex-rollouts.ts";
 import { marksPhoto, moved, stickerDocument, turnedBy } from "./marks-scene.ts";
 import { boardScan, nightPicture, printOnScan } from "./pass-fixtures.ts";
 import { sizedPdf } from "./pdf-fixtures.ts";
@@ -1799,6 +1801,7 @@ describe("the chat of the app", () => {
       "medium",
     );
     assert.deepEqual(runs[0]?.environment, { ENABLE_TOOL_SEARCH: "false" });
+    // No row of its cost: this Claude Code told nothing of it.
     assert.deepEqual(sent.at(-1), [
       "chat-event",
       { type: "done", ok: true, text: "done" },
@@ -2408,6 +2411,215 @@ describe("the chat of the app", () => {
     });
     await fake.handlers.get("chat")?.(...([event, "Again"] as never[]));
     assert.equal(runs.length, 4);
+  });
+
+  it("says under each task what it cost, and keeps the limits of the plans that the agents told", async () => {
+    const folder = tempFolder("promptline-usage-");
+    const home = path.join(folder, "codex");
+    const day = path.join(home, "sessions", "2026", "12", "19");
+    mkdirSync(day, { recursive: true });
+    const limitsFile = path.join(folder, "agent-limits.json");
+    // What Claude Code told the day before.
+    writeFileSync(
+      limitsFile,
+      JSON.stringify({
+        claude: {
+          agent: "claude",
+          at: 1,
+          windows: [{ minutes: 10_080, used: 50, resets: null }],
+        },
+      }),
+    );
+    const line = (event: object) => `${JSON.stringify(event)}\n`;
+    const weeks = [1.5, 2];
+    const agents: AgentHost = {
+      attachments: () => [],
+      configFile: () => "mcp.json",
+      usage: true,
+      spawn: (args) => {
+        if (args[0] === "exec") {
+          // Codex writes its tokens and the limits into the file of its thread.
+          writeFileSync(
+            path.join(day, "rollout-2026-12-19T10-00-00-thread-1.jsonl"),
+            `${tokenCountLine(5000, 4000, 100, 20, 5)}\n`,
+          );
+          return {
+            stdin: { end: () => {} },
+            stdout: chunks(
+              readFileSync("test/fixtures/codex-add-rect.jsonl", "utf8"),
+            ),
+            stderr: chunks(""),
+            kill: () => {},
+            on: (event: string, listener: (code: number) => void) => {
+              if (event === "close") setImmediate(() => listener(0));
+            },
+          } as unknown as AgentProcess;
+        }
+        // Claude Code, which answers each line of its input.
+        const queue: string[] = [];
+        let wake = () => {};
+        return {
+          stdin: {
+            write: (text: string) => {
+              const row = JSON.parse(text) as {
+                type: string;
+                request_id?: string;
+              };
+              queue.push(
+                ...(row.type === "control_request"
+                  ? [
+                      line({
+                        type: "control_response",
+                        response: {
+                          subtype: "success",
+                          request_id: row.request_id,
+                          response: {
+                            rate_limits: {
+                              seven_day: {
+                                utilization_precise: weeks.shift() ?? 2,
+                                resets_at: "2026-12-26T18:00:00Z",
+                              },
+                            },
+                          },
+                        },
+                      }),
+                    ]
+                  : [
+                      line({
+                        type: "system",
+                        subtype: "init",
+                        session_id: "s-1",
+                      }),
+                      line({
+                        type: "result",
+                        subtype: "success",
+                        result: "Done.",
+                        total_cost_usd: 0.2,
+                        usage: { input_tokens: 900, output_tokens: 40 },
+                      }),
+                    ]),
+              );
+              wake();
+              return true;
+            },
+            end: () => {},
+          },
+          stdout: (async function* () {
+            for (;;) {
+              while (queue.length > 0) {
+                yield queue.shift() as string;
+              }
+              await new Promise<void>((resolve) => {
+                wake = resolve;
+              });
+            }
+          })(),
+          stderr: chunks(""),
+          kill: () => {},
+          on: () => {},
+        } as unknown as AgentProcess;
+      },
+    };
+    const fake = fakeElectron(false);
+    startApp(
+      fake.electron,
+      { ...paths, limits: limitsFile },
+      "linux",
+      undefined,
+      fake.mcp,
+      { PROMPTLINE_CODEX: process.execPath, CODEX_HOME: home },
+      agents,
+    );
+    await fake.becomeReady();
+    const limits = fake.handlers.get("agent-limits") as () => Promise<unknown>;
+    // As the chat opens: what the file kept, and nothing of Codex, which wrote nothing yet.
+    assert.deepEqual(Object.keys((await limits()) as object), ["claude"]);
+    const sent: unknown[][] = [];
+    const event = { sender: { send: (...args: unknown[]) => sent.push(args) } };
+    const chat = fake.handlers.get("chat");
+    const costs = () =>
+      sent.flatMap(([, each]) =>
+        (each as { type: string }).type === "cost" ? [each] : [],
+      ) as { ms: number }[];
+    await chat?.(...([event, "Draw a red circle"] as never[]));
+    // Claude Code: its tokens, the week used meanwhile, and its estimate in dollars.
+    const [claude] = costs();
+    assert.deepEqual(claude, {
+      type: "cost",
+      agent: "claude",
+      ms: claude?.ms,
+      tokens: { input: 900, cached: 0, output: 40 },
+      week: 0.5,
+      usd: 0.2,
+    });
+    const told = fake.sent.filter(([channel]) => channel === "agent-limits");
+    assert.deepEqual(
+      (told.at(-1) as [string, { claude: { windows: { used: number }[] } }])[1]
+        .claude.windows[0]?.used,
+      2,
+    );
+    // The file keeps what it told last, for the next start.
+    assert.equal(
+      JSON.parse(readFileSync(limitsFile, "utf8")).claude.windows[0].used,
+      2,
+    );
+    // Codex: the limits that its newest file had before, and its thread after.
+    writeFileSync(
+      path.join(day, "rollout-2026-12-19T08-00-00-thread-0.jsonl"),
+      `${tokenCountLine(10, 0, 1, 18, 4.5, "2026-12-19T08:00:00.000Z")}\n`,
+    );
+    fake.handlers.get("set-settings")?.(
+      ...([{}, { chatAgent: "codex" }] as never[]),
+    );
+    await chat?.(...([event, "Now a rectangle"] as never[]));
+    const codex = costs().at(-1);
+    assert.deepEqual(codex, {
+      type: "cost",
+      agent: "codex",
+      ms: codex?.ms,
+      tokens: { input: 5000, cached: 4000, output: 100 },
+      quota: 2,
+      week: 0.5,
+    });
+    // The log keeps the row under the answer, for the next time the project opens.
+    const log = fake.handlers.get("chat-log")?.() as ChatLog;
+    assert.equal(
+      log.entries.filter((entry) => entry.type === "cost").length,
+      2,
+    );
+    // A file written last whose limits are older than those known changes nothing.
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(
+      path.join(day, "rollout-2026-12-19T08-00-00-thread-0.jsonl"),
+      later,
+      later,
+    );
+    const known = (await limits()) as Record<string, { at: number }>;
+    assert.deepEqual(Object.keys(known).sort(), ["claude", "codex"]);
+    assert.equal(known.codex?.at, Date.parse("2026-12-19T09:00:00.000Z"));
+    // Without a file for them, they stay in memory.
+    const memory = fakeElectron(false);
+    startApp(
+      memory.electron,
+      paths,
+      "linux",
+      undefined,
+      memory.mcp,
+      { CODEX_HOME: home, PROMPTLINE_TASK_MS: "42000" },
+      agents,
+    );
+    await memory.becomeReady();
+    await memory.handlers.get("chat")?.(...([event, "Hi"] as never[]));
+    // The time that the pictures of the README fix, in place of the one measured.
+    assert.equal(costs().at(-1)?.ms, 42_000);
+    assert.deepEqual(
+      Object.keys(
+        (await (
+          memory.handlers.get("agent-limits") as () => Promise<object>
+        )()) as object,
+      ).sort(),
+      ["claude", "codex"],
+    );
   });
 
   it("says that ChatGPT needs Codex where it isn't installed", async () => {
