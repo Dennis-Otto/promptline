@@ -1,0 +1,122 @@
+name: Performance
+
+# The guard of the speed of Promptline with a large project, test/bench/guard.mjs: it
+# opens the project of size M of the benchmark in the build of the pull request, as a
+# user opens one, measures what the user waits for most, and fails where an operation
+# takes longer than its budget, as docs/performance.md describes. A workflow of this
+# project alone: the guard takes longer than the step App of the check has left of its
+# 15 minutes, and scripts/check.sh belongs to the blueprint. It sets up the app as the
+# job check (node) of ci.yml does. The numbers against their budgets go into the
+# summary of the job and, as the artifact pr-report-performance, into the comment of
+# the PR coach, under [report.performance] of .github/checks.project.toml.
+#
+# It runs on every pull request, whatever it changes, and by hand.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run for the same pull request cancels the run still going, which would only
+# tell what the newer one tells. A run by hand is in a group of its own.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# The GitHub CLI of the jobs sends no telemetry to GitHub.
+env:
+  GH_TELEMETRY: "false"
+
+jobs:
+  guard:
+    name: performance (M)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Record the network traffic of the job
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install the locked packages
+        run: npm ci --ignore-scripts
+      # Electron needs a screen, the virtual one of xvfb, and its sandbox, which the
+      # AppArmor of Ubuntu 24.04 keeps from the namespaces of an unprivileged user
+      # unless it lets them.
+      - name: Give Electron a screen and its sandbox
+        timeout-minutes: 5
+        run: |
+          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
+          command -v xvfb-run >/dev/null || sudo apt-get install --yes --no-install-recommends xvfb
+      - name: Build the app
+        run: npm run build
+      # The guard downloads the Electron of the lock by its checksum, as the checks do,
+      # and writes its report even when a number goes over its budget.
+      - name: Measure the speed with a project of size M
+        timeout-minutes: 10
+        run: |
+          xvfb-run --auto-servernum node test/bench/guard.mjs \
+            --out "$RUNNER_TEMP/guard" --report "$RUNNER_TEMP/pr-report/report.md"
+      - name: Show the numbers against their budgets
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/pr-report/report.md"
+          if [[ -f "$report" ]]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The guard ended before it had measured every number, so there is no report; its log says why." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # The part of the comment of the PR coach. GitHub's artifact service fails now and
+      # then, so a second try half a minute later keeps it, as ci.yml keeps the coverage
+      # report (decision 1096); only the PR coach reads it, so a second failure only warns.
+      - name: Keep the report for the PR coach
+        id: report
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-report-performance
+          path: ${{ runner.temp }}/pr-report/report.md
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+      - name: Give GitHub's artifact service half a minute
+        if: always() && steps.report.outcome == 'failure'
+        timeout-minutes: 1
+        run: sleep 30
+      - name: Keep the report for the PR coach once more
+        id: report-again
+        if: always() && steps.report.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-report-performance
+          path: ${{ runner.temp }}/pr-report/report.md
+          if-no-files-found: ignore
+          retention-days: 14
+          overwrite: true
+      - name: Say what GitHub's artifact service didn't keep
+        if: always() && steps.report-again.outcome == 'failure'
+        run: >-
+          echo "::warning title=GitHub's artifact service failed::GitHub's artifact service failed twice to keep the report of the guard, so the report of the PR coach shows no numbers of the speed this time. That changes no check: the summary of this job has them."
+      # The PR coach: what failed, why it matters and how to fix it, in the summary
+      # of the check and as its annotation, from .github/checks.project.toml.
+      - name: Explain the failure
+        if: failure()
+        env:
+          CHECK: "performance (M)"
+        run: |
+          script=.github/blueprint.py
+          [[ -f "$script" ]] || script=blueprint.py
+          [[ -f "$script" ]] || { echo "No blueprint.py: the checkout failed, so the PR coach has nothing to explain."; exit 0; }
+          python3 "$script" coach explain "$CHECK"

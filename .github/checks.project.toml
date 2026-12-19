@@ -61,3 +61,37 @@
 # title = "The size of the card"
 # about = """The size of `dist/card.js` against that of main."""
 # replaces = "<!-- card-size -->"
+
+# The guard of the speed with a large project, the workflow Performance
+# (.github/workflows/performance.yml), and its part of the comment of the PR coach.
+[check."performance (M)"]
+title = "The speed with a large project"
+problem = """An operation that the user waits for most took longer than its budget
+with the project of size M of the benchmark, 20 pictures at 500 pixels per inch, 2000
+paths, 4 plates and a chat of 500 entries: opening it, an edit, ten changes of the
+agent, its look at the drawing, the chat shown again, a key typed in the chat, or the
+CPU while nothing happens. The summary of the job names each number with its budget.
+A slower runner gets more time, as the guard times a fixed piece of work first, but a
+runner of GitHub that another job slows down can still go over a budget: when the
+numbers are only a little over and the pull request changes nothing that runs in the
+app, run the job once more."""
+why = """The speed in large projects matters most for Promptline: no change may slow
+the user down. A change that makes an operation about three times slower fails here,
+before it reaches a release."""
+fix = """Run the guard on your machine against `main` and your branch, find the
+operation that got slower in a profile of the benchmark, fix its cause, and push. A
+fix that makes an operation faster brings its budget down to about three times the
+new time, in `test/bench/guard.mjs` and in the table of `docs/performance.md`:"""
+commands = [
+  "npm run build",
+  "npm run bench:guard",
+  "npm run bench -- --size M --ops edit --profile edit --out <folder>",
+]
+docs = "docs/performance.md#the-guard"
+autofix = """No command can make the app faster: a person finds the operation that got
+slower and fixes its cause."""
+
+[report.performance]
+title = "The speed with a large project"
+about = """The guard of `.github/workflows/performance.yml` with the project of size M:
+each number against its budget on the runner, as `docs/performance.md` describes."""
