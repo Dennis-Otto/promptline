@@ -32,6 +32,7 @@ import {
 import type { PassInks } from "../shared/document/xs.ts";
 import { decodePng, type Pixels } from "../shared/png.ts";
 import type { PassSource, Work } from "./work/jobs.ts";
+import { SIDE_THREADS } from "./work/thread.ts";
 
 /** A picture as Electron's codec, nativeImage, holds it, as far as the passes use it. */
 export interface PassImage {
@@ -115,21 +116,50 @@ export async function passPrints(
   const prints = platePasses(document).filter(
     (print) => only === undefined || print.at === only,
   );
+  // Every print made side by side, its pictures each in a thread of its own.
+  const made = await Promise.all(
+    prints.map((print) => madePrint(document, print, work, decode)),
+  );
   const out: PassPrint[] = [];
-  for (const print of prints) {
-    const made = await madePrint(document, print, work, decode);
-    if ("unreadable" in made) {
-      return made;
+  for (const [at, print] of prints.entries()) {
+    const pictures = made[at] as Awaited<ReturnType<typeof madePrint>>;
+    if ("unreadable" in pictures) {
+      return pictures;
     }
     const first = print.pictures[0]?.pass;
     out.push({
       at: print.at,
       ...(first ? { pass: first } : {}),
-      document: passDocument(document, print, made.pictures),
-      inks: made.inks,
+      document: passDocument(document, print, pictures.pictures),
+      inks: pictures.inks,
     });
   }
   return out;
+}
+
+/**
+ * How many pictures of print passes are read and in the threads of the work at once:
+ * one for each thread side by side and one more, so that the threads always have the
+ * next, while a plate of many pictures doesn't hold all of them in memory at once.
+ */
+export const PASS_PICTURES_AT_ONCE = SIDE_THREADS + 1;
+
+/** How many pictures of print passes are being made, and those that wait for their turn. */
+let making = 0;
+const turns: (() => void)[] = [];
+
+/** What `make` makes, once fewer than PASS_PICTURES_AT_ONCE pictures are being made. */
+async function inTurn<T>(make: () => Promise<T>): Promise<T> {
+  if (making >= PASS_PICTURES_AT_ONCE) {
+    await new Promise<void>((go) => turns.push(go));
+  }
+  making += 1;
+  try {
+    return await make();
+  } finally {
+    making -= 1;
+    turns.shift()?.();
+  }
 }
 
 /** The pictures of a print made as they print, and its inks. */
@@ -145,38 +175,58 @@ async function madePrint(
   const pictures = new Map<Id, string>();
   const passes = new Map<Id, PrintPass>();
   const depths = new Map<Id, { src: string; inverted: boolean }>();
-  for (const { id, pass } of print.pictures) {
+  // A picture read here, a PNG unread, which the thread reads, and made there in turn.
+  const madeOf = (
+    src: string,
+    job: (pixels: PassSource) => Promise<Uint8Array | null>,
+  ) =>
+    inTurn(async () => {
+      const pixels = (decode.source ?? decode)(src);
+      return pixels && job(pixels);
+    });
+  // Each picture and its depth map side by side, then taken in their order.
+  const all = print.pictures.map(({ id, pass }) => {
     const picture = document.objects[id] as Picture;
     const mirror = picture.passes?.mirror === true;
-    // A PNG goes to the thread unread, which reads it there.
-    const pixels = (decode.source ?? decode)(picture.src);
-    const bytes =
-      pixels &&
-      (await work.run("passPicture", {
-        pixels,
-        size: placedSize(picture),
-        mask: pass.mask,
-        ink: pass.ink,
-        mirror,
-      }));
+    const depth = pass.ink === "relief" ? depthMapOf(document, picture) : null;
+    return {
+      id,
+      pass,
+      picture,
+      depth,
+      made: Promise.all([
+        madeOf(picture.src, (pixels) =>
+          work.run("passPicture", {
+            pixels,
+            size: placedSize(picture),
+            mask: pass.mask,
+            ink: pass.ink,
+            mirror,
+          }),
+        ),
+        // The depth map as its picture prints, mirrored with it.
+        depth &&
+          madeOf(depth.src, (pixels) =>
+            work.run("passPicture", {
+              pixels,
+              size: placedSize(depth),
+              mask: { start: "all" },
+              ink: "color",
+              mirror,
+            }),
+          ),
+      ]),
+    };
+  });
+  const made = await Promise.all(all.map((each) => each.made));
+  for (const [at, { id, pass, picture, depth }] of all.entries()) {
+    const [bytes, mirrored] = made[at] as Awaited<(typeof all)[number]["made"]>;
     if (!bytes) {
       return { unreadable: picture.name };
     }
     pictures.set(id, pngUrl(bytes));
     passes.set(id, pass);
-    const depth = pass.ink === "relief" ? depthMapOf(document, picture) : null;
     if (depth) {
-      // The depth map as its picture prints, mirrored with it.
-      const depthPixels = (decode.source ?? decode)(depth.src);
-      const mirrored =
-        depthPixels &&
-        (await work.run("passPicture", {
-          pixels: depthPixels,
-          size: placedSize(depth),
-          mask: { start: "all" },
-          ink: "color",
-          mirror,
-        }));
       if (!mirrored) {
         return { unreadable: depth.name };
       }

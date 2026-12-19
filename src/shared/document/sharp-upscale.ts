@@ -267,16 +267,59 @@ export type RunTile = (
 ) => Promise<Float32Array | null>;
 
 /**
- * A picture made `factor` times larger by the model, tile by tile, as `progress` hears
- * how many of how many are done; the alpha made larger by Lanczos, and the whole made
- * smaller again by Lanczos where the factor is less than the model's. Null where the
- * model failed on a tile.
+ * The tiles of a picture made four times larger by the model, placed into `out`, up to
+ * `lanes` of them at once, as `progress` hears how many of how many are done. Each
+ * tile keeps only its own part, so the order in which they come changes nothing. False
+ * where the model failed on a tile, after which no tile starts and none is placed.
+ */
+export async function placeModelTiles(
+  out: Pixels,
+  pixels: Pixels,
+  run: RunTile,
+  progress: (done: number, total: number) => void,
+  lanes: number,
+): Promise<boolean> {
+  const tiles = tilesOf(pixels.width, pixels.height);
+  progress(0, tiles.length);
+  let next = 0;
+  let done = 0;
+  let failed = false;
+  const lane = async () => {
+    while (!failed && next < tiles.length) {
+      const tile = tiles[next] as Tile;
+      next += 1;
+      const values = await run(
+        tileTensor(pixels, tile),
+        tile.width,
+        tile.height,
+      );
+      if (!values || failed) {
+        failed = true;
+        return;
+      }
+      placeTile(out, values, tile, MODEL_SCALE);
+      done += 1;
+      progress(done, tiles.length);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(lanes, tiles.length)) }, lane),
+  );
+  return !failed;
+}
+
+/**
+ * A picture made `factor` times larger by the model, tile by tile, up to `lanes` tiles
+ * at once, as `progress` hears how many of how many are done; the alpha made larger by
+ * Lanczos, and the whole made smaller again by Lanczos where the factor is less than
+ * the model's. Null where the model failed on a tile.
  */
 export async function modelUpscale(
   pixels: Pixels,
   factor: number,
   run: RunTile,
   progress: (done: number, total: number) => void = () => {},
+  lanes = 1,
 ): Promise<Pixels | null> {
   const scale = MODEL_SCALE;
   const out: Pixels = {
@@ -284,15 +327,8 @@ export async function modelUpscale(
     height: pixels.height * scale,
     rgba: new Uint8Array(pixels.width * scale * pixels.height * scale * 4),
   };
-  const tiles = tilesOf(pixels.width, pixels.height);
-  progress(0, tiles.length);
-  for (const [at, tile] of tiles.entries()) {
-    const values = await run(tileTensor(pixels, tile), tile.width, tile.height);
-    if (!values) {
-      return null;
-    }
-    placeTile(out, values, tile, scale);
-    progress(at + 1, tiles.length);
+  if (!(await placeModelTiles(out, pixels, run, progress, lanes))) {
+    return null;
   }
   const alpha = lanczosResized(pixels, out.width, out.height);
   for (let at = 3; at < out.rgba.length; at += 4) {

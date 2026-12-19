@@ -5,10 +5,12 @@ import {
   buildParts,
   type ChosenPart,
   type DecalPlan,
+  faceStep,
   MARK_PIXELS,
   type PartBuild,
   partDecals,
   partSteps,
+  pictureSteps,
   WOOD,
 } from "../src/shared/solid/build.ts";
 import { solidParts } from "../src/shared/solid/parts.ts";
@@ -318,6 +320,54 @@ describe("the commands that build a part in SolidCraft", () => {
       },
       { command: "component.activate", params: { component: "root" } },
     ]);
+  });
+
+  it("lay the pictures on the faces of the part's body by their index, once it is built", () => {
+    const right = chosen("Right");
+    const [ring, photo] = partDecals(BOX, right, T) as DecalPlan[];
+    const build: PartBuild = {
+      ...right,
+      outline: "part-6.svg",
+      decals: [
+        { ...(ring as DecalPlan), file: "part-6-1.svg" },
+        { ...(photo as DecalPlan), file: "part-6-2.png" },
+      ],
+    };
+    // The one flat face of its body that looks the way of its laser side.
+    assert.deepEqual(wire(faceStep(build, "front")), {
+      command: "model.select",
+      params: {
+        kind: "face",
+        body: "Right",
+        type: "plane",
+        normal: [1, 0, 0],
+        mode: "one",
+      },
+    });
+    const steps = wire(pictureSteps(build, new Map([["front", 0]])));
+    assert.deepEqual(steps[0], {
+      command: "component.activate",
+      params: { component: "Right" },
+    });
+    assert.deepEqual(
+      steps.flatMap((step) =>
+        step.command === "canvas.decal" ? [step.params.face] : [],
+      ),
+      [
+        { face: [100, 30, 20], body: "Right", index: 0 },
+        { face: [100, 30, 20], body: "Right", index: 0 },
+      ],
+    );
+    // The mirrored picture flipped, then the root again.
+    assert.deepEqual(
+      steps.slice(-2).map((step) => step.command),
+      ["canvas.edit", "component.activate"],
+    );
+    // A side that SolidCraft gave no face for takes the face at the point.
+    assert.deepEqual(
+      wire(pictureSteps(build, new Map([["back", 3]])))[1]?.params.face,
+      [100, 30, 20],
+    );
   });
 
   it("end with the root again for a part without pictures", () => {

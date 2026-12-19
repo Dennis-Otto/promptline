@@ -45,13 +45,13 @@ export function srcPixels(
     return null;
   }
   // The header of a PNG lies in its first bytes, that of a JPEG mostly in its first
-  // tens of kilobytes; the whole picture where it lies further.
-  const head = src.slice(comma + 1, comma + 1 + 96_000);
-  const read = (data: string) => size(base64Bytes(data));
-  return (
-    read(head.slice(0, head.length - (head.length % 4))) ??
-    read(src.slice(comma + 1))
-  );
+  // kilobyte, else in its first tens of kilobytes behind a profile or a thumbnail; the
+  // whole picture where it lies further. Each head is a whole number of base64 groups.
+  const read = (length: number) => {
+    const head = src.slice(comma + 1, comma + 1 + length);
+    return size(base64Bytes(head.slice(0, head.length - (head.length % 4))));
+  };
+  return read(1_024) ?? read(96_000) ?? read(src.length);
 }
 
 /**

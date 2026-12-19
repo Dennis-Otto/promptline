@@ -528,6 +528,7 @@ import {
   sharedSheet,
   sheetMarksAfter,
 } from "../../shared/document/shared-sheet.ts";
+import { srcPixels } from "../../shared/document/sharpness.ts";
 import {
   axisOf,
   backOf,
@@ -665,6 +666,7 @@ import {
   MAX_SIDES,
   SHAPE_KINDS,
 } from "../../shared/papercraft/shapes.ts";
+import { canvasPictureKey } from "../../shared/phone.ts";
 import { PICTURE_STYLES, shapeFor } from "../../shared/picture-styles.ts";
 import { decodePng } from "../../shared/png.ts";
 import { boxRegion, regionBox, regionOf } from "../../shared/region-edit.ts";
@@ -841,6 +843,7 @@ import {
   buildSummary,
   buildThickness,
   type JointAt,
+  type SolidcraftWork,
   type ViewAsk,
   viewPoses,
 } from "../solidcraft/build.ts";
@@ -857,6 +860,12 @@ import type {
   MosaicResult,
 } from "../x1/laser.ts";
 import type { LiveRequest } from "../x1/live-ipc.ts";
+import {
+  jobKey,
+  notBusy,
+  solidcraftJob,
+  waitForSolidcraft,
+} from "./solid-jobs.ts";
 
 /** The solver of constraints, loaded once at the first constraint that the chat sets. */
 const solverOf = sharedSolver;
@@ -996,6 +1005,12 @@ export interface Workspace {
         }>;
         /** The design as SolidCraft has it now, against the plates. */
         readBack(document: Document): Promise<ReadBack>;
+        /** What SolidCraft does now, what the user started in the window too; null while it does nothing. */
+        busy?(): SolidcraftWork | null;
+        /** Done once SolidCraft has done all that it was asked so far. */
+        idle?(): Promise<void>;
+        /** How long a call waits for its job of SolidCraft, in ms; 5 minutes without it. */
+        readonly budget?: number | undefined;
       }
     | undefined;
   /** The user's own machines, which an artboard may name; none without it. */
@@ -1459,8 +1474,16 @@ function scanLook(workspace: Workspace): BlankLook | undefined {
  * and y of its top left corner on the canvas in mm, the ids of its objects and how
  * long the laser runs it, in seconds.
  */
-function plateEntry(document: Document, plate: PlateSummary) {
+/**
+ * How many ids of its objects a plate lists among the others: the thousands of L made
+ * list_plates 119 KB, more than an agent takes; list_plates with the plate lists all.
+ */
+export const LISTED_PLATE_OBJECTS = 200;
+
+function plateEntry(document: Document, plate: PlateSummary, all = false) {
   const artboard = plateArtboard(document, plate.at);
+  const objects = plateObjects(document, plate.at);
+  const cut = !all && objects.length > LISTED_PLATE_OBJECTS;
   const back = backOf(document, plate.at) ?? backAt(document, plate.at);
   const blank = back ? blankOf(document, back) : null;
   return {
@@ -1480,7 +1503,13 @@ function plateEntry(document: Document, plate: PlateSummary) {
           ...(blank ? { blank } : {}),
         }
       : {}),
-    objects: plateObjects(document, plate.at),
+    objects: cut ? objects.slice(0, LISTED_PLATE_OBJECTS) : objects,
+    ...(cut
+      ? {
+          objectCount: objects.length,
+          more: `the first ${LISTED_PLATE_OBJECTS} of ${objects.length} objects: list_plates with plate ${plate.at + 1} lists all`,
+        }
+      : {}),
     seconds: Math.round(plate.seconds),
   };
 }
@@ -1920,6 +1949,12 @@ function settledPictures(workspace: Workspace): Promise<boolean> | null {
 }
 
 /** The SVG of the drawing or of the objects named, or the user's save of it. */
+/**
+ * The longest SVG that export_svg gives as text, about 20,000 tokens of path data: an
+ * agent takes no more from a tool, and the SVG of L is 3.9 MB without its pictures.
+ */
+export const SVG_ANSWER_CHARS = 50_000;
+
 function exportSvg(
   workspace: Workspace,
   {
@@ -1946,7 +1981,44 @@ function exportSvg(
     // The SVG at once where it only reads, a promise where the user saves it.
     return workspace.saveSvg(ids).then((saved) => ({ saved }));
   }
-  return documentSvg(withoutHelpers(ids ? withOnly(document, ids) : document));
+  // Each picture by a key in place of its data, which no agent can take: 39 MB of base64
+  // at L. File > Export, save and export_file write the pictures whole.
+  const pictures = new Map<string, { ids: string[]; src: string }>();
+  const { svg, skipped } = documentSvg(
+    withoutHelpers(ids ? withOnly(document, ids) : document),
+    (picture) => {
+      const key = `picture:${canvasPictureKey(picture.src)}`;
+      const named = pictures.get(key) ?? { ids: [], src: picture.src };
+      named.ids.push(picture.id);
+      pictures.set(key, named);
+      return key;
+    },
+  );
+  const long = svg.length > SVG_ANSWER_CHARS;
+  return {
+    // Longer than an agent takes: how long, and the ways to what it asked for.
+    ...(long
+      ? {
+          chars: svg.length,
+          tooLong: `The SVG has ${svg.length} characters, more than you can read at once: export_svg with ids of fewer objects gives theirs, get_document reads the drawing, and export_file with svg makes the file for the user.`,
+        }
+      : { svg }),
+    skipped,
+    ...(pictures.size > 0
+      ? {
+          pictures: [...pictures].map(([key, { ids: shown, src }]) => {
+            const pixels = srcPixels(src, pictureSize);
+            return {
+              key,
+              ids: shown,
+              type: src.slice(src.indexOf("/") + 1, src.indexOf(";")),
+              ...(pixels ? { pixels: [pixels.width, pixels.height] } : {}),
+              kb: Math.round((src.length - src.indexOf(",") - 1) / 1365.33),
+            };
+          }),
+        }
+      : {}),
+  };
 }
 
 /** The bytes of a picture's data URL. */
@@ -2204,6 +2276,33 @@ const lastChecks = new WeakMap<
 /** The problems of a check as texts in English, which the agent reads. */
 function englishProblems(problems: readonly BuildProblem[]): string[] {
   return problems.map((problem) => problemText(problem, textOf("en")));
+}
+
+/**
+ * What build_in_solidcraft answers once SolidCraft built the design: how many parts, the
+ * file, the refused parts and the problems of the check, with the picture of the model.
+ */
+async function builtAnswer(
+  solid: NonNullable<Workspace["solidcraft"]>,
+  document: Document,
+): Promise<unknown> {
+  const built = await solid.build(document);
+  lastChecks.set(solid, { document, problems: built.problems });
+  const text = JSON.stringify({
+    parts: built.parts,
+    rebuilt: built.rebuilt,
+    kept: built.kept,
+    incremental: built.incremental,
+    summary: buildSummary(built, textOf("en")),
+    thickness: built.thickness,
+    assembled: built.assembled,
+    file: built.file,
+    refused: built.refused,
+    problems: englishProblems(built.problems),
+  });
+  return built.picture
+    ? { image: built.picture, type: "image/jpeg", text }
+    : JSON.parse(text);
 }
 
 /** The problems of a check that mean the model lacks what the user makes, as texts. */
@@ -2673,6 +2772,12 @@ export function isToolImage(result: unknown): result is ToolImage {
 
 /** The most holes of a part whose boxes list_parts gives. */
 const LISTED_HOLES = 24;
+
+/**
+ * How many parts list_parts lists at a time: a drawing of thousands of parts, 1.3 MB of
+ * them at L, was more than an agent takes from a tool; offset lists the next ones.
+ */
+export const LISTED_PARTS = 150;
 
 /** Where a joint stands in a view of show_3d. */
 const jointAt = z.object({
@@ -4583,7 +4688,7 @@ export const TOOLS: readonly Tool[] = [
     name: "export_svg",
     title: "Read or save the SVG for xTool Studio",
     description:
-      "The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.",
+      'The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. An SVG of more than 50,000 characters comes as its length and tooLong instead, which says how to read less of it. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.',
     input: {
       ids: z
         .array(z.string())
@@ -7604,16 +7709,31 @@ export const TOOLS: readonly Tool[] = [
     name: "list_plates",
     title: "List the plates",
     description:
-      "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects and how long the laser runs it, in seconds.",
-    input: {},
+      "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects (the first 200 of a plate of more, with objectCount; with plate, that plate alone with all) and how long the laser runs it, in seconds.",
+    input: {
+      plate: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe(
+          "Only this plate, counted from 1, with the ids of all its objects",
+        ),
+    },
     readOnly: true,
-    run: (workspace) => {
+    run: (workspace, { plate }) => {
       const document = workspace.history.document;
+      const plates = plateSummaries(document);
+      if (plate !== undefined && plate > plates.length) {
+        throw new DocumentError(
+          `The drawing has ${plates.length} plate(s), so there is no plate ${plate}.`,
+        );
+      }
       return {
         shown: shownPlate(workspace) + 1,
-        plates: plateSummaries(document).map((plate) =>
-          plateEntry(document, plate),
-        ),
+        plates: plates
+          .filter((each) => plate === undefined || each.at === plate - 1)
+          .map((each) => plateEntry(document, each, plate !== undefined)),
       };
     },
   }),
@@ -8734,7 +8854,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "list_parts",
     title: "List the parts to build in 3D",
-    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon.`,
+    description: `Lists the parts that the laser cuts out of the design, as build_in_solidcraft builds them in 3D: each closed outline that a shown layer cuts, plate by plate, with the closed outlines right inside it as its holes, whether they are parts of one path or objects of their own. Each part with its id, its name, its plate counted from 1 with the plate's name where it has one (a name such as 'Lid inside' or 'Deckel außen (gewendet)' says which face of a part a plate holds, and that a plate holds the back of a part turned over), its box on that plate in mm (x and y of its top left corner from the plate's, its width and height), its area in mm², how many holes it has with the box of each on the plate (the first ${LISTED_HOLES}) and, once placed, its middle in the world, half through the material, where the axis of a hinge goes, and where place_parts put it, if it did: its corner, which way its laser side faces, its turn and its box in the world; or why it left it out. Also the thickness of the material that a build takes: as place_parts gave it, else the material of the drawing; null without either. An id stays while the design changes elsewhere. Look at a part with render_preview and zoom on the id of its object, the part of the id before a colon. Lists ${LISTED_PARTS} parts at a time: where there are more, total and more say so, and offset lists the next.`,
     input: {
       plate: z
         .number()
@@ -8742,18 +8862,37 @@ export const TOOLS: readonly Tool[] = [
         .min(1)
         .optional()
         .describe("Only the parts of this plate, counted from 1"),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          `How many parts to pass over, for those after the first ${LISTED_PARTS}`,
+        ),
     },
     readOnly: true,
-    run: (workspace, { plate }) => {
+    run: (workspace, { plate, offset = 0 }) => {
       const document = workspace.history.document;
       const thickness = buildThickness(document, libraryOf(workspace));
       const placed = document.assembly?.parts ?? {};
       const left = document.assembly?.left ?? {};
       const round = (value: number) => Math.round(value * 100) / 100;
+      const ofPlate = (part: SolidPart) =>
+        plate === undefined || part.plate === plate - 1;
+      const count = solidParts(document).filter(ofPlate).length;
+      const after = count - offset - LISTED_PARTS;
       return {
         thickness,
+        ...(count > LISTED_PARTS || offset > 0 ? { total: count, offset } : {}),
+        ...(after > 0
+          ? {
+              more: `${after} more part(s): list_parts with offset ${offset + LISTED_PARTS}, or with a plate`,
+            }
+          : {}),
         parts: solidParts(document)
-          .filter((part) => plate === undefined || part.plate === plate - 1)
+          .filter(ofPlate)
+          .slice(offset, offset + LISTED_PARTS)
           .map((part) => {
             const placement = placed[part.id];
             const plateName = document.plateNames?.[part.plate];
@@ -9056,7 +9195,7 @@ export const TOOLS: readonly Tool[] = [
     name: "build_in_solidcraft",
     title: "Build the design in SolidCraft",
     description:
-      "Builds the design in 3D in SolidCraft, the open CAD app, in its window as the user watches, part by part: each part that place_parts placed, where it lies, or while none is placed every part flat as on its plates. Each part is as thick as the material, its outline exactly as the laser cuts it, coloured as wood, with what is engraved, scored or printed on its faces as pictures, exactly as the plates show them, turned with the part: on its laser side, and on its back where place_parts gave one. Each build is a design in a tab of its own, which replaces the tab of the last build where the user didn't change it, saved beside the project as a file .sc, or in a folder of Promptline's own while the project has no file. A build again of the same design, while SolidCraft still has the tab of the last build open as that build left it and the material is as thick, builds again only the parts that changed since (their outline, where they lie or what is on their faces), the parts that went taken away and the others kept as built, then makes the joints and the check of the whole again; wherever it isn't sure of the tab, it builds all of it anew in a new tab. Hidden layers stay out of the model as out of the laser's job: never hide layers for the model or its views, which show the engravings and pictures as the laser makes them. Then Promptline checks the model against the plates by what SolidCraft made: each part that the laser cuts in the model, unless its plate or its name says a test, a sample, a spare or a jig, or place_parts left it out; no hidden layer with objects on the plates; each part there, as large and where it was placed, not mirrored; each picture there, on its face, where it lies on the plate, not turned or stretched; no engraving that lies on no part, as the back of a part that place_parts didn't give, where the check names the part whose back the plate's name says and where that back lies; no engraved side facing in where its plate is named outside, or out where named inside, nor the other way than those of the other parts; texts and pictures on the walls upright, not on their heads or sides; fingers in their slots, no part below the floor or touching none; no two parts running into each other; each joint of set_joints made, and moving as far as it should before its part runs into another. Mend each problem with place_parts and build again until there are none, before you show the model to the user; say any that you can't mend. Starts SolidCraft where it doesn't run; where it isn't installed, say so to the user. Returns how many parts it built, how many of them anew (rebuilt) and how many it kept as the last build made them (kept), whether it changed the last build in place (incremental), that in words (summary), the file, the parts that SolidCraft refused with its words, the problems of the check, and a picture of SolidCraft's window.",
+      "Builds the design in 3D in SolidCraft, the open CAD app, in its window as the user watches, part by part: each part that place_parts placed, where it lies, or while none is placed every part flat as on its plates. Each part is as thick as the material, its outline as the laser cuts it (a run of many short lines as fewer, within 0.01 mm), coloured as wood, with what is engraved, scored or printed on its faces as pictures, exactly as the plates show them, turned with the part: on its laser side, and on its back where place_parts gave one. Each build is a design in a tab of its own, which replaces the tab of the last build where the user didn't change it, saved beside the project as a file .sc, or in a folder of Promptline's own while the project has no file. A build again of the same design, while SolidCraft still has the tab of the last build open as that build left it and the material is as thick, builds again only the parts that changed since (their outline, where they lie or what is on their faces), the parts that went taken away and the others kept as built, then makes the joints and the check of the whole again; wherever it isn't sure of the tab, it builds all of it anew in a new tab. Hidden layers stay out of the model as out of the laser's job: never hide layers for the model or its views, which show the engravings and pictures as the laser makes them. Then Promptline checks the model against the plates by what SolidCraft made: each part that the laser cuts in the model, unless its plate or its name says a test, a sample, a spare or a jig, or place_parts left it out; no hidden layer with objects on the plates; each part there, as large and where it was placed, not mirrored; each picture there, on its face, where it lies on the plate, not turned or stretched; no engraving that lies on no part, as the back of a part that place_parts didn't give, where the check names the part whose back the plate's name says and where that back lies; no engraved side facing in where its plate is named outside, or out where named inside, nor the other way than those of the other parts; texts and pictures on the walls upright, not on their heads or sides; fingers in their slots, no part below the floor or touching none; no two parts running into each other; each joint of set_joints made, and moving as far as it should before its part runs into another. Mend each problem with place_parts and build again until there are none, before you show the model to the user; say any that you can't mend. Starts SolidCraft where it doesn't run; where it isn't installed, say so to the user. A build that takes longer than five minutes, as one of a hundred parts and more can, answers running with how far it came, such as how many parts SolidCraft built, while SolidCraft goes on with it: tell the user how far it is, and wait_for_solidcraft waits for its answer. While SolidCraft is busy with something else, the call fails at once and says what runs. Returns how many parts it built, how many of them anew (rebuilt) and how many it kept as the last build made them (kept), whether it changed the last build in place (incremental), that in words (summary), the file, the parts that SolidCraft refused with its words, the problems of the check, and a picture of SolidCraft's window.",
     input: {},
     readOnly: true,
     run: async (workspace) => {
@@ -9067,26 +9206,10 @@ export const TOOLS: readonly Tool[] = [
       }
       noLayersHiddenForViews(workspace);
       const document = workspace.history.document;
-      const built = await workspace.solidcraft.build(document);
-      lastChecks.set(workspace.solidcraft, {
-        document,
-        problems: built.problems,
-      });
-      const text = JSON.stringify({
-        parts: built.parts,
-        rebuilt: built.rebuilt,
-        kept: built.kept,
-        incremental: built.incremental,
-        summary: buildSummary(built, textOf("en")),
-        thickness: built.thickness,
-        assembled: built.assembled,
-        file: built.file,
-        refused: built.refused,
-        problems: englishProblems(built.problems),
-      });
-      return built.picture
-        ? { image: built.picture, type: "image/jpeg", text }
-        : JSON.parse(text);
+      const solid = workspace.solidcraft;
+      return solidcraftJob(solid, "build_in_solidcraft", jobKey(document), () =>
+        builtAnswer(solid, document),
+      );
     },
   }),
   tool({
@@ -9196,7 +9319,7 @@ export const TOOLS: readonly Tool[] = [
     name: "assemble_parts",
     title: "Assemble the parts in 3D",
     description:
-      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, and the model as offer_3d_view returns it.",
+      "Puts the parts of list_parts together in 3D by themselves, from their joints, in one call instead of placing each with place_parts: a box of add_finger_box by its numbers, its lid on top; a hinge, latch or number lock of add_mechanism on its box with its joints, so that the lid opens, the bolt slides and the discs turn (on says which box a kit goes on, or none); and the other parts by their slots: a tab into a mortise of its length, two open slots crossed into each other, and a part through a mortise as long as it is wide, as the wing of a plane through its fuselage, each tried both ways round and kept where the fit says it fits. Each box, kit on its own and set of joined parts lies beside the others on the floor. A part that nothing joins lies flat beside them and is named, as are parts whose fit shows them wrong: place those with place_parts, and say which to the user. The parts of a test and those that place_parts left out stay out. It replaces the places and joints of the parts before, as one step that undo takes back; the user's 3D view shows the parts move into place live, and in the window and on the phone it offers the 3D view as offer_3d_view does. With solidcraft, it also builds the design in SolidCraft as build_in_solidcraft does, for a user who works there; a build that takes longer than five minutes gives solidcraft as running, and wait_for_solidcraft waits for it. Returns what went how, the parts left flat, the parts that lie wrong, the joints, the parts that move without a joint, and the model as offer_3d_view returns it.",
     input: {
       on: z
         .array(
@@ -9303,21 +9426,29 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       noLayersHiddenForViews(workspace);
-      const built = await workspace.solidcraft.build(after);
-      lastChecks.set(workspace.solidcraft, {
-        document: after,
-        problems: built.problems,
-      });
+      const solid = workspace.solidcraft;
       return {
         ...answer,
-        solidcraft: {
-          parts: built.parts,
-          file: built.file,
-          refused: built.refused,
-          problems: built.problems.map((problem) =>
-            problemText(problem, textOf("en")),
-          ),
-        },
+        solidcraft: await solidcraftJob(
+          solid,
+          "assemble_parts",
+          jobKey(after),
+          async () => {
+            const built = await solid.build(after);
+            lastChecks.set(solid, {
+              document: after,
+              problems: built.problems,
+            });
+            return {
+              parts: built.parts,
+              file: built.file,
+              refused: built.refused,
+              problems: built.problems.map((problem) =>
+                problemText(problem, textOf("en")),
+              ),
+            };
+          },
+        ),
       };
     },
   }),
@@ -9325,7 +9456,7 @@ export const TOOLS: readonly Tool[] = [
     name: "read_from_solidcraft",
     title: "Read the changes back from SolidCraft",
     description:
-      "Reads the design back from SolidCraft as the user changed it there: each part that build_in_solidcraft built, from the face of its laser side, against its outline on its plate (same; changed, with how far it lies off and its area, holes and box before and after; gone, where SolidCraft has no body of its name; unread), and each body that the user made there, with its size and how thick it is. Use it when the user says they changed something in SolidCraft, such as a size, a hole or a new part. Without apply it changes nothing: tell the user what changed and ask before you take it over. With apply it takes the changes into the plates in one step of the history, which undo takes back: the outline and holes of each changed part in place of its old ones where they lie on its plate, its engravings as they are, its placement and joints following; each new part as thick as the material on a new plate. A part whose path holds other parts too stays as it is, and so does a new part of another thickness: say so. Returns the parts, the new ones, and with apply what it replaced, added and kept.",
+      "Reads the design back from SolidCraft as the user changed it there: each part that build_in_solidcraft built, from the face of its laser side, against its outline on its plate (same; changed, with how far it lies off and its area, holes and box before and after; gone, where SolidCraft has no body of its name; unread), and each body that the user made there, with its size and how thick it is. Use it when the user says they changed something in SolidCraft, such as a size, a hole or a new part. Where SolidCraft takes longer than five minutes, it answers running, and wait_for_solidcraft waits for its answer; while SolidCraft is busy with something else, it fails at once and says what runs. Without apply it changes nothing: tell the user what changed and ask before you take it over. With apply it takes the changes into the plates in one step of the history, which undo takes back: the outline and holes of each changed part in place of its old ones where they lie on its plate, its engravings as they are, its placement and joints following; each new part as thick as the material on a new plate. A part whose path holds other parts too stays as it is, and so does a new part of another thickness: say so. Returns the parts, the new ones, and with apply what it replaced, added and kept.",
     input: {
       apply: z
         .boolean()
@@ -9340,40 +9471,54 @@ export const TOOLS: readonly Tool[] = [
         );
       }
       const document = workspace.history.document;
-      const read = await workspace.solidcraft.readBack(document);
-      const parts = read.parts.map(({ loops: _loops, ...part }) => part);
-      const added = read.added.map(({ loops: _loops, ...part }) => part);
-      if (!taking) {
-        return { parts, added, thickness: read.thickness };
-      }
-      const taken = takeOver(
-        document,
-        read.parts,
-        read.added,
-        read.thickness,
-        "SolidCraft",
+      const solid = workspace.solidcraft;
+      return solidcraftJob(
+        solid,
+        "read_from_solidcraft",
+        jobKey(document, taking ?? false),
+        async () => {
+          const read = await solid.readBack(document);
+          const parts = read.parts.map(({ loops: _loops, ...part }) => part);
+          const added = read.added.map(({ loops: _loops, ...part }) => part);
+          if (!taking) {
+            return { parts, added, thickness: read.thickness };
+          }
+          // What the user changed in Promptline while SolidCraft read goes first.
+          if (workspace.history.document !== document) {
+            throw new DocumentError(
+              "The design changed while SolidCraft read it back: call read_from_solidcraft again.",
+            );
+          }
+          const taken = takeOver(
+            document,
+            read.parts,
+            read.added,
+            read.thickness,
+            "SolidCraft",
+          );
+          if (taken.operations.length > 0) {
+            step(
+              workspace,
+              "Take over the changes from SolidCraft",
+              taken.operations as Operation[],
+            );
+          }
+          return {
+            parts,
+            added,
+            replaced: taken.replaced,
+            made: taken.added,
+            kept: taken.kept,
+            ...(taken.plate === null ? {} : { plate: taken.plate + 1 }),
+          };
+        },
       );
-      if (taken.operations.length > 0) {
-        step(
-          workspace,
-          "Take over the changes from SolidCraft",
-          taken.operations as Operation[],
-        );
-      }
-      return {
-        parts,
-        added,
-        replaced: taken.replaced,
-        made: taken.added,
-        kept: taken.kept,
-        ...(taken.plate === null ? {} : { plate: taken.plate + 1 }),
-      };
     },
   }),
   tool({
     name: "show_3d",
     title: "Show the model in 3D in the chat",
-    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For the pictures of an assembly guide, the views of its steps are quicker: make_assembly_guide draws them all in its own call in Promptline itself, without a build. Where the user asks for pictures of SolidCraft, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one, with how many parts it built anew and how many it kept as the last build made them.`,
+    description: `Shows the user the model in 3D in the chat, in the window and on the phone: a picture, or an animation as a GIF, of SolidCraft's window, the model cut out of it, with each engraving on its face. Use it whenever the user asks how the design looks in 3D, such as "how does it look assembled" (no more), "how does it look with the lid opened as far as it goes" (pose Lid at max), "show me animated how the lock opens and then the lid" (moves: first Lock to max, then Lid to max), "turn it once round" (orbit), "slower" (the same again with more seconds), "show it exploded" (apart) or "show me how to put it together" (steps: the parts come one after another, as place_parts placed them). It shows the design as it is: where it changed since the last build, it builds it anew first, which takes a while, and gives the problems of that build's check; mend those before you show more. A view that takes longer than five minutes, as one whose build is of a hundred parts and more, answers running with how far it came: tell the user, and wait_for_solidcraft waits for it; while SolidCraft is busy with something else, it fails at once and says what runs. The engravings and pictures belong to the model, as the user makes it: never hide a layer for a view, and a view refuses while layers that you hid yourself stay hidden. Only where the user asks in so many words for views without them, give their words in bare, which leaves them out of the view alone; never on your own, such as for a clearer view. The joints are those of set_joints, by their names; min and max are as far as each goes. The title says what it shows, in the user's language, over the picture. For the pictures of an assembly guide, the views of its steps are quicker: make_assembly_guide draws them all in its own call in Promptline itself, without a build. Where the user asks for pictures of SolidCraft, show each step with parts (all placed up to that step: 2 for the first two placed, and so on) and focus (the parts that the step adds), without a look: the camera then aims at the new parts from where they show best, comes close to them with what lies round them, looks inside through the walls that hide them, such as at a lock inside the box, shown see-through, and outlines them in blue; give make_assembly_guide each still as the picture of its step. Place the parts with place_parts in the order that one assembles them, so that each step adds the next. It takes no view of a design whose last build lacks what the user makes, a part or the back of one, and a view whose build finds that says so in guide. Returns a picture of the first frame, how many frames the view has, its file, a JPEG of its first frame (still), which make_assembly_guide takes as a picture, and the build where it made one, with how many parts it built anew and how many it kept as the last build made them.`,
     input: {
       title: z
         .string()
@@ -9485,62 +9630,99 @@ export const TOOLS: readonly Tool[] = [
       const byName = (list: readonly { joint: string; at: JointAt }[]) =>
         Object.fromEntries(list.map((each) => [each.joint, each.at]));
       const viewed = workspace.history.document;
-      const shown = await workspace.solidcraft.view(
-        viewed,
-        {
-          look: look ?? (focus ? null : "front-right"),
-          pose: byName(pose ?? []),
-          moves: (moves ?? []).map(byName),
-          orbit: orbit ?? false,
-          apart: apart ?? false,
-          steps: steps ?? false,
-          seconds: seconds ?? null,
-          upTo: parts ?? null,
-          focus: focus ?? [],
-          pictures: bare === undefined,
-        },
+      const solid = workspace.solidcraft;
+      const asked = {
         title,
-      );
-      if (shown.built) {
-        lastChecks.set(workspace.solidcraft, {
-          document: viewed,
-          problems: shown.built.problems,
-        });
-      }
-      // The agent gives a picture of a view by its file or by its still.
-      const checked = lastChecks.get(workspace.solidcraft)?.problems ?? [];
-      viewChecks.set(shown.file, checked);
-      viewChecks.set(shown.still, checked);
-      const lacking = lackingTexts(checked);
-      return {
-        image: shown.view.still,
-        type: "image/jpeg",
-        files: [shown.still],
-        text: JSON.stringify({
-          shown: shown.view.kind,
-          frames: shown.view.frames,
-          file: shown.file,
-          still: shown.still,
-          ...(shown.built
-            ? {
-                built: {
-                  parts: shown.built.parts,
-                  rebuilt: shown.built.rebuilt,
-                  kept: shown.built.kept,
-                  refused: shown.built.refused,
-                  problems: shown.built.problems.map((problem) =>
-                    problemText(problem, textOf("en")),
-                  ),
-                },
-              }
-            : {}),
-          ...(lacking.length > 0
-            ? {
-                guide: `This view can't go into a guide, as the model lacks what the user makes: ${lacking.join(" ")} Mend it first: ${MEND_LACKING}`,
-              }
-            : {}),
-        }),
+        look,
+        pose,
+        moves,
+        orbit,
+        apart,
+        steps,
+        seconds,
+        parts,
+        focus,
+        bare,
       };
+      return solidcraftJob(
+        solid,
+        "show_3d",
+        jobKey(viewed, asked),
+        async () => {
+          const shown = await solid.view(
+            viewed,
+            {
+              look: look ?? (focus ? null : "front-right"),
+              pose: byName(pose ?? []),
+              moves: (moves ?? []).map(byName),
+              orbit: orbit ?? false,
+              apart: apart ?? false,
+              steps: steps ?? false,
+              seconds: seconds ?? null,
+              upTo: parts ?? null,
+              focus: focus ?? [],
+              pictures: bare === undefined,
+            },
+            title,
+          );
+          if (shown.built) {
+            lastChecks.set(solid, {
+              document: viewed,
+              problems: shown.built.problems,
+            });
+          }
+          // The agent gives a picture of a view by its file or by its still.
+          const checked = lastChecks.get(solid)?.problems ?? [];
+          viewChecks.set(shown.file, checked);
+          viewChecks.set(shown.still, checked);
+          const lacking = lackingTexts(checked);
+          return {
+            image: shown.view.still,
+            type: "image/jpeg",
+            files: [shown.still],
+            text: JSON.stringify({
+              shown: shown.view.kind,
+              frames: shown.view.frames,
+              file: shown.file,
+              still: shown.still,
+              ...(shown.built
+                ? {
+                    built: {
+                      parts: shown.built.parts,
+                      rebuilt: shown.built.rebuilt,
+                      kept: shown.built.kept,
+                      refused: shown.built.refused,
+                      problems: shown.built.problems.map((problem) =>
+                        problemText(problem, textOf("en")),
+                      ),
+                    },
+                  }
+                : {}),
+              ...(lacking.length > 0
+                ? {
+                    guide: `This view can't go into a guide, as the model lacks what the user makes: ${lacking.join(" ")} Mend it first: ${MEND_LACKING}`,
+                  }
+                : {}),
+            }),
+          };
+        },
+      );
+    },
+  }),
+  tool({
+    name: "wait_for_solidcraft",
+    title: "Wait for SolidCraft",
+    description:
+      "Waits for what SolidCraft does for the chat, for at most five minutes: a call of build_in_solidcraft, show_3d, read_from_solidcraft or assemble_parts with solidcraft that answered running, as SolidCraft went on with it. Returns the answer of that call once SolidCraft is done, as the call would have given it, or that it still runs and how far it came, such as how many parts it built: then tell the user how far it is and wait again. Also waits for a build that the user started in Promptline's window.",
+    input: {},
+    readOnly: true,
+    run: async (workspace) => {
+      if (!workspace.solidcraft) {
+        throw new DocumentError(
+          "This takes the window of Promptline, which starts SolidCraft.",
+        );
+      }
+      return waitForSolidcraft(workspace.solidcraft);
     },
   }),
   tool({
@@ -15293,6 +15475,10 @@ export const TOOLS: readonly Tool[] = [
           "Give one model to unfold: a shape, a file, solidcraft or design.",
         );
       }
+      // The body of SolidCraft would wait behind what SolidCraft does.
+      if (solidcraft) {
+        notBusy(workspace.solidcraft);
+      }
       const attachment = workspace.attachment;
       const made = await makePaper(
         {
@@ -15925,7 +16111,7 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "run_tools",
     title: "Run several tools in one call",
-    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
+    description: `Runs calls of the other tools in order, in one call, so that many changes take one round rather than one each, such as twenty texts, ten moves and an align: put the calls that don't need the answer of another into one run_tools. Each call is a tool by its name with its arguments, as it takes them alone; it works on what the calls before it left, but its arguments can't use their answers, such as a new id: give a new object a name and name it so in a later call, or put the call that needs the id into the next round. All the changes are one step of the history under the label, which one undo takes back, and the window shows each as it happens. Where a call that changes the drawing fails, the calls after it don't run and the changes before it are taken back, so nothing of run_tools stays: the error names the call, says why and gives the answers before it. A call that only reads and fails, such as render_preview while the window is busy, changes nothing: its answer says why (failed), and the others go on. A layer that you made and that a call leaves empty stays until the end of run_tools, so that a later call can still put objects on it, and goes then where it is still empty. Reading tools, render_preview, the geometry of the window (combine_shapes, add_contour and the like) and nesting (nest_objects, import_svg with fill, count_fits with place) run inside it, each in turn, the nesting shown as it searches; Escape ends a nesting, and with it run_tools. Not inside it: run_tools itself; undo, redo, checkpoint and restore_checkpoint, as run_tools is one step itself; what waits for the picture model, the user or a machine, or offers the user a file (export_file, generate_pictures, wait_for_pictures, change_picture_region, upscale_picture, personalize_picture, sticker_from_picture, vectorize_picture with prepare or saveSvg, make_depth_map with method picture-model, open_in_xtool, save_xtool_files, capture_bed, capture_detail_photo, measure_height, align_camera, live_view, fetch_c1_scan, fetch_o1_scan with start, cut_scan unless from is photo or fetch is false, align_to_marks, build_in_solidcraft, show_3d, read_from_solidcraft, wait_for_solidcraft, save_project, export_svg with save); and what changes the user's library of materials or templates or their own machines (add_material, update_material, remove_material, restore_materials, save_preset, rename_preset, add_material_sample, save_template, save_machine), which it couldn't take back. Up to ${MAX_CALLS} calls. Returns the answer of each call in order, one over ${MAX_RESULT} characters cut short (its lists to their first ${KEPT_ITEMS}), the pictures of render_preview and the like after them, and how many steps of the history it made: 1, or 0 where nothing changed.`,
     input: {
       label: z
         .string()
