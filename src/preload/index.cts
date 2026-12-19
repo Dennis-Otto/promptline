@@ -253,6 +253,11 @@ contextBridge.exposeInMainWorld("app", {
     openIssue: (): Promise<unknown> => ipcRenderer.invoke("open-issue"),
     orderFiles: (plates: unknown[]): Promise<unknown> =>
         ipcRenderer.invoke("order-files", plates),
+    // The quote of the open document, and its PDF saved where the user chooses.
+    quote: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("quote", asked),
+    quotePdf: (asked: unknown): Promise<unknown> =>
+        ipcRenderer.invoke("quote-pdf", asked),
     // The plate that the window shows, which xTool Studio opens.
     plate: (at?: number): Promise<unknown> => ipcRenderer.invoke("plate", at),
     // A plate that the agent shows, as a click on it does, which the window glides to.

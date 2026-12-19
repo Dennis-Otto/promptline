@@ -103,6 +103,8 @@ The feature tree shows the parameters and everything that follows them: here the
   <img src="docs/images/screenshots/price.png" alt="The inspector with nothing selected: the artboard of the X1, the time that the laser runs for the whole design, and the price calculator with the quantity, the material, the laser time, the setup and the markup, and the price per piece and in total." width="1280">
 </picture>
 
+*Quote…* reckons a quote for a count of pieces from your own rates, markup and VAT and the prices of your materials: per plate and machine, with assembly and the totals of one piece and of all, saved as a PDF, and the chat gives it when asked what a design costs or what to charge ([a quote for a job](docs/xtool-devices.md#a-quote-for-a-job)).
+
 ### Your xTool devices
 
 <picture>

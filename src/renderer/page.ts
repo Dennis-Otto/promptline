@@ -25,6 +25,7 @@ import type { GuideDraft, GuidePictureChoice } from "../main/guide-edit.ts";
 import type { AllowedClient, AllowRefusal } from "../main/mcp/clients.ts";
 import type { PrinterCalls } from "../main/o1/ipc.ts";
 import type { SeriesCalls } from "../main/o1/series-ipc.ts";
+import type { QuoteAsked, WindowQuote } from "../main/quote.ts";
 import type { SolidcraftBuilt } from "../main/solidcraft/ipc.ts";
 import type { UpdateState } from "../main/updates.ts";
 import type { LaserCalls } from "../main/x1/ipc.ts";
@@ -459,6 +460,10 @@ export interface AppApi {
   openIssue(): Promise<void>;
   /** Saves each plate of an order as a file of xTool Studio in a folder the user chooses: how many, or null. */
   orderFiles(plates: readonly Document[]): Promise<number | null>;
+  /** The quote of the open document for so many pieces and minutes of assembly, the guide's where none. */
+  quote(asked: Omit<QuoteAsked, "design">): Promise<WindowQuote>;
+  /** Saves the quote as a PDF where the user chooses: the name of its file, or null where the user cancelled. */
+  quotePdf(asked: QuoteAsked): Promise<string | null>;
   /** Tells the app which plate, counted from 0, the window shows, which xTool Studio opens; the plate it took. */
   plate(at?: number): Promise<number>;
   /** Calls the listener with a plate, counted from 0, that the agent shows, as a click on it does. */

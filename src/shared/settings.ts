@@ -96,6 +96,19 @@ export interface Settings {
   readonly whiteInkPrice: number;
   readonly flexibleWhiteInkPrice: number;
   readonly varnishInkPrice: number;
+  /**
+   * The figures of the business that a quote reckons with, none until the user gives
+   * them, so that no quote pretends to know them: an hour of the machine and of the
+   * user's work, in the currency; the minutes of work once per order, such as setting
+   * up, sanding and packing; the margin and the VAT in percent, 0 for a small business
+   * that charges none; and the currency, as ISO 4217 names it.
+   */
+  readonly machineRate: number | null;
+  readonly labourRate: number | null;
+  readonly jobMinutes: number | null;
+  readonly quoteMargin: number | null;
+  readonly vatRate: number | null;
+  readonly currency: string;
   /** The offsets between devices, measured once, by their pair, such as o1>x1, in mm. */
   readonly deviceOffsets: Offsets;
   /** The machines of the user's own, beside those of xTool, with their working areas. */
@@ -142,6 +155,12 @@ export const DEFAULT_SETTINGS: Settings = {
   whiteInkPrice: 35.99,
   flexibleWhiteInkPrice: 35.99,
   varnishInkPrice: 23.99,
+  machineRate: null,
+  labourRate: null,
+  jobMinutes: null,
+  quoteMargin: null,
+  vatRate: null,
+  currency: "EUR",
   deviceOffsets: {},
   machines: [],
   startMachine: "x1",
@@ -247,6 +266,20 @@ function amount(value: unknown, most: number): number | null {
   return rounded >= 0 && rounded <= most ? rounded : null;
 }
 
+/** The settings that may be empty, as a quote's figures are until the user gives them. */
+const EMPTY_ALLOWED: ReadonlySet<keyof Settings> = new Set([
+  "machineRate",
+  "labourRate",
+  "jobMinutes",
+  "quoteMargin",
+  "vatRate",
+]);
+
+/** Whether a value empties a setting that may be empty: null, or a field left empty. */
+function emptied(value: unknown): boolean {
+  return value === null || (typeof value === "string" && value.trim() === "");
+}
+
 function flag(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
@@ -326,6 +359,20 @@ const CHECKS: {
   whiteInkPrice: (value) => amount(value, 10_000),
   flexibleWhiteInkPrice: (value) => amount(value, 10_000),
   varnishInkPrice: (value) => amount(value, 10_000),
+  machineRate: (value) => amount(value, 10_000),
+  labourRate: (value) => amount(value, 10_000),
+  // Whole minutes, up to a day.
+  jobMinutes: (value) => {
+    const minutes = amount(value, 1440);
+    return minutes !== null && Number.isInteger(minutes) ? minutes : null;
+  },
+  quoteMargin: (value) => amount(value, 1000),
+  vatRate: (value) => amount(value, 100),
+  // A code of three letters, as ISO 4217 names a currency, also typed in lower case.
+  currency: (value) =>
+    typeof value === "string" && /^[A-Za-z]{3}$/.test(value.trim())
+      ? value.trim().toUpperCase()
+      : null,
   deviceOffsets: offsetsOf,
   machines: ownMachines,
   startMachine: (value) =>
@@ -353,6 +400,10 @@ export function checkSettings(
         continue;
       }
       const key = name as keyof Settings;
+      if (EMPTY_ALLOWED.has(key) && emptied(value)) {
+        settings[key] = null;
+        continue;
+      }
       const checked = CHECKS[key](value);
       if (checked === null) {
         refused.push(key);

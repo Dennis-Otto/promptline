@@ -18,6 +18,7 @@ import {
   MAX_THICKNESS,
   type MaterialProcess,
   materialName,
+  materialPriceFrom,
   newPresetId,
   presetName,
   STANDARD,
@@ -26,6 +27,8 @@ import {
   type Laser,
   laserProblem,
   type Material,
+  type MaterialPrice,
+  PRICE_UNITS,
   type Preset,
 } from "../shared/document/materials.ts";
 import { MAX_KERF } from "../shared/document/model.ts";
@@ -192,6 +195,7 @@ export function materialDetailHtml(
     `<label class="material-field material-name"><span>${say("materials.name")}</span><input class="material-input" name="name" value="${escapeHtml(material.name[locale])}" maxlength="${MAX_MATERIAL_NAME}" autocomplete="off" spellcheck="false"></label>` +
     `<label class="material-field"><span>${say("materials.thickness")}</span><span class="material-number"><input class="material-input number" name="thickness" value="${escapeHtml(formatValue(material.thickness, locale))}" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
     `<label class="material-field" title="${say("materials.kerfHint")}"><span>${say("materials.kerf")}</span><span class="material-number"><input class="material-input number" name="kerf" value="${material.kerf ? escapeHtml(formatValue(material.kerf, locale)) : ""}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false"><span class="unit">mm</span></span></label>` +
+    priceHtml(material.price, locale) +
     `<p class="material-origin">${say(`materials.origin.${material.origin}`)}</p>` +
     "</div>" +
     `<p class="material-hint">${say("materials.processHint")}</p>` +
@@ -222,6 +226,38 @@ export function materialDetailHtml(
     `<button type="button" class="material-button" data-materials-act="sample-bed" title="${say(bed ? "materials.fromBedHint" : "materials.noBed")}"${bed && !full ? "" : " disabled"}>${icon(Camera)}<span>${say("materials.fromBed")}</span></button>` +
     `<button type="button" class="material-button" data-materials-act="sample-file" title="${say("materials.fromFileHint")}"${full ? " disabled" : ""}>${icon(ImagePlus)}<span>${say("materials.fromFile")}</span></button>` +
     "</div></section>"
+  );
+}
+
+/**
+ * The fields of the price of a material: its amount and what it is for, a sheet, a m²
+ * or a piece, or none; and the size of the sheet, which only a price per sheet takes.
+ */
+function priceHtml(price: MaterialPrice | undefined, locale: Locale): string {
+  const text = textOf(locale);
+  const say = (key: MessageKey) => escapeHtml(text(key));
+  const value = (number: number | undefined) =>
+    number === undefined ? "" : escapeHtml(formatValue(number, locale));
+  const per = price?.per ?? "";
+  const sheet = price?.per === "sheet" ? price : undefined;
+  const field = (name: string, shown: string, label: string) =>
+    `<input class="material-input number" name="${name}" value="${shown}" placeholder="–" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="${label}">`;
+  return (
+    `<label class="material-field" title="${say("materials.priceHint")}"><span>${say("materials.price")}</span><span class="material-number">` +
+    field("price-amount", value(price?.amount), say("materials.price")) +
+    `<select class="material-input" name="price-per" aria-label="${say("materials.price")}">` +
+    ["", ...PRICE_UNITS]
+      .map(
+        (unit) =>
+          `<option value="${unit}"${unit === per ? " selected" : ""}>${say(`materials.pricePer.${unit || "none"}` as MessageKey)}</option>`,
+      )
+      .join("") +
+    "</select></span></label>" +
+    `<label class="material-field" title="${say("materials.priceHint")}"><span>${say("materials.priceSheet")}</span><span class="material-number">` +
+    field("price-width", value(sheet?.width), say("materials.priceSheet")) +
+    '<span class="unit">×</span>' +
+    field("price-height", value(sheet?.height), say("materials.priceSheet")) +
+    '<span class="unit">mm</span></span></label>'
   );
 }
 
@@ -282,6 +318,15 @@ export function sheetMaterial(
   if (kerf === null || kerf < 0 || kerf > MAX_KERF) {
     return { refused: "materials.refused.kerf", field: "kerf" };
   }
+  // A price that came after the fields were drawn, as by an agent, stays as it is.
+  const price =
+    values["price-per"] === undefined ? material.price : typedPrice(read);
+  if (price === "amount" || price === "sheet") {
+    return {
+      refused: "materials.refused.price",
+      field: price === "amount" ? "price-amount" : "price-width",
+    };
+  }
   const laser: Partial<Record<MaterialProcess, Laser>> = {};
   const presets: Partial<Record<MaterialProcess, Preset[]>> = {};
   for (const process of MATERIAL_PROCESSES) {
@@ -323,6 +368,7 @@ export function sheetMaterial(
   const {
     kerf: _kerf,
     presets: _presets,
+    price: _price,
     ...rest
   } = material as Material & { kerf?: number };
   return {
@@ -334,8 +380,34 @@ export function sheetMaterial(
       laser,
       ...(kerf > 0 ? { kerf } : {}),
       ...(Object.keys(presets).length > 0 ? { presets } : {}),
+      ...(price ? { price } : {}),
     },
   };
+}
+
+/**
+ * The price of a material as its fields say it: none where it is for nothing; else
+ * the field that is wrong, the amount or the size of the sheet.
+ */
+function typedPrice(
+  read: (key: string) => string,
+): MaterialPrice | undefined | "amount" | "sheet" {
+  const per = read("price-per");
+  if (per === "") {
+    return undefined;
+  }
+  const amount = numberOf(read("price-amount"));
+  if (!materialPriceFrom({ per: "m2", amount })) {
+    return "amount";
+  }
+  return (
+    materialPriceFrom({
+      per,
+      amount,
+      width: numberOf(read("price-width")),
+      height: numberOf(read("price-height")),
+    }) ?? "sheet"
+  );
 }
 
 /**

@@ -2977,6 +2977,36 @@ describe("the chat of the app", () => {
     assert.equal(await call("guide-read", plain), null);
     assert.equal(await call("guide-read", picture), null);
     assert.equal(await call("guide-read", 3), null);
+    // The quote of the window, from the open document; the guide of the chat names no
+    // time, so none counts for its assembly.
+    const quoted = (await call("quote", { count: 2 })) as {
+      quote: { count: number; needs: string[] };
+      guide: unknown;
+    };
+    assert.equal(quoted.guide, null);
+    assert.equal(quoted.quote.count, 2);
+    // Its PDF goes where the user chooses, and nowhere where the user cancels.
+    assert.equal(await call("quote-pdf", { count: 2 }), null);
+    const quotes = tempFolder("promptline-quotes-");
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async (options: { defaultPath: string }) => ({
+        canceled: false,
+        filePath: path.join(quotes, options.defaultPath),
+      });
+    assert.equal(
+      await call("quote-pdf", { count: 2, design: "Box" }),
+      "Quote Box.pdf",
+    );
+    assert.equal(await call("quote-pdf", {}), "Quote Untitled.pdf");
+    // The chat's quote on a card of its own.
+    const offeredQuote =
+      (await options?.offerQuote?.("<p>Quote</p>", "Quote Box.pdf")) ?? "";
+    assert.equal(path.basename(offeredQuote), "Quote Box.pdf");
+    assert.equal(
+      (fake.sent.at(-1) as [string, { name: string }])[1].name,
+      "Quote Box.pdf",
+    );
+    assert.equal(options?.quoteRates?.().currency, "EUR");
     // Saved as a new version by the rules of make_assembly_guide.
     const draft = {
       from: guide,

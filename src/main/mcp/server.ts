@@ -77,6 +77,10 @@ export interface McpOptions {
   readonly styleSmall?: Workspace["styleSmall"];
   /** The rates of the settings, for estimate_price. */
   readonly rates?: Workspace["rates"];
+  /** The figures of the business in the settings, for quote_price. */
+  readonly quoteRates?: Workspace["quoteRates"];
+  /** A quote as a PDF that the chat offers to download, for quote_price. */
+  readonly offerQuote?: Workspace["offerQuote"];
   /** The user's own machines, for set_artboard, list_machines and check_document. */
   readonly machines?: Workspace["machines"];
   /** The modules of the X1 for each kind of work, which set_laser_modules chooses. */
@@ -182,6 +186,7 @@ export const INSTRUCTIONS = [
   "For a common motif, such as a heart, a tree or a paw, take an icon of the library with add_icon (search_icons finds it) before you draw one by hand.",
   'The length of a word, a name or a line of letters is its width, as one reads along it: "the name 10 cm long" means 100 mm wide. Where a size could mean either side, say in your first sentence which side you took.',
   "Where the user names a material of their own or a preset of one, such as \"engrave it dark\", find it with list_materials and take it with set_material and apply_preset; save_preset keeps a layer's values as a preset of the drawing's material.",
+  'Where the user asks what a design costs or what to charge for it, such as "what does it cost", "what should I charge" or "was soll ich verlangen", call quote_price with the count of pieces, and with pdf where a quote to keep or send is wanted: say the price of a piece and of the order, with and without VAT; where its needs list figures, ask the user for them or set the price of the material with update_material, and never make a figure up.',
   "Where the user names one of their own templates, such as a door sign, put it in with insert_template and the values of its fields (list_templates lists them) rather than drawing it again.",
   "For the same design with another name on each, such as a bauble per name, use personalize_design where the name is a text; only where the name is drawn into organic art, call personalize_picture.",
   'Where the user asks for variants or drafts to choose from, lay two or three side by side with start_variants and make each different, looking at each with render_preview of its ids; the user picks one with a click on the canvas, or pick_variant keeps the one they name, such as "take B".',
@@ -395,6 +400,8 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       pictureDefaults: options.pictureDefaults,
       styleSmall: options.styleSmall,
       rates: options.rates,
+      quoteRates: options.quoteRates,
+      offerQuote: options.offerQuote,
       machines: options.machines,
       modules: options.modules,
       keepMachines: options.keepMachines,
