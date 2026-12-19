@@ -108,6 +108,20 @@ await build({
   alias: { canvaskit: "canvaskit-wasm" },
   logLevel: "warning",
 });
+// The worker that draws the picture of the artboard for an export off the page, a
+// script of its own with CanvasKit, the build that the page has, which loads its
+// WebAssembly from beside it, as the page does.
+await build({
+  entryPoints: ["src/renderer/raster/index.ts"],
+  outfile: "dist/renderer/raster.js",
+  bundle: true,
+  format: "iife",
+  platform: "browser",
+  target: "chrome140",
+  external: ["fs", "path", "node:module"],
+  alias: { canvaskit: "canvaskit-wasm" },
+  logLevel: "warning",
+});
 // The worker that decodes the live video of the X1 and draws it, a script of its own.
 await build({
   entryPoints: ["src/renderer/live/index.ts"],
