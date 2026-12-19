@@ -359,16 +359,25 @@ describe("the parts of a design", () => {
   it("take time to the number of parts of a plate, not its square", () => {
     // Parts in a grid on one plate, each with a slot and a hole: before, each outline
     // was tested against every other, and 1600 parts took seconds.
-    const gridOf = (count: number) => {
+    // Each run takes ids of its own, so that no outline is one that the check keeps
+    // by its content from a run before.
+    const gridOf = (count: number, run: number) => {
       const side = Math.ceil(Math.sqrt(count));
       return {
         ...design([
           [
             layer("cut", "cut"),
             Array.from({ length: count }, (_, at) =>
-              path(`p${at}`, "M0 0 H8 V8 H5 V6 H3 V8 H0 Z M2 2 H4 V4 H2 Z", {
-                transform: moved((at % side) * 10, Math.floor(at / side) * 10),
-              }),
+              path(
+                `p${run}-${at}`,
+                "M0 0 H8 V8 H5 V6 H3 V8 H0 Z M2 2 H4 V4 H2 Z",
+                {
+                  transform: moved(
+                    (at % side) * 10,
+                    Math.floor(at / side) * 10,
+                  ),
+                },
+              ),
             ),
           ],
         ]),
@@ -376,12 +385,14 @@ describe("the parts of a design", () => {
       };
     };
     // The quickest of two runs, each of a drawing of its own, as the parts are kept
-    // for a drawing and the outlines for an object.
+    // for a drawing and the outlines for an object and by its content.
     let found = 0;
+    let runs = 0;
     const timeOf = (count: number) =>
       Math.min(
         ...[0, 1].map(() => {
-          const drawing = gridOf(count);
+          runs += 1;
+          const drawing = gridOf(count, runs);
           const started = performance.now();
           found = solidParts(drawing).length;
           return performance.now() - started;
