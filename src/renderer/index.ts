@@ -14583,6 +14583,38 @@ window.app.onWebp(({ id, bytes, type }) => {
   );
 });
 
+// The 3D pictures of render_3d, drawn with three.js as the 3D view draws the model, lit
+// with shadows; the code of the view comes as its chunk the first time.
+window.app.onModelStills(({ id, model, plans, width, height }) => {
+  void import("./model3d/index.ts")
+    .then((viewer) =>
+      viewer.renderStills(model, plans, {
+        text,
+        width,
+        height,
+        most: WINDOW_PIXELS,
+        // Each picture on a face from the window's own drawing, as the 3D view takes it.
+        pictureSource: (layer) => {
+          const picture = current?.objects[layer.id];
+          return picture?.kind === "image" ? picture.src : null;
+        },
+        progress: () => window.app.modelStillsProgress(id),
+      }),
+    )
+    .then(
+      (drawn) =>
+        window.app.answerModelStills(id, {
+          pictures: [...drawn.pictures],
+          sheet: drawn.sheet,
+        }),
+      (error: unknown) =>
+        window.app.answerModelStills(
+          id,
+          `the window couldn't draw the model: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
+});
+
 // The text tool: a click writes a text there, which the inspector then changes; its
 // outline comes from the font that the page brings.
 void fetch("fonts/Inter-Regular.woff")

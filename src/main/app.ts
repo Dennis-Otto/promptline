@@ -341,6 +341,7 @@ import {
 import { solidcraftHandlers } from "./solidcraft/ipc.ts";
 import { chatProgress } from "./solidcraft/progress.ts";
 import { keptView } from "./solidcraft/views.ts";
+import { pageStills } from "./stills.ts";
 import {
   firstStyleStep,
   STYLE_PIXELS,
@@ -1931,6 +1932,8 @@ export function startApp(
         ),
       // The pictures that the tools show the agent, as files of the chat.
       keep: attached.keep,
+      // The 3D pictures of render_3d, which the window draws with shadows.
+      stills: pageStills(ipcMain, pageWindow),
       icons: iconLibrary(path.join(paths.renderer, "icons.json")),
       templates,
       materials,

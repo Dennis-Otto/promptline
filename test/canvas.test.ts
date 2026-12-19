@@ -2351,6 +2351,9 @@ describe("mount", () => {
     answerPicture: () => {},
     onWebp: () => {},
     answerWebp: () => {},
+    onModelStills: () => {},
+    answerModelStills: () => {},
+    modelStillsProgress: () => {},
     onCompare: () => {},
     answerCompare: () => {},
     laser: {
