@@ -462,8 +462,32 @@ describe("a scan of the O1's board", () => {
         CONFIG,
         () => {},
       ),
+      // Going home that fails says so in words, what to check and how to go on.
       (error: LaserError) =>
-        error.problem === "refused" && /home: 7 limit$/.test(error.message),
+        error.problem === "home-failed" &&
+        error.code === 7 &&
+        /^The O1 couldn't go home, the first move of its scan: it answered 7 limit\. Nothing was scanned\./.test(
+          error.message,
+        ) &&
+        /lid and doors are closed/.test(error.message) &&
+        /start the scan once more/.test(error.message) &&
+        /scans the board in xTool Studio, and fetch_o1_scan without start, or Fetch last scan in the window, takes that scan\.$/.test(
+          error.message,
+        ),
+    );
+    // As a real O1 answered twice, with a code alone.
+    await assert.rejects(
+      scanStrips(
+        rewritten(standIn().o1, (path, data) =>
+          path === SCAN_PATHS.homed ? { code: 1 } : data,
+        ),
+        plan,
+        CONFIG,
+        () => {},
+      ),
+      (error: LaserError) =>
+        error.problem === "home-failed" &&
+        /it answered 1\. Nothing was scanned\./.test(error.message),
     );
     assert.equal(urls(o1).at(-1), SCAN_PATHS.measureFinish);
     // A strip that the scanner didn't finish.

@@ -2350,6 +2350,8 @@ const EN = {
     "No mat is loaded in the C1: load the mat with the material, then try again.",
   "laser.problemScanFailed":
     "The {device} couldn't scan: take away what stands out, check that the scanner's window is clean, then try again.",
+  "laser.problemHomeFailed":
+    "The {device} couldn't go home, the first move of the scan, and scanned nothing. Check that its lid and doors are closed, that the board lies flat in its place, that nothing is in the way of its head, and that it shows no error, then start the scan again. Or scan the board in xTool Studio and take that scan with Fetch last scan.",
   "laser.unpaired":
     "Pair your X1 to photograph its bed: Promptline finds the material on it, and the chat places your parts on it.",
   "laser.search": "Search",
@@ -6031,6 +6033,8 @@ const DE: Record<MessageKey, string> = {
     "Im C1 ist keine Matte eingelegt: Lege die Matte mit dem Material ein und versuche es noch einmal.",
   "laser.problemScanFailed":
     "Der {device} konnte nicht scannen: Nimm weg, was hervorsteht, prüfe, ob das Fenster des Scanners sauber ist, und versuche es noch einmal.",
+  "laser.problemHomeFailed":
+    "Der {device} konnte nicht in seine Ausgangsposition fahren, die erste Fahrt des Scans, und hat nichts gescannt. Prüfe, ob Deckel und Türen geschlossen sind, die Platte flach an ihrem Platz liegt, nichts dem Kopf im Weg ist und er keinen Fehler zeigt, und starte den Scan dann noch einmal. Oder scanne die Platte in xTool Studio und hole diesen Scan mit „Letzten Scan holen“.",
   "laser.unpaired":
     "Kopple deinen X1, um sein Bett zu fotografieren: Promptline findet das Material darauf, und der Chat platziert deine Teile darauf.",
   "laser.search": "Suchen",
