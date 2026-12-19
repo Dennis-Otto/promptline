@@ -16,6 +16,7 @@ import {
   lines,
   SERVER,
 } from "./claude.ts";
+import { type CodexRollouts, tokensBetween } from "./codex-usage.ts";
 import { type Steering, steerPrompt } from "./steer.ts";
 
 /** The variable of the environment that gives Codex the token of the server of Promptline. */
@@ -209,7 +210,9 @@ export function progressOf(
  * only once, it stops at the next step where no tool of Promptline runs, so that no
  * change is cut in half, and goes on in its session with what the user wrote, all
  * that it did before kept, with the pictures that went with it. What comes after its
- * turn ended waits in `steering`.
+ * turn ended waits in `steering`. With `rollouts`, it says the limits of the plan
+ * that Codex wrote last before it begins, and after each run what the run cost and
+ * the limits then, from the file of its session.
  */
 export async function* askCodex(
   spawn: (args: readonly string[]) => AgentProcess,
@@ -218,10 +221,19 @@ export async function* askCodex(
   text: Text,
   signal?: AbortSignal,
   steering?: Steering,
+  rollouts?: Pick<CodexRollouts, "thread" | "latest">,
 ): AsyncGenerator<ChatEvent> {
   let message = prompt;
   let asked = turn;
+  const first = await rollouts?.latest();
+  if (first) {
+    yield { type: "limits", limits: first, start: true };
+  }
   for (;;) {
+    // The tokens of the thread before the run: none in a thread that it starts.
+    const before = asked.session
+      ? ((await rollouts?.thread(asked.session))?.totals ?? null)
+      : { input: 0, cached: 0, output: 0 };
     const cut = new AbortController();
     const running = new Set<string>();
     // Only once its turn started does the session hold the message.
@@ -274,6 +286,17 @@ export async function* askCodex(
       }
     } finally {
       steering?.listen(null);
+    }
+    const after = rollouts && session ? await rollouts.thread(session) : null;
+    if (after) {
+      yield {
+        type: "usage",
+        tokens: tokensBetween(before, after.totals),
+        usd: null,
+      };
+      if (after.limits) {
+        yield { type: "limits", limits: after.limits };
+      }
     }
     if (!cut.signal.aborted || signal?.aborted) {
       return;

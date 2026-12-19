@@ -7,6 +7,7 @@
  * wires them to the pages, as docs/mcp.md and docs/phone.md say.
  */
 import { Pause, Play } from "lucide";
+import { base64Bytes } from "../shared/base64.ts";
 import { formatNumber, type Locale, type Text } from "../shared/i18n.ts";
 import { escapeHtml } from "./html.ts";
 import { iconOfSize } from "./page.ts";
@@ -332,12 +333,8 @@ export function gifDataBytes(src: string): Uint8Array | null {
     return null;
   }
   try {
-    const binary = atob(src.slice(head[0].length));
-    const bytes = new Uint8Array(binary.length);
-    for (let at = 0; at < binary.length; at += 1) {
-      bytes[at] = binary.charCodeAt(at);
-    }
-    return bytes;
+    // Natively, not a character at a time: a GIF of megabytes took a moment.
+    return base64Bytes(src.slice(head[0].length));
   } catch {
     return null;
   }
