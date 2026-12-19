@@ -185,8 +185,12 @@ export const LAST_SHOWN = 256;
 export interface OffPage {
   /** The pixels of the picture at that size; null where the worker failed. */
   decode(src: string, width: number, height: number): Promise<Pixels | null>;
-  /** A picture was decoded: the canvas draws again. */
-  decoded(): void;
+  /**
+   * A picture was decoded, by its data: the canvas draws again where it lies; `fine`
+   * false where neither the worker nor the page could decode it, so that it now draws
+   * nothing, and the canvas draws the whole anew, which counts it as skipped.
+   */
+  decoded(src: string, fine: boolean): void;
 }
 
 /**
@@ -329,6 +333,7 @@ function asked(kit: Kit, src: string, level: number): Promise<void> {
     return Promise.resolve();
   }
   const want = levelSize(size.width, size.height, level);
+  let fine = true;
   const made = worker
     .decode(src, want.width, want.height)
     .then((pixels) => {
@@ -338,7 +343,7 @@ function asked(kit: Kit, src: string, level: number): Promise<void> {
       } else if (!pictures.has(src, 0)) {
         // The worker failed: the page decodes it whole once, which the drawings
         // after take at every size, with its mipmaps.
-        decodedHere(kit, src, true);
+        fine = decodedHere(kit, src, true) !== null;
       }
     })
     .finally(() => {
@@ -347,7 +352,7 @@ function asked(kit: Kit, src: string, level: number): Promise<void> {
       if (left.size === 0) {
         decoding.delete(src);
       }
-      worker.decoded();
+      worker.decoded(src, fine);
     });
   const levels = decoding.get(src) ?? new Map<number, Promise<void>>();
   levels.set(level, made);

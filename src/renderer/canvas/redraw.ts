@@ -166,6 +166,42 @@ export function liftedRegion(
   return reach.region(document, view, boxOf, lineWidth, width, height);
 }
 
+/**
+ * The part of a canvas of a size where the pictures of a document lie whose data came
+ * decoded since the canvas drew: there the drawing is drawn anew, with them as they
+ * came. Null where the whole drawing is drawn anew: where data came that no picture of
+ * the document shows, such as the photo of the bed, where a drawing of variants or of
+ * a turned front shows objects apart from themselves, or where the part would be most
+ * of the canvas.
+ */
+export function picturesRegion(
+  document: Document,
+  came: ReadonlySet<string>,
+  view: View,
+  boxOf: (object: DrawObject) => Box | null,
+  lineWidth: number,
+  width: number,
+  height: number,
+): Region | null {
+  if (
+    (document.plateBacks ?? []).length > 0 ||
+    variantsOf(document).length > 0
+  ) {
+    return null;
+  }
+  const reach = new Reach();
+  const shown = new Set<string>();
+  for (const object of Object.values(document.objects)) {
+    if (object.kind === "image" && came.has(object.src)) {
+      shown.add(object.src);
+      reach.add(coverOf(object, view, boxOf, lineWidth));
+    }
+  }
+  return shown.size === came.size
+    ? reach.region(document, view, boxOf, lineWidth, width, height)
+    : null;
+}
+
 /** Where the drawings of some objects reach on the canvas, together. */
 class Reach {
   left = Number.POSITIVE_INFINITY;

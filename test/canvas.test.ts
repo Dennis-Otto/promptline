@@ -1833,6 +1833,7 @@ describe("pictures on the canvas", () => {
       delete: () => made.push(`delete ${name}`),
     });
     let takes = true;
+    let decodes = true;
     const kit = {
       ...fake.kit,
       ColorType: { RGBA_8888: "rgba" },
@@ -1840,7 +1841,7 @@ describe("pictures on the canvas", () => {
       ColorSpace: { SRGB: "srgb" },
       MakeImageFromEncoded: (bytes: Uint8Array) => {
         made.push(`decoded here ${bytes.length}`);
-        return image("here", 6000, 3000);
+        return decodes ? image("here", 6000, 3000) : null;
       },
       MakeImage: (info: { width: number; height: number }) => {
         if (!takes) {
@@ -1863,13 +1864,15 @@ describe("pictures on the canvas", () => {
     const asked: string[] = [];
     const answers: ((pixels: unknown) => void)[] = [];
     let redrawn = 0;
+    const told: string[] = [];
     decodeOffPage({
       decode: (src, width, height) => {
         asked.push(`${src.length} ${width} × ${height}`);
         return new Promise((resolve) => answers.push(resolve as never));
       },
-      decoded: () => {
+      decoded: (src, fine) => {
         redrawn += 1;
+        told.push(`${src.length} ${fine}`);
       },
     });
     const pixels = (width: number, height: number) => ({
@@ -2013,6 +2016,21 @@ describe("pictures on the canvas", () => {
         offsetX: 0,
         offsetY: 0,
       });
+      // The canvas is told which picture came, and whether it decoded: one that
+      // neither the worker nor the page decodes draws nothing, and counts as skipped.
+      assert.deepEqual(told, [
+        `${first.length} true`,
+        `${first.length} true`,
+        `${second.length} true`,
+        `${fourth.length} true`,
+      ]);
+      const broken = large(6000, 6);
+      place(broken, 1);
+      decodes = false;
+      await answer(4, null);
+      decodes = true;
+      assert.equal(told.at(-1), `${broken.length} false`);
+      assert.deepEqual(place(broken, 1).drawn, { objects: 0, skipped: 1 });
       // Without the worker, a picture decodes here; a preview decodes nothing before,
       // and its drawing frees each picture once drawn.
       decodeOffPage(null);
@@ -2029,7 +2047,7 @@ describe("pictures on the canvas", () => {
         "delete here",
         "delete here with mipmaps",
       ]);
-      assert.equal(asked.length, 4);
+      assert.equal(asked.length, 5);
       // After CanvasKit was made anew, nothing of the one before is kept or freed.
       made.length = 0;
       forgetKit(kit);

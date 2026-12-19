@@ -4,6 +4,7 @@ import {
   liftedRegion,
   MOST_REDRAWN,
   objectsWithin,
+  picturesRegion,
   redrawRegion,
 } from "../src/renderer/canvas/redraw.ts";
 import { boundsOf } from "../src/renderer/tools/select.ts";
@@ -288,5 +289,55 @@ describe("the objects that a drag lifts off the picture of the drawing", () => {
       variant: "B",
     } as DrawObject);
     assert.equal(lifted(variants, "r1"), null);
+  });
+});
+
+describe("the pictures that came decoded since the canvas drew", () => {
+  /** A picture of 30 mm at x, y, of the data. */
+  const picture = (id: string, x: number, y: number, src: string) =>
+    ({
+      ...rect(id, x, y, 30),
+      kind: "image",
+      src,
+      style: { fill: null, stroke: null, strokeWidth: 0 },
+    }) as unknown as DrawObject;
+  const shown = drawing([
+    picture("a", 30, 30, "data:a"),
+    picture("b", 200, 30, "data:b"),
+    picture("b again", 200, 100, "data:b"),
+    rect("r", 0, 0),
+  ]);
+  const came = (document: Document, ...srcs: string[]) =>
+    picturesRegion(document, new Set(srcs), VIEW, boxOf, 1.5, 1000, 800);
+
+  it("draws anew where each object that shows one lies", () => {
+    // a at 30, 30 and 30 mm: 60 to 120 pixels, and 6 pixels of reach around.
+    assert.deepEqual(came(shown, "data:a"), {
+      x: 54,
+      y: 54,
+      width: 72,
+      height: 72,
+    });
+    // b twice: from 400 pixels across, from 60 to 260 down.
+    assert.deepEqual(came(shown, "data:a", "data:b"), {
+      x: 54,
+      y: 54,
+      width: 412,
+      height: 212,
+    });
+  });
+
+  it("draws the whole anew for data that no picture shows, and where it must", () => {
+    assert.equal(came(shown, "data:a", "data:the bed"), null);
+    const backed = {
+      ...shown,
+      plateBacks: [{ plate: 1 } as unknown as PlateBack],
+    };
+    assert.equal(came(backed, "data:a"), null);
+    const variants = changed(shown, {
+      ...rect("r", 80, 0),
+      variant: "B",
+    } as DrawObject);
+    assert.equal(came(variants, "data:a"), null);
   });
 });

@@ -504,7 +504,12 @@ import {
   type PassOverlay,
 } from "./canvas/pass-overlay.ts";
 import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
-import { liftedRegion, objectsWithin, redrawRegion } from "./canvas/redraw.ts";
+import {
+  liftedRegion,
+  objectsWithin,
+  picturesRegion,
+  redrawRegion,
+} from "./canvas/redraw.ts";
 import {
   drawScene,
   panelsDue,
@@ -1373,14 +1378,29 @@ const decoder = resizeRunner(
   () => new Worker("resize-worker.js") as unknown as ResizeWorker,
 );
 let decodedSoon = false;
+// The data of the pictures that came together, and whether each decoded; the next
+// drawing draws anew where they lie, over the picture of the drawing.
+let decodedSrcs = new Set<string>();
+let decodedWell = true;
+let picturesCame: ReadonlySet<string> | null = null;
 decodeOffPage({
   decode: (src, width, height) => decoder.decode(src, width, height),
-  decoded: () => {
+  decoded: (src, fine) => {
+    decodedSrcs.add(src);
+    decodedWell &&= fine;
     if (!decodedSoon) {
       decodedSoon = true;
       setTimeout(() => {
         decodedSoon = false;
-        scenes.forget();
+        // During a drag, or where one decoded not, the whole is drawn anew.
+        if (decodedWell && !gesture) {
+          picturesCame = decodedSrcs;
+          scenes.forgetOther();
+        } else {
+          scenes.forget();
+        }
+        decodedSrcs = new Set();
+        decodedWell = true;
         liveRedraw();
       }, DECODED_DRAW);
     }
@@ -2462,8 +2482,13 @@ function draw(shown: Document, frame: Frame = "whole") {
     hole,
   ];
   // The picture of the last drawing, where it shows the same: scaled for a moving view,
-  // as it was where only what lies over it changes, such as the selection.
-  const scene = scenes.usable(surface, shows, frame === "view" ? null : view);
+  // as it was where only what lies over it changes, such as the selection; not where
+  // pictures came decoded since, which are drawn anew over it where they lie.
+  const came = picturesCame;
+  picturesCame = null;
+  const scene = came
+    ? null
+    : scenes.usable(surface, shows, frame === "view" ? null : view);
   const drawOf = (document: Document, part: DrawPart | null = null) =>
     drawDocument(
       kit,
@@ -2498,19 +2523,31 @@ function draw(shown: Document, frame: Frame = "whole") {
   // changes.
   const before =
     !scene && !moved && frame !== "view"
-      ? scenes.before(surface, shows, view)
+      ? came
+        ? scenes.shown(surface, shows, view)
+        : scenes.before(surface, shows, view)
       : null;
   const region =
     before &&
-    redrawRegion(
-      before.shows[0] as Document,
-      shown,
-      view,
-      measuredBox,
-      LINE_PIXELS * ratio,
-      canvas.width,
-      canvas.height,
-    );
+    (came
+      ? picturesRegion(
+          shown,
+          came,
+          view,
+          measuredBox,
+          LINE_PIXELS * ratio,
+          canvas.width,
+          canvas.height,
+        )
+      : redrawRegion(
+          before.shows[0] as Document,
+          shown,
+          view,
+          measuredBox,
+          LINE_PIXELS * ratio,
+          canvas.width,
+          canvas.height,
+        ));
   const stepped = before && region ? ([before, region] as const) : null;
   let drawn: Drawn;
   if (scene) {
@@ -2581,7 +2618,7 @@ function draw(shown: Document, frame: Frame = "whole") {
     };
   } else if (stepped) {
     // A step that changed a few objects of a slow drawing: the picture of the drawing
-    // before it, and anew only where they were and are.
+    // before it, and anew only where they were and are; or where pictures came.
     const [before, region] = stepped;
     drawScene(kit, surface.getCanvas(), before, view, colors.background, hole);
     surface.getCanvas().save();

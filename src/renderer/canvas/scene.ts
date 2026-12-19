@@ -270,6 +270,15 @@ export class Scenes {
     this.#other = null;
   }
 
+  /**
+   * Lets the picture of another tab go, as after pictures came decoded that it may
+   * show faintly; the one of the drawing shown stays, which they are drawn over.
+   */
+  forgetOther(): void {
+    this.#other?.image.delete();
+    this.#other = null;
+  }
+
   /** Lets the pictures go, such as when the surface goes. */
   forget(): void {
     for (const scene of [this.#scene, this.#under, this.#other]) {

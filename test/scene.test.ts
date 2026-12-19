@@ -219,6 +219,24 @@ describe("the picture of a slow drawing", () => {
     assert.equal(scenes.usable(surface, ["B2", "colours"])?.image, pictures[2]);
   });
 
+  it("lets the picture of another tab go and keeps the one shown, as pictures came", () => {
+    const scenes = new Scenes();
+    const { surface, pictures } = fakeSurface();
+    scenes.drew(surface, VIEW, DRAWN, ["A", "colours"], 50, 1);
+    scenes.drew(surface, VIEW, DRAWN, ["B", "colours"], 50, 2);
+    scenes.forgetOther();
+    scenes.forgetOther();
+    assert.deepEqual(
+      pictures.map((picture) => picture.deleted),
+      [true, false],
+    );
+    assert.equal(scenes.usable(surface, ["A", "colours"]), null);
+    assert.equal(
+      scenes.shown(surface, ["B", "colours"], VIEW)?.image,
+      pictures[1],
+    );
+  });
+
   it("keeps the picture of another document, for a tab chosen again", () => {
     const scenes = new Scenes();
     const { surface, pictures } = fakeSurface();
