@@ -18412,14 +18412,31 @@ async function historySteps(page) {
       back.drawn < 10_000,
     `Back to the large tab: ${JSON.stringify(back)}.`,
   );
-  // The panel of the layers lists the objects once it shows.
+  // The panel of the layers lists the objects once it shows: the rows near the view,
+  // the others as placeholders as high as their rows, which come as it scrolls.
   await page.click('[data-panel="layers"]');
   await page.waitForFunction(
-    () =>
-      document.querySelectorAll("#layers .node[data-object]").length === 1500,
+    () => {
+      const rows = document.querySelectorAll("#layers .node[data-object]");
+      const rest = [...document.querySelectorAll("#layers .tree-rest")].reduce(
+        (sum, each) => sum + Number(each.dataset.rows),
+        0,
+      );
+      return (
+        rows.length > 0 && rows.length < 1500 && rows.length + rest === 1500
+      );
+    },
     null,
     { timeout: 20_000 },
   );
+  await page.evaluate(() => {
+    const panel = document.querySelector("#panel-layers");
+    panel.scrollTop = panel.scrollHeight;
+  });
+  // The topmost object is listed first, so the bottom of the list is the first added.
+  await page.waitForSelector('#layers .node[data-object="Probe 0"]', {
+    timeout: 20_000,
+  });
   await page.click('[data-panel="chat"]');
   // The two tabs go again; the large one asks about its changes, which go.
   await page.evaluate((id) => window.app.closeTab(id), other);
