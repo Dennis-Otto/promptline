@@ -103,8 +103,8 @@ contextBridge.exposeInMainWorld("app", {
         ipcRenderer.invoke("chat-steer", id, prompt, references, choice, files),
     // The chat of the project, which its file keeps, and the chat of one opened or new.
     chatLog: (): Promise<unknown> => ipcRenderer.invoke("chat-log"),
-    onChatReplaced: (listener: (log: unknown) => void): void => {
-        ipcRenderer.on("chat-replaced", (_event, log) => listener(log));
+    onChatReplaced: (listener: (message: unknown) => void): void => {
+        ipcRenderer.on("chat-replaced", (_event, message) => listener(message));
     },
     // A step by hand, which the main process checks and commits to the history.
     edit: (

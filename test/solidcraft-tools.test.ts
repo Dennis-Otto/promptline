@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { REFUSED } from "../src/main/mcp/run-tools.ts";
 import {
+  LISTED_PARTS,
   TOOLS,
   type ToolImage,
   type Workspace,
@@ -22,6 +23,7 @@ import {
   BOX_PARTS,
   boxDocument,
   LID_JOINT,
+  rect,
 } from "./solidcraft-fakes.ts";
 
 /** What a build of the box gave: Lid refused, a problem of the check, a picture or none. */
@@ -218,6 +220,52 @@ describe("the parts to build in 3D, from the chat", () => {
     assert.equal(unplaced?.holeBoxes.length, 2);
     assert.equal("middle" in (unplaced?.holeBoxes[0] ?? {}), false);
     assert.equal(unplaced?.placed, undefined);
+  });
+
+  it("lists the parts of a large drawing a page at a time", async () => {
+    const box = boxDocument();
+    const ids = Array.from({ length: LISTED_PARTS + 10 }, (_, at) => `p${at}`);
+    const many: Document = {
+      ...box,
+      layers: [
+        { ...(box.layers[0] as Document["layers"][number]), objects: ids },
+      ],
+      objects: Object.fromEntries(
+        ids.map((id, at) => [
+          id,
+          rect(
+            id,
+            id,
+            2 + (at % 20) * 14,
+            2 + Math.floor(at / 20) * 14,
+            10,
+            10,
+          ),
+        ]),
+      ),
+    };
+    const { call } = workspace(many);
+    const first = (await call("list_parts")) as {
+      total: number;
+      offset: number;
+      more: string;
+      parts: unknown[];
+    };
+    assert.equal(first.total, LISTED_PARTS + 10);
+    assert.equal(first.offset, 0);
+    assert.equal(first.parts.length, LISTED_PARTS);
+    assert.match(
+      first.more,
+      new RegExp(`^10 more part.*offset ${LISTED_PARTS}`),
+    );
+    const next = (await call("list_parts", { offset: LISTED_PARTS })) as {
+      total: number;
+      more?: string;
+      parts: unknown[];
+    };
+    assert.equal(next.parts.length, 10);
+    assert.equal(next.more, undefined);
+    assert.equal(next.total, LISTED_PARTS + 10);
   });
 
   it("places a part without a thickness flat on its face, as thick as nothing", async () => {

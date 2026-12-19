@@ -328,6 +328,34 @@ describe("the document of a request to the window", () => {
     assert.deepEqual(await fourth, { unavailable: MISSED_BASE });
   });
 
+  it("carries the document of a comparison the same way", async () => {
+    const fake = fakePage();
+    const ask = pageCompare(
+      fake.ipc,
+      () => fake.page,
+      GEOMETRY_TIMEOUT,
+      () => patch,
+    );
+    const compared: CompareRequest = {
+      id: "photo",
+      modes: ["grey"],
+      view: "whole",
+      size: 256,
+    };
+    const asked = ask(compared, document);
+    assert.deepEqual(fake.sent, [
+      ["compare", { id: 1, request: compared, ...patch }],
+    ]);
+    fake.answer(fake.webContents, 1, MISSED_BASE);
+    await settled();
+    assert.deepEqual(fake.sent.at(-1), [
+      "compare",
+      { id: 2, request: compared, document },
+    ]);
+    fake.answer(fake.webContents, 2, "no picture");
+    assert.deepEqual(await asked, { unavailable: "no picture" });
+  });
+
   it("carries the document of the geometry the same way", async () => {
     const fake = fakePage();
     const ask = pageGeometry(

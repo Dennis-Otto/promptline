@@ -31,22 +31,38 @@ export interface Found {
  * place in the text: a letter whose small form is longer, such as İ, stays as it is.
  */
 export function foldCase(text: string): string {
+  // At once where no letter's small form is longer, and without Σ, whose small form
+  // the whole text gives by its place: as each letter alone, but many times faster.
+  const small = text.toLowerCase();
+  if (small.length === text.length && !text.includes("Σ")) {
+    return small;
+  }
   return Array.from(text, (letter) => {
     const small = letter.toLowerCase();
     return small.length === letter.length ? small : letter;
   }).join("");
 }
 
+/** The words of a search as it looks for them: without regard to case, nor spaces around. */
+export function searchWords(query: string): string {
+  return foldCase(query.trim());
+}
+
 /**
  * Each place where the words of a search are in the text that the pieces make
  * together, in their order and without regard to case; none for words of only spaces.
+ * `folded` is that text already without regard to case, where the search kept it.
  */
-export function findIn(parts: readonly string[], query: string): Found[] {
-  const words = foldCase(query.trim());
+export function findIn(
+  parts: readonly string[],
+  query: string,
+  folded?: string,
+): Found[] {
+  const words = searchWords(query);
   if (!words) {
     return [];
   }
-  const whole = foldCase(parts.join(""));
+  const whole = folded ?? foldCase(parts.join(""));
   // Where each piece starts in the whole.
   const starts: number[] = [];
   let length = 0;
@@ -76,6 +92,33 @@ export function findIn(parts: readonly string[], query: string): Found[] {
     at = whole.indexOf(words, at + words.length);
   }
   return found;
+}
+
+/**
+ * How many places of the words a text holds, as findIn finds them, one after another:
+ * the text and the words both without regard to case already.
+ */
+export function countIn(whole: string, words: string): number {
+  let count = 0;
+  if (words) {
+    for (
+      let at = whole.indexOf(words);
+      at >= 0;
+      at = whole.indexOf(words, at + words.length)
+    ) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/**
+ * HTML of the chat without the data of its pictures, for the search, which reads only
+ * its text: the chat of a large project holds 54 MB of it, which the page would parse.
+ * A quote in text is escaped, so only the values of attributes go.
+ */
+export function withoutPictureData(html: string): string {
+  return html.replace(/"data:[^"]*"/g, '""');
 }
 
 /** What the field of the search says of what it found: which of how many, or none. */
