@@ -4324,7 +4324,8 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "export_svg",
     title: "Read or save the SVG for xTool Studio",
-    description: `The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. An SVG of more than ${SVG_ANSWER_CHARS} characters comes as its length and tooLong instead, which says how to read less of it. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.`,
+    description:
+      'The SVG that the menu File exports for xTool Studio: in mm, the artboard as the page, each visible layer as a group with its name and process, without the objects that only help to draw. Lists the objects that it leaves out, such as text before the text tool. Each picture comes by its key, href="picture:…", not its data, and pictures lists each key with its objects, type, pixels and size in KB; the file that File > Export, save or export_file writes holds the pictures whole. An SVG of more than 50,000 characters comes as its length and tooLong instead, which says how to read less of it. With ids, only those objects, as Export Selection of the context menu. With save, the user chooses where to save it in the dialog of File > Export, which the call waits for: an SVG, or a DXF or a PNG by the name of the file; it returns whether it was saved instead of the SVG. It refuses objects on a hidden layer, which the export leaves out.',
     input: {
       ids: z
         .array(z.string())
@@ -7344,7 +7345,8 @@ export const TOOLS: readonly Tool[] = [
   tool({
     name: "list_plates",
     title: "List the plates",
-    description: `Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects (the first ${LISTED_PLATE_OBJECTS} of a plate of more, with objectCount; with plate, that plate alone with all) and how long the laser runs it, in seconds.`,
+    description:
+      "Lists the plates of the drawing: sheets in rows of three on the canvas, the first the artboard itself, the second and third to its right, the fourth under the first, and so on, a space between them, each a job of its own for the laser and a file of its own for xTool Studio, each as large as the working area of its machine: the artboard's, or its own (set_plate_machine). An object lies on the plate under the middle of its box. Returns the plate that the window shows (shown), where the user looks and the tools work unless told otherwise, which show_plate changes; and each plate, counted from 1, with its name where the user or name_plate gave it one, x and y of its top left corner on the canvas in mm, where a place on that plate lies (x + 20 is 20 mm from its left edge), its width and height in mm, its machine (own true where it has one of its own), for a plate of two sides (set_plate_back) its side (front or back), how its blank turns over (flip), how it is found (align) and the blank in mm from the corner of the front's plate, the ids of its objects (the first 200 of a plate of more, with objectCount; with plate, that plate alone with all) and how long the laser runs it, in seconds.",
     input: {
       plate: z
         .number()
@@ -8434,74 +8436,75 @@ export const TOOLS: readonly Tool[] = [
       const placed = document.assembly?.parts ?? {};
       const left = document.assembly?.left ?? {};
       const round = (value: number) => Math.round(value * 100) / 100;
-      const all = solidParts(document).filter(
-        (part) => plate === undefined || part.plate === plate - 1,
-      );
-      const after = all.length - offset - LISTED_PARTS;
+      const ofPlate = (part: SolidPart) =>
+        plate === undefined || part.plate === plate - 1;
+      const count = solidParts(document).filter(ofPlate).length;
+      const after = count - offset - LISTED_PARTS;
       return {
         thickness,
-        ...(all.length > LISTED_PARTS || offset > 0
-          ? { total: all.length, offset }
-          : {}),
+        ...(count > LISTED_PARTS || offset > 0 ? { total: count, offset } : {}),
         ...(after > 0
           ? {
               more: `${after} more part(s): list_parts with offset ${offset + LISTED_PARTS}, or with a plate`,
             }
           : {}),
-        parts: all.slice(offset, offset + LISTED_PARTS).map((part) => {
-          const placement = placed[part.id];
-          const plateName = document.plateNames?.[part.plate];
-          return {
-            id: part.id,
-            name: part.name,
-            plate: part.plate + 1,
-            ...(plateName ? { plateName } : {}),
-            x: round(part.box.x - plateLeft(document, part.plate)),
-            y: round(part.box.y - plateTop(document, part.plate)),
-            width: round(part.box.width),
-            height: round(part.box.height),
-            area: Math.round(part.area),
-            holes: part.holes,
-            // Each hole's box on the plate, and its middle in the world, half
-            // through the material, where a hinge's axis goes through it.
-            holeBoxes: part.holeLines.slice(0, LISTED_HOLES).map((line) => {
-              const xs = line.map((point) => point[0]);
-              const ys = line.map((point) => point[1]);
-              const [left, top] = [Math.min(...xs), Math.min(...ys)];
-              const [width, height] = [
-                Math.max(...xs) - left,
-                Math.max(...ys) - top,
-              ];
-              return {
-                x: round(left - plateLeft(document, part.plate)),
-                y: round(top - plateTop(document, part.plate)),
-                width: round(width),
-                height: round(height),
-                ...(placement
-                  ? {
-                      middle: worldPoint(
-                        frameOf(placement),
-                        [
-                          left + width / 2 - part.box.x,
-                          top + height / 2 - part.box.y,
-                        ],
-                        (thickness ?? 0) / 2,
-                      ).map(round),
-                    }
-                  : {}),
-              };
-            }),
-            ...(placement
-              ? {
-                  placed: {
-                    ...placement,
-                    box: worldBox(placement, part.box, thickness ?? 0),
-                  },
-                }
-              : {}),
-            ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
-          };
-        }),
+        parts: solidParts(document)
+          .filter(ofPlate)
+          .slice(offset, offset + LISTED_PARTS)
+          .map((part) => {
+            const placement = placed[part.id];
+            const plateName = document.plateNames?.[part.plate];
+            return {
+              id: part.id,
+              name: part.name,
+              plate: part.plate + 1,
+              ...(plateName ? { plateName } : {}),
+              x: round(part.box.x - plateLeft(document, part.plate)),
+              y: round(part.box.y - plateTop(document, part.plate)),
+              width: round(part.box.width),
+              height: round(part.box.height),
+              area: Math.round(part.area),
+              holes: part.holes,
+              // Each hole's box on the plate, and its middle in the world, half
+              // through the material, where a hinge's axis goes through it.
+              holeBoxes: part.holeLines.slice(0, LISTED_HOLES).map((line) => {
+                const xs = line.map((point) => point[0]);
+                const ys = line.map((point) => point[1]);
+                const [left, top] = [Math.min(...xs), Math.min(...ys)];
+                const [width, height] = [
+                  Math.max(...xs) - left,
+                  Math.max(...ys) - top,
+                ];
+                return {
+                  x: round(left - plateLeft(document, part.plate)),
+                  y: round(top - plateTop(document, part.plate)),
+                  width: round(width),
+                  height: round(height),
+                  ...(placement
+                    ? {
+                        middle: worldPoint(
+                          frameOf(placement),
+                          [
+                            left + width / 2 - part.box.x,
+                            top + height / 2 - part.box.y,
+                          ],
+                          (thickness ?? 0) / 2,
+                        ).map(round),
+                      }
+                    : {}),
+                };
+              }),
+              ...(placement
+                ? {
+                    placed: {
+                      ...placement,
+                      box: worldBox(placement, part.box, thickness ?? 0),
+                    },
+                  }
+                : {}),
+              ...(left[part.id] === undefined ? {} : { left: left[part.id] }),
+            };
+          }),
       };
     },
   }),
