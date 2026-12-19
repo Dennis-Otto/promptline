@@ -89,6 +89,7 @@ import {
   type PhoneRun,
   type PhoneWaiting,
   turnNote,
+  writingAfter,
 } from "../shared/phone.ts";
 import {
   chosenInChat,
@@ -1221,6 +1222,9 @@ export function startApp(
         }
       }
     };
+    // Tells the pages of the phones that the chat or the drawing changed, once their
+    // server is made: they get it a moment later, not at their next look.
+    let phones: PhoneControl | null = null;
     // The photo of the bed that the drawing of the tab shown had, by when it was taken.
     let photoSeen: { tab?: number | undefined; taken?: string | undefined } =
       {};
@@ -1257,6 +1261,7 @@ export function startApp(
       // The rows of the answers after the drawing, which the page waits for first: a
       // message before it would hold it back behind the answer to the page's step.
       showTurns();
+      phones?.update();
       // A project opened or saved goes to the top of Open Recent.
       if (project?.file && project.file !== recent[0]) {
         remember(withRecent(recent, project.file, platform));
@@ -2508,6 +2513,9 @@ export function startApp(
     // The messages written meanwhile that the agent hasn't read yet, by their ids, as
     // the phones show them; a new list at each change, which the phones look for.
     let waiting: readonly (PhoneWaiting & { readonly id: string })[] = [];
+    // The words that the agent writes now, as they stream, which the phones show as
+    // the window does; its entry of the chat ends them.
+    let writing = "";
     // A message written while the agent works, for it to read at its next step; false
     // where no message runs, which the page then sends as one of its own.
     // The picture that the user chose of a slideshow, as the chat shows it, with the
@@ -2675,6 +2683,8 @@ export function startApp(
           const chat = withReplies(raw);
           chatLog = logged(chatLog, chat);
           event.sender.send("chat-event", chat);
+          writing = writingAfter(writing, raw);
+          phones?.update();
         };
         // The agent of this message, and what it missed while the other answered.
         const agent: ChatAgent = settings.chatAgent;
@@ -2938,6 +2948,7 @@ export function startApp(
           blocks = [];
         }
         turn = null;
+        writing = "";
         steering = null;
         // What the agent didn't read, as the turn was stopped, goes back into the field
         // of the window, which learns it by the answer: what the agent read may reach
@@ -3377,6 +3388,7 @@ export function startApp(
           working: turn !== null,
           waiting,
           epoch: chatEpoch,
+          writing,
         }),
         locale: () => locale,
         photo: (key) => photoOf(history.document, key),
@@ -3546,6 +3558,7 @@ export function startApp(
     ipcMain.handle("phone-remove", (_event, id: unknown) =>
       typeof id === "string" ? phone.remove(id) : phone.status(),
     );
+    phones = phone;
     void phone.resume();
     // The push of Home Assistant, as the agent ends its turn while the user is away:
     // no window in front and no page of a phone. The sheet of the phone sets where it

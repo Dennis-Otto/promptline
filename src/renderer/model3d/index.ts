@@ -11,9 +11,11 @@
  */
 import {
   AmbientLight,
+  BatchedMesh,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
+  Color,
   DirectionalLight,
   type Material,
   Matrix4,
@@ -41,7 +43,7 @@ import {
   svgUrl,
 } from "./controls.ts";
 import { Gestures, wheelGesture } from "./gestures.ts";
-import { partMesh } from "./mesh.ts";
+import { partMesh, WALL } from "./mesh.ts";
 import { apartOffsets, flyInApart, poseMatrices } from "./motion.ts";
 import {
   depthRange,
@@ -110,9 +112,20 @@ export interface ModelView {
   dispose(): void;
 }
 
-/** A part as the view draws it: its mesh, its box at rest, the key of its shape and the faces on it. */
+/**
+ * A part as the view draws it: its mesh, or its place in the batch of plain parts, its
+ * box at rest, the key of its shape and the faces on it.
+ */
 interface DrawnPart {
-  readonly mesh: Mesh;
+  /**
+   * Its mesh, where a face of it shows marks; null for a part of plain wood, which the
+   * batch draws with all the others in one go: thousands of parts lying flat would else
+   * take three draws each, and turn at a few frames a second.
+   */
+  readonly mesh: Mesh | null;
+  /** Its geometry and its instance in the batch; -1 until it is in it, or for a mesh. */
+  geometry: number;
+  instance: number;
   readonly min: Vector;
   readonly max: Vector;
   readonly key: string;
@@ -195,6 +208,12 @@ export function mountModel(
   camera.add(lamp.target);
   const wood = new MeshLambertMaterial({ color: WOOD });
   const edge = new MeshLambertMaterial({ color: EDGE });
+  // The plain parts in one batch, their wood and walls in the colours of their corners:
+  // white times those colours, lit as wood and edge are.
+  const plain = new MeshLambertMaterial({ vertexColors: true });
+  const [woodColour, edgeColour] = [new Color(WOOD), new Color(EDGE)];
+  let batch: BatchedMesh | null = null;
+  const placed = new Matrix4();
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   // The pictures of faces by their keys, and the pictures on them decoded at the size
   // that a face shows them, by their keys and that size: a change elsewhere keeps both.
@@ -259,10 +278,15 @@ export function mountModel(
     for (const [id, part] of drawn) {
       const offset = offsets.get(id) as Vector3;
       moved += offset.length() > 0 ? 1 : 0;
-      part.mesh.matrix
+      const matrix = part.mesh?.matrix ?? placed;
+      matrix
         .makeTranslation(offset)
         .multiply(matrices.get(id) ?? new Matrix4());
-      part.mesh.matrixWorldNeedsUpdate = true;
+      if (part.mesh) {
+        part.mesh.matrixWorldNeedsUpdate = true;
+      } else {
+        batch?.setMatrixAt(part.instance, matrix);
+      }
     }
     renderer.render(scene, camera);
     frames += 1;
@@ -369,8 +393,11 @@ export function mountModel(
     return made;
   };
 
-  /** The geometry of a part, as three.js takes it. */
-  const geometryOf = (part: SolidModel["parts"][number]) => {
+  /**
+   * The geometry of a part, as three.js takes it: for the batch with the colour of each
+   * corner, wood on its faces and edge on its walls, in place of the groups of materials.
+   */
+  const geometryOf = (part: SolidModel["parts"][number], coloured: boolean) => {
     const triangles = partMesh(part, model.thickness);
     const geometry = new BufferGeometry();
     geometry.setAttribute(
@@ -380,20 +407,95 @@ export function mountModel(
     geometry.setAttribute("normal", new BufferAttribute(triangles.normals, 3));
     geometry.setAttribute("uv", new BufferAttribute(triangles.uvs, 2));
     geometry.setIndex(new BufferAttribute(triangles.indices, 1));
-    for (const group of triangles.groups) {
-      geometry.addGroup(group.start, group.count, group.material);
+    if (coloured) {
+      const colours = new Float32Array(triangles.positions.length);
+      for (const group of triangles.groups) {
+        const colour = group.material === WALL ? edgeColour : woodColour;
+        for (let at = group.start; at < group.start + group.count; at += 1) {
+          colour.toArray(colours, (triangles.indices[at] as number) * 3);
+        }
+      }
+      geometry.setAttribute("color", new BufferAttribute(colours, 3));
+    } else {
+      for (const group of triangles.groups) {
+        geometry.addGroup(group.start, group.count, group.material);
+      }
     }
     return { geometry, min: triangles.min, max: triangles.max };
   };
 
-  /** Drops a part that the view drew: its geometry, and the materials of its faces. */
+  /** Drops a part that the view drew: its mesh or its place in the batch, and the materials of its faces. */
   const drop = (part: DrawnPart) => {
+    if (!part.mesh) {
+      batch?.deleteGeometry(part.geometry);
+      return;
+    }
     scene.remove(part.mesh);
     part.mesh.geometry.dispose();
     for (const material of part.materials) {
       if (material !== wood && material !== edge) {
         material.dispose();
       }
+    }
+  };
+
+  /**
+   * Puts plain parts into the batch, which grows where it has no room for them: first by
+   * packing what it holds, then by half again as much as it needs.
+   */
+  const intoBatch = (
+    parts: readonly { shown: DrawnPart; geometry: BufferGeometry }[],
+  ) => {
+    if (parts.length === 0) {
+      return;
+    }
+    let vertices = 0;
+    let indices = 0;
+    for (const { geometry } of parts) {
+      vertices += geometry.getAttribute("position").count;
+      indices += geometry.getIndex()?.count ?? 0;
+    }
+    if (!batch) {
+      batch = new BatchedMesh(
+        Math.ceil(parts.length * 1.5) + 16,
+        Math.ceil(vertices * 1.5) + 1024,
+        Math.ceil(indices * 1.5) + 2048,
+        plain,
+      );
+      // The whole batch is never left out: each part is, where the camera doesn't see it.
+      batch.frustumCulled = false;
+      // Opaque wood, which needs no order.
+      batch.sortObjects = false;
+      scene.add(batch);
+    }
+    if (
+      batch.unusedVertexCount < vertices ||
+      batch.unusedIndexCount < indices
+    ) {
+      batch.optimize();
+    }
+    if (
+      batch.unusedVertexCount < vertices ||
+      batch.unusedIndexCount < indices
+    ) {
+      const geometry = batch.geometry;
+      const most = geometry.getAttribute("position").count;
+      const indexed = geometry.getIndex()?.count ?? 0;
+      batch.setGeometrySize(
+        Math.ceil((most + vertices) * 1.5),
+        Math.ceil((indexed + indices) * 1.5),
+      );
+    }
+    if (batch.maxInstanceCount - batch.instanceCount < parts.length) {
+      batch.setInstanceCount(
+        Math.ceil((batch.instanceCount + parts.length) * 1.5),
+      );
+    }
+    for (const { shown, geometry } of parts) {
+      shown.geometry = batch.addGeometry(geometry);
+      shown.instance = batch.addInstance(shown.geometry);
+      // The batch keeps a copy of it.
+      geometry.dispose();
     }
   };
 
@@ -407,20 +509,39 @@ export function mountModel(
     drawn = new Map();
     const used = new Set<string>();
     const pictured = new Set<string>();
+    // The plain parts new to the batch, with their geometry, put in once the parts that
+    // went left their room.
+    const batched: { shown: DrawnPart; geometry: BufferGeometry }[] = [];
     for (const part of model.parts) {
       const kept = before.get(part.id);
+      const marked = Boolean(part.front?.length || part.back?.layers.length);
       let shown: DrawnPart;
-      if (kept && kept.key === part.key) {
+      if (kept && kept.key === part.key && (kept.mesh !== null) === marked) {
         before.delete(part.id);
         shown = kept;
+      } else if (!marked) {
+        const { geometry, min, max } = geometryOf(part, true);
+        shown = {
+          mesh: null,
+          geometry: -1,
+          instance: -1,
+          min,
+          max,
+          key: part.key,
+          materials: [],
+          faces: [null, null],
+        };
+        batched.push({ shown, geometry });
       } else {
-        const { geometry, min, max } = geometryOf(part);
+        const { geometry, min, max } = geometryOf(part, false);
         const materials: Material[] = [wood, wood, edge];
         const mesh = new Mesh(geometry, materials);
         mesh.matrixAutoUpdate = false;
         scene.add(mesh);
         shown = {
           mesh,
+          geometry: -1,
+          instance: -1,
           min,
           max,
           key: part.key,
@@ -429,6 +550,9 @@ export function mountModel(
         };
       }
       drawn.set(part.id, shown);
+      if (!shown.mesh) {
+        continue;
+      }
       const pixels = facePixels(part.width, part.height, options.most);
       const faces = [part.front, part.back?.layers ?? null];
       faces.forEach((layers, at) => {
@@ -465,10 +589,25 @@ export function mountModel(
         );
       });
     }
-    // The parts that the model no longer has, or that changed, go.
+    // The parts that the model no longer has, or that changed, go. Each that leaves the
+    // batch goes through all of its parts: where most of them go, the batch starts anew.
+    const leaving = [...before.values()].filter((part) => !part.mesh).length;
+    if (batch && leaving > 1000 && leaving * 2 > batch.instanceCount) {
+      scene.remove(batch);
+      batch.dispose();
+      batch = null;
+      const byId = new Map(model.parts.map((part) => [part.id, part]));
+      for (const [id, shown] of drawn) {
+        const part = byId.get(id);
+        if (part && !shown.mesh && shown.geometry >= 0) {
+          batched.push({ shown, geometry: geometryOf(part, true).geometry });
+        }
+      }
+    }
     for (const part of before.values()) {
       drop(part);
     }
+    intoBatch(batched);
     // The pictures of faces that the model no longer has go, and the pictures decoded
     // for them alone.
     for (const [key, made] of pictures) {
@@ -689,8 +828,10 @@ export function mountModel(
         void made.then((texture) => texture?.dispose());
       }
       decoded.clear();
+      batch?.dispose();
       wood.dispose();
       edge.dispose();
+      plain.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       delete (stage as HTMLElement & { model3d?: ModelProbe }).model3d;

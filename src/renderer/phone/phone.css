@@ -663,6 +663,10 @@ body[data-shown="chat"] .turn-bar .before {
   background: var(--failure);
   animation: none;
 }
+/* A tool of an answer that ended without its result pulses no more: nothing moves while the agent rests. */
+#messages:not([data-working]) .tool:not(.picture-job) .state {
+  animation: none;
+}
 /* Read further up, an arrow over the end of the chat jumps back to the newest message. */
 .to-end-row {
   position: relative;
@@ -803,7 +807,8 @@ body[data-shown="chat"] .turn-bar .before {
   background: var(--line);
 }
 
-/* The canvas, which fills its tab; a finger moves it and two zoom it. */
+/* The canvas, which fills its tab; a finger moves it and two zoom it. While they do, the
+   drawing moves as one picture, which the phone does not draw anew, until they lift. */
 .drawing-view {
   flex: 1;
   width: 100%;
@@ -811,6 +816,15 @@ body[data-shown="chat"] .turn-bar .before {
   touch-action: none;
   background: var(--bg);
   stroke: none;
+  transform-origin: 0 0;
+}
+/* A layer of its own only while a finger moves it: a layer that keeps one paints far
+   beyond the screen, which costs every zoom and change of a large drawing. */
+.drawing-view.panning {
+  will-change: transform;
+}
+#canvas {
+  overflow: hidden;
 }
 .drawing-view .artboard {
   fill: var(--artboard);

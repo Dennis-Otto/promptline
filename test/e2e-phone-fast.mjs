@@ -5,6 +5,8 @@
 /** How many pictures the large drawing has, and the most pixels of one on the phone. */
 const PICTURES = 40;
 const PHONE_PIXELS = 2048;
+/** The most bytes of all of them as large as the canvas of the phone shows them, fitted. */
+const PICTURE_BYTES = 12_000_000;
 
 /**
  * Forty large pictures on a layer of their own, made in the page: JPEGs of a noisy
@@ -153,7 +155,10 @@ export async function phoneLargeDrawingSteps(
       const reader = answer.body.getReader();
       const decoder = new TextDecoder();
       let text = "";
-      while (text.split("\n\n").length < 3) {
+      // The parts of the stream that carry data, not its retry or its heartbeat.
+      const parts = () =>
+        text.split("\n\n").filter((part) => part.startsWith("data: "));
+      while (parts().length < 2) {
         const { value, done } = await reader.read();
         if (done) {
           break;
@@ -161,7 +166,7 @@ export async function phoneLargeDrawingSteps(
         text += decoder.decode(value, { stream: true });
       }
       ended.abort();
-      const [first, second] = text.split("\n\n");
+      const [first, second] = parts();
       return {
         first: first.length,
         keys: Object.keys(JSON.parse(first.slice(6))),
@@ -231,9 +236,102 @@ export async function phoneLargeDrawingSteps(
         { timeout: 60_000 },
       )
     ).jsonValue();
+    // Each as large as it shows on the phone: a few MB for all, not tens.
     expect(
-      canvas.hrefs >= PICTURES && canvas.inline === 0,
+      canvas.hrefs >= PICTURES &&
+        canvas.inline === 0 &&
+        canvas.bytes < PICTURE_BYTES,
       `The canvas of the phone shows ${JSON.stringify(canvas)}.`,
+    );
+    // A change of one object goes alone, in a few hundred bytes, not the canvas again,
+    // and the phone draws it alone.
+    const change = phone.evaluate(async () => {
+      const ended = new AbortController();
+      const answer = await fetch("/api/events", { signal: ended.signal });
+      const reader = answer.body.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) {
+          return null;
+        }
+        text += decoder.decode(value, { stream: true });
+        const parts = text
+          .split("\n\n")
+          .filter((part) => part.startsWith("data: "));
+        window.listening = parts.length >= 2;
+        const changed = parts
+          .slice(2)
+          .find(
+            (part) =>
+              part.includes('"canvasChange"') || part.includes('"canvas"'),
+          );
+        if (changed) {
+          ended.abort();
+          return {
+            bytes: changed.length,
+            alone: changed.includes('"canvasChange"'),
+          };
+        }
+      }
+    });
+    await phone.waitForFunction(() => window.listening === true);
+    const renamed = Date.now();
+    await page.evaluate(() =>
+      window.app.edit("Rename a picture", [
+        {
+          type: "update-object",
+          id: "phone-large-3",
+          patch: { name: "Renamed on the computer" },
+        },
+      ]),
+    );
+    const shownOnPhone = await phone
+      .waitForFunction(
+        () =>
+          document
+            .getElementById("phone-large-3")
+            ?.getAttribute("data-name") === "Renamed on the computer",
+        null,
+        { timeout: 10_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    const changeShown = Date.now() - renamed;
+    const sent = await Promise.race([
+      change,
+      new Promise((done) => setTimeout(() => done(null), 10_000)),
+    ]);
+    await page.evaluate(() => window.app.undo());
+    // The name back on the phone, and its picture with it, without a gap.
+    const undone = await phone
+      .waitForFunction(
+        () => {
+          const object = document.getElementById("phone-large-3");
+          const shown = 'image[href^="/api/canvas-picture"]';
+          return (
+            object !== null &&
+            object.getAttribute("data-name") !== "Renamed on the computer" &&
+            (object.matches(shown) || object.querySelector(shown) !== null)
+          );
+        },
+        null,
+        { timeout: 10_000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      );
+    expect(
+      undone,
+      "The undo of the rename didn't reach the phone with its picture.",
+    );
+    expect(
+      shownOnPhone && sent?.alone === true && sent.bytes < 4_000,
+      `A change of one object went to the phone as ${JSON.stringify(sent)}, shown: ${shownOnPhone}.`,
     );
     // Each picture small, as a JPEG where it is opaque and a PNG where it is clear,
     // kept a year, and none without the cookie of a paired phone.
@@ -278,7 +376,7 @@ export async function phoneLargeDrawingSteps(
       `The pictures of the canvas: ${JSON.stringify({ ...pictures, seen: pictures.seen.slice(0, 5) })}.`,
     );
     console.log(
-      `Promptline Lite with ${PICTURES} pictures of ${Math.round(made.bytes / 1e6)} MB: first message ${(stream.first / 1024).toFixed(1)} KB, canvas ${(stream.second / 1024).toFixed(1)} KB, chat shown after ${Math.round(chatShown)} ms, all pictures after ${canvas.at} ms (${Math.round(canvas.bytes / 1e6)} MB); drawn in ${drawn} ms (made in ${made.encoded} ms), all in ${Date.now() - started} ms.`,
+      `Promptline Lite with ${PICTURES} pictures of ${Math.round(made.bytes / 1e6)} MB: first message ${(stream.first / 1024).toFixed(1)} KB, canvas ${(stream.second / 1024).toFixed(1)} KB, chat shown after ${Math.round(chatShown)} ms, all pictures after ${canvas.at} ms (${(canvas.bytes / 1e6).toFixed(1)} MB), a change of one object in ${sent?.bytes} bytes, shown after ${changeShown} ms; drawn in ${drawn} ms (made in ${made.encoded} ms), all in ${Date.now() - started} ms.`,
     );
   } finally {
     await phone.click('[data-tab="chat"]').catch(() => undefined);
