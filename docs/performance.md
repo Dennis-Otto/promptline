@@ -238,54 +238,34 @@ pictures/9b02…7d4a.png
 
 `npm run bench:guard` opens the project of size M in the build, measures what the user waits for most, and fails where an operation takes longer than its budget: about three times what it took on the machine that measured the budgets, so that a change that makes an operation three times slower fails, and a slow runner of the CI doesn't.
 
-| What | Budget | Quiet | Under load |
-| --- | ---: | ---: | ---: |
-| `openMs`: from asking to open the project until the canvas drew it | 12 s | 3.6 s | 9.6 s |
-| `openChatMs`: until its chat of 500 entries showed | 12 s | 3.7 s | 9.8 s |
-| `editMs`: a part moved in the window, until drawn, the middle of three | 3 s | 905 ms | 2.2 s |
-| `editIpcKb`: what that move sends the page | 64 KB | 1 KB | 1 KB |
-| `runTools10Ms`: run_tools with ten changes, until the agent has its answer | 4 s | 1.3 s | 2.8 s |
-| `runTools10ShownMs`: the same, until the window shows the last change | 25 s | 8.3 s | 19 s |
-| `renderPreviewMs`: render_preview, the better of two | 500 ms | 115 ms | 294 ms |
-| `chatOpenMs`: the chat shown again by its tab, the middle of three | 400 ms | 99 ms | 250 ms |
-| `keyMaxMs`: the slowest key typed in the chat | 100 ms | 17 ms | 35 ms |
-| `idleCores`: main process, page and GPU while nothing happens | 0.15 | 0.01 | 0.05 |
+| What | Budget | Quiet | Under load | Runner of GitHub |
+| --- | ---: | ---: | ---: | ---: |
+| `openMs`: from asking to open the project until the canvas drew it | 3 s | 807 ms | 3.0 s | 778 ms – 1.2 s |
+| `openChatMs`: until its chat of 500 entries showed | 3.5 s | 896 ms | 3.6 s | 902 ms – 1.3 s |
+| `editMs`: a part moved in the window, until drawn, the middle of three | 400 ms | 86 ms | 216 ms | 89–153 ms |
+| `editIpcKb`: what that move sends the page | 64 KB | 1 KB | 1 KB | 1 KB |
+| `runTools10Ms`: run_tools with ten changes, until the agent has its answer | 1.5 s | 475 ms | 502 ms | 415–466 ms |
+| `runTools10ShownMs`: the same, until the window shows the last change | 2 s | 572 ms | 929 ms | 533–754 ms |
+| `renderPreviewMs`: render_preview, the better of two | 250 ms | 65 ms | 136 ms | 51–68 ms |
+| `chatOpenMs`: the chat shown again by its tab, the middle of three | 400 ms | 116 ms | 273 ms | 100–139 ms |
+| `keyMaxMs`: the slowest key typed in the chat | 100 ms | 24 ms | 41 ms | 25–50 ms |
+| `idleCores`: main process, page and GPU while nothing happens | 0.15 | 0.02 | 0.02 | 0.01–0.02 |
 
-The quiet run took the fixed piece of work in 190 ms, so its budgets counted once; the run under load, while other tests ran, took it in 549 ms, so its budgets of time counted 2.89 times, and it passed too. Where an operation takes a frame or two, such as a key, the budget is more than three times, as frames come in steps of 17 ms.
+Measured on the main branch after #570; #569 and #581, merged since, changed none of them:
+
+- **Quiet and under load:** on the laptop of [the numbers](#the-numbers). The quiet run took the fixed piece of work in 184 ms, so its budgets counted once; the run under load, while other tests ran, took it in 322 ms, so its budgets of time counted 1.69 times, and it passed too.
+- **Runner of GitHub:** the lowest and the highest of four runs of the workflow *Performance*, which took the fixed piece of work in 145 to 229 ms, so that their budgets of time counted 1 to 1.21 times.
+- **Opening the project** varied the most, from 0.8 to 1.6 s in the runs on the laptop that were quiet or nearly so, so its budgets are about three times the middle of those.
+- **An operation of a frame or two,** such as a key or the chat shown again, has a budget of more than three times, as frames come in steps of 17 ms.
+
+How the budgets stay fair to a slow machine and keep what the fixes gained:
 
 - **A slower machine** gets more time: the guard times a fixed piece of work first, and multiplies each budget of time by how much longer it takes than on the machine of the budgets, up to four times. The bytes of IPC and the idle CPU don't scale.
-- **The budgets follow the fixes:** once a fix of the list makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained.
-- **It takes about 35 s** here, 69 s under load, and about a minute on a runner of GitHub, longer than the step *App* of the check has left of its 15 minutes, so it is a step of its own: `performanceGuardSteps` in `test/bench/guard.mjs` runs it in an app already started too.
+- **The budgets follow the fixes:** once a fix of the list makes an operation faster, its budget comes down to three times the new time, so that the guard holds what the fix gained. The fixes #542, #548, #549, #553, #554, #559, #565 and #570 made opening the project four times faster, an edit ten times, the ten changes of the agent three times until answered and fourteen times until shown, and render_preview nearly twice, so their budgets came down from 12 s, 12 s, 3 s, 4 s, 25 s and 500 ms. The bytes of an edit, the chat shown again, a key and the idle CPU kept their budgets, as no fix changed them.
+- **It takes about 25 s** here, up to 100 s under load, and 30 to 40 s on a runner of GitHub, in a job of about a minute, longer than the step *App* of the check has left of its 15 minutes, so it is a step of its own: `performanceGuardSteps` in `test/bench/guard.mjs` runs it in an app already started too.
 
-For the CI, a workflow of the project's own, such as `.github/workflows/performance.yml`, runs it on each pull request, set up as the job *check (node)* of `ci.yml` sets up the app, since `scripts/check.sh` belongs to the blueprint:
+### In the CI
 
-```yaml
-name: Performance
+The workflow *Performance*, `.github/workflows/performance.yml`, a workflow of the project's own, runs the guard on every pull request, and by hand, in a job set up as the job *check (node)* of `ci.yml` sets up the app, since `scripts/check.sh` belongs to the blueprint. Its check *performance (M)* fails where a number goes over its budget. `--report` of the guard writes each number against its budget on the runner as Markdown: the job shows it in its summary and keeps it as the artifact `pr-report-performance`, which the PR coach shows in its comment as the part *The speed with a large project*, quiet while every number stays within its budget.
 
-on:
-  pull_request:
-
-permissions:
-  contents: read
-
-jobs:
-  guard:
-    name: performance (M)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci --ignore-scripts
-      - name: Give Electron a screen and its sandbox
-        run: |
-          sudo sysctl --write kernel.apparmor_restrict_unprivileged_userns=0
-          command -v xvfb-run >/dev/null || sudo apt-get install --yes --no-install-recommends xvfb
-      - run: npm run build
-      - run: xvfb-run --auto-servernum npm run bench:guard
-```
+It only reports: *performance (M)* is no required check of `main`. The bots of the blueprint follow only the workflows of the project that the answer `test_workflows` of `.copier-answers.yml` names, and it names none, so the flaky-test bot would not run a failed job of the guard again, the bot for cancelled checks would not start a cancelled one again, and a failure would not move the line of the branch bot on, which would wait for its schedule, every six hours. Once an update of the blueprint names *Performance* there, and its runs stay well within their budgets, `required_checks` of `[branch]` in `.github/repository.project.toml` can name it. Until then, its failure stops no merge by itself: look at its summary before a pull request merges, and run the guard on your machine against `main` to tell a slower change from a slower runner.

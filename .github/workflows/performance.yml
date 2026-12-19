@@ -10,7 +10,11 @@ name: Performance
 # summary of the job and, as the artifact pr-report-performance, into the comment of
 # the PR coach, under [report.performance] of .github/checks.project.toml.
 #
-# It runs on every pull request, whatever it changes, and by hand.
+# It runs on every pull request, whatever it changes, and by hand. It only reports, as
+# no required check of main: the bots of after-checks.yml follow only the workflows of
+# the project that the answer test_workflows of the blueprint names, so none would run
+# a failed or cancelled job of it again, nor move the line of the branch bot on after a
+# failure (docs/performance.md, "In the CI").
 
 on:
   pull_request:

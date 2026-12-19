@@ -41,26 +41,27 @@ import {
 } from "./projects.ts";
 
 /**
- * The budgets: about three times what each took on the machine that measured them,
- * in ms; the idle CPU in cores of the main process, the page and the GPU together; the
- * bytes that one edit sends the page in KB. A slower machine gets more time, as
- * calibrate() measures it; never less.
+ * The budgets: about three times what each took on the machine that measured them
+ * after the fixes up to #570, in ms; the idle CPU in cores of the main process, the
+ * page and the GPU together; the bytes that one edit sends the page in KB. A slower
+ * machine gets more time, as calibrate() measures it; never less. docs/performance.md
+ * has the numbers that they come from.
  */
 export const GUARD_BUDGETS = {
   /** From asking to open the project until the canvas drew it. */
-  openMs: 12_000,
+  openMs: 3_000,
   /** From asking to open the project until its chat of 500 entries showed. */
-  openChatMs: 12_000,
+  openChatMs: 3_500,
   /** One part moved by the window, until the canvas drew it, the middle of three. */
-  editMs: 3_000,
+  editMs: 400,
   /** What the main process sends the page for that edit: a patch, never the document. */
   editIpcKb: 64,
   /** run_tools with ten changes, until the agent has its answer. */
-  runTools10Ms: 4_000,
+  runTools10Ms: 1_500,
   /** run_tools with ten changes, until the window shows the last of them. */
-  runTools10ShownMs: 25_000,
+  runTools10ShownMs: 2_000,
   /** render_preview of the drawing, the better of two. */
-  renderPreviewMs: 500,
+  renderPreviewMs: 250,
   /** The chat shown again when its tab is clicked, the middle of three. */
   chatOpenMs: 400,
   /** The longest key typed in the chat's field, until the frame after it. */
