@@ -143,8 +143,11 @@ export interface Frame {
   readonly normal: Vector;
 }
 
-/** A number without the dust of sines, such as 6e-17 for 0. */
-function clean(value: number): number {
+/**
+ * A number without the dust of sines, such as 6e-17 for 0; worldPoint gives each of its
+ * numbers so, and the 3D view's meshes, which work them out without it, as well.
+ */
+export function clean(value: number): number {
   const rounded = Math.round(value * 1e12) / 1e12;
   return Object.is(rounded, -0) ? 0 : rounded;
 }

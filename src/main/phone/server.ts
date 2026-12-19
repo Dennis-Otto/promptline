@@ -75,8 +75,10 @@ export const ASSETS: Readonly<Record<string, string>> = {
   "/": "phone.html",
   "/phone.js": "phone.js",
   "/phone.css": "phone.css",
-  // The 3D view, which the page loads only when it opens: docs/phone.md.
+  // The 3D view, which the page loads only when it opens, and its worker that makes the
+  // meshes of the parts: docs/phone.md.
   "/model3d.js": "model3d.js",
+  "/mesher.js": "mesher.js",
   // What puts the page on the home screen of a phone, as an app of its own.
   "/manifest.webmanifest": "manifest.webmanifest",
   "/icon.svg": "icon.svg",
@@ -119,7 +121,13 @@ function cookieFor(key: string): string {
  */
 export function pageBuild(asset: (name: string) => Uint8Array | null): string {
   const hash = createHash("sha256");
-  for (const name of ["phone.html", "phone.js", "phone.css", "model3d.js"]) {
+  for (const name of [
+    "phone.html",
+    "phone.js",
+    "phone.css",
+    "model3d.js",
+    "mesher.js",
+  ]) {
     hash.update(asset(name) ?? new Uint8Array());
     hash.update("\0");
   }

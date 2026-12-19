@@ -86,7 +86,7 @@ import type { Recipe } from "../shared/recipes.ts";
 import { shownWords } from "../shared/replies.ts";
 import type { Settings } from "../shared/settings.ts";
 import { SIDEBAR_LIMITS } from "../shared/settings.ts";
-import type { SolidModel } from "../shared/solid/model.ts";
+import type { PackedModel } from "../shared/solid/packed.ts";
 import type { WindowAsk, WindowView } from "../shared/window-view.ts";
 import { type CanvasColors, DARK, LIGHT } from "./canvas/draw.ts";
 import type { TabList } from "./doc-tabs.ts";
@@ -406,7 +406,7 @@ export interface AppApi {
   /** Builds the design of the tab that shows in 3D in SolidCraft's window. */
   solidcraft(): Promise<SolidcraftBuilt>;
   /** The design of the tab that shows as a 3D model, for the 3D view of the window. */
-  model3d(): Promise<SolidModel>;
+  model3d(): Promise<PackedModel>;
   /** Keeps a material in place of the one of its id; the library after, or why not. */
   saveMaterial(material: Material): Promise<LibraryView | { refused: string }>;
   /**

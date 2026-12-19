@@ -8,7 +8,7 @@
 import { Matrix4, Vector3 } from "three";
 import type { Vector } from "../../shared/document/assembly.ts";
 import { APART_REACH, apartMoves } from "../../shared/solid/apart.ts";
-import type { ModelJoint, SolidModel } from "../../shared/solid/model.ts";
+import type { ModelJoint, ModelPart } from "../../shared/solid/model.ts";
 
 /** Where the joints stand by their names: degrees for a hinge, mm for a slide. */
 export type Pose = Readonly<Record<string, number>>;
@@ -55,7 +55,10 @@ export function jointMatrix(joint: ModelJoint, value: number): Matrix4 {
  * base, or that of the part that it is glued on; none for a part that stays.
  */
 export function poseMatrices(
-  model: SolidModel,
+  model: {
+    readonly joints: readonly ModelJoint[];
+    readonly parts: readonly Pick<ModelPart, "id" | "on">[];
+  },
   pose: Pose,
 ): Map<string, Matrix4> {
   const byPart = new Map(model.joints.map((joint) => [joint.part, joint]));
