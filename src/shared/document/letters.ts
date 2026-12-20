@@ -220,12 +220,14 @@ export function selectedTopper(
   ids: readonly Id[],
 ): Id | null {
   const group = ids.length > 0 ? document.objects[ids[0] as Id]?.group : null;
-  const members = Object.values(document.objects).filter(
-    (object) => group && object.group === group,
-  );
-  return group &&
-    document.groups?.[group]?.topper &&
-    members.every((object) => ids.includes(object.id))
+  // Only a topper's group is looked through: every selection asks, after each step.
+  if (!(group && document.groups?.[group]?.topper)) {
+    return null;
+  }
+  const selected = new Set(ids);
+  return Object.values(document.objects).every(
+    (object) => object.group !== group || selected.has(object.id),
+  )
     ? group
     : null;
 }

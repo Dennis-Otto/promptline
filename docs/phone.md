@@ -30,7 +30,7 @@ On Android, the icon may open the page with the bar of Chrome. Promptline Lite n
 
 | Tab | What it shows | What you do there |
 | --- | --- | --- |
-| Chat | the messages with their pictures, the new pictures that the agent made, what the agent does with each tool, whether it is working, and all pictures and PDFs of the chat in one sheet | write to the agent, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, stop the agent |
+| Chat | the messages with their pictures, the new pictures that the agent made, what the agent does with each tool, whether it is working, what each task cost, and all pictures and PDFs of the chat in one sheet | write to the agent, add photos from the camera or the gallery, draw a sketch with a finger, choose one of the new pictures, run a recipe or a template, tap an answer that the agent offers, stop the agent |
 | Canvas | the artboard with the drawing and the photo of the bed, as the window has them, and the further plates beside it where the drawing takes several, each with its number and its name over its corner, as in the window; the name of the plate that the window shows in its colour, and when the window or the agent shows another plate, the canvas glides to it | move it with one finger, zoom it with two, fit it with a double tap; tap objects to point at them; see it as lasered; take a photo of the bed; undo and redo a step |
 | Live | the live video of a camera of the X1, where an X1 is paired | switch between the overview and the close-up camera, zoom in with two fingers, watch it full screen or in picture in picture over other apps, stop it |
 

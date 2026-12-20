@@ -146,6 +146,34 @@ describe("joining paths", () => {
     assert.equal(joinable(document, ["odd"]), false);
   });
 
+  it("passes over paths closed throughout, and finds an open part beside a closed one", () => {
+    const closed = withPaths(
+      ["rings", "M0 0 L10 0 L10 10 Z M2 2 L3 3 L2 3 z "],
+      ["square", "M10 0 L20 0 L20 10 Z"],
+    );
+    assert.equal(joinable(closed, ["rings", "square"]), false);
+    // Two moves before a close: the first part is open and meets the next path.
+    const twice = withPaths(
+      ["two", "M100 0 L105 5 M200 0 L210 0 L210 10 Z"],
+      ["meet", "M105 5 L110 0"],
+    );
+    assert.equal(joinable(twice, ["two", "meet"]), true);
+    // A part after a close that begins with no move of its own, as SVG lets it.
+    const after = withPaths(
+      ["on", "M0 0 L10 0 L10 10 Z L-5 5 Z"],
+      ["meet", "M0 0 L-5 5"],
+    );
+    assert.equal(
+      joinable(after, ["on", "meet"]),
+      joinParts(
+        [
+          ...parts("M0 0 L10 0 L10 10 Z L-5 5 Z"),
+          ...parts("M0 0 L-5 5"),
+        ].filter((part) => !part.closed && part.anchors.length > 1),
+      ).joins > 0,
+    );
+  });
+
   it("keeps the group of the lowest path", () => {
     const lines = withPaths(["a", "M0 0 L1 0"], ["b", "M1 0 L2 0"]);
     const grouping = groupEdit(lines, ["a", "b"], "Lines");

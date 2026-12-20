@@ -244,6 +244,8 @@ pictures/9b02…7d4a.png
 | `openChatMs`: until its chat of 500 entries showed | 3.5 s | 896 ms | 3.6 s | 902 ms – 1.3 s |
 | `editMs`: a part moved in the window, until drawn, the middle of three | 400 ms | 86 ms | 216 ms | 89–153 ms |
 | `editIpcKb`: what that move sends the page | 64 KB | 1 KB | 1 KB | 1 KB |
+| `selectAllMs`: everything selected with the keys, until the canvas and the panels showed it | 400 ms | 49 ms | 65 ms | – |
+| `dragFrameMs`: a group of parts dragged over the canvas, a move each frame, the 95th percentile of its frames | 100 ms | 18 ms | 34 ms | – |
 | `runTools10Ms`: run_tools with ten changes, until the agent has its answer | 1.5 s | 475 ms | 502 ms | 415–466 ms |
 | `runTools10ShownMs`: the same, until the window shows the last change | 2 s | 572 ms | 929 ms | 533–754 ms |
 | `renderPreviewMs`: render_preview, the better of two | 250 ms | 65 ms | 136 ms | 51–68 ms |
