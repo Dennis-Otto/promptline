@@ -50,7 +50,7 @@ import { jobTime } from "../../shared/document/job.ts";
 import { processLengths } from "../../shared/document/length.ts";
 import type { Machine } from "../../shared/document/machines.ts";
 import type { ProcessModules } from "../../shared/document/materials.ts";
-import type { Document } from "../../shared/document/model.ts";
+import type { Document, DrawObject } from "../../shared/document/model.ts";
 import {
   BOARD_GREY,
   type Box,
@@ -79,6 +79,7 @@ import type {
   PassInk,
   PassMask,
 } from "../../shared/document/print-passes.ts";
+import { drawingStairs } from "../../shared/document/smooth-path.ts";
 import { type PassInks, xsFiles } from "../../shared/document/xs.ts";
 import {
   type UnfoldModel,
@@ -365,6 +366,14 @@ export const JOBS = {
     machines: readonly Machine[];
     told: readonly string[];
   }) => newProblems(before, after, machines, new Set(told)),
+  /** The steps of the pixels that drawings traced from a picture keep, as drawingStairs. */
+  stairs: ({
+    drawings,
+    longest,
+  }: {
+    drawings: readonly (DrawObject & { kind: "path" })[];
+    longest: number;
+  }) => drawingStairs(drawings, longest),
   /** A model unfolded into the net of its paper, as unfold_model and the window's papercraft make it. */
   unfold: (request: UnfoldModel) => unfoldModel(request),
   /** The GIF of an animation of SolidCraft's window, as gifOf: for many frames, seconds. */

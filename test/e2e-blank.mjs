@@ -110,12 +110,21 @@ export async function traceBlankSteps(
           paths: 0,
         };
         globalThis.traceLooks.push(seen);
-        // A look comes as what it changes in the document that the window has.
-        const layers =
-          look.document?.layers ??
-          look.patch.fields.layers ??
-          (await window.app.document()).layers;
-        seen.paths = layers.at(-1)?.objects.length ?? 0;
+        // A look comes as what it changes in the document that the window has: its
+        // layers whole, or each by its place before, by runs of the ids before or whole.
+        const layers = look.document?.layers ?? look.patch.fields.layers;
+        const last = look.patch?.layers?.at(-1);
+        const count = (objects) =>
+          objects.reduce(
+            (sum, each) => sum + (typeof each === "string" ? 1 : each[1]),
+            0,
+          );
+        seen.paths = layers
+          ? (layers.at(-1)?.objects.length ?? 0)
+          : typeof last === "object"
+            ? count(last.layer.objects)
+            : ((await window.app.document()).layers.at(last ?? -1)?.objects
+                .length ?? 0);
       }
     });
   });
