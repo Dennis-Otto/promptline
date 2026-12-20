@@ -17360,6 +17360,95 @@ async function model3dSteps(page, app) {
     const windowSpeed = await speed(page, sheet, false);
     console.log(`3D view in the window: ${JSON.stringify(windowSpeed)}`);
     expect(windowSpeed.fps > 0, "The window drew no frame while turning.");
+    // The five boxes are the same: a worker beside the page makes the shape of each of
+    // their panels once, and the view draws every copy with it.
+    const shaped = await state(page, sheet);
+    expect(
+      shaped.offPage &&
+        shaped.meshes > 0 &&
+        shaped.meshes <= 12 &&
+        shaped.shown === 30,
+      `The view made ${shaped.meshes} shapes for 30 parts, off the page: ${shaped.offPage}, and shows ${shaped.shown}.`,
+    );
+    /** Waits for the view to show the design after an edit, and how long it took. */
+    const changed = async (edit) => {
+      const before = await state(page, sheet);
+      const started = Date.now();
+      await edit();
+      await page.waitForFunction(
+        ({ selector, builds }) => {
+          const now = document.querySelector(selector).model3d.state();
+          return now.builds > builds && now.loading === 0;
+        },
+        { selector: sheet, builds: before.builds },
+        { timeout: 20_000 },
+      );
+      await frame(page);
+      return {
+        before,
+        after: await state(page, sheet),
+        ms: Date.now() - started,
+      };
+    };
+    // The camera back where it started, which shows the lids from above.
+    await page.click("#model-sheet [data-reset]");
+    await page.waitForFunction(
+      ({ selector, yaw }) =>
+        Math.abs(document.querySelector(selector).model3d.state().yaw - yaw) <
+        1e-6,
+      { selector: sheet, yaw: first.yaw },
+      { timeout: 5_000 },
+    );
+    // A change of one part makes its shape alone again: the bottom of the third box drawn
+    // smaller on its plate, all else as it was.
+    const smaller = boxes[2].panels[0];
+    const reshaped = await changed(() =>
+      page.evaluate(async (id) => {
+        const shown = await window.app.document();
+        const [a, b, c, d, e, f] = shown.objects[id].transform;
+        return window.app.edit("A smaller bottom", [
+          {
+            type: "update-object",
+            id,
+            patch: { transform: [a * 0.9, b, c, d * 0.9, e, f] },
+          },
+        ]);
+      }, smaller),
+    );
+    console.log(`3D view after a change of one part: ${reshaped.ms} ms`);
+    expect(
+      reshaped.after.meshes === reshaped.before.meshes + 1 &&
+        reshaped.after.shown === 30,
+      `A change of one part made ${reshaped.after.meshes - reshaped.before.meshes} shapes again, and the view shows ${reshaped.after.shown} parts.`,
+    );
+    // A part placed elsewhere keeps its shape and only moves: the plain third lid, lifted.
+    const lifted = await changed(() =>
+      call("place_parts", {
+        parts: [
+          {
+            id: partOf(boxes[2].panels[5]).id,
+            at: [2 * (W + GAP), D, H + 30],
+            facing: "up",
+          },
+        ],
+      }),
+    );
+    const [onLifted] = await sample(page, sheet, [
+      [plainLid[0], plainLid[1], H + 30],
+    ]);
+    expect(
+      lifted.after.meshes === lifted.before.meshes &&
+        lifted.after.shown === 30 &&
+        wood(onLifted),
+      `The lid placed elsewhere made ${lifted.after.meshes - lifted.before.meshes} shapes again and shows ${onLifted} where it went.`,
+    );
+    // Back as it was, the bottom takes the shape of the others again, made already.
+    await changed(() => page.evaluate(() => window.app.undo()));
+    const undone = await changed(() => page.evaluate(() => window.app.undo()));
+    expect(
+      undone.after.meshes === undone.before.meshes && undone.after.shown === 30,
+      `Undone, the view made ${undone.after.meshes - undone.before.meshes} shapes again and shows ${undone.after.shown} parts.`,
+    );
     await page.click('#model-sheet .sheet-buttons [type="submit"]');
     await page.waitForSelector("#model-sheet", { state: "hidden" });
     // The view goes as the sheet's close event comes, a moment after it hides.
@@ -17386,6 +17475,11 @@ async function model3dSteps(page, app) {
         await phoneEntry.locator(".model3d-open").click();
         const phoneStage = "#model3d .model3d-stage";
         await ready(phone, phoneStage);
+        const phoneOpened = await state(phone, phoneStage);
+        expect(
+          phoneOpened.offPage && phoneOpened.meshes <= 12,
+          `On the phone the view made ${phoneOpened.meshes} shapes, off the page: ${phoneOpened.offPage}.`,
+        );
         const scriptAfter = await phone.evaluate(() =>
           performance
             .getEntriesByType("resource")
