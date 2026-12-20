@@ -107,6 +107,21 @@ function fakeElectron(
   let protocolHandler: ((request: { url: string }) => unknown) | undefined;
   // The pages of the windows, numbered as Electron numbers them.
   let pages = 0;
+  // The session of the window of Atomm, and what its cookies tell of a change.
+  const partitions: string[] = [];
+  let cookieChanged: Listener | undefined;
+  const atommSession = {
+    cookies: {
+      get: async () => [],
+      on: (_event: string, listener: Listener) => {
+        cookieChanged = listener;
+      },
+      removeListener: () => {},
+    },
+    setPermissionRequestHandler: () => {},
+    setPermissionCheckHandler: () => {},
+    on: () => {},
+  };
 
   class BrowserWindow {
     static getAllWindows = () => windows;
@@ -141,6 +156,7 @@ function fakeElectron(
       once: (event: string, listener: Listener) =>
         this.contentsListeners.set(event, listener),
       removeListener: (event: string) => this.contentsListeners.delete(event),
+      setWindowOpenHandler: () => {},
       isLoading: () => this.loading,
       getURL: () => this.url ?? "",
       printToPDF: async () => Buffer.from("%PDF-1.7"),
@@ -268,6 +284,10 @@ function fakeElectron(
           permission = handler;
         },
       },
+      fromPartition: (name: string) => {
+        partitions.push(name);
+        return atommSession;
+      },
     },
     systemPreferences: { getAccentColor: () => "ff2d55ff" },
     nativeTheme,
@@ -373,6 +393,10 @@ function fakeElectron(
     permission: () => permission,
     openHandler: () => openHandler,
     protocolHandler: () => protocolHandler,
+    partitions,
+    /** Atomm's page sets a cookie in the session of its window. */
+    atommCookie: (cookie: Record<string, string>) =>
+      cookieChanged?.(...([{}, cookie, "explicit", false] as never[])),
   };
 }
 
@@ -449,6 +473,48 @@ describe("startApp", () => {
     assert.equal(prevented, 0);
     navigate?.(...([event, "https://example.com/"] as never[]));
     assert.equal(prevented, 1);
+  });
+
+  it("opens Atomm for the user's own sign-in in a window whose pages alone go there, and keeps its downloads with the chat", async () => {
+    const fake = fakeElectron(false);
+    startApp(fake.electron, paths, "linux", undefined, fake.mcp);
+    await fake.becomeReady();
+    const atomm = fake.served[0]?.atomm;
+    assert.ok(atomm);
+    assert.deepEqual(fake.partitions, []);
+    assert.equal(await atomm.token(), null);
+    assert.deepEqual(fake.partitions, ["persist:atomm"]);
+    const signing = atomm.signIn("https://www.atomm.com/project/1");
+    const window = fake.windows.at(-1);
+    assert.ok(window);
+    assert.equal(window.url, "https://www.atomm.com/project/1");
+    assert.equal(
+      (window.options as { title: string }).title,
+      "Promptline \u2013 sign in at Atomm to download its projects",
+    );
+    fake.appListeners.get("web-contents-created")?.(
+      ...([{}, window.webContents] as never[]),
+    );
+    const navigate = window.contentsListeners.get("will-navigate");
+    let prevented = 0;
+    const event = {
+      preventDefault: () => {
+        prevented += 1;
+      },
+    };
+    navigate?.(...([event, "https://passport.xtool.com/#/login"] as never[]));
+    assert.equal(prevented, 0);
+    navigate?.(...([event, "https://example.com/"] as never[]));
+    assert.equal(prevented, 1);
+    fake.atommCookie({
+      name: "utoken",
+      value: "token-of-a-test",
+      domain: ".atomm.com",
+    });
+    assert.equal(await signing, "token-of-a-test");
+    const kept = atomm.keepFile(new Uint8Array([1, 2]), "Box.xs");
+    assert.equal(path.basename(kept), "Box.xs");
+    assert.deepEqual(readFileSync(kept), Buffer.from([1, 2]));
   });
 
   it("serves the files of its folder and nothing else", async () => {
@@ -3189,6 +3255,36 @@ describe("the chat of the app", () => {
     assert.equal(await call("guide-read", plain), null);
     assert.equal(await call("guide-read", picture), null);
     assert.equal(await call("guide-read", 3), null);
+    // The quote of the window, from the open document; the guide of the chat names no
+    // time, so none counts for its assembly.
+    const quoted = (await call("quote", { count: 2 })) as {
+      quote: { count: number; needs: string[] };
+      guide: unknown;
+    };
+    assert.equal(quoted.guide, null);
+    assert.equal(quoted.quote.count, 2);
+    // Its PDF goes where the user chooses, and nowhere where the user cancels.
+    assert.equal(await call("quote-pdf", { count: 2 }), null);
+    const quotes = tempFolder("promptline-quotes-");
+    (fake.electron.dialog as { showSaveDialog: unknown }).showSaveDialog =
+      async (options: { defaultPath: string }) => ({
+        canceled: false,
+        filePath: path.join(quotes, options.defaultPath),
+      });
+    assert.equal(
+      await call("quote-pdf", { count: 2, design: "Box" }),
+      "Quote Box.pdf",
+    );
+    assert.equal(await call("quote-pdf", {}), "Quote Untitled.pdf");
+    // The chat's quote on a card of its own.
+    const offeredQuote =
+      (await options?.offerQuote?.("<p>Quote</p>", "Quote Box.pdf")) ?? "";
+    assert.equal(path.basename(offeredQuote), "Quote Box.pdf");
+    assert.equal(
+      (fake.sent.at(-1) as [string, { name: string }])[1].name,
+      "Quote Box.pdf",
+    );
+    assert.equal(options?.quoteRates?.().currency, "EUR");
     // Saved as a new version by the rules of make_assembly_guide.
     const draft = {
       from: guide,

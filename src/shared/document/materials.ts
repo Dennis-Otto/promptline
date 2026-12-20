@@ -256,6 +256,23 @@ export interface Sample {
   readonly taken: string;
 }
 
+/**
+ * What the user pays for a material, in the currency of the quote: a sheet of its size
+ * in mm, a m², or a piece, such as a blank of slate or a tumbler bought one at a time.
+ */
+export type MaterialPrice =
+  | {
+      readonly per: "sheet";
+      readonly amount: number;
+      readonly width: number;
+      readonly height: number;
+    }
+  | { readonly per: "m2"; readonly amount: number }
+  | { readonly per: "piece"; readonly amount: number };
+
+/** How a material can be priced, as the library and the quote name it. */
+export const PRICE_UNITS = ["sheet", "m2", "piece"] as const;
+
 /** A material with its name in each language and what the laser does on it. */
 export interface Material {
   readonly id: string;
@@ -270,10 +287,18 @@ export interface Material {
   >;
   /** The width in mm that the laser burns away where it cuts; none for one it doesn't cut. */
   readonly kerf?: number;
+  /**
+   * Whether the user measured the kerf, by the slot of a kerf test that fits or by a
+   * kerf of their own typed in, so that it is no longer an estimate; none for a kerf
+   * that is only estimated, as Promptline brings its materials.
+   */
+  readonly kerfMeasured?: true;
   /** The user's own presets of each process, besides the standard values. */
   readonly presets?: Partial<Record<Process, readonly Preset[]>>;
   /** The user's example photos of it, which the recognition of a photo compares with. */
   readonly samples?: readonly Sample[];
+  /** What the user pays for it, which the quote of a job reckons with; none until the user gives it. */
+  readonly price?: MaterialPrice;
 }
 
 const at = (power: number, speed: number, passes = 1): Laser => ({

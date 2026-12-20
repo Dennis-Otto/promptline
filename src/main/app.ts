@@ -164,6 +164,7 @@ import {
 } from "./agents/steer.ts";
 import { retryMessage, STALL_AFTER, watchdog } from "./agents/watchdog.ts";
 import { alignMarksHandlers, marksNoteText } from "./align-to-marks.ts";
+import { atommAccount } from "./atomm-account.ts";
 import { attachedFiles } from "./attached.ts";
 import type { Cutter } from "./c1/cutter.ts";
 import { cutterHandlers } from "./c1/ipc.ts";
@@ -230,6 +231,7 @@ import {
 } from "./guide-edit.ts";
 import {
   guidePage,
+  guidePdf,
   guidePictureUrl,
   type KeptGuide,
   keptGuide,
@@ -304,6 +306,13 @@ import {
 } from "./project.ts";
 import { isAppUrl, resolveAppFile, SCHEME, START_URL } from "./protocol.ts";
 import { ProviderKeys } from "./provider-keys.ts";
+import {
+  type QuoteHost,
+  quoteAsked,
+  quoteDocument,
+  saveQuotePdf,
+  windowQuote,
+} from "./quote.ts";
 import {
   readRecent,
   recentLabels,
@@ -989,6 +998,9 @@ export function startApp(
 
   // The texts of the window in the language of the moment, once the settings are read.
   let windowText: Text = textOf("en");
+  // Atomm, xTool's community of projects, for the agent, with the user's own sign-in
+  // there in a window of its own, which shows only Atomm and the accounts of its sign-in.
+  const atomm = atommAccount(electron, () => windowText("atomm.signIn"));
   const openWindow = (): void => {
     // Maximized the first time, and afterwards as the user left the window.
     const placed: Placement = paths.window
@@ -1120,7 +1132,7 @@ export function startApp(
 
   app.on("web-contents-created", (_event, contents) => {
     contents.on("will-navigate", (event, address) => {
-      if (!isAppUrl(address)) {
+      if (!isAppUrl(address) && !atomm.navigates(contents, address)) {
         event.preventDefault();
       }
     });
@@ -1901,6 +1913,12 @@ export function startApp(
       // The raster methods side by side, which the window's sheet Compare shows too.
       compare: pageCompare(ipcMain, pageWindow, GEOMETRY_TIMEOUT, carry),
       attachment: attached.read,
+      // Atomm's projects, whose downloads become files of the chat as the exports do.
+      atomm: {
+        ...atomm.host,
+        keepFile: (bytes, name) =>
+          keptDownload(bytes, name, folders.exports()).file,
+      },
       // The user's words of an ask out of the ordinary, which an agent gives back.
       said: (words: string) => saidInChat(chatLog, words),
       origin: attached.origin,
@@ -1941,6 +1959,8 @@ export function startApp(
       ppi,
       fonts,
       rates: () => settings,
+      quoteRates: () => settings,
+      offerQuote: quoteInChat,
       machines: () => settings.machines,
       // The user's own machines, kept in the settings as the inspector keeps them.
       keepMachines: (machines) => {
@@ -2404,6 +2424,44 @@ export function startApp(
       }
       return offered(made, name, kept !== undefined);
     }
+    // A quote as a PDF in the chat, on a card of its own as an export is.
+    async function quoteInChat(html: string, name: string): Promise<string> {
+      const bytes = await guidePdf(electron, html, folders.exports());
+      return offered(keptDownload(bytes, name, folders.exports()), name);
+    }
+    // The quote of the open document for its sheet, the time of the newest guide of
+    // the chat for its assembly where the user typed none, and its PDF where the user
+    // chooses.
+    const quoteHost: QuoteHost = {
+      document: () => history.document,
+      library: () => materials.list(),
+      settings: () => settings,
+      guides: () =>
+        chatGuides().map((guide) => ({
+          name: guide.name,
+          time: keptGuideOf(guide.file)?.source.time,
+        })),
+      work,
+    };
+    ipcMain.handle("quote", (_event, asked: unknown) =>
+      windowQuote(quoteHost, quoteAsked(asked)),
+    );
+    ipcMain.handle("quote-pdf", async (_event, asked: unknown) => {
+      const ask = quoteAsked(asked);
+      const { quote } = await windowQuote(quoteHost, ask);
+      const made = quoteDocument(
+        quote,
+        ask.design || text("window.untitled"),
+        localeOf(settings),
+      );
+      const file = await saveQuotePdf(
+        electron,
+        made.html,
+        made.name,
+        folders.exports(),
+      );
+      return file && path.basename(file);
+    });
     /** The guides of the chat that keep what they are made of, the oldest first. */
     function chatGuides(): { file: string; name: string }[] {
       return chatLog.entries.flatMap((entry) =>
