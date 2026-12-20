@@ -27,6 +27,8 @@ export interface WindowAsk {
   readonly select?: readonly Id[];
   /** A zoom of the buttons and the menu View. */
   readonly zoom?: Zoom;
+  /** A zoom in percent of the real size, as the field of the status bar takes it. */
+  readonly percent?: number;
   /** A box in mm that the canvas fits, as the zoom to the selection fits its box. */
   readonly region?: Region;
   /** Whether the grid shows, its spacing, and whether moves snap to it. */
