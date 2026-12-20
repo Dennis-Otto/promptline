@@ -67,7 +67,7 @@ import {
 } from "../shared/attachments.ts";
 import { dataUrlBytes } from "../shared/base64.ts";
 import { testCrossEdit } from "../shared/camera/cross.ts";
-import type { ChatEntry, ChatLog } from "../shared/chat-log.ts";
+import type { ChatAgent, ChatEntry, ChatLog } from "../shared/chat-log.ts";
 import { ChatStream } from "../shared/chat-patch.ts";
 import type { DepthLook } from "../shared/depth-look.ts";
 import type { ScanDevice, ScanProgress } from "../shared/device-scan.ts";
@@ -386,6 +386,7 @@ import {
   textOf,
 } from "../shared/i18n.ts";
 import type { KeyProvider, KeySaved, KeysListed } from "../shared/keys.ts";
+import type { LimitStop } from "../shared/limit-stop.ts";
 import {
   LIVE_OFF,
   type LiveStatus,
@@ -775,6 +776,8 @@ import {
   historyForKey,
   jobTime,
   layerRows,
+  limitRowHtml,
+  limitTimeText,
   mount,
   nestLookText,
   offeredReplies,
@@ -7984,6 +7987,11 @@ function showPendingChat() {
   undrawn = null;
   drawnFrom = chatRows.blockStart(chatRows.count);
   messages.innerHTML = chatRows.html(drawnFrom, chatRows.count, text);
+  // A task that a limit stopped, which the chat ends with, goes on as its row says.
+  awaitLimit(
+    chatRows.limit >= 0 ? (log.entries[chatRows.limit] as LimitStop) : null,
+    true,
+  );
   showWholeViews();
   markTurns();
   messages.scrollTop = messages.scrollHeight;
@@ -8000,7 +8008,67 @@ function showPendingChat() {
     ),
   );
 }
-// The time that each job of pictures runs, every second.
+/**
+ * A task that a limit of the plan stopped, as the row that the chat ends with offers it:
+ * the stop, when the task goes on by itself, as counted down, and the other agent that
+ * takes over at once where the settings say so; none once the user writes.
+ */
+let limitStop: LimitStop | null = null;
+let goingOnAt: number | null = null;
+let takingOver: ChatAgent | null = null;
+/**
+ * How long a task waits whose time to go on passed while the app was closed or the
+ * chat of another tab showed, in ms: the user sees the countdown and may cancel it.
+ */
+const LATE_RESUME = 30_000;
+/** Takes up the stop of a chat shown or of a task just ended (`loaded` where shown anew), or none. */
+function awaitLimit(stop: LimitStop | null, loaded: boolean) {
+  limitStop = stop;
+  const now = Date.now();
+  goingOnAt =
+    stop?.resume && stop.resets !== null
+      ? loaded && stop.resets <= now
+        ? now + LATE_RESUME
+        : stop.resets
+      : null;
+  takingOver =
+    !loaded && settings.limitSwitch && stop?.other ? stop.other : null;
+  goOnIfDue();
+}
+/** The row of the stop as the chat shows it once the task went on, or it no longer does by itself. */
+function closeLimit(open = false) {
+  const row = messages.querySelector<HTMLElement>(".limit-row.open");
+  if (row && limitStop) {
+    row.outerHTML = limitRowHtml(limitStop, open, text);
+  }
+  if (!open) {
+    limitStop = null;
+  }
+  goingOnAt = null;
+  takingOver = null;
+}
+/** Goes on with the task once it is time, or with the other agent at once, when no turn runs. */
+function goOnIfDue() {
+  if (document.body.classList.contains("thinking")) {
+    return;
+  }
+  if (takingOver) {
+    void continueWith(takingOver);
+    return;
+  }
+  if (goingOnAt !== null && Date.now() >= goingOnAt) {
+    void send(text("limit.goOn"), []);
+  }
+}
+/** Goes on with the task with an agent: the other one takes over, with what it reads of the chat. */
+async function continueWith(agent: ChatAgent) {
+  closeLimit();
+  if (settings.chatAgent !== agent) {
+    await window.app.setSettings({ chatAgent: agent });
+  }
+  await send(text("limit.goOn"), []);
+}
+// The time that each job of pictures runs, and until a task goes on, every second.
 setInterval(() => {
   for (const time of messages.querySelectorAll<HTMLElement>(
     ".picture-job .job-time",
@@ -8008,9 +8076,24 @@ setInterval(() => {
     const row = time.closest<HTMLElement>(".picture-job");
     time.textContent = jobTime(Date.now() - Number(row?.dataset.started));
   }
+  if (goingOnAt !== null) {
+    const left = messages.querySelector(".limit-row.open .limit-time");
+    if (left) {
+      left.textContent = limitTimeText(goingOnAt - Date.now(), text);
+    }
+    goOnIfDue();
+  }
 }, 1000);
 window.app.onChatEvent((event) => {
   showEntry(event);
+  // A task that a limit stopped: no Try again, which the limit would stop again.
+  if (event.type === "limit") {
+    for (const row of messages.querySelectorAll(".retry-row")) {
+      row.remove();
+    }
+    awaitLimit(event, false);
+    return;
+  }
   // A turn that failed or was stopped may go again, with what went with it.
   if (
     lastMessage &&
@@ -8112,6 +8195,21 @@ messages.addEventListener("click", (event) => {
     void window.app.redoTurn(turn);
     return;
   }
+  // A task that a limit stopped: it no longer goes on by itself, or the other agent
+  // takes over now.
+  if (target.closest(".limit-cancel")) {
+    if (limitStop) {
+      limitStop = { ...limitStop, resume: false };
+    }
+    closeLimit(true);
+    void window.app.cancelChatResume();
+    return;
+  }
+  const other = target.closest<HTMLElement>(".limit-switch")?.dataset.agent;
+  if (other === "claude" || other === "codex") {
+    void continueWith(other);
+    return;
+  }
   // A turn that hangs goes again, or stops.
   if (target.closest(".stall-retry")) {
     target.closest(".stall-row")?.remove();
@@ -8186,6 +8284,8 @@ async function send(
   const items = waiting.filter(
     (item) => "file" in item || referenceOf(item.object.id),
   );
+  // The message goes on with a task that a limit stopped, which no longer waits.
+  closeLimit();
   lastMessage = { prompt, items, choice };
   // The agent likely works on a picture of the drawing, or on one it is sent: the
   // worker of the pictures loads CanvasKit while it thinks.
@@ -8247,6 +8347,8 @@ async function send(
       pending = [...back, ...pending];
       showPending();
     }
+    // A limit that stopped the task: the other agent may take over now.
+    goOnIfDue();
   }
 }
 

@@ -2682,6 +2682,7 @@ describe("mount", () => {
     stopChat: async () => {},
     warmChat: () => {},
     retryChat: async () => {},
+    cancelChatResume: async () => {},
     downloadFile: async () => "saved" as const,
     openFile: async () => true,
     chatPicture: async () => null,

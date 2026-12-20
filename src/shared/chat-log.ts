@@ -7,6 +7,12 @@
  */
 import { type TaskCost, taskCostFrom } from "./agent-usage.ts";
 import { REFERENCE_KINDS, type ReferenceKind } from "./attachments.ts";
+import {
+  type LimitStop,
+  limitStopFrom,
+  type Progress,
+  progressFrom,
+} from "./limit-stop.ts";
 import { repliesFrom } from "./replies.ts";
 
 /** A file or an object of the document that went with a message, as its chip shows it. */
@@ -147,7 +153,14 @@ export type ChatEntry =
    * What a task of the agent cost, under its last answer: how long it took, its tokens
    * and what it used of the limits of the user's plan.
    */
-  | ({ readonly type: "cost" } & TaskCost);
+  | ({ readonly type: "cost" } & TaskCost)
+  /**
+   * The agent stopped at a limit of the user's plan, under its task: when the task goes
+   * on, whether by itself, the steps it made and the other agent that may take over.
+   */
+  | ({ readonly type: "limit" } & LimitStop)
+  /** Where the user's task stands, as the agent noted it: what is done and what is left. */
+  | ({ readonly type: "progress" } & Progress);
 
 /** The longest title of views of the 3D model. */
 export const MAX_VIEW_TITLE = 200;
@@ -411,9 +424,34 @@ export function entryFrom(raw: unknown): ChatEntry | null {
       const cost = taskCostFrom(entry);
       return cost ? { type: "cost", ...cost } : null;
     }
+    case "limit": {
+      const stop = limitStopFrom(entry);
+      return stop ? { type: "limit", ...stop } : null;
+    }
+    case "progress": {
+      const progress = progressFrom(entry);
+      return progress ? { type: "progress", ...progress } : null;
+    }
     default:
       return null;
   }
+}
+
+/**
+ * The chat with the stop at a limit that it ends with no longer going on by itself, as
+ * the user cancelled it; as it is where it ends with none.
+ */
+export function withoutResume(log: ChatLog, at: number): ChatLog {
+  const stop = log.entries[at];
+  if (stop?.type !== "limit" || !stop.resume) {
+    return log;
+  }
+  return {
+    ...log,
+    entries: log.entries.map((entry, each) =>
+      each === at ? { ...stop, resume: false } : entry,
+    ),
+  };
 }
 
 /** The chat that a file holds, its wrong entries left out; an empty chat for none. */

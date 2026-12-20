@@ -344,3 +344,30 @@ describe("the checkpoints from the chat", () => {
     );
   });
 });
+
+describe("a note of where the task stands", () => {
+  it("goes into the chat, which keeps it for the agent that goes on after a limit", () => {
+    const { space, call } = workspace();
+    assert.throws(
+      () => call("note_progress", { left: ["Lid"] }),
+      (error: unknown) =>
+        error instanceof DocumentError && /keeps no notes/.test(error.message),
+    );
+    const noted: unknown[] = [];
+    (space as { noteProgress?: Workspace["noteProgress"] }).noteProgress = (
+      progress,
+    ) => noted.push(progress);
+    assert.deepEqual(call("note_progress", { left: ["Lid", "Hinge"] }), {
+      noted: { done: 0, left: 2 },
+    });
+    assert.deepEqual(call("note_progress", { done: ["Box"], left: ["Lid"] }), {
+      noted: { done: 1, left: 1 },
+    });
+    assert.deepEqual(noted, [
+      { done: [], left: ["Lid", "Hinge"] },
+      { done: ["Box"], left: ["Lid"] },
+    ]);
+    // It changes nothing of the drawing.
+    assert.equal(space.history.steps.length, 0);
+  });
+});

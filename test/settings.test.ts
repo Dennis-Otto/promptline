@@ -57,6 +57,8 @@ describe("the checks of the settings", () => {
       pictureClear: true,
       chatEffort: "low",
       selfCheck: false,
+      limitResume: false,
+      limitSwitch: true,
       startMachine: "own-1",
       welcomed: true,
       cutModule: "55@co2",
@@ -112,6 +114,8 @@ describe("the checks of the settings", () => {
       pictureClear: true,
       chatEffort: "low",
       selfCheck: false,
+      limitResume: false,
+      limitSwitch: true,
       machines: [
         {
           id: "own-1",

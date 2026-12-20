@@ -113,6 +113,8 @@ export interface McpOptions {
   readonly offerGuide?: Workspace["offerGuide"];
   /** The 3D model offered in the chat to turn, for offer_3d_view. */
   readonly offerModel?: Workspace["offerModel"];
+  /** Where the user's task stands, kept in the chat, for note_progress. */
+  readonly noteProgress?: Workspace["noteProgress"];
   /** The guides of the chat, for edit_assembly_guide. */
   readonly guides?: Workspace["guides"];
   /** The user's X1, for capture_bed and align_camera. */
@@ -419,6 +421,7 @@ export async function startMcp(options: McpOptions): Promise<RunningMcp> {
       saveSvg: options.saveSvg,
       offerGuide: options.offerGuide,
       offerModel: options.offerModel,
+      noteProgress: options.noteProgress,
       guides: options.guides,
       offerFile: options.offerFile,
       openInXtool: options.openInXtool,
