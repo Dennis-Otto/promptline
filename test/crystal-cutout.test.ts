@@ -4,6 +4,7 @@ import {
   CUTOUT_SIZE,
   cutOut,
   cutoutInput,
+  silhouetteOf,
 } from "../src/shared/crystal/cutout.ts";
 import type { Pixels } from "../src/shared/png.ts";
 
@@ -41,9 +42,29 @@ describe("the picture as ISNet takes it", () => {
     assert.ok(Math.abs(at(2, 300, 300) + 0.5) < 1e-6);
   });
 
+  it("sees what is clear on white, as the picture shows", () => {
+    const input = cutoutInput(picture(1, 1, () => [0, 0, 0, 0]));
+    assert.ok(input.every((value) => value === 0.5));
+  });
+
   it("leaves a black picture at less a half", () => {
     const input = cutoutInput(picture(3, 3, () => [0, 0, 0, 255]));
     assert.ok(input.every((value) => value === -0.5));
+  });
+});
+
+describe("the silhouette of a subject cut out", () => {
+  it("is black as far as each pixel is of the subject, on opaque white", () => {
+    const made = silhouetteOf({
+      width: 3,
+      height: 1,
+      rgba: Uint8Array.of(9, 80, 200, 255, 9, 80, 200, 0, 9, 80, 200, 128),
+    });
+    assert.deepEqual(
+      [...made.rgba],
+      [0, 0, 0, 255, 255, 255, 255, 255, 127, 127, 127, 255],
+    );
+    assert.equal(made.width, 3);
   });
 });
 

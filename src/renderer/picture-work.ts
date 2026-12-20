@@ -55,6 +55,7 @@ import {
   pictureOutline,
   pictureVectorized,
   pixelsUrl,
+  subjectPicture,
 } from "./canvas/engrave.ts";
 import type { Kit } from "./canvas/kit.ts";
 import type { DepthPixels } from "./depth.ts";
@@ -92,12 +93,18 @@ export type PictureJob =
       readonly lines: number | undefined;
     }
   | {
-      /** Its plain background clear, made larger first where asked, engraved again where it is engraved. */
+      /**
+       * Its plain background clear, or its subject alone by ISNet's mask, as one black
+       * silhouette on white where asked; made larger first where asked, engraved again
+       * where it is engraved.
+       */
       readonly kind: "background";
       readonly picture: Picture;
       readonly tolerance: number;
       readonly upscale: number;
       readonly lines: number | undefined;
+      readonly mask?: Float32Array | undefined;
+      readonly silhouette?: boolean | undefined;
     }
   | {
       /** Cut to closed outlines in mm on the artboard, engraved again where it is engraved. */
@@ -383,7 +390,15 @@ async function workDone(
         : null;
     }
     case "background": {
-      const cleared = clearedPicture(kit, picture, job.tolerance, job.upscale);
+      const cleared = job.mask
+        ? subjectPicture(
+            kit,
+            picture,
+            job.mask,
+            job.upscale,
+            job.silhouette ?? false,
+          )
+        : clearedPicture(kit, picture, job.tolerance, job.upscale);
       return cleared ? remade(kit, picture, cleared.src, job.lines) : null;
     }
     case "clip": {

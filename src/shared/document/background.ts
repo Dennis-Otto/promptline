@@ -16,6 +16,15 @@ export const BACKGROUND_TOLERANCE = 0.12;
 /** The least and the most tolerance. */
 export const BACKGROUND_LIMITS = [0.01, 0.5] as const;
 
+/**
+ * How a background goes: auto clears a plain one and cuts the subject of any other out
+ * with ISNet, as of a photo; plain clears only the colour of its edge; subject has
+ * ISNet cut the subject out, here on the computer, whatever the background.
+ */
+export const BACKGROUND_METHODS = ["auto", "plain", "subject"] as const;
+
+export type BackgroundMethod = (typeof BACKGROUND_METHODS)[number];
+
 /** Below this alpha a pixel counts as clear already. */
 const CLEAR = 8;
 

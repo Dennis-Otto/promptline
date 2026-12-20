@@ -85,8 +85,8 @@ export const REFUSED: Readonly<Record<string, string>> = {
 /**
  * Why run_tools doesn't take a call of a tool with its arguments, as the tool reads
  * them, where only some arguments wait for the user or a machine; null where it takes
- * it. vectorize_picture waits where the picture model prepares the picture or the user
- * saves the drawing, export_svg where the user saves it, quote_price where it offers a PDF, make_depth_map where the picture model draws the depth map, which
+ * it. vectorize_picture waits where a model prepares the picture or the user saves the
+ * drawing, remove_background where ISNet may download and cut the subject out, export_svg where the user saves it, quote_price where it offers a PDF, make_depth_map where the picture model draws the depth map, which
  * comes after the call, fetch_o1_scan where it scans the O1's board anew, and cut_scan unless it takes the photo or scan
  * already under the drawing.
  */
@@ -96,11 +96,14 @@ export function refusedWith(
 ): string | null {
   if (name === "vectorize_picture") {
     if (args.prepare !== undefined && args.prepare !== "none") {
-      return "with prepare, it waits for the picture model: call it on its own, or without prepare";
+      return "with prepare, it waits for a model that prepares the picture, which may download first: call it on its own, or without prepare";
     }
     if (args.saveSvg === true) {
       return "with saveSvg, the user chooses where to save the drawing: call it on its own, or without saveSvg";
     }
+  }
+  if (name === "remove_background" && args.method !== "plain") {
+    return "unless method is plain, ISNet may download first and cut the subject out for seconds: call it on its own, or with method plain";
   }
   if (name === "export_svg" && args.save === true) {
     return "with save, the user chooses where to save it: call it on its own, or without save";

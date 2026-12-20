@@ -46,10 +46,17 @@ const photo = {
   src: `data:image/png;base64,${Buffer.from(png()).toString("base64")}`,
 } as DrawObject;
 
-/** A workspace of the welcome drawing with a photo, whose window draws contours and whose chat makes pictures. */
+/** What the window answers where ISNet cuts the subject out: here, that ISNet didn't come. */
+const NO_ISNET = { unavailable: "ISNet didn't come: offline" };
+
+/**
+ * A workspace of the welcome drawing with a photo, whose window draws contours, cuts
+ * the subject out as `cut` says and whose chat makes pictures.
+ */
 function workspace(
   generate: Workspace["generate"],
   contour = true,
+  cut: unknown = NO_ISNET,
 ): { space: Workspace; asked: unknown[] } {
   const asked: unknown[] = [];
   let contours = 0;
@@ -73,6 +80,9 @@ function workspace(
       // The picture bleeds as it is: the window computes its pixels.
       if (request.kind === "bleed") {
         return null;
+      }
+      if (request.kind === "background") {
+        return cut as never;
       }
       contours += 1;
       return contour
@@ -121,6 +131,7 @@ describe("a sticker of a picture in one step", () => {
     } as never)) as Record<string, unknown>;
     assert.deepEqual(made, {
       background: "removed",
+      by: "picture model",
       contours: ["photo-contour"],
       marks: true,
     });
@@ -151,6 +162,75 @@ describe("a sticker of a picture in one step", () => {
       holes: true,
     });
     assert.equal(space.history.document.layers[0]?.objects.length, 3);
+  });
+
+  it("has ISNet cut the subject of a photo out here, without the picture model", async () => {
+    assert.ok(tool);
+    let drawn = 0;
+    const { space, asked } = workspace(
+      async () => {
+        drawn += 1;
+        return { files: ["/chat/free.png"] };
+      },
+      true,
+      {
+        label: "Remove the background of Photo",
+        operations: [
+          {
+            type: "update-object",
+            id: "photo",
+            patch: { src: "data:image/png;base64,cut" },
+          },
+        ],
+      },
+    );
+    assert.deepEqual(await tool.run(space, { id: "photo" } as never), {
+      background: "removed",
+      by: "ISNet",
+      contours: ["photo-contour"],
+      marks: true,
+    });
+    assert.equal(drawn, 0);
+    assert.deepEqual(asked[0], {
+      kind: "background",
+      ids: ["photo"],
+      tolerance: 0.12,
+      upscale: 1,
+      method: "subject",
+    });
+    assert.equal(
+      (space.history.document.objects.photo as Picture).src,
+      "data:image/png;base64,cut",
+    );
+    // Where ISNet can't and there is no picture model, the picture stays, and why.
+    const alone = workspace(undefined).space;
+    assert.deepEqual(await tool.run(alone, { id: "photo" } as never), {
+      background: "kept",
+      why: "The geometry can't be computed: ISNet didn't come: offline.",
+      contours: ["photo-contour"],
+      marks: true,
+    });
+    // Where the window reads nothing of it, it says so.
+    const unread = workspace(undefined, true, null).space;
+    assert.match(
+      (
+        (await tool.run(unread, { id: "photo" } as never)) as {
+          why: string;
+        }
+      ).why,
+      /couldn't be read/,
+    );
+    // An error of another kind isn't a reason to go on.
+    const broken: Workspace = {
+      ...workspace(undefined).space,
+      geometry: async () => {
+        throw new Error("the window broke");
+      },
+    };
+    await assert.rejects(
+      tool.run(broken, { id: "photo" } as never) as Promise<unknown>,
+      /the window broke/,
+    );
   });
 
   it("keeps the picture where the chat makes none, and leaves the marks out where asked", async () => {
