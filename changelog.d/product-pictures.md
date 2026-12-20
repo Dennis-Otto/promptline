@@ -1,0 +1,3 @@
+### Features
+
+- **Product pictures before you cut.** Ask the chat for pictures of your piece for your shop or Instagram, or press **Product picture …** under the 3D view: Promptline draws the piece in the colour and grain of its wood, the engravings burnt in and printed pictures in their colours, in soft studio light with gentle shadows, on white, light grey or a clear background, square or in the shapes of a post, a landscape picture or a story, up to 3000 pixels. It also turns the piece once round or brings its parts together one after another, as a GIF or a video. The chat keeps each file ready to download.
