@@ -452,6 +452,8 @@ const EN = {
     "The files of this guide or of a picture are gone, as after Promptline started again.",
   "guide.refusedFailed": "The guide couldn't be saved.",
   "chat.tool.import_xs": "Import an xTool Studio project",
+  "chat.tool.read_atomm": "Read a project of Atomm",
+  "chat.tool.import_atomm": "Import a project of Atomm",
   "chat.tool.import_pdf": "Place a PDF",
   "chat.turnSteps": "Steps of the agent: {count}",
   // What a task of the chat cost, and what is left of the limits of the plan.
@@ -3317,6 +3319,7 @@ const EN = {
   "chat.thinkingCodex": "Codex is working…",
   "chat.noCodexApp":
     "ChatGPT in the chat needs the Codex app of OpenAI, signed in with ChatGPT; choose Claude meanwhile.",
+  "atomm.signIn": "Promptline – sign in at Atomm to download its projects",
   "pictures.off":
     "Pictures are off in the chat; choose a picture model under the chat.",
   "takes.mcpPort": "Takes a port from 1024 to 65535.",
@@ -4266,6 +4269,8 @@ const DE: Record<MessageKey, string> = {
     "Die Dateien dieser Anleitung oder eines Bildes sind nicht mehr da, etwa weil Promptline neu gestartet ist.",
   "guide.refusedFailed": "Die Anleitung konnte nicht gespeichert werden.",
   "chat.tool.import_xs": "xTool-Studio-Projekt importieren",
+  "chat.tool.read_atomm": "Atomm-Projekt lesen",
+  "chat.tool.import_atomm": "Atomm-Projekt importieren",
   "chat.tool.import_pdf": "PDF platzieren",
   "chat.turnSteps": "Schritte des Agenten: {count}",
   // Was eine Aufgabe des Chats gekostet hat, und was von den Limits des Plans übrig ist.
@@ -7179,6 +7184,8 @@ const DE: Record<MessageKey, string> = {
   "chat.thinkingCodex": "Codex arbeitet …",
   "chat.noCodexApp":
     "ChatGPT im Chat braucht die Codex-App von OpenAI, angemeldet mit ChatGPT; wähle solange Claude.",
+  "atomm.signIn":
+    "Promptline – bei Atomm anmelden, um seine Projekte herunterzuladen",
   "pictures.off":
     "Bilder sind im Chat aus; wähle unter dem Chat ein Bildmodell.",
   "takes.mcpPort": "Erlaubt ist ein Port von 1024 bis 65535.",

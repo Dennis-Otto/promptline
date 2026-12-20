@@ -734,6 +734,7 @@ import { styleReferenceOf, styleReferenceState } from "../style-reference.ts";
 import type { TemplateLibrary } from "../templates.ts";
 import { type UpscaleHost, upscalePicture } from "../upscale-pictures.ts";
 import { inlineWork, type Work } from "../work/jobs.ts";
+import { atommTools } from "./atomm-tools.ts";
 import { c1Input, c1LayerPatch, IRON_ON_NOTE, ironOnNote } from "./c1-input.ts";
 import { PASS_TOOLS, refusedWhite } from "./pass-tools.ts";
 import {
@@ -859,6 +860,7 @@ import {
   cutterOf,
   type MarksAligned,
 } from "../align-to-marks.ts";
+import type { AtommHost } from "../atomm-project.ts";
 import { type BlankSearcher, traceBlanks } from "../blank-trace.ts";
 import type { MatScan } from "../c1/cutter.ts";
 import { mainFont, parsedOnce } from "../font.ts";
@@ -1116,6 +1118,12 @@ export interface Workspace {
    * DocumentError for any other file. Without it, the client can place no picture.
    */
   readonly attachment?: ((file: string) => Uint8Array) | undefined;
+  /**
+   * Atomm, xTool's community of projects, which read_atomm and import_atomm read for a
+   * link that the user gives, with the user's own sign-in there in a window of the app;
+   * without it, the client reads none.
+   */
+  readonly atomm?: AtommHost | undefined;
   /**
    * Whether the user wrote these words in a message of the chat, for an ask out of the
    * ordinary that an agent gives in the user's words; without it, the client takes none.
@@ -16854,6 +16862,8 @@ export const TOOLS: readonly Tool[] = [
   }),
   // The print passes of a picture on the O1 (pass-tools.ts).
   ...PASS_TOOLS,
+  // The projects of Atomm, read and imported (atomm-tools.ts).
+  ...atommTools(() => TOOLS),
 ];
 
 /**

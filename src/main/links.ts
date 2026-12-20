@@ -7,6 +7,7 @@
  */
 import type { Attachment } from "../shared/attachments.ts";
 import { MAX_ATTACHMENT_BYTES } from "../shared/attachments.ts";
+import { type AtommLink, atommLink } from "./atomm.ts";
 
 /** The most addresses of one message that Promptline loads. */
 export const MAX_LINKS = 5;
@@ -23,11 +24,15 @@ export type LinkFetch = (
   init: { signal: AbortSignal; headers: Record<string, string> },
 ) => Promise<Response>;
 
-/** An address of a message, loaded: a file, a text, or why it isn't either. */
+/**
+ * An address of a message, loaded: a file, a text, or why it isn't either; a project
+ * of Atomm isn't loaded, as read_atomm reads it.
+ */
 export type LoadedLink =
   | { readonly url: string; readonly file: Attachment }
   | { readonly url: string; readonly title: string; readonly text: string }
-  | { readonly url: string; readonly failure: string };
+  | { readonly url: string; readonly failure: string }
+  | { readonly url: string; readonly atomm: AtommLink };
 
 /** The addresses of the web in a text, each once, without the marks of the sentence after them. */
 export function linksOf(text: string): string[] {
@@ -94,8 +99,11 @@ function fileName(url: URL, ending: string): string {
   return `${stem}.${ending}`;
 }
 
-/** The bytes of a response, or null where they are more than a file may be. */
-async function bytesOf(response: Response): Promise<Uint8Array | null> {
+/** The bytes of a response, or null where they are more than `most`, as many as a file may be unless given. */
+export async function bytesOf(
+  response: Response,
+  most: number = MAX_ATTACHMENT_BYTES,
+): Promise<Uint8Array | null> {
   const parts: Uint8Array[] = [];
   let size = 0;
   if (response.body) {
@@ -106,7 +114,7 @@ async function bytesOf(response: Response): Promise<Uint8Array | null> {
         break;
       }
       size += value.length;
-      if (size > MAX_ATTACHMENT_BYTES) {
+      if (size > most) {
         await reader.cancel();
         return null;
       }
@@ -242,6 +250,11 @@ export async function loadLink(
   } catch {
     return { url, failure: "it is no address" };
   }
+  // A project of Atomm, whose page holds little of it, read_atomm reads in full.
+  const atomm = atommLink(url);
+  if (atomm) {
+    return { url, atomm };
+  }
   const timeout = AbortSignal.timeout(LINK_TIMEOUT);
   const signal = stop ? AbortSignal.any([stop, timeout]) : timeout;
   try {
@@ -331,6 +344,9 @@ export function withLinks(
     }
     if ("failure" in link) {
       return `- ${link.url}: could not be loaded, as ${link.failure}`;
+    }
+    if ("atomm" in link) {
+      return `- ${link.url}: a ${link.atomm.kind} of Atomm, xTool's community, which read_atomm reads for you with its pictures, steps, settings, comments and files; import_atomm imports its file`;
     }
     const named = link.title ? ` "${link.title}"` : "";
     return `- ${link.url}${named}, its text:\n<<<\n${link.text}\n>>>`;
