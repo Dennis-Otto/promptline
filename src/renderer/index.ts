@@ -90,7 +90,10 @@ import {
   straightLayout,
   takenArc,
 } from "../shared/document/along.ts";
-import { BACKGROUND_TOLERANCE } from "../shared/document/background.ts";
+import {
+  BACKGROUND_TOLERANCE,
+  type BackgroundMethod,
+} from "../shared/document/background.ts";
 import {
   type BedCamera,
   type BedView,
@@ -631,6 +634,7 @@ import {
   cutterFileOf,
   image3dFilesOf,
   makeImage3d,
+  maskOf,
   type WorkerLike,
 } from "./image3d.ts";
 import {
@@ -903,6 +907,7 @@ import {
   stepBarHtml,
   stepsDeviceText,
 } from "./step-bar.ts";
+import { clearedBy } from "./subject.ts";
 import { TabPictures } from "./tab-pictures.ts";
 import {
   templateFieldsHtml,
@@ -4994,29 +4999,51 @@ async function cropStep(
     : null;
 }
 /**
- * The step that makes the plain background of a picture clear, made larger first where
- * asked, engraved again where it was engraved, off the page; null where it has none or
- * CanvasKit can't.
+ * The step that makes the background of a picture clear, as the method says: a plain
+ * one from the edges inwards, the subject of any other cut out by ISNet in a worker of
+ * its own, as one black silhouette on white where asked; made larger first where
+ * asked, engraved again where it was engraved, off the page. Why not where ISNet didn't
+ * come or found nothing; null where there is no plain background or CanvasKit can't.
  */
 async function backgroundStep(
   shown: Document,
   id: string,
   tolerance: number,
   upscale: number,
-): Promise<Edit | null> {
+  method: BackgroundMethod = "auto",
+  silhouette = false,
+): Promise<Edit | { readonly unavailable: string } | null> {
   const picture = shown.objects[id];
-  const cleared =
-    picture?.kind === "image"
-      ? await pictureJobs({
-          kind: "background",
-          picture,
-          tolerance,
-          upscale,
-          lines: machineLines(shown),
-        })
-      : null;
+  if (picture?.kind !== "image") {
+    return null;
+  }
+  const lines = machineLines(shown);
+  const cleared = await clearedBy(silhouette ? "subject" : method, {
+    plain: () =>
+      pictureJobs({ kind: "background", picture, tolerance, upscale, lines }),
+    mask: () =>
+      maskOf(picture.original ?? picture.src, {
+        worker: () => new Worker("image3d-worker.js") as unknown as WorkerLike,
+        cutter: async () => cutterFileOf(await window.app.image3dCutter()),
+        cutting: (gpu) => showDepthLook({ kind: "cutout", gpu }),
+      }),
+    subject: (mask) =>
+      pictureJobs({
+        kind: "background",
+        picture,
+        tolerance,
+        upscale,
+        lines,
+        mask,
+        silhouette,
+      }),
+    shown: showDepthLook,
+  });
+  if (cleared && "why" in cleared) {
+    return { unavailable: cleared.why };
+  }
   return cleared
-    ? backgroundEdit(shown, id, cleared.src, cleared.engraved)
+    ? backgroundEdit(shown, id, cleared.made.src, cleared.made.engraved)
     : null;
 }
 /**
@@ -9971,8 +9998,13 @@ async function run(command: MenuCommand) {
               1,
             )
           : null;
-      // Nothing where the picture changed while its background went.
-      if (made && current?.objects[only[0] as string] === picture) {
+      // Nothing where the picture changed while its background went; the bar says
+      // why ISNet cut nothing out.
+      if (
+        made &&
+        !("unavailable" in made) &&
+        current?.objects[only[0] as string] === picture
+      ) {
         await commit(made);
       }
       return;
@@ -11371,7 +11403,10 @@ inspector.addEventListener("click", (event) => {
       const id = stillThere(current, selection)[0] as string;
       void pictureStep(
         id,
-        (shown) => backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1),
+        async (shown) => {
+          const made = await backgroundStep(shown, id, BACKGROUND_TOLERANCE, 1);
+          return made && "unavailable" in made ? null : made;
+        },
         () => {},
         () => {
           act.title = text("inspector.removeBackgroundNothing");
@@ -15483,12 +15518,18 @@ async function answerOf(
   } else if (request.kind === "clip") {
     edit = await clipStep(asked, request);
   } else if (request.kind === "background") {
-    edit = await backgroundStep(
+    const made = await backgroundStep(
       asked,
       request.ids[0] as string,
       request.tolerance,
       request.upscale,
+      request.method,
+      request.silhouette,
     );
+    if (made && "unavailable" in made) {
+      return made;
+    }
+    edit = made;
   } else if (request.kind === "trace" && request.colors) {
     const id = request.ids[0] as string;
     const picture = asked.objects[id];
@@ -16329,6 +16370,48 @@ vectorForm.addEventListener("submit", (event) => {
   if (typeof choice === "string") {
     refusal.textContent = choice;
     refusal.hidden = false;
+    return;
+  }
+  if (choice.prepare === "silhouette") {
+    // ISNet makes the silhouette here, and the drawing follows in the same step; the
+    // chat's picture model makes it only where ISNet can't.
+    const id = vectorPicture;
+    void pictureStep(
+      id,
+      async (shown) => {
+        const cut = await backgroundStep(
+          shown,
+          id,
+          BACKGROUND_TOLERANCE,
+          1,
+          "subject",
+          true,
+        );
+        if (!cut || "unavailable" in cut) {
+          return null;
+        }
+        const drawn = await vectorizeStep(
+          applyAll(shown, [...cut.operations]).document,
+          id,
+          choice,
+        );
+        return (
+          drawn && {
+            ...drawn,
+            operations: [...cut.operations, ...drawn.operations],
+          }
+        );
+      },
+      (made) => {
+        vectorSheet.close();
+        selection = [made.id];
+      },
+      () => {
+        vectorSheet.close();
+        showPanel("chat");
+        void send(vectorizeAsk(picture.name, choice, locale), []);
+      },
+    );
     return;
   }
   if (choice.prepare !== "none") {

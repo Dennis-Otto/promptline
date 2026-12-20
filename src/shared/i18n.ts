@@ -618,6 +618,10 @@ const EN = {
   "model3d.look.done": "3D model made",
   "model3d.look.doneOnline": "3D model made by fal.ai",
   "model3d.look.failed": "No 3D model",
+  "cutout.look.cutting": "ISNet cuts the subject out…",
+  "cutout.look.cpu": "on the processor",
+  "cutout.look.done": "Subject cut out by ISNet",
+  "cutout.look.failed": "No subject cut out",
   "depth.look.estimating": "Computing the depth map…",
   "depth.look.drawing": "The picture model draws the depth map…",
   "depth.look.done": "Depth map made",
@@ -2073,7 +2077,7 @@ const EN = {
   "vectorize.prepareLineArt": "As a line drawing",
   "vectorize.prepareSilhouette": "As a silhouette",
   "vectorize.prepareHint":
-    "The assistant of the chat turns the picture into clean black on white first, with the picture model",
+    "The window makes a silhouette itself with ISNet, here on the computer; the assistant of the chat makes a line drawing with the picture model",
   "vectorize.smoothness": "Smoothness",
   "vectorize.fine": "Fine",
   "vectorize.medium": "Medium",
@@ -2097,7 +2101,7 @@ const EN = {
   "inspector.crop": "Crop",
   "inspector.removeBackground": "Remove Background",
   "inspector.removeBackgroundNothing":
-    "The picture has no plain background: its edge shows no one colour, or it is clear already.",
+    "Nothing of the picture was cut out: it couldn't be read, or ISNet found no subject in it.",
   "inspector.tracedOf": "{name} traced",
   "inspector.traceNothing": "Nothing in the picture is dark enough to trace.",
   "inspector.traceColors": "Trace in colours",
@@ -3340,7 +3344,7 @@ const EN = {
   "add.insert": "Insert",
   "quick.background": "Remove the background",
   "quick.background.prompt":
-    "Remove the background of this picture: a plain one at once with remove_background, else with the picture model, and put the result in place of the picture.",
+    "Remove the background of this picture with remove_background, here on the computer: ISNet cuts the subject of a photo out.",
   "quick.engrave": "Optimise for engraving",
   "quick.engrave.prompt":
     "Optimise this picture for engraving on the material of the layers.",
@@ -4576,6 +4580,10 @@ const DE: Record<MessageKey, string> = {
   "model3d.look.done": "3D-Modell erstellt",
   "model3d.look.doneOnline": "3D-Modell von fal.ai erstellt",
   "model3d.look.failed": "Kein 3D-Modell",
+  "cutout.look.cutting": "ISNet stellt das Motiv frei …",
+  "cutout.look.cpu": "auf dem Prozessor",
+  "cutout.look.done": "Motiv von ISNet freigestellt",
+  "cutout.look.failed": "Kein Motiv freigestellt",
   "depth.look.estimating": "Tiefenkarte wird berechnet …",
   "depth.look.drawing": "Das Bildmodell zeichnet die Tiefenkarte …",
   "depth.look.done": "Tiefenkarte erstellt",
@@ -6053,7 +6061,7 @@ const DE: Record<MessageKey, string> = {
   "vectorize.prepareLineArt": "Als Strichzeichnung",
   "vectorize.prepareSilhouette": "Als Silhouette",
   "vectorize.prepareHint":
-    "Der Assistent im Chat macht das Bild vorher mit dem Bildmodell zu sauberem Schwarz auf Weiß",
+    "Eine Silhouette macht das Fenster selbst mit ISNet, hier auf dem Computer; eine Strichzeichnung macht der Assistent im Chat mit dem Bildmodell",
   "vectorize.smoothness": "Glättung",
   "vectorize.fine": "Fein",
   "vectorize.medium": "Mittel",
@@ -6077,7 +6085,7 @@ const DE: Record<MessageKey, string> = {
   "inspector.crop": "Zuschneiden",
   "inspector.removeBackground": "Hintergrund entfernen",
   "inspector.removeBackgroundNothing":
-    "Das Bild hat keinen einfarbigen Hintergrund: Sein Rand zeigt keine einheitliche Farbe, oder es ist schon durchsichtig.",
+    "Vom Bild wurde nichts freigestellt: Es ließ sich nicht lesen, oder ISNet hat kein Motiv darin gefunden.",
   "inspector.tracedOf": "{name} nachgezeichnet",
   "inspector.traceNothing": "Nichts im Bild ist dunkel genug zum Nachzeichnen.",
   "inspector.traceColors": "In Farben nachzeichnen",
@@ -7340,7 +7348,7 @@ const DE: Record<MessageKey, string> = {
   "add.insert": "Einfügen",
   "quick.background": "Hintergrund entfernen",
   "quick.background.prompt":
-    "Entferne den Hintergrund dieses Bildes: einen einfarbigen sofort mit remove_background, sonst mit dem Bildmodell, und setze das Ergebnis an seine Stelle.",
+    "Entferne den Hintergrund dieses Bildes mit remove_background, hier auf dem Computer: ISNet stellt das Motiv eines Fotos frei.",
   "quick.engrave": "Für Gravur optimieren",
   "quick.engrave.prompt":
     "Optimiere dieses Bild für die Gravur auf dem Material der Ebenen.",

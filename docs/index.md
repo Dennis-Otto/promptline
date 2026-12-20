@@ -63,6 +63,18 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     The chat builds the parts as the piece they make, in SolidCraft as you watch: exactly as cut, as thick as the material, the engravings on their faces, hinges that turn. Promptline checks the model against the plates, shows it in the chat as pictures and GIFs, on the phone too, and takes changes made in 3D back into the plates ([3D in SolidCraft](mcp.md#3d-in-solidcraft)). Or turn the model in Promptline itself, in the window and on the phone, without SolidCraft ([3D in Promptline](mcp.md#3d-in-promptline)).
 
+- :material-diamond-stone:{ .lg .middle } **Inside crystal**
+
+    ---
+
+    The X1 with its UV module engraves inside blocks of K9 crystal: photos, texts and shapes flat, as a relief or as a body, and models of 3D from a file, a description or a photo, which TripoSR makes here on the computer. The view in 3D shows the points in the glass ([inside a crystal](xtool-devices.md#inside-a-crystal)).
+
+- :material-printer-outline:{ .lg .middle } **Print and cut**
+
+    ---
+
+    Every tool of the C1, vinyl in colours, iron-on templates and papercraft from 3D; prints of the O1 on top of each other and on many blanks, cut out by the X1 or the C1 by alignment marks. Several parts are experimental ([the xTool devices](xtool-devices.md)).
+
 - :material-factory:{ .lg .middle } **Small production**
 
     ---
@@ -73,7 +85,7 @@ You tell the chat what to make, and Claude Code or Codex draws it on the canvas 
 
     ---
 
-    Raster engraving at the lines per mm of the machine, with every method side by side before you choose, vectorizing for the laser, pictures from ChatGPT, and stickers with registration marks for the C1.
+    Raster engraving at the lines per mm of the machine, with every method side by side before you choose, vectorizing for the laser, pictures from ChatGPT or the OpenAI API in a style for the laser, PDF and Illustrator files as vectors, and stickers with registration marks for the C1.
 
 - :material-cellphone:{ .lg .middle } **On your phone**
 
@@ -121,14 +133,14 @@ The box keeps its sizes, its thickness and its kerf: one change of the thickness
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/price.dark.png">
-  <img src="images/screenshots/price.png" alt="The inspector with nothing selected: the artboard of the X1, the time that the laser runs for the whole design, and the price calculator with the quantity, the material, the laser time, the setup and the markup, and the price per piece and in total." width="1280">
+  <img src="images/screenshots/price.png" alt="The inspector with nothing selected: the artboard of the X1 with the machines to choose, the length of the paths to cut, score and engrave, the time that the laser runs for the whole design, and the price with the quantity, the material, the laser time, the setup, and the price per piece and in total." width="1280">
 </picture>
 
 ### Your xTool devices
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/devices.dark.png">
-  <img src="images/screenshots/devices.png" alt="The sheet xTool devices, opened from the button in the title bar that names the device of the drawing: the X1 with its working area of 615 × 320 mm and the C1 with its mat of 304.8 mm, each with its address or that it isn't paired, and Pair a device." width="1280">
+  <img src="images/screenshots/devices.png" alt="The sheet xTool devices, opened from the button in the title bar that names the device of the drawing: the X1 with its working area of 615 × 320 mm, the C1 with its mat of 304.8 × 304.8 mm and the O1 with its board of 330 × 420 mm, each with its address or that it isn't paired, and Pair a device with the field of an IP address." width="1280">
 </picture>
 
 [The xTool devices](xtool-devices.md) says what Promptline asks each device for, what moves, and what has been tested.
@@ -144,7 +156,7 @@ The box keeps its sizes, its thickness and its kerf: one change of the thickness
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/palette.dark.png">
-  <img src="images/screenshots/palette.png" alt="The search of commands over the sample project, opened with Ctrl+K: the commands, recipes and panels that match nest, and the question to the chat with the selection." width="1280">
+  <img src="images/screenshots/palette.png" alt="The search of commands over the sample project with all of it selected, opened with Ctrl+K: for nest, the command Nest on the artboard, and the question to the chat." width="1280">
 </picture>
 
 Ctrl+K, or ⌘K on a Mac, or the magnifier in the title bar, finds every command that runs on the selection: those of the menus, of the +, of the inspector and of the context menu, by their names in English or German or another word for them, such as *QR*, *Stamp* or *depth map*, the ones used last first. Enter runs the first; what names no command goes to the chat, as do the recipes.
@@ -168,7 +180,7 @@ The inspector shows the few buttons that the selection needs most, and *More…*
 
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="images/screenshots/start.dark.png">
-      <img src="images/screenshots/start.png" alt="A new tab of Promptline on the working area of the X1: the start page asks What do you want to make?, with a field for the message, ideas such as Name plate, Coasters, Box, Sticker from a photo, Key rings and Christmas ornament, and buttons that open the sample project or start empty; the chat waits on the right." width="1280">
+      <img src="images/screenshots/start.png" alt="A new tab of Promptline on the working area of the X1: the start page asks What do you want to make?, with a field for the message, ideas for the chat such as Name plate, Coasters, Sticker from a photo, Key rings and Christmas ornament, parts made at once without the chat such as a Box with Finger Joints, a Cake Topper, a Material Test, a QR Code, an Icon and My Templates, and buttons that open the sample project or start empty; the chat waits on the right." width="1280">
     </picture>
 
 4. When the design is ready, the button *Open in xTool Studio* in the title bar takes it over to xTool Studio.

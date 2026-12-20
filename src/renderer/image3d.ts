@@ -5,7 +5,9 @@
  * photo. Where it isn't clear, the main process gets ISNet, the first time from
  * github.com, which cuts the subject out; then TripoSR's files, the first time from
  * huggingface.co, and the worker runs both, on the GPU where it can; the mesh comes
- * back as a GLB. The side of the worker is here too, as plain functions, so that the
+ * back as a GLB. The same worker gives ISNet's mask of the subject of any picture
+ * alone, by which the window cuts its background away (remove_background) or makes its
+ * silhouette. The side of the worker is here too, as plain functions, so that the
  * tests run both without a worker and without the models.
  */
 import { cutOut, cutoutInput } from "../shared/crystal/cutout.ts";
@@ -29,11 +31,13 @@ export interface Image3dFiles {
 }
 
 /**
- * What the page sends its worker: what the background of a picture is, or its model
- * with the files of TripoSR, and the file of ISNet where the subject is to be cut out.
+ * What the page sends its worker: what the background of a picture is, its model with
+ * the files of TripoSR, and the file of ISNet where the subject is to be cut out, or
+ * ISNet's mask of its subject alone.
  */
 export type Image3dMessage =
   | { readonly type: "check"; readonly src: string }
+  | { readonly type: "mask"; readonly src: string; readonly cutter: string }
   | {
       readonly type: "run";
       readonly src: string;
@@ -47,6 +51,8 @@ export type Image3dProgress = Image3dStage & { readonly gpu: boolean };
 /** What the worker answers. */
 export type Image3dReply =
   | { readonly type: "checked"; readonly background: Background }
+  /** The share of the subject in each pixel of ISNet's square, CUTOUT_SIZE on each side. */
+  | { readonly type: "masked"; readonly mask: Float32Array }
   | ({ readonly type: "stage" } & Image3dProgress)
   | {
       readonly type: "done";
@@ -107,6 +113,16 @@ export async function answerImage3d(
     const pixels = await worker.pixels(message.src);
     if (message.type === "check") {
       post({ type: "checked", background: backgroundOf(pixels) });
+      return;
+    }
+    if (message.type === "mask") {
+      const cutter = await worker.cutter(message.cutter);
+      try {
+        post({ type: "stage", stage: "cutting", gpu: cutter.gpu });
+        post({ type: "masked", mask: await cutter.cut(cutoutInput(pixels)) });
+      } finally {
+        await cutter.release();
+      }
       return;
     }
     let subject: Pixels | null;
@@ -217,6 +233,58 @@ export interface Image3dPage {
   /** The files, downloaded once by the main process; why not where they don't come. */
   readonly files: () => Promise<Image3dFiles | { readonly why: string }>;
   readonly progress: (progress: Image3dProgress) => void;
+}
+
+/** What the page needs for ISNet's mask of a picture: a worker, ISNet's file, and where it hears that ISNet is at work. */
+export interface MaskPage {
+  readonly worker: () => WorkerLike;
+  /** The file of ISNet, downloaded once by the main process; why not where it doesn't come. */
+  readonly cutter: Image3dPage["cutter"];
+  /** ISNet cuts the subject out, on the GPU or not. */
+  readonly cutting: (gpu: boolean) => void;
+}
+
+/** What precedes why ISNet didn't come, where a subject is to be cut out. */
+export const NO_CUTTER =
+  "ISNet, which cuts the subject out here on the computer, didn't come";
+
+/**
+ * ISNet's mask of the subject of a picture, the share of the subject in each pixel of
+ * its square, by a worker of its own, which ends with it; why not, as words for the
+ * agent, where none comes.
+ */
+export async function maskOf(
+  src: string,
+  page: MaskPage,
+): Promise<Float32Array | string> {
+  const file = await page.cutter();
+  if ("why" in file) {
+    return `${NO_CUTTER}: ${file.why}`;
+  }
+  const worker = page.worker();
+  try {
+    const reply = await new Promise<Image3dReply>((resolve) => {
+      worker.onmessage = (event) => {
+        if (event.data.type === "stage") {
+          page.cutting(event.data.gpu);
+          return;
+        }
+        resolve(event.data);
+      };
+      worker.onerror = (event) =>
+        resolve({
+          type: "failed",
+          why: `the worker of ISNet stopped: ${event.message || "it said not why"}`,
+        });
+      worker.postMessage({ type: "mask", src, cutter: file.model });
+    });
+    if (reply.type === "masked") {
+      return reply.mask;
+    }
+    return reply.type === "failed" ? reply.why : "ISNet gave no mask";
+  } finally {
+    worker.terminate();
+  }
 }
 
 /**

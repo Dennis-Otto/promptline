@@ -17,6 +17,7 @@ import {
   pictureVectorized,
   pixelsUrl,
   pngOf,
+  subjectPicture,
 } from "../src/renderer/canvas/engrave.ts";
 import type { Kit } from "../src/renderer/canvas/kit.ts";
 import {
@@ -31,6 +32,7 @@ import {
   pictureWork,
   pictureWorkDone,
 } from "../src/renderer/picture-work.ts";
+import { CUTOUT_SIZE } from "../src/shared/crystal/cutout.ts";
 import {
   bledPatch,
   bleedPixels,
@@ -231,6 +233,42 @@ describe("the work on pictures, off the page", () => {
           tolerance: 0.12,
           upscale: 1,
           lines: undefined,
+        },
+        tools(),
+      ),
+      null,
+    );
+    // Cut to ISNet's mask, and as a silhouette where asked.
+    const mask = new Float32Array(CUTOUT_SIZE * CUTOUT_SIZE).fill(1);
+    for (const silhouette of [false, true]) {
+      assert.deepEqual(
+        await pictureWorkDone(
+          {
+            kind: "background",
+            picture: clear,
+            tolerance: 0.12,
+            upscale: 1,
+            lines: undefined,
+            mask,
+            silhouette,
+          },
+          tools(),
+        ),
+        {
+          src: subjectPicture(kit, clear, mask, 1, silhouette)?.src,
+          engraved: null,
+        },
+      );
+    }
+    assert.equal(
+      await pictureWorkDone(
+        {
+          kind: "background",
+          picture: clear,
+          tolerance: 0.12,
+          upscale: 1,
+          lines: undefined,
+          mask: new Float32Array(CUTOUT_SIZE * CUTOUT_SIZE),
         },
         tools(),
       ),

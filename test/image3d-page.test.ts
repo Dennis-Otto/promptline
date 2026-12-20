@@ -6,8 +6,11 @@ import {
   type Image3dMessage,
   type Image3dReply,
   image3dFilesOf,
+  type MaskPage,
   makeImage3d,
+  maskOf,
   NEEDS_CUTTING,
+  NO_CUTTER,
   NO_SUBJECT,
   NOTHING_CUT,
   NOTHING_SEEN,
@@ -496,5 +499,91 @@ describe("the page's model of a picture", () => {
       "the worker of TripoSR stopped: it said not why",
     );
     assert.equal(ended.length, 2);
+  });
+});
+
+describe("ISNet's mask of a picture alone", () => {
+  it("is what the worker's ISNet gives, after its stage, and ends ISNet", async () => {
+    const released: string[] = [];
+    const given: string[] = [];
+    const sent = await replies(
+      { type: "mask", src: "data:,", cutter: CUTTER },
+      async () => disc(false),
+      async () => assert.fail("no TripoSR for a mask"),
+      discCutter(0.3, released, given),
+    );
+    assert.deepEqual(given, [CUTTER]);
+    assert.deepEqual(sent[0]?.reply, {
+      type: "stage",
+      stage: "cutting",
+      gpu: true,
+    });
+    const masked = sent[1]?.reply;
+    assert.ok(masked?.type === "masked");
+    assert.equal(masked.mask.length, CUTOUT_SIZE * CUTOUT_SIZE);
+    assert.equal(
+      masked.mask[(CUTOUT_SIZE / 2) * CUTOUT_SIZE + CUTOUT_SIZE / 2],
+      1,
+    );
+    assert.deepEqual(released, ["cutter released"]);
+  });
+
+  it("comes to the page from a worker of its own, which ends with it", async () => {
+    const ended: string[] = [];
+    const cutting: boolean[] = [];
+    const mask = Float32Array.of(0.5);
+    const page = (replies: Image3dReply[]): MaskPage => ({
+      worker: () => fakeWorker(() => replies, ended),
+      cutter: async () => ({ model: CUTTER }),
+      cutting: (gpu) => cutting.push(gpu),
+    });
+    assert.equal(
+      await maskOf(
+        "data:,",
+        page([
+          { type: "stage", stage: "cutting", gpu: false },
+          { type: "masked", mask },
+        ]),
+      ),
+      mask,
+    );
+    assert.deepEqual(cutting, [false]);
+    // Why not: ISNet didn't come, it failed, it answered otherwise, or its worker stopped.
+    assert.equal(
+      await maskOf("data:,", {
+        ...page([]),
+        cutter: async () => ({ why: "offline" }),
+      }),
+      `${NO_CUTTER}: offline`,
+    );
+    assert.equal(
+      await maskOf("data:,", page([{ type: "failed", why: "too large" }])),
+      "too large",
+    );
+    assert.equal(
+      await maskOf("data:,", page([{ type: "checked", background: "busy" }])),
+      "ISNet gave no mask",
+    );
+    const stopped = (message?: string): MaskPage => ({
+      ...page([]),
+      worker: () => {
+        const worker = fakeWorker(() => [], ended);
+        worker.postMessage = () =>
+          queueMicrotask(() =>
+            worker.onerror?.(message === undefined ? {} : { message }),
+          );
+        return worker;
+      },
+    });
+    assert.equal(
+      await maskOf("data:,", stopped("out of memory")),
+      "the worker of ISNet stopped: out of memory",
+    );
+    assert.equal(
+      await maskOf("data:,", stopped()),
+      "the worker of ISNet stopped: it said not why",
+    );
+    // Each worker ended; none started where ISNet didn't come.
+    assert.equal(ended.length, 5);
   });
 });
