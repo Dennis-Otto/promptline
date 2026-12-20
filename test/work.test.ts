@@ -160,6 +160,11 @@ describe("the long work of the main process", () => {
     const seeded = structuredClone(second.document);
     seedBoxes(seeded, new Float64Array(boxes.buffer));
     assert.deepEqual(boxesOf(seeded), boxesOf(second.document));
+    // An object that the thread found without a box keeps none.
+    const boxless = structuredClone(second.document);
+    const numbers = Object.keys(boxless.objects).length * 5;
+    seedBoxes(boxless, new Float64Array(numbers));
+    assert.deepEqual([...boxesOf(boxless)], new Array(numbers).fill(0));
   });
 
   it("packs the tabs with changes: one as its file, several stored in an archive", (t) => {
