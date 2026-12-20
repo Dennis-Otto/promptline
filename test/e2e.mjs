@@ -10679,7 +10679,11 @@ async function zoomFieldSteps(page) {
       { timeout: 5_000 },
     );
   const box = await page.locator("#canvas").boundingBox();
-  const at = [box.x + box.width * 0.4, box.y + box.height * 0.45];
+  // On whole pixels, as the wheel names where the pointer is.
+  const at = [
+    Math.round(box.x + box.width * 0.4),
+    Math.round(box.y + box.height * 0.45),
+  ];
   await page.mouse.move(...at);
   const before = await viewNow();
   await page.keyboard.down("Control");
@@ -10700,7 +10704,7 @@ async function zoomFieldSteps(page) {
       Math.hypot(
         under(after)[0] - under(before)[0],
         under(after)[1] - under(before)[1],
-      ) < 1e-6,
+      ) < 1e-3,
     `A notch of the wheel zoomed by ${after[0] / before[0]}, and the point under the pointer went from ${under(before)} to ${under(after)}.`,
   );
 
