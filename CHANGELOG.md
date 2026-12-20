@@ -7,6 +7,13 @@ requests when there is none.
 
 ## Unreleased
 
+## [1.37.1](https://github.com/Dennis-Otto/promptline/compare/v1.37.0...v1.37.1) (2026-12-20)
+
+
+### Performance
+
+* **canvas:** draw anew only where objects come or go in a large drawing ([#602](https://github.com/Dennis-Otto/promptline/issues/602)) ([41a93f4](https://github.com/Dennis-Otto/promptline/commit/41a93f4754e3f868efa02c4bbceb49431ce4d5a9))
+
 ## [1.37.0](https://github.com/Dennis-Otto/promptline/compare/v1.36.0...v1.37.0) (2026-12-20)
 
 ### Features
