@@ -9,10 +9,9 @@ requests when there is none.
 
 ## [1.37.1](https://github.com/Dennis-Otto/promptline/compare/v1.37.0...v1.37.1) (2026-12-20)
 
-
 ### Performance
 
-* **canvas:** draw anew only where objects come or go in a large drawing ([#602](https://github.com/Dennis-Otto/promptline/issues/602)) ([41a93f4](https://github.com/Dennis-Otto/promptline/commit/41a93f4754e3f868efa02c4bbceb49431ce4d5a9))
+- **Adding and removing parts in a large drawing is quicker.** In a drawing of 10,000 paths and 45 pictures, a part that you or an agent adds or removes shows after about 0.2 to 0.3 seconds instead of 0.3 to 0.5, and the window's longest pause during it drops from about 0.28 to 0.18 seconds: the canvas now draws anew only where the part comes or goes, as it already did for a move, instead of drawing the whole drawing again. In a drawing of 2,000 paths it shows after about 0.06 seconds instead of 0.1, without a pause. Everything looks as it did.
 
 ## [1.37.0](https://github.com/Dennis-Otto/promptline/compare/v1.36.0...v1.37.0) (2026-12-20)
 
