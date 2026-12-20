@@ -82,8 +82,14 @@ describe("the paths that the canvas keeps", () => {
     assert.deepEqual(pathBounds(kit, "M0 0 L10 10"), [0, 0, 11, 1]);
     assert.deepEqual(parsed, ["M0 0 L10 10"]);
     assert.deepEqual(freed, []);
-    // A path that it doesn't keep is parsed to be measured, and freed after.
+    // A path measured first is kept for its drawing, which parses it no more.
     assert.deepEqual(pathBounds(kit, "M5 5"), [0, 0, 4, 1]);
-    assert.deepEqual(freed, ["M5 5"]);
+    assert.equal(keptPath(kit, "M5 5"), keptPath(kit, "M5 5"));
+    assert.deepEqual(parsed, ["M0 0 L10 10", "M5 5"]);
+    assert.deepEqual(freed, []);
+    // Data that doesn't parse measures as nothing, once.
+    assert.equal(pathBounds(kit, "broken"), null);
+    assert.equal(pathBounds(kit, "broken"), null);
+    assert.deepEqual(parsed, ["M0 0 L10 10", "M5 5", "broken"]);
   });
 });

@@ -649,10 +649,11 @@ function setUp(
 }
 
 /**
- * How many parsed paths the canvas keeps, the ones drawn last, and how many characters
- * of path data they may have in all. Both are far more than a traced picture of
- * thousands of paths needs: a drawing that has more paths than the canvas keeps parses
- * every one of them again at each frame, as the oldest goes just before it is drawn.
+ * How many parsed paths the canvas keeps, the ones drawn or measured last, and how many
+ * characters of path data they may have in all. Both are far more than a traced
+ * picture of thousands of paths needs: a drawing that has more paths than the canvas
+ * keeps parses every one of them again at each frame, as the oldest goes just before
+ * it is drawn.
  */
 export const KEPT_PATHS = 50_000;
 export const KEPT_PATH_DATA = 16_000_000;
@@ -1258,8 +1259,10 @@ const measuredBounds = new WeakMap<Kit, Kept<Bounds | null>>();
 /**
  * The bounds of SVG path data, as CanvasKit measures them; null for data it can't read.
  * Kept for the data, as the inspector, the snapping and the selection ask for the
- * same paths at each paint, and a move changes an object's place, not its data. A
- * path that the canvas keeps parsed is measured without parsing it again.
+ * same paths at each paint, and a move changes an object's place, not its data. The
+ * path is parsed once, for its box and for its drawing alike, as the canvas measures
+ * what a step brings just before it draws it: a traced picture parsed twice took the
+ * canvas half a second.
  */
 export function pathBounds(kit: Kit, d: string): Bounds | null {
   const kept = keptOf(measuredBounds, kit);
@@ -1267,16 +1270,12 @@ export function pathBounds(kit: Kit, d: string): Bounds | null {
   if (known !== undefined) {
     return known;
   }
-  const drawn = parsedPaths.get(kit)?.entries.get(d);
-  const path = drawn === undefined ? kit.Path.MakeFromSVGString(d) : drawn;
+  const path = keptPath(kit, d);
   let bounds: Bounds | null = null;
   if (path) {
     const [left = 0, top = 0, right = 0, bottom = 0] = Array.from(
       path.computeTightBounds(),
     );
-    if (drawn === undefined) {
-      path.delete();
-    }
     bounds = [left, top, right, bottom];
   }
   kept.entries.set(d, bounds);

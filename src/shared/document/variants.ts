@@ -20,15 +20,44 @@ export function variantShift(document: Document, variant: VariantName): number {
   return VARIANTS.indexOf(variant) * (document.artboard.width + VARIANT_GAP);
 }
 
+/** The variants of a document and their objects, as variantsOf found them. */
+type Variants = readonly {
+  readonly name: VariantName;
+  readonly ids: readonly Id[];
+}[];
+
+/**
+ * The variants of each document, which never change for it: the canvas, the step bar
+ * and the plates ask for them several times at each step, and each time looked at all
+ * the objects of the drawing, 6 ms at 10,000 objects.
+ */
+const variantsKnown = new WeakMap<Document, Variants>();
+
 /** The variants that the document has objects of, in their order, each with its objects from the bottom up. */
-export function variantsOf(
-  document: Document,
-): { name: VariantName; ids: Id[] }[] {
-  const ids = document.layers.flatMap((layer) => layer.objects);
-  return VARIANTS.flatMap((name) => {
-    const of = ids.filter((id) => document.objects[id]?.variant === name);
-    return of.length > 0 ? [{ name, ids: of }] : [];
-  });
+export function variantsOf(document: Document): Variants {
+  const known = variantsKnown.get(document);
+  if (known) {
+    return known;
+  }
+  const by = new Map<VariantName, Id[]>();
+  for (const layer of document.layers) {
+    for (const id of layer.objects) {
+      const variant = document.objects[id]?.variant;
+      if (variant) {
+        const ids = by.get(variant) ?? [];
+        ids.push(id);
+        by.set(variant, ids);
+      }
+    }
+  }
+  const variants = Object.freeze(
+    VARIANTS.flatMap((name) => {
+      const ids = by.get(name);
+      return ids ? [Object.freeze({ name, ids: Object.freeze(ids) })] : [];
+    }),
+  );
+  variantsKnown.set(document, variants);
+  return variants;
 }
 
 /** The relations of an object to others, by their keys. */
@@ -263,5 +292,5 @@ export function pickVariantEdit(
       });
     }
   }
-  return { label: `Take variant ${variant}`, operations, ids: kept.ids };
+  return { label: `Take variant ${variant}`, operations, ids: [...kept.ids] };
 }

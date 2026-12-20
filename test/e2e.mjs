@@ -13349,6 +13349,31 @@ async function multiDeviceSteps(page, app) {
     );
     await page.click("#offset-form [data-offset-close]");
     await page.waitForSelector("#offset-sheet", { state: "hidden" });
+    // While the chat hides the inspector, the price of the job waits for it: a step
+    // made then leaves it out, and it comes as the inspector shows.
+    await page.click('[data-panel="chat"]');
+    const outline = async () => {
+      const shown = await window.app.document();
+      return JSON.stringify([shown.layers, Object.keys(shown.objects)]);
+    };
+    const unpriced = await page.evaluate(outline);
+    await page.evaluate(() => window.app.undo());
+    await waitFor(
+      () => document.querySelector("#panel-inspector .price") === null,
+      null,
+      "The hidden inspector reckoned the price",
+    );
+    await page.evaluate(() => window.app.redo());
+    await waitFor(
+      async (was) => {
+        const shown = await window.app.document();
+        return (
+          JSON.stringify([shown.layers, Object.keys(shown.objects)]) === was
+        );
+      },
+      unpriced,
+      "Undo and redo didn't bring the design back",
+    );
     // The price of a piece: the time of each device and the ink of the O1.
     await page.click('[data-panel="inspector"]');
     await waitFor(

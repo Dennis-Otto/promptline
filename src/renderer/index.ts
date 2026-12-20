@@ -482,6 +482,7 @@ import {
   forgetPassOverlay,
   type PassOverlay,
 } from "./canvas/pass-overlay.ts";
+import { readingFast } from "./canvas/path-commands.ts";
 import { rasterize, rasterizeReady, rasterizeView } from "./canvas/raster.ts";
 import {
   liftedRegion,
@@ -1319,8 +1320,9 @@ addEventListener("unhandledrejection", (event) => {
 });
 
 const kitFile = (file: string) => `./${file}`;
-// CanvasKit through a stand-in, which takes the new one where it is made anew.
-const life = kitLife(await CanvasKitInit({ locateFile: kitFile }));
+// CanvasKit through a stand-in, which takes the new one where it is made anew; each
+// reads path data fast (path-commands.ts).
+const life = kitLife(readingFast(await CanvasKitInit({ locateFile: kitFile })));
 const kit = life.kit;
 // How the page reads a picture and draws it off the page, to write a WebP again.
 const picturePage: PicturePage = {
@@ -1457,7 +1459,7 @@ renewKit = (reason) => {
         // Too late: the window said that it failed.
         return;
       }
-      life.renew(fresh);
+      life.renew(readingFast(fresh));
       // What the drawings kept went with the CanvasKit before.
       forgetKit(kit);
       forgetPassOverlay();
@@ -2886,6 +2888,9 @@ const inspector = document.querySelector("#panel-inspector") as HTMLElement;
 let keepRatio = false;
 /** How many pieces the price in the inspector is reckoned for. */
 let quantity = 1;
+/** What the hidden inspector showed without its price, which it shows once it shows. */
+let priceWaiting: { shown: Document; selected: readonly string[] } | null =
+  null;
 /** The price of each document as reckoned last, with the settings and the quantity it is of. */
 const prices = new WeakMap<
   Document,
@@ -2942,8 +2947,12 @@ function showInspector(shown: Document, selected: readonly string[]) {
   if (selectedStop !== null && selectedStop >= stops) {
     selectedStop = null;
   }
-  // With nothing selected, the price of the job by the rates of the settings.
-  const price = selected.length === 0 && inspection ? priceNow(shown) : null;
+  // With nothing selected, the price of the job by the rates of the settings, once the
+  // inspector shows: the chat, where an agent makes its steps, hides it, and the price
+  // of a traced picture at 10,000 objects took each step 0.3 s.
+  const priced = selected.length === 0 && inspection !== null;
+  priceWaiting = priced && inspector.hidden ? { shown, selected } : null;
+  const price = priced && !inspector.hidden ? priceNow(shown) : null;
   // One part selected: how many more of it fit, as counted so far.
   const fits = fitsState(shown, selected);
   // A box beside an action, such as Turn parts, stays as the user ticked it while the
@@ -4003,6 +4012,9 @@ function showPanel(panel: Panel) {
   showFeatures();
   if (panel === "layers" && treesWaiting && current) {
     showLayers(current);
+  }
+  if (panel === "inspector" && priceWaiting) {
+    showInspector(priceWaiting.shown, priceWaiting.selected);
   }
 }
 
