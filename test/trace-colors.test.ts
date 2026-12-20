@@ -172,5 +172,29 @@ describe("tracing a picture in colours", () => {
     );
     assert.ok(plain?.operations[0]?.type === "add-object");
     assert.equal("group" in plain.operations[0].object, false);
+    // Each id new beside those of the document and those before it, in a gap first;
+    // the document's own record as it was.
+    const gapped = {
+      ...document,
+      objects: {
+        ...document.objects,
+        "path-3": { ...document.objects["path-1"], id: "path-3" },
+      },
+    } as unknown as Document;
+    const three = colorTracedEdit(
+      gapped,
+      "photo",
+      ["#000000", "#ff0000", "#00ff00"].map((color) => ({
+        color,
+        d: "M0 0 L1 0 L1 1 Z",
+      })),
+      "x",
+    );
+    assert.deepEqual(three?.ids, ["path-2", "path-4", "path-5"]);
+    assert.deepEqual(Object.keys(gapped.objects), [
+      "photo",
+      "path-1",
+      "path-3",
+    ]);
   });
 });

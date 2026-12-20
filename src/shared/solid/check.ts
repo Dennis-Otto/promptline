@@ -31,10 +31,16 @@ import { plateObjects } from "../document/plates.ts";
 import type { MessageKey, Text } from "../i18n.ts";
 import type { ChosenPart, DecalPlan, SolidStep } from "./build.ts";
 import { FIT_LENGTH, FIT_SHARE, fitsWrong, partFits, pinFits } from "./fit.ts";
-import { looseMarks } from "./marks.ts";
+import {
+  backArea,
+  type FaceArea,
+  faceObjects,
+  frontArea,
+  looseMarks,
+} from "./marks.ts";
 import { moveProblems } from "./moves.ts";
 import type { SolidPart } from "./parts.ts";
-import { median, namedSide, wallMarks } from "./upright.ts";
+import { helpsToBuild, median, namedSide, wallMarks } from "./upright.ts";
 
 export { dialMarks, namedSide } from "./upright.ts";
 
@@ -537,10 +543,27 @@ export function checkBuild(
   for (const each of sides ? planned : []) {
     const front = sides?.get(each.name) as "in" | "out";
     const back: "in" | "out" = front === "in" ? "out" : "in";
-    const faces: { side: "in" | "out"; plate: number; marked: string }[] = [
-      { side: front, plate: each.part.plate, marked: "front" },
+    const faces: {
+      side: "in" | "out";
+      plate: number;
+      marked: string;
+      area: FaceArea;
+    }[] = [
+      {
+        side: front,
+        plate: each.part.plate,
+        marked: "front",
+        area: frontArea(each.part),
+      },
       ...(each.placement.back
-        ? [{ side: back, plate: each.placement.back.plate, marked: "back" }]
+        ? [
+            {
+              side: back,
+              plate: each.placement.back.plate,
+              marked: "back",
+              area: backArea(document, each.part, each.placement.back),
+            },
+          ]
         : []),
     ];
     let vote: string | null = null;
@@ -548,7 +571,12 @@ export function checkBuild(
     for (const face of faces) {
       const name = plateName(document, face.plate);
       const named = namedSide(name);
-      const marked = each.decals.some((decal) => decal.side === face.marked);
+      // Marks to build by, such as the letters of label_parts, face in by design.
+      const marked =
+        each.decals.some((decal) => decal.side === face.marked) &&
+        faceObjects(document, face.area).some(
+          (id) => !helpsToBuild(document, document.objects[id] as DrawObject),
+        );
       if (marked && named === null) {
         vote ??= name;
       } else if (marked && named !== face.side) {

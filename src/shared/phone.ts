@@ -206,6 +206,8 @@ export interface PhoneGuide {
   readonly intro?: string;
   readonly time?: string;
   readonly finish?: string;
+  /** Whether label_parts scored the letter of each part onto it. */
+  readonly lettered?: true;
   readonly tools: readonly string[];
   readonly parts: readonly {
     readonly letter: string;
@@ -225,6 +227,7 @@ export function phoneGuide(source: GuideSource): PhoneGuide {
     ...(source.intro === undefined ? {} : { intro: source.intro }),
     ...(source.time === undefined ? {} : { time: source.time }),
     ...(source.finish === undefined ? {} : { finish: source.finish }),
+    ...(source.lettered ? { lettered: true as const } : {}),
     tools: source.tools,
     parts: source.parts.map(({ letter, name, count, width, height }) => ({
       letter,

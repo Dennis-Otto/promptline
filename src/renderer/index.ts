@@ -486,6 +486,7 @@ import {
   liftedRegion,
   objectsWithin,
   picturesRegion,
+  redrawnObjects,
   redrawRegion,
 } from "./canvas/redraw.ts";
 import {
@@ -835,6 +836,11 @@ import {
   quickActionsHtml,
   repliesHtml,
 } from "./quick-actions.ts";
+import {
+  assemblyPlaceholder,
+  quoteFieldsAsk,
+  quoteSheetHtml,
+} from "./quote-sheet.ts";
 import { drawsOffPage, type RasterWorker, rasterer } from "./rasterer.ts";
 import { openRegionPad, type RegionPad } from "./region/index.ts";
 import { regionSheetHtml } from "./region-sheet.ts";
@@ -2552,6 +2558,8 @@ function draw(shown: Document, frame: Frame = "whole") {
           canvas.width,
           canvas.height,
           pictureFailed,
+          before.drawn,
+          materialView ? lookOf(documentMaterial(shown)) : null,
         ));
   const stepped = before && region ? ([before, region] as const) : null;
   let drawn: Drawn;
@@ -2634,19 +2642,19 @@ function draw(shown: Document, frame: Frame = "whole") {
         kit.ClipOp.Intersect,
         false,
       );
-    drawOf(shown, {
-      redraw: objectsWithin(
-        shown,
-        region,
-        view,
-        measuredBox,
-        LINE_PIXELS * ratio,
-      ),
-    });
+    const parts = redrawnObjects(
+      shown,
+      region,
+      view,
+      measuredBox,
+      LINE_PIXELS * ratio,
+      () => shownOnly(shown, view as View) !== null,
+    );
+    const redrawn = drawOf(shown, { redraw: parts.redraw });
     surface.getCanvas().restore();
-    // It draws and counts each object as the drawing before did.
-    drawn = before.drawn;
-    scenes.redrew(surface, shows);
+    // It counts each object as the drawing before did, but those it counts anew.
+    drawn = parts.counted(before.drawn, redrawn);
+    scenes.redrew(surface, shows, drawn);
   } else {
     const started = performance.now();
     drawn = drawOf(shown);
@@ -3328,8 +3336,11 @@ const tabViews = new Map<
   { view: View | undefined; selection: string[] }
 >();
 let shownTab: number | null = null;
+// The name of the tab that is worked on, as its tab shows it, which a quote names.
+let activeTabName = "";
 function showTabs(list: TabList) {
   docTabs.innerHTML = tabsHtml(list, locale);
+  activeTabName = list.tabs.find((tab) => tab.id === list.active)?.name ?? "";
   // A tab that wasn't there before grows in, after the first that the page shows.
   for (const tab of list.tabs) {
     if (knownTabs.size > 0 && !knownTabs.has(tab.id)) {
@@ -9429,6 +9440,9 @@ async function run(command: MenuCommand) {
     case "prepare-order":
       openOrderSheet();
       return;
+    case "quote":
+      openQuoteSheet();
+      return;
     case "device-offset":
       openOffsetSheet();
       return;
@@ -12540,6 +12554,76 @@ orderForm.addEventListener("submit", (event) => {
 orderForm.addEventListener("input", () => {
   orderSaved.hidden = true;
 });
+// The quote of the design: what it costs to make and what to charge for a count of
+// pieces, reckoned by the main process from the open document, the library and the
+// settings, the minutes of assembly from the newest guide of the chat unless typed;
+// its button saves it as a PDF where the user chooses.
+const quoteSheet = document.querySelector("#quote-sheet") as HTMLDialogElement;
+const quoteForm = document.querySelector("#quote-form") as HTMLFormElement;
+const quoteBody = quoteForm.querySelector("#quote-body") as HTMLElement;
+const quoteSaved = quoteForm.querySelector(".quote-saved") as HTMLElement;
+const quoteSave = quoteForm.querySelector(
+  '[type="submit"]',
+) as HTMLButtonElement;
+// Each ask of the sheet, counted, so that only the answer to the last one shows.
+let quoteAsks = 0;
+/** What the fields of the sheet ask. */
+function quoteAsk() {
+  const field = (name: string) =>
+    (quoteForm.elements.namedItem(name) as HTMLInputElement).value;
+  return quoteFieldsAsk({ count: field("count"), assembly: field("assembly") });
+}
+/** The quote of the fields as they are, once the main process reckoned it. */
+async function showQuote() {
+  const asked = ++quoteAsks;
+  const ask = quoteAsk();
+  try {
+    const shown = await window.app.quote(ask);
+    if (asked !== quoteAsks) {
+      return;
+    }
+    (quoteForm.elements.namedItem("assembly") as HTMLInputElement).placeholder =
+      assemblyPlaceholder(shown.guide);
+    quoteBody.innerHTML = quoteSheetHtml(
+      shown,
+      ask.assemblyMinutes !== null,
+      locale,
+    );
+  } catch (error) {
+    keepProblem(error);
+  }
+}
+function openQuoteSheet() {
+  quoteSaved.hidden = true;
+  quoteBody.textContent = text("quote.wait");
+  quoteSheet.showModal();
+  void showQuote();
+}
+quoteForm
+  .querySelector('[value="cancel"]')
+  ?.addEventListener("click", () => quoteSheet.close());
+quoteForm.addEventListener("input", () => {
+  quoteSaved.hidden = true;
+  void showQuote();
+});
+quoteForm.addEventListener("submit", (event) => {
+  // The sheet stays open, and says where the PDF went.
+  event.preventDefault();
+  quoteSave.disabled = true;
+  quoteSaved.hidden = true;
+  void window.app
+    .quotePdf({ ...quoteAsk(), design: activeTabName })
+    .then((saved) => {
+      if (saved) {
+        quoteSaved.textContent = text("quote.saved", { name: saved });
+        quoteSaved.hidden = false;
+      }
+    })
+    .catch(keepProblem)
+    .finally(() => {
+      quoteSave.disabled = false;
+    });
+});
 /**
  * Makes a material of the library the drawing's, as both pickers of the drawing's
  * material do, the layers panel and the sheet of the xTool devices: what the laser does
@@ -12975,9 +13059,9 @@ function showMaterialsSheet() {
 /** The fields of the details by their names. */
 function detailValues(): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const input of materialsForm.querySelectorAll<HTMLInputElement>(
-    ".materials-detail input[name]",
-  )) {
+  for (const input of materialsForm.querySelectorAll<
+    HTMLInputElement | HTMLSelectElement
+  >(".materials-detail :is(input, select)[name]")) {
     values[input.name] = input.value;
   }
   return values;

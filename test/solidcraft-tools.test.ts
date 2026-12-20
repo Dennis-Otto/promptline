@@ -21,6 +21,7 @@ import {
   type Document,
   type DrawObject,
 } from "../src/shared/document/model.ts";
+import type { Operation } from "../src/shared/document/operations.ts";
 import { textOf } from "../src/shared/i18n.ts";
 import { type BuildProblem, problemText } from "../src/shared/solid/check.ts";
 import {
@@ -146,37 +147,36 @@ describe("the parts to build in 3D, from the chat", () => {
     });
     const listed = (await call("list_parts")) as {
       thickness: number;
+      plateNames: Record<string, string>;
       parts: Record<string, unknown>[];
     };
     assert.equal(listed.thickness, 3);
+    // The name of each plate once, by its number, of the plates that have one.
+    assert.deepEqual(listed.plateNames, { 1: "Box outside" });
     assert.deepEqual(
-      listed.parts.map((part) => [part.id, part.plate, part.plateName]),
+      listed.parts.map((part) => [part.id, part.plate]),
       [
-        ["bottom", 1, "Box outside"],
-        ["lid", 1, "Box outside"],
-        ["front", 1, "Box outside"],
-        ["shelf", 2, undefined],
+        ["bottom", 1],
+        ["lid", 1],
+        ["front", 1],
+        ["shelf", 2],
       ],
     );
     const [bottom, lid, , shelf] = listed.parts;
+    // Without holes, no boxes of them.
     assert.deepEqual(bottom, {
       id: "bottom",
       name: "Bottom",
       plate: 1,
-      plateName: "Box outside",
       x: 10,
       y: 10,
       width: 100,
       height: 60,
       area: 6000,
       holes: 0,
-      holeBoxes: [],
     });
-    // On its own plate, from that plate's left edge; no name, as the plate has none.
-    assert.deepEqual(
-      [shelf?.x, shelf?.y, "plateName" in (shelf ?? {})],
-      [10, 20, false],
-    );
+    // On its own plate, from that plate's left edge.
+    assert.deepEqual([shelf?.x, shelf?.y], [10, 20]);
     // The lid's two holes, each with its middle half through the placed lid.
     const holes = lid?.holeBoxes as {
       x: number;
@@ -271,6 +271,90 @@ describe("the parts to build in 3D, from the chat", () => {
     assert.equal(next.parts.length, 10);
     assert.equal(next.more, undefined);
     assert.equal(next.total, LISTED_PARTS + 10);
+    // A part named by its id says it once, and a drawing without names of plates has
+    // none to list.
+    assert.equal("name" in (next.parts[0] as object), false);
+    assert.equal("plateNames" in next, false);
+  });
+
+  it("lists only the parts whose entry changed since a version, and those that went", async () => {
+    const { call, byHand } = (() => {
+      const made = workspace(twoPlates());
+      return {
+        ...made,
+        byHand: (operations: Operation[]) =>
+          made.space.history.commit({
+            label: "By hand",
+            author: { kind: "user" },
+            operations,
+          }),
+      };
+    })();
+    const first = (await call("list_parts")) as {
+      version: string;
+      parts: { id: string }[];
+    };
+    assert.equal(first.parts.length, 4);
+    const same = await call("list_parts", { since: first.version });
+    assert.deepEqual(same, {
+      version: first.version,
+      since: first.version,
+      thickness: 3,
+      parts: [],
+    });
+    // The agent places the lid, and the user takes the shelf away in the window.
+    await call("place_parts", {
+      parts: [{ id: "lid", at: [0, 60, 46], facing: "up" }],
+    });
+    byHand([{ type: "remove-object", id: "shelf" }]);
+    const changed = (await call("list_parts", { since: first.version })) as {
+      version: string;
+      plateNames: Record<string, string>;
+      parts: { id: string; placed?: unknown }[];
+      removed: string[];
+    };
+    assert.notEqual(changed.version, first.version);
+    assert.deepEqual(
+      changed.parts.map((part) => [part.id, "placed" in part]),
+      [["lid", true]],
+    );
+    assert.deepEqual(changed.removed, ["shelf"]);
+    assert.deepEqual(changed.plateNames, { 1: "Box outside" });
+    // A version unknown lists them all, and says why.
+    const whole = (await call("list_parts", { since: "elsewhere.1" })) as {
+      sinceUnknown: string;
+      parts: unknown[];
+    };
+    assert.match(whole.sinceUnknown, /isn't known/);
+    assert.equal(whole.parts.length, 3);
+  });
+
+  it("gives where a part lies to a thousandth, its back too", async () => {
+    const { call } = workspace({
+      ...twoPlates(),
+      assembly: {
+        parts: {
+          lid: {
+            at: [0.1 + 0.2, 60, 46],
+            facing: "up",
+            turn: 0,
+            back: { plate: 1, at: [1.1 + 2.2, 5], flip: "sideways" },
+          },
+          bottom: { at: [-28.729999999999997, 60, 3], facing: "up", turn: 0 },
+        },
+      },
+    });
+    const { parts } = (await call("list_parts")) as {
+      parts: {
+        id: string;
+        placed?: { at: number[]; back?: { at: number[] } };
+      }[];
+    };
+    const placed = (id: string) => parts.find((part) => part.id === id)?.placed;
+    assert.deepEqual(placed("lid")?.at, [0.3, 60, 46]);
+    assert.deepEqual(placed("lid")?.back?.at, [3.3, 5]);
+    assert.deepEqual(placed("bottom")?.at, [-28.73, 60, 3]);
+    assert.equal("back" in (placed("bottom") ?? {}), false);
   });
 
   it("places a part without a thickness flat on its face, as thick as nothing", async () => {

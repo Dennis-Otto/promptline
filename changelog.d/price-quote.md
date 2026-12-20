@@ -1,0 +1,3 @@
+### Features
+
+- **A quote for each job.** *Quote…* reckons what a design costs to make and what to charge for it, for one piece and for the count you type: each plate with its material and the time and cost of each machine, the assembly from the time of the newest assembly guide or as you type it, the extra work once per order, and the markup, net price, VAT and total, saved as a PDF on A4. Your machine and labour rates, extra minutes, markup, VAT and currency go under *Quote* in the settings, and each material of the library can have a price per sheet, per m² or per piece. Where a figure is missing, the quote says which instead of making one up. Ask the chat what a design costs or what you should charge, and it answers with the same quote.
