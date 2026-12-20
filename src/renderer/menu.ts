@@ -57,6 +57,7 @@ export const MENU_COMMANDS = [
   "cake-topper",
   "test-grid",
   "kerf-test",
+  "apply-kerf",
   "save-cell-preset",
   "registration",
   "align-marks",

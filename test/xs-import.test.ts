@@ -11,8 +11,12 @@ import {
   type Document,
   DocumentError,
   type DrawObject,
+  MAX_PLATES,
+  plateArtboard,
+  plateCornerOf,
 } from "../src/shared/document/model.ts";
 import { applyAll } from "../src/shared/document/operations.ts";
+import { plateOf } from "../src/shared/document/plate-objects.ts";
 import {
   documentXs,
   XS_MACHINES,
@@ -1251,6 +1255,7 @@ describe("the tool import_xs", () => {
         (await tool.run(space, { file } as never)) as {
           layers: string[];
           objects: number;
+          plates: { plate: number; canvas: string; objects: number }[];
           skipped: string[];
         },
     };
@@ -1266,6 +1271,7 @@ describe("the tool import_xs", () => {
     assert.deepEqual(await call("/chat/1/Probe.xs"), {
       layers: ["layer-2"],
       objects: 1,
+      plates: [{ plate: 1, canvas: "", objects: 1 }],
       skipped: ["STAR"],
     });
     const document = space.history.document;
@@ -1299,6 +1305,397 @@ describe("the tool import_xs", () => {
     await assert.rejects(
       call("/chat/1/Stern.xs"),
       /has no objects that Promptline reads; it left out STAR\./,
+    );
+  });
+});
+
+describe("a project of xTool Studio of several canvases", () => {
+  /** A canvas of a project made by hand: its id, its title, its displays and its groups. */
+  interface Tab {
+    readonly id: string;
+    readonly title?: unknown;
+    readonly displays?: readonly Record<string, unknown>[];
+    readonly groupData?: Record<string, unknown>;
+  }
+
+  /**
+   * A project of the canvases, listed in the order of its tabs as project.json lists
+   * them, the last one active, as the user's own project was; a canvas without
+   * displays has no file of them.
+   */
+  function canvases(
+    tabs: readonly Tab[],
+    files: Record<string, unknown> = {},
+    listed: readonly string[] = tabs.map((tab) => tab.id),
+  ): Uint8Array {
+    return project({
+      "project.json": {
+        activeCanvasId: tabs.at(-1)?.id,
+        modules: { canvases: listed },
+      },
+      ...Object.fromEntries(
+        tabs.flatMap((tab) => [
+          [
+            `canvases/${tab.id}.json`,
+            { id: tab.id, title: tab.title, groupData: tab.groupData ?? {} },
+          ],
+          ...(tab.displays
+            ? [
+                [
+                  `canvases/${tab.id}/displays-0.json`,
+                  { canvasId: tab.id, displays: tab.displays },
+                ],
+              ]
+            : []),
+        ]),
+      ),
+      ...files,
+    });
+  }
+
+  /** The canvases of a car, as the user's project had them, and some that bring nothing. */
+  const car = () =>
+    canvases(
+      [
+        {
+          id: "a",
+          title: "Lasern 1",
+          displays: [path({ id: "a1", name: "Rad", groupTag: "g" })],
+          groupData: { g: { groupName: "Achse" } },
+        },
+        {
+          id: "b",
+          title: "{panel}2",
+          displays: [
+            path({
+              id: "b1",
+              name: "Tür",
+              groupTag: "g",
+              processingType: "VECTOR_CUTTING",
+            }),
+          ],
+          groupData: { g: { groupName: "Achse" } },
+        },
+        // An empty tab, and one of a canvas in 3D, bring no plate.
+        { id: "leer", title: "Leer" },
+        { id: "raum", title: "3D", displays: [{ id: "m", type: "MODEL_3D" }] },
+        {
+          id: "c",
+          title: "Plan-Gravur 1",
+          displays: [path({ id: "c1", name: "Logo" })],
+        },
+        {
+          id: "d",
+          title: "  Plan-Gravur\n2 ",
+          displays: [path({ id: "d1", name: "Dach" })],
+        },
+        // A canvas that project.json doesn't list comes last.
+        { id: "e", title: 5, displays: [path({ id: "e1", name: "Rest" })] },
+      ],
+      {},
+      ["a", "b", "leer", "raum", "c", "d"],
+    );
+
+  /** The object of a document by its name. */
+  const named = (document: Document, name: string) =>
+    Object.values(document.objects).find((object) => object.name === name);
+
+  it("reads every canvas onto a plate of its own, in the order of the tabs, named as the canvas is", () => {
+    const { document, skipped } = readXs(car());
+    assert.deepEqual(skipped, ["MODEL_3D"]);
+    assert.equal(document.plates, 5);
+    // A title that xTool Studio gives a new canvas is no name.
+    assert.deepEqual(document.plateNames, [
+      "Lasern 1",
+      "",
+      "Plan-Gravur 1",
+      "Plan-Gravur 2",
+    ]);
+    // Each plate as large as what each canvas holds, from 0, 0.
+    assert.deepEqual(document.artboard, { width: 20, height: 25 });
+    for (const [name, plate] of [
+      ["Rad", 0],
+      ["Tür", 1],
+      ["Logo", 2],
+      ["Dach", 3],
+      ["Rest", 4],
+    ] as const) {
+      const object = named(document, name);
+      assert.equal(plateOf(document, object?.id as string), plate, name);
+      const [x, y] = plateCornerOf(document, plate);
+      assert.deepEqual(box(object), [x + 10, y + 20, 10, 5], name);
+    }
+    // The groups of two canvases stay apart, though their tags are the same.
+    const [wheel, door] = [named(document, "Rad"), named(document, "Tür")];
+    assert.ok(wheel?.group && door?.group);
+    assert.notEqual(wheel.group, door.group);
+    assert.deepEqual(
+      Object.values(document.groups ?? {}).map((group) => group.name),
+      ["Achse", "Achse"],
+    );
+  });
+
+  it("makes a canvas on another board of the O1 on a plate of that machine", () => {
+    const mode = (activeMode: string, data: Record<string, unknown>) => ({
+      activeMode,
+      modes: { [activeMode]: { data } },
+    });
+    const { document } = readXs(
+      canvases(
+        ["Groß", "Klein", "{panel}3", ""].map((title, at) => ({
+          id: `o${at}`,
+          title,
+          displays: [path({ id: `p${at}`, name: `Teil ${at}` })],
+        })),
+        {
+          "devices/device-DT002-1.json": {
+            deviceCode: "DT002",
+            extId: "DT002",
+            processing: {
+              o0: mode("UV_PRINT", { meshSize: 1 }),
+              o1: mode("UV_PRINT", { meshSize: 2 }),
+              // Round a cup, which no plate after the first is made on.
+              o2: mode("ROTATE_ATTACHMENT", { frameWidth: 200 }),
+              o3: mode("UV_PRINT", { meshSize: 1 }),
+            },
+          },
+        },
+      ),
+    );
+    assert.deepEqual(document.artboard, {
+      width: 330,
+      height: 420,
+      machine: "o1",
+    });
+    assert.deepEqual(document.plateNames, ["Groß", "Klein"]);
+    assert.deepEqual(document.plateMachines, ["", "o1-small"]);
+    assert.deepEqual(plateArtboard(document, 1), {
+      width: 330,
+      height: 122,
+      machine: "o1-small",
+    });
+    const [x, y] = plateCornerOf(document, 1);
+    assert.deepEqual(box(named(document, "Teil 1")), [x + 10, y + 20, 10, 5]);
+    // Imported into an empty document, the plates keep their machines.
+    const target = createDocument();
+    const imported = applyAll(
+      target,
+      xsImportEdit(target, document, "Druck").operations,
+    ).document;
+    assert.deepEqual(imported.plateMachines, ["", "o1-small"]);
+    assert.deepEqual(box(named(imported, "Teil 1")), [x + 10, y + 20, 10, 5]);
+  });
+
+  it("places the objects of each canvas of the X1 by the frame of its camera", () => {
+    const [ox, oy] = X1_ORIGIN;
+    const { document } = readXs(
+      canvases(
+        ["x", "y"].map((id) => ({
+          id,
+          displays: [
+            path({ id, name: id, transform: [1, 0, 0, 1, ox + 1, oy + 2] }),
+          ],
+        })),
+        {
+          "devices/device-X1-1.json": {
+            extId: "X1",
+            processing: {
+              x: { activeMode: "LASER_PLANE" },
+              y: { activeMode: "LASER_PLANE" },
+            },
+          },
+        },
+      ),
+    );
+    assert.equal(document.artboard.machine, "x1");
+    assert.equal(document.plateMachines, undefined);
+    assert.equal(document.plateNames, undefined);
+    assert.deepEqual(box(named(document, "x")), [1, 2, 10, 5]);
+    const [x] = plateCornerOf(document, 1);
+    assert.deepEqual(box(named(document, "y")), [x + 1, 2, 10, 5]);
+  });
+
+  it("leaves out the canvases after the most plates that a drawing takes, and names them", () => {
+    const { document, skipped } = readXs(
+      canvases(
+        Array.from({ length: MAX_PLATES + 3 }, (_, at) => ({
+          id: `c${at}`,
+          title: at === MAX_PLATES ? "Rest" : "",
+          displays: [path({ id: `p${at}` })],
+        })),
+      ),
+    );
+    assert.equal(document.plates, MAX_PLATES);
+    assert.equal(Object.keys(document.objects).length, MAX_PLATES);
+    assert.deepEqual(skipped, ['CANVAS "Rest"', "2 × CANVAS"]);
+  });
+
+  it("takes the place of an empty document with its plates, their names and their machines", () => {
+    const project = readXs(car()).document;
+    const target = applyAll(createDocument(), [
+      { type: "set-plates", plates: 7, names: ["Alt"], machines: ["", "c1"] },
+    ]).document;
+    const edit = xsImportEdit(target, project, "Auto");
+    const document = applyAll(target, edit.operations).document;
+    assert.equal(document.plates, 5);
+    assert.deepEqual(document.plateNames, project.plateNames);
+    assert.equal(document.plateMachines, undefined);
+    assert.deepEqual(document.artboard, project.artboard);
+    assert.deepEqual(box(named(document, "Dach")), box(named(project, "Dach")));
+    assert.deepEqual(edit.plates, [
+      { plate: 1, canvas: "Lasern 1", objects: 1 },
+      { plate: 2, canvas: "", objects: 1 },
+      { plate: 3, canvas: "Plan-Gravur 1", objects: 1 },
+      { plate: 4, canvas: "Plan-Gravur 2", objects: 1 },
+      { plate: 5, canvas: "", objects: 1 },
+    ]);
+    assert.deepEqual(edit.left, []);
+  });
+
+  /** A drawing of two plates, the first named, with an object on the first. */
+  const drawing = (more: Record<string, unknown> = {}) =>
+    applyAll(createDocument(), [
+      { type: "set-plates", plates: 2, names: ["Holz"] },
+      {
+        type: "add-object",
+        layer: "layer-1",
+        index: 0,
+        object: {
+          id: "path-1",
+          kind: "path",
+          name: "Alt",
+          transform: [1, 0, 0, 1, 0, 0],
+          d: "M0 0 L1 1",
+          style: DEFAULT_STYLE,
+          process: null,
+          ...more,
+        },
+      },
+    ] as never).document;
+
+  it("puts the canvases after the first onto new plates after the last of a drawing, named as they are", () => {
+    const target = drawing();
+    const edit = xsImportEdit(target, readXs(car()).document, "Auto");
+    const document = applyAll(target, edit.operations).document;
+    assert.equal(document.plates, 6);
+    assert.deepEqual(document.plateNames, [
+      "Holz",
+      "",
+      "",
+      "Plan-Gravur 1",
+      "Plan-Gravur 2",
+    ]);
+    assert.deepEqual(
+      edit.plates.map((each) => [each.plate, each.canvas]),
+      [
+        [1, "Lasern 1"],
+        [3, ""],
+        [4, "Plan-Gravur 1"],
+        [5, "Plan-Gravur 2"],
+        [6, ""],
+      ],
+    );
+    for (const [name, plate] of [
+      ["Rad", 0],
+      ["Tür", 2],
+      ["Logo", 3],
+      ["Dach", 4],
+      ["Rest", 5],
+    ] as const) {
+      const object = named(document, name);
+      assert.equal(plateOf(document, object?.id as string), plate, name);
+      const [x, y] = plateCornerOf(document, plate);
+      assert.deepEqual(box(object), [x + 10, y + 20, 10, 5], name);
+    }
+    // The first plate keeps its name, and new plates without one get none.
+    const unnamed = readXs(
+      canvases([
+        { id: "a", title: "Eins", displays: [path({ id: "a1" })] },
+        { id: "b", displays: [path({ id: "b1" })] },
+      ]),
+    ).document;
+    const second = xsImportEdit(target, unnamed, "Zwei");
+    const after = applyAll(target, second.operations).document;
+    assert.equal(after.plates, 3);
+    assert.deepEqual(after.plateNames, ["Holz"]);
+  });
+
+  it("brings the first canvas alone beside variants, and only as many as the plates take", () => {
+    const project = readXs(car()).document;
+    const target = drawing({ variant: "B" });
+    const edit = xsImportEdit(target, project, "Auto");
+    const document = applyAll(target, edit.operations).document;
+    assert.equal(document.plates, 2);
+    assert.deepEqual(edit.plates, [
+      { plate: 1, canvas: "Lasern 1", objects: 1 },
+    ]);
+    assert.deepEqual(edit.left, [
+      "2 × CANVAS",
+      'CANVAS "Plan-Gravur 1"',
+      'CANVAS "Plan-Gravur 2"',
+    ]);
+    // Neither the layer nor the group of the door, which stays out, comes.
+    assert.deepEqual(
+      document.layers.map((layer) => layer.name),
+      ["Layer 1", "Auto"],
+    );
+    assert.equal(Object.keys(document.groups ?? {}).length, 1);
+    const full = applyAll(drawing(), [
+      { type: "set-plates", plates: MAX_PLATES - 1 },
+    ]).document;
+    const some = xsImportEdit(full, project, "Auto");
+    assert.equal(applyAll(full, some.operations).document.plates, MAX_PLATES);
+    assert.deepEqual(
+      some.plates.map((each) => each.plate),
+      [1, MAX_PLATES],
+    );
+    assert.deepEqual(some.left, [
+      'CANVAS "Plan-Gravur 1"',
+      'CANVAS "Plan-Gravur 2"',
+      "CANVAS",
+    ]);
+  });
+
+  it("takes an empty project with its empty layer", () => {
+    const edit = xsImportEdit(
+      createDocument(),
+      readXs(canvas([])).document,
+      "Leer",
+    );
+    assert.equal(edit.layers.length, 1);
+    assert.deepEqual(edit.plates, [{ plate: 1, canvas: "", objects: 0 }]);
+  });
+
+  it("imports every canvas with the tool import_xs, as list_plates then lists them", async () => {
+    const space: Workspace = {
+      history: new History(createDocument()),
+      client: "Claude Code",
+      changed: () => {},
+      attachment: () => car(),
+    };
+    const tool = (name: string) => {
+      const found = TOOLS.find((each) => each.name === name);
+      assert.ok(found);
+      return found;
+    };
+    const answer = (await tool("import_xs").run(space, {
+      file: "/chat/1/Auto.xs",
+    })) as { objects: number; plates: unknown[]; skipped: string[] };
+    assert.equal(answer.objects, 5);
+    assert.equal(answer.plates.length, 5);
+    assert.deepEqual(answer.skipped, ["MODEL_3D"]);
+    const listed = (await tool("list_plates").run(space, {})) as {
+      plates: { name?: string; objects: string[] }[];
+    };
+    assert.deepEqual(
+      listed.plates.map((plate) => [plate.name ?? "", plate.objects.length]),
+      [
+        ["Lasern 1", 1],
+        ["", 1],
+        ["Plan-Gravur 1", 1],
+        ["Plan-Gravur 2", 1],
+        ["", 1],
+      ],
     );
   });
 });

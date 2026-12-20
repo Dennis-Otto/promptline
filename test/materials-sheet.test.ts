@@ -438,6 +438,36 @@ describe("the fields of the details", () => {
     assert.deepEqual(read.material.name, { en: "Oak", de: "Oak" });
     assert.equal(read.material.thickness, 4.5);
     assert.equal("kerf" in read.material, false);
+    // A kerf typed in is the user's, no longer an estimate; one that stays is as it was.
+    assert.equal(read.material.kerfMeasured, true);
+    const typed = sheetMaterial(
+      WITH_DARK,
+      { ...fields(WITH_DARK), kerf: "0,12" },
+      "en",
+    );
+    assert.ok("material" in typed);
+    assert.deepEqual(
+      [typed.material.kerf, typed.material.kerfMeasured],
+      [0.12, true],
+    );
+    assert.equal(
+      "kerfMeasured" in
+        (
+          sheetMaterial(WITH_DARK, fields(WITH_DARK), "en") as never as {
+            material: object;
+          }
+        ).material,
+      false,
+    );
+    const measured = { ...WITH_DARK, kerfMeasured: true as const };
+    assert.deepEqual(sheetMaterial(measured, fields(measured), "en"), {
+      material: measured,
+    });
+    // A material without a kerf keeps none, as nothing was typed.
+    const { kerf: _none, ...uncut } = WITH_DARK;
+    assert.deepEqual(sheetMaterial(uncut, fields(uncut), "en"), {
+      material: uncut,
+    });
   });
 
   it("take values of a process, the speed and the passes as a layer takes them", () => {
