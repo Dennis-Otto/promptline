@@ -155,7 +155,7 @@ describe("the quote for the chat", () => {
       "the machine rate in the settings, under Quote",
       "the labour rate in the settings, under Quote",
       "the extra minutes per order in the settings, under Quote (0 for none)",
-      "the margin in the settings, under Quote (0 for none)",
+      "the markup in the settings, under Quote (0 for none)",
       "the VAT in the settings, under Quote: 0 for a small business, else such as 19",
     ]);
     assert.equal(quote.assemblyFrom, "none");
