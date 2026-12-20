@@ -444,6 +444,33 @@ describe("what the user sees of the 3D model", () => {
     ]);
   });
 
+  it("says where the marked faces of a tilted part look besides the way it faced", () => {
+    const model = solidModel(
+      assembled(MARKED, {
+        thickness: 3,
+        parts: {
+          base: {
+            at: [0, 0, 0],
+            facing: "up",
+            turn: 0,
+            tilt: { axis: [1, 0, 0], degrees: 30 },
+            back: { plate: 1, at: [10, 60], flip: "sideways" },
+          },
+        },
+      }),
+      [],
+    );
+    assert.deepEqual(modelReport(model).marked, [
+      {
+        part: "Base",
+        face: "laser side",
+        facing: "up",
+        normal: [0, -0.5, 0.866],
+      },
+      { part: "Base", face: "back", facing: "down", normal: [0, 0.5, -0.866] },
+    ]);
+  });
+
   it("names the back of a part that faces each way as the opposite way", () => {
     const facings = ["down", "front", "back", "left", "right"] as const;
     const opposite = ["up", "back", "front", "right", "left"];
